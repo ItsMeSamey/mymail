@@ -41,6 +41,14 @@ import app.smallthings.email.feature.mcp.backend.MailMimeCodec
 import app.smallthings.email.feature.mcp.backend.MailMutation
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.mail.message.list.LocalDeleteOperationDecider
+import app.smallthings.email.compat.html.cleaner.HtmlHeadProvider
+import app.smallthings.email.compat.html.cleaner.HtmlProcessor
+import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
+import app.smallthings.email.legacy.TestCoreResourceProvider
+import app.smallthings.email.legacy.mailstore.MessageViewInfoExtractorFactory
+import app.smallthings.email.legacy.message.html.HtmlProcessorFactory
+import app.smallthings.email.core.common.mail.html.HtmlSettings
+import app.smallthings.email.legacy.message.extractors.AttachmentInfoExtractor
 import app.smallthings.email.legacy.FakeLegacyAccount
 import app.smallthings.email.legacy.LegacyMailRobolectricTest
 import app.smallthings.email.legacy.backend.BackendManager
@@ -292,6 +300,69 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
             db.execSQL("UPDATE messages SET cc_list = zeroblob(9000) WHERE id = ?", arrayOf<Any>(part.databaseId))
         }
         assertNull(folder.getReaderNeighborEnvelope(uid, part.databaseId))
+        assertNoTransport()
+    }
+
+    @Test
+    fun boundedStoredAlternativeWarmsSelectedHtmlWithoutChangingPlainOrPassiveAdmission() {
+        val folderId = remoteDrafts()
+        val folder = localStore.getFolder(folderId)
+        val uid = "simple-alternative"
+        val raw = listOf(
+            "From: reader@example.invalid", "MIME-Version: 1.0",
+            "Content-Type: multipart/alternative; boundary=alt", "",
+            "--alt", "Content-Type: text/plain; charset=utf-8", "", "Plain branch",
+            "--alt", "Content-Type: text/html; charset=windows-1252",
+            "Content-Transfer-Encoding: quoted-printable", "", "<p>Caf=E9 branch</p><script>bad()</script>",
+            "--alt--", "",
+        ).joinToString("\r\n")
+        val message = raw.byteInputStream().use { MimeMessage.parseMimeMessage(it, false) }
+        store.saveRemoteMessage(folderId, uid, saveData.createSaveMessageData(message, MessageDownloadState.FULL, uid))
+        assertNull(folder.getSmallCachedReaderBody(uid, "text/html"))
+        assertNull(folder.getSmallCachedReaderBody(uid, "text/plain"))
+        val advisory = kotlin.requireNotNull(folder.getSmallCachedHtmlForReader(uid))
+        val selected = controller.loadMessage(accountId, folderId, uid)
+        assertEquals(selected.databaseId, advisory.databaseId)
+        assertEquals(selected.messagePartId, advisory.messagePartId)
+        val attachmentInfo: AttachmentInfoExtractor by inject()
+        val processor = HtmlProcessor(setOf("reader"), object : HtmlHeadProvider { override val headHtml = "" })
+        val settings = HtmlSettings(useDarkMode = false, useFixedWidthFont = false)
+        val processors = mock<HtmlProcessorFactory>()
+        whenever(processors.create(settings)).thenReturn(processor)
+        val extractor = MessageViewInfoExtractorFactory(attachmentInfo, processors, TestCoreResourceProvider()).create(settings)
+        val cache = ReaderHtmlCache.shared
+        cache.clear()
+        try {
+            val owner = kotlin.requireNotNull(cache.messageAtGeneration(cache.currentGeneration(), accountId.toString(), folderId, selected.databaseId, uid))
+            val phases = mutableListOf<String>()
+            val cold = extractor.extractMessageForView(selected, null, false)
+            val prepared = extractor.prepareReaderDocumentHtml(advisory, owner) { true }
+            val warm = extractor.extractMessageForView(selected, null, false, owner.withQaObserver { phases.add(it) })
+            assertTrue(kotlin.requireNotNull(cold.text).contains("Café branch"))
+            assertFalse(kotlin.requireNotNull(cold.text).contains("<script"))
+            assertEquals(cold.text, prepared)
+            assertEquals(prepared, warm.text)
+            assertTrue("cache-hit" in phases)
+            assertTrue(kotlin.requireNotNull(warm.textPlainFormatted).contains("Plain branch"))
+
+            val replacement = "<p>Updated HTML branch</p>".toByteArray()
+            localStore.database.execute(true) { db ->
+                db.execSQL("UPDATE message_parts SET data=?, decoded_body_size=? WHERE root=? AND mime_type='text/html'",
+                    arrayOf<Any>(replacement, replacement.size, advisory.messagePartId))
+            }
+            phases.clear()
+            val updated = controller.loadMessage(accountId, folderId, uid)
+            val refreshed = extractor.extractMessageForView(updated, null, false, owner.withQaObserver { phases.add(it) })
+            assertTrue(kotlin.requireNotNull(refreshed.text).contains("Updated HTML branch"))
+            assertFalse("cache-hit" in phases)
+        } finally {
+            cache.clear()
+        }
+        localStore.database.execute(true) { db ->
+            db.execSQL("UPDATE message_parts SET data=zeroblob(131072) WHERE root=? AND mime_type='text/html'",
+                arrayOf<Any>(advisory.messagePartId))
+        }
+        assertNull(folder.getSmallCachedHtmlForReader(uid))
         assertNoTransport()
     }
 

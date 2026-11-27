@@ -131,6 +131,16 @@ public class MessageViewInfoExtractorTest extends LegacyMailRobolectricTest {
     }
 
     @Test
+    public void alternativeLookaheadDeclinesInlineEncryptedPlainSibling() throws Exception {
+        Message message = messageFromBody(multipart("alternative",
+                bodypart("text/plain", "-----BEGIN PGP MESSAGE-----\r\nsynthetic ciphertext"),
+                bodypart("text/html", "<p>Untrusted alternative</p>")));
+        ReaderHtmlCache cache = ReaderHtmlCache.shared;
+        ReaderHtmlCache.Message owner = cache.messageAtGeneration(cache.currentGeneration(), "lookahead", 1, 2, "crypto");
+        assertNull(messageViewInfoExtractor.prepareReaderDocumentHtml(message, owner, () -> true));
+    }
+
+    @Test
     public void readerLookaheadCannotEvictSelectedDocumentWithDifferentDisplayPolicy() throws Exception {
         String selectedHtml = "<p>Selected message</p>";
         String neighborHtml = "<p>Adjacent message</p>";

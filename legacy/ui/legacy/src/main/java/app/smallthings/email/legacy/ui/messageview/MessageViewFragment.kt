@@ -4,6 +4,7 @@ import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
 import app.smallthings.email.legacy.mailstore.LocalStoreProvider
 import app.smallthings.email.legacy.ui.messagelist.MessageListItem
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
@@ -477,6 +478,7 @@ class MessageViewFragment :
     }
 
     private var swipeJob: Job? = null
+    private var swipeRequest: SwipeDocumentRequest? = null
     private var passiveBody: SwipeDocumentPresentation? = null
     private data class PassiveOwner(
         val row: MessageListItem,
@@ -500,36 +502,60 @@ class MessageViewFragment :
         val reference = messageReference
         if (!container.isSwipeTarget(reference) || readerLoadStarted || row.isMessageEncrypted ||
             row.hasAttachments || messageTopView.renderPlainFormat) return false
-        if (swipeJob != null) return true
+        val generation = ReaderHtmlCache.shared.currentGeneration()
+        swipeRequest?.let { request ->
+            if (request.matches(row, generation)) return !request.declined
+            retireSwipeDocument()
+        }
         if (row.isInOutbox || row.folderId == row.account.draftsFolderId) return false
         val pool = ReaderWebViewPool.from(root.context) ?: return false
-        val generation = ReaderHtmlCache.shared.currentGeneration()
-        fun current() = !readerLoadStarted && view === root && pendingRow === row && container.isSwipeTarget(reference) &&
+        fun rowIsCurrent() = !readerLoadStarted && view === root && pendingRow === row && container.isSwipeTarget(reference) &&
             viewLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
             !attachmentMetadataLoadFailed && ReaderHtmlCache.shared.currentGeneration() == generation
         val slot = root.findViewById<FrameLayout>(R.id.reader_body_slot)
-        if (!current() || root.height <= 0) return false
-        if (!pool.hasReady) return false
-        swipeJob = viewLifecycleOwner.lifecycleScope.launch {
+        if (!rowIsCurrent() || root.height <= 0 || !pool.hasReady) return false
+
+        val request = SwipeDocumentRequest(row, generation)
+        val source = ReaderPagePreparation.Source(reference, row.databaseId, generation)
+        swipeRequest = request
+        fun current() = swipeRequest === request && rowIsCurrent()
+        fun decline() {
+            if (swipeRequest !== request) return
+            val wasCurrent = current()
+            swipeJob = null
+            retireSwipeDocument()
+            request.onFailureIfCurrent(wasCurrent) {
+                swipeRequest = request
+                container.prepareSwipeDocumentFallback(source, this@MessageViewFragment)
+            }
+        }
+
+        val job = viewLifecycleOwner.lifecycleScope.launch(start = CoroutineStart.LAZY) {
             val document = loadCurrentSwipeDocument(::current) {
                 neighborFactory.neighborDocument(reference, row.databaseId, generation)
             }
             if (document == null) {
-                retireSwipeDocument()
+                decline()
                 return@launch
             }
             document.imagePolicy?.let(container::publishPreparedImagePolicy)
-            val renderer = pool.acquireReady(slot.context) ?: return@launch
+            val renderer = pool.acquireReady(slot.context) ?: run {
+                decline()
+                return@launch
+            }
             val body = SwipeDocumentPresentation(pool, renderer, slot)
             passiveBody = body
             passiveOwner = PassiveOwner(row, generation, document.messagePartId)
             try {
                 body.bind(document.html, readerConfig, (root.height - slot.top).coerceAtLeast(1), ::current)
             } catch (failure: RuntimeException) {
-                retireSwipeDocument()
+                decline()
             }
         }
-        return true
+        swipeJob = job
+        container.prioritizeSwipeRenderer(source)
+        if (!job.start()) retireSwipeDocument()
+        return swipeRequest === request && !request.declined
     }
 
     private fun takeSelectedRenderer(
@@ -556,6 +582,7 @@ class MessageViewFragment :
     internal fun retireSwipeDocument() {
         swipeJob?.cancel()
         swipeJob = null
+        swipeRequest = null
         passiveOwner = null
         passiveBody?.release()
         passiveBody = null
@@ -656,6 +683,7 @@ class MessageViewFragment :
     }
 
     override fun onStop() {
+        (parentFragment as? MessageViewContainerFragment)?.retireSwipeDocumentFallback(messageReference, this)
         retireSwipeDocument()
         retirePendingEnvelope()
         retirePendingImagePolicy()
@@ -668,6 +696,7 @@ class MessageViewFragment :
     }
 
     override fun onDestroyView() {
+        (parentFragment as? MessageViewContainerFragment)?.retireSwipeDocumentFallback(messageReference, this)
         retireSwipeDocument()
         retirePendingEnvelope()
         retirePendingImagePolicy()

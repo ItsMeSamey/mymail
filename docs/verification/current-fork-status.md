@@ -1,8 +1,16 @@
 # Current fork status
 
+## C172 multipart reader preparation and swipe fallback
+
+Eligible, fully local plain-text and HTML alternatives can now prepare sanitized HTML before selection. A swipe whose passive renderer declines the current target can continue with bounded local preparation. The multipart candidate passed 26 host tests. The combined pager and reader host run passed another 57 tests, with zero failures, errors or skips. Earlier failures and review findings remain recorded.
+
+C171 remains the latest sealed APK producer, with all three artifacts verified on DC. C172 packaging and physical verification are pending. CM refused read-only source preflight at process capacity. C166 remains the last verified personal CM installation. [Evidence and limitations](c172-reader/README.md)
+
 ## C171 stable pending image-consent row
 
-The baseline reproduced a 52-pixel reader-body jump when the remote-image action appeared. Eligible pending messages now reserve an inert row and retain it through selected-header loading. Source review caught and corrected an intermediate collapse; stale message parts and policies retire the row. The candidate passed 149 host tests and Android fixture compilation. Ten retained header frames match C170. Physical geometry and latency remain unverified, and sealed APKs remain C170. [Evidence and limitations](c171-reader/README.md)
+The baseline reproduced a 52-pixel reader-body jump when the remote-image action appeared. Eligible pending messages now retain an inert row through selected-header loading. A changed message part or image policy retires the row. The candidate passed 149 host tests and Android fixture compilation. Ten retained header frames match C170.
+
+Published producer `6b9fc2b` built an 8,048,882-byte optimized unsigned APK and a matching isolated QA pair. QA staging recovered from a disk-space failure using the original compiled APKs. All three passed cloud static checks and reached DC with matching SHA-256 hashes. C171 physical geometry, latency, production signing and installation remain unverified. C166 is the last verified personal CM installation. [Evidence and limitations](c171-reader/README.md)
 
 ## C170 reader preparation and shared chrome
 

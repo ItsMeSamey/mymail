@@ -6,8 +6,23 @@ import android.view.View
 import android.webkit.WebView
 import android.widget.FrameLayout
 import app.smallthings.email.legacy.ui.R
+import app.smallthings.email.legacy.ui.messagelist.MessageListItem
 import app.smallthings.email.legacy.view.MessageWebView
 import app.smallthings.email.legacy.view.WebViewConfigProvider
+
+/** The fragment retires this request when its gesture target, row, generation, or view changes. */
+internal class SwipeDocumentRequest(private val row: MessageListItem, private val generation: Long) {
+    var declined = false
+        private set
+
+    fun matches(row: MessageListItem, generation: Long): Boolean = this.row === row && this.generation == generation
+
+    fun onFailureIfCurrent(isCurrent: Boolean, prepareFallback: () -> Unit) {
+        if (!isCurrent || declined) return
+        declined = true
+        prepareFallback()
+    }
+}
 
 /** The gesture can become a selected read while bounded local MIME is being decoded. */
 internal suspend fun loadCurrentSwipeDocument(

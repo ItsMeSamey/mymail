@@ -127,6 +127,7 @@ class MessageLoaderHelperFactory(
     internal suspend fun prepareLocalReaderDocument(
         reference: MessageReference,
         sourceGeneration: Long,
+        expectedDatabaseId: Long? = null,
         onImagePolicy: ((PreparedReaderImagePolicy) -> Unit)?,
     ): Long? {
         return withContext(readerPreparation) {
@@ -136,6 +137,7 @@ class MessageLoaderHelperFactory(
                 val store = localStoreProvider.existingInstance(reference.accountId) ?: return@withContext null
                 val message = store.getFolder(reference.folderId).getSmallCachedHtmlForReader(reference.uid)
                     ?: return@withContext null
+                if (expectedDatabaseId != null && message.databaseId != expectedDatabaseId) return@withContext null
                 job.ensureActive()
                 val policy = messageReaderHtmlSettingsProvider.create()
                 val extractor = messageViewInfoExtractorFactory.create(policy)

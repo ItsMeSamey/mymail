@@ -21,6 +21,7 @@ import java.util.concurrent.ExecutionException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.koin.core.context.GlobalContext
 import androidx.recyclerview.widget.DiffUtil
@@ -69,12 +70,11 @@ class MessageViewContainerFragment : Fragment() {
 
     private var initialRead: Pair<MessageReference, InitialRead>? = null
     private var preparedImagePolicy: PreparedReaderImagePolicy? = null
-    private val documentPreparation = ReaderPagePreparation { reference ->
-        val generation = ReaderHtmlCache.shared.currentGeneration()
+    private val documentPreparation = ReaderPagePreparation { source ->
         viewLifecycleOwner.lifecycleScope.launch {
             var policy: PreparedReaderImagePolicy? = null
-            loaderFactory.prepareLocalReaderDocument(reference, generation) { policy = it }
-            policy?.let(::publishOwnedPreparedImagePolicy)
+            loaderFactory.prepareLocalReaderDocument(source.reference, source.generation, source.databaseId) { policy = it }
+            if (this.isActive) policy?.let(::publishOwnedPreparedImagePolicy)
         }
     }
     private var tracedSelection: Pair<MessageReference, ReaderOpenQaTrace.Trace>? = null
@@ -151,17 +151,25 @@ class MessageViewContainerFragment : Fragment() {
     }
 
     internal fun ownsReaderDocument(reference: MessageReference): Boolean =
-        isActive && (messageReference == reference || documentPreparation.owns(reference))
+        isActive && (messageReference == reference || readerDocumentSource(reference)?.let(documentPreparation::owns) == true)
 
-    private fun preparePageDocument(reference: MessageReference) {
-        documentPreparation.prepare(reference, fragmentListener.listOwnsPressedDocument(reference))
+    private fun readerDocumentSource(reference: MessageReference): ReaderPagePreparation.Source? {
+        val info = currentMessageList ?: return null
+        val row = info.messageListItems.getOrNull(info.readerMailbox.positionOf(reference)) ?: return null
+        if (row.messageReference != reference) return null
+        return ReaderPagePreparation.Source(reference, row.databaseId, ReaderHtmlCache.shared.currentGeneration())
+    }
+
+    private fun preparePageDocument(source: ReaderPagePreparation.Source, swipeOwned: Boolean = false) {
+        documentPreparation.prepare(source, fragmentListener.listOwnsPressedDocument(source.reference), swipeOwned)
     }
 
     internal fun imagePolicyFor(reference: MessageReference): PreparedReaderImagePolicy? =
         preparedImagePolicy?.takeIf { it.reference == reference && loaderFactory.isCurrentReaderImagePolicy(it) }
 
     private fun publishOwnedPreparedImagePolicy(policy: PreparedReaderImagePolicy) {
-        if (documentPreparation.owns(policy.reference)) publishPreparedImagePolicy(policy)
+        val source = ReaderPagePreparation.Source(policy.reference, policy.databaseId, policy.generation)
+        if (documentPreparation.owns(source)) publishPreparedImagePolicy(policy)
     }
 
     internal fun publishPreparedImagePolicy(policy: PreparedReaderImagePolicy) {
@@ -206,7 +214,9 @@ class MessageViewContainerFragment : Fragment() {
         if (viewPager.offscreenPageLimit != 1) viewPager.offscreenPageLimit = 1
         (activity as? app.smallthings.email.legacy.activity.MessageHomeActivity)?.requestReaderSwipeSpare(this)
         val next = adapter.getMessageReference(viewPager.currentItem + 1) ?: return
-        if (next.accountId == reference.accountId && next.folderId == reference.folderId) preparePageDocument(next)
+        if (next.accountId == reference.accountId && next.folderId == reference.folderId) {
+            readerDocumentSource(next)?.let { preparePageDocument(it) }
+        }
     }
 
     override fun onDestroy() {
@@ -225,6 +235,7 @@ class MessageViewContainerFragment : Fragment() {
     private var listViewModel: MessageListViewModel? = null
     private lateinit var pager: MessageReaderPager
     private val messageListObserver = Observer<MessageListInfo> { info ->
+        documentPreparation.keepCurrentSource(::readerDocumentSource)
         pager.submit(info.readerMailbox)
         childFragmentManager.fragments.filterIsInstance<MessageViewFragment>().forEach { child ->
             if (child.view != null) child.refreshLoadingHeader(info)
@@ -345,6 +356,7 @@ class MessageViewContainerFragment : Fragment() {
         if (swipeReference == reference) return
         val old = swipeReference
         swipeReference = reference
+        old?.let(documentPreparation::retireSwipe)
         childFragmentManager.fragments.filterIsInstance<MessageViewFragment>()
             .firstOrNull { it.view != null && it.ownsSwipeReference(old) }?.retireSwipeDocument()
     }
@@ -355,14 +367,32 @@ class MessageViewContainerFragment : Fragment() {
             page.reference.accountId != messageReference.accountId || page.reference.folderId != messageReference.folderId
         ) {
             keepSwipeTarget(null)
-            documentPreparation.clear()
             return
         }
         keepSwipeTarget(page.reference)
         val child = childFragmentManager.findFragmentByTag("f${page.itemId}") as? MessageViewFragment
         child?.revalidatePendingImagePolicy()
-        val preparingBody = child?.prepareSwipeDocument() == true
-        if (preparingBody || child?.readerLoadStarted == true) documentPreparation.clear() else preparePageDocument(page.reference)
+        if (child?.prepareSwipeDocument() == true || child?.readerLoadStarted == true) return
+        readerDocumentSource(page.reference)?.let { preparePageDocument(it, swipeOwned = true) }
+    }
+
+    internal fun prioritizeSwipeRenderer(source: ReaderPagePreparation.Source) {
+        documentPreparation.prioritizeSwipeRenderer(source)
+    }
+
+    internal fun prepareSwipeDocumentFallback(source: ReaderPagePreparation.Source, owner: MessageViewFragment) {
+        val reference = source.reference
+        if (!viewStateRestored || replacingPages || !isSwipeTarget(reference) || reference == messageReference ||
+            owner.view == null || owner.readerLoadStarted || readerDocumentSource(reference) != source) return
+        val itemId = adapter.getPage(reference)?.itemId ?: return
+        if (childFragmentManager.findFragmentByTag("f${itemId}") !== owner) return
+        preparePageDocument(source, swipeOwned = true)
+    }
+
+    internal fun retireSwipeDocumentFallback(reference: MessageReference, owner: MessageViewFragment) {
+        if (!viewStateRestored || !isSwipeTarget(reference)) return
+        val itemId = adapter.getPage(reference)?.itemId ?: return
+        if (childFragmentManager.findFragmentByTag("f$itemId") === owner) documentPreparation.retireSwipe(reference)
     }
 
     override fun onViewStateRestored(savedInstanceState: Bundle?) {
@@ -389,6 +419,7 @@ class MessageViewContainerFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        keepSwipeTarget(null)
         documentPreparation.clear()
         preparedImagePolicy = null
         retireSelectedPreparation()
@@ -575,24 +606,48 @@ class MessageViewContainerFragment : Fragment() {
 }
 
 /** Both lookahead and swipe settling may request the same optional sanitized HTML. */
-internal class ReaderPagePreparation(private val start: (MessageReference) -> Job) {
-    private var pending: Pair<MessageReference, Job>? = null
+internal class ReaderPagePreparation(private val start: (Source) -> Job) {
+    data class Source(val reference: MessageReference, val databaseId: Long, val generation: Long)
 
-    fun owns(reference: MessageReference): Boolean = pending?.first == reference
+    private class Pending(val source: Source, val job: Job, var swipeOwned: Boolean)
+    private var pending: Pending? = null
 
-    fun prepare(reference: MessageReference, listOwnsDocument: Boolean = false) {
-        if (owns(reference)) return
+    fun owns(source: Source): Boolean = pending?.source == source
+
+    fun prioritizeSwipeRenderer(source: Source) {
+        // Passive admission is narrower than advisory preparation. Keep useful work for the same source.
+        if (!owns(source)) clear()
+    }
+
+    fun prepare(source: Source, listOwnsDocument: Boolean = false, swipeOwned: Boolean = false) {
+        val previous = pending
+        if (previous?.source == source) {
+            if (!swipeOwned) previous.swipeOwned = false
+            return
+        }
         clear()
-        if (!listOwnsDocument) pending = reference to start(reference)
+        if (!listOwnsDocument) pending = Pending(source, start(source), swipeOwned)
     }
 
     fun keepOnly(reference: MessageReference) {
-        if (pending?.first != reference) clear()
+        val previous = pending ?: return
+        if (previous.source.reference == reference) previous.swipeOwned = false else clear()
+    }
+
+    fun keepCurrentSource(current: (MessageReference) -> Source?) {
+        val previous = pending ?: return
+        if (current(previous.source.reference) != previous.source) clear()
+    }
+
+    fun retireSwipe(reference: MessageReference) {
+        val previous = pending ?: return
+        if (previous.swipeOwned && previous.source.reference == reference) clear()
     }
 
     fun clear() {
-        pending?.second?.cancel()
+        val previous = pending
         pending = null
+        previous?.job?.cancel()
     }
 }
 
