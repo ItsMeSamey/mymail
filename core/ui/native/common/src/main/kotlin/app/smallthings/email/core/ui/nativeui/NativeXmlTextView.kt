@@ -28,10 +28,12 @@ open class NativeXmlTextView private constructor(
     context: Context,
     private val xml: XmlText,
     initialColors: NativeXmlTextColors,
-) : NativeText(context, initialColors.windowScheme.pageControls, xml.nativeStyle) {
+) : NativeText(
+    context, initialColors.windowScheme.pageControls, xml.nativeStyle, NativeTextRole.CONTENT, initializeOwnInk = false,
+) {
     @JvmOverloads
     constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = android.R.attr.textViewStyle) :
-        this(context, XmlText(context, attrs, defStyleAttr), NativeXmlTextColors(context))
+        this(context, XmlText(context, attrs, defStyleAttr), NativeXmlTextColors.forInflation(context))
 
     private var ready = false
     private var nativeRefresh = false

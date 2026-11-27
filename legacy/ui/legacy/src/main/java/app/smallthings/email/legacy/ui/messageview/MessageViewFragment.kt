@@ -54,6 +54,7 @@ import app.smallthings.email.compat.core.android.common.activity.CreateDocumentR
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
+import app.smallthings.email.core.ui.nativeui.inflateWithNativeTextColors
 import com.eygraber.uri.toKmpUri
 import app.smallthings.email.legacy.activity.MessageCompose
 import app.smallthings.email.legacy.activity.MessageLoaderHelper
@@ -262,7 +263,7 @@ class MessageViewFragment :
         val adjacentTrace = if (trace == null) pager?.traceForAdjacentInflation(messageReference) else null
         trace?.mark("selected-view-inflate-start")
         adjacentTrace?.mark("adjacent-view-inflate-start")
-        val view = layoutInflater.inflate(R.layout.message, container, false)
+        val view = layoutInflater.inflateWithNativeTextColors(R.layout.message, container, false)
         trace?.mark("selected-view-inflate-complete")
         adjacentTrace?.mark("adjacent-view-inflate-complete")
         readToggleIcons = ReaderToggleIcons(requireContext())

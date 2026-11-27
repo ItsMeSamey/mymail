@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<android.widget.LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:textColor="?android:attr/colorBackground" />
+
+    <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:textColor="?android:attr/colorBackground" />
+
+</android.widget.LinearLayout>
