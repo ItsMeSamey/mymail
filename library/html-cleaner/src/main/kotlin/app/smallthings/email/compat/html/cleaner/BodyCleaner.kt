@@ -90,11 +90,20 @@ internal class BodyCleaner {
         // Sender CSS can change both paint and inherited ink. Only add implicit ink when we
         // can establish that every stylesheet contains layout declarations alone.
         if (areLayoutOnlyStylesheets(stylesheets)) {
-            val checkProse = identifyReaderProse && stylesheets.isEmpty() &&
-                BODY_MARGIN_ATTRIBUTES.all { name ->
-                    !cleanedDocument.body().hasAttr(name) || isZeroHtmlMargin(cleanedDocument.body().attr(name))
-                }
-            markSolidBackgrounds(cleanedDocument.body(), checkProse)
+            val hasBodyResetStylesheet = identifyReaderProse && stylesheets.isNotEmpty() && stylesheets.all {
+                it.parent() === dirtyDocument.head() && isZeroBodyResetStylesheet(it)
+            }
+            val body = cleanedDocument.body()
+            val checkProse = identifyReaderProse && (stylesheets.isEmpty() || hasBodyResetStylesheet) &&
+                BODY_MARGIN_ATTRIBUTES.all { name -> !body.hasAttr(name) || isZeroHtmlMargin(body.attr(name)) }
+            markSolidBackgrounds(body, checkProse)
+            if (hasBodyResetStylesheet && body.hasAttr("data-email-reader-prose")) {
+                // A body stylesheet outranks the reader's default rule. Apply the app-owned
+                // logical inset inline, with the original zero as its non-reader fallback.
+                val existing = body.attr("style").trimEnd().trimEnd(';')
+                body.attr("style", if (existing.isEmpty()) "padding-inline: $READER_GUTTER"
+                    else "$existing; padding-inline: $READER_GUTTER")
+            }
             ReaderWhitePaper.mark(dirtyDocument, cleanedDocument.body())
         }
         return cleanedDocument
@@ -116,6 +125,14 @@ internal class BodyCleaner {
             sources.add(css)
         }
         return sources.all(::isLayoutOnlyStylesheet)
+    }
+
+    private fun isZeroBodyResetStylesheet(stylesheet: Element): Boolean {
+        if (stylesheet.attributes().size() != 0 || stylesheet.childNodeSize() != 1) return false
+        val css = (stylesheet.childNode(0) as? DataNode)?.wholeData ?: return false
+        val reset = ZERO_BODY_RESET.matchEntire(css) ?: return false
+        val declarations = reset.groupValues[1].trim().removeSuffix(";").split(';')
+        return declarations.all { ZERO_RESET_DECLARATION.matches(it.trim()) }
     }
 
     private fun isLayoutOnlyStylesheet(css: String): Boolean {
@@ -251,6 +268,11 @@ internal class BodyCleaner {
             """(?:padding\s*:\s*$ZERO_LENGTH(?:\s+$ZERO_LENGTH){0,3}""" +
                 """|padding-(?:inline|block)\s*:\s*$ZERO_LENGTH(?:\s+$ZERO_LENGTH)?""" +
                 """|padding-(?:left|right|top|bottom|(?:inline|block)-(?:start|end))\s*:\s*$ZERO_LENGTH)""",
+            RegexOption.IGNORE_CASE,
+        )
+        val ZERO_BODY_RESET = Regex("""\s*body\s*\{([^{}]+)\}\s*""", RegexOption.IGNORE_CASE)
+        val ZERO_RESET_DECLARATION = Regex(
+            """(?:margin|padding)\s*:\s*$ZERO_LENGTH(?:\s+$ZERO_LENGTH){0,3}""",
             RegexOption.IGNORE_CASE,
         )
         const val MAX_LAYOUT_STYLESHEETS = 16

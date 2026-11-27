@@ -80,7 +80,13 @@ import org.koin.core.qualifier.named
 object ReaderContentVisualFixtures {
     const val attachmentRecoveryId = "reader-content-attachment-recovery"
     const val newsletterId = "reader-content-newsletter-root"
-    val ids: Set<String> = setOf("reader-content-plain", "reader-content-html", attachmentRecoveryId, newsletterId)
+    const val proseResetId = "reader-content-prose-reset"
+    const val proseInsetControlId = "reader-content-prose-inset-control"
+    val ids: Set<String> = setOf(
+        "reader-content-plain", "reader-content-html", attachmentRecoveryId, newsletterId,
+        proseResetId, proseInsetControlId,
+    )
+    val proseIds = setOf(proseResetId, proseInsetControlId)
 
     fun create(
         host: FragmentActivity,
@@ -90,7 +96,7 @@ object ReaderContentVisualFixtures {
         badgeColor: Int? = null,
     ): Session {
         requireMainThread()
-        require(id in ids && (id == attachmentRecoveryId || id == newsletterId) == (extractedInfo != null))
+        require(id in ids && (id == attachmentRecoveryId || id == newsletterId || id in proseIds) == (extractedInfo != null))
         val session = Session(host, id, extractedInfo, stressPlainWrapping, badgeColor)
         try {
             session.start()
@@ -436,6 +442,20 @@ object ReaderContentVisualFixtures {
                     |body { color: #202124 } .newsletter body {background: #fafafa}
                     |@media(prefers-color-scheme:dark) { .newsletter body {background: #213344; color: #f1f6fa} }
                     |</style></head><body><p>Delivery update</p></body></html>""".trimMargin(),
+            )
+        }
+        val extractor = GlobalContext.get().get<MessageViewInfoExtractorFactory>()
+            .create(HtmlSettings(useDarkMode = dark, useFixedWidthFont = false))
+        return extractor.extractMessageForView(message, null, false).also { check(it.attachments.orEmpty().isEmpty()) }
+    }
+
+    internal fun extractProse(dark: Boolean, authoredInset: Boolean): MessageViewInfo {
+        val horizontalPadding = if (authoredInset) "3px" else "0"
+        val message = readerMessage(html = true).apply {
+            body = TextBody(
+                """<!doctype html><html><head><style>body { margin: 0; padding: 0 $horizontalPadding; }</style></head>
+                    |<body><p style="text-align:left">MMMM left edge</p>
+                    |<p style="text-align:right">Right edge MMMM</p></body></html>""".trimMargin(),
             )
         }
         val extractor = GlobalContext.get().get<MessageViewInfoExtractorFactory>()

@@ -322,11 +322,12 @@ class MessageViewFragment :
             return
         }
         val shell = existing ?: root.findViewById<ViewStub>(R.id.reader_page_loading_header_stub).inflate()
-        shell.findViewById<NativeXmlTextView>(R.id.reader_page_loading_subject).setText(
-            header.subject.takeUnless { it.isNullOrEmpty() } ?: getString(R.string.general_no_subject),
-        )
+        val subject = header.subject.takeUnless { it.isNullOrEmpty() } ?: getString(R.string.general_no_subject)
+        shell.findViewById<NativeXmlTextView>(R.id.reader_page_loading_subject).apply {
+            if (!subject.contentEquals(text)) setText(subject)
+        }
         shell.findViewById<NativeXmlTextView>(R.id.reader_page_loading_correspondent).apply {
-            setText(header.correspondent)
+            if (!header.correspondent.contentEquals(text)) setText(header.correspondent)
             visibility = if (header.correspondent.isBlank()) View.GONE else View.VISIBLE
         }
         shell.visibility = View.VISIBLE

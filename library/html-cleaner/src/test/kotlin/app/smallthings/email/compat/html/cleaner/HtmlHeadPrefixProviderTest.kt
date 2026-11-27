@@ -114,6 +114,51 @@ class HtmlHeadPrefixProviderTest {
     }
 
     @Test
+    fun `body only zero reset stylesheets retain reader prose gutters`() {
+        val processor = HtmlProcessor(setOf("app-root"), withPrefix)
+        val reset = "body { margin: 0; padding: 0 0px; }"
+        val content = "<body><p>Delivery update</p></body>"
+        fun parse(css: String, body: String = content) =
+            org.jsoup.Jsoup.parse(processor.processForDisplay("<head><style>$css</style></head>$body"))
+
+        val positive = parse(reset)
+        assertTrue(positive.body().hasAttr("data-email-reader-prose"))
+        assertEquals("padding-inline: var(--smallthings-email-reader-prose-gutter, 0px)", positive.body().attr("style"))
+        assertEquals(reset, positive.selectFirst("style")?.data())
+        assertEquals("Delivery update", positive.body().text())
+        val inline = parse(reset, "<body style='color:navy; padding-inline-start:0'><p>Mail</p></body>")
+        assertTrue(inline.body().hasAttr("data-email-reader-prose"))
+        assertEquals(
+            "color:navy;padding-inline-start: var(--smallthings-email-reader-prose-gutter, 0px); " +
+                "padding-inline: var(--smallthings-email-reader-prose-gutter, 0px)",
+            inline.body().attr("style"),
+        )
+        val ordinary = org.jsoup.Jsoup.parse(
+            HtmlProcessor(setOf("app-root"), base).processForDisplay("<head><style>$reset</style></head>$content"),
+        )
+        assertFalse(ordinary.body().hasAttr("data-email-reader-prose"))
+        assertFalse(ordinary.body().hasAttr("style"))
+        assertEquals(reset, ordinary.selectFirst("style")?.data())
+        for (css in listOf(
+            "body { margin: 0; padding: 1px; }",
+            "body { padding: 0 !important; }",
+            "$reset p { margin: 0; }",
+            "html body { padding: 0; }",
+            "body.newsletter { padding: 0; }",
+            "body, p { margin: 0; }",
+            "@media (min-width: 200px) { $reset }",
+        )) {
+            val preserved = parse(css)
+            assertFalse(css, preserved.body().hasAttr("data-email-reader-prose"))
+            assertFalse(css, preserved.body().hasAttr("style"))
+            assertEquals(css, preserved.selectFirst("style")?.data())
+        }
+        val structured = parse(reset, "<body><table><tr><td>Delivery update</td></tr></table></body>")
+        assertFalse(structured.body().hasAttr("data-email-reader-prose"))
+        assertFalse(structured.body().hasAttr("style"))
+    }
+
+    @Test
     fun `ordinary sender HTML path never opts in through a prefix-capable provider`() {
         val source = "<html><head><style>body {background: white}</style></head>" +
             "<body><div style=\"background: white\">No authored foreground</div></body></html>"

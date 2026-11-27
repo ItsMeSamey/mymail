@@ -24,6 +24,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.PopupMenu
+import androidx.core.widget.doAfterTextChanged
 import androidx.core.view.descendants
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
@@ -46,6 +47,8 @@ import app.smallthings.email.legacy.mailstore.LocalMessage
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
 import app.smallthings.email.legacy.message.html.DisplayHtml
 import app.smallthings.email.legacy.ui.R
+import app.smallthings.email.legacy.ui.messagelist.MessageListInfo
+import app.smallthings.email.legacy.ui.messagelist.MessageListItem
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
 import app.smallthings.email.legacy.view.NativeReaderAccountBadge
 import app.smallthings.email.legacy.view.ReaderSenderHeading
@@ -98,6 +101,48 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
             setTheme(ThemeR.style.Theme2_Main_DayNight)
             super.onCreate(savedInstanceState)
         }
+    }
+
+    @Test
+    fun pendingHeaderOnlyDispatchesTextChangesForChangedLabels() = exercise {
+        whenever(top.messageHeaderView.visibility).thenReturn(View.GONE)
+        fun bind(subject: String?, sender: String) {
+            val row = mock<MessageListItem>()
+            whenever(row.messageReference).thenReturn(reference)
+            whenever(row.uniqueId).thenReturn(12L)
+            whenever(row.threadCount).thenReturn(1)
+            whenever(row.subject).thenReturn(subject)
+            whenever(row.displayName).thenReturn(sender)
+            reader.refreshLoadingHeader(MessageListInfo(listOf(row), false, false, false, false))
+        }
+        bind(null, "Alice")
+        val shell = top.findViewById<View>(R.id.reader_page_loading_header)
+        val subject = shell.findViewById<TextView>(R.id.reader_page_loading_subject)
+        val sender = shell.findViewById<TextView>(R.id.reader_page_loading_correspondent)
+        assertEquals(host.getString(R.string.general_no_subject), subject.text.toString())
+        var subjectWrites = 0
+        var senderWrites = 0
+        subject.doAfterTextChanged { subjectWrites++ }
+        sender.doAfterTextChanged { senderWrites++ }
+
+        bind("", "Alice")
+        assertEquals(0, subjectWrites)
+        assertEquals(0, senderWrites)
+        bind("Updated", "Alice")
+        assertEquals("Updated", subject.text.toString())
+        assertEquals(1, subjectWrites)
+        assertEquals(0, senderWrites)
+        bind("Updated", "")
+        assertEquals(View.GONE, sender.visibility)
+        assertEquals(1, senderWrites)
+        reader.refreshLoadingHeader(null)
+        assertEquals(View.GONE, shell.visibility)
+        bind("Updated", "Ben")
+        assertEquals(View.VISIBLE, shell.visibility)
+        assertEquals(View.VISIBLE, sender.visibility)
+        assertEquals("Ben", sender.text.toString())
+        assertEquals(1, subjectWrites)
+        assertEquals(2, senderWrites)
     }
 
     @Test
@@ -1051,9 +1096,9 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
 
     private class Session(
         val host: Host,
-        private val reader: MessageViewFragment,
+        val reader: MessageViewFragment,
         private val loader: MessageLoaderHelper,
-        private val reference: MessageReference,
+        val reference: MessageReference,
         private val account: LegacyAccount,
         readerModel: MessageReaderViewContract.ViewModel<Part>,
     ) {

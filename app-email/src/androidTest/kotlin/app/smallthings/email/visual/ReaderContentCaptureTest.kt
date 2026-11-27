@@ -64,6 +64,7 @@ class ReaderContentCaptureTest {
         check(id in ReaderContentVisualFixtures.ids)
         val recovery = id == ReaderContentVisualFixtures.attachmentRecoveryId
         val newsletter = id == ReaderContentVisualFixtures.newsletterId
+        val prose = id in ReaderContentVisualFixtures.proseIds
         val largeText = args.getString("visualReaderLargeText") == "true"
         val badgeAccent = args.getString("visualReaderBadgeAccent")
         val badgeColor = when (badgeAccent) {
@@ -74,6 +75,7 @@ class ReaderContentCaptureTest {
         }
         check(badgeColor == null || (largeText && id == "reader-content-plain"))
         check(!newsletter || !largeText)
+        check(!prose || largeText)
         val systemScale = Resources.getSystem().configuration.fontScale
         if (largeText) {
             check(IsolatedVisualDisplay.isActive() && !recovery)
@@ -83,7 +85,7 @@ class ReaderContentCaptureTest {
         }
         val appScale = instrumentation.targetContext.applicationContext.resources.configuration.fontScale
         val theme = when {
-            recovery || newsletter -> {
+            recovery || newsletter || prose -> {
                 check(IsolatedVisualDisplay.isActive())
                 checkNotNull(args.getString("visualTheme"))
             }
@@ -138,8 +140,14 @@ class ReaderContentCaptureTest {
                 )
             }
             for (phase in phases) {
-                val info = if (newsletter) ReaderContentVisualFixtures.extractNewsletter(theme == "dark")
-                    else phase?.let { checkNotNull(attachmentRecovery).extract(it) }
+                val info = when {
+                    newsletter -> ReaderContentVisualFixtures.extractNewsletter(theme == "dark")
+                    prose -> ReaderContentVisualFixtures.extractProse(
+                        dark = theme == "dark",
+                        authoredInset = id == ReaderContentVisualFixtures.proseInsetControlId,
+                    )
+                    else -> phase?.let { checkNotNull(attachmentRecovery).extract(it) }
+                }
                 val expectedRows = info?.attachments.orEmpty().count { !it.inlineAttachment }
                 capture.onMain {
                     val created = ReaderContentVisualFixtures.create(
@@ -251,6 +259,10 @@ class ReaderContentCaptureTest {
                     check(witness.getDouble("contrast") >= 4.5)
                 }
                 if (bodyBounds != null) {
+                    if (prose) {
+                        val after = capture.onMain { readerBodyBounds(activity, checkNotNull(fixture)) }
+                        check(bodyBounds == after) { "Prose body bounds changed during capture" }
+                    }
                     val palette = capture.onMain {
                         val reader = checkNotNull(fixture).view
                         val body = reader.findViewById<MessageWebView>(R.id.message_content)
@@ -258,10 +270,15 @@ class ReaderContentCaptureTest {
                     }
                     val gutters = measureInkGutters(png, bodyBounds, palette)
                     val density = capture.onMain { activity.resources.displayMetrics.density }
-                    if (id == "reader-content-plain") {
+                    if (id == "reader-content-plain" || prose) {
                         val minimum = (8 * density).roundToInt()
-                        check(gutters.first >= minimum && gutters.second >= minimum) {
-                            "Plain-text ink gutters ${gutters.first}px / ${gutters.second}px, expected at least ${minimum}px"
+                        val expected = if (id == ReaderContentVisualFixtures.proseInsetControlId) {
+                            gutters.first < minimum && gutters.second < minimum
+                        } else {
+                            gutters.first >= minimum && gutters.second >= minimum
+                        }
+                        check(expected) {
+                            "Unexpected ink gutters for $id: ${gutters.first}px / ${gutters.second}px at threshold ${minimum}px"
                         }
                     }
                     instrumentation.sendStatus(0, Bundle().apply {
