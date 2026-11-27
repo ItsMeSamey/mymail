@@ -1,5 +1,9 @@
 # Current verification increment
 
+## C180 passive rendering correction
+
+The passive reader now returns its own prepared HTML for Chromium’s exact empty metadata request, fixing the code path that produced the captured WebView error page. The reproduced host failure now passes, with all 68 focused checks passing. UI is pinned to published `5fd1733a`. Physical content, swipe geometry and performance still require qualification; personal CM remains C177 and isolated QA C178. [Evidence and remaining work](c180-reader/README.md)
+
 ## C179 crypto recovery and C178 rendered diagnosis
 
 The crypto recovery candidate passes 90 focused host tests after five observed baseline failures. The actual C178 held-swipe capture exposes a blocked inline HTML document and a WebView error page; the expected message body is absent. That rendering defect remains open. Personal CM is C177, with data/signing/grants preserved; isolated QA is C178. [Crypto evidence](c179-crypto/README.md) · [Rendered failure](c178-reader/README.md)

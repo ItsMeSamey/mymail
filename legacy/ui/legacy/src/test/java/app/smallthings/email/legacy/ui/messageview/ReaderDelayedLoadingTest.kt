@@ -233,7 +233,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
 
     private enum class HeldRowCase {
         READING, DISPLAYED, REPEATED, CANCEL, REPLACED, OLD_GENERATION, ENCRYPTED, STALE_POLICY, LATE_CANCEL,
-        DIRECT_BIND,
+        DIRECT_BIND, UNPROJECTABLE,
     }
 
     @Test
@@ -265,6 +265,11 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
 
     @Test
     fun heldReaderFixtureCanBindDirectly() = exercise { checkHeldRow(HeldRowCase.DIRECT_BIND) }
+
+    @Test
+    fun unprojectableHeldReaderKeepsItsNativePreviewWithoutNavigating() = exercise {
+        checkHeldRow(HeldRowCase.UNPROJECTABLE)
+    }
 
     private fun Session.checkHeldRow(mode: HeldRowCase) {
         // Robolectric has no AndroidX provider for the optional darkening API. Keep the real renderer,
@@ -330,7 +335,10 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
             ShowPictures.NEVER, true,
         )
         val contentMarker = "held-replacement-body"
-        val reply = MessageLoaderHelperFactory.NeighborDocument("<p>$contentMarker</p>", 71L, policy)
+        val paragraph = "<p>$contentMarker</p>"
+        val html = if (mode == HeldRowCase.UNPROJECTABLE) paragraph else
+            "<html><head></head><body>$paragraph</body></html>"
+        val reply = MessageLoaderHelperFactory.NeighborDocument(html, 71L, policy)
         val finishRead = CompletableDeferred<Unit>()
         runBlocking {
             whenever(loaderFactory.neighborDocument(reference, 317L, generation)) doSuspendableAnswer {
@@ -395,7 +403,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
             assertSame(finalRow, ReflectionHelpers.getField<MessageListItem>(page, "pendingRow"))
             val expected = when (mode) {
                 HeldRowCase.READING, HeldRowCase.DISPLAYED, HeldRowCase.REPEATED,
-                HeldRowCase.STALE_POLICY, HeldRowCase.LATE_CANCEL -> 1
+                HeldRowCase.STALE_POLICY, HeldRowCase.LATE_CANCEL, HeldRowCase.UNPROJECTABLE -> 1
                 else -> 0
             }
             val target = reference
@@ -419,8 +427,9 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
             advance(16)
             val checked = expected == 1 && mode != HeldRowCase.LATE_CANCEL
             verify(loaderFactory, if (checked) atLeastOnce() else never()).isCurrentReaderImagePolicy(same(policy))
-            val accepted = checked && mode != HeldRowCase.STALE_POLICY
-            verify(parent, times(if (accepted) 1 else 0)).publishPreparedImagePolicy(policy)
+            val policyAccepted = checked && mode != HeldRowCase.STALE_POLICY
+            val accepted = policyAccepted && mode != HeldRowCase.UNPROJECTABLE
+            verify(parent, times(if (policyAccepted) 1 else 0)).publishPreparedImagePolicy(policy)
             val renderers = (0 until slot.childCount).map(slot::getChildAt).filterIsInstance<MessageWebView>()
             if (accepted) {
                 verify(parent, never()).prepareSwipeDocumentFallback(any(), any())
@@ -433,6 +442,18 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                 assertTrue(navigation.data.contains(contentMarker))
                 assertTrue(active.settings.blockNetworkLoads)
                 assertEquals(View.INVISIBLE, active.visibility)
+            } else if (mode == HeldRowCase.UNPROJECTABLE) {
+                verify(parent).prepareSwipeDocumentFallback(argThat {
+                    this.reference == target && databaseId == 317L && this.generation == generation
+                }, same(page))
+                assertTrue(renderers.isEmpty())
+                assertFalse(page.holdsSwipeRenderer)
+                val released = checkNotNull(oldLease)
+                assertNull(shadowOf(released).lastLoadDataWithBaseURL)
+                assertTrue(root.findViewById<View>(R.id.header_container).isShown)
+                val cover = root.findViewById<TextView>(R.id.reader_pending_excerpt)
+                assertTrue(cover.isShown)
+                assertEquals("New", cover.text.toString())
             } else {
                 assertTrue(renderers.isEmpty())
                 assertTrue(pool.hasReady)

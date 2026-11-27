@@ -20,6 +20,7 @@ import app.smallthings.email.legacy.mailstore.AttachmentResolver
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.view.MessageWebView.OnPageFinishedListener
 import app.smallthings.email.legacy.logging.Log
+import java.io.ByteArrayInputStream
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicIntegerArray
 
@@ -38,10 +39,22 @@ class LegacyMailWebViewClient(
     @Volatile private var resolver = attachmentResolver
     @Volatile private var retired = false
     @Volatile internal var passive = false
-    @Volatile private var passiveMainFrameObservation: ((WebView, Uri) -> Unit)? = null
+    @Volatile private var passiveInlineDocument: PassiveInlineDocument? = null
+    @Volatile private var passiveMainFrameObservation: ((WebView, Uri, Boolean) -> Unit)? = null
     internal var onReaderCommit: ((String) -> Unit)? = null
 
+    @MainThread
+    internal fun expectPassiveInlineDocument(web: WebView, html: String) {
+        passiveInlineDocument = PassiveInlineDocument(web, html)
+    }
+
+    @MainThread
+    internal fun retirePassiveInlineDocument() {
+        passiveInlineDocument = null
+    }
+
     internal fun retire() {
+        retirePassiveInlineDocument()
         retired = true
         passiveMainFrameObservation = null
         resolver = null
@@ -106,11 +119,16 @@ class LegacyMailWebViewClient(
         val expected = Uri.parse(expectedUrl)
         val main = Handler(Looper.getMainLooper())
         val reports = AtomicIntegerArray(PassiveMainFrameKind.entries.size)
-        passiveMainFrameObservation = { web, uri ->
-            val kind = if (uri == expected) PassiveMainFrameKind.EXPECTED else when (uri.scheme?.lowercase(Locale.ROOT)) {
-                "about", "data", "file", "content", "blob", "cid" -> PassiveMainFrameKind.OTHER_LOCAL
-                "http", "https", "ftp", "ws", "wss" -> PassiveMainFrameKind.REMOTE
-                else -> PassiveMainFrameKind.OTHER
+        passiveMainFrameObservation = { web, uri, served ->
+            val kind = when {
+                served -> PassiveMainFrameKind.SERVED_INLINE
+                uri == INLINE_METADATA_URL -> PassiveMainFrameKind.EMPTY_INLINE
+                uri == expected -> PassiveMainFrameKind.EXPECTED
+                else -> when (uri.scheme?.lowercase(Locale.ROOT)) {
+                    "about", "data", "file", "content", "blob", "cid" -> PassiveMainFrameKind.OTHER_LOCAL
+                    "http", "https", "ftp", "ws", "wss" -> PassiveMainFrameKind.REMOTE
+                    else -> PassiveMainFrameKind.OTHER
+                }
             }
             val previous = reports.getAndUpdate(kind.ordinal) { minOf(it + 1, QA_MAIN_FRAME_REPORT_LIMIT) }
             if (previous < QA_MAIN_FRAME_REPORT_LIMIT) {
@@ -124,10 +142,11 @@ class LegacyMailWebViewClient(
     override fun shouldInterceptRequest(webView: WebView, request: WebResourceRequest): WebResourceResponse? {
         if (retired) return RESULT_DUMMY_RESPONSE
         if (passive) {
-            passiveMainFrameObservation?.let { observe ->
-                if (request.isForMainFrame) observe(webView, request.url)
-            }
-            return RESULT_DUMMY_RESPONSE
+            if (!request.isForMainFrame) return RESULT_DUMMY_RESPONSE
+            val uri = request.url
+            val response = passiveInlineResponse(webView, request, uri)
+            passiveMainFrameObservation?.invoke(webView, uri, response != null)
+            return response ?: RESULT_DUMMY_RESPONSE
         }
         val uri = request.url
 
@@ -136,6 +155,24 @@ class LegacyMailWebViewClient(
         } else {
             RESULT_DO_NOT_INTERCEPT
         }
+    }
+
+    private fun passiveInlineResponse(web: WebView, request: WebResourceRequest, uri: Uri): WebResourceResponse? {
+        val document = passiveInlineDocument ?: return null
+        if (document.renderer !== web || uri != INLINE_METADATA_URL || request.method != "GET" || request.isRedirect) {
+            return null
+        }
+
+        val bytes = document.bytes
+        if (passiveInlineDocument !== document || retired || !passive) return null
+        return WebResourceResponse("text/html", "utf-8", ByteArrayInputStream(bytes)).apply {
+            addCacheControlHeader()
+        }
+    }
+
+    private class PassiveInlineDocument(val renderer: WebView, html: String) {
+        // Conversion runs only on WebView's interception worker, and each response gets its own stream.
+        val bytes: ByteArray by lazy { html.toByteArray(Charsets.UTF_8) }
     }
 
     private fun handleCidUri(uri: Uri, webView: WebView): WebResourceResponse {
@@ -181,6 +218,8 @@ class LegacyMailWebViewClient(
     }
 
     private enum class PassiveMainFrameKind(val phase: String) {
+        SERVED_INLINE("qa-passive-main-frame-served-inline"),
+        EMPTY_INLINE("qa-passive-main-frame-empty-inline"),
         EXPECTED("qa-passive-main-frame-expected"),
         OTHER_LOCAL("qa-passive-main-frame-other-local"),
         REMOTE("qa-passive-main-frame-remote"),
@@ -191,6 +230,9 @@ class LegacyMailWebViewClient(
         private const val QA_MAIN_FRAME_REPORT_LIMIT = 8
         private const val CID_SCHEME = "cid"
         private const val FILE_SCHEME = "file"
+
+        // Chromium keeps the inline body separate from this non-data-base navigation URL.
+        private val INLINE_METADATA_URL = Uri.parse("data:text/html;charset=utf-8;base64,")
 
         private val RESULT_DO_NOT_INTERCEPT: WebResourceResponse? = null
         private val RESULT_DUMMY_RESPONSE = WebResourceResponse(null, null, null)

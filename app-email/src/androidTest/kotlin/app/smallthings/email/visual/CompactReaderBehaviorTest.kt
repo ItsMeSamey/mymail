@@ -77,6 +77,8 @@ class CompactReaderBehaviorTest {
         }
         val plainBranch = "Compact alternative plain branch marker."
         val externalImageNeighbor = multipartMode != null || id == "reader-compact-external-image-ltr"
+        val plainNeighbor = !externalImageNeighbor
+        val observesPassiveRenderer = multipartMode != null || plainNeighbor
         check(externalImageNeighbor || id in setOf("reader-compact-ltr", "reader-compact-rtl", "reader-compact-rtl-2x"))
         val imageGeometry = if (externalImageNeighbor && overflowConsent) {
             "overflow-equal"
@@ -152,8 +154,10 @@ class CompactReaderBehaviorTest {
                 var spareResetsCommitted = 0
                 var spareCheckouts = 0
                 val poolPhases = linkedSetOf<String>()
+                // Counts reset per gesture, while the producer caps each client separately.
+                // Two binds on one renderer could contribute up to 16. The held witness conservatively caps at 8.
                 val passiveMainFrames = mutableMapOf<WebView, MutableMap<String, Int>>()
-                if (multipartMode != null) ins.runOnMainSync {
+                if (observesPassiveRenderer) ins.runOnMainSync {
                     ReaderOpenQaTrace.observeForQa { _, phase, renderer, _, _ ->
                         if (renderer != null && phase.startsWith("qa-passive-main-frame-")) {
                             val counts = passiveMainFrames.getOrPut(renderer) { mutableMapOf() }
@@ -401,12 +405,17 @@ class CompactReaderBehaviorTest {
                         }
                         touch(MotionEvent.ACTION_DOWN, .9f)
                     }
+                    val blockedMainFrameKinds = listOf("empty-inline", "expected", "other-local", "remote", "other")
+                    fun mainFrameCount(web: WebView, kind: String) =
+                        passiveMainFrames[web]?.get("qa-passive-main-frame-$kind") ?: 0
+                    fun blockedMainFrames(web: WebView) = blockedMainFrameKinds.sumOf { mainFrameCount(web, it) }
+                    fun hasExactInlineReceipt(web: WebView) =
+                        mainFrameCount(web, "served-inline") in 1..PASSIVE_TRACE_CAP && blockedMainFrames(web) == 0
                     fun mainFrameObservation(web: WebView): String {
-                        val counts = passiveMainFrames[web]
-                        val evidence = listOf("expected", "other-local", "remote", "other").joinToString(" ") { kind ->
-                            "$kind=${counts?.get("qa-passive-main-frame-$kind") ?: 0}"
+                        val evidence = (listOf("served-inline") + blockedMainFrameKinds).joinToString(" ") { kind ->
+                            "$kind=${mainFrameCount(web, kind)}"
                         }
-                        return "blockedPassiveMainFrames(capPerKind=8 $evidence)"
+                        return "passiveMainFrames(capPerKind=$PASSIVE_TRACE_CAP $evidence)"
                     }
                     fun heldDiagnostic(): String = c.onMain {
                         val destination = if (destinationIsNext) 1 else 0
@@ -444,7 +453,7 @@ class CompactReaderBehaviorTest {
                             }
                         }
                     }
-                    fun readPending(requireMatchingUrl: Boolean): PendingReader? {
+                    fun readPending(requireOwnedDocument: Boolean): PendingReader? {
                         val page = pageWith(R.id.subject, nextSubject) ?: return null
                         val header = page.findViewById<ViewGroup>(R.id.header_container)
                         val sender = header.findViewById<TextView>(R.id.from)
@@ -455,16 +464,21 @@ class CompactReaderBehaviorTest {
                                 toolbar.isOverflowMenuShowing)) return null
                         val consent = if (externalImageNeighbor && !overflowConsent) consentOn(page) else null
                         val visibleRenderers = page.descendants.filterIsInstance<MessageWebView>().filter(::visible).toList()
-                        if (multipartMode != null && visibleRenderers.size > 1) return null
+                        if (observesPassiveRenderer && visibleRenderers.size > 1) return null
                         val web = visibleRenderers.singleOrNull()
                         if (web != null) {
-                            val document = web.committedReaderDocumentUrl
-                            if (document == null || (requireMatchingUrl && web.url != document) ||
-                                !web.settings.blockNetworkLoads
-                            ) return null
-                            if (multipartMode != null && (web.parent !== page.findViewById<View>(R.id.reader_body_slot) ||
+                            val document = web.committedReaderDocumentUrl?.takeIf { it.startsWith(READER_DOCUMENT_TOKEN) } ?: return null
+                            if (!web.settings.blockNetworkLoads) return null
+                            if (requireOwnedDocument) {
+                                val publicUrl = web.url
+                                val sameInlineSource = web.originalUrl == document && hasExactInlineReceipt(web)
+                                if (multipartMode == "passive-handoff" && !sameInlineSource) return null
+                                if (publicUrl != document && (!observesPassiveRenderer || publicUrl != PASSIVE_INLINE_SENTINEL ||
+                                        !sameInlineSource)) return null
+                            }
+                            if (observesPassiveRenderer && (web.parent !== page.findViewById<View>(R.id.reader_body_slot) ||
                                     visible(page.findViewById(R.id.reader_pending_excerpt)))) return null
-                            return PendingReader(page, readerGeometry(page, web), web, consent)
+                            return PendingReader(page, readerGeometry(page, web), web, consent, document)
                         }
                         // Find the body text without depending on a resource absent from the baseline.
                         val preview = page.descendants.filterIsInstance<TextView>().singleOrNull {
@@ -481,31 +495,57 @@ class CompactReaderBehaviorTest {
                         ) return null
                         return PendingReader(page, readerGeometry(page, preview), null, consent)
                     }
-                    fun readRequiredPending(requireMatchingUrl: Boolean = true): PendingReader? =
-                        readPending(requireMatchingUrl)?.takeIf { pending ->
-                            if (multipartMode == null) return@takeIf true
-                            if (!overflowConsent) {
+                    fun readRequiredPending(requireOwnedDocument: Boolean = true): PendingReader? =
+                        readPending(requireOwnedDocument)?.takeIf { pending ->
+                            if (multipartMode != null && !overflowConsent) {
                                 val consent = pending.consent ?: return@takeIf false
                                 if (consent.enabled || consent.clickable || consent.height <= 0) return@takeIf false
                             }
                             val web = pending.web
-                            if (multipartMode == "baseline-native") web == null else web != null &&
-                                !web.isFocusable && !web.isLongClickable &&
-                                web.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                            when {
+                                multipartMode == "baseline-native" -> web == null
+                                web == null -> multipartMode == null
+                                observesPassiveRenderer -> !web.isFocusable && !web.isLongClickable &&
+                                    web.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                                else -> true
+                            }
                         }
+                    fun verifyHeldInlineBody(expected: PendingReader): HeldInlineWitness {
+                        val web = checkNotNull(expected.web)
+                        val token = checkNotNull(expected.document)
+                        fun ownsDocument(): Boolean {
+                            IsolatedVisualDisplay.checkActivity(home)
+                            val current = readRequiredPending() ?: return false
+                            return current.page === expected.page && current.web === web && current.document == token &&
+                                current.geometry == expected.geometry && current.consent == expected.consent
+                        }
+                        val html = probeBodyText(c, web, nextBody, ::ownsDocument)
+                        val alternate = if (multipartMode == "passive-handoff") {
+                            probeBodyText(c, web, plainBranch, ::ownsDocument)
+                        } else null
+                        val origin = probeBodyText(c, web, PerfMail.BLOCKEDIMAGE.text, ::ownsDocument)
+                        check(html == 1 && (alternate == null || alternate == 0) && origin == 0) {
+                            "Held inline body text mismatch target=$html alternate=$alternate origin=$origin"
+                        }
+                        return c.onMain {
+                            check(ownsDocument())
+                            HeldInlineWitness(token, if (web.url == token) "token" else "inline-sentinel",
+                                mainFrameCount(web, "served-inline"), blockedMainFrames(web), html, alternate, origin)
+                        }
+                    }
                     fun probeHeldUrlMismatch(phase: String): String {
-                        if (multipartMode != "passive-handoff") return ""
+                        if (multipartMode != "passive-handoff" && !plainNeighbor) return ""
                         return runCatching {
                             val (pending, web, document) = c.onMain {
                                 IsolatedVisualDisplay.checkActivity(home)
-                                val observed = readRequiredPending(requireMatchingUrl = false) ?: return@onMain null
+                                val observed = readRequiredPending(requireOwnedDocument = false) ?: return@onMain null
                                 val renderer = observed.web ?: return@onMain null
                                 val token = renderer.committedReaderDocumentUrl ?: return@onMain null
-                                Triple(observed, renderer, token).takeIf { renderer.url != token }
+                                Triple(observed, renderer, token).takeIf { renderer.url != token || !hasExactInlineReceipt(renderer) }
                             } ?: return " providerUrlMismatchProbe=not-eligible"
 
                             fun ownsDocument(): Boolean {
-                                val current = readRequiredPending(requireMatchingUrl = false)
+                                val current = readRequiredPending(requireOwnedDocument = false)
                                 return current != null && current.page === pending.page && current.web === web &&
                                     web.committedReaderDocumentUrl == document
                             }
@@ -570,7 +610,7 @@ class CompactReaderBehaviorTest {
                                     heldDiagnostic() + probeHeldUrlMismatch("cancelled")
                             }, read = { readRequiredPending() })
                             check(!seen(nextUid))
-                            val document = held.web?.let { verifyBody(c, home, held.page, nextBody, it, plainBranch) }
+                            val document = held.web?.let { verifyHeldInlineBody(held) }
                             // Return below the pager commit threshold while keeping the same target and pointer.
                             moveBetween(heldAt, cancelAt)
                             held to document
@@ -594,13 +634,14 @@ class CompactReaderBehaviorTest {
                     beginDrag()
                     var released = false
                     var passiveDocument: String? = null
+                    var retriedInline: HeldInlineWitness? = null
                     val pending: PendingReader
                     try {
                         moveBetween(.9f, heldAt)
                         val exposed = await(
                             c,
                             onTimeout = { "Neighbor did not expose its pending header, body and image-policy geometry" +
-                                if (multipartMode != null) heldDiagnostic() + probeHeldUrlMismatch("retry") else "" },
+                                if (observesPassiveRenderer) heldDiagnostic() + probeHeldUrlMismatch("retry") else "" },
                             read = { readRequiredPending() },
                         )
                         if (multipartMode == "baseline-native") {
@@ -612,16 +653,23 @@ class CompactReaderBehaviorTest {
                         }
                         check(!seen(nextUid))
                         c.captureActivity(home, "$id-loading-shell")
-                        pending = c.onMain { checkNotNull(readRequiredPending()) }
-                        check(pending.page === exposed.page && pending.geometry == exposed.geometry)
-                        check(pending.consent == exposed.consent)
-                        pending.web?.let { web ->
-                            passiveDocument = verifyBody(c, home, pending.page, nextBody, web,
-                                plainBranch.takeIf { multipartMode != null })
+                        pending = if (plainNeighbor && exposed.web == null) {
+                            await(c, onTimeout = { "Plain neighbor changed its visible body during capture" +
+                                heldDiagnostic() + probeHeldUrlMismatch("retry") }) { readRequiredPending() }
+                        } else c.onMain { checkNotNull(readRequiredPending()) }
+                        check(pending.page === exposed.page && pending.geometry == exposed.geometry && pending.consent == exposed.consent)
+                        if (!plainNeighbor || exposed.web != null) {
+                            check(pending.web === exposed.web && pending.document == exposed.document)
                         }
                         if (multipartMode == "passive-handoff") {
-                            val (previous, document) = checkNotNull(cancelled)
-                            check(pending.web === previous.web && passiveDocument != null && passiveDocument != document)
+                            val (previous, previousInline) = checkNotNull(cancelled)
+                            val inline = verifyHeldInlineBody(pending)
+                            check(pending.web === previous.web && inline.token != checkNotNull(previousInline).token)
+                            retriedInline = inline
+                            passiveDocument = inline.token
+                        } else if (pending.web != null) {
+                            passiveDocument = if (plainNeighbor) verifyHeldInlineBody(pending).token else
+                                verifyBody(c, home, pending.page, nextBody, pending.web)
                         }
                         check(!seen(nextUid))
                         touch(MotionEvent.ACTION_UP, heldAt)
@@ -632,13 +680,17 @@ class CompactReaderBehaviorTest {
                     val next = await(c) { pageWith(R.id.subject, nextSubject)?.takeIf {
                         val web = it.findViewById<MessageWebView>(R.id.message_content)
                         val document = web?.committedReaderDocumentUrl
-                        val exclusive = multipartMode == null || it.descendants.filterIsInstance<MessageWebView>()
+                        val exclusive = !observesPassiveRenderer || it.descendants.filterIsInstance<MessageWebView>()
                             .singleOrNull(::visible) === web
                         web != null && document != null && visible(web) && web.url == document && web.progress == 100 &&
                             exclusive && web.contentHeight > 0 && heading(nextSender) != null &&
                             !visible(it.findViewById(R.id.reader_pending_excerpt))
                     } }
-                    val activeDocument = verifyBody(c, home, next, nextBody, excludedMarker = plainBranch.takeIf { multipartMode != null })
+                    val activeDocument = verifyBody(c, home, next, nextBody, excludedMarkers = when {
+                        multipartMode != null -> listOf(plainBranch, PerfMail.BLOCKEDIMAGE.text)
+                        plainNeighbor -> listOf(PerfMail.BLOCKEDIMAGE.text)
+                        else -> emptyList()
+                    })
                     val handoff = c.onMain {
                         val active = checkNotNull(next.findViewById<MessageWebView>(R.id.message_content))
                         when {
@@ -699,6 +751,8 @@ class CompactReaderBehaviorTest {
                         putString("compactReader", "selector=$id header=true pendingUnread=true settled=true geometry=$settled back=true")
                         if (multipartMode != null) putString("compactReaderMultipart", "mode=$multipartMode cancelledUnread=true " +
                             "sameTargetRetry=true htmlPartOnly=true imageConsentInertWhilePending=true handoff=$handoff")
+                        if (multipartMode == "passive-handoff") putString("compactReaderPassiveInline",
+                            "cancelled=${checkNotNull(cancelled?.second).receipt()} retry=${checkNotNull(retriedInline).receipt()}")
                         if (overflowConsent) putString("compactReaderConsent", "placement=overflow pendingTargetAction=false " +
                             "popupActionEnabled=true popupActionActivated=false popupOwner=${if (externalImageNeighbor) "neighbor" else "initial"}")
                     })
@@ -706,7 +760,7 @@ class CompactReaderBehaviorTest {
             }
         } finally {
             try {
-                if (multipartMode != null) ins.runOnMainSync { ReaderOpenQaTrace.observeForQa(null) }
+                if (observesPassiveRenderer) ins.runOnMainSync { ReaderOpenQaTrace.observeForQa(null) }
                 noActivity()
             } finally { session.close() }
             if (palette != null) {
@@ -728,7 +782,20 @@ class CompactReaderBehaviorTest {
         val geometry: ReaderGeometry,
         val web: MessageWebView?,
         val consent: ConsentWitness?,
+        val document: String? = null,
     )
+
+    private data class HeldInlineWitness(
+        val token: String,
+        val publicUrlKind: String,
+        val served: Int,
+        val blocked: Int,
+        val html: Int,
+        val alternate: Int?,
+        val origin: Int,
+    ) {
+        fun receipt() = "$publicUrlKind,served=$served,blocked=$blocked,html=$html,plain=${checkNotNull(alternate)},origin=$origin"
+    }
 
     private data class ConsentWitness(val view: View, val height: Int, val enabled: Boolean, val clickable: Boolean)
 
@@ -937,7 +1004,7 @@ class CompactReaderBehaviorTest {
         page: View,
         marker: String,
         expectedWebView: MessageWebView? = null,
-        excludedMarker: String? = null,
+        excludedMarkers: List<String> = emptyList(),
     ): String {
         fun ownsWeb(view: MessageWebView) =
             generateSequence(view as View) { it.parent as? View }.any { it === page }
@@ -968,13 +1035,19 @@ class CompactReaderBehaviorTest {
             }
         }
         check(find(marker) > 0) { "Expected body marker missing: $marker" }
-        if (excludedMarker != null) check(find(excludedMarker) == 0) { "Unexpected MIME branch: $excludedMarker" }
+        excludedMarkers.forEach { check(find(it) == 0) { "Unexpected body marker: $it" } }
         c.onMain {
             IsolatedVisualDisplay.checkActivity(home)
             check(home.window.decorView.hasWindowFocus() && visible(web) && web.url == document &&
                 web.committedReaderDocumentUrl == document && ownsWeb(web))
         }
         return document
+    }
+
+    private companion object {
+        const val READER_DOCUMENT_TOKEN = "about:blank?email-reader="
+        const val PASSIVE_INLINE_SENTINEL = "data:text/html;charset=utf-8;base64,"
+        const val PASSIVE_TRACE_CAP = 8
     }
 
     private fun visible(view: View?) = view != null && view.isShown && view.isAttachedToWindow && view.getGlobalVisibleRect(Rect())
