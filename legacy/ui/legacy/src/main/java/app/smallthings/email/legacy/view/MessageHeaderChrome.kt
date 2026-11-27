@@ -54,7 +54,7 @@ class MessageHeaderChrome(private val header: MessageHeader, private val fonts: 
             bottomMargin = inset / 2
             group.layoutParams = this
         }
-        ui.text(header, R.id.account_name, NativeTypographyRole.LABEL_LARGE, fonts.messageViewAccountName)
+        header.findViewById<NativeReaderAccountBadge>(R.id.account_name)?.let { bindAccountBadge(it, ui) }
         ui.text(header, R.id.subject, NativeTypographyRole.TITLE_LARGE, fonts.messageViewSubject)
         ui.text(header, R.id.from, NativeTypographyRole.BODY_LARGE, fonts.messageViewSender)
         ui.text(header, R.id.date, NativeTypographyRole.BODY_SMALL, fonts.messageViewDate)
@@ -71,6 +71,11 @@ class MessageHeaderChrome(private val header: MessageHeader, private val fonts: 
         header.findViewById<View>(R.id.participants_container).foreground = controls.background(radius = 0)
         header.findViewById<ViewGroup>(R.id.attachment_summary_container)?.let { bindAttachmentSummary(it, ui) }
         // Account chip, star selection and crypto icon retain their existing semantic colors.
+    }
+
+    @JvmOverloads
+    fun bindAccountBadge(badge: NativeReaderAccountBadge, ui: ReverbUiEnvironment = badge.context.reverbUiEnvironment()) {
+        ui.text(badge, R.id.account_name, NativeTypographyRole.LABEL_LARGE, fonts.messageViewAccountName)
     }
 
     @JvmOverloads

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.XmlResourceParser
 import android.graphics.Color
+import android.util.SparseArray
 import android.util.TypedValue
 import androidx.annotation.StyleableRes
 import app.smallthings.email.compat.core.ui.nativeui.common.R
@@ -29,6 +30,7 @@ internal class NativeXmlTextColors(
     private val darkWindow = context.nativeThemeIsDark()
     private val light by lazy(LazyThreadSafetyMode.NONE) { resolveScheme(false) }
     private val dark by lazy(LazyThreadSafetyMode.NONE) { resolveScheme(true) }
+    private var projectedSelectors: SparseArray<ColorStateList>? = null
     val windowScheme: NativeColorScheme get() = if (darkWindow) dark else light
 
     fun role(palette: ControlPalette, role: NativeTextRole): ColorStateList {
@@ -86,8 +88,12 @@ internal class NativeXmlTextColors(
             else -> null
         }
         if (selector != null) {
-            context.resources.getXml(resource).use { parser ->
-                projectOwnedSelector(selector, parser)?.let { return it }
+            projectedSelectors?.get(resource)?.let { return it }
+            val projected = context.resources.getXml(resource).use { projectOwnedSelector(selector, it) }
+            if (projected != null) {
+                val cache = projectedSelectors ?: SparseArray<ColorStateList>().also { projectedSelectors = it }
+                cache.put(resource, projected)
+                return projected
             }
         }
         return context.getColorStateList(resource)

@@ -36,12 +36,15 @@ import app.smallthings.email.core.common.mail.html.HtmlSettings
 import app.smallthings.email.core.ui.nativeui.NativeXmlButton
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
 import app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
+import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.mail.message.reader.api.css.CssClassNameProvider
 import app.smallthings.email.feature.mail.message.reader.api.ui.MessageReaderViewContract
 import app.smallthings.email.legacy.FakeLegacyAccount
 import app.smallthings.email.legacy.LegacyMailRobolectricTest
 import app.smallthings.email.legacy.activity.MessageLoaderHelper
 import app.smallthings.email.legacy.activity.MessageLoaderHelperFactory
+import app.smallthings.email.legacy.mail.internet.MimeMessage
+import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.mail.Part
 import app.smallthings.email.legacy.mailstore.LocalMessage
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
@@ -205,6 +208,49 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun hiddenAccountBadgeSkipsConstructionAndVisibleRebindRetainsItsRow() = exercise {
+        val header = top.findViewById<MessageHeader>(R.id.header_container)
+        val message = MimeMessage().apply { setFrom(Address("sender@example.invalid", "Synthetic sender")) }
+        val first = FakeLegacyAccount.create(name = "First")
+        val other = FakeLegacyAccount.create(id = AccountIdFactory.create(), name = "Second")
+        val second = other.copy(profile = other.profile.copy(color = Color.BLACK))
+        val participants = header.findViewById<View>(R.id.participants_container)
+        val rows = participants.parent as ViewGroup
+        val index = rows.indexOfChild(participants) + 1
+        repeat(2) { header.populate(message, first, false, false) }
+        header.dispatchConfigurationChanged(header.resources.configuration)
+        assertNull(header.findViewById<View>(R.id.account_name))
+        val stub = rows.getChildAt(index) as ViewStub
+        val params = stub.layoutParams as LinearLayout.LayoutParams
+
+        header.context.setTheme(ThemeR.style.Theme2_Main_Dark)
+        header.populate(message, first, false, true)
+        val badge = header.findViewById<NativeReaderAccountBadge>(R.id.account_name)
+        assertSame(badge, rows.getChildAt(index))
+        assertSame(params, badge.layoutParams)
+        assertEquals(android.view.Gravity.START, params.gravity)
+        assertEquals("First", badge.text.toString())
+        assertFalse(badge.isFocusable || badge.isClickable)
+        val firstInk = badge.currentTextColor
+        val size = badge.textSize
+        header.populate(message, second, false, true)
+        assertEquals("Second", badge.text.toString())
+        assertTrue(firstInk != badge.currentTextColor)
+        header.populate(message, second, false, false)
+        assertEquals(View.GONE, badge.visibility)
+
+        badge.textSize = 40f
+        header.context.setTheme(ThemeR.style.Theme2_Main_Light)
+        header.dispatchConfigurationChanged(header.resources.configuration)
+        header.populate(message, first, false, true)
+        assertSame(badge, header.findViewById<View>(R.id.account_name))
+        assertEquals(View.VISIBLE, badge.visibility)
+        assertEquals("First", badge.text.toString())
+        assertEquals(size, badge.textSize, 0.1f)
+        assertEquals(firstInk, badge.currentTextColor)
+    }
+
+    @Test
     fun attachmentFreeHeaderNeverCreatesSummaryControls() = exercise {
         val header = top.findViewById<MessageHeader>(R.id.header_container)
         header.hideAttachmentSummary()
@@ -221,7 +267,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         val stub = header.findViewById<View>(R.id.reader_attachment_summary_stub)
         val index = rows.indexOfChild(stub)
         val params = stub.layoutParams
-        assertEquals(R.id.account_name, rows.getChildAt(rows.indexOfChild(participants) + 1).id)
+        assertTrue(rows.getChildAt(rows.indexOfChild(participants) + 1) is ViewStub)
         assertEquals(R.id.reader_show_pictures_stub, rows.getChildAt(index - 1).id)
         header.visibility = View.VISIBLE
         header.context.setTheme(ThemeR.style.Theme2_Main_Dark)
@@ -293,16 +339,21 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         val subject = header.findViewById<TextView>(R.id.subject)
         val star = header.findViewById<View>(R.id.flagged)
         val from = header.findViewById<TextView>(R.id.from)
-        val badge = header.findViewById<NativeReaderAccountBadge>(R.id.account_name)
         val date = header.findViewById<TextView>(R.id.date)
         val participants = header.findViewById<View>(R.id.participants_container)
         val recipients = header.findViewById<RecipientNamesView>(R.id.recipients)
+        // This geometry fixture assigns each synthetic header field independently.
+        // The account-switch regression exercises production populate and first-use binding.
+        val rows = participants.parent as ViewGroup
+        val badge = header.findViewById<NativeReaderAccountBadge>(R.id.account_name)
+            ?: (rows.getChildAt(rows.indexOfChild(participants) + 1) as ViewStub).inflate() as NativeReaderAccountBadge
         from.text = "Correspondent"
         header.setSubject("A synthetic message with a subject")
         date.text = "26 November"
         recipients.setRecipients(listOf("Recipient"), 1)
         badge.text = "Receiving account"
         badge.setAccountColor(Color.rgb(86, 115, 150))
+        assertEquals(View.VISIBLE, date.visibility)
         star.isSelected = true
         val pictures = header.findViewById<ViewStub>(R.id.reader_show_pictures_stub).inflate()
         val remoteAction = pictures.findViewById<NativeXmlButton>(R.id.show_pictures).apply { setOnClickListener { } }

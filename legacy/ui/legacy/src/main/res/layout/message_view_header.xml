@@ -50,8 +50,8 @@
 
     <include layout="@layout/message_view_participants" />
 
-    <app.smallthings.email.legacy.view.NativeReaderAccountBadge
-        android:id="@+id/account_name"
+    <ViewStub
+        android:id="@+id/reader_account_badge_stub"
         android:layout_width="wrap_content"
         android:layout_gravity="start"
         android:layout_height="wrap_content"
@@ -59,15 +59,7 @@
         android:layout_marginTop="4dp"
         android:layout_marginBottom="8dp"
         android:layout_marginEnd="16dp"
-        android:clickable="false"
-        android:ellipsize="end"
-        android:paddingVertical="4dp"
-        android:textAppearance="?attr/textAppearanceLabelLarge"
-        android:singleLine="true"
-        android:paddingEnd="6sp"
-        android:paddingStart="8sp"
-        tools:text="Account name"
-        />
+        android:layout="@layout/reader_account_badge" />
 
     <ViewStub
         android:id="@+id/reader_show_pictures_stub"
