@@ -14,6 +14,11 @@ class RecipientCircleImageView @JvmOverloads constructor(
     defStyleAttr: Int = 0,
 ) : NativeContactAvatarView(context, attrs, defStyleAttr) {
     var onSetImageDrawableListener: OnSetImageDrawableListener? = null
+    var detachedAvatarInvalidation: Runnable? = null
+
+    override fun onDetachedAvatarDrawableInvalidated() {
+        detachedAvatarInvalidation?.run()
+    }
 
     override fun onImageDrawableChanged() {
         super.onImageDrawableChanged()

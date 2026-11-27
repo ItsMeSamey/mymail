@@ -309,6 +309,11 @@ class SingleMessageNotificationDataCreatorTest {
     }
 
     private class FakeInteractionSettingsPreferenceManager : InteractionSettingsPreferenceManager {
+        override fun updateChoice(
+            key: app.smallthings.email.core.preference.interaction.InteractionSettingKey,
+            update: (InteractionSettings) -> InteractionSettings,
+        ) = save(update(getConfig()))
+
         private val prefs = MutableStateFlow(InteractionSettings())
 
         override fun save(config: InteractionSettings) = Unit

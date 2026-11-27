@@ -1,6 +1,8 @@
 package app.smallthings.email.visual
 
 import android.content.res.Configuration
+import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.SystemClock
@@ -14,6 +16,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
+import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
+import app.smallthings.email.legacy.ui.messageview.MessageViewContainerFragment
+import app.smallthings.email.legacy.ui.messageview.MessageViewFragment
+import app.smallthings.email.legacy.view.MessageWebView
 import app.smallthings.email.backend.api.BackendStorageFactory
 import app.smallthings.email.core.preference.AppTheme
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingsPreferenceManager
@@ -143,6 +150,155 @@ class ReaderAuthoredContrastTest {
             check(settings.getConfig().appTheme == original)
             session.close()
         }
+    }
+
+    @Test fun warmedReaderFollowsAppThemeRecreation() {
+        val args = InstrumentationRegistry.getArguments()
+        assumeTrue(args.getString("visualCapture") == "true")
+        check(args.getString("visualFixture") == "reader-media-theme-recreation")
+        check(args.getString("visualFixtureScope") == "isolated-demo-reader-contrast")
+        check(args.getString("visualDisplayIsolation") == "private-own-focus")
+        check(args.getString("visualSourceRevision")?.matches(Regex("[a-f0-9]{40}")) == true)
+        val context = ins.targetContext
+        VisualFixtureAdapter.assertEmptyFixture(context)
+        check(context.checkSelfPermission(android.Manifest.permission.INTERNET) ==
+            android.content.pm.PackageManager.PERMISSION_DENIED)
+        ins.runOnMainSync {
+            val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+            check(Stage.values().filter { it != Stage.DESTROYED }.none { stage ->
+                monitor.getActivitiesInStage(stage).any { it.packageName == context.packageName }
+            })
+        }
+        val koin = GlobalContext.get()
+        val settings = koin.get<DisplayCoreSettingsPreferenceManager>()
+        val original = settings.getConfig().appTheme
+        val session = HomeOverviewVisualFixtures.seed(context)
+        val subject = "Owned media theme recreation"
+        val uid = "qa-reader-media-theme-recreation"
+        try {
+            settings.save(settings.getConfig().copy(appTheme = AppTheme.LIGHT))
+            session.assertOwnedAccountsOnly()
+            val folder = koin.get<BackendStorageFactory>().createBackendStorage(session.accountId).getFolder("inbox")
+            check(uid !in folder.getMessageServerIds())
+            val html = "<html><head><meta name='color-scheme' content='light dark'><style>" +
+                ".paper{background:#fff;color:#000;padding:16px}.paper span{color:#0000ff}" +
+                "@media(prefers-color-scheme:dark){.paper{background:#22354a;color:#ffe9bb}.paper span{color:#ffa24d}}" +
+                "</style></head><body><div class='paper'>Media paper MMMM<br><span>MMMM MEDIA MMMM</span></div></body></html>"
+            val raw = listOf("From: author@example.invalid", "To: reader@example.invalid", "Subject: $subject",
+                "Date: Tue, 1 Jan 2030 12:03:00 +0000", "Message-ID: <$uid@example.invalid>",
+                "MIME-Version: 1.0", "Content-Type: text/html; charset=utf-8", "", html).joinToString("\r\n")
+            val message = raw.byteInputStream().use { MimeMessage.parseMimeMessage(it, false) }.apply { this.uid = uid }
+            runBlocking { folder.saveMessage(message, MessageDownloadState.FULL) }
+            check(uid in folder.getMessageServerIds())
+            IsolatedVisualDisplay.runIfRequested {
+                val capture = WindowCapture(ins, { listOf(session.accountId.toString()) }, session::assertOwnedAccountsOnly)
+                val phases = mutableListOf<String>()
+                capture.onMain { ReaderOpenQaTrace.observeForQa { _, phase, _, _, _ -> phases.add(phase); Unit } }
+                try {
+                    val launched = IsolatedVisualDisplay.startActivity(session.homeIntent())
+                    val taskId = capture.onMain { launched.taskId }
+                    fun owner(dark: Boolean, retired: MessageHomeActivity? = null) = await("focused themed owner", capture) {
+                        ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                            .filterIsInstance<MessageHomeActivity>().singleOrNull {
+                                it !== retired && (retired == null || retired.isDestroyed) && it.taskId == taskId &&
+                                    it.window.decorView.hasWindowFocus() && it.nativeThemeIsDark() == dark
+                            }?.also(IsolatedVisualDisplay::checkActivity)
+                    }
+                    fun renderer(home: MessageHomeActivity, dark: Boolean) = await("same indexed reader document", capture) {
+                        val container = home.supportFragmentManager.fragments.filterIsInstance<MessageViewContainerFragment>()
+                            .singleOrNull { it.isAdded } ?: return@await null
+                        val ref = container.messageReference
+                        if (ref.accountId != session.accountId || ref.folderId != session.inboxFolderId || ref.uid != uid) return@await null
+                        val page = container.childFragmentManager.fragments.filterIsInstance<MessageViewFragment>()
+                            .singleOrNull { it.isResumed && it.messageReference == ref }?.view ?: return@await null
+                        if (page.findViewById<TextView>(R.id.subject)?.text?.toString() != subject) return@await null
+                        page.findViewById<MessageWebView>(R.id.message_content)?.takeIf {
+                            it.isShown && it.context.nativeThemeIsDark() == dark && it.committedReaderDocumentUrl != null &&
+                                it.contentHeight > 0 && it.settings.blockNetworkLoads && !it.settings.javaScriptEnabled
+                        }
+                    }
+                    val light = owner(false)
+                    val oldPool = capture.onMain { light.readerWebViewPool.also { it.warm() } }
+                    val row = await("indexed inbox row", capture) {
+                        val list = light.findViewById<RecyclerView>(R.id.message_list) ?: return@await null
+                        (0 until list.childCount).map(list::getChildAt).filterIsInstance<ViewGroup>().firstOrNull { item ->
+                            item.descendants.filterIsInstance<TextView>().any { it.text.toString().contains(subject) }
+                        }?.getChildAt(0)?.takeIf { it.isShown && it.isClickable }
+                    }
+                    capture.onMain {
+                        IsolatedVisualDisplay.beforeLocalInput(light, light.window.decorView)
+                        check("spare-warm-dispatched" in phases)
+                        phases.clear()
+                        check(row.performClick())
+                    }
+                    val oldWeb = renderer(light, false)
+                    check(capture.onMain { "renderer-acquired-spare" in phases })
+                    val lightBounds = captureMediaPaper(capture, light, oldWeb, false)
+                    session.assertOwnedAccountsOnly()
+                    settings.save(settings.getConfig().copy(appTheme = AppTheme.DARK))
+                    val dark = owner(true, retired = light)
+                    val newWeb = renderer(dark, true)
+                    await("replacement pool and retired light reader", capture) {
+                        Unit.takeIf {
+                            dark.readerWebViewPool !== oldPool && newWeb !== oldWeb &&
+                                !oldWeb.isAttachedToWindow && oldWeb.committedReaderDocumentUrl == null
+                        }
+                    }
+                    check(captureMediaPaper(capture, dark, newWeb, true) == lightBounds)
+                    ins.sendStatus(0, Bundle().apply { putString("readerMediaThemeRecreation", "verified") })
+                } finally {
+                    capture.onMain { ReaderOpenQaTrace.observeForQa(null) }
+                }
+            }
+        } finally {
+            try {
+                settings.save(settings.getConfig().copy(appTheme = original))
+                check(settings.getConfig().appTheme == original)
+            } finally {
+                session.close()
+            }
+        }
+    }
+
+    private fun captureMediaPaper(capture: WindowCapture, home: MessageHomeActivity, web: MessageWebView, dark: Boolean): Rect {
+        val fence = CountDownLatch(1)
+        capture.onMain {
+            val light = android.util.TypedValue()
+            check(web.context.theme.resolveAttribute(android.R.attr.isLightTheme, light, true) &&
+                light.type == android.util.TypedValue.TYPE_INT_BOOLEAN && (light.data == 0) == dark)
+            web.postVisualStateCallback(1, object : WebView.VisualStateCallback() {
+                override fun onComplete(requestId: Long) { web.postOnAnimation { fence.countDown() } }
+            })
+        }
+        check(fence.await(5, TimeUnit.SECONDS))
+        fun bounds() = capture.onMain {
+            Rect().also {
+                check(web.getLocalVisibleRect(it) && it.top == 0 && it.width() == web.width)
+                val xy = IntArray(2).also(web::getLocationInWindow)
+                val base = IntArray(2).also(home.window.decorView::getLocationInWindow)
+                it.offset(xy[0] - base[0], xy[1] - base[1])
+            }
+        }
+        val area = bounds()
+        val mode = if (dark) "dark" else "light"
+        val file = capture.captureActivity(home, "reader-media-theme-recreation-$mode")
+        check(area == bounds())
+        val image = checkNotNull(BitmapFactory.decodeFile(file.absolutePath))
+        try {
+            val fill = if (dark) Color.rgb(34, 53, 74) else Color.WHITE
+            val ink = if (dark) Color.rgb(255, 233, 187) else Color.BLACK
+            val accent = if (dark) Color.rgb(255, 162, 77) else Color.BLUE
+            check(area.width() >= 16 && area.height() > 8)
+            for (y in area.top + 2 until area.top + 6) for (x in area.left + area.width() / 4 until area.left + area.width() * 3 / 4) {
+                check(image.getPixel(x, y) == fill) { "Missing $mode media-query paper at ($x,$y)" }
+            }
+            val pixels = IntArray(area.width() * area.height())
+            image.getPixels(pixels, 0, area.width(), area.left, area.top, area.width(), area.height())
+            check(pixels.count { it == ink } >= 8 && pixels.count { it == accent } >= 8)
+        } finally {
+            image.recycle()
+        }
+        return area
     }
 
     private enum class AuthoredVariant(val argument: String, val paint: String, val head: String = "") {

@@ -6,6 +6,9 @@ import android.graphics.drawable.Drawable
 import android.os.Parcel
 import android.os.Parcelable
 import android.os.SystemClock
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.RelativeSizeSpan
 import android.util.AttributeSet
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -78,6 +81,7 @@ class MessageTopView(
     private var pageBackdrop: NativeBackdropBinding? = null
     private var pendingBackdrop: NativeBackdropBinding? = null
     private var pendingCover: TextView? = null
+    private var pendingZoomPercent = 100
     private var previousBodyAccessibility = IMPORTANT_FOR_ACCESSIBILITY_AUTO
     private var previousBodyFocusability = FOCUS_BEFORE_DESCENDANTS
     internal var onNativeLoadingFeedback: (() -> Unit)? = null
@@ -91,7 +95,7 @@ class MessageTopView(
         if (!show) onNativeLoadingFeedback?.invoke()
     }
 
-    internal fun presentPendingBody(text: CharSequence) {
+    internal fun presentPendingBody(text: CharSequence, zoomPercent: Int = 100) {
         val cover = findViewById<TextView>(R.id.reader_pending_excerpt)
         if (pendingCover == null) {
             pendingCover = cover
@@ -104,7 +108,13 @@ class MessageTopView(
             if (retained == null) pendingBackdrop = ui.appearance.backdrops.attachPage(cover, ui.colors)
             else ui.appearance.backdrops.bindPage(retained, ui.colors)
         }
-        if (!text.contentEquals(cover.text)) cover.text = text
+        if (pendingZoomPercent != zoomPercent || !text.contentEquals(cover.text)) {
+            pendingZoomPercent = zoomPercent
+            // Native text already includes the system font scale. Apply just the reader's content zoom.
+            cover.text = if (zoomPercent == 100) text else SpannableString(text).apply {
+                setSpan(RelativeSizeSpan(zoomPercent / 100f), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
         val nativeFeedback = viewAnimator.displayedChild == 1 ||
             viewAnimator.displayedChild == 0 && loadingIndicator?.visibility == VISIBLE
         showPendingCover(!nativeFeedback)

@@ -7,6 +7,7 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.text.Layout
 import android.text.SpannableString
@@ -22,13 +23,13 @@ import android.view.MotionEvent
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import com.bumptech.glide.Glide
 import com.bumptech.glide.RequestManager
 import com.bumptech.glide.request.target.DrawableImageViewTarget
+import com.bumptech.glide.request.target.Target
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import app.smallthings.email.feature.mail.message.list.R
 import app.smallthings.email.core.ui.theme.api.nativeColorScheme
@@ -38,6 +39,7 @@ import app.smallthings.email.feature.mail.message.list.ui.component.config.Messa
 import app.smallthings.email.feature.mail.message.list.ui.state.Avatar
 import app.smallthings.email.feature.mail.message.list.ui.state.MessageItemUi
 import smallthingz.ui.components.NativeForeground
+import smallthingz.ui.components.NativeRoundedClipLayout
 import smallthingz.ui.components.NativeText
 import smallthingz.ui.components.NativeTextStyle
 import smallthingz.ui.controls.ControlPalette
@@ -303,20 +305,28 @@ class NativeMessageItemView(
         }
     }
 
-    private fun updateAvatar() {
-        val frame = findViewById<FrameLayout>(R.id.message_list_avatar_graphic)
-        frame.visibility = if (preferences.showMessageAvatar) VISIBLE else GONE
-        frame.isSelected = state.selected
+    private fun avatarRequest(): Avatar.ImageRequest? = when (val avatar = state.senders.avatar) {
+        is Avatar.Image -> Avatar.ImageRequest(avatar.url)
+        is Avatar.ImageRequest -> avatar
+        else -> null
+    }
+
+    private fun bindAvatarSurface(frame: MessageAvatarFrame) {
         val tint = state.senders.color ?: palette.accent
         val imageRequest = state.senders.avatar is Avatar.ImageRequest
-        (frame.background as GradientDrawable).apply {
-            setColor(when {
-                this@NativeMessageItemView.state.selected -> this@NativeMessageItemView.colors.secondaryContainer
-                imageRequest -> Color.TRANSPARENT
-                else -> (tint and 0x00ffffff) or 0x26000000
-            })
-            setStroke(if (!this@NativeMessageItemView.state.selected && !imageRequest) dp(1) else 0, tint)
+        val fill = when {
+            state.selected -> colors.secondaryContainer
+            imageRequest -> Color.TRANSPARENT
+            else -> (tint and 0x00ffffff) or 0x26000000
         }
+        frame.bindSurface(colors.pageControls, fill, tint, stroke = if (!state.selected && !imageRequest) dp(1) else 0)
+    }
+
+    private fun updateAvatar() {
+        val frame = findViewById<MessageAvatarFrame>(R.id.message_list_avatar_graphic)
+        frame.visibility = if (preferences.showMessageAvatar) VISIBLE else GONE
+        frame.isSelected = state.selected
+        bindAvatarSurface(frame)
         frame.findViewById<ImageView>(R.id.message_list_selected).apply {
             visibility = if (state.selected) VISIBLE else GONE
             imageTintList = ColorStateList.valueOf(colors.onSecondaryContainer)
@@ -329,10 +339,10 @@ class NativeMessageItemView(
         }
         val avatar = state.senders.avatar
         val replacement = when (avatar) {
-            is Avatar.Image, is Avatar.ImageRequest -> {
-                val model = if (avatar is Avatar.Image) avatar.url else (avatar as Avatar.ImageRequest).model
-                (old as? MessageAvatarImage ?: MessageAvatarImage(context, null)).apply { bind(model) }
-            }
+            is Avatar.Image, is Avatar.ImageRequest ->
+                (old as? MessageAvatarImage ?: MessageAvatarImage(context, null, colors.pageControls)).apply {
+                    bind(avatarRequest(), colors.pageControls)
+                }
             is Avatar.Monogram -> (old as? MessageRowText ?: label("", null, large = true) as MessageRowText).apply {
                 updateStyle(palette, null)
                 text = avatar.value
@@ -479,27 +489,14 @@ class NativeMessageItemView(
         }
     }
 
-    private fun avatar(): View = FrameLayout(context).apply {
+    private fun avatar(): View = MessageAvatarFrame(context, colors.pageControls).apply {
         isSelected = state.selected
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        val tint = state.senders.color ?: palette.accent
-        val imageRequest = state.senders.avatar is Avatar.ImageRequest
-        background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(when {
-                this@NativeMessageItemView.state.selected -> this@NativeMessageItemView.colors.secondaryContainer
-                imageRequest -> Color.TRANSPARENT
-                else -> (tint and 0x00ffffff) or 0x26000000
-            })
-            if (!this@NativeMessageItemView.state.selected && !imageRequest) setStroke(dp(1), tint)
-        }
-        clipToOutline = true
-        outlineProvider = ViewOutlineProvider.BACKGROUND
+        bindAvatarSurface(this)
         // A GONE photo still attaches; do not start its decoder while selection hides the artwork.
         val image = if (state.selected || !preferences.showMessageAvatar) View(context) else when (val avatar = state.senders.avatar) {
             is Avatar.Monogram -> label(avatar.value, null, large = true).apply { gravity = Gravity.CENTER }
-            is Avatar.Image -> MessageAvatarImage(context, avatar.url)
-            is Avatar.ImageRequest -> MessageAvatarImage(context, avatar.model)
+            is Avatar.Image, is Avatar.ImageRequest -> MessageAvatarImage(context, avatarRequest(), colors.pageControls)
             is Avatar.Icon -> ImageView(context).apply {
                 setImageResource(avatar.drawableRes)
                 imageTintList = ColorStateList.valueOf(foregroundColor)
@@ -718,29 +715,60 @@ private class MessageRowHeader(context: Context) : ViewGroup(context) {
     }
 }
 
+/** Keep the native circle and stroke while sharing the window's current foreground grain. */
+private class MessageAvatarFrame(context: Context, palette: ControlPalette) :
+    NativeRoundedClipLayout(context, radiusPx = null, softwareClip = true) {
+    private val fill = NativeForeground.foregroundBackground(palette, Color.TRANSPARENT)
+    private val border = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(Color.TRANSPARENT)
+    }
+
+    init {
+        background = LayerDrawable(arrayOf(fill, border))
+    }
+
+    fun bindSurface(palette: ControlPalette, color: Int, tint: Int, stroke: Int) {
+        NativeForeground.bindForegroundBackground(fill, palette, color)
+        border.setStroke(stroke, tint)
+    }
+}
+
 /** A recycled row must not keep an obsolete contact-image request alive. */
 // Glide image target; requests, cropping and recycling are explicitly controlled.
 @SuppressLint("AppCompatCustomView")
-private class MessageAvatarImage(context: Context, private var model: Any?) : ImageView(context) {
+private class MessageAvatarImage(
+    context: Context,
+    private var model: Avatar.ImageRequest?,
+    private var palette: ControlPalette,
+) : ImageView(context) {
     private var requests: RequestManager? = null
     private val target = DrawableImageViewTarget(this)
+    private var activeTarget: Target<*> = target
     init { scaleType = ScaleType.CENTER_CROP }
 
-    fun bind(model: Any?) {
-        val request = target.request
-        if (this.model == model && (model == null || !isAttachedToWindow ||
+    fun bind(model: Avatar.ImageRequest?, palette: ControlPalette = this.palette) {
+        val request = activeTarget.request
+        val samePaint = model?.style == null || this.palette == palette
+        if (this.model == model && samePaint && (model == null || !isAttachedToWindow ||
                 request?.isRunning == true || request?.isComplete == true)) return
-        requests?.clear(target)
+        requests?.clear(activeTarget)
         requests = null
         setImageDrawable(null)
         this.model = model
+        this.palette = palette
         if (isAttachedToWindow) load()
     }
 
     private fun load() {
         val value = model ?: return
-        requests = Glide.with(this).also {
-            it.load(value).diskCacheStrategy(DiskCacheStrategy.NONE).dontAnimate().circleCrop().into(target)
+        requests = Glide.with(this).also { manager ->
+            val style = value.style
+            activeTarget = if (style == null) {
+                manager.load(value.model).diskCacheStrategy(DiskCacheStrategy.NONE).dontAnimate().circleCrop().into(target)
+            } else {
+                style.load(manager, value.model, palette, this)
+            }
         }
     }
 
@@ -750,7 +778,7 @@ private class MessageAvatarImage(context: Context, private var model: Any?) : Im
     }
 
     override fun onDetachedFromWindow() {
-        requests?.clear(target)
+        requests?.clear(activeTarget)
         requests = null
         super.onDetachedFromWindow()
     }

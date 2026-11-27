@@ -94,6 +94,24 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import app.smallthings.email.legacy.contacts.ContactImageBitmapDecoderFactory
+import app.smallthings.email.legacy.contacts.ContactLetterBitmapConfig
+import app.smallthings.email.legacy.contacts.ContactLetterBitmapCreator
+import app.smallthings.email.legacy.contacts.ContactLetterExtractor
+import app.smallthings.email.legacy.contacts.ContactPhotoLoader
+import app.smallthings.email.legacy.contacts.ContactPictureGlideModule
+import app.smallthings.email.legacy.contacts.ContactPictureLoader
+import app.smallthings.email.legacy.ui.NativeContactAvatarView
+import com.bumptech.glide.Glide
+import com.bumptech.glide.load.DataSource
+import com.bumptech.glide.load.engine.GlideException
+import com.bumptech.glide.request.RequestListener
+import com.bumptech.glide.request.target.Target
+import android.graphics.drawable.Drawable
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import smallthingz.ui.graphics.NoiseDrawable
+import smallthingz.ui.graphics.NoiseTexture
 import org.junit.Test
 import org.junit.Assert.assertThrows
 import org.openintents.openpgp.util.OpenPgpIntentStarter
@@ -236,7 +254,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
 
     private enum class HeldRowCase {
         READING, DISPLAYED, REPEATED, CANCEL, REPLACED, OLD_GENERATION, ENCRYPTED, STALE_POLICY, LATE_CANCEL,
-        DIRECT_BIND, UNPROJECTABLE,
+        DIRECT_BIND, UNPROJECTABLE, NEW_GESTURE,
     }
 
     @Test
@@ -265,6 +283,11 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
 
     @Test
     fun cancelDuringTheReplacementReadDiscardsTheResult() = exercise { checkHeldRow(HeldRowCase.LATE_CANCEL) }
+
+    @Test
+    fun newGestureOverOutstandingNeutralResetRetriesPublicPreparation() = exercise {
+        checkHeldRow(HeldRowCase.NEW_GESTURE)
+    }
 
     @Test
     fun heldReaderFixtureCanBindDirectly() = exercise { checkHeldRow(HeldRowCase.DIRECT_BIND) }
@@ -382,7 +405,14 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                 slot.addView(oldLease)
                 ReflectionHelpers.setField(page, "passiveBody", SwipeDocumentPresentation(pool, oldLease, slot))
             }
-            page.refreshLoadingHeader(info(newRow))
+            if (mode == HeldRowCase.NEW_GESTURE) {
+                // The container retires its prior target before starting the new target's public entry point.
+                page.retireSwipeDocument()
+                page.refreshLoadingHeader(info(newRow))
+                assertFalse(page.prepareSwipeDocument())
+            } else {
+                page.refreshLoadingHeader(info(newRow))
+            }
             assertTrue("The old source loses authority immediately", oldWork.isCancelled)
             if (oldLease != null) {
                 assertFalse(slot === oldLease.parent)
@@ -406,8 +436,12 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
             assertSame(finalRow, ReflectionHelpers.getField<MessageListItem>(page, "pendingRow"))
             val expected = when (mode) {
                 HeldRowCase.READING, HeldRowCase.DISPLAYED, HeldRowCase.REPEATED,
-                HeldRowCase.STALE_POLICY, HeldRowCase.LATE_CANCEL, HeldRowCase.UNPROJECTABLE -> 1
+                HeldRowCase.STALE_POLICY, HeldRowCase.LATE_CANCEL, HeldRowCase.UNPROJECTABLE, HeldRowCase.NEW_GESTURE -> 1
                 else -> 0
+            }
+            if (mode == HeldRowCase.NEW_GESTURE) {
+                val retry = ReflectionHelpers.getField<SwipeDocumentRequest?>(page, "swipeRequest")
+                assertNotNull("The held target must restart its own request after the neutral commit", retry)
             }
             val target = reference
             verify(parent, times(expected)).prioritizeSwipeRenderer(argThat {
@@ -519,6 +553,47 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         assertEquals("Ben", sender.text.toString())
         assertEquals(1, subjectWrites)
         assertEquals(2, senderWrites)
+    }
+
+    @Test
+    fun pendingExcerptAppliesMessageZoomOnceAndLoadingTextKeepsItsThemeSize() = exercise {
+        val sizes = app.smallthings.email.legacy.LegacyMail.fontSizes
+        val saved = sizes.messageViewContentAsPercent
+        val cover = top.findViewById<TextView>(R.id.reader_pending_excerpt)
+        val themeSize = cover.textSize
+        val ink = cover.currentTextColor
+        fun bind(zoom: Int) {
+            sizes.messageViewContentAsPercent = zoom
+            val row = mock<MessageListItem>()
+            whenever(row.messageReference).thenReturn(reference)
+            whenever(row.account).thenReturn(account)
+            whenever(row.uniqueId).thenReturn(12L)
+            whenever(row.threadCount).thenReturn(1)
+            whenever(row.displayName).thenReturn("Fixture sender")
+            whenever(row.subject).thenReturn("Fixture subject")
+            whenever(row.previewText).thenReturn("Same indexed text")
+            reader.refreshLoadingHeader(MessageListInfo(listOf(row), false, false, false, false))
+            assertEquals("Same indexed text", cover.text.toString())
+        }
+        fun renderedSize(): Float {
+            val paint = android.text.TextPaint(cover.paint)
+            val text = cover.text as? android.text.Spanned
+            text?.getSpans(0, text.length, android.text.style.MetricAffectingSpan::class.java)
+                ?.forEach { it.updateMeasureState(paint) }
+            return paint.textSize
+        }
+        try {
+            for (zoom in listOf(100, 175, 175, 85, 100, 175)) {
+                bind(zoom)
+                assertEquals("Indexed excerpt at reader zoom $zoom", themeSize * zoom / 100f, renderedSize(), .01f)
+                assertEquals(ink, cover.currentTextColor)
+            }
+            reader.refreshLoadingHeader(null)
+            assertEquals(host.getString(R.string.message_progress_text), cover.text.toString())
+            assertEquals(themeSize, renderedSize(), .01f)
+        } finally {
+            sizes.messageViewContentAsPercent = saved
+        }
     }
 
     @Test
@@ -1313,6 +1388,124 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
             assertEquals("Current indexed preview", top.findViewById<TextView>(R.id.reader_pending_excerpt).text.toString())
         } finally {
             preferences.save(original)
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun readerGeneratedSenderAvatarDrawsSharedGrainAcrossPaletteReloads() = exercise {
+        val fallbackColor = Color.rgb(50, 69, 160)
+        val config = mock<ContactLetterBitmapConfig> {
+            on { hasDefaultBackgroundColor }.thenReturn(true)
+            on { defaultBackgroundColor }.thenReturn(fallbackColor)
+        }
+        val pictures = ContactPictureLoader(host, ContactLetterBitmapCreator(ContactLetterExtractor(), config))
+        val sender = Address("reader-avatar@example.invalid", "Q")
+        val photoLookups = AtomicInteger()
+        val photos = mock<ContactPhotoLoader>()
+        whenever(photos.loadContactPhoto(sender.address)).thenAnswer {
+            photoLookups.incrementAndGet()
+            null
+        }
+        loadKoinModules(module {
+            single<ContactPictureLoader> { pictures }
+            single<ContactImageBitmapDecoderFactory> { ContactImageBitmapDecoderFactory(photos) }
+        })
+        val glide = Glide.get(host.applicationContext)
+        ContactPictureGlideModule().registerComponents(host.applicationContext, glide, glide.registry)
+
+        val themed = android.view.ContextThemeWrapper(host, ThemeR.style.Theme2_Main_Light)
+        val header = LayoutInflater.from(themed).inflate(R.layout.message_view_header, null) as MessageHeader
+        val message = MimeMessage().apply { setFrom(sender) }
+        host.setContentView(header)
+        val avatar = header.findViewById<NativeContactAvatarView>(R.id.contact_picture)
+        val imageView = avatar.imageView
+        val exact = View.MeasureSpec.makeMeasureSpec(64, View.MeasureSpec.EXACTLY)
+        // Size the real Glide target before the request. This test manually mounts the header
+        // while the normal reader traversal and choreographer are paused.
+        imageView.layoutParams = FrameLayout.LayoutParams(64, 64)
+        avatar.measure(exact, exact)
+        avatar.layout(0, 0, 64, 64)
+        imageView.measure(exact, exact)
+        imageView.layout(0, 0, 64, 64)
+        assertTrue("Reader picture target must have real bounds", imageView.width == 64 && imageView.height == 64)
+        assertSame(pictures, org.koin.core.context.GlobalContext.get().get<ContactPictureLoader>())
+        val preferences = org.koin.core.context.GlobalContext.get().get<MessageListPreferencesManager>()
+        val originalPreferences = preferences.getConfig()
+
+        val loadFailure = AtomicReference<GlideException>()
+        val requestManager = Glide.with(imageView.context)
+        requestManager.addDefaultRequestListener(object : RequestListener<Any> {
+            override fun onLoadFailed(
+                e: GlideException?,
+                model: Any?,
+                target: Target<Any>,
+                isFirstResource: Boolean,
+            ): Boolean {
+                if (e != null) loadFailure.set(e)
+                return false
+            }
+
+            override fun onResourceReady(
+                resource: Any,
+                model: Any,
+                target: Target<Any>?,
+                dataSource: DataSource,
+                isFirstResource: Boolean,
+            ): Boolean = false
+        })
+        requestManager.resumeRequests()
+        check(!requestManager.isPaused)
+        fun awaitDrawable(previous: Drawable? = null): Drawable {
+            val deadline = System.nanoTime() + 5_000_000_000L
+            do {
+                advance(16)
+                imageView.viewTreeObserver.dispatchOnPreDraw()
+                loadFailure.get()?.let { throw IllegalStateException("Reader avatar Glide request failed", it) }
+                imageView.drawable?.takeIf { it !== previous }?.let { return it }
+                Thread.sleep(10)
+            } while (System.nanoTime() < deadline)
+            error("Reader avatar was not delivered; photo lookups=${photoLookups.get()}, request manager paused=${requestManager.isPaused}, " +
+                "target attached=${imageView.isAttachedToWindow}, size=${imageView.width}x${imageView.height}")
+        }
+        fun sample(drawable: android.graphics.drawable.Drawable): Set<Int> {
+            val image = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+            val previous = Rect(drawable.bounds)
+            try {
+                drawable.setBounds(0, 0, 64, 64)
+                drawable.draw(Canvas(image))
+                // Interior of the opaque fallback, away from the Q glyph and circular perimeter.
+                return (5..12).flatMap { y -> (8..55).map { x -> image.getPixel(x, y) } }.toSet()
+            } finally {
+                drawable.bounds = previous
+                image.recycle()
+            }
+        }
+
+        try {
+            preferences.save(originalPreferences.copy(isShowContactPicture = true))
+            header.populate(message, account, false, false)
+            val original = awaitDrawable()
+            assertTrue("Real fallback decoder must reach the photo lookup", photoLookups.get() > 0)
+            NoiseTexture.prepare()
+            val deadline = System.nanoTime() + 5_000_000_000L
+            while (NoiseTexture.shader(NoiseDrawable.SEED_BACKGROUND) == null && System.nanoTime() < deadline) {
+                Thread.sleep(10)
+            }
+            check(NoiseTexture.shader(NoiseDrawable.SEED_BACKGROUND) != null) { "Shared grain tile did not become ready" }
+
+            val light = sample(original)
+            assertTrue("Generated reader sender avatar must render non-flat grain", light.size > 1)
+            val dark = android.view.ContextThemeWrapper(host, ThemeR.style.Theme2_Main_Dark)
+            themed.theme.setTo(dark.theme)
+            header.dispatchConfigurationChanged(Configuration(themed.resources.configuration))
+            val rebound = awaitDrawable(original)
+            val darkPixels = sample(rebound)
+            assertTrue("Rebound reader avatar must still render grain", darkPixels.size > 1)
+            assertTrue("Reader avatar must follow the new foreground grain palette", light != darkPixels)
+        } finally {
+            requestManager.clear(imageView)
+            preferences.save(originalPreferences)
         }
     }
 

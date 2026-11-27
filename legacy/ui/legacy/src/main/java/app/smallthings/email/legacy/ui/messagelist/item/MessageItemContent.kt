@@ -9,6 +9,7 @@ import app.smallthings.email.legacy.FontSizes
 import app.smallthings.email.legacy.helper.Utility
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.contacts.ContactPictureLoader
+import app.smallthings.email.legacy.contacts.NativeContactAvatarRequestStyle
 import app.smallthings.email.legacy.ui.messagelist.MessageListAppearance
 import app.smallthings.email.legacy.ui.messagelist.MessageListItem
 import kotlin.time.ExperimentalTime
@@ -45,7 +46,7 @@ internal fun MessageItemContent(
     val avatar = when {
         !appearance.showContactPicture -> null
         item.displayAddress == null -> Avatar.Icon(MessageListR.drawable.message_list_check)
-        else -> Avatar.ImageRequest(contactsPictureLoader.contactImageModel(item.displayAddress))
+        else -> Avatar.ImageRequest(contactsPictureLoader.contactImageModel(item.displayAddress), NativeContactAvatarRequestStyle)
     }
     val state = item.toMessageItemUi(context, appearance, isSelected, isActive, avatar)
     val preferences = MessageListPreferences(

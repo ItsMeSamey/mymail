@@ -283,7 +283,7 @@ internal fun TestScope.admissionFixture(): AdmissionFixture {
         logger = logger,
         pendingWrites = journal,
     )
-    return AdmissionFixture(manager, core, visual, list, inbox, broker, storage, journal)
+    return AdmissionFixture(manager, core, visual, list, inbox, broker, storage, journal, interaction)
 }
 
 internal data class AdmissionFixture(
@@ -295,6 +295,7 @@ internal data class AdmissionFixture(
     val broker: DefaultPreferenceChangeBroker,
     val storage: RecordingStorageProvider,
     val journal: PendingPreferenceWrites,
+    val interaction: DefaultInteractionSettingsPreferenceManager,
 )
 
 internal class RecordingStorageProvider : StorageProvider {

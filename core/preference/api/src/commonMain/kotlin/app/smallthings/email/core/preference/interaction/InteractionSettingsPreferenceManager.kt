@@ -17,4 +17,7 @@ enum class InteractionSettingKey(val value: String) {
     MessageViewPostMarkAsRead("messageViewPostMarkAsReadAction"),
 }
 
-interface InteractionSettingsPreferenceManager : PreferenceManager<InteractionSettings>
+interface InteractionSettingsPreferenceManager : PreferenceManager<InteractionSettings> {
+    /** Update only the requested choice if its journal snapshot still represents the displayed value. */
+    fun updateChoice(key: InteractionSettingKey, update: (InteractionSettings) -> InteractionSettings)
+}

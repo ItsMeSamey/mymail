@@ -1,8 +1,8 @@
 # Current fork status
 
-## C183 selected body source reuse
+## C183 reader, shared texture and settings candidate
 
-The selected reader avoids a redundant full-body copy before HTML processing. Three observed baseline identity failures now pass; all 11 focused checks pass. This source change is pushed but not packaged, and device speed remains unmeasured. [Evidence](c183-reader/README.md)
+The candidate updates Native UI to `709d991`, adds shared grain to generated avatars and selection discs, preserves photo crop while bounding cached size, retries held swipes after renderer reset, and fixes a stale dropdown/import race. All 74 combined host checks pass; the separate composer-avatar lane passes three cases. Original failures remain recorded. Packaging, device rendering and latency are pending; C182 remains installed. The attachment handoff and early touch-rendering work remain open. [Evidence](c183-reader/README.md)
 
 ## C182 fullscreen recipient handoff
 

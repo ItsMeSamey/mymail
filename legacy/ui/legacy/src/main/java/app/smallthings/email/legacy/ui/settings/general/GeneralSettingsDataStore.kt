@@ -10,6 +10,8 @@ import app.smallthings.email.core.preference.GeneralSettingsManager
 import app.smallthings.email.core.preference.SplitViewMode
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListDateTimeFormat
 import app.smallthings.email.core.preference.interaction.InteractionSettings
+import app.smallthings.email.core.preference.interaction.InteractionSettingKey
+import app.smallthings.email.core.preference.interaction.InteractionSettingsPreferenceManager
 import app.smallthings.email.core.preference.interaction.PostMarkAsUnreadNavigation
 
 @Suppress("LargeClass")
@@ -17,6 +19,7 @@ class GeneralSettingsDataStore(
     private val appLanguageManager: AppLanguageManager,
     private val generalSettingsManager: GeneralSettingsManager,
     private val displayCoreSettings: DisplayCoreSettingsPreferenceManager,
+    private val interactionOwner: InteractionSettingsPreferenceManager,
 ) : PreferenceDataStore() {
 
     private var skipSaveSettings = false
@@ -451,28 +454,29 @@ class GeneralSettingsDataStore(
      * independently updated choice, and the caller always rebinds the current owner value.
      */
     internal fun commitInteractionChoice(key: String, expected: String, value: String) {
-        updateInteractionChoice(key, value, expected)
+        val storageKey = when (key) {
+            "swipe_action_right" -> InteractionSettingKey.SwipeActionRight
+            "swipe_action_left" -> InteractionSettingKey.SwipeActionLeft
+            "post_remove_navigation" -> InteractionSettingKey.MessageViewPostDeleteAction
+            "post_mark_as_unread_navigation" -> InteractionSettingKey.MessageViewPostMarkAsRead
+            else -> error("Unknown interaction choice: $key")
+        }
+        interactionOwner.updateChoice(storageKey) { current ->
+            if (current.choiceValue(key) == expected) current.withChoice(key, value) else current
+        }
     }
 
-    private fun updateInteractionChoice(key: String, value: String, expected: String? = null) {
-        generalSettingsManager.update { settings ->
-            val interaction = settings.interaction
-            if (expected != null && interaction.choiceValue(key) != expected) {
-                settings
-            } else {
-                val next = when (key) {
-                    "swipe_action_right" ->
-                        interaction.copy(swipeActions = interaction.swipeActions.copy(rightAction = stringToSwipeAction(value)))
-                    "swipe_action_left" ->
-                        interaction.copy(swipeActions = interaction.swipeActions.copy(leftAction = stringToSwipeAction(value)))
-                    "post_remove_navigation" -> interaction.copy(messageViewPostRemoveNavigation = value)
-                    "post_mark_as_unread_navigation" ->
-                        interaction.copy(messageViewPostMarkAsUnreadNavigation = PostMarkAsUnreadNavigation.valueOf(value))
-                    else -> error("Unknown interaction choice: $key")
-                }
-                settings.copy(interaction = next)
-            }
-        }
+    private fun updateInteractionChoice(key: String, value: String) {
+        generalSettingsManager.update { settings -> settings.copy(interaction = settings.interaction.withChoice(key, value)) }
+    }
+
+    private fun InteractionSettings.withChoice(key: String, value: String): InteractionSettings = when (key) {
+        "swipe_action_right" -> copy(swipeActions = swipeActions.copy(rightAction = stringToSwipeAction(value)))
+        "swipe_action_left" -> copy(swipeActions = swipeActions.copy(leftAction = stringToSwipeAction(value)))
+        "post_remove_navigation" -> copy(messageViewPostRemoveNavigation = value)
+        "post_mark_as_unread_navigation" ->
+            copy(messageViewPostMarkAsUnreadNavigation = PostMarkAsUnreadNavigation.valueOf(value))
+        else -> error("Unknown interaction choice: $key")
     }
 
     private fun InteractionSettings.choiceValue(key: String): String? = when (key) {

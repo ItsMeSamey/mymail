@@ -1,0 +1,55 @@
+{
+  "cases": 74,
+  "gradleExit": 0,
+  "inputs": {
+    "all_inputs_sha256": "4a3c3d32b3fe421010cc434a439bb6182751a0109ecf9f5c29f1a553b180bc60",
+    "groups": {
+      "build_config": {
+        "files": 203,
+        "sha256": "e6360e3e31f8c5730602a1dc1b57ed99618ea3b52fac41cdd11135ee39197a6e"
+      },
+      "instrumentation": {
+        "files": 125,
+        "sha256": "e12cdf55e1d9487587782fd11be785ef191481ef71fbcaddeb957855cc944019"
+      },
+      "native_ui": {
+        "files": 1301,
+        "sha256": "c3564daf2b575a2f860118ab0b26cb8e65b518fa8ac44b0a1371af0cf22f8c33"
+      },
+      "production": {
+        "files": 5105,
+        "sha256": "3e0d20ca6f01a3ea0fae8535c4dacb5714ea990aad42c817521ddd95e3fede79"
+      },
+      "unit_test": {
+        "files": 926,
+        "sha256": "cadbe3ba6a73125799dcf94d69fea341217e6288edb026c6aaebeb3e0530f1d8"
+      }
+    },
+    "native_ui_commit": "709d991847f8f30440c3531db255942d398d4859",
+    "production_sha256": "73ba3a7dd2837a7e93ffc7b6a474d864af340894241e47cecf969d531bf9895a"
+  },
+  "limits": "Scoped host behavior only; physical rendering, latency and full application acceptance remain open.",
+  "qualified": true,
+  "reports": {
+    "legacy_core_testDebugUnitTest/TEST-app.smallthings.email.legacy.mailstore.MessageViewInfoExtractorTest.xml": "4a32125f8c572aaa258b0c8b7d5394baaaa94fc7ed96dedb9b72da30cad4894c",
+    "legacy_ui_legacy_testDebugUnitTest/TEST-app.smallthings.email.legacy.contacts.NativeContactAvatarDecoderTest.xml": "3cb75a83b0bb026da73823faa31bad12fe7375cf1d9f4308e57a669c36f9d024",
+    "legacy_ui_legacy_testDebugUnitTest/TEST-app.smallthings.email.legacy.ui.messagelist.MessageListAdapterTest.xml": "3b905eb8e016707cb43f362c23d0da77350dd8d29e012b879c9c0a66131c7207",
+    "legacy_ui_legacy_testDebugUnitTest/TEST-app.smallthings.email.legacy.ui.messageview.ReaderDelayedLoadingTest.xml": "d3e4bc9dc3deda254bd880c27abcbbacc2946d2a2f8bf1a7617f28203519a321",
+    "legacy_ui_legacy_testDebugUnitTest/TEST-app.smallthings.email.legacy.ui.messageview.ReaderWebViewPoolTest.xml": "dd4affd6d1a197d930cd1ee9c4cdf97b9e5db1b601d700a4ca084785b5eb0809",
+    "legacy_ui_legacy_testDebugUnitTest/TEST-app.smallthings.email.legacy.ui.settings.general.NativeSettingsPreferencesTest.xml": "7eea841a821530340901884a847997c884963f3f460ec53a35bc4cfa1afb004a",
+    "legacy_ui_legacy_testDebugUnitTest/TEST-app.smallthings.email.legacy.view.NativeMessageHtmlThemeTest.xml": "de3e6348d3b503774a0c42d5552a735eeadd80b0a54096cf9e7a31a6803aa473",
+    "library_html-cleaner_test/TEST-app.smallthings.email.compat.html.cleaner.HtmlHeadPrefixProviderTest.xml": "ae3decfd20e9ac25f98eb90ec2b9962444a15e97885937d06ccb98ab51f72caa",
+    "native-ui_testDebugUnitTest/TEST-smallthingz.ui.common.DropdownThemeBoundaryTest.xml": "99442ba691b653721c2fba918944a8e5f0f7083ada883e66784e3faceefbfd9b",
+    "native-ui_testDebugUnitTest/TEST-smallthingz.ui.components.NativeDarkSurfacesTest.xml": "1d18d73163f7a6a1555a17efcf99101a83e5b42e7f026350fc96aba89a04bfb4",
+    "native-ui_testDebugUnitTest/TEST-smallthingz.ui.components.NativeDefaultAppearanceTest.xml": "6f6e059a512c13512a72e7607503f3a3df91dc4c6cf8d1909d8d0caf35674f5a",
+    "native-ui_testDebugUnitTest/TEST-smallthingz.ui.components.NativeDurationWheelInputPolicyTest.xml": "74b49b8cf6672ceff7a53f41fb8a16df44ee1658c6e0354a207d59756ec9d33d",
+    "native-ui_testDebugUnitTest/TEST-smallthingz.ui.components.NativeModalDefaultSurfaceTest.xml": "b4bbf456835ff2700b8e2f02c1e0b4ca24e93d918e61193eb0b4ef7777ec1c93",
+    "native-ui_testDebugUnitTest/TEST-smallthingz.ui.components.NativePopupMenuDismissalHostTest.xml": "5fda5b122e6aa64bf8f0840a291cccea9e21be2882ef694a9c709b88dc867d42",
+    "native-ui_testDebugUnitTest/TEST-smallthingz.ui.components.ReverbLibraryFailureViewportHostTest.xml": "c4a8887a66f6e8b18a824723ad4915b54943acaef4d32216c76d50fedf6a571c",
+    "native-ui_testDebugUnitTest/TEST-smallthingz.ui.components.ReverbLibraryResponsiveRowHostTest.xml": "0447eb136f9a8db3c16b2c5d12011216ef664ba5f2e652e14b9760204416ff8c",
+    "native-ui_testDebugUnitTest/TEST-smallthingz.ui.components.blob.AudioBlobReadoutContrastHostTest.xml": "eb80728d38cb28a152f077a671fedd1aa4b7dd9eaf737972de48cdd9de6effa8",
+    "native-ui_testDebugUnitTest/TEST-smallthingz.ui.injector.InjectApplicationChoiceTileTest.xml": "d0e64c713a8179e84d9e19b1606c1063e4216cfa573a6f8307c6943f084a6d1d"
+  },
+  "run": "c183-709-combined-ui-candidate.0nbuxq6j",
+  "summarySha256": "c0596afa74bb3c1666c1d501540a1b482c5955dcc8367fcdc8e296d113d67217"
+}
