@@ -72,4 +72,19 @@ The earlier missing-dependency, admission and v2 exception-identity assertion fa
 
 Benchmark-only keep rules now retain the three tracing methods used by AndroidJUnitRunner and its tracer, plus the `Lambda(int)` constructor called by its two directory-calculation lambdas. Ordinary app variants do not consume these rules. The existing target-owned reader entry points remain unchanged.
 
-`scripts/check_reader_runner_abi.py` checks the sealed APK hashes, actual invoke instructions in the six startup callers, concrete public target methods, and both runner superclass edges. Its six standard-library controls pass, including unused-reference, wrong-caller, wrong-opcode and access/superclass rejection. Against the original `4df420b0` artifacts it reproduces the retained failing report byte for byte. A rebuilt pair must pass this check before another device guard attempt. This static repair does not yet establish the device crash cause or a successful runtime start.
+`scripts/check_reader_runner_abi.py` checks the sealed APK hashes, actual invoke instructions in the six startup callers, concrete public target methods, and both runner superclass edges. Its six standard-library controls pass, including unused-reference, wrong-caller, wrong-opcode and access/superclass rejection. Against the original `4df420b0` artifacts it reproduces the retained failing report byte for byte.
+
+The `7064c8c2` pair built successfully in `c197-reader-startup-abi-candidate.2n8u4o98`; its exact APKs passed that check with no issues. All 29 sealed report hashes, unchanged source/inputs, unchanged OOM counters and restoration of all three output directories were independently verified. The target is 8,013,957 bytes, SHA-256 `a714b888687d8260606b87f68db5e17c800767397f54689e96150573a4dc16c4`; the runner is 578,235 bytes, SHA-256 `37d31f9ed5319e0454d687ad21523ec439e68749ca39c18624e64f5145d21924`.
+
+An in-place update and independent readback preserved both isolated package identities, data directories, signing identity and permissions. The subsequent guard still failed before executing tests. Its newly available diagnostic identifies `NoClassDefFoundError: kotlin.LazyKt` in `TestDirCalculator` construction. The 7,216-byte original transcript has SHA-256 `d0a6392fe16c43290ca0d1dfb4a02dad7052f027c5135609c596c02c43e8bef6`. The earlier 74-byte failures remain separate. The guard ended with unchanged caller and animation scales, no QA window, and completed owned-script cleanup. No plain/HTML timing route followed. The successful four-entry static check therefore does not qualify the complete runner startup path.
+
+## Mixed empty and body-reset stylesheets
+
+Generated email HTML can contain both an empty head stylesheet and a body-only zero-margin/padding reset. Each already-supported stylesheet remains supported when combined: plain prose keeps its reader gutter, and an otherwise eligible white table shares the reader backdrop. Authored table-cell padding remains intact. Attributed styles, unrelated selectors and unsupported paint continue to use the existing treatment.
+
+The four-case baseline reproduced both missing-marker failures and passed two existing controls. The candidate passed the identical four cases without errors or skips; independent review verified the original XML hashes and frozen source snapshots.
+
+- Baseline: `c197-mixed-head-reset-host-baseline.m6zdz0b4`, XML SHA-256 `aae6c4e5b302d97620510999877567b1f7efe57dfbd98b05ac554228707c9a3b`.
+- Candidate: `c197-mixed-head-reset-host-candidate.8sceldyy`, XML SHA-256 `06637c00a33949a504f394cbe396270dff282449332cc33a10eb26b3a14519d7`.
+
+The earlier candidate memory-admission failure ran no Gradle task and remains recorded. This verifies DOM/style transformation, not rendered pixels or sender-specific email. The installed `7064c8c2` QA pair predates this HTML change; the personal C182 app is unchanged.

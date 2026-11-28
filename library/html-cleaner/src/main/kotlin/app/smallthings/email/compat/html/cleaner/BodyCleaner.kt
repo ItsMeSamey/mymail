@@ -93,13 +93,11 @@ internal class BodyCleaner {
         val sources = boundedStylesheets(stylesheets) ?: return cleanedDocument
         // The implicit contrast treatment needs a stronger guarantee than prose layout.
         val layoutOnly = sources.all(::isLayoutOnlyStylesheet)
-        val hasBodyResetStylesheet = identifyReaderProse && layoutOnly && stylesheets.isNotEmpty() && stylesheets.all {
-            it.parent() === dirtyDocument.head() && isZeroBodyResetStylesheet(it)
-        }
-        // Empty editor-generated head styles have no rules that could own the prose layout.
-        val emptyHeadStyles = sources.all { it.isBlank() } && stylesheets.all {
-            it.parent() === dirtyDocument.head() && it.attributes().size() == 0
-        }
+        // Empty editor-generated styles can also accompany a body reset.
+        val plainHeadStyles = stylesheets.all { it.parent() === dirtyDocument.head() && it.attributes().size() == 0 }
+        val emptyHeadStyles = plainHeadStyles && sources.all { it.isBlank() }
+        val hasBodyResetStylesheet = identifyReaderProse && layoutOnly && plainHeadStyles && !emptyHeadStyles &&
+            stylesheets.indices.all { sources[it].isBlank() || isZeroBodyResetStylesheet(stylesheets[it]) }
         val proseLayoutAvailable = stylesheets.isEmpty() || emptyHeadStyles || hasBodyResetStylesheet
         val body = cleanedDocument.body()
         val canUseProseGutter = identifyReaderProse &&
