@@ -91,6 +91,16 @@
 
         </FrameLayout>
 
+        <!-- List layout can retire a pressed renderer synchronously. Keep its parent separate
+             from the traversed content children and retain this slot across list/reader swaps. -->
+        <FrameLayout
+            android:id="@+id/reader_pressed_document_stage"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="noHideDescendants"
+            android:visibility="invisible"
+            />
+
     </RelativeLayout>
 
     <include layout="@layout/navigation_drawer_content" />

@@ -111,10 +111,11 @@ class RowDownListIntegrationTest : LegacyMailRobolectricTest() {
 
     private enum class Gesture {
         UNAVAILABLE_ACCOUNT, COMPLETE_THEN_CANCEL, CANCEL_BEFORE_SOURCE, CLICK_BEFORE_SOURCE, NO_SPARE, CANCEL_THEN_DIFFERENT_ROW,
-        SECOND_ROW_HELD_THROUGH_RESET, SECOND_ROW_CANCEL_BEFORE_RESET, SECOND_ROW_UP_BEFORE_RESET,
+        SECOND_ROW_HELD_THROUGH_RESET, SECOND_ROW_CANCEL_BEFORE_RESET, SECOND_ROW_UP_BEFORE_RESET, RETIRE_IN_LAYOUT,
     }
 
     @Test fun unavailableAccountLeavesReadySparePristineAfterLocalPreparation() = exercise(Gesture.UNAVAILABLE_ACCOUNT)
+    @Test fun retiringPressedHolderDuringContentLayoutPreservesAncestorChildren() = exercise(Gesture.RETIRE_IN_LAYOUT)
     @Test fun completedRowDownNavigatesTheReadySpareBeforeAnyClick() = exercise(Gesture.COMPLETE_THEN_CANCEL)
     @Test fun cancelBeforeLocalSourceLeavesTheOriginalSparePristine() = exercise(Gesture.CANCEL_BEFORE_SOURCE)
     @Test fun quickClickRoutesWhileTheOriginalSpareIsStillReady() = exercise(Gesture.CLICK_BEFORE_SOURCE)
@@ -273,7 +274,8 @@ class RowDownListIntegrationTest : LegacyMailRobolectricTest() {
             }
             ReflectionHelpers.setField(fragment, "adapter", adapter)
             ReflectionHelpers.setField(fragment, "recyclerView", list)
-            window.setContentView(list)
+            window.setContentView(R.layout.message_list)
+            window.findViewById<FrameLayout>(R.id.content_container).addView(list)
             controller.resume().visible().topActivityResumed(true)
             advanceOneFrame()
             controller.windowFocusChanged(true)
@@ -355,7 +357,7 @@ class RowDownListIntegrationTest : LegacyMailRobolectricTest() {
                     touch(MotionEvent.ACTION_CANCEL)
                     held = false
                     assertEquals(0, selections)
-                } else if (gesture == Gesture.COMPLETE_THEN_CANCEL || other != null) {
+                } else if (gesture == Gesture.COMPLETE_THEN_CANCEL || gesture == Gesture.RETIRE_IN_LAYOUT || other != null) {
                     gate.release()
                     pumpUntil("Reader preparation never completed") { work.isCompleted }
                     assertEquals(issuedGeneration, runBlocking { work.await() })
@@ -369,7 +371,7 @@ class RowDownListIntegrationTest : LegacyMailRobolectricTest() {
                     assertTrue(load.baseUrl.startsWith("about:blank?email-reader="))
                     assertEquals(0, selections)
                     assertFalse(pool.hasReady)
-                    val content = window.findViewById<FrameLayout>(android.R.id.content)
+                    val content = pressedStage(window)
                     assertSame(content, renderer.parent)
                     assertEquals(View.INVISIBLE, renderer.visibility)
                     assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, renderer.importantForAccessibility)
@@ -384,6 +386,37 @@ class RowDownListIntegrationTest : LegacyMailRobolectricTest() {
                     assertEquals(load.data, response.bufferedReader(Charsets.UTF_8).use { it.readText() })
                     passive.onPageCommitVisible(renderer, load.baseUrl)
                     assertEquals(load.baseUrl, renderer.committedReaderDocumentUrl)
+                    if (gesture == Gesture.RETIRE_IN_LAYOUT) {
+                        val ancestor = window.findViewById<FrameLayout>(android.R.id.content)
+                        val holder = requireNotNull(list.findViewHolderForAdapterPosition(0))
+                        var retired = false
+                        list.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+                            override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int,
+                                oldL: Int, oldT: Int, oldR: Int, oldB: Int) {
+                                list.removeOnLayoutChangeListener(this)
+                                assertSame(list, holder.itemView.parent)
+                                val count = ancestor.childCount
+                                assertSame(content, renderer.parent)
+                                list.swapAdapter(null, true)
+                                assertNull(holder.itemView.parent)
+                                assertNotSame(content, renderer.parent)
+                                assertSame(decor, renderer.parent)
+                                assertSame(renderer, ReflectionHelpers.getField<MessageWebView>(pool, "spare"))
+                                assertFalse(pool.hasReady)
+                                assertEquals("Retiring a held row must preserve the traversing ancestor's children",
+                                    count, ancestor.childCount)
+                                retired = true
+                            }
+                        })
+                        held = false
+                        val w = View.MeasureSpec.makeMeasureSpec(ancestor.width - 8, View.MeasureSpec.EXACTLY)
+                        val h = View.MeasureSpec.makeMeasureSpec(ancestor.height, View.MeasureSpec.EXACTLY)
+                        ancestor.measure(w, h)
+                        ancestor.layout(ancestor.left, ancestor.top, ancestor.right - 8, ancestor.bottom)
+                        assertTrue("List layout must retire the attached pressed holder", retired)
+                        assertEquals(0, selections)
+                        return@use
+                    }
                     touch(MotionEvent.ACTION_CANCEL)
                     held = false
                     assertNotSame(content, renderer.parent)
@@ -495,7 +528,7 @@ class RowDownListIntegrationTest : LegacyMailRobolectricTest() {
                         assertSame(original, ReflectionHelpers.getField<MessageWebView>(pool, "spare"))
                     }
                     assertNull(shadowOf(checkNotNull(original)).lastLoadDataWithBaseURL)
-                    val content = window.findViewById<FrameLayout>(android.R.id.content)
+                    val content = pressedStage(window)
                     assertFalse("Late source publication must not stage a second renderer",
                         (0 until content.childCount).any { content.getChildAt(it) is MessageWebView })
                 }
@@ -512,8 +545,14 @@ class RowDownListIntegrationTest : LegacyMailRobolectricTest() {
         }
     }
 
+    private fun pressedStage(window: Window): FrameLayout {
+        val id = window.resources.getIdentifier("reader_pressed_document_stage", "id",
+            window.resources.getResourcePackageName(R.layout.message_list))
+        return window.findViewById(if (id == 0) android.R.id.content else id)
+    }
+
     private fun contentViews(window: Window): List<View> {
-        val content = window.findViewById<FrameLayout>(android.R.id.content)
+        val content = pressedStage(window)
         return (0 until content.childCount).map(content::getChildAt)
     }
 
