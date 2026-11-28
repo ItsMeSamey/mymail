@@ -409,6 +409,13 @@ require(if (releaseReaderCohort) readerPerfArm in setOf("c194baseline", "c194can
 val readerPerfSuffix = ".visual.perf.$readerPerfArm"
 val fixtureBuildType = if (releaseReaderCohort) "benchmarkDelivery" else "visual"
 
+// Ordinary launcher QA is a separately opted-in local APK, independent of instrumentation.
+val readerUiQa = providers.gradleProperty("readerUiQa").map(String::toBooleanStrict).orElse(false).get()
+require(!readerUiQa || !(releaseReaderCohort || buildOptimizedDelivery || optimizeVisual || optimizeDebug ||
+    unsignedDebug || testCoverageEnabled || visualQaSuffix.isNotEmpty())) {
+    "readerUiQa is an independent Foss-only QA build"
+}
+
 // Instrumentation has a separate UID, storage and APK. Personal debug is never a test target.
 android {
     testBuildType = fixtureBuildType
@@ -435,6 +442,19 @@ android {
         applicationIdSuffix = visualPackageSuffix
         matchingFallbacks += listOf("debug")
         manifestPlaceholders["oauthRedirectScheme"] = "app.smallthings.email$visualPackageSuffix.disabled"
+    }
+    if (readerUiQa) {
+        buildTypes.create("readerUiQa") {
+            initWith(buildTypes.getByName("debug"))
+            matchingFallbacks += "release"
+            applicationIdSuffix = ".readerqa"
+            buildConfigField("String", "OAUTH_REDIRECT_SCHEME", "\"app.smallthings.email.readerqa.disabled\"")
+            manifestPlaceholders["oauthRedirectScheme"] = "app.smallthings.email.readerqa.disabled"
+            isDebuggable = true
+            isMinifyEnabled = false
+            isShrinkResources = false
+            signingConfig = null
+        }
     }
     if (releaseReaderCohort) {
         buildTypes.create("benchmarkDelivery") {
@@ -486,6 +506,7 @@ androidComponents {
         val delivery = builder.buildType == "delivery" && buildOptimizedDelivery && isFoss
         if (builder.buildType in setOf("visual", "benchmarkDelivery") && !isolated) builder.enable = false
         if (builder.buildType == "delivery" && !delivery) builder.enable = false
+        if (builder.buildType == "readerUiQa" && !isFoss) builder.enable = false
         builder.enableAndroidTest = isolated
         // The visual device-test build type overrides AGP's default host test selection.
         if (builder.buildType == "debug" || delivery) {
@@ -502,6 +523,19 @@ listOf("Implementation", "RuntimeOnly", "CompileOnly").forEach { suffix ->
     }
 }
 dependencies {
+    if (readerUiQa) {
+        "readerUiQaImplementation"(projects.backend.demo)
+        "readerUiQaImplementation"(projects.core.preference.api)
+        "readerUiQaImplementation"(projects.core.ui.native.common)
+        "readerUiQaImplementation"(projects.feature.account.api)
+        "readerUiQaImplementation"(projects.feature.account.storage.api)
+        "readerUiQaImplementation"(projects.legacy.ui.base)
+        "readerUiQaImplementation"(libs.androidx.appcompat)
+        "readerUiQaImplementation"(libs.androidx.core.ktx)
+        "readerUiQaImplementation"(libs.androidx.lifecycle.runtime.ktx)
+        "readerUiQaImplementation"(libs.koin.core)
+        "readerUiQaImplementation"(libs.kotlinx.coroutines.core)
+    }
     if (releaseReaderCohort) {
         "benchmarkDeliveryImplementation"(projects.backend.demo)
         "benchmarkDeliveryImplementation"(libs.appauth)

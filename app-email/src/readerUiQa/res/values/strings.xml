@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_qa_name">Email Reader QA</string>
+    <string name="reader_qa_light">Theme · Light</string>
+    <string name="reader_qa_dark">Theme · Dark</string>
+    <string name="reader_qa_regular">Text · 1×</string>
+    <string name="reader_qa_large">Text · 2×</string>
+    <string name="reader_qa_fail_once">Recovery · Fail once</string>
+    <string name="reader_qa_delay_only">Recovery · Delay only</string>
+    <string name="reader_qa_open">Open inbox</string>
+    <string name="reader_qa_preparing">Preparing inbox…</string>
+    <string name="reader_qa_retry_inbox">Retry opening inbox</string>
+</resources>
