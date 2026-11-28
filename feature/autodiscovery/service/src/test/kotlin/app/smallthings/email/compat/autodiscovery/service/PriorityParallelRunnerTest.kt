@@ -72,6 +72,15 @@ class PriorityParallelRunnerTest {
     }
 
     @Test
+    fun `completed misses and an empty registry lead to manual setup`() = runTest {
+        val miss = AutoDiscoveryRunnable { NoUsableSettingsFound }
+        for (sources in listOf(emptyList(), listOf(miss, miss))) {
+            val runner = PriorityParallelRunner(sources, StandardTestDispatcher(testScheduler))
+            assertThat(runner.run()).isEqualTo(NoUsableSettingsFound)
+        }
+    }
+
+    @Test
     fun `highest priority result should be used even if it takes longer to be produced`() = runTest {
         var runnableTwoCompleted = false
         val runnableOne = AutoDiscoveryRunnable {
@@ -151,6 +160,37 @@ class PriorityParallelRunnerTest {
         )
 
         assertThat(runner.run()).isEqualTo(DISCOVERY_RESULT_TWO)
+    }
+
+    @Test
+    fun thrownLookupRemainsRetryable() = runTest {
+        val failure = IllegalStateException("synthetic lookup failure")
+        val runner = PriorityParallelRunner(
+            listOf(AutoDiscoveryRunnable { throw failure }, AutoDiscoveryRunnable { NoUsableSettingsFound }),
+            StandardTestDispatcher(testScheduler),
+        )
+
+        val result = runner.run()
+        kotlin.test.assertTrue(result is AutoDiscoveryResult.UnexpectedException, "Expected retryable UnexpectedException")
+        val exception = result.exception
+        assertThat(exception.javaClass).isEqualTo(failure.javaClass)
+        assertThat(exception.message).isEqualTo(failure.message)
+        // Coroutine stack-trace recovery may wrap the original failure when crossing await().
+        val originalPresent = generateSequence<Throwable>(exception) { it.cause }.take(8).any { it === failure }
+        kotlin.test.assertTrue(originalPresent, "Expected original lookup failure in the cause chain")
+    }
+
+    @Test
+    fun networkFailureWithMissRemainsRetryable() = runTest {
+        val failure = AutoDiscoveryResult.NetworkError(java.io.IOException("synthetic offline lookup"))
+        val runner = PriorityParallelRunner(
+            listOf(AutoDiscoveryRunnable { NoUsableSettingsFound }, AutoDiscoveryRunnable { failure }),
+            StandardTestDispatcher(testScheduler),
+        )
+
+        val result = runner.run()
+        kotlin.test.assertTrue(result is AutoDiscoveryResult.NetworkError, "Expected retryable NetworkError")
+        assertThat(result).isEqualTo(failure)
     }
 
     companion object {
