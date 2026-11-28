@@ -91,6 +91,49 @@ class HtmlHeadPrefixProviderTest {
     }
 
     @Test
+    fun commentOnlyScreenStylesLeaveUnpaddedProseEligibleForOneGutter() {
+        val processor = HtmlProcessor(emptySet(), withPrefix)
+        val css = "/* blank */"
+        val sample = "<p>First paragraph.</p><p>Second paragraph.</p><p><strong>HTML sample.</strong></p>"
+        for (head in listOf("<style media='screen'>$css</style><style></style>",
+            "<style> </style><style media=' SCREEN '>/* first */ /* { p { padding:2em } } */</style>")) {
+            val source = "<head>$head</head><body>$sample</body>"
+            val doc = org.jsoup.Jsoup.parse(processor.processForDisplay(source))
+            assertEquals(listOf(doc.body()), doc.select("[data-email-reader-prose]"))
+            assertFalse(doc.body().hasAttr("style"))
+            assertEquals("HTML sample.", doc.selectFirst("strong")!!.text())
+            assertEquals(org.jsoup.Jsoup.parse(source).head().select("style").map { it.outerHtml() },
+                doc.head().select("style").take(2).map { it.outerHtml() })
+            assertTrue(doc.select("[data-email-reader-neutral], [data-email-reader-prose-canvas]").isEmpty())
+            val nonReader = HtmlProcessor(emptySet(), base).processForDisplay(source)
+            assertTrue(org.jsoup.Jsoup.parse(nonReader).select("[data-email-reader-prose]").isEmpty())
+        }
+    }
+
+    @Test
+    fun commentOnlyScreenGutterPreservesAuthoredLayoutAndUnprovenStyles() {
+        val processor = HtmlProcessor(emptySet(), withPrefix)
+        val inert = "<style media='screen'>/* blank */</style>"
+        fun document(head: String = inert, body: String = "<body><p>Text</p></body>") =
+            org.jsoup.Jsoup.parse(processor.processForDisplay("<head>$head</head>$body"))
+        val marker = "[data-email-reader-prose]"
+        for (extra in listOf("<style media='print'></style>", "<style title='alternate'></style>",
+            "<style media='\u00a0screen'></style>", "<style media='screen\u00a0'></style>",
+            "<style media='\u017fcreen'></style>", "<style media='" + " ".repeat(64) + "screen'></style>",
+            "<style media='screen'>/* p */ p{padding:12px}</style>", "<style media='screen'>/* open</style>",
+            "<style media='screen'>\u00a0</style>", "<style media='screen'>" + " ".repeat(8192) + "</style>")) {
+            assertTrue(extra, document(inert + extra).select(marker).isEmpty())
+        }
+        for (body in listOf("<body style='padding:0 24px'><p>Text</p></body>",
+            "<body leftmargin='12'><p>Text</p></body>", "<body><p style='margin:0 12px'>Text</p></body>",
+            "<body><table bgcolor='#fff'><tr><td style='padding:8px'>Footer</td></tr></table></body>",
+            "<body><p>Text</p><img src='cid:logo'></body>", "<body><p>Text</p><style></style></body>")) {
+            assertTrue(body, document(body = body).select(marker).isEmpty())
+        }
+        assertEquals("padding:0 24px", document(body = "<body style='padding:0 24px'>Text</body>").body().attr("style"))
+    }
+
+    @Test
     fun emptyHeadStylesKeepTheSameReaderGutterAsUnstyledProse() {
         val processor = HtmlProcessor(emptySet(), withPrefix)
         val marker = "data-email-reader-prose"
