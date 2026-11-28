@@ -58,13 +58,13 @@ internal class PressedReaderDocument(
     fun prepareSelectedLayout(
         destination: Context, window: android.os.IBinder?,
         message: LocalMessage, account: LegacyAccount, currentAccount: (PreparedReaderImagePolicy) -> LegacyAccount?,
-        build: () -> MessageContainerView, laidOut: () -> Unit, retired: (MessageContainerView) -> Unit,
+        build: (pendingCommit: Boolean) -> MessageContainerView, laidOut: () -> Unit, retired: (MessageContainerView) -> Unit,
     ): Boolean {
         val source = policy ?: return false
         val view = renderer ?: return false
         if (ReaderWebViewPool.from(destination) !== pool || window == null || view.windowToken !== window ||
             closed || earlyBody != null || pool.pressedDocument !== this || pool.pressEpoch != poolEpoch ||
-            !view.hasCommittedPressedPlain || !view.isAttachedToWindow || !view.isLaidOut || view.isLayoutRequested ||
+            !view.hasSubmittedPressedPlain || !view.isAttachedToWindow || !view.isLaidOut || view.isLayoutRequested ||
             view.width <= 0 || !sameRoute(message) || message.databaseId != row.databaseId ||
             message.messagePartId != source.messagePartId || !message.isMimeType("text/plain") ||
             !message.isSet(Flag.X_DOWNLOADED_FULL) || message.hasAttachments() ||
@@ -72,7 +72,7 @@ internal class PressedReaderDocument(
             ReaderHtmlCache.shared.currentGeneration() != generation) return false
 
         val previous = view.parent as? ViewGroup ?: return false
-        val body = build()
+        val body = build(view.pendingPressedCommit)
         listWidth = view.width
         earlyBody = body
         onEarlyRetired = { retired(body) }

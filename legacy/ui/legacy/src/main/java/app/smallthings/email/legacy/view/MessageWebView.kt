@@ -41,6 +41,7 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
 
     private class PlainProjection(
         val url: String,
+        val client: LegacyMailWebViewClient,
         val source: String,
         val projected: String,
         val config: Configuration,
@@ -49,20 +50,28 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
     )
 
     private var configuredFor: WebViewConfig? = null
+    private var pendingPlain: PlainProjection? = null
     private var passivePlain: PlainProjection? = null
     private var selectedPlain: (() -> Boolean)? = null
     private var promotedOwner: (() -> Boolean)? = null
     private var cancelPromotionLayout: (() -> Unit)? = null
     private var passiveWidth = 0
-    private var earlyLayout: (() -> Boolean)? = null
+    private class PressedLayout(val document: PlainProjection, val unchanged: () -> Boolean)
+    private var earlyLayout: PressedLayout? = null
     private var earlyFrame: androidx.core.view.OneShotPreDrawListener? = null
-    internal val hasCommittedPressedPlain: Boolean
-        get() = passivePlain?.url?.let { it == committedReaderDocumentUrl } == true
+    private fun currentPressedDocument(): PlainProjection? {
+        val document = pendingPlain ?: passivePlain?.takeIf { it.url == committedReaderDocumentUrl }
+        return document?.takeIf { it.client === readerClient && webViewClient === it.client &&
+            it.config == resources.configuration && it.webConfig == configuredFor && it.textZoom == settings.textZoom }
+    }
+
+    internal val hasSubmittedPressedPlain: Boolean get() = currentPressedDocument() != null
+    internal val pendingPressedCommit: Boolean get() = pendingPlain != null
 
     internal fun observePressedParentLayout(body: View, laidOut: () -> Unit) {
         val window = windowToken ?: return
         val attach = windowAttachCount
-        val url = committedReaderDocumentUrl ?: return
+        val document = currentPressedDocument() ?: return
         val views = generateSequence(this as View) { it.parent as? View }.toList()
         val viewport = views.firstOrNull { it.id == app.smallthings.email.legacy.ui.R.id.message_scrollview } ?: return
         val parentColumn = views.take(views.indexOf(viewport) + 1)
@@ -71,10 +80,12 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
             width > 0 && height > 0
         earlyFrame = androidx.core.view.OneShotPreDrawListener.add(this) {
             earlyFrame = null
-            if (stable() && hasCommittedPressedPlain && url == committedReaderDocumentUrl) {
+            if (stable() && currentPressedDocument() === document) {
                 val bounds = parentColumn.map { android.graphics.Rect(it.left, it.top, it.right, it.bottom) }
                 val scrollY = viewport.scrollY
-                earlyLayout = {
+                // Native geometry can precede Chromium's commit. Only that exact committed
+                // projection may consume this stamp during the authoritative selected bind.
+                earlyLayout = PressedLayout(document) {
                     stable() && viewport.scrollY == scrollY && parentColumn.indices.all { index ->
                         val rect = bounds[index]
                         val view = parentColumn[index]
@@ -109,6 +120,7 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
         earlyFrame?.removeListener()
         earlyFrame = null
         earlyLayout = null
+        pendingPlain = null
         passivePlain = null
         selectedPlain = null
         promotedOwner = null
@@ -234,7 +246,7 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
         val owner = selectedPlain
         val previousWidth = passiveWidth
         val previousUrl = committedReaderDocumentUrl
-        val early = earlyLayout
+        val early = earlyLayout?.takeIf { it.document === prior && prior?.client === readerClient }?.unchanged
         val rowTrace = if (permitPlain) ReaderOpenQaTrace.contextTrace() else null
         clearPlainPromotion()
         committedReaderDocumentUrl = null
@@ -345,12 +357,13 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
         val plainAtDispatch = if (permitPlain && readerHtml != null && webConfig != null &&
             MessageHtmlThemeSlot.isGeneratedReaderDocument(html)
         ) {
-            PlainProjection(documentUrl, html, readerHtml, Configuration(resources.configuration), webConfig, settings.textZoom)
+            PlainProjection(documentUrl, client, html, readerHtml, Configuration(resources.configuration), webConfig, settings.textZoom)
         } else null
         client.onReaderCommit = { url ->
             if (readerClient === client && url == documentUrl) {
                 client.onReaderCommit = null
                 if (passive) client.retirePassiveInlineDocument()
+                pendingPlain = null
                 committedReaderDocumentUrl = url
                 if (plainAtDispatch != null && plainAtDispatch.config == resources.configuration &&
                     plainAtDispatch.webConfig == configuredFor && plainAtDispatch.textZoom == settings.textZoom
@@ -370,6 +383,9 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
         webViewClient = client
         rowTrace?.markWebView("row-passive-load-dispatched", this)
         loadDataWithBaseURL(documentUrl, documentHtml, "text/html", "utf-8", documentUrl)
+        if (plainAtDispatch != null && readerClient === client && committedReaderDocumentUrl != documentUrl) {
+            pendingPlain = plainAtDispatch
+        }
         resumeTimers()
     }
 
