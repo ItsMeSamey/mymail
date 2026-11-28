@@ -67,3 +67,9 @@ The same seven service witnesses produced two expected baseline failures and fiv
 - Combined UI compilation: `c197-discovery-ui-compile.42q4xnv5`; the standard offline `:feature:account:setup:compileDebugUnitTestKotlin` task executed successfully with effective source tree `c8e86d2ec4448c7aff794ee771b3e89ce6d81140`.
 
 The earlier missing-dependency, admission and v2 exception-identity assertion failures remain recorded. UI ViewModel assertions were compiled, not executed. Rendered error/retry controls, keyboard/accessibility and end-to-end manual setup still require runtime qualification.
+
+## Separately optimized runner startup linkage
+
+Benchmark-only keep rules now retain the three tracing methods used by AndroidJUnitRunner and its tracer, plus the `Lambda(int)` constructor called by its two directory-calculation lambdas. Ordinary app variants do not consume these rules. The existing target-owned reader entry points remain unchanged.
+
+`scripts/check_reader_runner_abi.py` checks the sealed APK hashes, actual invoke instructions in the six startup callers, concrete public target methods, and both runner superclass edges. Its six standard-library controls pass, including unused-reference, wrong-caller, wrong-opcode and access/superclass rejection. Against the original `4df420b0` artifacts it reproduces the retained failing report byte for byte. A rebuilt pair must pass this check before another device guard attempt. This static repair does not yet establish the device crash cause or a successful runtime start.
