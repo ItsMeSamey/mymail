@@ -2,11 +2,15 @@ package app.smallthings.email.visual
 
 import android.app.Instrumentation
 import android.os.Bundle
+import android.os.Looper
 import app.smallthings.email.core.featureflag.FeatureFlagResult
 import app.smallthings.email.core.featureflag.inject.qualifier.InjectQualifier
 import app.smallthings.email.core.featureflag.keys.GeneratedFeatureFlagKey
 import app.smallthings.email.core.featureflag.provider.CatalogFeatureFlagProvider
 import app.smallthings.email.core.featureflag.provider.evaluator.MultiFeatureFlagProviderEvaluator
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.koin.core.context.GlobalContext
 import org.koin.core.qualifier.named
 
@@ -20,9 +24,14 @@ internal object DeliveryReaderFlags {
 
     fun verify(instrumentation: Instrumentation) {
         check(app.smallthings.email.android.BuildConfig.BUILD_TYPE == "benchmarkDelivery")
+        check(Looper.myLooper() != Looper.getMainLooper())
         val koin = GlobalContext.get()
         check(koin.getOrNull<CatalogFeatureFlagProvider>(named(InjectQualifier.InMemory)) == null)
         val evaluator = koin.get<MultiFeatureFlagProviderEvaluator>()
+        val state = evaluator.state
+        runBlocking {
+            withTimeout(5_000L) { state.first { it == CatalogFeatureFlagProvider.State.Resolved } }
+        }
         val actual = GeneratedFeatureFlagKey.entries.associate { it.key to evaluator.provide(it) }
         check(actual.keys == expected && actual.values.all { it == FeatureFlagResult.Enabled })
         instrumentation.sendStatus(0, Bundle().apply {

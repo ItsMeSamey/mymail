@@ -80,11 +80,11 @@ class PerformanceRoutesTest {
         val layoutCalls = if (settingsSampling == "account-layout-calls") AccountLayoutCallTrace(instrumentation, args) else null
         val trace: AutoCloseable? = artSamples ?: layoutCalls
         trace.use {
+            if (app.smallthings.email.android.BuildConfig.BUILD_TYPE == "benchmarkDelivery") {
+                DeliveryReaderFlags.verify(instrumentation)
+            }
             val session = HomeOverviewVisualFixtures.seed(context, populateInbox = !backDifferent)
             try {
-                if (app.smallthings.email.android.BuildConfig.BUILD_TYPE == "benchmarkDelivery") {
-                    DeliveryReaderFlags.verify(instrumentation)
-                }
                 if (backDifferent) BackDifferentTiming.seed(session) else mail?.seed(session)
                 IsolatedVisualDisplay.runIfRequested {
                     val capture = WindowCapture(instrumentation, { listOf(session.accountId.toString()) }, session::assertOwnedAccountsOnly)
