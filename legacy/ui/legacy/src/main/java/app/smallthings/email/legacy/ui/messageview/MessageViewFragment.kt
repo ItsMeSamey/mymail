@@ -802,6 +802,12 @@ class MessageViewFragment :
                     if (ownsHeld()) {
                         val requestedBody = staged
                         val requestedBounds = bounds
+                        requestedBody.watchRevealedViewport(viewport, requestedBounds) {
+                            if (passiveBody === requestedBody) {
+                                recoverHeldViewport(requestedBody, root, slot, viewport, html, requestedBounds,
+                                    predicted, mayReveal, ownsSource)
+                            }
+                        }
                         requestedBody.revealAfterFreshFence(
                             { staged === requestedBody && ready() && matches(requestedBounds) },
                             ::waitForLayout,
@@ -956,13 +962,15 @@ class MessageViewFragment :
                 passiveBody = body
                 passiveOwner = PassiveOwner(row, generation, document.messagePartId)
                 try {
-                    body.bindHeld(document.html, readerConfig, bounds.height(), ::ownsSource, {
-                        layoutReady() && root.isShown && slot.isShown && slot.left == bounds.left &&
-                            slot.top == bounds.top && slot.right == bounds.right && viewport.height == bounds.bottom
-                    }) {
+                    fun recover() {
                         recoverHeldViewport(body, root, slot, viewport, document.html, bounds,
                             predicted = false, mayReveal = { true }, ownsSource = ::ownsSource)
                     }
+                    body.watchRevealedViewport(viewport, bounds, ::recover)
+                    body.bindHeld(document.html, readerConfig, bounds.height(), ::ownsSource, {
+                        layoutReady() && root.isShown && slot.isShown && slot.left == bounds.left &&
+                            slot.top == bounds.top && slot.right == bounds.right && viewport.height == bounds.bottom
+                    }, ::recover)
                 } catch (_: RuntimeException) {
                     decline()
                 }
@@ -1203,6 +1211,7 @@ class MessageViewFragment :
         if (view == null || readerLoadStarted) return
         cancelSwipeMountRetry?.invoke()
         readerLoadStarted = true
+        passiveBody?.stopWatchingViewport()
         val parent = parentFragment as? MessageViewContainerFragment
         val trace = parent?.traceFor(messageReference)
         trace?.mark("selected-loader-start")

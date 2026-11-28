@@ -49,7 +49,37 @@ internal class SwipeDocumentPresentation(
     private var released = false
     private var nativeFeedbackShown = false
 
+    private var stopViewportWatch: (() -> Unit)? = null
+
+    fun stopWatchingViewport() {
+        stopViewportWatch?.invoke()
+        stopViewportWatch = null
+    }
+
+    fun watchRevealedViewport(viewport: View, bounds: android.graphics.Rect, changed: () -> Unit) {
+        stopWatchingViewport()
+        lateinit var unregister: () -> Unit
+        val listener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (stopViewportWatch === unregister && !released && !nativeFeedbackShown &&
+                renderer.parent === slot && renderer.visibility == View.VISIBLE &&
+                (slot.left != bounds.left || slot.top != bounds.top || slot.right != bounds.right || viewport.height != bounds.bottom)) {
+                stopWatchingViewport()
+                renderer.visibility = View.INVISIBLE
+                slot.findViewById<View>(R.id.reader_pending_excerpt).visibility = View.VISIBLE
+                changed()
+            }
+        }
+        slot.addOnLayoutChangeListener(listener)
+        viewport.addOnLayoutChangeListener(listener)
+        unregister = {
+            slot.removeOnLayoutChangeListener(listener)
+            viewport.removeOnLayoutChangeListener(listener)
+        }
+        stopViewportWatch = unregister
+    }
+
     fun hideUntilSelected() {
+        stopWatchingViewport()
         nativeFeedbackShown = true
         renderer.visibility = View.INVISIBLE
     }
@@ -108,6 +138,7 @@ internal class SwipeDocumentPresentation(
                             stagedUrl = renderer.committedReaderDocumentUrl
                             changed?.invoke()
                         } else if (fenced == null) {
+                            stagedUrl = renderer.committedReaderDocumentUrl
                             slot.findViewById<View>(R.id.reader_pending_excerpt).visibility = View.INVISIBLE
                             renderer.visibility = View.VISIBLE
                         } else {
@@ -131,6 +162,7 @@ internal class SwipeDocumentPresentation(
     private fun detach(): MessageWebView {
         check(!released)
         released = true
+        stopWatchingViewport()
         if (renderer.parent === slot) slot.removeView(renderer)
         renderer.setOnTouchListener(null)
         renderer.isFocusable = true
