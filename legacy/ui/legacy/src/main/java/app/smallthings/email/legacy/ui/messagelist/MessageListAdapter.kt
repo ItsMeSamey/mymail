@@ -290,6 +290,7 @@ class MessageListAdapter internal constructor(
             resolveColors = ::colorsFor,
             groupingGeneration = { groupingGeneration },
             onRowDown = listItemListener::onMessageRowDown,
+            onRowUp = listItemListener::onMessageRowUp,
         )
 
     override fun onBindViewHolder(holder: MessageListViewHolder, position: Int) {
@@ -431,6 +432,7 @@ private class MessageListChange(
 
 interface MessageListItemActionListener {
     fun onMessageRowDown(item: MessageListItem): (() -> Unit)? = null
+    fun onMessageRowUp(cancelPress: () -> Unit) = Unit
     fun onMessageClicked(messageListItem: MessageListItem)
     fun onToggleMessageSelection(item: MessageListItem)
     fun onToggleMessageFlag(item: MessageListItem)

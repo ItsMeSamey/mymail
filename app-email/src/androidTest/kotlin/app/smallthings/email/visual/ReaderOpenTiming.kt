@@ -16,7 +16,8 @@ import org.json.JSONObject
 /** Owns an observer for the isolated test, with a separate identity for each synthetic click. */
 internal class ReaderOpenTiming(private val mode: String, private val capture: WindowCapture) : AutoCloseable {
     private val preHome = mode == PRE_HOME_COHORT
-    val usesRowTouch get() = preHome || mode == "touch-down-open"
+    val backDifferent = if (mode == BackDifferentTiming.COHORT) BackDifferentTiming() else null
+    val usesRowTouch get() = preHome || mode == "touch-down-open" || backDifferent != null
 
     private data class Phase(val name: String, val nanos: Long, val web: WeakReference<WebView>? = null,
         val observerTid: Int? = null)
@@ -101,6 +102,7 @@ internal class ReaderOpenTiming(private val mode: String, private val capture: W
         documentIsCurrent: (() -> Boolean)?,
         nanos: Long,
     ) {
+        if (selection == null && Looper.myLooper() === Looper.getMainLooper()) backDifferent?.observe(name, web, nanos)
         val observerTid = if (preHome) android.os.Process.myTid() else null
         val attempt = synchronized(phaseLock) {
             if (closed) return
@@ -110,6 +112,7 @@ internal class ReaderOpenTiming(private val mode: String, private val capture: W
                 return
             }
             val current = active?.takeIf { it.selection === selection } ?: return
+            if (Looper.myLooper() === Looper.getMainLooper()) backDifferent?.selectedPhase(name, nanos)
             current.phases += Phase(name, nanos, web?.takeIf { preHome }?.let(::WeakReference), observerTid)
             current
         }
@@ -275,6 +278,7 @@ internal class ReaderOpenTiming(private val mode: String, private val capture: W
             try {
                 end()
             } finally {
+                backDifferent?.close()
                 ReaderRouteQaProbe.observe(null)
             }
         }

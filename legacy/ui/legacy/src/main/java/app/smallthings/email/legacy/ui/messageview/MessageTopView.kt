@@ -225,7 +225,87 @@ class MessageTopView(
         refreshImageConsentMenu()
     }
 
+    private class FirstGeometryTrace(
+        private val trace: ReaderOpenQaTrace.Trace,
+        val isActive: () -> Boolean,
+        val stillSelected: () -> Boolean,
+    ) {
+        var measured = false
+        var laidOut = false
+        // A failed QA observer must not prevent or replace a real view callback.
+        private var observerFailed = false
+
+        fun mark(phase: String) {
+            if (observerFailed) return
+            try {
+                trace.mark(phase)
+            } catch (_: Exception) {
+                observerFailed = true
+            } catch (_: AssertionError) {
+                observerFailed = true
+            }
+        }
+    }
+
+    private var firstGeometryTrace: FirstGeometryTrace? = null
+
+    internal fun traceFirstGeometry(
+        trace: ReaderOpenQaTrace.Trace,
+        isActive: () -> Boolean,
+        stillSelected: () -> Boolean,
+    ) {
+        firstGeometryTrace = FirstGeometryTrace(trace, isActive, stillSelected)
+    }
+
+    internal fun clearFirstGeometryTrace() {
+        firstGeometryTrace = null
+    }
+
+    private fun selectedFirstGeometryTrace(): FirstGeometryTrace? {
+        val geometry = firstGeometryTrace ?: return null
+        if (!geometry.stillSelected()) {
+            clearFirstGeometryTrace()
+            return null
+        }
+        return geometry.takeIf { it.isActive() }
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val geometry = selectedFirstGeometryTrace()
+        if (geometry == null || geometry.measured) {
+            measureReader(widthMeasureSpec, heightMeasureSpec, null)
+            return
+        }
+        geometry.measured = true
+        if (geometry.laidOut) clearFirstGeometryTrace()
+        geometry.geometryPhase("selected-first-measure-start", "selected-first-measure-complete") {
+            measureReader(widthMeasureSpec, heightMeasureSpec, geometry)
+        }
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        val geometry = selectedFirstGeometryTrace()
+        if (geometry == null || geometry.laidOut) {
+            super.onLayout(changed, left, top, right, bottom)
+            return
+        }
+        geometry.laidOut = true
+        if (geometry.measured) clearFirstGeometryTrace()
+        geometry.geometryPhase("selected-first-layout-start", "selected-first-layout-complete") {
+            super.onLayout(changed, left, top, right, bottom)
+        }
+    }
+
+    private inline fun <T> FirstGeometryTrace?.geometryPhase(start: String, end: String, block: () -> T): T {
+        this?.mark(start)
+        try {
+            return block()
+        } finally {
+            this?.mark(end)
+        }
+    }
+
+    private fun measureReader(widthMeasureSpec: Int, heightMeasureSpec: Int, geometry: FirstGeometryTrace?) {
         if (!compactRequested || MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED ||
             MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) {
             super.onMeasure(widthMeasureSpec, heightMeasureSpec)
@@ -236,17 +316,31 @@ class MessageTopView(
         val natural = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
         val exactWidth = MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY)
         if (width != measuredFooterWidth) {
-            val probe = footer ?: ReaderActionStrip(context, null, false, false) {}
-            probe.group.measure(exactWidth, natural)
+            val mountedFooter = footer
+            val actionHeight = geometry.geometryPhase(
+                if (mountedFooter == null) "reader-detached-action-strip-probe-start" else "reader-mounted-action-strip-probe-start",
+                if (mountedFooter == null) "reader-detached-action-strip-probe-complete" else "reader-mounted-action-strip-probe-complete",
+            ) {
+                val probe = mountedFooter ?: ReaderActionStrip(context, null, false, false) {}
+                probe.group.measure(exactWidth, natural)
+                probe.group.measuredHeight
+            }
             // Reserve possible MIME remainder at both stages without displaying an empty row.
-            val remainder = LayoutInflater.from(context).inflate(R.layout.reader_download_remainder, this, false)
-            val margin = (32 * resources.displayMetrics.density).toInt()
-            remainder.measure(MeasureSpec.makeMeasureSpec((width - margin).coerceAtLeast(0), MeasureSpec.EXACTLY), natural)
-            measuredActionsHeight = probe.group.measuredHeight + remainder.measuredHeight
+            val remainderHeight = geometry.geometryPhase(
+                "reader-detached-remainder-probe-start", "reader-detached-remainder-probe-complete",
+            ) {
+                val remainder = LayoutInflater.from(context).inflate(R.layout.reader_download_remainder, this, false)
+                val margin = (32 * resources.displayMetrics.density).toInt()
+                remainder.measure(MeasureSpec.makeMeasureSpec((width - margin).coerceAtLeast(0), MeasureSpec.EXACTLY), natural)
+                remainder.measuredHeight
+            }
+            measuredActionsHeight = actionHeight + remainderHeight
             measuredFooterWidth = width
         }
         // The weighted scroll viewport measures the real header, including an expanded subject.
-        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        geometry.geometryPhase("reader-parent-first-measure-start", "reader-parent-first-measure-complete") {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        }
         val header = findViewById<MessageHeader>(R.id.header_container)
         val subject = header.findViewById<TextView>(R.id.subject)
         val from = header.findViewById<TextView>(R.id.from)
@@ -271,8 +365,12 @@ class MessageTopView(
         val minBody = maxOf((48 * resources.displayMetrics.density).toInt(), line * 3)
         val show = height - measuredActionsHeight - headerRoom >= minBody
         if (show != compactActions) {
-            setFooterPlacement(show)
-            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            geometry.geometryPhase("reader-footer-placement-change-start", "reader-footer-placement-change-complete") {
+                setFooterPlacement(show)
+            }
+            geometry.geometryPhase("reader-parent-second-measure-start", "reader-parent-second-measure-complete") {
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            }
         }
     }
 
@@ -387,6 +485,7 @@ class MessageTopView(
     }
 
     override fun onDetachedFromWindow() {
+        clearFirstGeometryTrace()
         pauseReaderPresentation()
         super.onDetachedFromWindow()
     }

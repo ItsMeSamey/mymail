@@ -37,9 +37,12 @@ class ReaderWebViewPool(private val activity: Activity) : AutoCloseable {
     private var timeout: Runnable? = null
     private var onResetReady: (() -> Unit)? = null
 
+    internal val hasPendingReset: Boolean
+        get() = !closed && acceptReturns && timeout != null && spare != null && !ready
+
     /** One held gesture can retry after the already-issued neutral navigation. Never allocates a renderer. */
     internal fun afterPendingReset(callback: () -> Unit): (() -> Unit)? {
-        if (closed || !acceptReturns || timeout == null || spare == null || ready) return null
+        if (!hasPendingReset || onResetReady != null) return null
         onResetReady = callback
         return { if (onResetReady === callback) onResetReady = null }
     }
