@@ -402,6 +402,24 @@ class HtmlHeadPrefixProviderTest {
     }
 
     @Test
+    fun `transparent unpainted wrapper preserves the enclosed neutral table proof`() {
+        val processor = HtmlProcessor(emptySet(), withPrefix)
+        val table = "<table width='100%' bgcolor='#fff'><tr><td style='background:#fff;color:#222;padding:8px 12px'>Receipt</td></tr></table>"
+        val marker = "data-email-reader-neutral"
+        for (style in listOf("", "background-color:transparent", "background: transparent", "\tBaCkGrOuNd-CoLoR: TrAnSpArEnT ; ")) {
+            val doc = org.jsoup.Jsoup.parse(processor.processForDisplay("<div style='$style'>$table</div>"))
+            assertEquals(style, "backdrop", doc.selectFirst("table")!!.attr(marker))
+            assertEquals(style, "backdrop", doc.selectFirst("td")!!.attr(marker))
+            assertEquals("background:#fff;color:#222;padding:8px 12px", doc.selectFirst("td")!!.attr("style"))
+            assertTrue(doc.select("[data-email-reader-prose]").isEmpty())
+        }
+        val authored = org.jsoup.Jsoup.parse(processor.processForDisplay(
+            "<div style='background:#345;color:#fff'><div style='background:transparent'>$table</div></div>",
+        ))
+        assertTrue(authored.select("[$marker=backdrop]").isEmpty())
+    }
+
+    @Test
     fun `ordinary flow paper shares the reader backdrop through wrappers tables and cells`() {
         val processor = HtmlProcessor(emptySet(), withPrefix)
         val source = """
@@ -426,6 +444,26 @@ class HtmlHeadPrefixProviderTest {
             assertEquals("100%", doc.getElementById("sheet")!!.attr("width"))
             assertEquals("link", doc.selectFirst("a")!!.attr(marker))
             assertEquals("padding:8px 12px;background:#fff;color:#222", doc.getElementById("cell")!!.attr("style"))
+        }
+    }
+
+    @Test
+    fun `mixed or unproven transparent wrappers do not expose table backdrops`() {
+        val processor = HtmlProcessor(emptySet(), withPrefix)
+        val table = "<table bgcolor='#fff'><tr><td style='background:#fff;color:#222'>Receipt</td></tr></table>"
+        for (wrapper in listOf(
+            "<div style='background:#345;background-color:transparent'>",
+            "<div style='background-color:transparent;background:#345'>",
+            "<div style='background-color:transparent;padding:0'>",
+            "<div style='background:linear-gradient(white,transparent)'>",
+            "<div style='background:var(--surface)'>",
+            "<div style='background:transparent !important'>",
+            "<div style='background-color:\u00a0transparent'>",
+            "<div style='background:tran\u017fparent'>",
+            "<div style='color:#345;background:transparent'>",
+        )) {
+            val doc = org.jsoup.Jsoup.parse(processor.processForDisplay("$wrapper$table</div>"))
+            assertTrue(wrapper, doc.select("[data-email-reader-neutral=backdrop]").isEmpty())
         }
     }
 
