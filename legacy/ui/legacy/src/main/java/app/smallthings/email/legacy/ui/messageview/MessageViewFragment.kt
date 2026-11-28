@@ -545,10 +545,16 @@ class MessageViewFragment :
         messageTopView.presentPendingImageConsent(policy.hasExternalImages, policy.showPictures)
     }
 
+    private fun ownsSelectedImagePolicy(policy: PreparedReaderImagePolicy): Boolean {
+        val issuingRow = pendingRow
+        return (issuingRow == null || issuingRow.account === account) &&
+            neighborFactory.currentPressedAccount(policy) === account
+    }
+
     internal fun revalidatePendingImagePolicy() {
         val policy = pendingImagePolicy ?: return
         val current = if (readerLoadStarted) {
-            neighborFactory.isCurrentReaderImagePolicy(policy)
+            ownsSelectedImagePolicy(policy)
         } else {
             val row = pendingRow
             row != null && neighborFactory.currentPressedAccount(policy) === row.account
@@ -736,6 +742,8 @@ class MessageViewFragment :
         passiveBody = body
         claimedIdleBody = body
         if (mayReveal != null) {
+            // A claimed forecast bypasses the direct held load that normally publishes its policy.
+            parent.publishPreparedImagePolicy(policy)
             val root = checkNotNull(view)
             val slot = work.slot
             val viewport = work.viewport
@@ -1561,7 +1569,7 @@ class MessageViewFragment :
             val press = selectedContainer?.pressedRenderer
             if (press != null) {
                 try {
-                    messageTopView.showMessage(account, messageViewInfo, projection) { pool, context ->
+                    messageTopView.showMessage(account, messageViewInfo, projection, earlyOwner = press) { pool, context ->
                         press.takeSelected(
                             pool,
                             context,
@@ -1570,6 +1578,7 @@ class MessageViewFragment :
                             selected = { view != null && message === messageViewInfo.message &&
                                 messageReference == press.reference && messageTopView.isSelectedReader() },
                             usesReaderHtml = { !messageTopView.renderPlainFormat },
+                            finalParent = messageTopView.preparedParent(press),
                         ).also { if (it == null) selectedContainer.releasePressedRenderer(press) }
                     }
                 } finally {
@@ -1612,7 +1621,7 @@ class MessageViewFragment :
     private fun displayHeaderForLoadingMessage(message: LocalMessage) {
         val projection = pendingImagePolicy
         if (projection != null && (projection.databaseId != message.databaseId ||
-                projection.messagePartId != message.messagePartId || !neighborFactory.isCurrentReaderImagePolicy(projection))) {
+                projection.messagePartId != message.messagePartId || !ownsSelectedImagePolicy(projection))) {
             retirePendingImagePolicy()
         }
         retirePendingEnvelope()
@@ -2232,11 +2241,24 @@ class MessageViewFragment :
         }
     }
 
+    private fun preparePressedLayout() {
+        val loaded = message ?: return
+        if (mMessageViewInfo != null || attachmentMetadataLoadFailed || !messageTopView.isSelectedReader()) return
+        val pager = parentFragment as? MessageViewContainerFragment ?: return
+        val press = pager.pressedRenderer ?: return
+        if (pager.messageReference == messageReference && press.reference == messageReference) {
+            messageTopView.preparePressedLayout(press, loaded, account, neighborFactory::currentPressedAccount)
+        }
+    }
+
     internal fun onReaderSelected() {
         val parent = parentFragment as? MessageViewContainerFragment ?: return
         if (parent.messageReference != messageReference) return
         startReaderLoad()
-        if (view != null) messageTopView.resumeReaderPresentation()
+        if (view != null) {
+            messageTopView.resumeReaderPresentation()
+            preparePressedLayout()
+        }
         bindSenderHeading()
         markMessageAsOpened()
         if (bodyPresented || emptyWindowPresented) parent.prepareNextInFolder(messageReference)
@@ -2349,6 +2371,7 @@ class MessageViewFragment :
             displayHeaderForLoadingMessage(message)
             readerQaTrace?.mark("header-bound")
             messageTopView.setToLoadingState(keepPendingImageConsent = pendingImagePolicy != null)
+            preparePressedLayout()
             markMessageAsOpened()
         }
 

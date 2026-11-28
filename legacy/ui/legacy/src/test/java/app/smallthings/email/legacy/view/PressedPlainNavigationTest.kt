@@ -53,7 +53,7 @@ import org.robolectric.util.ReflectionHelpers.ClassParameter
 @Config(shadows = [PressedPlainNavigationTest.FramedWebViewShadow::class])
 class PressedPlainNavigationTest : RobolectricTest() {
     @Implements(WebView::class)
-    class FramedWebViewShadow : ShadowWebView() {
+    open class FramedWebViewShadow : ShadowWebView() {
         @RealObject
         private lateinit var webView: WebView
 

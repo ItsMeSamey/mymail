@@ -25,6 +25,8 @@ import app.smallthings.email.compat.core.android.common.contact.ContactPermissio
 import app.smallthings.email.compat.core.android.common.contact.ContactRepository
 import app.smallthings.email.legacy.mail.Message
 import app.smallthings.email.legacy.mail.Part
+import app.smallthings.email.legacy.activity.MessageLoaderHelperFactory.PreparedReaderImagePolicy
+import app.smallthings.email.legacy.mailstore.LocalMessage
 import app.smallthings.email.legacy.mailstore.AttachmentViewInfo
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
 import app.smallthings.email.legacy.ui.R
@@ -140,6 +142,35 @@ class MessageTopView(
     lateinit var messageHeaderView: MessageHeader
 
     private lateinit var containerView: ViewGroup
+    private var earlyPress: PressedReaderDocument? = null
+    internal fun preparedParent(press: PressedReaderDocument): MessageContainerView? =
+        if (earlyPress === press) containerView.getChildAt(0) as? MessageContainerView else null
+
+    internal fun preparePressedLayout(
+        press: PressedReaderDocument, message: LocalMessage,
+        account: LegacyAccount, currentAccount: (PreparedReaderImagePolicy) -> LegacyAccount?,
+    ): Boolean {
+        if (!isSelectedReader() || !isAttachedToWindow || !hasWindowFocus() || renderPlainFormat ||
+            pendingCover?.visibility != VISIBLE || viewAnimator.displayedChild != 0 ||
+            containerView.childCount != 0 || earlyPress != null) return false
+        return press.prepareSelectedLayout(layoutInflater.context, windowToken, message, account, currentAccount, build = {
+            readerQaTrace?.mark("selected-press-early-inflate-start")
+            val body = layoutInflater.inflate(R.layout.message_container, containerView, false) as MessageContainerView
+            readerQaTrace?.mark("selected-press-early-inflate-complete")
+            earlyPress = press
+            containerView.addView(body)
+            containerView.visibility = INVISIBLE
+            body
+        }, laidOut = {
+            if (earlyPress === press) readerQaTrace?.mark("selected-press-final-parent-laid-out")
+        }, retired = { body ->
+            if (earlyPress === press) {
+                earlyPress = null
+                containerView.removeView(body)
+                if (viewAnimator.currentView !== containerView) containerView.visibility = GONE
+            }
+        })
+    }
     private var downloadRemainderButton: View? = null
     private var downloadClickListener: OnClickListener? = null
     private lateinit var attachmentCallback: AttachmentViewCallback
@@ -492,6 +523,7 @@ class MessageTopView(
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        earlyPress?.close()
         measuredFooterWidth = -1
         footer?.retire()
         footer = null
@@ -568,9 +600,9 @@ class MessageTopView(
         return true
     }
 
-    private fun resetAndPrepareMessageView(messageViewInfo: MessageViewInfo) {
+    private fun resetAndPrepareMessageView(messageViewInfo: MessageViewInfo, keep: MessageContainerView? = null) {
         hideContentActions()
-        releaseMessageContent()
+        releaseMessageContent(keep)
         setShowDownloadButton(messageViewInfo)
     }
 
@@ -580,7 +612,10 @@ class MessageTopView(
         messageHeaderView.hideAttachmentSummary()
     }
 
-    fun releaseMessageContent() {
+    fun releaseMessageContent() = releaseMessageContent(null)
+
+    private fun releaseMessageContent(keep: MessageContainerView?) {
+        if (keep == null) earlyPress?.close()
         footerBody = null
         cancelFooterCommands()
         refreshFooter()
@@ -590,8 +625,10 @@ class MessageTopView(
         contactImageGate.clear()
         clearImageConsentMenuOwner()
         val content = containerView.getChildAt(0) as? MessageContainerView
-        containerView.removeAllViews()
-        content?.release()
+        if (content == null || content !== keep) {
+            containerView.removeAllViews()
+            content?.release()
+        }
     }
 
     internal fun allowsRemoteImagesForPrint(message: MessageViewInfo): Boolean =
@@ -614,6 +651,7 @@ class MessageTopView(
         account: LegacyAccount,
         messageViewInfo: MessageViewInfo,
         projection: ReaderWorkerProjection.Prepared? = null,
+        earlyOwner: PressedReaderDocument? = null,
         selectedRenderer: ((ReaderWebViewPool, Context) -> MessageWebView?)?,
     ) {
         // Reject the old owner before any renderer or hierarchy callback. Publish the new
@@ -623,7 +661,7 @@ class MessageTopView(
         cancelFooterCommands()
         footerBody = null
         try {
-            bindMessageBody(account, messageViewInfo, projection, selectedRenderer)
+            bindMessageBody(account, messageViewInfo, projection, earlyOwner, selectedRenderer)
         } finally {
             bindingFooterBody = alreadyBinding
             refreshFooter()
@@ -634,14 +672,18 @@ class MessageTopView(
         account: LegacyAccount,
         messageViewInfo: MessageViewInfo,
         projection: ReaderWorkerProjection.Prepared?,
+        earlyOwner: PressedReaderDocument?,
         selectedRenderer: ((ReaderWebViewPool, Context) -> MessageWebView?)?,
     ) {
         val wasPendingConsent = pendingPictureConsent
         showPendingCover(true)
-        resetAndPrepareMessageView(messageViewInfo)
+        val prepared = if (earlyOwner != null && earlyPress === earlyOwner && isSelectedReader()) {
+            containerView.getChildAt(0) as? MessageContainerView
+        } else null
+        resetAndPrepareMessageView(messageViewInfo, prepared)
 
         readerQaTrace?.mark("body-container-inflate-start")
-        val view = layoutInflater.inflate(
+        val view = prepared ?: layoutInflater.inflate(
             R.layout.message_container,
             containerView,
             false,
@@ -649,11 +691,13 @@ class MessageTopView(
         try {
             view.mountRenderer(selectedRenderer)
         } catch (failure: RuntimeException) {
+            earlyPress?.close()
             view.release()
             throw failure
         }
         readerQaTrace?.mark("body-container-inflate-complete")
-        containerView.addView(view)
+        earlyPress = null
+        if (view.parent !== containerView) containerView.addView(view)
 
         val hideUnsignedTextDivider = account.isOpenPgpHideSignOnly
         fun ownsBody() = viewAnimator.currentView === containerView && containerView.getChildAt(0) === view
@@ -1158,6 +1202,7 @@ class MessageTopView(
         if (loadFailurePane != null || remainderError != null || max <= 0) return
         hideLoadingFeedback()
         if (!isShowingProgress) {
+            earlyPress?.close()
             mountNumericProgress()
             viewAnimator.displayedChild = 1
             isShowingProgress = true

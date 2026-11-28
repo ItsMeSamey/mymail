@@ -141,7 +141,9 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             visibility = if (waitingForSelectedFrame) INVISIBLE else VISIBLE
         }
         messageContentView.addOnAttachStateChangeListener(frameAttachment)
-        addView(messageContentView, 0, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        if (messageContentView.parent !== this) {
+            addView(messageContentView, 0, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        }
     }
 
     private fun showContextActions(webView: MessageWebView): Boolean {
@@ -606,10 +608,16 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         fun isCurrent() = !released && documentGeneration == generation
         val trace = readerQaTrace
         trace?.mark("document-bind-start")
+        var dispatchReturned = false
+        var promotedDuringBind = false
         val onCommit: () -> Unit = committed@{
             if (!isCurrent()) return@committed
             val committedUrl = messageContentView.committedReaderDocumentUrl ?: return@committed
             fun ownsDocument() = isCurrent() && messageContentView.committedReaderDocumentUrl == committedUrl
+            if (!dispatchReturned && messageContentView.confirmingPlainPromotion) {
+                promotedDuringBind = true
+                trace?.mark("selected-existing-document-scheduled")
+            }
             trace?.mark(if (messageContentView.confirmingPlainPromotion) "selected-existing-document" else "matching-document-commit")
             // The visual fence includes the committed DOM without waiting for remote resource completion.
             messageContentView.postVisualStateCallback(generation, object : WebView.VisualStateCallback() {
@@ -765,7 +773,10 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         } else {
             messageContentView.displayPreparedReaderDocument(htmlText, currentAttachmentResolver, projection, trace, onCommit)
         }
-        trace?.mark(if (messageContentView.schedulingPlainPromotion) "selected-existing-document-scheduled" else "document-load-dispatched")
+        dispatchReturned = true
+        if (!promotedDuringBind) {
+            trace?.mark(if (messageContentView.schedulingPlainPromotion) "selected-existing-document-scheduled" else "document-load-dispatched")
+        }
     }
 
     private fun renderAttachments(

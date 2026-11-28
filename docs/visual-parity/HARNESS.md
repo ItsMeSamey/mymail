@@ -48,7 +48,7 @@ These are static capture adapters, not passed behavioral tests. Renderer callbac
 
 ## Exact-window safeguards remain unchanged
 
-Retain an actual Activity/Dialog Window. API 34+ uses UiAutomation.takeScreenshot(window); API 26–33 uses PixelCopy(window). Server popup roots use public API 34 PixelCopy.Request.Builder.ofWindow(View), without crop/rescale or hidden APIs. Current-process WindowInspector roots must belong to the retained fixture owner. Reference Compose-dialog discovery requires API 29+.
+Retain an actual Activity/Dialog Window. API 34+ uses UiAutomation.takeScreenshot(window); API 26–33 uses PixelCopy(window). Server popup roots use public API 34 PixelCopy.Request.Builder.ofWindow(View) with a window-local decor source rectangle to exclude the outer surface insets. The platform applies the inset translation; there is no post-capture crop, resize or hidden API. Current-process WindowInspector roots must belong to the retained fixture owner. Reference Compose-dialog discovery requires API 29+.
 
 There is no full-display fallback. Preserve accessibility services. Before, between and after two identical frames 150 ms apart, verify the expected isolated package, zero accounts, resumed owner, attached/shown/focused decor, stable token/size/position, and matching density/font/locale/timezone/night/effective app theme. Editable fields must be blank or exactly whitelisted synthetic values. Disable autofill and hide the keyboard locally; never modify global display/theme/accessibility settings.
 
