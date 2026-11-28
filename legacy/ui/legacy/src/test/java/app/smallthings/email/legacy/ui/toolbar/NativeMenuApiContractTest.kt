@@ -7,6 +7,7 @@ import android.os.Looper
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.appcompat.app.AppCompatActivity
@@ -21,6 +22,7 @@ import app.smallthings.email.legacy.ui.compose.NativeComposerMenu
 import app.smallthings.email.legacy.ui.compose.NativeComposerToolbar
 import java.time.Duration
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -37,6 +39,7 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import org.robolectric.annotation.SQLiteMode
 import org.robolectric.shadows.ShadowChoreographer
+import org.robolectric.util.ReflectionHelpers
 import smallthingz.ui.components.NativeCenteredTopBarLayout
 import smallthingz.ui.text.view.ParagraphView
 import kotlin.math.roundToInt
@@ -126,6 +129,23 @@ class NativeMenuApiContractTest {
         toolbar.close()
         assertFalse(toolbar.canShowOverflowMenu())
         assertFalse(toolbar.isOverflowMenuShowPending())
+    }
+
+    @Test
+    fun registeredPopupParksFocusWithoutHighlightingItsRoot() {
+        val menu = toolbar.menu
+        menu.add(Menu.NONE, 903, Menu.NONE, "Synthetic focus option")
+        val popup = NativeMailMenu(toolbar, menu)
+        try {
+            popup.show()
+            assertTrue("The Native Mail popup must own a registered window", popup.isShowing)
+            val root = ReflectionHelpers.getField<ViewGroup>(popup, "popup")
+            assertTrue("The registered popup retains native touch focus parking", root.isFocusable && root.isFocusableInTouchMode)
+            assertEquals(ViewGroup.FOCUS_AFTER_DESCENDANTS, root.descendantFocusability)
+            assertFalse("A registered Native Mail popup must not paint its root focus highlight", root.defaultFocusHighlightEnabled)
+        } finally {
+            popup.close()
+        }
     }
 
     @Test

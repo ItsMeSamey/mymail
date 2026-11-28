@@ -15,9 +15,11 @@ import org.json.JSONObject
 
 /** Owns an observer for the isolated test, with a separate identity for each synthetic click. */
 internal class ReaderOpenTiming(private val mode: String, private val capture: WindowCapture) : AutoCloseable {
-    val usesRowTouch get() = mode == "touch-down-open"
+    private val preHome = mode == PRE_HOME_COHORT
+    val usesRowTouch get() = preHome || mode == "touch-down-open"
 
-    private data class Phase(val name: String, val nanos: Long, val web: WeakReference<WebView>? = null)
+    private data class Phase(val name: String, val nanos: Long, val web: WeakReference<WebView>? = null,
+        val observerTid: Int? = null)
     private data class Fence(val web: WebView, val documentIsCurrent: () -> Boolean)
     private class Attempt(val decor: View, val matchingWeb: () -> WebView?) {
         val selection = Any()
@@ -80,9 +82,9 @@ internal class ReaderOpenTiming(private val mode: String, private val capture: W
 
     fun endSelectionDispatch() = ReaderRouteQaProbe.select(null)
 
-    fun mark(name: String, at: Long = System.nanoTime()) {
+    fun mark(name: String, at: Long = System.nanoTime(), web: WebView? = null) {
         synchronized(phaseLock) {
-            if (!closed) active?.phases?.add(Phase(name, at))
+            if (!closed) active?.phases?.add(Phase(name, at, web?.takeIf { preHome }?.let(::WeakReference)))
         }
     }
 
@@ -99,15 +101,16 @@ internal class ReaderOpenTiming(private val mode: String, private val capture: W
         documentIsCurrent: (() -> Boolean)?,
         nanos: Long,
     ) {
+        val observerTid = if (preHome) android.os.Process.myTid() else null
         val attempt = synchronized(phaseLock) {
             if (closed) return
             if (selection == null) {
                 val renderer = web?.takeIf { usesRowTouch && name in rowRendererPhases }?.let(::WeakReference)
-                contextPhases += Phase(name, nanos, renderer)
+                contextPhases += Phase(name, nanos, renderer, observerTid)
                 return
             }
             val current = active?.takeIf { it.selection === selection } ?: return
-            current.phases += Phase(name, nanos)
+            current.phases += Phase(name, nanos, web?.takeIf { preHome }?.let(::WeakReference), observerTid)
             current
         }
         // Only the production document fence carries a WebView. Worker stages above touch no UI.
@@ -147,7 +150,7 @@ internal class ReaderOpenTiming(private val mode: String, private val capture: W
                 attempt.armed = null
                 if (matchingFence(attempt) === fence) {
                     attempt.submitted = fence
-                    mark("body-frame-submitted", committedAt)
+                    mark("body-frame-submitted", committedAt, fence.web)
                     mark("frame-commit-main-validated")
                 } else if (attempt.decor.isAttachedToWindow) {
                     attempt.decor.postInvalidateOnAnimation()
@@ -194,7 +197,14 @@ internal class ReaderOpenTiming(private val mode: String, private val capture: W
         }
     }
 
-    fun report(pass: Int, click: Long, end: Long) {
+    private var preHomeLaunchNanos = 0L
+
+    fun markPreHomeLaunch() {
+        check(preHome && preHomeLaunchNanos == 0L)
+        preHomeLaunchNanos = System.nanoTime()
+    }
+
+    fun report(pass: Int, click: Long, end: Long, profileReady: Long = 0L, sampler: SettingsArtMethodSamples? = null) {
         val (selected, context, renderer) = synchronized(phaseLock) {
             val selected = complete.filter { it.nanos in click..end }
             val context = contextPhases.filter { it.nanos > precedingContextEnd && it.nanos <= end }
@@ -204,11 +214,34 @@ internal class ReaderOpenTiming(private val mode: String, private val capture: W
             precedingContextEnd = end
             Triple(selected, context, renderer)
         }
+        val profileBinding = if (preHome) {
+            check(pass == 1 && renderer != null && profileReady <= end)
+            fun ownedEvent(name: String): Long {
+                val event = selected.single { it.name == name }
+                check(event.web?.get() === renderer) { "Selected frame changed renderer during profile" }
+                return event.nanos
+            }
+            val background = context.single { it.name == "provider-background-start" }
+            val full = context.single { it.name == "provider-start" }
+            check(background.nanos in preHomeLaunchNanos..full.nanos && full.nanos <= profileReady) {
+                "Provider background and full startup must both belong to the sampled launch"
+            }
+            checkNotNull(sampler).bindPreHomeTiming(preHomeLaunchNanos, click, ownedEvent("production-visual-fence"),
+                ownedEvent("body-frame-submitted"), profileReady)
+        } else null
         fun events(phases: List<Phase>): JSONArray = JSONArray().apply {
             val clock = if (usesRowTouch) "msFromDown" else "msFromClick"
             for (phase in phases.sortedBy { it.nanos }) {
                 val elapsed = (phase.nanos - click) / 1_000_000.0
-                put(JSONObject().put("name", phase.name).put(clock, elapsed))
+                val event = JSONObject().put("name", phase.name).put(clock, elapsed)
+                if (preHome) {
+                    event.put("observedNanos", phase.nanos)
+                    phase.observerTid?.let { tid ->
+                        event.put("observerLinuxTid", tid)
+                        event.put("observerThreadRole", if (tid == android.os.Process.myPid()) "main" else "non-main")
+                    }
+                }
+                put(event)
                 if (renderer != null && phase.web?.get() === renderer && phase.nanos >= click) {
                     put(JSONObject().put("name", "submitted-renderer-${phase.name}").put(clock, elapsed))
                 }
@@ -218,13 +251,15 @@ internal class ReaderOpenTiming(private val mode: String, private val capture: W
             putString(
                 "emailReaderOpenPhases",
                 JSONObject().put("cohort", mode).put("pass", pass)
+                    .apply { if (profileBinding != null) put("profileBinding", profileBinding) }
                     .put("phases", events(selected)).put("contextPhases", events(context)).toString(),
             )
         })
     }
 
-    private companion object {
-        val rowRendererPhases = setOf(
+    companion object {
+        const val PRE_HOME_COHORT = "touch-down-pre-home-art-diagnostic"
+        private val rowRendererPhases = setOf(
             "row-passive-load-dispatched",
             "qa-passive-main-frame-served-inline",
             "row-passive-matching-commit",

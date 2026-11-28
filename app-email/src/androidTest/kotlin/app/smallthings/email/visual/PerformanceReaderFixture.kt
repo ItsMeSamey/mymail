@@ -168,6 +168,9 @@ internal object PerformanceReaderFixture {
                 SystemClock.sleep(16)
             }
             val done = CountDownLatch(1)
+            val profileEndpoint = if (artSamples?.preHome == true) CountDownLatch(1) else null
+            var firstProfileDocument: Any? = null
+            var firstProfileReady = 0L
             var start = 0L
             var finishTouch: ((Boolean) -> Unit)? = null
             var downUptime = 0L
@@ -209,7 +212,7 @@ internal object PerformanceReaderFixture {
                 return animator.findViewById<WebView>(R.id.message_content)?.takeIf(::visible)
             }
             try {
-                artSamples?.begin(SettingsArtMethodSamples.Opening.READER)
+                if (artSamples != null && !artSamples.preHome) artSamples.begin(SettingsArtMethodSamples.Opening.READER)
                 capture.onMain {
                     val target = checkNotNull(row(home, mail))
                     IsolatedVisualDisplay.beforeLocalInput(home, decor)
@@ -281,6 +284,11 @@ internal object PerformanceReaderFixture {
                                                         verified = System.nanoTime()
                                                         verifiedWeb = WeakReference(web)
                                                         verifiedDocument = document
+                                                        if (profileEndpoint != null && firstProfileDocument == null) {
+                                                            firstProfileDocument = checkNotNull(document)
+                                                            firstProfileReady = verified
+                                                            profileEndpoint.countDown()
+                                                        }
                                                     }
                                                     observe()
                                                 }
@@ -356,7 +364,15 @@ internal object PerformanceReaderFixture {
                         capture.onMain { finishTouch?.invoke(true) }
                     }
                 }
+                if (profileEndpoint != null) {
+                    check(profileEndpoint.await(5, TimeUnit.SECONDS)) { "Pre-Home profile missed the owned exact drawable body" }
+                    checkNotNull(artSamples).finish(start, firstProfileReady, firstProfileReady)
+                }
                 check(done.await(16, TimeUnit.SECONDS)) { "Synthetic body did not match and reach a drawable frame: " + mail.name }
+                if (profileEndpoint != null) capture.onMain {
+                    val web = checkNotNull(verifiedWeb?.get())
+                    check(verifiedDocument === firstProfileDocument && checkNotNull(timing).submittedDocument(web) === firstProfileDocument)
+                }
                 if (actionObserved != null) {
                     // Preserve the existing body endpoint even if the action becomes ready later.
                     check(actionObserved.await(3, TimeUnit.SECONDS)) { "Conditional reader action did not become ready" }
@@ -370,7 +386,7 @@ internal object PerformanceReaderFixture {
                         check(web.settings.blockNetworkLoads)
                     }
                 }
-                artSamples?.finish(start, end, verified)
+                if (artSamples != null && !artSamples.preHome) artSamples.finish(start, end, verified)
             } catch (failure: Throwable) {
                 measurementFailure = failure
                 throw failure
@@ -388,7 +404,7 @@ internal object PerformanceReaderFixture {
                             }
                         }
                     }
-                    if (start > 0L) timing?.report(pass + 1, start, end.takeIf { it != 0L } ?: System.nanoTime())
+                    if (start > 0L) timing?.report(pass + 1, start, end.takeIf { it != 0L } ?: System.nanoTime(), firstProfileReady, artSamples)
                 } catch (cleanup: Throwable) {
                     val failure = measurementFailure ?: throw cleanup
                     failure.addSuppressed(cleanup)
@@ -401,7 +417,7 @@ internal object PerformanceReaderFixture {
                 putString("emailPerfMailbox", JSONObject().put("case", mail.name).put("pass", pass + 1)
                     .apply { if (rowTouch) put("timingCohort", "touch-down-open") }
                     .put("readerPages", pagerCount).put("webViewInstanceVsPreviousPass", instanceComparison)
-                    .apply { if (artSamples != null) put("timingCohort", "art-method-diagnostic").put("baselineComparable", false) }.toString())
+                    .apply { if (artSamples != null) put("timingCohort", artSamples.readerCohort).put("baselineComparable", false) }.toString())
             })
             frames.report((if (rowTouch) "reader-touch-down-" else "reader-") + mail.name.lowercase(), pass + 1, start, verified, end,
                 buildMap {
@@ -439,7 +455,7 @@ internal object PerformanceReaderFixture {
         InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply {
             putString("emailPerfLocalRead", JSONObject().put("case", mail.name)
                 .put("fullCachedMessageLoadMs", (System.nanoTime() - dbStart) / 1_000_000.0).put("remoteFetchesRequired", 0)
-                .apply { if (artSamples != null) put("timingCohort", "art-method-diagnostic").put("baselineComparable", false) }.toString())
+                .apply { if (artSamples != null) put("timingCohort", artSamples.readerCohort).put("baselineComparable", false) }.toString())
         })
     }
 }

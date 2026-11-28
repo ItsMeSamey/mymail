@@ -1,7 +1,9 @@
 package app.smallthings.email.compat.feature.account.server.settings.ui.common
 
 import android.os.Looper
+import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -95,8 +97,14 @@ class NativeServerChoiceFieldTest {
         val dropdowns = ReverbDropdownOwner(hostContent)
         val requests = mutableListOf<ServerChoice>()
         val labels = mapOf(ServerChoice.FIRST to "None", ServerChoice.SECOND to "StartTLS", ServerChoice.THIRD to "SSL/TLS")
-        val field = NativeServerChoiceField(activity, dropdowns, activity, "Security", { labels.keys.toList() },
-            { ServerChoice.THIRD }, labels::getValue, { requests += it })
+        var selected = ServerChoice.THIRD
+        lateinit var field: NativeServerChoiceField<ServerChoice>
+        field = NativeServerChoiceField(activity, dropdowns, activity, "Security", { labels.keys.toList() },
+            { selected }, labels::getValue) {
+            requests += it
+            selected = it
+            field.bind()
+        }
         val wasPaused = ShadowChoreographer.isPaused()
         val previousDelay = ShadowChoreographer.getFrameDelay()
         val frame = Duration.ofMillis(16)
@@ -111,7 +119,11 @@ class NativeServerChoiceFieldTest {
                 }
                 check(ready()) { reason }
             }
-            activity.setContentView(field)
+            val form = FrameLayout(activity)
+            form.addView(field, FrameLayout.LayoutParams(-1, -2).apply {
+                rightMargin = (40 * activity.resources.displayMetrics.density).toInt()
+            })
+            activity.setContentView(form)
             val dropdown = field.descendants().filterIsInstance<NativeDropdown<*>>().single()
             awaitFrames("Dropdown must be laid out in the real content window") {
                 dropdown.isShown && dropdown.width > 0 && dropdown.height > 0 && !dropdown.isLayoutRequested
@@ -123,12 +135,13 @@ class NativeServerChoiceFieldTest {
                 assertThat(pane.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))).isTrue()
                 assertThat(pane.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))).isTrue()
             }
-            fun browseToStartTls(): View {
+            fun browseTo(choice: ServerChoice): View {
                 assertThat(dropdown.performClick()).isTrue()
                 assertThat(dropdowns.isExpanded).isTrue()
                 val rows = overlay().descendants().filterIsInstance<NativeDropdown<*>>().toList()
                 val original = rows.single { it.isSelected }
-                val target = rows.single { it.createAccessibilityNodeInfo().contentDescription == "StartTLS" }
+                assertThat(original.createAccessibilityNodeInfo().contentDescription.toString()).isEqualTo(labels.getValue(selected))
+                val target = rows.single { it.createAccessibilityNodeInfo().contentDescription == labels.getValue(choice) }
                 // The wheel rotates its option order when the anchor is near a window edge.
                 val steps = rows.indexOf(target) - rows.indexOf(original)
                 check(steps != 0)
@@ -136,7 +149,7 @@ class NativeServerChoiceFieldTest {
                 repeat(abs(steps)) { key(direction) }
                 val anchor = IntArray(2).also(dropdown::getLocationOnScreen)
                 val position = IntArray(2)
-                awaitFrames("StartTLS must be actionable at the anchor") {
+                awaitFrames("$choice must be actionable at the anchor") {
                     target.getLocationOnScreen(position)
                     target.isShown && target.isFocusable && target.importantForAccessibility ==
                         View.IMPORTANT_FOR_ACCESSIBILITY_YES && position.contentEquals(anchor)
@@ -144,13 +157,52 @@ class NativeServerChoiceFieldTest {
                 return target
             }
 
-            browseToStartTls()
+            browseTo(ServerChoice.SECOND)
+            key(KeyEvent.KEYCODE_ESCAPE)
+            awaitFrames("Escape must release the overlay") { !dropdowns.isExpanded }
+            assertThat(requests).isEqualTo(emptyList<ServerChoice>())
+
+            browseTo(ServerChoice.SECOND)
             assertThat(requests).isEqualTo(emptyList<ServerChoice>())
             key(KeyEvent.KEYCODE_BACK)
+            val afterBack = listOf(ServerChoice.SECOND)
+            assertThat(requests).isEqualTo(afterBack)
             awaitFrames("Back must release the overlay") { !dropdowns.isExpanded }
-            assertThat(requests).isEqualTo(emptyList<ServerChoice>())
-            assertThat(browseToStartTls().performClick()).isTrue()
-            assertThat(requests).isEqualTo(listOf(ServerChoice.SECOND))
+            assertThat(requests).isEqualTo(afterBack)
+
+            val clicked = browseTo(ServerChoice.FIRST)
+            assertThat(requests).isEqualTo(afterBack)
+            assertThat(clicked.performClick()).isTrue()
+            val afterClick = afterBack + ServerChoice.FIRST
+            assertThat(requests).isEqualTo(afterClick)
+            awaitFrames("Selection must release the overlay") { !dropdowns.isExpanded }
+            assertThat(requests).isEqualTo(afterClick)
+
+            browseTo(ServerChoice.THIRD)
+            assertThat(requests).isEqualTo(afterClick)
+            val pane = overlay()
+            val origin = IntArray(2).also(pane::getLocationOnScreen)
+            val anchor = IntArray(2).also(dropdown::getLocationOnScreen)
+            // The form margin leaves a real scrim target to the right of the anchored wheel.
+            val x = pane.width - 2f
+            val y = anchor[1] - origin[1] + dropdown.height / 2f
+            check(origin[0] + x > anchor[0] + dropdown.width && y >= 0 && y < pane.height)
+            val down = SystemClock.uptimeMillis()
+            fun touch(action: Int) {
+                val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0)
+                try {
+                    assertThat(pane.dispatchTouchEvent(event)).isTrue()
+                } finally {
+                    event.recycle()
+                }
+            }
+            touch(MotionEvent.ACTION_DOWN)
+            assertThat(requests).isEqualTo(afterClick)
+            touch(MotionEvent.ACTION_UP)
+            val afterOutside = afterClick + ServerChoice.THIRD
+            assertThat(requests).isEqualTo(afterOutside)
+            awaitFrames("Outside dismissal must release the overlay") { !dropdowns.isExpanded }
+            assertThat(requests).isEqualTo(afterOutside)
         } finally {
             try {
                 field.close()

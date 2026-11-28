@@ -193,8 +193,9 @@ class MessageViewContainerFragment : Fragment() {
         documentPreparation.prepare(source, fragmentListener.listOwnsPressedDocument(source.reference), swipeOwned)
     }
 
-    internal fun imagePolicyFor(reference: MessageReference): PreparedReaderImagePolicy? =
-        preparedImagePolicy?.takeIf { it.reference == reference && loaderFactory.isCurrentReaderImagePolicy(it) }
+    internal fun bindPreparedImagePolicy(reference: MessageReference, page: MessageViewFragment) {
+        preparedImagePolicy?.takeIf { it.reference == reference }?.let(page::bindPendingImagePolicy)
+    }
 
     private fun publishOwnedPreparedImagePolicy(policy: PreparedReaderImagePolicy) {
         val source = ReaderPagePreparation.Source(policy.reference, policy.databaseId, policy.generation)
@@ -203,12 +204,13 @@ class MessageViewContainerFragment : Fragment() {
 
     internal fun publishPreparedImagePolicy(policy: PreparedReaderImagePolicy) {
         if (!isActive || !viewStateRestored || policy.reference.accountId != messageReference.accountId ||
-            policy.reference.folderId != messageReference.folderId || !loaderFactory.isCurrentReaderImagePolicy(policy)) return
+            policy.reference.folderId != messageReference.folderId) return
         val info = currentMessageList ?: return
         val row = info.messageListItems.getOrNull(info.readerMailbox.positionOf(policy.reference)) ?: return
         if (row.messageReference != policy.reference || row.databaseId != policy.databaseId ||
             row.threadCount > 1 || row.hasAttachments || row.isMessageEncrypted ||
-            row.isInOutbox || row.folderId == row.account.draftsFolderId) return
+            row.isInOutbox || row.folderId == row.account.draftsFolderId ||
+            loaderFactory.currentPressedAccount(policy) !== row.account) return
         preparedImagePolicy = policy
         val itemId = adapter.getPage(policy.reference)?.itemId ?: return
         (childFragmentManager.findFragmentByTag("f$itemId") as? MessageViewFragment)?.bindPendingImagePolicy(policy)
