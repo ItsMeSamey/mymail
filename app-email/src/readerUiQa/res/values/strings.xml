@@ -10,4 +10,8 @@
     <string name="reader_qa_open">Open inbox</string>
     <string name="reader_qa_preparing">Preparing inbox…</string>
     <string name="reader_qa_retry_inbox">Retry opening inbox</string>
+    <string name="reader_qa_capture">Capture window</string>
+    <string name="reader_qa_capture_saved">Window saved · Capture again</string>
+    <string name="reader_qa_capture_failed">Capture failed · Retry</string>
+    <string name="reader_qa_last_capture">Last saved window capture\n%1$s</string>
 </resources>
