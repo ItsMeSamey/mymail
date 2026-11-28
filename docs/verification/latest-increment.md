@@ -1,5 +1,9 @@
 # Current verification increment
 
+## C188 reader verification
+
+C188 adds nonblocking pending-reader account checks, the reviewed Native UI focus update, and corrected paper and bounded overflow fixtures. The focused account and dropdown host run passed all 12 cases. C188 packaging and device results are pending. CM retains C187 isolated QA and C182 personal Email. [Source and verification scope](c188-reader/README.md)
+
 ## C184 Android reader recovery
 
 The C183 device test exposed an Android ICU regex initialization failure that host Java tests missed. C183 passed cloud packaging and reached isolated QA, but is held from personal installation. The literal closing brace is now escaped; native ICU rejects the original and passes the correction. Rebuilt Android and rendered validation remain pending. Personal CM remains C182. [Failure and correction evidence](c184-android-reader/README.md)

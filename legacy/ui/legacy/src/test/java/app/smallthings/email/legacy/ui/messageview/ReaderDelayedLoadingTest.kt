@@ -375,7 +375,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                 reply
             }
         }
-        whenever(loaderFactory.isCurrentReaderImagePolicy(policy)).thenReturn(mode != HeldRowCase.STALE_POLICY)
+        whenever(loaderFactory.currentPressedAccount(policy)).thenReturn(account.takeUnless { mode == HeldRowCase.STALE_POLICY })
         val oldRow = row(317L, "Old")
         val newRow = row(if (mode == HeldRowCase.REPLACED) 319L else 317L, "New", mode == HeldRowCase.ENCRYPTED)
         val slot = root.findViewById<FrameLayout>(R.id.reader_body_slot)
@@ -466,7 +466,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
             finishRead.complete(Unit)
             advance(16)
             val checked = expected == 1 && mode != HeldRowCase.LATE_CANCEL
-            verify(loaderFactory, if (checked) atLeastOnce() else never()).isCurrentReaderImagePolicy(same(policy))
+            verify(loaderFactory, if (checked) atLeastOnce() else never()).currentPressedAccount(same(policy))
             val policyAccepted = checked && mode != HeldRowCase.STALE_POLICY
             val accepted = policyAccepted && mode != HeldRowCase.UNPROJECTABLE
             verify(parent, times(if (policyAccepted) 1 else 0)).publishPreparedImagePolicy(policy)
@@ -1139,6 +1139,75 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun pendingPolicyDeclinesBusyAccountWithoutBlocking() = exercise { checkAdvisoryAccount(AdvisoryAccount.BUSY) }
+
+    @Test
+    fun pendingPolicyAcceptsCurrentAccountWithoutBlocking() = exercise { checkAdvisoryAccount(AdvisoryAccount.ORIGINAL) }
+
+    @Test
+    fun pendingPolicyRejectsSameIdReplacementWithoutBlocking() = exercise { checkAdvisoryAccount(AdvisoryAccount.REPLACED) }
+
+    @Test
+    fun pendingPolicyRejectsEqualCopyFromAnotherPublication() = exercise { checkAdvisoryAccount(AdvisoryAccount.EQUAL_COPY) }
+
+    private enum class AdvisoryAccount { BUSY, ORIGINAL, REPLACED, EQUAL_COPY }
+
+    private fun Session.checkAdvisoryAccount(state: AdvisoryAccount) {
+        val owner = account.copy(isFinishedSetup = true)
+        val loaded = when (state) {
+            AdvisoryAccount.BUSY -> null
+            AdvisoryAccount.ORIGINAL -> owner
+            AdvisoryAccount.REPLACED -> owner.copy(name = "Replacement with the same account ID")
+            AdvisoryAccount.EQUAL_COPY -> owner.copy().also { replacement ->
+                assertEquals(owner, replacement)
+                assertFalse(owner === replacement)
+            }
+        }
+        val accounts = org.koin.core.context.GlobalContext.get().get<LegacyAccountManager>()
+        var blockingReads = 0
+        var cacheReads = 0
+        whenever(accounts.findById(owner.id)).thenAnswer { blockingReads++; loaded ?: owner }
+        whenever(accounts.tryGetLoadedAccount(owner.id)).thenAnswer { cacheReads++; loaded }
+        val html = HtmlSettings(useDarkMode = false, useFixedWidthFont = false)
+        val settings = mock<app.smallthings.email.feature.mail.message.reader.api.html.MessageReaderHtmlSettingsProvider>()
+        whenever(settings.create()).thenReturn(html)
+        val factory = MessageLoaderHelperFactory(mock(), settings, mock(), accounts, mock())
+        val policy = PreparedReaderImagePolicy(
+            reference, 317L, 71L, app.smallthings.email.compat.html.cleaner.ReaderHtmlCache.shared.currentGeneration(),
+            html, owner.showPictures, true,
+        )
+        whenever(loaderFactory.isCurrentReaderImagePolicy(policy)).thenAnswer { factory.isCurrentReaderImagePolicy(policy) }
+        whenever(loaderFactory.currentPressedAccount(policy)).thenAnswer { factory.currentPressedAccount(policy) }
+
+        val parent = mock<MessageViewContainerFragment>()
+        whenever(parent.isActive).thenReturn(true)
+        val page = spy(reader)
+        doReturn(top).whenever(page).view
+        doReturn(host).whenever(page).viewLifecycleOwner
+        doReturn(parent).whenever(page).parentFragment
+        val row = mock<MessageListItem>()
+        whenever(row.messageReference).thenReturn(reference)
+        whenever(row.databaseId).thenReturn(policy.databaseId)
+        whenever(row.account).thenReturn(owner)
+        ReflectionHelpers.setField(page, "pendingRow", row)
+        ReflectionHelpers.setField(page, "pendingEnvelopePartId", policy.messagePartId)
+        top.isSelectedReader = { false }
+        page.bindPendingImagePolicy(policy)
+        assertEquals("Advisory policy must not enter the blocking account store", 0, blockingReads)
+        assertEquals(1, cacheReads)
+        val bound = ReflectionHelpers.getField<PreparedReaderImagePolicy?>(page, "pendingImagePolicy")
+        if (state == AdvisoryAccount.ORIGINAL) {
+            assertSame(policy, bound)
+            val action = top.findViewById<View>(R.id.show_pictures)
+            assertFalse(action.isEnabled || action.isClickable)
+        } else {
+            assertNull(bound)
+        }
+        assertFalse(top.hasDisplayedMessageBody())
+        verify(webView, never()).setReaderNetworkAllowed(true)
+    }
+
+    @Test
     fun stagedConsentRetiresWhenItsPolicyIsInvalidBeforeAnotherSwipe() = exercise {
         val policy = PreparedReaderImagePolicy(
             reference, 2, 3, 1, HtmlSettings(useDarkMode = false, useFixedWidthFont = false),
@@ -1157,6 +1226,37 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         // The host factory rejects the stale advisory snapshot. The swipe admission path uses the same check.
         reader.revalidatePendingImagePolicy()
         assertFalse(pending.isShown)
+    }
+
+    @Test
+    fun containerDeclinesBusyPreparedPolicyBeforePublishingToThePager() = exercise {
+        val accounts = org.koin.core.context.GlobalContext.get().get<LegacyAccountManager>()
+        val factory = MessageLoaderHelperFactory(mock(), mock(), mock(), accounts, mock())
+        val policy = PreparedReaderImagePolicy(
+            reference, 317L, 71L, app.smallthings.email.compat.html.cleaner.ReaderHtmlCache.shared.currentGeneration(),
+            HtmlSettings(useDarkMode = false, useFixedWidthFont = false), account.showPictures, true,
+        )
+        var blockingReads = 0
+        whenever(accounts.findById(account.id)).thenAnswer { blockingReads++; null }
+        whenever(accounts.tryGetLoadedAccount(account.id)).thenReturn(null)
+        whenever(loaderFactory.isCurrentReaderImagePolicy(policy)).thenAnswer { factory.isCurrentReaderImagePolicy(policy) }
+        whenever(loaderFactory.currentPressedAccount(policy)).thenAnswer { factory.currentPressedAccount(policy) }
+        val row = mock<MessageListItem>()
+        whenever(row.account).thenReturn(account)
+        whenever(row.messageReference).thenReturn(reference)
+        whenever(row.databaseId).thenReturn(policy.databaseId)
+        whenever(row.folderId).thenReturn(reference.folderId)
+        whenever(row.threadCount).thenReturn(1)
+        val info = MessageListInfo(listOf(row), false, false, false, false)
+        val parent = spy(MessageViewContainerFragment())
+        doReturn(info).whenever(parent).currentMessageList
+        ReflectionHelpers.setField(parent, "messageReference", reference)
+        ReflectionHelpers.setField(parent, "isActive", true)
+        ReflectionHelpers.setField(parent, "viewStateRestored", true)
+        parent.publishPreparedImagePolicy(policy)
+        assertEquals("Pager publication must not enter the blocking account store", 0, blockingReads)
+        verify(accounts).tryGetLoadedAccount(account.id)
+        assertNull(ReflectionHelpers.getField<PreparedReaderImagePolicy?>(parent, "preparedImagePolicy"))
     }
 
     @Test

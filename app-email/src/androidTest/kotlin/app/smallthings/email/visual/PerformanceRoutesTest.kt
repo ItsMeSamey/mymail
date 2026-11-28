@@ -57,7 +57,9 @@ class PerformanceRoutesTest {
                 android.content.pm.PackageManager.PERMISSION_DENIED)
         }
         val readerSampling = args.getString("visualReaderSampling")
-        check(readerSampling == null || (readerSampling == "art-method" && mail == PerfMail.PLAIN && readerTiming == "fast-open"))
+        val preHome = readerSampling == "art-method-pre-home"
+        check(readerSampling == null || mail == PerfMail.PLAIN &&
+            ((readerSampling == "art-method" && readerTiming == "fast-open") || (preHome && readerTiming == "touch-down-open")))
         if (mail?.measuresAction == true) {
             check(readerTiming == "fast-open" && readerSampling == null)
             check(context.checkSelfPermission(android.Manifest.permission.INTERNET) ==
@@ -81,10 +83,22 @@ class PerformanceRoutesTest {
                     val capture = WindowCapture(instrumentation, { listOf(session.accountId.toString()) }, session::assertOwnedAccountsOnly)
                     PerfWindowFrames(capture, settingsTimingCohort = (readerSampling ?: settingsSampling)?.let { "$it-diagnostic" }, accountLayoutCalls = layoutCalls).use { frames ->
                         if (mail != null) {
-                            readerTiming?.let { ReaderOpenTiming(if (readerSampling == null) it else "fast-open-art-method-diagnostic", capture) }.use { timing ->
-                                val home = IsolatedVisualDisplay.startActivity(session.homeIntent()) as MessageHomeActivity
-                                if (artSamples == null) PerformanceReaderFixture.measure(home, session, mail, capture, frames, timing)
-                                else artSamples.measure { PerformanceReaderFixture.measure(home, session, mail, capture, frames, timing, artSamples) }
+                            val cohort = when {
+                                preHome -> ReaderOpenTiming.PRE_HOME_COHORT
+                                readerSampling != null -> "fast-open-art-method-diagnostic"
+                                else -> readerTiming
+                            }
+                            cohort?.let { ReaderOpenTiming(it, capture) }.use { timing ->
+                                fun runReader() {
+                                    val intent = session.homeIntent()
+                                    if (preHome) {
+                                        checkNotNull(artSamples).begin(SettingsArtMethodSamples.Opening.PRE_HOME_READER)
+                                        checkNotNull(timing).markPreHomeLaunch()
+                                    }
+                                    val home = IsolatedVisualDisplay.startActivity(intent) as MessageHomeActivity
+                                    PerformanceReaderFixture.measure(home, session, mail, capture, frames, timing, artSamples)
+                                }
+                                if (artSamples == null) runReader() else artSamples.measure { runReader() }
                             }
                         } else if (settingsFromInbox) {
                             measureSettingsFromInbox(capture, frames, session)

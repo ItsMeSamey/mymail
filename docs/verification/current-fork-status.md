@@ -1,5 +1,9 @@
 # Current fork status
 
+## C188 reader verification
+
+Personal CM remains C182, with C187 on isolated QA. C187 cloud builds and preserving QA installation passed. Its dark RTL footer passed. The short-pane overflow and light RTL paper runs remain unqualified. C188 has focused host evidence. Exact optimized artifacts, new physical verification and personal delivery remain pending. [Evidence and remaining work](c188-reader/README.md)
+
 ## C184 Android reader recovery
 
 The C183 device test exposed an Android ICU regex initialization failure that host Java tests missed. C183 passed cloud packaging and reached isolated QA, but is held from personal installation. The literal closing brace is now escaped; native ICU rejects the original and passes the correction. Rebuilt Android and rendered validation remain pending. Personal CM remains C182. [Failure and correction evidence](c184-android-reader/README.md)

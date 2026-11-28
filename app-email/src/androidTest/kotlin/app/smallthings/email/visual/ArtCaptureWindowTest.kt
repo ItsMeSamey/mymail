@@ -32,6 +32,15 @@ class ArtCaptureWindowTest {
         assertEquals(ArtCompletion.TIMEOUT, window(1200, 1250, false).stop(ArtCompletion.READY) {}.completion)
     }
 
+    @Test fun preHomeWindowCountsStartupAgainstItsOwnFiveSecondCap() {
+        var now = 4_000_000_000L
+        val window = ArtCaptureWindow(0L, now, reader = true, preHome = true) { now }
+        assertEquals(1_000_000_000L, window.remainingNanos())
+        assertFalse(window.limitedByPostReturn)
+        now = 5_000_000_000L
+        assertEquals(ArtCompletion.TIMEOUT, window.stop(ArtCompletion.READY) {}.completion)
+    }
+
     @Test fun watchdogAndFinishAtDeadlineShareOneNativeStopAndDiscard() {
         val window = ArtCaptureWindow(0L, 900_000_000L, true) { 2_400_000_000L }
         val calls = AtomicInteger()

@@ -14,16 +14,21 @@ internal class ArtCaptureWindow(
     val called: Long,
     val returned: Long,
     reader: Boolean,
+    preHome: Boolean = false,
     private val clock: () -> Long = System::nanoTime,
 ) {
-    val totalLimit = if (reader) READER_TOTAL_NS else SETTINGS_TOTAL_NS
+    val totalLimit = when {
+        preHome -> PRE_HOME_TOTAL_NS
+        reader -> READER_TOTAL_NS
+        else -> SETTINGS_TOTAL_NS
+    }
     private val startup = returned - called
     private val remainingTotal = totalLimit - startup
-    val limitedByPostReturn = reader && READER_POST_START_NS < remainingTotal
+    val limitedByPostReturn = reader && !preHome && READER_POST_START_NS < remainingTotal
     val deadline = returned + if (limitedByPostReturn) READER_POST_START_NS else remainingTotal
     private var terminal: ArtStop? = null
 
-    init { require(startup >= 0) }
+    init { require(startup >= 0 && (!preHome || reader)) }
 
     fun remainingNanos() = (deadline - clock()).coerceAtLeast(0L)
 
@@ -38,6 +43,7 @@ internal class ArtCaptureWindow(
 
     companion object {
         const val SETTINGS_TOTAL_NS = 1_250_000_000L
+        const val PRE_HOME_TOTAL_NS = 5_000_000_000L
         const val READER_TOTAL_NS = 2_750_000_000L
         const val READER_POST_START_NS = 1_500_000_000L
     }

@@ -860,7 +860,7 @@ class CompactReaderBehaviorTest {
                                 it !== retainedConsentMenu && (!fallback || toolbar.menu.findItem(checkNotNull(retainedConsentMenu).itemId) == null)
                             }
                         }
-                        val capturePopup: ((ViewGroup) -> Unit)? = if (fallback) { popup ->
+                        val capturePopup: ((ViewGroup, org.json.JSONObject) -> Unit)? = if (fallback) { popup, reach ->
                             val pane = c.onMain { next.findViewById<View>(R.id.message_scrollview).parent as View }
                             fun witness() = c.onMain {
                                 val evidence = org.json.JSONObject(checkNotNull(IsolatedVisualDisplay.snapshot(home, popup)))
@@ -870,7 +870,7 @@ class CompactReaderBehaviorTest {
                                 check(next.findViewById<View>(footerId) == null && menuConsent() === item)
                                 evidence.put("popupOwner", "neighbor").put("paneHeightPx", pane.height)
                                     .put("paneMaxHeightDp", fallbackMaxHeightDp).put("popupWidthPx", popup.width)
-                                    .put("popupHeightPx", popup.height)
+                                    .put("popupHeightPx", popup.height).put("reachability", reach)
                             }
                             val before = witness()
                             val png = c.captureViewWindow(home, popup, "$id-overflow")
@@ -1052,7 +1052,7 @@ class CompactReaderBehaviorTest {
         toolbar: Toolbar,
         overflowLabel: String,
         consentLabel: String,
-        capturePopup: ((ViewGroup) -> Unit)? = null,
+        capturePopup: ((ViewGroup, org.json.JSONObject) -> Unit)? = null,
         ownsSelectedReader: () -> Boolean,
     ) {
         c.onMain {
@@ -1100,7 +1100,62 @@ class CompactReaderBehaviorTest {
             root.takeIf { context === home && toolbar.isOverflowMenuShowing }
         }
         try {
-            fun verifyPopup() = await(c, onTimeout = { "Owned overflow did not show the full enabled image consent label" }) {
+            fun verifyPopup() = await(c, onTimeout = {
+                val details = c.onMain {
+                    val params = popup.layoutParams as? WindowManager.LayoutParams
+                    val owner = popup.isAttachedToWindow && popup.hasWindowFocus() && toolbar.isOverflowMenuShowing &&
+                        popup.display?.displayId == home.display?.displayId && popup.rootView === popup &&
+                        params?.type == WindowManager.LayoutParams.TYPE_APPLICATION_SUB_PANEL &&
+                        params.token == decor.applicationWindowToken && ownsSelectedReader()
+                    if (!owner) return@onMain "ownerLost=true"
+                    checkNotNull(IsolatedVisualDisplay.snapshot(home, popup))
+                    val paragraphs = popup.descendants.filterIsInstance<ParagraphView>().toList()
+                    val matches = paragraphs.filter { it.getText() == consentLabel }
+                    val items = (0 until toolbar.menu.size()).map(toolbar.menu::getItem)
+                    val viewports = popup.descendants.filterIsInstance<smallthingz.ui.scroll.NativeVerticalViewport>().toList()
+                    fun geometry(view: View): String {
+                        val xy = IntArray(2).also(view::getLocationInWindow)
+                        val local = Rect()
+                        val hasLocal = view.getLocalVisibleRect(local)
+                        return "xy=${xy.contentToString()} size=${view.width}x${view.height} local=$hasLocal:${local.toShortString()}"
+                    }
+                    buildString {
+                        append("modelMatches=${items.count { it.isVisible && it.isEnabled && it.title?.toString() == consentLabel }}")
+                        append(" popup=${geometry(popup)} viewports=${viewports.size}")
+                        for (viewport in viewports.take(2)) {
+                            append(" viewport[${geometry(viewport)} scrollY=${viewport.state.value}")
+                            append(" contentHeight=${viewport.getChildAt(0)?.height}]")
+                        }
+                        append(" paragraphs=${paragraphs.size} visibleParagraphs=${paragraphs.count { visible(it) }}")
+                        append(" matchingLabels=${matches.size}")
+                        for (label in matches.take(3)) {
+                            append(" label[index=${paragraphs.indexOf(label)} ${geometry(label)} shown=${visible(label)}]")
+                            val row = label.parent as? View
+                            if (row == null) {
+                                append(" rowMissing=true")
+                                continue
+                            }
+                            append(" row[${geometry(row)} shown=${visible(row)} enabled=${row.isEnabled}")
+                            append(" clickable=${row.isClickable} focusable=${row.isFocusable}]")
+                            val node = row.createAccessibilityNodeInfo()
+                            if (node == null) {
+                                append(" nodeMissing=true")
+                                continue
+                            }
+                            try {
+                                append(" node[visible=${node.isVisibleToUser} enabled=${node.isEnabled}")
+                                append(" clickable=${node.isClickable} actionClick=")
+                                append(node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK })
+                                append("]")
+                            } finally {
+                                @Suppress("DEPRECATION")
+                                node.recycle()
+                            }
+                        }
+                    }
+                }
+                "Owned overflow did not show the full enabled image consent label: $details"
+            }) {
                 val params = popup.layoutParams as? WindowManager.LayoutParams ?: return@await null
                 check(popup.hasWindowFocus() && toolbar.isOverflowMenuShowing &&
                     params.type == WindowManager.LayoutParams.TYPE_APPLICATION_SUB_PANEL &&
@@ -1123,10 +1178,114 @@ class CompactReaderBehaviorTest {
                     node.recycle()
                 }
             }
-            verifyPopup()
-            if (capturePopup != null) {
-                capturePopup(popup)
+            if (capturePopup == null) {
                 verifyPopup()
+            } else {
+                fun requireOwner() {
+                    val params = popup.layoutParams as? WindowManager.LayoutParams
+                    check(popup.hasWindowFocus() && toolbar.isOverflowMenuShowing && popup.rootView === popup &&
+                        popup.display?.displayId == home.display?.displayId &&
+                        params?.type == WindowManager.LayoutParams.TYPE_APPLICATION_SUB_PANEL &&
+                        params.token == decor.applicationWindowToken && ownsSelectedReader())
+                    checkNotNull(IsolatedVisualDisplay.snapshot(home, popup))
+                }
+                val target = await(c, onTimeout = { "No unique owned consent label and scroll viewport" }) {
+                    requireOwner()
+                    val label = popup.descendants.filterIsInstance<ParagraphView>()
+                        .singleOrNull { it.getText() == consentLabel && it.isShown && it.isLaidOut } ?: return@await null
+                    val viewport = generateSequence(label.parent as? View) { it.parent as? View }
+                        .filterIsInstance<smallthingz.ui.scroll.NativeVerticalViewport>().singleOrNull() ?: return@await null
+                    (label to viewport).takeIf { viewport.isLaidOut && viewport.state.viewportSize > 0 }
+                }
+                val (label, viewport) = target
+                fun bounds(view: View): Rect {
+                    val xy = IntArray(2).also(view::getLocationInWindow)
+                    return Rect(xy[0], xy[1], xy[0] + view.width, xy[1] + view.height)
+                }
+                fun observation(): org.json.JSONObject {
+                    requireOwner()
+                    check(label.rootView === popup && viewport.rootView === popup &&
+                        popup.descendants.filterIsInstance<ParagraphView>().singleOrNull { it.getText() == consentLabel } === label)
+                    val row = label.parent as View
+                    check(generateSequence(row) { it.parent as? View }.any { it === viewport })
+                    val lr = bounds(label)
+                    val rr = bounds(row)
+                    val vr = bounds(viewport)
+                    val local = Rect()
+                    val fullLabel = label.getLocalVisibleRect(local) && local == Rect(0, 0, label.width, label.height)
+                    val localRow = Rect()
+                    val fullRow = row.getLocalVisibleRect(localRow) && localRow == Rect(0, 0, row.width, row.height)
+                    val node = checkNotNull(row.createAccessibilityNodeInfo())
+                    try {
+                        check(label.isShown && row.isShown && row.isEnabled && row.isClickable && row.isFocusable &&
+                            node.isEnabled && node.isClickable && node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK })
+                        check(rr.contains(lr) && rr.left >= vr.left && rr.right <= vr.right && rr.height() <= vr.height())
+                        val viewportLocal = Rect()
+                        check(viewport.getLocalVisibleRect(viewportLocal) &&
+                            viewportLocal == Rect(0, 0, viewport.width, viewport.height))
+                        fun matchesViewport(rect: Rect, view: View): Boolean {
+                            val expected = Rect(rect)
+                            val inside = expected.intersect(vr)
+                            val actual = Rect()
+                            val available = view.getLocalVisibleRect(actual)
+                            if (!inside) return !available || actual.isEmpty
+                            expected.offset(-rect.left, -rect.top)
+                            return available && actual == expected
+                        }
+                        check(matchesViewport(lr, label) && matchesViewport(rr, row)) {
+                            "Consent label or row clipped outside its owned scroll viewport"
+                        }
+                        return org.json.JSONObject().put("label", lr.toShortString()).put("row", rr.toShortString())
+                            .put("viewport", vr.toShortString()).put("position", viewport.state.value)
+                            .put("labelFullyVisible", fullLabel).put("rowFullyVisible", fullRow)
+                            .put("nodeVisible", node.isVisibleToUser).put("rowBelow", rr.bottom > vr.bottom)
+                            .put("labelBelow", lr.bottom > vr.bottom)
+                    } finally {
+                        @Suppress("DEPRECATION")
+                        node.recycle()
+                    }
+                }
+                val initial = c.onMain { observation() }
+                var current = initial
+                val positions = org.json.JSONArray().put(initial.getInt("position"))
+                var steps = 0
+                while (!current.getBoolean("rowFullyVisible") || !current.getBoolean("labelFullyVisible")) {
+                    check(steps < 8) { "Owned consent row remained clipped after $steps forward scrolls: $current" }
+                    val before = current.getInt("position")
+                    c.onMain {
+                        val fresh = observation()
+                        check(fresh.toString() == current.toString() && !fresh.getBoolean("rowFullyVisible") &&
+                            fresh.getBoolean("rowBelow") &&
+                            !viewport.state.isScrollInProgress && viewport.canScrollVertically(1)) {
+                            "Consent clipping cannot be reached by forward scroll: $fresh"
+                        }
+                        val node = checkNotNull(viewport.createAccessibilityNodeInfo())
+                        try {
+                            check(node.isScrollable && node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD })
+                        } finally {
+                            @Suppress("DEPRECATION")
+                            node.recycle()
+                        }
+                        IsolatedVisualDisplay.beforeLocalInput(home, popup)
+                        check(viewport.performAccessibilityAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, null))
+                    }
+                    current = await(c, onTimeout = { "Owned viewport did not complete forward scroll from $before" }) {
+                        requireOwner()
+                        if (viewport.state.value <= before || viewport.state.isScrollInProgress) return@await null
+                        observation()
+                    }
+                    positions.put(current.getInt("position"))
+                    steps++
+                }
+                verifyPopup()
+                val settled = c.onMain { observation() }
+                check(settled.getBoolean("nodeVisible") && settled.getBoolean("labelFullyVisible") && settled.getBoolean("rowFullyVisible"))
+                check(steps != 0 || initial.toString() == settled.toString())
+                val reach = org.json.JSONObject().put("initial", initial).put("final", settled)
+                    .put("scrollSteps", steps).put("positions", positions)
+                capturePopup(popup, reach)
+                verifyPopup()
+                check(c.onMain { observation().toString() } == settled.toString())
             }
         } finally {
             c.onMain {

@@ -99,6 +99,7 @@ class ReaderContentCaptureTest {
         }
         check(theme == null || theme == "light" || theme == "dark")
         if (largeText) assertInkOracleControls()
+        if (paper) assertLightBackdropControls()
         VisualFixtureAdapter.assertEmptyFixture(instrumentation.targetContext)
         var fixture: ReaderContentVisualFixtures.Session? = null
         var attachmentRecovery: ReaderContentVisualFixtures.AttachmentRecovery? = null
@@ -481,11 +482,20 @@ class ReaderContentCaptureTest {
         }
     }
 
-    private fun backdropPixels(content: File, reference: File, bounds: Rect, palette: InkPalette): JSONObject {
-        return backdropPixels(bodySample(content, bounds), bodySample(reference, bounds), bounds, palette)
+    private fun reportBackdrop(metrics: JSONObject, content: File, reference: File) {
+        InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply {
+            putString("readerBackdropDiagnostic", JSONObject(metrics.toString())
+                .put("capture", content.name).put("nativeReference", reference.name).toString())
+        })
     }
 
-    private fun backdropPixels(actual: IntArray, native: IntArray, bounds: Rect, palette: InkPalette): JSONObject {
+    private fun backdropPixels(content: File, reference: File, bounds: Rect, palette: InkPalette): JSONObject =
+        backdropPixels(bodySample(content, bounds), bodySample(reference, bounds), bounds, palette)
+
+    private fun backdropPixels(
+        actual: IntArray, native: IntArray, bounds: Rect, palette: InkPalette,
+        paperDark: Boolean? = null, report: (JSONObject) -> Unit = {},
+    ): JSONObject {
         val width = bounds.width()
         val redCounts = IntArray(256)
         var matched = 0
@@ -513,16 +523,29 @@ class ReaderContentCaptureTest {
                 count * 100 >= native.size.toLong() * percent
             }
         }
-        val nativeSpread = redPercentile(90) - redPercentile(10)
-        check(nativeSpread >= 4 && nativeNearFill >= native.size * 0.98) {
-            "Reference must contain the active native page's textured fill"
+        val p10 = redPercentile(10)
+        val p90 = redPercentile(90)
+        // NativeDefaultColorScheme paints its light #F6F6F6 page with 22% of the shared grain.
+        val minimumSpread = if (paperDark == false) 3 else 4
+        val metrics = JSONObject().put("samplePixels", actual.size).put("nativeMatched", matched)
+            .put("edgePixels", edgePixels).put("edgeMatched", matchedEdges).put("nativeInkPixels", ink)
+            .put("nativeRedP90MinusP10", p90 - p10).put("bodyBounds", bounds.toShortString())
+        if (paperDark == null) {
+            check(p90 - p10 >= 4 && nativeNearFill >= native.size * 0.98) {
+                "Reference must contain the active native page's textured fill"
+            }
+        } else {
+            metrics.put("nativeRedP10", p10).put("nativeRedP90", p90).put("minimumSpread", minimumSpread)
+                .put("nearFillPixels", nativeNearFill).put("paletteBackgroundArgb", palette.background)
+                .put("expectedInkArgb", palette.foreground).put("dark", paperDark)
+            report(metrics)
+            check(p90 - p10 >= minimumSpread) { "Insufficient native reference texture: $metrics" }
+            check(nativeNearFill >= native.size * 0.98) { "Native reference fill differs: $metrics" }
         }
         check(matched >= actual.size * 0.78 && matchedEdges >= edgePixels * 0.98 && ink >= 8) {
             "Canvas or ink differs: matched=$matched/${actual.size}, edges=$matchedEdges/$edgePixels, ink=$ink"
         }
-        return JSONObject().put("samplePixels", actual.size).put("nativeMatched", matched)
-            .put("edgePixels", edgePixels).put("edgeMatched", matchedEdges).put("nativeInkPixels", ink)
-            .put("nativeRedP90MinusP10", nativeSpread).put("bodyBounds", bounds.toShortString())
+        return metrics
     }
 
     private fun whiteSurfacePixels(
@@ -532,7 +555,11 @@ class ReaderContentCaptureTest {
         val native = reference?.let { bodySample(it, bounds) }
         check(!media == (native != null))
         val inkPalette = if (dark) palette else palette.copy(foreground = Color.BLACK)
-        val witness = if (native != null) backdropPixels(pixels, native, bounds, inkPalette) else JSONObject()
+        val witness = if (native != null) {
+            backdropPixels(pixels, native, bounds, inkPalette, dark) {
+                reportBackdrop(it, content, checkNotNull(reference))
+            }
+        } else JSONObject()
         val originalFill = if (dark) Color.rgb(34, 53, 74) else Color.WHITE
         val originalInk = if (dark) Color.rgb(255, 233, 187) else Color.BLACK
         val originalAccent = if (dark) Color.rgb(255, 162, 77) else Color.BLUE
@@ -704,6 +731,22 @@ class ReaderContentCaptureTest {
         abs(Color.green(first) - Color.green(second)),
         abs(Color.blue(first) - Color.blue(second)),
     )
+
+    private fun assertLightBackdropControls() {
+        val bounds = Rect(0, 0, 64, 16)
+        val fill = Color.rgb(246, 246, 246)
+        val shade = Color.rgb(243, 243, 243)
+        val reference = IntArray(bounds.width() * bounds.height()) { if (it % 2 == 0) shade else fill }
+        val palette = InkPalette(fill, Color.BLACK)
+        fun canvas(background: IntArray) = background.copyOf().apply { this.fill(Color.BLACK, 16, 24) }
+        fun checkSample(actual: IntArray, native: IntArray) = backdropPixels(actual, native, bounds, palette, false) {}
+        val flat = IntArray(reference.size) { fill }
+        checkSample(canvas(reference), reference)
+        check(runCatching { checkSample(canvas(flat), flat) }.exceptionOrNull()?.message
+            ?.startsWith("Insufficient native reference texture") == true)
+        check(runCatching { checkSample(canvas(flat), reference) }.exceptionOrNull()?.message
+            ?.startsWith("Canvas or ink differs") == true)
+    }
 
     private fun assertInkOracleControls() {
         val width = 64

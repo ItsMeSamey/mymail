@@ -515,14 +515,14 @@ class MessageViewFragment :
                 }
             } ?: return@launch
             if (!viewLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) ||
-                accountManager.findById(reference.accountId) != row.account ||
                 view !== root || message != null || attachmentMetadataLoadFailed || pendingRow !== row ||
                 !container.isActive || container.messageReference.accountId != reference.accountId ||
                 container.messageReference.folderId != reference.folderId ||
-                ReaderHtmlCache.shared.currentGeneration() != generation) return@launch
+                ReaderHtmlCache.shared.currentGeneration() != generation ||
+                accountManager.tryGetLoadedAccount(reference.accountId) !== row.account) return@launch
             messageTopView.setHeaders(envelope, row.account, envelope.folder.type != FolderType.OUTBOX)
             pendingEnvelopePartId = envelope.messagePartId
-            container.imagePolicyFor(reference)?.let(::bindPendingImagePolicy)
+            container.bindPreparedImagePolicy(reference, this@MessageViewFragment)
         }
     }
 
@@ -533,8 +533,7 @@ class MessageViewFragment :
             !parent.isActive || !viewLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) ||
             row.messageReference != policy.reference || policy.reference != messageReference ||
             row.databaseId != policy.databaseId || pendingEnvelopePartId != policy.messagePartId ||
-            accountManager.findById(policy.reference.accountId) != row.account ||
-            !neighborFactory.isCurrentReaderImagePolicy(policy)) return
+            neighborFactory.currentPressedAccount(policy) !== row.account) return
 
         pendingImagePolicy = policy
         messageTopView.presentPendingImageConsent(policy.hasExternalImages, policy.showPictures)
@@ -542,7 +541,13 @@ class MessageViewFragment :
 
     internal fun revalidatePendingImagePolicy() {
         val policy = pendingImagePolicy ?: return
-        if (!neighborFactory.isCurrentReaderImagePolicy(policy)) retirePendingImagePolicy()
+        val current = if (readerLoadStarted) {
+            neighborFactory.isCurrentReaderImagePolicy(policy)
+        } else {
+            val row = pendingRow
+            row != null && neighborFactory.currentPressedAccount(policy) === row.account
+        }
+        if (!current) retirePendingImagePolicy()
     }
 
     internal fun retirePendingImagePolicy() {
@@ -670,7 +675,8 @@ class MessageViewFragment :
             val document = loadCurrentSwipeDocument(::current) {
                 neighborFactory.neighborDocument(reference, row.databaseId, generation)
             }
-            if (document == null || document.imagePolicy?.let(neighborFactory::isCurrentReaderImagePolicy) == false) {
+            fun validPolicy(policy: PreparedReaderImagePolicy) = neighborFactory.currentPressedAccount(policy) === row.account
+            if (document == null || document.imagePolicy?.let(::validPolicy) == false) {
                 decline()
                 return@launch
             }
@@ -684,7 +690,7 @@ class MessageViewFragment :
             passiveOwner = PassiveOwner(row, generation, document.messagePartId)
             try {
                 body.bind(document.html, readerConfig, (root.height - slot.top).coerceAtLeast(1)) {
-                    current() && document.imagePolicy?.let(neighborFactory::isCurrentReaderImagePolicy) != false
+                    current() && document.imagePolicy?.let(::validPolicy) != false
                 }
             } catch (failure: RuntimeException) {
                 decline()

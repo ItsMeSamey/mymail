@@ -22,13 +22,20 @@ internal class SettingsArtMethodSamples(
         SETTINGS("settings-launch", "launchReturnedNanos"),
         ACCOUNT("account-open", "focusedActivityNanos"),
         READER("reader-plain", "verifiedDrawableBodyNanos"),
+        PRE_HOME_READER("reader-touch-pre-home-plain", "verifiedDrawableBodyNanos"),
     }
 
     private val context = instrumentation.targetContext
     private val nonce = requireNotNull(args.getString("visualRouteNonce"))
     private val sourceRevision = requireNotNull(args.getString("visualSourceRevision"))
-    private val reader = args.getString("visualReaderSampling") == "art-method"
-    private val openings = if (reader) listOf(Opening.READER) else listOf(Opening.SETTINGS, Opening.ACCOUNT)
+    val preHome = args.getString("visualReaderSampling") == "art-method-pre-home"
+    private val reader = preHome || args.getString("visualReaderSampling") == "art-method"
+    val readerCohort = if (preHome) ReaderOpenTiming.PRE_HOME_COHORT else "art-method-diagnostic"
+    private val openings = when {
+        preHome -> listOf(Opening.PRE_HOME_READER)
+        reader -> listOf(Opening.READER)
+        else -> listOf(Opening.SETTINGS, Opening.ACCOUNT)
+    }
     private val prefix = if (reader) "reader-art" else "settings-art"
     private val statusKey = if (reader) "emailReaderArtTrace" else "emailSettingsArtTrace"
     private val intervalUs = 8_000
@@ -45,7 +52,7 @@ internal class SettingsArtMethodSamples(
 
     init {
         if (reader) {
-            check(args.getString("visualFixture") == "perf-reader-plain" && args.getString("visualReaderTiming") == "fast-open")
+            check(args.getString("visualFixture") == "perf-reader-plain" && args.getString("visualReaderTiming") == (if (preHome) "touch-down-open" else "fast-open"))
             check(args.getString("visualSettingsSampling") == null)
         } else {
             check(args.getString("visualFixture") == "perf-settings" && args.getString("visualSettingsSampling") == "art-method")
@@ -68,7 +75,7 @@ internal class SettingsArtMethodSamples(
             val call = System.nanoTime()
             Debug.startMethodTracingSampling(file.path, bufferBytes, intervalUs)
             val returned = System.nanoTime()
-            val window = ArtCaptureWindow(call, returned, reader)
+            val window = ArtCaptureWindow(call, returned, reader, preHome)
             started = window
             val remaining = window.remainingNanos()
             if (reader && remaining == 0L) {
@@ -93,7 +100,7 @@ internal class SettingsArtMethodSamples(
             .put("maxCaptureNanos", window.totalLimit)
             .apply {
                 if (reader) {
-                    put("maxPostStartNanos", ArtCaptureWindow.READER_POST_START_NS)
+                    if (!preHome) put("maxPostStartNanos", ArtCaptureWindow.READER_POST_START_NS)
                     put("stopDeadlineNanos", window.deadline)
                     put("limitingBudget", if (window.limitedByPostReturn) "post_start" else "total")
                 }
@@ -132,6 +139,25 @@ internal class SettingsArtMethodSamples(
         active = null
     }
 
+    fun bindPreHomeTiming(home: Long, down: Long, fence: Long, submitted: Long, verified: Long): JSONObject {
+        check(preHome && active == null)
+        val record = checkNotNull(attempts.single().receipt)
+        check(!record.has("profileBinding") && record.getString("completion") == "ready")
+        val called = record.getLong("startCallNanos")
+        val returned = record.getLong("startReturnNanos")
+        val stop = record.getLong("stopCallNanos")
+        val stopped = record.getLong("stopReturnNanos")
+        check(record.getLong("routeStartNanos") == down && record.getLong("verifiedDrawableBodyNanos") == verified &&
+            record.getLong("readyNanos") == verified)
+        check(called <= returned && returned <= home && home <= down && down <= fence && fence <= submitted &&
+            submitted <= verified && verified <= stop && stop <= stopped && stop < record.getLong("stopDeadlineNanos"))
+        return JSONObject().put("sourceRevision", sourceRevision).put("nonce", nonce).put("pid", pid).put("pass", 1)
+            .put("startCallNanos", called).put("startReturnNanos", returned).put("homeLaunchNanos", home)
+            .put("downNanos", down).put("productionFenceNanos", fence).put("submittedNanos", submitted)
+            .put("verifiedDrawableBodyNanos", verified).put("stopCallNanos", stop).put("stopReturnNanos", stopped)
+            .also { record.put("profileBinding", it) }
+    }
+
     fun measure(block: () -> Unit) {
         try {
             block()
@@ -161,6 +187,7 @@ internal class SettingsArtMethodSamples(
                 }
                 check(input.read() == -1) { "ART trace changed size after sampling stopped" }
             }
+            if (preHome) check(checkNotNull(attempt.receipt).has("profileBinding"))
             checkNotNull(attempt.receipt).put("relativeTracePath", "code_cache/${file.name}")
                 .put("traceClock", clock).put("sizeBytes", size)
                 .put("sha256", digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) })
