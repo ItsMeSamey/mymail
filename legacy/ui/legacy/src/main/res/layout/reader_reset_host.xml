@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The neutral navigation needs an attached renderer. Its add/remove must leave the
+     window and its ordinary content children stable during reentrant list layout. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/reader_reset_host"
+    android:layout_width="1px"
+    android:layout_height="1px"
+    android:descendantFocusability="blocksDescendants"
+    android:focusable="false"
+    android:importantForAccessibility="noHideDescendants"
+    android:visibility="invisible"
+    tools:ignore="PxUsage"
+    />

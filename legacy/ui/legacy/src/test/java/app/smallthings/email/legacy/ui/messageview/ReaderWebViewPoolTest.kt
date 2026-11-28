@@ -1,8 +1,10 @@
 package app.smallthings.email.legacy.ui.messageview
 
 import android.app.Activity
+import android.os.Bundle
 import android.view.View
 import app.smallthings.email.core.android.testing.RobolectricTest
+import app.smallthings.email.legacy.ui.R
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -16,6 +18,42 @@ import org.robolectric.Shadows.shadowOf
 class ReaderWebViewPoolTest : RobolectricTest() {
     class Home : Activity(), ReaderWebViewPool.Owner {
         override val readerWebViewPool by lazy { ReaderWebViewPool(this) }
+
+        override fun onCreate(savedInstanceState: Bundle?) {
+            super.onCreate(savedInstanceState)
+            setContentView(R.layout.reader_reset_host)
+        }
+    }
+
+    @Test
+    fun missingResetHostDiscardsTheReturnedRendererInAnAttachedWindow() {
+        Robolectric.buildActivity(Activity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            assertTrue(activity.window.decorView.isAttachedToWindow)
+            assertNull(activity.findViewById<View>(R.id.reader_reset_host))
+            assertDiscardedReturn(activity)
+        }
+    }
+
+    @Test
+    fun detachedResetHostDiscardsTheReturnedRendererBeforeWindowAttachment() {
+        Robolectric.buildActivity(Home::class.java).create().use { controller ->
+            val activity = controller.get()
+            val slot = checkNotNull(activity.findViewById<View>(R.id.reader_reset_host))
+            assertFalse(slot.isAttachedToWindow)
+            assertDiscardedReturn(activity)
+        }
+    }
+
+    private fun assertDiscardedReturn(activity: Activity) {
+        ReaderWebViewPool(activity).use { pool ->
+            val lease = pool.acquire(activity)
+            pool.release(lease)
+            assertTrue(shadowOf(lease).wasDestroyCalled())
+            assertNull(lease.parent)
+            assertFalse(pool.hasPendingReset)
+            assertFalse(pool.hasReady)
+        }
     }
 
     @Test
@@ -46,7 +84,7 @@ class ReaderWebViewPoolTest : RobolectricTest() {
 
     @Test
     fun predictionLeasesOnlyAnExistingSpareAndCannotRearmReturnsAfterTrim() {
-        Robolectric.buildActivity(Activity::class.java).setup().visible().use { controller ->
+        Robolectric.buildActivity(Home::class.java).setup().visible().use { controller ->
             val activity = controller.get()
             ReaderWebViewPool(activity).use { pool ->
                 assertNull(pool.acquireReady(activity))
@@ -69,7 +107,7 @@ class ReaderWebViewPoolTest : RobolectricTest() {
 
     @Test
     fun readerIdleAddsAtMostOneSpareBesideOneSelectedPage() {
-        Robolectric.buildActivity(Activity::class.java).setup().visible().use { controller ->
+        Robolectric.buildActivity(Home::class.java).setup().visible().use { controller ->
             val home = controller.get()
             ReaderWebViewPool(home).use { pool ->
                 pool.warmForSwipe()
@@ -123,7 +161,7 @@ class ReaderWebViewPoolTest : RobolectricTest() {
 
     @Test
     fun finishingActivityRefusesReadyOnlyLease() {
-        Robolectric.buildActivity(Activity::class.java).setup().visible().use { controller ->
+        Robolectric.buildActivity(Home::class.java).setup().visible().use { controller ->
             val activity = controller.get()
             ReaderWebViewPool(activity).use { pool ->
                 pool.warm()
@@ -135,13 +173,14 @@ class ReaderWebViewPoolTest : RobolectricTest() {
 
     @Test
     fun onlyTheCommittedNeutralPageCanBeLeasedAgain() {
-        Robolectric.buildActivity(Activity::class.java).setup().visible().use { controller ->
+        Robolectric.buildActivity(Home::class.java).setup().visible().use { controller ->
             val activity = controller.get()
             val pool = ReaderWebViewPool(activity)
             pool.warm()
             val first = pool.acquire(activity)
             first.setReaderNetworkAllowed(true)
             pool.release(first)
+            assertSame(checkNotNull(activity.findViewById<View>(R.id.reader_reset_host)), first.parent)
 
             val scrub = first.webViewClient
             val blank = checkNotNull(shadowOf(first).lastLoadedUrl)

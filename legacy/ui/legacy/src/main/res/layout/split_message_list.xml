@@ -112,6 +112,8 @@
             android:visibility="invisible"
             />
 
+        <include layout="@layout/reader_reset_host" />
+
     </RelativeLayout>
 
     <include layout="@layout/navigation_drawer_content" />
