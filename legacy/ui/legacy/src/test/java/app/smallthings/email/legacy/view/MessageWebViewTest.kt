@@ -72,6 +72,40 @@ class MessageWebViewTest : RobolectricTest() {
     }
 
     @Test
+    fun passiveDocumentReceiptsReportOnlyTheGeneratedDocumentToken() {
+        val clipboard = org.mockito.kotlin.mock<app.smallthings.email.legacy.helper.ClipboardManager>()
+        val web = WebView(context)
+        val token = "about:blank?email-reader=71"
+        val events = mutableListOf<Pair<String, Long>>()
+        fun request(url: String) = org.mockito.kotlin.mock<WebResourceRequest> {
+            on { this.url }.thenReturn(Uri.parse(url))
+            on { isForMainFrame }.thenReturn(true)
+            on { method }.thenReturn("GET")
+        }
+        try {
+            ReaderOpenQaTrace.observeForQa(includePassiveDocumentReceipts = true) { _, phase, renderer, _, stamp ->
+                assertSame(web, renderer)
+                events += phase to stamp
+            }
+            val client = LegacyMailWebViewClient(clipboard, null, null).apply { passive = true }
+            client.expectPassiveInlineDocument(web, "<p>Owned fixture</p>")
+            client.tracePassiveMainFrames(token, checkNotNull(ReaderOpenQaTrace.contextTrace()))
+            checkNotNull(checkNotNull(client.shouldInterceptRequest(web, request("data:text/html;charset=utf-8;base64,"))).data)
+            assertNull(checkNotNull(client.shouldInterceptRequest(web, request("https://fixture.invalid/not-the-owned-document"))).data)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(listOf(
+                "qa-passive-main-frame-served-inline", "qa-passive-document-served-inline|$token",
+                "qa-passive-main-frame-remote", "qa-passive-document-remote|$token",
+            ), events.map { it.first })
+            assertEquals(events[0].second, events[1].second)
+            assertEquals(events[2].second, events[3].second)
+        } finally {
+            ReaderOpenQaTrace.observeForQa(null)
+            web.destroy()
+        }
+    }
+
+    @Test
     fun passiveMainFrameObservationIsBoundedOwnedAndDeliveredOnMain() {
         val clipboard = org.mockito.kotlin.mock<app.smallthings.email.legacy.helper.ClipboardManager>()
         val client = LegacyMailWebViewClient(clipboard, null, null).apply { passive = true }

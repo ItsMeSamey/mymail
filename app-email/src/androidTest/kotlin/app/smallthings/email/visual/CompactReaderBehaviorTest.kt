@@ -47,6 +47,7 @@ import app.smallthings.email.legacy.mailstore.LocalStoreProvider
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.view.MessageWebView
 import app.smallthings.email.legacy.ui.messageview.TouchInterceptView
+import java.util.IdentityHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
@@ -94,6 +95,41 @@ class CompactReaderBehaviorTest {
             val painted = pixels.indexOfFirst { it ushr 24 != 0 }
             check(painted < 0) { "$name resting background painted at (${painted % view.width}, ${painted / view.width}), selected=$selected" }
         }
+    }
+
+    @Test fun heldDocumentReceiptsStayBoundToRendererAndNavigationAcrossDown() {
+        val receipts = PassiveDocumentReceipts<Any>()
+        val renderer = Any()
+        val otherRenderer = Any()
+        val first = READER_DOCUMENT_TOKEN + "1"
+        val rebound = READER_DOCUMENT_TOKEN + "2"
+        fun record(kind: String, token: String) =
+            receipts.observe(renderer, "$PASSIVE_DOCUMENT_RECEIPT_PREFIX$kind|$token")
+        fun owns(target: Any, token: String, url: String? = PASSIVE_INLINE_SENTINEL, original: String? = token) =
+            receipts.owns(target, token, url, original, requiresInlineReceipt = true, allowsInlineSentinel = true)
+
+        record("served-inline", first) // Arrives from the prediction before the first DOWN.
+        val beforeDown = receipts.snapshot()
+        receipts.requireRetained(beforeDown)
+        check(owns(renderer, first))
+        check(!owns(otherRenderer, first))
+        check(!owns(renderer, rebound))
+        check(!owns(renderer, first, original = rebound))
+        record("served-inline", rebound) // An ordinary held/rebound document serves after DOWN.
+        check(owns(renderer, rebound))
+        check(owns(renderer, rebound, url = rebound))
+        record("remote", rebound)
+        check(!owns(renderer, rebound))
+        check(!owns(renderer, rebound, url = rebound))
+        check(owns(renderer, first))
+        record("empty-inline", first)
+        check(!owns(renderer, first))
+
+        for (serial in 3..PASSIVE_DOCUMENT_CAP + 1) {
+            record("served-inline", READER_DOCUMENT_TOKEN + serial)
+        }
+        check(receipts.overflow)
+        check(!owns(renderer, first) && !owns(renderer, rebound))
     }
 
     @Test fun compactReaderAndPendingSwipe() {
@@ -191,21 +227,19 @@ class CompactReaderBehaviorTest {
                 }
                 check(stored.isMimeType("multipart/alternative"))
             }
+            val rtl = id.contains("-rtl")
+            val direction = if (rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            var directionAtDetach: Int? = null
             IsolatedVisualDisplay.runIfRequested {
                 check(IsolatedVisualDisplay.isActive())
                 var swipeSparesDispatched = 0
                 var spareResetsCommitted = 0
                 var spareCheckouts = 0
                 val poolPhases = linkedSetOf<String>()
-                // Counts reset per gesture, while the producer caps each client separately.
-                // Two binds on one renderer could contribute up to 16. The held witness conservatively caps at 8.
-                val passiveMainFrames = mutableMapOf<WebView, MutableMap<String, Int>>()
+                val passiveMainFrames = PassiveDocumentReceipts<WebView>()
                 if (observesPassiveRenderer) ins.runOnMainSync {
-                    ReaderOpenQaTrace.observeForQa { _, phase, renderer, _, _ ->
-                        if (renderer != null && phase.startsWith("qa-passive-main-frame-")) {
-                            val counts = passiveMainFrames.getOrPut(renderer) { mutableMapOf() }
-                            counts[phase] = (counts[phase] ?: 0) + 1
-                        }
+                    ReaderOpenQaTrace.observeForQa(includePassiveDocumentReceipts = true) { _, phase, renderer, _, _ ->
+                        if (renderer != null) passiveMainFrames.observe(renderer, phase)
                         if (phase == "renderer-acquired-spare") spareCheckouts++
                         when (phase) {
                             "reader-idle-spare-dispatched" -> swipeSparesDispatched++
@@ -227,14 +261,22 @@ class CompactReaderBehaviorTest {
                 }
                 val home = IsolatedVisualDisplay.startActivity(intent) as MessageHomeActivity
                 val decor = home.window.decorView as ViewGroup
-                val rtl = id.contains("-rtl")
-                val direction = if (rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
-                val prior = c.onMain {
+                c.onMain {
                     IsolatedVisualDisplay.beforeLocalInput(home, decor)
                     if (id.endsWith("-2x")) check(home.resources.configuration.fontScale == 2f)
-                    decor.layoutDirection.also { decor.layoutDirection = direction }
+                    // This decor belongs to the private Activity. Keep its direction until it detaches,
+                    // including when a failed assertion leaves the pager settling after a cancelled drag.
+                    decor.layoutDirection = direction
+                    decor.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                        override fun onViewAttachedToWindow(view: View) = Unit
+
+                        override fun onViewDetachedFromWindow(view: View) {
+                            directionAtDetach = view.layoutDirection
+                            view.removeOnAttachStateChangeListener(this)
+                        }
+                    })
                 }
-                try {
+                run {
                     session.assertOwnedAccountsOnly()
                     // The optimized target keeps these resources, even when R8 removes their generated fields.
                     fun targetResource(type: String, name: String): Int =
@@ -435,8 +477,8 @@ class CompactReaderBehaviorTest {
                     fun touch(action: Int, fraction: Float) = c.onMain {
                         IsolatedVisualDisplay.beforeLocalInput(home, decor)
                         check(pager.isAttachedToWindow && pager.layoutDirection == direction &&
-                            pager.rootView === decor && pager.windowToken === decor.windowToken &&
-                            pager.parent is TouchInterceptView)
+                            pages.layoutDirection == direction && pager.rootView === decor &&
+                            pager.windowToken === decor.windowToken && pager.parent is TouchInterceptView)
                         check(Rect().also { check(pager.getGlobalVisibleRect(it)) } == pagerBounds)
                         val reverse = if (destinationIsNext) rtl else !rtl
                         val x = track.left + (if (reverse) 1f - fraction else fraction) * track.width()
@@ -479,32 +521,30 @@ class CompactReaderBehaviorTest {
                     var beforeCheckouts = 0
                     var beforeResets = 0
                     fun beginDrag() {
-                        c.onMain {
-                            passiveMainFrames.clear()
+                        val beforeDown = c.onMain {
+                            val receipts = passiveMainFrames.snapshot()
                             beforeCheckouts = spareCheckouts
                             beforeResets = spareResetsCommitted
                             if (overflowConsent) retainedConsentMenu = checkNotNull(menuConsent())
+                            receipts
                         }
                         touch(MotionEvent.ACTION_DOWN, .9f)
+                        c.onMain { passiveMainFrames.requireRetained(beforeDown) }
                     }
-                    val blockedMainFrameKinds = listOf("empty-inline", "expected", "other-local", "remote", "other")
-                    fun mainFrameCount(web: WebView, kind: String) =
-                        passiveMainFrames[web]?.get("qa-passive-main-frame-$kind") ?: 0
-                    fun blockedMainFrames(web: WebView) = blockedMainFrameKinds.sumOf { mainFrameCount(web, it) }
-                    fun hasExactInlineReceipt(web: WebView) =
-                        mainFrameCount(web, "served-inline") in 1..PASSIVE_TRACE_CAP && blockedMainFrames(web) == 0
-                    fun ownsHeldDocumentUrl(web: WebView, document: String): Boolean {
-                        val served = hasExactInlineReceipt(web)
-                        if (multipartMode == "passive-handoff" && !served) return false
-                        val publicUrl = web.url
-                        return publicUrl == document || (observesPassiveRenderer && served &&
-                            publicUrl == PASSIVE_INLINE_SENTINEL && web.originalUrl == document)
-                    }
-                    fun mainFrameObservation(web: WebView): String {
-                        val evidence = (listOf("served-inline") + blockedMainFrameKinds).joinToString(" ") { kind ->
-                            "$kind=${mainFrameCount(web, kind)}"
-                        }
-                        return "passiveMainFrames(capPerKind=$PASSIVE_TRACE_CAP $evidence)"
+                    fun mainFrameCount(web: MessageWebView, kind: String) =
+                        passiveMainFrames.count(web, web.committedReaderDocumentUrl, kind)
+                    fun blockedMainFrames(web: MessageWebView) =
+                        passiveMainFrames.blocked(web, web.committedReaderDocumentUrl)
+                    fun ownsHeldDocumentUrl(web: WebView, document: String): Boolean =
+                        passiveMainFrames.owns(
+                            web, document, web.url, web.originalUrl,
+                            requiresInlineReceipt = multipartMode == "passive-handoff",
+                            allowsInlineSentinel = observesPassiveRenderer,
+                        )
+
+                    fun mainFrameObservation(web: MessageWebView): String {
+                        val evidence = PASSIVE_FRAME_KINDS.joinToString(" ") { kind -> "$kind=${mainFrameCount(web, kind)}" }
+                        return "passiveDocumentFrames(capPerKind=$PASSIVE_TRACE_CAP overflow=${passiveMainFrames.overflow} $evidence)"
                     }
                     fun recipientMetadata(page: ViewGroup): FullscreenRecipientMetadata? {
                         val sender = page.findViewById<TextView>(R.id.from)
@@ -684,6 +724,22 @@ class CompactReaderBehaviorTest {
                                 "ownerAndCommitRetained=$retained before=[$before] after=[$after]"
                         }.getOrElse { " providerUrlMismatchProbe=$phase failed=${it.javaClass.simpleName}" }
                     }
+                    var heldTimeoutPhase: String? = null
+                    fun heldTimeoutDiagnostic(phase: String): String {
+                        heldTimeoutPhase = phase
+                        val observations = heldDiagnostic()
+                        // Report the failed condition before find-in-page or ACTION_CANCEL moves the pager.
+                        ins.sendStatus(0, Bundle().apply {
+                            putString("compactReaderHeldTimeout", "phase=$phase$observations")
+                        })
+                        return observations + probeHeldUrlMismatch(phase)
+                    }
+                    fun cancelDrag(fraction: Float) {
+                        touch(MotionEvent.ACTION_CANCEL, fraction)
+                        heldTimeoutPhase?.let { phase ->
+                            ins.sendStatus(0, Bundle().apply { putString("compactReaderTimeoutCancel", phase) })
+                        }
+                    }
                     if (multipartMode != null) {
                         var lastDispatches = -1
                         var lastScrollState = -1
@@ -716,7 +772,7 @@ class CompactReaderBehaviorTest {
                             moveBetween(.9f, heldAt)
                             val held = await(c, onTimeout = {
                                 "Multipart target did not expose the expected cancelled-drag body" +
-                                    heldDiagnostic() + probeHeldUrlMismatch("cancelled")
+                                    heldTimeoutDiagnostic("cancelled")
                             }, read = { readRequiredPending() })
                             check(!seen(nextUid))
                             val document = held.web?.let { verifyHeldInlineBody(held) }
@@ -724,7 +780,7 @@ class CompactReaderBehaviorTest {
                             moveBetween(heldAt, cancelAt)
                             held to document
                         } finally {
-                            touch(MotionEvent.ACTION_CANCEL, cancelAt)
+                            cancelDrag(cancelAt)
                         }
                         await(c, onTimeout = { "Cancelled gesture did not restore the initial page and retire the passive lease" }) {
                             val web = witness.first.web
@@ -751,7 +807,7 @@ class CompactReaderBehaviorTest {
                         val exposed = await(
                             c,
                             onTimeout = { "Neighbor did not expose its pending header, body and image-policy geometry" +
-                                if (observesPassiveRenderer) heldDiagnostic() + probeHeldUrlMismatch("retry") else "" },
+                                if (observesPassiveRenderer) heldTimeoutDiagnostic("retry") else "" },
                             read = { readRequiredPending() },
                         )
                         if (multipartMode == "baseline-native") {
@@ -769,7 +825,7 @@ class CompactReaderBehaviorTest {
                         }
                         pending = if (plainNeighbor && exposed.web == null) {
                             await(c, onTimeout = { "Plain neighbor changed its visible body during capture" +
-                                heldDiagnostic() + probeHeldUrlMismatch("retry") }) { readRequiredPending() }
+                                heldTimeoutDiagnostic("retry") }) { readRequiredPending() }
                         } else c.onMain { checkNotNull(readRequiredPending()) }
                         check(pending.page === exposed.page && pending.geometry == exposed.geometry && pending.consent == exposed.consent)
                         if (!plainNeighbor || exposed.web != null) {
@@ -792,7 +848,14 @@ class CompactReaderBehaviorTest {
                         touch(MotionEvent.ACTION_UP, heldAt)
                         released = true
                     } finally {
-                        if (!released) touch(MotionEvent.ACTION_CANCEL, heldAt)
+                        if (!released) cancelDrag(heldAt)
+                    }
+                    val destination = if (destinationIsNext) 1 else 0
+                    await(c, onTimeout = { "Reader pager did not settle on $destination" }) {
+                        true.takeIf {
+                            pages.scrollState == RecyclerView.SCROLL_STATE_IDLE && !pages.isLayoutRequested &&
+                                centerPosition() == destination && pages.layoutDirection == direction
+                        }
                     }
                     val next = await(c) { pageWith(R.id.subject, nextSubject)?.takeIf {
                         val web = it.findViewById<MessageWebView>(R.id.message_content)
@@ -918,7 +981,12 @@ class CompactReaderBehaviorTest {
                         if (overflowConsent) putString("compactReaderConsent", "placement=$consentPlacement pendingTargetAction=false " +
                             "popupActionEnabled=true popupActionActivated=false popupOwner=${if (externalImageNeighbor) "neighbor" else "initial"}")
                     })
-                } finally { c.onMain { decor.layoutDirection = prior } }
+                }
+            }
+            ins.runOnMainSync {
+                check(directionAtDetach == direction) {
+                    "Owned reader decor detached with layout direction $directionAtDetach, expected $direction"
+                }
             }
         } finally {
             try {
@@ -1467,10 +1535,81 @@ class CompactReaderBehaviorTest {
         return document
     }
 
+    /** Fixture-local and bounded. Never evict a blocked receipt and later admit the same token. */
+    private class PassiveDocumentReceipts<T : Any> {
+        private val renderers = IdentityHashMap<T, MutableMap<String, IntArray>>()
+        private var documents = 0
+        var overflow = false
+            private set
+
+        fun observe(renderer: T, phase: String) {
+            if (!phase.startsWith(PASSIVE_DOCUMENT_RECEIPT_PREFIX) || overflow) return
+            val payload = phase.removePrefix(PASSIVE_DOCUMENT_RECEIPT_PREFIX)
+            val kind = PASSIVE_FRAME_KINDS.indexOf(payload.substringBefore('|'))
+            val token = payload.substringAfter('|', missingDelimiterValue = "")
+            if (kind < 0 || !token.startsWith(READER_DOCUMENT_TOKEN) ||
+                (token.removePrefix(READER_DOCUMENT_TOKEN).toLongOrNull() ?: 0L) <= 0L
+            ) return
+            val perRenderer = renderers[renderer]
+            val existing = perRenderer?.get(token)
+            val counts = if (existing != null) existing else {
+                if (documents >= PASSIVE_DOCUMENT_CAP) {
+                    overflow = true
+                    return
+                }
+                documents++
+                renderers.getOrPut(renderer) { mutableMapOf() }.getOrPut(token) { IntArray(PASSIVE_FRAME_KINDS.size) }
+            }
+            if (counts[kind] <= PASSIVE_TRACE_CAP) counts[kind]++
+        }
+
+        class Receipt<T>(val renderer: T, val token: String, val counts: IntArray)
+
+        fun snapshot(): List<Receipt<T>> = renderers.flatMap { (renderer, tokens) ->
+            tokens.map { (token, counts) -> Receipt(renderer, token, counts.copyOf()) }
+        }
+
+        fun requireRetained(before: List<Receipt<T>>) {
+            check(before.all { receipt ->
+                val current = counts(receipt.renderer, receipt.token) ?: return@all false
+                receipt.counts.indices.all { current[it] >= receipt.counts[it] }
+            }) { "DOWN dropped a prior exact passive-document receipt" }
+        }
+
+        private fun counts(renderer: T, token: String?): IntArray? =
+            token?.let { renderers[renderer]?.get(it) }
+
+        fun count(renderer: T, token: String?, kind: String) =
+            counts(renderer, token)?.get(PASSIVE_FRAME_KINDS.indexOf(kind)) ?: 0
+
+        fun blocked(renderer: T, token: String?): Int {
+            val current = counts(renderer, token) ?: return 0
+            return (1 until current.size).sumOf { current[it] }
+        }
+
+        fun owns(
+            renderer: T,
+            document: String,
+            publicUrl: String?,
+            originalUrl: String?,
+            requiresInlineReceipt: Boolean,
+            allowsInlineSentinel: Boolean,
+        ): Boolean {
+            if (overflow || blocked(renderer, document) != 0) return false
+            val served = count(renderer, document, "served-inline") in 1..PASSIVE_TRACE_CAP
+            if (requiresInlineReceipt && !served) return false
+            return publicUrl == document || (allowsInlineSentinel && served &&
+                publicUrl == PASSIVE_INLINE_SENTINEL && originalUrl == document)
+        }
+    }
+
     private companion object {
         const val READER_DOCUMENT_TOKEN = "about:blank?email-reader="
         const val PASSIVE_INLINE_SENTINEL = "data:text/html;charset=utf-8;base64,"
         const val PASSIVE_TRACE_CAP = 8
+        const val PASSIVE_DOCUMENT_CAP = 24
+        const val PASSIVE_DOCUMENT_RECEIPT_PREFIX = "qa-passive-document-"
+        val PASSIVE_FRAME_KINDS = listOf("served-inline", "empty-inline", "expected", "other-local", "remote", "other")
     }
 
     private fun visible(view: View?) = view != null && view.isShown && view.isAttachedToWindow && view.getGlobalVisibleRect(Rect())
