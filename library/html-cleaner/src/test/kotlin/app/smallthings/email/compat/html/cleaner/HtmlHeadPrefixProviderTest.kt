@@ -14,6 +14,45 @@ class HtmlHeadPrefixProviderTest {
         override val headPrefixHtml = prefix
     }
 
+    private val bodyReset = "<style>body{margin:0;padding:0}</style>"
+    private val mixedResetHeads = listOf("<style></style>$bodyReset", "$bodyReset<style>  </style>")
+
+    private fun mixedResetBody(head: String, content: String) = org.jsoup.Jsoup.parse(
+        HtmlProcessor(emptySet(), withPrefix).processForDisplay("<head>$head</head><body>$content</body>"),
+    ).body()
+
+    @Test
+    fun emptyStylesAlongsideBodyResetKeepTheProseGutter() {
+        val prose = "<p>Dispatch details</p>"
+        val marker = "data-email-reader-prose"
+        val gutter = "padding-inline: var(--smallthings-email-reader-prose-gutter, 0px)"
+        for (other in listOf("<style media='print'></style>", "<style>p{padding:4px}</style>")) {
+            assertFalse(mixedResetBody(bodyReset + other, prose).hasAttr(marker))
+        }
+        assertTrue(mixedResetBody("<style></style>", prose).hasAttr(marker))
+        assertEquals(gutter, mixedResetBody(bodyReset, prose).attr("style"))
+        for (head in mixedResetHeads) {
+            val body = mixedResetBody(head, prose)
+            assertTrue(head, body.hasAttr(marker))
+            assertEquals(head, gutter, body.attr("style"))
+        }
+    }
+
+    @Test
+    fun emptyStylesAlongsideBodyResetKeepTableBackdropAndAuthorPadding() {
+        val cellStyle = "background:#fff;color:#222;padding:8px 12px"
+        val table = "<table width='100%' bgcolor='#fff'><tr><td style='$cellStyle'>Dispatch</td></tr></table>"
+        val marker = "data-email-reader-neutral"
+        for (head in listOf(bodyReset, "<style></style>") + mixedResetHeads) {
+            val body = mixedResetBody(head, table)
+            val cell = body.selectFirst("td")!!
+            assertEquals(head, cellStyle, cell.attr("style"))
+            assertTrue(head, body.select("[data-email-reader-prose]").isEmpty())
+            assertEquals(head, "backdrop", body.selectFirst("table")!!.attr(marker))
+            assertEquals(head, "backdrop", cell.attr(marker))
+        }
+    }
+
     @Test
     fun emptyHeadStylesKeepTheSameReaderGutterAsUnstyledProse() {
         val processor = HtmlProcessor(emptySet(), withPrefix)
