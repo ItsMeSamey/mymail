@@ -13,6 +13,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import app.smallthings.email.core.ui.navigation.NativeRouteMotion
 import app.smallthings.email.legacy.LegacyMailRobolectricTest
+import app.smallthings.email.legacy.ReaderTestApp
 import app.smallthings.email.legacy.activity.MessageHomeActivity.DisplayMode
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.base.AppLanguageManager
@@ -27,8 +28,10 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
 
+@Config(application = ReaderTestApp::class)
 class ReaderWarmupPaneTest : LegacyMailRobolectricTest() {
     // Borrow a real resumed window's lifecycle so the mailbox needn't open a database.
     class Home : MessageHomeActivity() {

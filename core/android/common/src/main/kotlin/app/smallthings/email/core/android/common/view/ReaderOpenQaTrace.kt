@@ -11,7 +11,9 @@ object ReaderOpenQaTrace {
     private var pendingSelection: Trace? = null
 
     class Trace internal constructor(private val selection: Any?, private val observer: ReaderQaObserver) {
-        fun mark(phase: String) = observer(selection, phase, null, null, System.nanoTime())
+        fun mark(phase: String) = markAt(phase, System.nanoTime())
+
+        internal fun markAt(phase: String, nanos: Long) = observer(selection, phase, null, null, nanos)
 
         @MainThread
         fun markWebView(phase: String, web: WebView) = markWebView(phase, web, System.nanoTime())

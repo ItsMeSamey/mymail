@@ -69,10 +69,13 @@ private fun startProvider(
         } else {
             if (success) "provider-background-ready" else "provider-background-error"
         }
-        trace?.mark(mark)
-        finish?.invoke(success)
+        trace.observeProviderDispatch(mark) { finish?.invoke(success) }
     }
-    val executor = ReaderProviderBootstrapExecutor(backgroundExecutor) { report(false) }
+    val executor = ReaderProviderBootstrapExecutor(backgroundExecutor) {
+        trace.observeProviderDispatch(if (runUiTasks) "provider-raw-bootstrap-error" else "provider-background-raw-bootstrap-error") {
+            report(false)
+        }
+    }
     val config = WebViewStartUpConfig.Builder(executor)
         .setShouldRunUiThreadStartUpTasks(runUiTasks)
         .build()
@@ -81,11 +84,15 @@ private fun startProvider(
         config,
         object : WebViewOutcomeReceiver<WebViewStartUpResult, WebViewStartupException> {
             override fun onResult(result: WebViewStartUpResult) {
-                report(true)
+                trace.observeProviderDispatch(if (runUiTasks) "provider-raw-success" else "provider-background-raw-success") {
+                    report(true)
+                }
             }
 
             override fun onError(error: WebViewStartupException) {
-                report(false)
+                trace.observeProviderDispatch(if (runUiTasks) "provider-raw-error" else "provider-background-raw-error") {
+                    report(false)
+                }
             }
         },
     )

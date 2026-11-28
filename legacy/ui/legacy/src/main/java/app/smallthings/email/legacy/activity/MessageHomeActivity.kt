@@ -36,6 +36,7 @@ import androidx.fragment.app.commitNow
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.Lifecycle
 import androidx.recyclerview.widget.RecyclerView
+import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
 import app.smallthings.email.core.android.common.view.observeReaderWebViewProvider
 import app.smallthings.email.core.android.common.view.prepareReaderWebViewBackgroundTasks
 import app.smallthings.email.core.ui.navigation.NativeRouteMotion
@@ -196,6 +197,14 @@ open class MessageHomeActivity :
             clearItemAnimationWakeup()
             drawnWarmupList?.removeOnScrollListener(warmupScrollListener)
             drawnWarmupList = list
+            if (list != null && readerWarmup == ReaderWarmup.PROVIDER) {
+                ReaderOpenQaTrace.contextTrace()?.let { trace ->
+                    trace.mark("provider-list-predraw")
+                    if (android.os.Build.VERSION.SDK_INT >= 29 && list.isHardwareAccelerated) {
+                        list.viewTreeObserver.registerFrameCommitCallback { trace.mark("provider-list-frame-committed") }
+                    }
+                }
+            }
             list?.addOnScrollListener(warmupScrollListener)
         }
         queueReaderWarmupIfIdle()
@@ -213,7 +222,12 @@ open class MessageHomeActivity :
                     ownedReaderPool?.warmForSwipe()
                 }
             }
-        } else if (canWarmReader()) runReaderWarmup()
+        } else if (canWarmReader()) {
+            if (readerWarmup == ReaderWarmup.PROVIDER) ReaderOpenQaTrace.markContext("provider-idle-admitted")
+            runReaderWarmup()
+        } else if (readerWarmup == ReaderWarmup.PROVIDER) {
+            ReaderOpenQaTrace.markContext("provider-idle-rejected")
+        }
         false
     }
     private var ownedReaderPool: ReaderWebViewPool? = null
@@ -694,6 +708,7 @@ open class MessageHomeActivity :
         super.onPostResume()
         warmupResumed = true
         if (readerWarmup == ReaderWarmup.TRIMMED) readerWarmup = ReaderWarmup.PROVIDER
+        if (readerWarmup == ReaderWarmup.PROVIDER) ReaderOpenQaTrace.markContext("provider-home-resumed")
         observeReaderWarmup()
     }
 
@@ -748,6 +763,9 @@ open class MessageHomeActivity :
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        if (readerWarmup == ReaderWarmup.PROVIDER) {
+            ReaderOpenQaTrace.markContext(if (hasFocus) "provider-home-focused" else "provider-home-unfocused")
+        }
         if (hasFocus) observeReaderWarmup() else {
             messageListFragment?.retirePressedRenderer()
             messageViewContainerFragment?.releasePressedRenderer()
@@ -770,14 +788,39 @@ open class MessageHomeActivity :
     private fun canWarmReader(): Boolean {
         // The inbox may be idle while a retained reader is rendering in the other pane.
         // The list still reports IDLE during a held row press and while its pane slides back in.
-        if (touchingWindow || routeMotion.isRunning || messageViewContainerFragment != null) return false
-        val list = drawnWarmupList ?: return false
-        return warmupResumed && !isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
-            displayMode != DisplayMode.MESSAGE_VIEW && list === currentWarmupList() && list.isAttachedToWindow &&
-            list.isShown && list.hasWindowFocus() && list.isLaidOut && !list.isLayoutRequested && !list.isComputingLayout &&
-            list.scrollState == RecyclerView.SCROLL_STATE_IDLE && drawerMotionState == DrawerLayout.STATE_IDLE &&
-            (!isDrawerEnabled || !findViewById<DrawerLayout>(R.id.navigation_drawer_layout).isDrawerVisible(GravityCompat.START)) &&
-            itemAnimationsIdle(list)
+        return when {
+            touchingWindow -> blockedWarmup("provider-block-touch")
+            routeMotion.isRunning -> blockedWarmup("provider-block-route")
+            messageViewContainerFragment != null -> blockedWarmup("provider-block-reader")
+            else -> canWarmDrawnList(drawnWarmupList ?: return blockedWarmup("provider-block-no-drawn-list"))
+        }
+    }
+
+    private fun canWarmDrawnList(list: RecyclerView): Boolean = when {
+        !warmupResumed || isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ->
+            blockedWarmup("provider-block-lifecycle")
+        displayMode == DisplayMode.MESSAGE_VIEW || list !== currentWarmupList() -> blockedWarmup("provider-block-pane")
+        !list.isAttachedToWindow || !list.isShown -> blockedWarmup("provider-block-hidden")
+        !list.hasWindowFocus() -> blockedWarmup("provider-block-focus")
+        !list.isLaidOut || list.isLayoutRequested || list.isComputingLayout -> blockedWarmup("provider-block-layout")
+        list.scrollState != RecyclerView.SCROLL_STATE_IDLE -> blockedWarmup("provider-block-scroll")
+        drawerMotionState != DrawerLayout.STATE_IDLE -> blockedWarmup("provider-block-drawer-motion")
+        isDrawerEnabled && findViewById<DrawerLayout>(R.id.navigation_drawer_layout).isDrawerVisible(GravityCompat.START) ->
+            blockedWarmup("provider-block-drawer-open")
+        !itemAnimationsIdle(list) -> blockedWarmup("provider-block-item-animation")
+        else -> true
+    }
+
+    private var lastQaWarmupObstruction: String? = null
+
+    private fun blockedWarmup(reason: String): Boolean {
+        if (readerWarmup == ReaderWarmup.PROVIDER && reason != lastQaWarmupObstruction) {
+            ReaderOpenQaTrace.contextTrace()?.let { trace ->
+                lastQaWarmupObstruction = reason
+                trace.mark(reason)
+            }
+        }
+        return false
     }
 
     private fun itemAnimationsIdle(list: RecyclerView): Boolean {
@@ -834,6 +877,8 @@ open class MessageHomeActivity :
         } else if ((readerWarmup != ReaderWarmup.PROVIDER && readerWarmup != ReaderWarmup.SPARE) || !canWarmReader()) return
         if (warmupIdleQueued) return
         warmupIdleQueued = true
+        lastQaWarmupObstruction = null
+        if (owner == null && readerWarmup == ReaderWarmup.PROVIDER) ReaderOpenQaTrace.markContext("provider-idle-queued")
         Looper.myQueue().addIdleHandler(warmupIdle)
     }
 
@@ -870,6 +915,7 @@ open class MessageHomeActivity :
     }
 
     private fun stopObservingReaderWarmup() {
+        lastQaWarmupObstruction = null
         cancelProviderListener?.invoke()
         cancelProviderListener = null
         if (readerWarmup == ReaderWarmup.WAITING) readerWarmup = ReaderWarmup.PROVIDER

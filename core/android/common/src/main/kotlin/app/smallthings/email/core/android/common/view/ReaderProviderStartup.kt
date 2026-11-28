@@ -83,6 +83,21 @@ internal class ReaderProviderBootstrapExecutor(
     }
 }
 
+/** Dispatch first, preserving the entry timestamp even if the QA sink blocks. */
+internal inline fun ReaderOpenQaTrace.Trace?.observeProviderDispatch(phase: String, dispatch: () -> Unit) {
+    if (this == null) {
+        dispatch()
+        return
+    }
+    val observedAt = System.nanoTime()
+    dispatch()
+    try {
+        markAt(phase, observedAt)
+    } catch (_: RuntimeException) {
+        // An instrumentation sink failure must not become a bootstrap failure.
+    }
+}
+
 /** The dispatcher queues work on main. Only the first delivered outcome finishes this request. */
 internal fun postFirstProviderOutcome(
     post: (() -> Unit) -> Unit,
