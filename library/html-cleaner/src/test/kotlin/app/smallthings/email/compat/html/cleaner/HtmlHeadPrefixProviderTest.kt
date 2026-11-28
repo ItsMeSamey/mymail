@@ -157,6 +157,36 @@ class HtmlHeadPrefixProviderTest {
     }
 
     @Test
+    fun unpaintedProseAddsOneGutterWhileKeepingItsAuthoredVerticalPadding() {
+        val processor = HtmlProcessor(emptySet(), withPrefix)
+        val marker = "data-email-reader-prose"
+        val gutter = "var(--smallthings-email-reader-prose-gutter, 0px)"
+        for ((padding, expected) in listOf(
+            "8px 0" to "8px $gutter 8px",
+            "8px 0 4px" to "8px $gutter 4px",
+            "8px 0 4px 0" to "8px $gutter 4px",
+        )) {
+            val result = org.jsoup.Jsoup.parse(
+                processor.processForDisplay("<body dir='rtl' style='padding:$padding'><p>Dispatch details</p></body>"),
+            )
+            assertEquals("Only the unpainted prose body gets the reader gutter", listOf(result.body()), result.select("[$marker]"))
+            assertEquals("padding: $expected", result.body().attr("style"))
+            assertEquals("Dispatch details", result.body().text())
+        }
+
+        for ((style, body) in listOf(
+            "padding:8px 12px 4px" to "<p>Sender inset</p>",
+            "padding:8px 0 4px 12px" to "<p>Sender left inset</p>",
+            "padding:8px 0 4px;background-image:url(cid:matte)" to "<p>Sender image backdrop</p>",
+            "padding:8px 0 4px" to "<table bgcolor='#253749'><tr><td style='color:#fff'>Brand</td></tr></table>",
+        )) {
+            val result = org.jsoup.Jsoup.parse(processor.processForDisplay("<body style='$style'>$body</body>"))
+            assertTrue(result.select("[$marker]").isEmpty())
+            assertEquals(style, result.body().attr("style"))
+        }
+    }
+
+    @Test
     fun optedInSimpleNeutralPaperGetsOneGutterOnItsOwnSurface() {
         val meta = "<meta name='color-scheme' content='light dark'>"
         val processor = HtmlProcessor(emptySet(), withPrefix)
