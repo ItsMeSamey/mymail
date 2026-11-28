@@ -189,32 +189,55 @@ class AccountAutoDiscoveryViewModelTest {
         }
 
     @Test
-    fun `should reset error state and change to password step when OnNextClicked event received when having error`() =
-        runMviTest {
-            val initialState = State(
-                configStep = ConfigStep.EMAIL_ADDRESS,
-                emailAddress = StringInputField(
-                    value = "email",
-                    isValid = true,
-                ),
-                error = Error.UnknownError,
-            )
-            val testSubject = createTestSubject(initialState)
+    fun `manual setup after a discovery error opens server configuration directly`() = runMviTest {
+        val initial = State(emailAddress = StringInputField(value = "user@example.test"), error = Error.NetworkError)
+        val subject = createTestSubject(initial)
+        val turbines = turbinesWithInitialStateCheck(subject, initial)
 
-            eventStateTest(
-                viewModel = testSubject,
-                initialState = initialState,
-                event = Event.OnNextClicked,
-                expectedState = State(
-                    configStep = ConfigStep.PASSWORD,
-                    emailAddress = StringInputField(
-                        value = "email",
-                        isValid = true,
-                    ),
-                    error = null,
-                ),
-            )
+        subject.event(Event.OnNextClicked)
+        assertThat(subject.state.value).isEqualTo(initial)
+        subject.event(Event.OnEditConfigurationClicked)
+
+        assertThatAndMviTurbinesConsumed(turbines.effectTurbine.awaitItem(), turbines) {
+            isEqualTo(Effect.NavigateNext(
+                configurationGeneration = subject.configurationGeneration,
+                result = AutoDiscoveryUiResult(isAutomaticConfig = false, incomingProtocolType = null),
+            ))
         }
+    }
+
+    @Test
+    fun `editing an address after discovery fails clears the error`() = runMviTest {
+        val initial = State(emailAddress = StringInputField(value = "old@example.test"), error = Error.UnknownError)
+        eventStateTest(
+            viewModel = createTestSubject(initial),
+            initialState = initial,
+            event = Event.EmailAddressChanged("new@example.test"),
+            expectedState = State(emailAddress = StringInputField(value = "new@example.test")),
+        )
+    }
+
+    @Test
+    fun `retrying discovery keeps the address and presents recovered settings`() = runMviTest {
+        val initial = State(emailAddress = StringInputField(value = "user@example.test"), error = Error.NetworkError)
+        val settings = AutoDiscoverySettingsFixture.settings
+        val subject = AccountAutoDiscoveryViewModel(
+            validator = FakeAccountAutoDiscoveryValidator(),
+            getAutoDiscovery = { address ->
+                assertThat(address).isEqualTo(initial.emailAddress.value)
+                settings
+            },
+            oAuthViewModel = FakeAccountOAuthViewModel(),
+            accountStateRepository = InMemoryAccountStateRepository(),
+            initialState = initial,
+        )
+
+        subject.event(Event.OnRetryClicked)
+
+        assertThat(subject.state.value).isEqualTo(initial.copy(
+            error = null, autoDiscoverySettings = settings, configStep = ConfigStep.PASSWORD,
+        ))
+    }
 
     @Test
     fun `should not change config step to password when OnNextClicked event is received and input invalid`() =

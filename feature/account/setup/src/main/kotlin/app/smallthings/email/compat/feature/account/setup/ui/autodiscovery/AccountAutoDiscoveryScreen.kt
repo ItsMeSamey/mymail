@@ -40,6 +40,11 @@ internal fun AccountAutoDiscoveryScreen(
     val retry = screen.button(context.getString(R.string.account_setup_native_retry)) {
         viewModel.event(Event.OnRetryClicked)
     }.also { screen.add(it) }
+    val manualSetup = screen.button(
+        context.getString(R.string.account_setup_auto_discovery_result_header_subtitle_configuration_not_found),
+    ) {
+        if (viewModel.state.value.error != null) viewModel.event(Event.OnEditConfigurationClicked)
+    }.also { screen.add(it) }
     lateinit var qrReveal: NativeDiscoveryReveal
     val importQr = screen.button(context.getString(R.string.account_setup_native_import_qr)) {
         if (qrReveal.acceptsNativeInput) onScanQrCodeClick()
@@ -151,8 +156,9 @@ internal fun AccountAutoDiscoveryScreen(
             else -> null
         }, state.error != null)
         retry.visibility = if (state.error != null) View.VISIBLE else View.GONE
+        manualSetup.visibility = retry.visibility
         qrReveal.visible(ready && state.emailAddress.value.isBlank())
-        email.view.visibility = if (ready) View.VISIBLE else View.GONE
+        email.view.visibility = if (!state.isLoading) View.VISIBLE else View.GONE
         email.bind(state.emailAddress.value, state.emailAddress.error?.toAutoDiscoveryValidationErrorString(context.resources))
         password.view.visibility = if (ready && state.configStep == ConfigStep.PASSWORD) View.VISIBLE else View.GONE
         password.bind(state.password.value, state.password.error?.toAutoDiscoveryValidationErrorString(context.resources))
@@ -206,7 +212,7 @@ internal fun AccountAutoDiscoveryScreen(
                 .also { screen.add(it) }
         }
         oauth?.isEnabled = settings?.isTrusted == true || state.configurationApproved.value == true
-        screen.nextButton.visibility = if (state.isNextButtonVisible) View.VISIBLE else View.GONE
+        screen.nextButton.visibility = if (state.isNextButtonVisible && state.error == null) View.VISIBLE else View.GONE
         screen.setNextEnabled(!state.isLoading)
     })
     return screen

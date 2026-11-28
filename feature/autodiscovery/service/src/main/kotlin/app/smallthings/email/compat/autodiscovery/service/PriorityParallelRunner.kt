@@ -59,18 +59,9 @@ internal class PriorityParallelRunner(
                 }
             }
 
-            val settingsResult = discoveryResults.firstOrNull { it is Settings }
-            if (settingsResult != null) {
-                settingsResult
-            } else {
-                val networkError = discoveryResults.firstOrNull { it is NetworkError }
-                val networkErrorCount = discoveryResults.count { it is NetworkError }
-                if (networkError != null && networkErrorCount == discoveryResults.size) {
-                    networkError
-                } else {
-                    NoUsableSettingsFound
-                }
-            }
+            discoveryResults.firstOrNull { it is Settings }
+                ?: discoveryResults.firstOrNull { it is NetworkError || it is UnexpectedException }
+                ?: NoUsableSettingsFound
         }
     }
 

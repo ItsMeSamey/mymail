@@ -137,17 +137,7 @@ internal class AccountAutoDiscoveryViewModel(
 
     private fun onNext() {
         when (state.value.configStep) {
-            ConfigStep.EMAIL_ADDRESS ->
-                if (state.value.error != null) {
-                    updateState {
-                        it.copy(
-                            error = null,
-                            configStep = ConfigStep.PASSWORD,
-                        )
-                    }
-                } else {
-                    submitEmail()
-                }
+            ConfigStep.EMAIL_ADDRESS -> if (state.value.error == null) submitEmail()
 
             ConfigStep.PASSWORD -> submitPassword()
 
@@ -158,6 +148,7 @@ internal class AccountAutoDiscoveryViewModel(
     }
 
     private fun onRetry() {
+        if (state.value.error == null) return
         updateState {
             it.copy(error = null)
         }
