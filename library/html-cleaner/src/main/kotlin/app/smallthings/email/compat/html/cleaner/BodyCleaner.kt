@@ -158,7 +158,10 @@ internal class BodyCleaner {
         val sources = ArrayList<String>(stylesheets.size)
         var remaining = MAX_LAYOUT_CSS_CHARS
         for (stylesheet in stylesheets) {
-            if (stylesheet.childNodeSize() == 0) continue
+            if (stylesheet.childNodeSize() == 0) {
+                sources.add("")
+                continue
+            }
             // A parsed style has one raw data node. Read it without copying large CSS strings.
             if (stylesheet.childNodeSize() != 1) return null
             val css = (stylesheet.childNode(0) as? DataNode)?.wholeData ?: return null
@@ -198,7 +201,10 @@ internal class BodyCleaner {
         if (head.parent()?.hasAttr("style") == true) return null
         val rootClasses = cleanedDocument.head().parent()?.classNames().orEmpty()
         val style = BodyPaintStyle()
-        if (!sources.all { parseBodyPaintStyle(it, rootClasses, style) }) return null
+        for (css in sources) {
+            if (css.all { it == ' ' || it == '\t' || it == '\r' || it == '\n' || it == '\u000c' }) continue
+            if (!parseBodyPaintStyle(css, rootClasses, style)) return null
+        }
         return style.takeIf { it.paints }
     }
 
@@ -245,7 +251,11 @@ internal class BodyCleaner {
                         val background = !paint.groupValues[1].equals("color", ignoreCase = true)
                         style.recordPaint(scheme.ifEmpty { "base" }, background)
                         style.hasBackground = style.hasBackground || background
-                        if (!ReaderNeutralPaper.isNeutralStylesheetColor(paint.groupValues[2], background)) {
+                        val value = paint.groupValues[2]
+                        // The bounded solid-paint syntax admits only ASCII text and CSS whitespace.
+                        if (source.any { it !in ' '..'~' && it !in "\t\r\n\u000c" }) return false
+                        val neutral = ReaderNeutralPaper.isNeutralStylesheetColor(value, background) ?: return false
+                        if (!neutral) {
                             style.onlyNeutralUnconditionalPaint = false
                         }
                     }
@@ -534,7 +544,7 @@ internal class BodyCleaner {
             RegexOption.IGNORE_CASE,
         )
         val SOLID_PAINT_DECLARATION = Regex(
-            """(color|background(?:-color)?)\s*:\s*(#(?:[0-9a-f]{3}|[0-9a-f]{6})|white|black)""",
+            """(color|background(?:-color)?)\s*:\s*([^;{}]{1,64})""",
             RegexOption.IGNORE_CASE,
         )
         const val MAX_PROSE_NODES = 512

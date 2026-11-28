@@ -22,8 +22,8 @@ internal object ReaderNeutralPaper {
     private val hex = Regex("""#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?""")
     private val rgb = Regex("""rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)""", RegexOption.IGNORE_CASE)
 
-    fun isNeutralStylesheetColor(value: String, background: Boolean): Boolean {
-        val solid = color(value) ?: return false
+    fun isNeutralStylesheetColor(value: String, background: Boolean): Boolean? {
+        val solid = color(value) ?: return null
         return if (background) isPaper(solid) else isInk(solid)
     }
 
