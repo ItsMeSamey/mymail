@@ -447,10 +447,15 @@ android {
             applicationIdSuffix = readerPerfSuffix
             buildConfigField("String", "OAUTH_REDIRECT_SCHEME", "\"app.smallthings.email$readerPerfSuffix.disabled\"")
             manifestPlaceholders["oauthRedirectScheme"] = "app.smallthings.email$readerPerfSuffix.disabled"
-            proguardFile("proguard-visual-fixture-abi.pro")
             proguardFile("proguard-benchmark-reader-callback.pro")
-            testProguardFiles("proguard-visual-tests.pro")
+            testProguardFiles("proguard-benchmark-reader-runner.pro")
         }
+        // Only the SDK bridge callers belong in this companion. Keep the offline test manifest.
+        sourceSets.named("androidTest") {
+            setRoot("src/releaseReaderRunner")
+            manifest.srcFile("src/androidTest/AndroidManifest.xml")
+        }
+        sourceSets.maybeCreate("androidTestBenchmarkDelivery").setRoot("src/releaseReaderRunnerVariant")
         sourceSets.named("benchmarkDelivery") {
             manifest.srcFile("src/visual/AndroidManifest.xml")
             // Reuse the original delivery Koin module, including its offline backend and absence of debug overrides.
@@ -504,6 +509,15 @@ dependencies {
         "benchmarkDeliveryImplementation"(libs.androidx.appcompat)
         "benchmarkDeliveryImplementation"(project(":core:ui:theme:api"))
         "benchmarkDeliveryImplementation"(libs.koin.core)
+        "benchmarkDeliveryImplementation"(project(":backend:api"))
+        "benchmarkDeliveryImplementation"(project(":core:android:account"))
+        "benchmarkDeliveryImplementation"(project(":feature:account:api"))
+        "benchmarkDeliveryImplementation"(project(":feature:account:storage:api"))
+        "benchmarkDeliveryImplementation"(project(":feature:search:impl-legacy"))
+        "benchmarkDeliveryImplementation"(project(":mail:common"))
+        "benchmarkDeliveryImplementation"(libs.androidx.core.ktx)
+        "benchmarkDeliveryImplementation"(libs.androidx.recyclerview)
+        "benchmarkDeliveryImplementation"(libs.kotlinx.coroutines.core)
         "benchmarkDeliveryRuntimeOnly"("androidx.concurrent:concurrent-futures-ktx:1.2.0")
     }
     "visualImplementation"(project(":legacy:ui:base"))
@@ -512,6 +526,11 @@ dependencies {
     "visualImplementation"(libs.koin.core)
     // AndroidX Test Core uses the 1.2 screenshot adapter from the shared target runtime.
     "visualRuntimeOnly"("androidx.concurrent:concurrent-futures-ktx:1.2.0")
+    if (releaseReaderCohort) {
+        androidTestImplementation(libs.androidx.test.runner)
+        androidTestImplementation(libs.junit)
+        return@dependencies
+    }
     androidTestImplementation(project(":app-common"))
     androidTestImplementation(project(":backend:api"))
     androidTestImplementation(project(":backend:demo"))
