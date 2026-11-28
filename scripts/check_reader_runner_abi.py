@@ -7,7 +7,7 @@ import struct
 import sys
 import re
 import subprocess
-from collections import defaultdict
+from collections import Counter, defaultdict
 import zipfile
 
 def sha(path):
@@ -53,7 +53,7 @@ def dex_members(b):
     defs = {}
     for i in range(word(96)):
         pos = word(100) + 32 * i
-        owners[types[word(pos)]] = (word(pos + 4), types[word(pos + 8)] if word(pos + 8) != 4294967295 else None)
+        owners[types[word(pos)]] = (word(pos + 4), types[word(pos + 8)] if word(pos + 8) != 4294967295 else None, tuple(types[short(word(pos + 12) + 4 + 2 * i)] for i in range(word(word(pos + 12)))) if word(pos + 12) else ())
         pos = word(pos + 24)
         if not pos:
             continue
@@ -96,6 +96,14 @@ END = (TRACE, 'endSection', '()V')
 ENABLE = (TRACE, 'forceEnableAppTracing', '()V')
 CTOR = (LAMBDA, '<init>', '(I)V')
 
+FACADE = 'Lkotlin/LazyKt;'
+FUNCTION = 'Lkotlin/jvm/functions/Function0;'
+LAZY = 'Lkotlin/Lazy;'
+CREATE = (FACADE, 'lazy', '(' + FUNCTION + ')' + LAZY)
+GET = (LAZY, 'getValue', '()Ljava/lang/Object;')
+CALL = (FUNCTION, 'invoke', '()Ljava/lang/Object;')
+DIR_CTOR = (DIR, '<init>', '()V')
+
 def required_sites():
     sites = {}
     for name, proto in [('onCreate', '(Landroid/os/Bundle;)V'), ('onStart', '()V'), ('sendStatus', '(ILandroid/os/Bundle;)V')]:
@@ -103,10 +111,13 @@ def required_sites():
     sites[TRACER, 'enableTracing', '()' + TRACER] = {('invoke-static', ENABLE)}
     for owner in LAZIES:
         sites[owner, '<init>', '(' + DIR + ')V'] = {('invoke-direct', CTOR)}
+    sites[DIR_CTOR] = {('invoke-static', CREATE)}
+    for name in ('getInputDir', 'getOutputDir'):
+        sites[DIR, name, '()Ljava/io/File;'] = {('invoke-interface', GET)}
     return sites
 
 def parse(lines):
-    sites = defaultdict(set)
+    sites = defaultdict(Counter)
     owner = method = caller = None
     for line in lines:
         if (match := re.fullmatch("  Class descriptor  : '(L[^']+;)'", line)):
@@ -117,12 +128,12 @@ def parse(lines):
             caller = None
         elif method and (match := re.fullmatch("      type          : '(\\([^']+)'", line)):
             caller = (owner, method, match[1])
-        elif caller and (match := re.fullmatch('\\s*[A-Fa-f0-9]+:\\s+([0-9A-Fa-f]{4}) [0-9A-Fa-f ]+\\|[0-9A-Fa-f]+:\\s+(invoke-(?:static|direct)(?:/range)?)\\s+\\{[^}]*\\}, (L[^;]+;)\\.([^: ]+):(\\([^ ]+) // method@[0-9A-Fa-f]+', line)):
+        elif caller and (match := re.fullmatch('\\s*[A-Fa-f0-9]+:\\s+([0-9A-Fa-f]{4}) [0-9A-Fa-f ]+\\|[0-9A-Fa-f]+:\\s+(invoke-(?:static|direct|interface)(?:/range)?)\\s+\\{[^}]*\\}, (L[^;]+;)\\.([^: ]+):(\\([^ ]+) // method@[0-9A-Fa-f]+', line)):
             opcode = match[2]
-            expected = {'invoke-static': '71', 'invoke-static/range': '77', 'invoke-direct': '70', 'invoke-direct/range': '76'}[opcode]
+            expected = {'invoke-static': '71', 'invoke-static/range': '77', 'invoke-direct': '70', 'invoke-direct/range': '76', 'invoke-interface': '72', 'invoke-interface/range': '78'}[opcode]
             if match[1][:2].lower() != expected:
                 raise ValueError('opcode bytes differ from disassembly')
-            sites[caller].add((opcode.split('/')[0], (match[3], match[4], match[5])))
+            sites[caller][opcode.split('/')[0], (match[3], match[4], match[5])] += 1
     return sites
 
 def issues(target, runner, sites):
@@ -138,10 +149,39 @@ def issues(target, runner, sites):
     for owner in LAZIES:
         if runner[0].get(owner, (0, None))[1] != LAMBDA or owner in target[0]:
             errors.append(['runner superclass', owner])
+    # A public Kotlin file facade can inherit the static method from a nonpublic part.
+    # Resolve the first matching declaration; a wrong-flag declaration cannot be skipped.
+    owner = FACADE
+    resolved = False
+    visited = set()
+    while owner in target[0] and owner not in visited and owner not in runner[0]:
+        flags = target[0][owner][0]
+        if (owner == FACADE and not flags & 1) or flags & 0x200:
+            break
+        visited.add(owner)
+        definition = target[2].get((owner, *CREATE[1:]))
+        if definition is not None:
+            flags, code = definition
+            resolved = flags & 9 == 9 and bool(code)
+            break
+        owner = target[0][owner][1]
+    if not resolved:
+        errors.append(['unresolved public static lazy factory', CREATE])
+    for interface, method in [(LAZY, GET), (FUNCTION, CALL)]:
+        flags = target[0].get(interface, (0,))[0]
+        method_flags = target[2].get(method, (0, 0))[0]
+        if flags & 0x201 != 0x201 or method_flags & 1 == 0 or method_flags & 8 or interface in runner[0]:
+            errors.append(['target interface or method', method])
+    for cl in LAZIES:
+        bridge = runner[2].get((cl, *CALL[1:]), (0, 0))
+        if FUNCTION not in runner[0].get(cl, (0, None, ()))[2] or not bridge[0] & 1 or bridge[0] & 8 or not bridge[1]:
+            errors.append(['runner Function0 implementation', cl])
+    if sites.get(DIR_CTOR, {}).get(('invoke-static', CREATE), 0) != 2:
+        errors.append(['two test-directory delegate constructions required', DIR_CTOR])
     for caller, expected in required_sites().items():
         if caller[0] in target[0] or not runner[2].get(caller, (0, 0))[1]:
             errors.append(['runner caller', caller])
-        for pair in sorted(expected - sites.get(caller, set())):
+        for pair in sorted(expected - set(sites.get(caller, {}))):
             errors.append(['missing instruction', caller, pair])
     return errors
 

@@ -15,3 +15,16 @@
 -keep class kotlin.jvm.internal.Lambda {
     public <init>(int);
 }
+
+# AndroidX TestDirCalculator constructs and accesses both delegates in the runner APK.
+-keep class kotlin.LazyKt
+-keep class kotlin.LazyKt__LazyKt
+-keep class kotlin.LazyKt__LazyJVMKt {
+    public static kotlin.Lazy lazy(kotlin.jvm.functions.Function0);
+}
+-keep interface kotlin.Lazy {
+    public java.lang.Object getValue();
+}
+-keep interface kotlin.jvm.functions.Function0 {
+    public java.lang.Object invoke();
+}
