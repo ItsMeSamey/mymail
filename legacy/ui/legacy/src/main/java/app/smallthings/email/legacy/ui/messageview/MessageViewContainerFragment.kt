@@ -241,6 +241,40 @@ class MessageViewContainerFragment : Fragment() {
         }
     }
 
+    // List publications carry no body revision. Only the opportunity to read B again may survive.
+    private data class PreviewOffer(
+        val selected: MessageReaderPage,
+        val next: MessageReaderPage,
+        val row: MessageListItem,
+        val selectedDatabaseId: Long?,
+        val threaded: Boolean,
+        val generation: Long,
+    ) {
+        fun matches(info: MessageListInfo): Boolean {
+            if (info.showingThreadedList != threaded || ReaderHtmlCache.shared.currentGeneration() != generation) return false
+            val a = info.readerMailbox.positionOf(selected.reference)
+            val b = info.readerMailbox.positionOf(next.reference)
+            // A just-read selected row may have left the unread filter and remain at pager position zero.
+            if (!(a == 0 && b == 1 || a == -1 && b == 0)) return false
+            if (a == -1 && info.messageListItems[b].uniqueId == selected.itemId) return false
+            if (a >= 0) {
+                val selectedRow = info.messageListItems[a]
+                if (selectedRow.databaseId != selectedDatabaseId || selectedRow.account !== row.account) return false
+            }
+            val nextRow = info.messageListItems[b]
+            return nextRow.account === row.account && nextRow == row && nextRow.isEligibleForReaderSwipeSpare()
+        }
+    }
+
+    private var previewOffer: PreviewOffer? = null
+    private var cancelPreviewReset: (() -> Unit)? = null
+
+    private fun forgetPreviewOffer() {
+        cancelPreviewReset?.invoke()
+        cancelPreviewReset = null
+        previewOffer = null
+    }
+
     private var idleNextPage: MessageViewFragment? = null
 
     private var pendingPreviewLayout: androidx.core.view.OneShotPreDrawListener? = null
@@ -253,6 +287,7 @@ class MessageViewContainerFragment : Fragment() {
     private var cancelIdleNextScroll: (() -> Unit)? = null
 
     private fun takeIdleNextPage(): MessageViewFragment? {
+        forgetPreviewOffer()
         cancelPreviewLayout()
         cancelIdleNextScroll?.invoke()
         cancelIdleNextScroll = null
@@ -282,6 +317,13 @@ class MessageViewContainerFragment : Fragment() {
     }
 
     private fun startIdleNextPreview(child: MessageViewFragment, entry: MessageReaderPage) {
+        forgetPreviewOffer()
+        currentMessageList?.let { info ->
+            val selected = adapter.mailbox.pages.firstOrNull() ?: return@let
+            val row = info.messageListItems.getOrNull(info.readerMailbox.positionOf(entry.reference)) ?: return@let
+            val selectedId = info.messageListItems.getOrNull(info.readerMailbox.positionOf(selected.reference))?.databaseId
+            previewOffer = PreviewOffer(selected, entry, row, selectedId, info.showingThreadedList, ReaderHtmlCache.shared.currentGeneration())
+        }
         idleNextPage = child
         val started = child.startIdleNextPreview(onDecline = {
             if (idleNextPage === child) takeIdleNextPage()
@@ -320,6 +362,7 @@ class MessageViewContainerFragment : Fragment() {
     }
 
     internal fun interruptIdleNextPreview(keepSubmitted: Boolean) {
+        forgetPreviewOffer()
         cancelPreviewLayout()
         val page = idleNextPage ?: return
         if (keepSubmitted && page.hasSubmittedIdleNext()) return
@@ -354,12 +397,34 @@ class MessageViewContainerFragment : Fragment() {
     private var viewStateRestored = false
     private var listViewModel: MessageListViewModel? = null
     private lateinit var pager: MessageReaderPager
-    private val messageListObserver = Observer<MessageListInfo> { info ->
+    private val messageListObserver = Observer<MessageListInfo>(::onReaderListChanged)
+
+    internal fun onReaderListChanged(info: MessageListInfo) {
+        val previous = previewOffer
         interruptIdleNextPreview(keepSubmitted = false)
         documentPreparation.keepCurrentSource(::readerDocumentSource)
         pager.submit(info.readerMailbox)
         childFragmentManager.fragments.filterIsInstance<MessageViewFragment>().forEach { child ->
             if (child.view != null) child.refreshLoadingHeader(info)
+        }
+        if (previous != null && previous.matches(info)) renewPreviewOffer(previous)
+    }
+
+    private fun renewPreviewOffer(previous: PreviewOffer) {
+        val root = view ?: return
+        val pool = ReaderWebViewPool.from(root.context) ?: return
+        fun stillOwnsOffer() = view === root && previous.generation == ReaderHtmlCache.shared.currentGeneration() &&
+            readyForIdleNext(requireLayout = false) &&
+            adapter.mailbox.pages.getOrNull(0) == previous.selected && adapter.mailbox.pages.getOrNull(1) == previous.next
+        if (!stillOwnsOffer()) return
+        if (pool.hasReady) {
+            requestIdleNextPreview()
+        } else {
+            cancelPreviewReset = pool.afterPendingReset {
+                forgetPreviewOffer()
+                if (pool.hasReady && stillOwnsOffer()) requestIdleNextPreview()
+            }
+            if (cancelPreviewReset != null) previewOffer = previous
         }
     }
 
@@ -572,6 +637,7 @@ class MessageViewContainerFragment : Fragment() {
 
     fun setViewModel(viewModel: MessageListViewModel) {
         if (listViewModel === viewModel) return
+        interruptIdleNextPreview(keepSubmitted = false)
         listViewModel?.getMessageListLiveData()?.removeObserver(messageListObserver)
         listViewModel = viewModel
         if (viewStateRestored) observeMessageList()

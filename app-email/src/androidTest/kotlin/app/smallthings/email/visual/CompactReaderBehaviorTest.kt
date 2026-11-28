@@ -592,6 +592,30 @@ class CompactReaderBehaviorTest {
                             append(" cover=${visible(cover)} plainExcerpt=${cover?.text?.toString() == plainBranch}")
                             append(" htmlExcerpt=${cover?.text?.toString() == nextBody}")
                             append(" acquired=${spareCheckouts - beforeCheckouts} resets=${spareResetsCommitted - beforeResets}")
+                            if (footer) {
+                                val action = page?.findViewById<View>(actionId)
+                                val viewport = page?.findViewById<View>(R.id.message_scrollview)
+                                val parent = viewport?.parent as? ViewGroup
+                                val group = if (parent != null && viewport != null) {
+                                    parent.getChildAt(parent.indexOfChild(viewport) + 1) as? ViewGroup
+                                } else null
+                                fun bounds(node: View?): Rect? {
+                                    if (node == null || page == null) return null
+                                    return Rect(0, 0, node.width, node.height).also {
+                                        page.offsetDescendantRectToMyCoords(node, it)
+                                    }
+                                }
+                                val actionRect = bounds(action)
+                                val groupRect = bounds(group)
+                                val viewportRect = bounds(viewport)
+                                append(" footerActionPresent=${action != null} footerActionShown=${visible(action)}")
+                                append(" footerActionEnabled=${action?.isEnabled} footerActionClickable=${action?.isClickable}")
+                                append(" footerActionLabelMatches=${(action as? NativeXmlButton)?.text?.toString() == consentLabel}")
+                                append(" footerGroupOwnsAction=${action != null && group?.findViewById<View>(actionId) === action}")
+                                append(" footerViewportRect=${viewportRect?.flattenToString()}")
+                                append(" footerGroupRect=${groupRect?.flattenToString()} footerActionRect=${actionRect?.flattenToString()}")
+                                append(" footerPageWidth=${page?.width} footerPageHeight=${page?.height}")
+                            }
                             append(" webCount=${renderers.size}")
                             for (web in renderers.take(2)) {
                                 val committed = web.committedReaderDocumentUrl

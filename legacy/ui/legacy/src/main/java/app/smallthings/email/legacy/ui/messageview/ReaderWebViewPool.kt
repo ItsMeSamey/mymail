@@ -104,7 +104,14 @@ class ReaderWebViewPool(private val activity: Activity) : AutoCloseable {
     internal fun adoptReady(
         context: Context, renderer: MessageWebView, stagedWidth: Int, selectedPlain: (() -> Boolean)?,
     ): MessageWebView? {
-        if (prediction?.get() !== renderer || renderer.parent != null ||
+        return adoptPressed(context, renderer, stagedWidth, selectedPlain, null)
+    }
+
+    internal fun adoptPressed(
+        context: Context, renderer: MessageWebView, stagedWidth: Int, selectedPlain: (() -> Boolean)?,
+        finalParent: MessageContainerView?,
+    ): MessageWebView? {
+        if (prediction?.get() !== renderer || renderer.parent !== finalParent ||
             !acceptReturns || closed || activity.isFinishing || activity.isDestroyed || from(context) !== this
         ) return null
         prediction = null

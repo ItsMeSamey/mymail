@@ -54,6 +54,37 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
     private var promotedOwner: (() -> Boolean)? = null
     private var cancelPromotionLayout: (() -> Unit)? = null
     private var passiveWidth = 0
+    private var earlyLayout: (() -> Boolean)? = null
+    private var earlyFrame: androidx.core.view.OneShotPreDrawListener? = null
+    internal val hasCommittedPressedPlain: Boolean
+        get() = passivePlain?.url?.let { it == committedReaderDocumentUrl } == true
+
+    internal fun observePressedParentLayout(body: View, laidOut: () -> Unit) {
+        val window = windowToken ?: return
+        val attach = windowAttachCount
+        val url = committedReaderDocumentUrl ?: return
+        val views = generateSequence(this as View) { it.parent as? View }.toList()
+        val viewport = views.firstOrNull { it.id == app.smallthings.email.legacy.ui.R.id.message_scrollview } ?: return
+        val parentColumn = views.take(views.indexOf(viewport) + 1)
+        fun stable() = windowToken === window && windowAttachCount == attach && parent === body && hasWindowFocus() &&
+            parentColumn.all { it.isAttachedToWindow && it.isLaidOut && !it.isLayoutRequested && it.visibility != GONE } &&
+            width > 0 && height > 0
+        earlyFrame = androidx.core.view.OneShotPreDrawListener.add(this) {
+            earlyFrame = null
+            if (stable() && hasCommittedPressedPlain && url == committedReaderDocumentUrl) {
+                val bounds = parentColumn.map { android.graphics.Rect(it.left, it.top, it.right, it.bottom) }
+                val scrollY = viewport.scrollY
+                earlyLayout = {
+                    stable() && viewport.scrollY == scrollY && parentColumn.indices.all { index ->
+                        val rect = bounds[index]
+                        val view = parentColumn[index]
+                        rect.left == view.left && rect.top == view.top && rect.right == view.right && rect.bottom == view.bottom
+                    }
+                }
+                laidOut()
+            }
+        }
+    }
 
     internal fun reserveCommittedPlain(stagedWidth: Int, current: () -> Boolean): Boolean {
         val plain = passivePlain ?: return false
@@ -75,6 +106,9 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
     private fun clearPlainPromotion() {
         cancelPromotionLayout?.invoke()
         cancelPromotionLayout = null
+        earlyFrame?.removeListener()
+        earlyFrame = null
+        earlyLayout = null
         passivePlain = null
         selectedPlain = null
         promotedOwner = null
@@ -200,6 +234,7 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
         val owner = selectedPlain
         val previousWidth = passiveWidth
         val previousUrl = committedReaderDocumentUrl
+        val early = earlyLayout
         val rowTrace = if (permitPlain) ReaderOpenQaTrace.contextTrace() else null
         clearPlainPromotion()
         committedReaderDocumentUrl = null
@@ -258,27 +293,34 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
             val selectedParent = parent
             val selectedWindow = windowToken
             val observer = viewTreeObserver
+            fun stillCurrent() = isAttachedToWindow && selectedWindow != null && windowToken === selectedWindow &&
+                selectedParent is View && parent === selectedParent && selectedParent.isLaidOut &&
+                !selectedParent.isLayoutRequested && isLaidOut && !isLayoutRequested && width == previousWidth &&
+                width > 0 && height > 0 && owner() && prior.config == resources.configuration &&
+                prior.webConfig == configuredFor && prior.textZoom == settings.textZoom &&
+                context.nativeThemeIsDark() == darkTheme && context.nativeColorScheme() == colors
+            fun promote(valid: () -> Boolean) {
+                committedReaderDocumentUrl = prior.url
+                promotedOwner = valid
+                settings.blockNetworkImage = false
+                ReaderOpenQaTrace.markContext("row-plain-promotion-laid-out")
+                onCommit()
+            }
+            if (early != null && early() && stillCurrent()) {
+                promote { early() && stillCurrent() }
+                return
+            }
             val listener = object : ViewTreeObserver.OnPreDrawListener {
                 override fun onPreDraw(): Boolean {
                     if (readerClient !== client) return true
                     cancelPromotionLayout?.invoke()
                     cancelPromotionLayout = null
-                    fun stillCurrent() = isAttachedToWindow && selectedWindow != null && windowToken === selectedWindow &&
-                        selectedParent is View && parent === selectedParent && selectedParent.isLaidOut &&
-                        !selectedParent.isLayoutRequested && isLaidOut && !isLayoutRequested && width == previousWidth &&
-                        width > 0 && height > 0 && owner() && prior.config == resources.configuration &&
-                        prior.webConfig == configuredFor && prior.textZoom == settings.textZoom &&
-                        context.nativeThemeIsDark() == darkTheme && context.nativeColorScheme() == colors
                     if (!stillCurrent()) {
                         displayReaderDocument(html, resolver, onCommit)
                         ReaderOpenQaTrace.markContext("row-promotion-fallback-load-dispatched")
                         return true
                     }
-                    committedReaderDocumentUrl = prior.url
-                    promotedOwner = ::stillCurrent
-                    settings.blockNetworkImage = false
-                    ReaderOpenQaTrace.markContext("row-plain-promotion-laid-out")
-                    onCommit()
+                    promote(::stillCurrent)
                     return true
                 }
             }

@@ -358,8 +358,9 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     }
 
     private enum class HeldRowCase {
+        CLAIM_POLICY_BEFORE_ENVELOPE, CLAIM_POLICY_AFTER_ENVELOPE,
         READING, DISPLAYED, REPEATED, CANCEL, REPLACED, OLD_GENERATION, ENCRYPTED, STALE_POLICY, LATE_CANCEL,
-        DIRECT_BIND, UNPROJECTABLE, NEW_GESTURE, IDLE_READ, IDLE_CANCEL, IDLE_CLAIM, IDLE_DIRECT, IDLE_RESIZE, LAYOUT_OFFER, LAYOUT_INPUT, FENCE_RESIZE, FOOTER_HEIGHT, FOOTER_FENCE, HELD_HEIGHT, HELD_FENCE,
+        DIRECT_BIND, UNPROJECTABLE, NEW_GESTURE, IDLE_READ, IDLE_CANCEL, IDLE_CLAIM, IDLE_DIRECT, IDLE_RESIZE, LAYOUT_OFFER, LAYOUT_REFRESH, RESET_GENERATION, RESET_DOWN, LAYOUT_INPUT, FENCE_RESIZE, FOOTER_HEIGHT, FOOTER_FENCE, HELD_HEIGHT, HELD_FENCE,
     }
 
     @Test
@@ -416,6 +417,16 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     fun submittedIdlePreviewCanTransferOnDirectionBeforeItsFirstFence() = exercise { checkHeldRow(HeldRowCase.IDLE_CLAIM) }
 
     @Test
+    @org.robolectric.annotation.Config(qualifiers = "en-rUS-w320dp-h1600dp-notnight-mdpi")
+    fun claimedIdleBodyRetainsImagePolicyUntilTheNeighborEnvelopeArrives() =
+        exercise { checkHeldRow(HeldRowCase.CLAIM_POLICY_BEFORE_ENVELOPE) }
+
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "en-rUS-w320dp-h1600dp-notnight-mdpi")
+    fun claimedIdleBodyPublishesImagePolicyToTheAlreadyMountedNeighborEnvelope() =
+        exercise { checkHeldRow(HeldRowCase.CLAIM_POLICY_AFTER_ENVELOPE) }
+
+    @Test
     fun submittedIdlePreviewCanTransferToDirectSelectionWithoutGestureOwnership() = exercise { checkHeldRow(HeldRowCase.IDLE_DIRECT) }
 
     @Test
@@ -428,6 +439,15 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
 
     @Test
     fun firstPresentedPageMountsLocalNeighborAfterLayoutAndFreshIdles() = exercise { checkHeldRow(HeldRowCase.LAYOUT_OFFER) }
+
+    @Test
+    fun retainedUnreadSelectionRereadsNeighborAfterItsNeutralReset() = exercise { checkHeldRow(HeldRowCase.LAYOUT_REFRESH) }
+
+    @Test
+    fun newerGenerationWhileNeutralResetIsPendingDoesNotRestartForecast() = exercise { checkHeldRow(HeldRowCase.RESET_GENERATION) }
+
+    @Test
+    fun touchDownWhileNeutralResetIsPendingReleasesTheCallbackForTheGesture() = exercise { checkHeldRow(HeldRowCase.RESET_DOWN) }
 
     @Test
     fun inputBeforeNeighborLayoutCancelsFirstPageOffer() = exercise { checkHeldRow(HeldRowCase.LAYOUT_INPUT) }
@@ -644,6 +664,13 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         assertNull("An equal account object from another publication cannot claim the staged lease", adopt())
     }
 
+    private fun Session.indexedForecastRow() = MessageListItem(account = account, subject = "Old", threadCount = 1,
+            messageDate = 0L, internalDate = 0L, displayName = "Stored correspondent", displayAddress = null,
+            displayMessageDateTime = "", previewText = "Old", isMessageEncrypted = false, isRead = false,
+            isStarred = false, isAnswered = false, isForwarded = false, hasAttachments = false, uniqueId = 42L,
+            folderId = reference.folderId, messageUid = reference.uid, databaseId = 317L, threadRoot = 0L, contactColor = 0,
+        )
+
     private fun Session.checkHeldRowWithHostProvider(mode: HeldRowCase, checkAdoptionContention: Boolean) {
         // TestApp does not include the app's theme resource provider.
         loadKoinModules(module {
@@ -700,10 +727,12 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
             ShowPictures.NEVER, true,
         )
         val contentMarker = "held-replacement-body"
-        val paragraph = "<p>$contentMarker</p>"
+        val claimedPolicy = mode == HeldRowCase.CLAIM_POLICY_BEFORE_ENVELOPE || mode == HeldRowCase.CLAIM_POLICY_AFTER_ENVELOPE
+        val image = if (claimedPolicy) "<img src='https://fixture.invalid/claimed.png'>" else ""
+        val paragraph = "<p>$contentMarker</p>$image"
         val html = if (mode == HeldRowCase.UNPROJECTABLE) paragraph else
             "<html><head></head><body>$paragraph</body></html>"
-        val reply = MessageLoaderHelperFactory.NeighborDocument(html, 71L, policy)
+        var reply = MessageLoaderHelperFactory.NeighborDocument(html, 71L, policy)
         val finishRead = CompletableDeferred<Unit>()
         runBlocking {
             whenever(loaderFactory.neighborDocument(reference, 317L, generation)) doSuspendableAnswer {
@@ -712,7 +741,9 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
             }
         }
         whenever(loaderFactory.currentPressedAccount(policy)).thenReturn(account.takeUnless { mode == HeldRowCase.STALE_POLICY })
-        val oldRow = row(317L, "Old")
+        val refreshCase = mode in setOf(HeldRowCase.LAYOUT_REFRESH, HeldRowCase.RESET_GENERATION, HeldRowCase.RESET_DOWN)
+        val mountedList = refreshCase || mode in setOf(HeldRowCase.LAYOUT_OFFER, HeldRowCase.LAYOUT_INPUT)
+        val oldRow = if (mountedList || claimedPolicy) indexedForecastRow() else row(317L, "Old")
         val newRow = row(if (mode == HeldRowCase.REPLACED) 319L else 317L, "New", mode == HeldRowCase.ENCRYPTED)
         val slot = root.findViewById<FrameLayout>(R.id.reader_body_slot)
         var finalRow = newRow
@@ -791,8 +822,8 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                 }
                 return
             }
-            val mountedFooter = mode == HeldRowCase.FOOTER_HEIGHT || mode == HeldRowCase.FOOTER_FENCE
-            if (mountedFooter || mode in setOf(HeldRowCase.IDLE_READ, HeldRowCase.IDLE_CANCEL, HeldRowCase.IDLE_CLAIM, HeldRowCase.IDLE_DIRECT, HeldRowCase.IDLE_RESIZE, HeldRowCase.LAYOUT_OFFER, HeldRowCase.LAYOUT_INPUT, HeldRowCase.FENCE_RESIZE)) {
+            val mountedFooter = claimedPolicy || mode == HeldRowCase.FOOTER_HEIGHT || mode == HeldRowCase.FOOTER_FENCE
+            if (mountedFooter || mountedList || mode in setOf(HeldRowCase.IDLE_READ, HeldRowCase.IDLE_CANCEL, HeldRowCase.IDLE_CLAIM, HeldRowCase.IDLE_DIRECT, HeldRowCase.IDLE_RESIZE, HeldRowCase.LAYOUT_OFFER, HeldRowCase.LAYOUT_INPUT, HeldRowCase.FENCE_RESIZE)) {
                 whenever(parent.isSwipeTarget(reference)).thenReturn(false)
                 page.refreshLoadingHeader(info(oldRow))
                 val exact = View.MeasureSpec.EXACTLY
@@ -817,7 +848,8 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                 val bounds = android.graphics.Rect(slot.left, slot.top, slot.right, slot.bottom)
                 pool.warm()
                 val spare = checkNotNull(ReflectionHelpers.getField<MessageWebView?>(pool, "spare"))
-                if (mode == HeldRowCase.LAYOUT_OFFER || mode == HeldRowCase.LAYOUT_INPUT) {
+                var refreshSubmitted: ((MessageListItem) -> Unit)? = null
+                if (mountedList || claimedPolicy) {
                     val origin = MessageReference(reference.accountId, reference.folderId, "origin")
                     val container = spy(MessageViewContainerFragment())
                     val selected = mock<MessageViewFragment>()
@@ -841,7 +873,18 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                     doReturn(fragments).whenever(container).childFragmentManager
                     doReturn(root).whenever(container).view
                     doReturn(root).whenever(container).readerSwipeScroll
-                    doReturn(null).whenever(container).currentMessageList
+                    val selectedRow = oldRow.copy(messageUid = origin.uid, uniqueId = 41L, databaseId = 316L)
+                    var latest = info(oldRow).copy(messageListItems = listOf(selectedRow, oldRow))
+                    org.mockito.kotlin.doAnswer { latest }.whenever(container).currentMessageList
+                    val listener = mock<MessageViewContainerFragment.MessageViewContainerListener>()
+                    whenever(listener.listOwnsPressedDocument(reference)).thenReturn(true)
+                    ReflectionHelpers.setField(container, "fragmentListener", listener)
+                    ReflectionHelpers.setField(container, "pager", mock<MessageReaderPager>())
+                    doReturn(listOf(selected, page)).whenever(fragments).fragments
+                    refreshSubmitted = { refreshed ->
+                        latest = latest.copy(messageListItems = listOf(refreshed))
+                        container.onReaderListChanged(latest)
+                    }
                     val home = mock<app.smallthings.email.legacy.activity.MessageHomeActivity>()
                     doReturn(home).whenever(container).activity
                     whenever(home.permitsIdleNextPreview(same(container), eq(false), any())).thenReturn(true)
@@ -854,8 +897,8 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                     assertNotNull(ReflectionHelpers.getField<Any?>(container, "pendingPreviewLayout"))
                     assertNull(ReflectionHelpers.getField<Any?>(page, "idleNext"))
                     if (mode == HeldRowCase.LAYOUT_INPUT) container.interruptIdleNextPreview(keepSubmitted = true)
-                    root.measure(View.MeasureSpec.makeMeasureSpec(320, exact), View.MeasureSpec.makeMeasureSpec(480, exact))
-                    root.layout(0, 0, 320, 480)
+                    root.measure(View.MeasureSpec.makeMeasureSpec(320, exact), View.MeasureSpec.makeMeasureSpec(paneHeight, exact))
+                    root.layout(0, 0, 320, paneHeight)
                     root.viewTreeObserver.dispatchOnPreDraw()
                     assertNull(ReflectionHelpers.getField<Any?>(container, "pendingPreviewLayout"))
                     runBlocking { verify(loaderFactory, never()).neighborDocument(any(), any(), any()) }
@@ -894,10 +937,140 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                 assertEquals("Old", cover.text.toString())
                 assertFalse(page.readerLoadStarted)
                 verify(parent, never()).publishPreparedImagePolicy(any())
+                if (claimedPolicy) {
+                    val container = page.parentFragment as MessageViewContainerFragment
+                    fun deliverEnvelope(partId: Long) {
+                        // Run the same page/parent replay as the successful bounded envelope callback.
+                        ReflectionHelpers.setField(page, "pendingEnvelopePartId", partId)
+                        container.bindPreparedImagePolicy(reference, page)
+                    }
+                    fun images() = checkNotNull(top.findViewById<NativeXmlButton>(R.id.reader_footer_images))
+                    assertNull(ReflectionHelpers.getField<Any?>(container, "preparedImagePolicy"))
+                    assertFalse(images().isShown)
+                    val earlyEnvelope = mode == HeldRowCase.CLAIM_POLICY_AFTER_ENVELOPE
+                    if (earlyEnvelope) deliverEnvelope(policy.messagePartId)
+                    val dispatch = checkNotNull(shadowOf(spare).lastLoadDataWithBaseURL)
+                    assertTrue(dispatch.data.contains(contentMarker))
+                    ReflectionHelpers.callInstanceMethod<Unit>(container, "prepareSwipeTarget",
+                        ReflectionHelpers.ClassParameter.from(Int::class.javaPrimitiveType!!, 1))
+                    assertTrue(page.holdsSwipeRenderer)
+                    assertSame(slot, spare.parent)
+                    assertSame("Gesture claim must publish its own policy without another optional read",
+                        policy, ReflectionHelpers.getField<Any?>(container, "preparedImagePolicy"))
+                    if (!earlyEnvelope) {
+                        assertFalse(images().isShown)
+                        deliverEnvelope(policy.messagePartId + 1)
+                        assertFalse("A stale envelope cannot expose consent", images().isShown)
+                        deliverEnvelope(policy.messagePartId)
+                    }
+                    traverse(320)
+                    val pending = images()
+                    assertTrue(pending.isShown && pending.height > 0 && pending.width > 0)
+                    assertFalse(pending.isClickable || pending.isEnabled || pending.isFocusable)
+                    assertFalse(pending.performClick())
+                    assertFalse(page.readerLoadStarted)
+                    assertTrue(spare.settings.blockNetworkLoads)
+                    assertSame(dispatch, shadowOf(spare).lastLoadDataWithBaseURL)
+                    runBlocking { verify(loaderFactory).neighborDocument(reference, 317L, generation) }
+                    page.revalidatePendingImagePolicy()
+                    assertSame(pending, images())
+                    assertFalse(pending.isEnabled)
+                    // Only the selected decoded body may replace the inert pending action.
+                    top.isSelectedReader = { true }
+                    top.resumeReaderPresentation()
+                    top.showMessage(account, decodedBody(html = html))
+                    traverse(320)
+                    val active = images()
+                    assertNotSame(pending, active)
+                    assertFalse(pending.isAttachedToWindow || pending.isEnabled || pending.isClickable)
+                    assertTrue(active.isShown && active.isEnabled && active.isClickable)
+                    verify(currentBodyRenderer(), never()).setReaderNetworkAllowed(true)
+                    return
+                }
                 if (mode == HeldRowCase.IDLE_CANCEL) {
                     assertTrue(pool.hasReady)
                     assertFalse(spare.parent === slot)
                 } else {
+                    if (refreshCase) {
+                        val navigation = checkNotNull(shadowOf(spare).lastLoadDataWithBaseURL)
+                        checkNotNull(refreshSubmitted).invoke(oldRow.copy())
+                        assertFalse("Old HTML must be retired even when its indexed row is equal", page.hasSubmittedIdleNext())
+                        assertFalse(spare.parent === slot)
+                        if (mode != HeldRowCase.LAYOUT_REFRESH) {
+                            assertTrue(pool.hasPendingReset)
+                            assertNull("Forecast must occupy the only pending reset callback", pool.afterPendingReset { error("duplicate callback") })
+                            var gestureCallbacks = 0
+                            if (mode == HeldRowCase.RESET_DOWN) {
+                                val container = page.parentFragment as MessageViewContainerFragment
+                                val home = container.activity as app.smallthings.email.legacy.activity.MessageHomeActivity
+                                ReflectionHelpers.setField(home, "displayMode", app.smallthings.email.legacy.activity.MessageHomeActivity.DisplayMode.MESSAGE_VIEW)
+                                ReflectionHelpers.setField(home, "messageViewContainerFragment", container)
+                                val window = mock<android.view.Window>()
+                                doReturn(window).whenever(home).window
+                                whenever(window.superDispatchTouchEvent(any())).thenReturn(true)
+                                org.mockito.kotlin.doCallRealMethod().whenever(home).dispatchTouchEvent(any())
+                                org.mockito.kotlin.doCallRealMethod().whenever(home).onUserInteraction()
+                                val down = android.view.MotionEvent.obtain(1L, 1L, android.view.MotionEvent.ACTION_DOWN, 5f, 5f, 0)
+                                try {
+                                    assertTrue(home.dispatchTouchEvent(down))
+                                } finally {
+                                    down.recycle()
+                                }
+                                verify(container).interruptIdleNextPreview(keepSubmitted = true)
+                                assertNotNull("The real gesture must be able to own the reset wakeup", pool.afterPendingReset { gestureCallbacks++ })
+                                assertNull(pool.afterPendingReset { error("duplicate gesture callback") })
+                            } else {
+                                app.smallthings.email.compat.html.cleaner.ReaderHtmlCache.shared.clear()
+                            }
+                            val retiringClient = spare.webViewClient
+                            val neutralUrl = checkNotNull(shadowOf(spare).lastLoadedUrl)
+                            retiringClient.onPageCommitVisible(spare, neutralUrl)
+                            retiringClient.onPageCommitVisible(spare, neutralUrl)
+                            root.viewTreeObserver.dispatchOnPreDraw()
+                            shadowOf(Looper.getMainLooper()).idle()
+                            assertEquals(if (mode == HeldRowCase.RESET_DOWN) 1 else 0, gestureCallbacks)
+                            assertNull("Late neutral commit cannot restart retired work", ReflectionHelpers.getField<Any?>(page, "idleNext"))
+                            assertTrue(pool.hasReady)
+                            assertFalse(spare.parent === slot)
+                            assertSame(navigation, shadowOf(spare).lastLoadDataWithBaseURL)
+                            runBlocking { verify(loaderFactory).neighborDocument(reference, 317L, generation) }
+                            return
+                        }
+                        val replacement = policy.copy(messagePartId = 72L)
+                        reply = MessageLoaderHelperFactory.NeighborDocument(
+                            html.replace(contentMarker, "fresh-root-body"), 72L, replacement,
+                        )
+                        whenever(loaderFactory.currentPressedAccount(replacement)).thenReturn(account)
+                        spare.webViewClient.onPageCommitVisible(spare, checkNotNull(shadowOf(spare).lastLoadedUrl))
+                        root.measure(View.MeasureSpec.makeMeasureSpec(320, exact), View.MeasureSpec.makeMeasureSpec(480, exact))
+                        root.layout(0, 0, 320, 480)
+                        root.viewTreeObserver.dispatchOnPreDraw()
+                        val next = ReflectionHelpers.getField<Any?>(page, "idleNext")
+                        assertNotNull("Installed [A,B] must reoffer B when unread mailbox becomes [B]", next)
+                        fun drainNext() {
+                            val handler = ReflectionHelpers.getField<android.os.MessageQueue.IdleHandler>(next!!, "queued")
+                            android.os.Looper.myQueue().removeIdleHandler(handler)
+                            assertFalse(handler.queueIdle())
+                        }
+                        drainNext()
+                        advance(16)
+                        shadowOf(Looper.getMainLooper()).idle()
+                        if (ReflectionHelpers.getField<Any?>(next!!, "queued") != null) drainNext()
+                        assertSame(slot, spare.parent)
+                        val refreshed = checkNotNull(shadowOf(spare).lastLoadDataWithBaseURL)
+                        assertTrue(refreshed.baseUrl != navigation.baseUrl)
+                        assertTrue(refreshed.data.contains("fresh-root-body"))
+                        assertFalse(refreshed.data.contains(contentMarker))
+                        assertEquals(View.INVISIBLE, spare.visibility)
+                        runBlocking { verify(loaderFactory, org.mockito.kotlin.times(2)).neighborDocument(reference, 317L, generation) }
+                        checkNotNull(refreshSubmitted).invoke(oldRow.copy(databaseId = 318L))
+                        assertFalse(page.hasSubmittedIdleNext())
+                        spare.webViewClient.onPageCommitVisible(spare, checkNotNull(shadowOf(spare).lastLoadedUrl))
+                        root.viewTreeObserver.dispatchOnPreDraw()
+                        assertNull("Replacement database row cannot inherit the old offer", ReflectionHelpers.getField<Any?>(page, "idleNext"))
+                        assertTrue(pool.hasReady)
+                        return
+                    }
                     assertSame(slot, spare.parent)
                     assertEquals(View.INVISIBLE, spare.visibility)
                     assertTrue(spare.settings.blockNetworkLoads)
@@ -1891,6 +2064,261 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         assertNull(ReflectionHelpers.getField<PreparedReaderImagePolicy?>(parent, "preparedImagePolicy"))
     }
 
+    @org.robolectric.annotation.Implements(android.webkit.WebView::class)
+    class PressedHeaderFrame : app.smallthings.email.legacy.view.PressedPlainNavigationTest.FramedWebViewShadow() {
+        var fence: Pair<Long, android.webkit.WebView.VisualStateCallback>? = null
+        @org.robolectric.annotation.Implementation(methodName = "postVisualStateCallback")
+        protected fun recordFence(id: Long, callback: android.webkit.WebView.VisualStateCallback) {
+            fence = id to callback
+        }
+    }
+
+    private enum class HeaderLayoutChange { NONE, PART, GENERATION, BACK, ROTATION, THEME }
+
+    @Test
+    @Config(shadows = [PressedHeaderFrame::class])
+    fun selectedPlainHeaderLaysOutThePressedRendererUnderItsFinalParentBeforeDecoding() =
+        exercise(focusWindow = true) { checkPressedHeaderLayout(HeaderLayoutChange.NONE) }
+
+    @Test
+    @Config(shadows = [PressedHeaderFrame::class])
+    fun replacementPartCannotRevealAnEarlyPressedLayout() =
+        exercise(focusWindow = true) { checkPressedHeaderLayout(HeaderLayoutChange.PART) }
+
+    @Test
+    @Config(shadows = [PressedHeaderFrame::class])
+    fun changedGenerationCannotRevealAnEarlyPressedLayout() =
+        exercise(focusWindow = true) { checkPressedHeaderLayout(HeaderLayoutChange.GENERATION) }
+
+    @Test
+    @Config(shadows = [PressedHeaderFrame::class])
+    fun retiringSelectedPressRemovesEarlyParentAndIgnoresLateCommit() =
+        exercise(focusWindow = true) { checkPressedHeaderLayout(HeaderLayoutChange.BACK) }
+
+    @Test
+    @Config(shadows = [PressedHeaderFrame::class])
+    fun readerConfigurationChangeRetiresTheEarlyParentBeforeDecode() =
+        exercise(focusWindow = true) { checkPressedHeaderLayout(HeaderLayoutChange.ROTATION) }
+
+    @Test
+    @Config(shadows = [PressedHeaderFrame::class])
+    fun readerNightModeChangeRetiresTheEarlyParentBeforeDecode() =
+        exercise(focusWindow = true) { checkPressedHeaderLayout(HeaderLayoutChange.THEME) }
+
+    private fun Session.checkPressedHeaderLayout(change: HeaderLayoutChange) {
+        org.mockito.Mockito.mockStatic(androidx.webkit.WebViewFeature::class.java).use {
+            val pool = ReaderWebViewPool(host)
+            val context = object : android.content.ContextWrapper(host), ReaderWebViewPool.Owner {
+                override val readerWebViewPool = pool
+            }
+            val inflater = LayoutInflater.from(host).cloneInContext(context)
+            ReflectionHelpers.setField(top, "layoutInflater", inflater)
+            val list = FrameLayout(context)
+            val stage = host.findViewById<FrameLayout>(android.R.id.content)
+            stage.addView(list, FrameLayout.LayoutParams(320, 480))
+            val generation = app.smallthings.email.compat.html.cleaner.ReaderHtmlCache.shared.currentGeneration()
+            val row = mock<MessageListItem>()
+            whenever(row.messageReference).thenReturn(reference)
+            whenever(row.account).thenReturn(account)
+            whenever(row.databaseId).thenReturn(31)
+            val policy = PreparedReaderImagePolicy(reference, 31, 32, generation, HtmlSettings(false, false),
+                account.showPictures, false)
+            val config = mock<WebViewConfigProvider>()
+            whenever(config.createForMessageView()).thenReturn(app.smallthings.email.legacy.view.WebViewConfig(false, false, 100))
+            loadKoinModules(module {
+                single<WebViewConfigProvider> { config }
+                single<app.smallthings.email.feature.mail.message.reader.api.css.CssVariableNameProvider> {
+                    object : app.smallthings.email.feature.mail.message.reader.api.css.CssVariableNameProvider {
+                        override val blockquoteDefaultBorderLeftColor = "--quote-border"
+                    }
+                }
+            })
+            whenever(loaderFactory.currentPressedAccount(policy)).thenReturn(account)
+            val folder = mock<app.smallthings.email.legacy.mailstore.LocalFolder>()
+            whenever(folder.databaseId).thenReturn(reference.folderId)
+            whenever(localMessage.folder).thenReturn(folder)
+            whenever(localMessage.accountId).thenReturn(reference.accountId)
+            whenever(localMessage.uid).thenReturn(reference.uid)
+            whenever(localMessage.databaseId).thenReturn(31)
+            whenever(localMessage.messagePartId).thenReturn(32)
+            whenever(localMessage.isMimeType("text/plain")).thenReturn(true)
+            whenever(localMessage.isSet(app.smallthings.email.core.common.mail.Flag.X_DOWNLOADED_FULL)).thenReturn(true)
+            val html = "<html><head>" + app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot.HEAD_PREFIX_HTML +
+                "</head><body><pre>Selected prepared plain mail</pre></body></html>"
+            val parent = MessageViewContainerFragment.newInstance(reference, false)
+            ReflectionHelpers.setField(parent, "messageReference", reference)
+            val previous = reader.parentFragment
+            startReader()
+            ReflectionHelpers.setField(reader, "mParentFragment", parent)
+            val press = PressedReaderDocument(pool, row, generation)
+            try {
+                pool.warm()
+                press.stage(list, 320, 480, html, policy, config)
+                parent.holdPressedRenderer(press)
+                val renderer = list.getChildAt(0) as MessageWebView
+                // The host provider's delegate does not measure HTML. Give its real View a natural content height.
+                renderer.minimumHeight = 96
+                advance(32)
+                assertTrue(renderer.isAttachedToWindow && renderer.isLaidOut && renderer.width == 320)
+                val passive = checkNotNull(shadowOf(renderer).lastLoadDataWithBaseURL)
+                assertTrue(passive.data.contains("Selected prepared plain mail"))
+                val oldClient = renderer.webViewClient
+                oldClient.onPageCommitVisible(renderer, passive.baseUrl)
+                assertEquals(passive.baseUrl, renderer.committedReaderDocumentUrl)
+                top.setCompactActions(true)
+                top.presentPendingBody("Selected indexed excerpt")
+                callbacks.onMessageDataLoadFinished(localMessage)
+                advance(32)
+                val frame = top.findViewById<FrameLayout>(R.id.message_container)
+                val body = frame.getChildAt(0) as? MessageContainerView
+                assertTrue("The actual selected header must mount its committed renderer under the final body before decode",
+                    body != null && renderer.parent === body)
+                assertTrue(renderer.isLaidOut && renderer.width > 0 && renderer.height > 0 && !renderer.isLayoutRequested)
+                assertEquals(0, animator.displayedChild)
+                assertFalse(top.hasDisplayedMessageBody())
+                assertEquals(View.INVISIBLE, renderer.visibility)
+                assertFalse(renderer.isFocusable || renderer.isLongClickable)
+                assertTrue(renderer.settings.blockNetworkLoads)
+                assertTrue(top.findViewById<View>(R.id.reader_pending_excerpt).isShown)
+                when (change) {
+                    HeaderLayoutChange.BACK, HeaderLayoutChange.ROTATION, HeaderLayoutChange.THEME -> {
+                        if (change == HeaderLayoutChange.BACK) parent.releasePressedRenderer()
+                        else top.dispatchConfigurationChanged(android.content.res.Configuration(top.resources.configuration).apply {
+                            if (change == HeaderLayoutChange.ROTATION) {
+                                orientation = android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                            } else {
+                                val mask = android.content.res.Configuration.UI_MODE_NIGHT_MASK
+                                val night = if (uiMode and mask == android.content.res.Configuration.UI_MODE_NIGHT_YES) {
+                                    android.content.res.Configuration.UI_MODE_NIGHT_NO
+                                } else android.content.res.Configuration.UI_MODE_NIGHT_YES
+                                uiMode = (uiMode and mask.inv()) or night
+                            }
+                        })
+                        assertEquals(0, frame.childCount)
+                        assertNull(pool.pressedDocument)
+                        oldClient.onPageCommitVisible(renderer, passive.baseUrl)
+                        assertNull(renderer.committedReaderDocumentUrl)
+                        assertFalse(top.hasDisplayedMessageBody())
+                        return
+                    }
+                    HeaderLayoutChange.PART -> whenever(localMessage.messagePartId).thenReturn(33)
+                    HeaderLayoutChange.GENERATION -> app.smallthings.email.compat.html.cleaner.ReaderHtmlCache.shared.clear()
+                    HeaderLayoutChange.NONE -> Unit
+                }
+                val info = app.smallthings.email.legacy.mailstore.MessageViewInfo(localMessage, false, localMessage,
+                    "Selected prepared plain mail", false, html, null, emptyList(), null, null, null, emptyList(), null)
+                callbacks.onMessageViewInfoLoadFinished(info)
+                assertSame(body, frame.getChildAt(0))
+                assertSame(body, renderer.parent)
+                assertEquals(View.INVISIBLE, renderer.visibility)
+                val fence = org.robolectric.shadow.api.Shadow.extract<PressedHeaderFrame>(renderer)
+                if (change == HeaderLayoutChange.NONE) {
+                    assertSame(passive, shadowOf(renderer).lastLoadDataWithBaseURL)
+                    assertTrue("Promotion must request its fresh visual fence before another traversal", renderer.confirmingPlainPromotion)
+                    val selectedFence = checkNotNull(fence.fence)
+                    assertTrue(top.findViewById<View>(R.id.reader_pending_excerpt).isShown)
+                    advance(32)
+                    selectedFence.second.onComplete(selectedFence.first)
+                    assertEquals(View.VISIBLE, renderer.visibility)
+                    assertFalse(top.findViewById<View>(R.id.reader_pending_excerpt).isShown)
+                } else {
+                    assertNotSame(passive, shadowOf(renderer).lastLoadDataWithBaseURL)
+                    assertFalse(renderer.confirmingPlainPromotion)
+                    oldClient.onPageCommitVisible(renderer, passive.baseUrl)
+                    assertTrue(top.findViewById<View>(R.id.reader_pending_excerpt).isShown)
+                    assertEquals(View.INVISIBLE, renderer.visibility)
+                }
+            } finally {
+                parent.releasePressedRenderer()
+                top.releaseMessageContent()
+                pool.close()
+                stage.removeView(list)
+                ReflectionHelpers.setField(reader, "mParentFragment", previous)
+            }
+        }
+    }
+
+    private fun Session.startWithPreparedConsent(): PreparedReaderImagePolicy {
+        val accounts = org.koin.core.context.GlobalContext.get().get<LegacyAccountManager>()
+        val html = HtmlSettings(useDarkMode = false, useFixedWidthFont = false)
+        val settings = mock<app.smallthings.email.feature.mail.message.reader.api.html.MessageReaderHtmlSettingsProvider>()
+        whenever(settings.create()).thenReturn(html)
+        val factory = MessageLoaderHelperFactory(mock(), settings, mock(), accounts, mock())
+        val policy = PreparedReaderImagePolicy(reference, 2, 3,
+            app.smallthings.email.compat.html.cleaner.ReaderHtmlCache.shared.currentGeneration(), html, account.showPictures, true)
+        whenever(localMessage.databaseId).thenReturn(policy.databaseId)
+        whenever(localMessage.messagePartId).thenReturn(policy.messagePartId)
+        whenever(loaderFactory.isCurrentReaderImagePolicy(policy)).thenAnswer { factory.isCurrentReaderImagePolicy(policy) }
+        whenever(loaderFactory.currentPressedAccount(policy)).thenAnswer { factory.currentPressedAccount(policy) }
+        val row = mock<MessageListItem>()
+        whenever(row.account).thenReturn(account)
+        ReflectionHelpers.setField(reader, "pendingRow", row)
+        ReflectionHelpers.setField(reader, "pendingImagePolicy", policy)
+        top.presentPendingImageConsent(policy.hasExternalImages, policy.showPictures)
+        startReader()
+        return policy
+    }
+
+    @Test
+    fun selectedHeaderDeliversWhileAnAccountWriterHoldsItsLock() = exercise(isFinishedSetup = true) {
+        startWithPreparedConsent()
+        val accounts = org.koin.core.context.GlobalContext.get().get<LegacyAccountManager>()
+        val lock = java.util.concurrent.locks.ReentrantLock()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val writer = Thread {
+            lock.lock()
+            try {
+                entered.countDown()
+                release.await(5, TimeUnit.SECONDS)
+            } finally {
+                lock.unlock()
+            }
+        }
+        var blockingReads = 0
+        whenever(accounts.findById(account.id)).thenAnswer {
+            blockingReads++
+            lock.lock()
+            try { account } finally { lock.unlock() }
+        }
+        whenever(accounts.tryGetLoadedAccount(account.id)).thenAnswer {
+            if (!lock.tryLock()) null else try { account } finally { lock.unlock() }
+        }
+        writer.start()
+        try {
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            callbacks.onMessageDataLoadFinished(localMessage)
+            assertEquals("Selected header entered the blocking account store for pending image consent", 0, blockingReads)
+            assertTrue(lock.isLocked)
+            assertNull(ReflectionHelpers.getField<PreparedReaderImagePolicy?>(reader, "pendingImagePolicy"))
+        } finally {
+            release.countDown()
+            writer.join(5_000)
+        }
+        assertFalse(writer.isAlive)
+        val decoded = decodedBody()
+        callbacks.onMessageViewInfoLoadFinished(decoded)
+        assertSame(decoded, currentDecodedMessage())
+        verify(webView, never()).setReaderNetworkAllowed(true)
+    }
+
+    @Test
+    fun selectedPendingConsentRetainsOnlyTheSamePublishedAccount() = exercise(isFinishedSetup = true) {
+        val policy = startWithPreparedConsent()
+        val accounts = org.koin.core.context.GlobalContext.get().get<LegacyAccountManager>()
+        whenever(accounts.tryGetLoadedAccount(account.id)).thenReturn(account)
+        reader.revalidatePendingImagePolicy()
+        callbacks.onMessageDataLoadFinished(localMessage)
+        assertSame(policy, ReflectionHelpers.getField<PreparedReaderImagePolicy?>(reader, "pendingImagePolicy"))
+        val replacement = account.copy()
+        assertEquals(account, replacement)
+        assertNotSame(account, replacement)
+        whenever(accounts.tryGetLoadedAccount(account.id)).thenReturn(replacement)
+        reader.revalidatePendingImagePolicy()
+        assertNull(ReflectionHelpers.getField<PreparedReaderImagePolicy?>(reader, "pendingImagePolicy"))
+        verify(webView, never()).setReaderNetworkAllowed(true)
+    }
+
     @Test
     fun selectedHeaderWithAReplacementPartDropsPendingConsent() = exercise {
         val projection = PreparedReaderImagePolicy(
@@ -1898,6 +2326,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
             ShowPictures.NEVER, true,
         )
         whenever(loaderFactory.isCurrentReaderImagePolicy(projection)).thenReturn(true)
+        whenever(loaderFactory.currentPressedAccount(projection)).thenReturn(account)
         whenever(localMessage.databaseId).thenReturn(projection.databaseId)
         whenever(localMessage.messagePartId).thenReturn(projection.messagePartId + 1)
         ReflectionHelpers.setField(reader, "pendingImagePolicy", projection)
@@ -1947,6 +2376,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         whenever(localMessage.databaseId).thenReturn(projection.databaseId)
         whenever(localMessage.messagePartId).thenReturn(projection.messagePartId)
         whenever(loaderFactory.isCurrentReaderImagePolicy(projection)).thenReturn(true)
+        whenever(loaderFactory.currentPressedAccount(projection)).thenReturn(account)
         ReflectionHelpers.setField(reader, "pendingImagePolicy", projection)
         assertTrue(decoded.hasExternalImages)
         top.isSelectedReader = { false }
@@ -4399,12 +4829,13 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         focusWindow: Boolean = false,
         contactRepository: ContactRepository? = null,
         showPictures: ShowPictures = ShowPictures.NEVER,
+        isFinishedSetup: Boolean = false,
         testBody: Session.() -> Unit,
     ) {
         val loader = mock<MessageLoaderHelper>()
         val factory = mock<MessageLoaderHelperFactory>()
         val accounts = mock<LegacyAccountManager>()
-        val account = FakeLegacyAccount.create().copy(showPictures = showPictures)
+        val account = FakeLegacyAccount.create().copy(showPictures = showPictures, isFinishedSetup = isFinishedSetup)
         val readerModel = FixtureReaderViewModel()
         val reference = MessageReference(account.id, 9L, "reader-loading-fixture")
         whenever(factory.createForMessageView(any(), any(), any(), any())).thenReturn(loader)

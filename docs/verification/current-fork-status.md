@@ -1,5 +1,13 @@
 # Current fork status
 
+## C193 reader preparation candidate
+
+The candidate removes a blocking account lookup from selected-reader image-consent validation, reoffers a fresh bounded neighbor read after an untyped list refresh, and publishes the image policy when a gesture claims an idle renderer. Eligible already-committed plain-text renderers can obtain their final parent layout while the loading pane remains selected; decoded content, account identity, geometry and a fresh visual fence still gate exposure. Animation durations are unchanged. Native UI is updated to observed upstream `be8d5500be7fb908c3ce8ad9514d981829198b45`.
+
+On the preceding UI pin, the account-policy baseline reproduced two expected failures and its candidate passed six cases. The neighbor-refresh baseline reproduced one failure with four controls passing; its candidate passed seven cases. The combined early-layout/image-policy baseline reproduced three expected failures; its candidate passed 31 cases. These are separate source-bound runs, not a single combined test count or physical speed result. The new UI pin and Android popup capture correction still require compilation and rendered qualification.
+
+C192 isolated QA is installed; personal CM remains C182. Three C192 ordinary opens measured 728.7/384.5/383.3 ms from touch-up to submitted body at the unchanged 0.5× setting. The RTL overflow capture failed its image-size check; dark paper and light footer runs remain unqualified. Original failures, uncertain caller boundaries and native transfer receipts are retained. C193 device timing, remaining UI flows and preserving personal installation remain pending. No private-provider operations or real sends were performed. [Evidence and remaining work](c193-reader/README.md)
+
 ## C189 reader preparation and viewport recovery
 
 The candidate starts background-only WebView provider work before window setup, accepts a ready local preview on gesture intent, and reuses a neutralized spare for a different held inbox row. It adds nonblocking optional account-cache checks, bounds pending documents to the actual body viewport above the footer, and rejects stale layout fences. Temporary detach/reattach keeps only the current traversal callback. Empty, attribute-free head styles in simple prose retain the existing 16 CSS pixel prose gutter; authored spacing remains intact. Animation durations are unchanged. Native UI remains pinned to published `124990956e72cb5bcd6ef81a5d406b9d03f830f8`.

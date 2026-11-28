@@ -462,7 +462,7 @@ internal class WindowCapture(
     }
 
     private fun copyWindow(window: Window?, decor: View, state: WindowState): Bitmap {
-        if (window == null) return copyViewWindow(decor)
+        if (window == null) return copyViewWindow(decor, state)
         if (Build.VERSION.SDK_INT >= 34) {
             return checkNotNull(automation.takeScreenshot(window)) { "Target Window screenshot returned null." }
         }
@@ -487,7 +487,7 @@ internal class WindowCapture(
         }
     }
 
-    private fun copyViewWindow(decor: View): Bitmap {
+    private fun copyViewWindow(decor: View, state: WindowState): Bitmap {
         check(Build.VERSION.SDK_INT >= 34)
         val copied = CountDownLatch(1)
         val abandoned = AtomicBoolean(false)
@@ -495,7 +495,12 @@ internal class WindowCapture(
         val image = AtomicReference<Bitmap?>(null)
         try {
             onMain {
-                val request = PixelCopy.Request.Builder.ofWindow(decor).build()
+                check(decor.rootView === decor && decor.isAttachedToWindow &&
+                    decor.width == state.width && decor.height == state.height)
+                // PixelCopy translates window-local coordinates by the surface insets.
+                val request = PixelCopy.Request.Builder.ofWindow(decor)
+                    .setSourceRect(android.graphics.Rect(0, 0, state.width, state.height))
+                    .build()
                 PixelCopy.request(request, decor.context.mainExecutor) { result ->
                     status.set(result.status)
                     if (result.status == PixelCopy.SUCCESS) {
@@ -510,6 +515,10 @@ internal class WindowCapture(
             }
             check(copied.await(5, TimeUnit.SECONDS) && status.get() == PixelCopy.SUCCESS) {
                 "PixelCopy did not produce the retained popup Window."
+            }
+            val bitmap = checkNotNull(image.get())
+            check(bitmap.width == state.width && bitmap.height == state.height) {
+                "Popup copy ${bitmap.width}x${bitmap.height} differs from decor ${state.width}x${state.height}."
             }
             return checkNotNull(image.getAndSet(null))
         } catch (failure: Throwable) {
