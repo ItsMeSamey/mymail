@@ -121,7 +121,7 @@ internal class BodyCleaner {
             ) markImageFlowParagraphs(body)
             ReaderWhitePaper.mark(dirtyDocument, body)
             if (hasPaper) ReaderNeutralPaper.mark(
-                body, allowBackdrop = stylesheets.isEmpty() || hasBodyResetStylesheet,
+                body, allowBackdrop = emptyHeadStyles || hasBodyResetStylesheet,
             )
         } else if (paintStyle != null) {
             if (paintStyle.hasBackground && paintStyle.onlyNeutralUnconditionalPaint) {

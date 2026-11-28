@@ -382,10 +382,17 @@ class HtmlHeadPrefixProviderTest {
               </table>
             </div></body>
         """.trimIndent()
-        for (head in listOf("", "<style>body{padding:0}</style>", "<style>body{background:white;color:black}</style>")) {
+        for (head in listOf(
+            "", "<style>body{padding:0}</style>", "<style>body{background:white;color:black}</style>",
+            "<style></style>", "<style>   </style>",
+        )) {
             val doc = org.jsoup.Jsoup.parse(processor.processForDisplay("<head>$head</head>$source"))
             val marker = "data-email-reader-neutral"
-            for (id in listOf("wrapper", "sheet", "cell")) assertEquals(id, "backdrop", doc.getElementById(id)!!.attr(marker))
+            for (id in listOf("wrapper", "sheet", "cell")) {
+                assertEquals("Backdrop for $id with head [$head]", "backdrop", doc.getElementById(id)!!.attr(marker))
+            }
+            assertTrue(doc.select("[data-email-reader-prose]").isEmpty())
+            assertEquals("100%", doc.getElementById("sheet")!!.attr("width"))
             assertEquals("link", doc.selectFirst("a")!!.attr(marker))
             assertEquals("padding:8px 12px;background:#fff;color:#222", doc.getElementById("cell")!!.attr("style"))
         }
