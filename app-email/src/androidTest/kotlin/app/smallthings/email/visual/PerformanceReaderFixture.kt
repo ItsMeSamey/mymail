@@ -42,7 +42,14 @@ internal enum class PerfMail(val subject: String, val text: String, val uid: Str
     LARGE("Long offline HTML", "V6 long HTML marker", "09-large-html"),
     PARTIAL("Owned partial reader action", "Locally stored partial body marker", "qa-partial-action"),
     BLOCKEDIMAGE("Owned blocked image action", "Blocked external image body marker", "qa-image-action"),
+    BACK_A("Back scenario first row", "First local body for back timing.", "qa-back-a"),
+    BACK_B("Back scenario predicted neighbor", "Unopened neighbor for back timing.", "qa-back-b"),
+    BACK_C("Back scenario different row", "Different selected body for back timing.", "qa-back-c"),
     MANY("Many-row reader target", "Many-row small body marker", "qa-pager-target");
+
+    companion object {
+        val backRows = listOf(BACK_A, BACK_B, BACK_C)
+    }
 
     val measuresAction: Boolean get() = this == PARTIAL || this == BLOCKEDIMAGE
 
@@ -160,10 +167,28 @@ internal object PerformanceReaderFixture {
         } else null
         timing?.awaitRequestedReadiness()
         var previousWeb: WeakReference<WebView>? = null
-        repeat(if (artSamples == null) 3 else 1) { pass ->
+        val backDifferent = timing?.backDifferent
+        val routeMail = mail
+        val passes = if (backDifferent != null) listOf(PerfMail.BACK_A, PerfMail.BACK_C)
+            else List(if (artSamples == null) 3 else 1) { routeMail }
+        var backResult: JSONObject? = null
+        var deferredPopReport: (() -> Unit)? = null
+        passes.forEachIndexed { pass, mail ->
             session.assertOwnedAccountsOnly()
+            fun inputRow(): View? {
+                val target = row(home, mail) ?: return null
+                if (backDifferent != null && pass == 1) {
+                    // A's outgoing reader can be above the inbox during Back. Keep the first unobstructed touch.
+                    val outgoing = home.findViewById<View>(R.id.message_view_container)
+                    val blocked = Rect()
+                    val hit = Rect()
+                    if (outgoing != null && visible(outgoing) && outgoing.getGlobalVisibleRect(blocked) &&
+                        target.getGlobalVisibleRect(hit) && blocked.contains(hit.centerX(), hit.centerY())) return null
+                }
+                return target
+            }
             val rowDeadline = SystemClock.uptimeMillis() + 12_000
-            while (capture.onMain { row(home, mail) == null || !decor.hasWindowFocus() }) {
+            while (capture.onMain { inputRow() == null || !decor.hasWindowFocus() }) {
                 check(SystemClock.uptimeMillis() < rowDeadline) { "Selected synthetic row did not become visible" }
                 SystemClock.sleep(16)
             }
@@ -214,7 +239,13 @@ internal object PerformanceReaderFixture {
             try {
                 if (artSamples != null && !artSamples.preHome) artSamples.begin(SettingsArtMethodSamples.Opening.READER)
                 capture.onMain {
-                    val target = checkNotNull(row(home, mail))
+                    val target = checkNotNull(inputRow())
+                    if (backDifferent != null && pass == 0) {
+                        val list = checkNotNull(home.findViewById<RecyclerView>(R.id.message_list))
+                        check(PerfMail.backRows.map { item ->
+                            list.getChildAdapterPosition(checkNotNull(row(home, item)).parent as View)
+                        } == listOf(0, 1, 2))
+                    }
                     IsolatedVisualDisplay.beforeLocalInput(home, decor)
                     if (!rowTouch) start = System.nanoTime()
                     timing?.begin(decor) { exposedWeb(matchingPage()) }
@@ -321,6 +352,7 @@ internal object PerformanceReaderFixture {
                             }
                         }
                         start = System.nanoTime()
+                        if (backDifferent != null && pass == 1) backDifferent.onDown(decor, start)
                         dispatch(MotionEvent.ACTION_DOWN)
                         finishTouch = { cancel ->
                             IsolatedVisualDisplay.beforeLocalInput(home, decor)
@@ -328,7 +360,7 @@ internal object PerformanceReaderFixture {
                             if (cancel) {
                                 dispatch(MotionEvent.ACTION_CANCEL)
                             } else {
-                                check(target === row(home, mail) && target.rootView === decor && matchingPage() == null)
+                                check(target === inputRow() && target.rootView === decor && matchingPage() == null)
                                 check(target.getLocalVisibleRect(local))
                                 target.getLocationOnScreen(location)
                                 decor.getLocationOnScreen(origin)
@@ -415,7 +447,7 @@ internal object PerformanceReaderFixture {
             }
             InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply {
                 putString("emailPerfMailbox", JSONObject().put("case", mail.name).put("pass", pass + 1)
-                    .apply { if (rowTouch) put("timingCohort", "touch-down-open") }
+                    .apply { if (rowTouch) put("timingCohort", if (backDifferent == null) "touch-down-open" else BackDifferentTiming.COHORT) }
                     .put("readerPages", pagerCount).put("webViewInstanceVsPreviousPass", instanceComparison)
                     .apply { if (artSamples != null) put("timingCohort", artSamples.readerCohort).put("baselineComparable", false) }.toString())
             })
@@ -432,9 +464,22 @@ internal object PerformanceReaderFixture {
                     put("settledBodyMs", end)
                     if (actionObserved != null) put("firstActionReadyPreDrawMs", actionReady)
                 })
+            if (backDifferent != null && pass == 1) {
+                backResult = capture.onMain { backDifferent.result(upStarted, verified, checkNotNull(verifiedWeb?.get())) }
+                deferredPopReport?.invoke()
+            }
             val back = capture.onMain {
                 IsolatedVisualDisplay.beforeLocalInput(home, decor)
-                System.nanoTime().also { home.onBackPressedDispatcher.onBackPressed() }
+                if (backDifferent != null && pass == 0) backDifferent.watchBeforeBack(home, checkNotNull(verifiedWeb?.get()))
+                System.nanoTime().also {
+                    if (backDifferent != null && pass == 0) backDifferent.back = it
+                    home.onBackPressedDispatcher.onBackPressed()
+                }
+            }
+            if (backDifferent != null && pass == 0) {
+                // Let the next DOWN use the first admissible exact row. Flush FrameMetrics after C.
+                deferredPopReport = { frames.report("reader-back-a-to-c-down", 1, back, backDifferent.down, backDifferent.down) }
+                return@forEachIndexed
             }
             val until = SystemClock.uptimeMillis() + 8_000
             while (capture.onMain { row(home, mail)?.let(::settled) != true || !decor.hasWindowFocus() }) {
@@ -443,6 +488,14 @@ internal object PerformanceReaderFixture {
             }
             val returned = System.nanoTime()
             frames.report("reader-pop-" + mail.name.lowercase(), pass + 1, back, returned, returned)
+        }
+        if (backDifferent != null) {
+            BackDifferentTiming.verifyFlags(session)
+            InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply {
+                putString("emailBackDifferentTiming", checkNotNull(backResult)
+                    .put("ASeen", true).put("BSeen", false).put("CSeen", true).toString())
+            })
+            return
         }
         // A separately labelled warm local read, after all UI observations. No remote source is involved.
         val dbStart = System.nanoTime()

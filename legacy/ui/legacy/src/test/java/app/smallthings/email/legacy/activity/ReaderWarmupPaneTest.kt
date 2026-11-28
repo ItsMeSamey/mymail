@@ -1,6 +1,7 @@
 package app.smallthings.email.legacy.activity
 
 import android.content.ComponentCallbacks2
+import android.os.Bundle
 import android.os.Looper
 import android.os.MessageQueue
 import android.os.SystemClock
@@ -11,11 +12,14 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import app.smallthings.email.core.android.common.view.prepareReaderWebViewBackgroundTasks
 import app.smallthings.email.core.ui.navigation.NativeRouteMotion
+import app.smallthings.email.core.ui.theme.manager.ThemeManager
 import app.smallthings.email.legacy.LegacyMailRobolectricTest
 import app.smallthings.email.legacy.ReaderTestApp
 import app.smallthings.email.legacy.activity.MessageHomeActivity.DisplayMode
 import app.smallthings.email.legacy.ui.R
+import app.smallthings.email.legacy.ui.base.BaseActivity
 import app.smallthings.email.legacy.ui.base.AppLanguageManager
 import app.smallthings.email.legacy.ui.messagelist.MessageListFragment
 import app.smallthings.email.legacy.ui.messageview.MessageViewContainerFragment
@@ -38,6 +42,44 @@ class ReaderWarmupPaneTest : LegacyMailRobolectricTest() {
         var windowLifecycle: Lifecycle? = null
         override val lifecycle: Lifecycle get() = windowLifecycle ?: super.lifecycle
         override val isDrawerEnabled = false
+    }
+
+    class NonReaderHost : BaseActivity() {
+        fun enterCreate() = super.onCreate(null)
+    }
+
+    @Test fun homeRequestsBackgroundTasksBeforeBaseWindowSetup() {
+        // Stop at the actual BaseActivity theme read, before a mailbox or account can be opened.
+        val reachedWindowSetup = IllegalStateException("Reached base window setup")
+        val theme: ThemeManager = mock()
+        whenever(theme.appThemeResourceId).thenThrow(reachedWindowSetup)
+        loadKoinModules(module {
+            single<AppLanguageManager> { mock() }
+            single<ThemeManager> { theme }
+        })
+        val facade = Class.forName("app.smallthings.email.core.android.common.view.WebViewExtensionsKt")
+        var backgroundRequests = 0
+        val observeRequest = org.mockito.stubbing.Answer<Any?> { invocation ->
+            if (invocation.method.name == "prepareReaderWebViewBackgroundTasks") backgroundRequests++
+            null
+        }
+        org.mockito.Mockito.mockStatic(facade, observeRequest).use { requests ->
+            val other = Robolectric.buildActivity(NonReaderHost::class.java).get()
+            assertSame(reachedWindowSetup, runCatching { other.enterCreate() }.exceptionOrNull())
+            requests.verifyNoInteractions()
+
+            for (savedState in listOf(null, Bundle())) {
+                val home = Robolectric.buildActivity(Home::class.java).get()
+                requests.verifyNoInteractions()
+                assertSame(reachedWindowSetup, runCatching { home.onCreate(savedState) }.exceptionOrNull())
+                assertEquals("Home must request background provider work before base window setup", 1, backgroundRequests)
+                requests.verify { prepareReaderWebViewBackgroundTasks(home.applicationContext) }
+                requests.verifyNoMoreInteractions()
+                assertNull(ReflectionHelpers.getField<ReaderWebViewPool?>(home, "ownedReaderPool"))
+                requests.clearInvocations()
+                backgroundRequests = 0
+            }
+        }
     }
 
     @Test fun splitReaderAtIdleDefersConstructionUntilPlaceholder() = fixture { home, pool ->
@@ -137,6 +179,23 @@ class ReaderWarmupPaneTest : LegacyMailRobolectricTest() {
             home.requestReaderSwipeSpare(reader)
             assertFalse(home.queueIfIdle())
             pool.release(speculative)
+        } finally {
+            pool.release(selected)
+        }
+    }
+
+    @Test fun alreadyReadySpareOffersUntouchedReaderAPreviewWithoutConstruction() = fixture { home, pool ->
+        home.setMode(DisplayMode.MESSAGE_VIEW)
+        val selected = pool.acquire(home)
+        val reader = home.mockSwipeReader()
+        try {
+            pool.warmForSwipe()
+            val existing = checkNotNull(home.spare(pool))
+            home.requestReaderSwipeSpare(reader)
+            assertSame(existing, home.spare(pool))
+            val calls = org.mockito.Mockito.mockingDetails(reader).invocations
+            assertTrue("A ready spare must offer the selected owner a preview idle",
+                calls.any { it.method.name.substringBefore('$') == "requestIdleNextPreview" })
         } finally {
             pool.release(selected)
         }

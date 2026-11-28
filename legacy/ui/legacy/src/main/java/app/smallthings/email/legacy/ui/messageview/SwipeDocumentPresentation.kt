@@ -54,7 +54,43 @@ internal class SwipeDocumentPresentation(
         renderer.visibility = View.INVISIBLE
     }
 
-    fun bind(document: String, config: WebViewConfigProvider, height: Int, current: () -> Boolean) {
+    private var stagedUrl: String? = null
+    private var pendingReveal: (() -> Unit)? = null
+
+    fun revealAfterFreshFence(current: () -> Boolean, deferred: () -> Unit) {
+        if (released) return
+        if (!current()) {
+            deferred()
+            return
+        }
+        val url = stagedUrl ?: run {
+            pendingReveal = { revealAfterFreshFence(current, deferred) }
+            return
+        }
+        renderer.postVisualStateCallback(2, object : WebView.VisualStateCallback() {
+            override fun onComplete(requestId: Long) {
+                if (!released && !nativeFeedbackShown && current() && renderer.parent === slot &&
+                    renderer.committedReaderDocumentUrl == url) {
+                    slot.findViewById<View>(R.id.reader_pending_excerpt).visibility = View.INVISIBLE
+                    renderer.visibility = View.VISIBLE
+                } else if (!released && !nativeFeedbackShown) deferred()
+            }
+        })
+    }
+
+    fun bind(document: String, config: WebViewConfigProvider, height: Int, current: () -> Boolean) =
+        bindDocument(document, config, height, current, null)
+
+    fun bindHeld(document: String, config: WebViewConfigProvider, height: Int, current: () -> Boolean,
+        ready: () -> Boolean, changed: () -> Unit,
+    ) = bindDocument(document, config, height, current, null, ready, changed)
+
+    fun bindPredicted(document: String, config: WebViewConfigProvider, height: Int, current: () -> Boolean, fenced: () -> Unit) =
+        bindDocument(document, config, height, current, fenced)
+
+    private fun bindDocument(document: String, config: WebViewConfigProvider, height: Int, current: () -> Boolean, fenced: (() -> Unit)?,
+        ready: (() -> Boolean)? = null, changed: (() -> Unit)? = null,
+    ) {
         renderer.visibility = View.INVISIBLE
         renderer.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         renderer.configure(config.createForMessageView())
@@ -68,8 +104,19 @@ internal class SwipeDocumentPresentation(
             renderer.postVisualStateCallback(1, object : WebView.VisualStateCallback() {
                 override fun onComplete(requestId: Long) {
                     if (!released && !nativeFeedbackShown && current() && renderer.committedReaderDocumentUrl != null) {
-                        slot.findViewById<View>(R.id.reader_pending_excerpt).visibility = View.INVISIBLE
-                        renderer.visibility = View.VISIBLE
+                        if (ready != null && !ready()) {
+                            stagedUrl = renderer.committedReaderDocumentUrl
+                            changed?.invoke()
+                        } else if (fenced == null) {
+                            slot.findViewById<View>(R.id.reader_pending_excerpt).visibility = View.INVISIBLE
+                            renderer.visibility = View.VISIBLE
+                        } else {
+                            stagedUrl = renderer.committedReaderDocumentUrl
+                            fenced()
+                            val reveal = pendingReveal
+                            pendingReveal = null
+                            reveal?.invoke()
+                        }
                     }
                 }
             })

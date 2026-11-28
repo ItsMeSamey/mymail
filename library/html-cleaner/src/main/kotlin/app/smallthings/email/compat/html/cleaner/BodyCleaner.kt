@@ -96,6 +96,11 @@ internal class BodyCleaner {
         val hasBodyResetStylesheet = identifyReaderProse && layoutOnly && stylesheets.isNotEmpty() && stylesheets.all {
             it.parent() === dirtyDocument.head() && isZeroBodyResetStylesheet(it)
         }
+        // Empty editor-generated head styles have no rules that could own the prose layout.
+        val emptyHeadStyles = sources.all { it.isBlank() } && stylesheets.all {
+            it.parent() === dirtyDocument.head() && it.attributes().size() == 0
+        }
+        val proseLayoutAvailable = stylesheets.isEmpty() || emptyHeadStyles || hasBodyResetStylesheet
         val body = cleanedDocument.body()
         val canUseProseGutter = identifyReaderProse &&
             BODY_MARGIN_ATTRIBUTES.all { name -> !body.hasAttr(name) || isZeroHtmlMargin(body.attr(name)) }
@@ -107,10 +112,10 @@ internal class BodyCleaner {
         if (layoutOnly) {
             val hasPaper = markSolidBackgrounds(
                 body,
-                canUseProseGutter && (stylesheets.isEmpty() || hasBodyResetStylesheet),
+                canUseProseGutter && proseLayoutAvailable,
                 lookForPaper = identifyReaderProse && dirtyDocument.head().parent()?.hasAttr("style") != true,
             )
-            if (canUseProseGutter && (stylesheets.isEmpty() || hasBodyResetStylesheet) && !hasPaper &&
+            if (canUseProseGutter && proseLayoutAvailable && !hasPaper &&
                 !body.hasAttr("data-email-reader-prose") &&
                 dirtyDocument.head().parent()?.hasAttr("style") != true
             ) markImageFlowParagraphs(body)

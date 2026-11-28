@@ -52,6 +52,7 @@ class MessageViewContainerFragment : Fragment() {
             if (value) {
                 messageViewFragment?.onReaderSelected()
             } else {
+                interruptIdleNextPreview(keepSubmitted = false)
                 keepSwipeTarget(null)
                 documentPreparation.clear()
                 preparedImagePolicy = null
@@ -240,6 +241,92 @@ class MessageViewContainerFragment : Fragment() {
         }
     }
 
+    private var idleNextPage: MessageViewFragment? = null
+
+    private var pendingPreviewLayout: androidx.core.view.OneShotPreDrawListener? = null
+
+    private fun cancelPreviewLayout() {
+        pendingPreviewLayout?.removeListener()
+        pendingPreviewLayout = null
+    }
+
+    private var cancelIdleNextScroll: (() -> Unit)? = null
+
+    private fun takeIdleNextPage(): MessageViewFragment? {
+        cancelPreviewLayout()
+        cancelIdleNextScroll?.invoke()
+        cancelIdleNextScroll = null
+        return idleNextPage.also { idleNextPage = null }
+    }
+
+    internal fun requestIdleNextPreview() {
+        val root = view ?: return
+        if (pendingPreviewLayout != null || idleNextPage != null || !readyForIdleNext(requireLayout = false)) return
+        val selected = messageViewFragment ?: return
+        val entry = adapter.mailbox.pages.getOrNull(1) ?: return
+        fun offer(): Boolean {
+            if (view !== root || messageViewFragment !== selected || adapter.mailbox.pages.getOrNull(1) !== entry ||
+                !readyForIdleNext()) return false
+            val child = childFragmentManager.findFragmentByTag("f${entry.itemId}") as? MessageViewFragment ?: return false
+            if (!child.ownsSwipeReference(entry.reference) || !child.hasIdlePreviewLayout()) return false
+            startIdleNextPreview(child, entry)
+            return true
+        }
+        if (offer()) return
+        // The first selected frame increases the pager limit. Its neighbor mounts during the ensuing layout.
+        // One traversal only. The child schedules the MIME read on a fresh queue idle after this callback.
+        pendingPreviewLayout = androidx.core.view.OneShotPreDrawListener.add(root) {
+            pendingPreviewLayout = null
+            offer()
+        }
+    }
+
+    private fun startIdleNextPreview(child: MessageViewFragment, entry: MessageReaderPage) {
+        idleNextPage = child
+        val started = child.startIdleNextPreview(onDecline = {
+            if (idleNextPage === child) takeIdleNextPage()
+        }) { allowGesture ->
+            idleNextPage === child && readyForIdleNext(allowGesture) && adapter.mailbox.pages.getOrNull(1) === entry &&
+                childFragmentManager.findFragmentByTag("f${entry.itemId}") === child
+        }
+        if (!started) {
+            takeIdleNextPage()
+            return
+        }
+        val scroll = checkNotNull(readerSwipeScroll)
+        val observer = scroll.viewTreeObserver
+        val listener = android.view.ViewTreeObserver.OnScrollChangedListener {
+            if (scroll.scrollX != 0 || scroll.scrollY != 0) interruptIdleNextPreview(keepSubmitted = false)
+        }
+        observer.addOnScrollChangedListener(listener)
+        cancelIdleNextScroll = { if (observer.isAlive) observer.removeOnScrollChangedListener(listener) }
+    }
+
+    private fun readyForIdleNext(allowGesture: Boolean = false, requireLayout: Boolean = true): Boolean {
+        if (!isActive || !viewStateRestored || replacingPages || (!allowGesture && swipeReference != null) ||
+            messageViewFragment?.bodyPresented != true || viewPager.currentItem != 0 ||
+            adapter.getMessageReference(0) != messageReference || (!allowGesture && viewPager.scrollState != ViewPager2.SCROLL_STATE_IDLE)) return false
+        val next = adapter.getMessageReference(1) ?: return false
+        if (next.accountId != messageReference.accountId || next.folderId != messageReference.folderId) return false
+        val scroll = readerSwipeScroll ?: return false
+        if (!scroll.isShown || (requireLayout && (!scroll.isLaidOut || scroll.isLayoutRequested)) || scroll.scrollX != 0 || scroll.scrollY != 0) return false
+        return (activity as? app.smallthings.email.legacy.activity.MessageHomeActivity)?.permitsIdleNextPreview(this, allowGesture, requireLayout) == true
+    }
+
+    internal fun retireIdlePreviewOnOwnerLoss() {
+        interruptIdleNextPreview(keepSubmitted = false)
+        if (isAdded) childFragmentManager.fragments.filterIsInstance<MessageViewFragment>()
+            .forEach { it.cancelClaimedIdlePreview() }
+    }
+
+    internal fun interruptIdleNextPreview(keepSubmitted: Boolean) {
+        cancelPreviewLayout()
+        val page = idleNextPage ?: return
+        if (keepSubmitted && page.hasSubmittedIdleNext()) return
+        takeIdleNextPage()
+        page.cancelIdleNextPreview()
+    }
+
     internal fun prepareNextInFolder(reference: MessageReference) {
         if (!isActive || messageReference != reference || viewPager.scrollState != ViewPager2.SCROLL_STATE_IDLE) return
         // Mount each adjacent native shell after the first selected body draw. The selected loader
@@ -268,6 +355,7 @@ class MessageViewContainerFragment : Fragment() {
     private var listViewModel: MessageListViewModel? = null
     private lateinit var pager: MessageReaderPager
     private val messageListObserver = Observer<MessageListInfo> { info ->
+        interruptIdleNextPreview(keepSubmitted = false)
         documentPreparation.keepCurrentSource(::readerDocumentSource)
         pager.submit(info.readerMailbox)
         childFragmentManager.fragments.filterIsInstance<MessageViewFragment>().forEach { child ->
@@ -399,10 +487,15 @@ class MessageViewContainerFragment : Fragment() {
         if (page == null || !isActive || page.reference == messageReference ||
             page.reference.accountId != messageReference.accountId || page.reference.folderId != messageReference.folderId
         ) {
+            interruptIdleNextPreview(keepSubmitted = false)
             keepSwipeTarget(null)
             return
         }
         keepSwipeTarget(page.reference)
+        val prediction = takeIdleNextPage()
+        if (prediction != null && !prediction.claimIdleNextPreview(page.reference) { readyForIdleNext(allowGesture = true) }) {
+            prediction.cancelIdleNextPreview()
+        }
         val child = childFragmentManager.findFragmentByTag("f${page.itemId}") as? MessageViewFragment
         child?.revalidatePendingImagePolicy()
         if (child?.prepareSwipeDocument() == true || child?.readerLoadStarted == true) return
@@ -444,6 +537,7 @@ class MessageViewContainerFragment : Fragment() {
     }
 
     override fun onStop() {
+        interruptIdleNextPreview(keepSubmitted = false)
         keepSwipeTarget(null)
         documentPreparation.clear()
         preparedImagePolicy = null
@@ -452,6 +546,7 @@ class MessageViewContainerFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        interruptIdleNextPreview(keepSubmitted = false)
         keepSwipeTarget(null)
         documentPreparation.clear()
         preparedImagePolicy = null
@@ -514,6 +609,12 @@ class MessageViewContainerFragment : Fragment() {
 
     private fun setActiveMessage(position: Int) {
         val newMessageReference = adapter.getMessageReference(position) ?: return
+        if (newMessageReference != activeMessageReference) {
+            val predicted = takeIdleNextPage()
+            if (predicted != null && !predicted.claimIdleNextPreview(newMessageReference, mayReveal = null)) {
+                predicted.cancelIdleNextPreview()
+            }
+        }
         if (swipeReference != newMessageReference) keepSwipeTarget(null)
         documentPreparation.keepOnly(newMessageReference)
         if (newMessageReference == activeMessageReference) {

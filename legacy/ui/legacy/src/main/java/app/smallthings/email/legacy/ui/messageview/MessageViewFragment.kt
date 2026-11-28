@@ -278,6 +278,12 @@ class MessageViewFragment :
         adjacentTrace?.mark("adjacent-view-inflate-complete")
         readToggleIcons = ReaderToggleIcons(requireContext())
         messageTopView = view.findViewById(R.id.message_view)
+        if (trace != null && pager != null) {
+            val selectedReference = messageReference
+            messageTopView.traceFirstGeometry(trace, isActive = { pager.isActive }) {
+                pager.messageReference == selectedReference && pager.traceFor(selectedReference) === trace
+            }
+        }
 
         initializeMessageTopView(messageTopView)
 
@@ -556,6 +562,251 @@ class MessageViewFragment :
         messageTopView.retirePendingImageConsent()
     }
 
+    private class IdleNext(val row: MessageListItem, val generation: Long, val slot: FrameLayout, val viewport: View, val width: Int, val height: Int) {
+        val left = slot.left
+        val top = slot.top
+        var queued: android.os.MessageQueue.IdleHandler? = null
+        var job: Job? = null
+        var body: SwipeDocumentPresentation? = null
+        var policy: PreparedReaderImagePolicy? = null
+        var html: String? = null
+        var held = false
+    }
+
+    private var idleNext: IdleNext? = null
+
+    private var claimedIdleBody: SwipeDocumentPresentation? = null
+    private var heldViewportTraversal: HeldViewportTraversal? = null
+
+    private class HeldViewportTraversal(
+        private val view: View,
+        private val run: (HeldViewportTraversal) -> Unit,
+    ) : View.OnAttachStateChangeListener {
+        private var frame: androidx.core.view.OneShotPreDrawListener? = null
+        private var cancelled = false
+
+        fun start() {
+            view.addOnAttachStateChangeListener(this)
+            if (view.isAttachedToWindow) onViewAttachedToWindow(view)
+        }
+
+        override fun onViewAttachedToWindow(v: View) {
+            if (cancelled || frame != null) return
+            lateinit var registration: androidx.core.view.OneShotPreDrawListener
+            registration = androidx.core.view.OneShotPreDrawListener.add(view) {
+                if (!cancelled && frame === registration) {
+                    cancel()
+                    run(this)
+                }
+            }
+            frame = registration
+            view.postInvalidateOnAnimation()
+        }
+
+        override fun onViewDetachedFromWindow(v: View) {
+            frame?.removeListener()
+            frame = null
+        }
+
+        fun cancel() {
+            cancelled = true
+            view.removeOnAttachStateChangeListener(this)
+            frame?.removeListener()
+            frame = null
+        }
+    }
+
+    private fun awaitHeldViewport(view: View, action: () -> Unit) {
+        if (heldViewportTraversal != null) return
+        val registration = HeldViewportTraversal(view) { fired ->
+            if (heldViewportTraversal === fired) {
+                heldViewportTraversal = null
+                action()
+            }
+        }
+        heldViewportTraversal = registration
+        registration.start()
+    }
+
+    internal fun cancelClaimedIdlePreview() {
+        if (claimedIdleBody != null && claimedIdleBody === passiveBody) retireSwipeDocument()
+    }
+
+    internal fun hasSubmittedIdleNext(): Boolean {
+        val work = idleNext ?: return false
+        if (work.body == null) return false
+        work.held = true
+        return true
+    }
+
+    internal fun cancelIdleNextPreview() {
+        val work = idleNext ?: return
+        idleNext = null
+        work.queued?.let { android.os.Looper.myQueue().removeIdleHandler(it) }
+        work.job?.cancel()
+        work.body?.release()
+    }
+
+    private fun IdleNext.ownsPage(): Boolean = pendingRow === row && !readerLoadStarted && !attachmentMetadataLoadFailed &&
+        !messageTopView.renderPlainFormat && row.messageReference == messageReference &&
+        view?.findViewById<FrameLayout>(R.id.reader_body_slot) === slot && slot.isAttachedToWindow &&
+        viewLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+        ReaderHtmlCache.shared.currentGeneration() == generation
+
+    private fun IdleNext.matchesPage(): Boolean = ownsPage() && slot.isLaidOut && !slot.isLayoutRequested &&
+        viewport.isLaidOut && !viewport.isLayoutRequested && viewport.scrollY == 0 &&
+        left == slot.left && top == slot.top && width == slot.width && height == viewport.height - slot.top
+
+    internal fun hasIdlePreviewLayout(): Boolean {
+        val root = view ?: return false
+        val slot = root.findViewById<FrameLayout>(R.id.reader_body_slot) ?: return false
+        val viewport = root.findViewById<View>(R.id.message_scrollview) ?: return false
+        return viewport.isLaidOut && !viewport.isLayoutRequested && viewport.scrollY == 0 &&
+            root.isLaidOut && !root.isLayoutRequested && slot.isLaidOut && !slot.isLayoutRequested &&
+            slot.width > 0 && viewport.height > slot.top
+    }
+
+    internal fun startIdleNextPreview(onDecline: () -> Unit = {}, ownerEligible: (Boolean) -> Boolean): Boolean {
+        val root = view ?: return false
+        val row = pendingRow ?: return false
+        if (idleNext != null || swipeRequest != null || passiveBody != null || !row.isEligibleForReaderSwipeSpare()) return false
+        val slot = root.findViewById<FrameLayout>(R.id.reader_body_slot)
+        val pool = ReaderWebViewPool.from(root.context) ?: return false
+        // The scroll viewport ends above compact actions and the download remainder.
+        // Its unpadded content column places the body slot directly below the header.
+        val viewport = root.findViewById<View>(R.id.message_scrollview)
+        val work = IdleNext(row, ReaderHtmlCache.shared.currentGeneration(), slot, viewport, slot.width, viewport.height - slot.top)
+        if (!pool.hasReady || work.width <= 0 || work.height <= 0 || !work.matchesPage()) return false
+        idleNext = work
+        fun current() = idleNext === work && ownerEligible(work.held) && work.matchesPage()
+        fun decline() {
+            if (idleNext !== work) return
+            cancelIdleNextPreview()
+            onDecline()
+        }
+        fun idle(action: () -> Unit) {
+            work.queued = android.os.MessageQueue.IdleHandler {
+                work.queued = null
+                if (current() && pool.hasReady) action() else decline()
+                false
+            }.also { android.os.Looper.myQueue().addIdleHandler(it) }
+        }
+        idle {
+            work.job = viewLifecycleOwner.lifecycleScope.launch {
+                val doc = loadCurrentSwipeDocument(::current) { neighborFactory.neighborDocument(messageReference, row.databaseId, work.generation) }
+                val policy = doc?.imagePolicy
+                if (doc == null || policy == null || !current()) {
+                    decline()
+                    return@launch
+                }
+                idle present@{
+                    if (neighborFactory.currentPressedAccount(policy) !== row.account) {
+                        decline()
+                        return@present
+                    }
+                    val renderer = pool.acquireReady(slot.context) ?: run { decline(); return@present }
+                    val body = SwipeDocumentPresentation(pool, renderer, slot)
+                    work.body = body
+                    work.policy = policy
+                    work.html = doc.html
+                    try {
+                        body.bindPredicted(doc.html, readerConfig, work.height, {
+                            (idleNext === work && work.ownsPage()) || (claimedIdleBody === body && passiveBody === body && work.ownsPage() &&
+                                (parentFragment as? MessageViewContainerFragment)?.isSwipeTarget(messageReference) == true)
+                        }) {}
+                    } catch (_: RuntimeException) {
+                        decline()
+                    }
+                }
+            }
+        }
+        return true
+    }
+
+    internal fun claimIdleNextPreview(reference: MessageReference, mayReveal: (() -> Boolean)?): Boolean {
+        val work = idleNext ?: return false
+        val body = work.body ?: return false
+        val policy = work.policy ?: return false
+        val parent = parentFragment as? MessageViewContainerFragment ?: return false
+        if (reference != messageReference || (mayReveal != null && !parent.isSwipeTarget(reference)) || !work.ownsPage() ||
+            neighborFactory.currentPressedAccount(policy) !== work.row.account) return false
+        idleNext = null
+        if (mayReveal != null) swipeRequest = SwipeDocumentRequest(work.row, work.generation)
+        passiveOwner = PassiveOwner(work.row, work.generation, policy.messagePartId)
+        passiveBody = body
+        claimedIdleBody = body
+        if (mayReveal != null) {
+            val root = checkNotNull(view)
+            val slot = work.slot
+            val viewport = work.viewport
+            recoverHeldViewport(body, root, slot, viewport, checkNotNull(work.html),
+                android.graphics.Rect(work.left, work.top, work.left + work.width, work.top + work.height),
+                predicted = true, mayReveal = mayReveal,
+            ) {
+                parent.isSwipeTarget(reference) && work.ownsPage() && neighborFactory.currentPressedAccount(policy) === work.row.account
+            }
+        }
+        return true
+    }
+
+    private fun recoverHeldViewport(
+        body: SwipeDocumentPresentation,
+        root: View,
+        slot: FrameLayout,
+        viewport: View,
+        html: String,
+        initialBounds: android.graphics.Rect,
+        predicted: Boolean,
+        mayReveal: () -> Boolean,
+        ownsSource: () -> Boolean,
+    ) {
+        var staged = body
+        var bounds = initialBounds
+        var attempts = 0
+        fun ownsHeld() = passiveBody === staged && (!predicted || claimedIdleBody === staged) && ownsSource()
+        fun ready() = ownsHeld() && mayReveal() && root.isShown && slot.isShown && slot.isLaidOut &&
+            !slot.isLayoutRequested && !root.isLayoutRequested && viewport.isLaidOut &&
+            !viewport.isLayoutRequested && viewport.scrollY == 0 && slot.width > 0 && viewport.height > slot.top
+        fun matches(rect: android.graphics.Rect) = slot.left == rect.left && slot.top == rect.top &&
+            slot.right == rect.right && viewport.height == rect.bottom
+        fun waitForLayout() {
+            if (!ownsHeld() || attempts >= 3) return
+            awaitHeldViewport(slot) {
+                attempts++
+                if (ready()) {
+                    if (!matches(bounds)) {
+                        // Reuse the held renderer without a pool reset. The resized document stays hidden
+                        // until a new visual fence confirms this exact layout and source.
+                        val pool = ReaderWebViewPool.from(root.context)
+                        val renderer = pool?.let(staged::takeForSelected)
+                        if (pool != null && renderer != null) {
+                            bounds = android.graphics.Rect(slot.left, slot.top, slot.right, viewport.height)
+                            staged = SwipeDocumentPresentation(pool, renderer, slot)
+                            passiveBody = staged
+                            if (predicted) claimedIdleBody = staged
+                            try {
+                                staged.bindPredicted(html, readerConfig, bounds.height(), ::ownsHeld) {}
+                            } catch (_: RuntimeException) {
+                                retireSwipeDocument()
+                            }
+                        }
+                    }
+                    if (ownsHeld()) {
+                        val requestedBody = staged
+                        val requestedBounds = bounds
+                        requestedBody.revealAfterFreshFence(
+                            { staged === requestedBody && ready() && matches(requestedBounds) },
+                            ::waitForLayout,
+                        )
+                    }
+                } else if (ownsHeld()) {
+                    waitForLayout()
+                }
+            }
+        }
+        waitForLayout()
+    }
+
     private var swipeJob: Job? = null
     private var swipeRequest: SwipeDocumentRequest? = null
     private var passiveBody: SwipeDocumentPresentation? = null
@@ -680,20 +931,39 @@ class MessageViewFragment :
                 decline()
                 return@launch
             }
-            document.imagePolicy?.let(container::publishPreparedImagePolicy)
-            val renderer = pool.acquireReady(slot.context) ?: run {
-                decline()
-                return@launch
-            }
-            val body = SwipeDocumentPresentation(pool, renderer, slot)
-            passiveBody = body
-            passiveOwner = PassiveOwner(row, generation, document.messagePartId)
-            try {
-                body.bind(document.html, readerConfig, (root.height - slot.top).coerceAtLeast(1)) {
-                    current() && document.imagePolicy?.let(::validPolicy) != false
+            val viewport = root.findViewById<View>(R.id.message_scrollview)
+            fun ownsSource() = current() && document.imagePolicy?.let(::validPolicy) != false
+            fun layoutReady() = root.isLaidOut && slot.isLaidOut && viewport != null && viewport.isLaidOut &&
+                !root.isLayoutRequested && !slot.isLayoutRequested && !viewport.isLayoutRequested &&
+                viewport.scrollY == 0 && slot.width > 0 && viewport.height > slot.top
+            fun mount() {
+                if (!ownsSource() || !layoutReady() || viewport == null) {
+                    decline()
+                    return
                 }
-            } catch (failure: RuntimeException) {
-                decline()
+                val bounds = android.graphics.Rect(slot.left, slot.top, slot.right, viewport.height)
+                document.imagePolicy?.let(container::publishPreparedImagePolicy)
+                val renderer = pool.acquireReady(slot.context) ?: run { decline(); return }
+                val body = SwipeDocumentPresentation(pool, renderer, slot)
+                passiveBody = body
+                passiveOwner = PassiveOwner(row, generation, document.messagePartId)
+                try {
+                    body.bindHeld(document.html, readerConfig, bounds.height(), ::ownsSource, {
+                        layoutReady() && root.isShown && slot.isShown && slot.left == bounds.left &&
+                            slot.top == bounds.top && slot.right == bounds.right && viewport.height == bounds.bottom
+                    }) {
+                        recoverHeldViewport(body, root, slot, viewport, document.html, bounds,
+                            predicted = false, mayReveal = { true }, ownsSource = ::ownsSource)
+                    }
+                } catch (_: RuntimeException) {
+                    decline()
+                }
+            }
+            if (layoutReady()) {
+                mount()
+            } else {
+                // Envelope binding or a footer update may have a traversal outstanding. No lease is checked out yet.
+                awaitHeldViewport(root, ::mount)
             }
         }
         swipeJob = job
@@ -710,10 +980,11 @@ class MessageViewFragment :
         if (message !== local || local.accountId != messageReference.accountId ||
             local.folder.databaseId != messageReference.folderId || local.uid != messageReference.uid ||
             local.databaseId != owner.row.databaseId || local.messagePartId != owner.messagePartId ||
-            accountManager.findById(messageReference.accountId) != owner.row.account ||
             ReaderHtmlCache.shared.currentGeneration() != owner.generation ||
             info.isMessageIncomplete || info.cryptoResultAnnotation != null || !info.attachments.isNullOrEmpty() ||
             !messageTopView.isSelectedReader() || messageTopView.renderPlainFormat) return null
+        // Optional reuse must not wait behind an account write. Selected content still binds normally.
+        if (accountManager.tryGetLoadedAccount(messageReference.accountId) !== owner.row.account) return null
         val selectedRenderer = passiveBody?.takeForSelected(pool) ?: return null
         passiveBody = null
         retireSwipeDocument()
@@ -724,6 +995,10 @@ class MessageViewFragment :
     }
 
     internal fun retireSwipeDocument() {
+        cancelIdleNextPreview()
+        claimedIdleBody = null
+        heldViewportTraversal?.cancel()
+        heldViewportTraversal = null
         clearSwipeReset()
         cancelSwipeMountRetry?.invoke()
         swipeJob?.cancel()
@@ -877,6 +1152,7 @@ class MessageViewFragment :
 
     override fun onDestroyView() {
         if (::messageTopView.isInitialized) {
+            messageTopView.clearFirstGeometryTrace()
             messageTopView.onImageConsentMenuChanged = null
             messageTopView.onFooterNavigation = null
             messageTopView.setCompactActions(false)
@@ -924,6 +1200,7 @@ class MessageViewFragment :
         trace?.mark("selected-loader-start")
         messageTopView.onDocumentReadyForDraw = ::retireSwipeDocument
         messageTopView.onDocumentInvalidated = {
+            if (bodyPresented) parent?.interruptIdleNextPreview(keepSubmitted = false)
             bodyPresented = false
             emptyWindowPresented = false
         }
@@ -1949,7 +2226,10 @@ class MessageViewFragment :
     }
 
     internal fun pauseSelectedFrame() {
-        if (view != null && ::messageTopView.isInitialized) messageTopView.pauseSelectedFrame()
+        if (view != null && ::messageTopView.isInitialized) {
+            messageTopView.clearFirstGeometryTrace()
+            messageTopView.pauseSelectedFrame()
+        }
     }
 
     internal fun onReaderSelected() {

@@ -15,6 +15,35 @@ class HtmlHeadPrefixProviderTest {
     }
 
     @Test
+    fun emptyHeadStylesKeepTheSameReaderGutterAsUnstyledProse() {
+        val processor = HtmlProcessor(emptySet(), withPrefix)
+        val marker = "data-email-reader-prose"
+        val paragraph = "<p>Meet at noon.</p>"
+        fun body(head: String, content: String = paragraph, bodyAttrs: String = "") =
+            org.jsoup.Jsoup.parse(processor.processForDisplay("<head>$head</head><body$bodyAttrs>$content</body>")).body()
+
+        val empty = "<style></style>"
+        // Verify conservative controls first, so the baseline failure identifies the new case.
+        for (head in listOf("<style media='print'></style>", "<style media='print'>p{margin:1em}</style>",
+            "<style>p { margin-left: 2em }</style>", "<style>/* sender sheet */</style>",
+            empty.repeat(17), "<style>" + " ".repeat(8193) + "</style>")) {
+            assertFalse(body(head).hasAttr(marker))
+        }
+        val spacing = "margin:0 20px;padding:0 12px"
+        val authored = body(empty, bodyAttrs = " style='$spacing'")
+        assertFalse(authored.hasAttr(marker))
+        assertEquals(spacing, authored.attr("style"))
+        val table = body(empty, "<table width='100%'><tr><td>Full width</td></tr></table>")
+        assertTrue(table.select("[$marker]").isEmpty())
+        assertEquals("100%", table.selectFirst("table")!!.attr("width"))
+        for (head in listOf("", empty, "<style>   </style>")) {
+            val plain = body(head)
+            assertTrue("Ordinary prose must retain its reader gutter for head [$head]", plain.hasAttr(marker))
+            assertFalse(plain.hasAttr("style"))
+        }
+    }
+
+    @Test
     fun `neutral newsletter table paper carries dark roles without changing authored layout or MIME links`() {
         val html = """
             <html><head><meta name="color-scheme" content="light dark"></head><body>

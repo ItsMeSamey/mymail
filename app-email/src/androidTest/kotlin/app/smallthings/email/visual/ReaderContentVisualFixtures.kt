@@ -88,11 +88,14 @@ object ReaderContentVisualFixtures {
     const val inlinePaperId = "reader-content-inline-paper"
     const val darkMediaPaperId = "reader-content-dark-media-paper"
     const val noInsetPaperId = "reader-content-inline-paper-no-inset"
+    const val emptyStyleProseId = "reader-content-empty-style-prose"
+    const val emptyStyleSpacingId = "reader-content-empty-style-spacing"
+    val emptyStyleIds = setOf(emptyStyleProseId, emptyStyleSpacingId)
     val paperIds = setOf(classPaperId, inlinePaperId, darkMediaPaperId, noInsetPaperId)
     val ids: Set<String> = setOf(
         "reader-content-plain", "reader-content-html", attachmentRecoveryId, newsletterId, newsletterCardId, blockedImageId,
         proseResetId, proseInsetControlId,
-    ) + paperIds
+    ) + paperIds + emptyStyleIds
     val proseIds = setOf(proseResetId, proseInsetControlId)
 
     fun create(
@@ -103,7 +106,7 @@ object ReaderContentVisualFixtures {
         badgeColor: Int? = null,
     ): Session {
         requireMainThread()
-        require(id in ids && (id == attachmentRecoveryId || id == newsletterId || id == newsletterCardId || id == blockedImageId || id in proseIds || id in paperIds) == (extractedInfo != null))
+        require(id in ids && (id == attachmentRecoveryId || id == newsletterId || id == newsletterCardId || id == blockedImageId || id in proseIds || id in paperIds || id in emptyStyleIds) == (extractedInfo != null))
         val session = Session(host, id, extractedInfo, stressPlainWrapping, badgeColor)
         try {
             session.start()
@@ -518,6 +521,21 @@ object ReaderContentVisualFixtures {
             .create(HtmlSettings(useDarkMode = dark, useFixedWidthFont = false))
         return extractor.extractMessageForView(message, null, false).also {
             check(!it.isMessageIncomplete && it.attachments.orEmpty().isEmpty() && it.hasExternalImages)
+        }
+    }
+
+    internal fun extractEmptyStyleProse(id: String, dark: Boolean): MessageViewInfo {
+        require(id in emptyStyleIds)
+        val authored = if (id == emptyStyleSpacingId) " style='margin:0 20px;padding:0 12px'" else ""
+        val message = readerMessage(html = true).apply {
+            setFlag(Flag.X_DOWNLOADED_FULL, true)
+            body = TextBody("<!doctype html><html><head><style></style></head><body$authored>" +
+                "<p style='text-align:left'>MMMM left</p><p style='text-align:right'>Right MMMM</p></body></html>")
+        }
+        val extractor = GlobalContext.get().get<MessageViewInfoExtractorFactory>()
+            .create(HtmlSettings(useDarkMode = dark, useFixedWidthFont = false))
+        return extractor.extractMessageForView(message, null, false).also {
+            check(!it.isMessageIncomplete && it.attachments.orEmpty().isEmpty() && !it.hasExternalImages)
         }
     }
 

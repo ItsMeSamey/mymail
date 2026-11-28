@@ -44,15 +44,19 @@ class PerformanceRoutesTest {
         check(args.getString("visualFixtureScope") == "isolated-demo-performance")
         check(args.getString("visualSourceRevision")?.matches(Regex("[a-f0-9]{40}")) == true)
         val id = checkNotNull(args.getString("visualFixture"))
-        val mail = PerfMail.values().singleOrNull { "perf-reader-" + it.name.lowercase() == id }
+        val backDifferent = id == "perf-reader-back-different"
+        val mail = if (backDifferent) PerfMail.BACK_A else PerfMail.values().singleOrNull {
+            it !in PerfMail.backRows && "perf-reader-" + it.name.lowercase() == id
+        }
         val settingsFromInbox = id == "perf-settings-from-inbox"
         check(mail != null || id == "perf-settings" || settingsFromInbox)
         val settingsSampling = args.getString("visualSettingsSampling")
         check(settingsSampling == null || (id == "perf-settings" && settingsSampling in setOf("main-stack", "art-method", "account-layout-calls")))
         val readerTiming = args.getString("visualReaderTiming")
         check(readerTiming == null || (mail != null && readerTiming in setOf("fast-open", "ready-idle", "touch-down-open")))
+        if (backDifferent) check(readerTiming == "touch-down-open" && args.getString("visualReaderSampling") == null)
         if (readerTiming == "touch-down-open") {
-            check(mail == PerfMail.PLAIN)
+            check(mail == PerfMail.PLAIN || backDifferent)
             check(context.checkSelfPermission(android.Manifest.permission.INTERNET) ==
                 android.content.pm.PackageManager.PERMISSION_DENIED)
         }
@@ -76,14 +80,15 @@ class PerformanceRoutesTest {
         val layoutCalls = if (settingsSampling == "account-layout-calls") AccountLayoutCallTrace(instrumentation, args) else null
         val trace: AutoCloseable? = artSamples ?: layoutCalls
         trace.use {
-            val session = HomeOverviewVisualFixtures.seed(context)
+            val session = HomeOverviewVisualFixtures.seed(context, populateInbox = !backDifferent)
             try {
-                mail?.seed(session)
+                if (backDifferent) BackDifferentTiming.seed(session) else mail?.seed(session)
                 IsolatedVisualDisplay.runIfRequested {
                     val capture = WindowCapture(instrumentation, { listOf(session.accountId.toString()) }, session::assertOwnedAccountsOnly)
                     PerfWindowFrames(capture, settingsTimingCohort = (readerSampling ?: settingsSampling)?.let { "$it-diagnostic" }, accountLayoutCalls = layoutCalls).use { frames ->
                         if (mail != null) {
                             val cohort = when {
+                                backDifferent -> BackDifferentTiming.COHORT
                                 preHome -> ReaderOpenTiming.PRE_HOME_COHORT
                                 readerSampling != null -> "fast-open-art-method-diagnostic"
                                 else -> readerTiming

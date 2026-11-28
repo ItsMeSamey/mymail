@@ -67,6 +67,8 @@ class ReaderContentCaptureTest {
         val newsletter = id == ReaderContentVisualFixtures.newsletterId || authoredCard
         val blockedImage = id == ReaderContentVisualFixtures.blockedImageId
         val paper = id in ReaderContentVisualFixtures.paperIds
+        val emptyStyle = id in ReaderContentVisualFixtures.emptyStyleIds
+        val compareCanvas = paper || emptyStyle
         val noInsetPaper = id == ReaderContentVisualFixtures.noInsetPaperId
         val prose = id in ReaderContentVisualFixtures.proseIds
         val largeText = args.getString("visualReaderLargeText") == "true"
@@ -79,7 +81,7 @@ class ReaderContentCaptureTest {
         }
         check(badgeColor == null || (largeText && id == "reader-content-plain"))
         check(!prose || largeText)
-        if (paper) check(IsolatedVisualDisplay.isActive() && (!largeText || noInsetPaper) && badgeColor == null &&
+        if (compareCanvas) check(IsolatedVisualDisplay.isActive() && (!largeText || noInsetPaper) && badgeColor == null &&
             !args.getString("visualRouteNonce").isNullOrBlank())
         val systemScale = Resources.getSystem().configuration.fontScale
         if (largeText) {
@@ -90,7 +92,7 @@ class ReaderContentCaptureTest {
         }
         val appScale = instrumentation.targetContext.applicationContext.resources.configuration.fontScale
         val theme = when {
-            recovery || newsletter || prose || blockedImage || paper -> {
+            recovery || newsletter || prose || blockedImage || compareCanvas -> {
                 check(IsolatedVisualDisplay.isActive())
                 checkNotNull(args.getString("visualTheme"))
             }
@@ -99,7 +101,7 @@ class ReaderContentCaptureTest {
         }
         check(theme == null || theme == "light" || theme == "dark")
         if (largeText) assertInkOracleControls()
-        if (paper) assertLightBackdropControls()
+        if (compareCanvas) assertLightBackdropControls()
         VisualFixtureAdapter.assertEmptyFixture(instrumentation.targetContext)
         var fixture: ReaderContentVisualFixtures.Session? = null
         var attachmentRecovery: ReaderContentVisualFixtures.AttachmentRecovery? = null
@@ -114,7 +116,7 @@ class ReaderContentCaptureTest {
             }
         }
         val activity = IsolatedVisualDisplay.startActivity(Intent().apply {
-            val host = if (recovery || largeText || newsletter || blockedImage || paper) "NativeThemeFixtureActivity" else "VisualFixtureActivity"
+            val host = if (recovery || largeText || newsletter || blockedImage || compareCanvas) "NativeThemeFixtureActivity" else "VisualFixtureActivity"
             component = ComponentName(VisualFixtureAdapter.expectedPackage, "app.smallthings.email.visual.$host")
             if (theme != null) {
                 putExtra("visualCapture", true)
@@ -149,6 +151,7 @@ class ReaderContentCaptureTest {
             for (phase in phases) {
                 val info = when {
                     newsletter -> ReaderContentVisualFixtures.extractNewsletter(theme == "dark", bothEdges = largeText, authoredCard = authoredCard)
+                    emptyStyle -> ReaderContentVisualFixtures.extractEmptyStyleProse(id, theme == "dark")
                     paper -> ReaderContentVisualFixtures.extractWhiteSurface(id, theme == "dark")
                     blockedImage -> ReaderContentVisualFixtures.extractBlockedImage(theme == "dark", rtl = largeText)
                     prose -> ReaderContentVisualFixtures.extractProse(
@@ -180,7 +183,7 @@ class ReaderContentCaptureTest {
                     badgeColor != null -> "$id-badge-$badgeAccent-$theme"
                     largeText && theme == "dark" -> "$id-font-scale-2-dark"
                     largeText -> "$id-font-scale-2"
-                    newsletter || blockedImage || paper -> "$id-$theme"
+                    newsletter || blockedImage || compareCanvas -> "$id-$theme"
                     phase == null -> id
                     else -> "reader-attachment-${phase.suffix}-$theme"
                 }
@@ -245,13 +248,13 @@ class ReaderContentCaptureTest {
                 } else {
                     null
                 }
-                val messageBounds = if (newsletter || blockedImage || paper) {
+                val messageBounds = if (newsletter || blockedImage || compareCanvas) {
                     bodyBounds ?: capture.onMain { readerBodyBounds(activity, checkNotNull(fixture)) }
                 } else {
                     null
                 }
                 val png = capture.captureActivity(activity, captureId)
-                if (paper) {
+                if (compareCanvas) {
                     val ready = checkNotNull(fixture)
                     val bounds = checkNotNull(messageBounds)
                     val dark = theme == "dark"
@@ -278,7 +281,19 @@ class ReaderContentCaptureTest {
                         }
                     } else null
                     capture.onMain { check(web.alpha == 1f && ready.isReady() && bounds == readerBodyBounds(activity, ready)) }
-                    val paperWitness = whiteSurfacePixels(png, reference, bounds, palette, dark, media)
+                    val paperWitness = if (emptyStyle) {
+                        val native = checkNotNull(reference)
+                        val witness = backdropPixels(bodySample(png, bounds), bodySample(native, bounds), bounds, palette, dark) {
+                            reportBackdrop(it, png, native)
+                        }
+                        val expectedCssPx = if (id == ReaderContentVisualFixtures.emptyStyleSpacingId) 32 else 16
+                        val density = activity.resources.displayMetrics.density
+                        val (left, right) = measureInkGutters(png, bounds, palette)
+                        // Rasterized glyphs include a small side bearing beyond the CSS box.
+                        val range = ((expectedCssPx - 2) * density).roundToInt()..((expectedCssPx + 4) * density).roundToInt()
+                        check(left in range && right in range) { "Expected ${expectedCssPx}px CSS inset; saw $left/$right device px" }
+                        witness.put("readerOnSurfaceArgb", palette.foreground).put("expectedCssPx", expectedCssPx).put("leftGutterPx", left).put("rightGutterPx", right)
+                    } else whiteSurfacePixels(png, reference, bounds, palette, dark, media)
                     if (noInsetPaper) {
                         if (largeText) capture.onMain { check(web.layoutDirection == View.LAYOUT_DIRECTION_RTL) }
                         val ink = if (dark) palette else palette.copy(foreground = Color.BLACK)
@@ -289,7 +304,7 @@ class ReaderContentCaptureTest {
                         paperWitness.put("leftGutterPx", left).put("rightGutterPx", right)
                     }
                     instrumentation.sendStatus(0, Bundle().apply {
-                        putString("readerWhiteSurfaceWitness", paperWitness.put("id", id).put("theme", theme)
+                        putString(if (emptyStyle) "readerEmptyStyleWitness" else "readerWhiteSurfaceWitness", paperWitness.put("id", id).put("theme", theme)
                             .put("capture", png.name).put("nativeReference", reference?.name ?: JSONObject.NULL).toString())
                     })
                 }
@@ -443,7 +458,7 @@ class ReaderContentCaptureTest {
                             fixture?.close()
                         } finally {
                             activity.viewModelStore.clear()
-                            if (paper && IsolatedVisualDisplay.isActive()) {
+                            if (compareCanvas && IsolatedVisualDisplay.isActive()) {
                                 IsolatedVisualDisplay.retirePaperHostOnClose(activity)
                             } else {
                                 activity.finish()
@@ -738,7 +753,7 @@ class ReaderContentCaptureTest {
         val shade = Color.rgb(243, 243, 243)
         val reference = IntArray(bounds.width() * bounds.height()) { if (it % 2 == 0) shade else fill }
         val palette = InkPalette(fill, Color.BLACK)
-        fun canvas(background: IntArray) = background.copyOf().apply { this.fill(Color.BLACK, 16, 24) }
+        fun canvas(background: IntArray) = background.copyOf().apply { java.util.Arrays.fill(this, 16, 24, Color.BLACK) }
         fun checkSample(actual: IntArray, native: IntArray) = backdropPixels(actual, native, bounds, palette, false) {}
         val flat = IntArray(reference.size) { fill }
         checkSample(canvas(reference), reference)

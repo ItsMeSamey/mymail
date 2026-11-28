@@ -34,6 +34,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.compat.core.ui.legacy.theme2.common.R as ThemeR
 import app.smallthings.email.compat.core.android.common.contact.ContactPermissionResolver
@@ -91,6 +92,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -165,6 +167,77 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun readerGeometryTraceRecordsOnePairPerPhaseAndDiscardsAnUnselectedView() = exercise {
+        val selection = Any()
+        val phases = mutableListOf<String>()
+        ReaderOpenQaTrace.observeForQa { owner, phase, _, _, _ ->
+            if (owner !== selection) return@observeForQa
+            phases += phase
+        }
+        try {
+            fun trace(): ReaderOpenQaTrace.Trace {
+                ReaderOpenQaTrace.setSelectionForQa(selection)
+                return checkNotNull(ReaderOpenQaTrace.takeSelection())
+            }
+
+            fun measure(width: Int, height: Int) {
+                top.forceLayout()
+                top.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+            }
+
+            top.setCompactActions(true)
+            var active = false
+            top.traceFirstGeometry(trace(), isActive = { active }) { true }
+            measure(318, 479)
+            top.layout(0, 0, 318, 479)
+            assertTrue(phases.isEmpty())
+            active = true
+            measure(319, 480)
+            top.layout(0, 0, 319, 480)
+            val first = phases.toList()
+            assertEquals("selected-first-measure-start", first.first())
+            assertEquals(listOf("selected-first-measure-complete", "selected-first-layout-start",
+                "selected-first-layout-complete"), first.takeLast(3))
+            assertEquals(listOf("reader-detached-remainder-probe-start", "reader-detached-remainder-probe-complete"),
+                first.filter { it.startsWith("reader-detached-remainder-probe") })
+            assertEquals(listOf("reader-parent-first-measure-start", "reader-parent-first-measure-complete"),
+                first.filter { it.startsWith("reader-parent-first-measure") })
+            assertEquals(2, first.count { "-action-strip-probe-" in it })
+            measure(320, 481)
+            top.layout(0, 0, 320, 481)
+            assertEquals(first, phases)
+
+            var selected = true
+            top.traceFirstGeometry(trace(), isActive = { true }) { selected }
+            measure(320, 482)
+            val beforeDeactivation = phases.toList()
+            selected = false
+            top.layout(0, 0, 320, 482)
+            selected = true
+            measure(320, 483)
+            top.layout(0, 0, 320, 483)
+            assertEquals(beforeDeactivation, phases)
+
+            top.traceFirstGeometry(trace(), isActive = { true }) { true }
+            reader.pauseSelectedFrame()
+            measure(320, 484)
+            top.layout(0, 0, 320, 484)
+            assertEquals(beforeDeactivation, phases)
+
+            ReaderOpenQaTrace.observeForQa { _, _, _, _, _ -> throw IllegalStateException("observer failure") }
+            top.traceFirstGeometry(trace(), isActive = { true }) { true }
+            measure(320, 485)
+            top.layout(0, 0, 320, 485)
+            assertEquals(485, top.measuredHeight)
+            assertEquals(485, top.height)
+        } finally {
+            top.clearFirstGeometryTrace()
+            ReaderOpenQaTrace.observeForQa(null)
+        }
+    }
+
+    @Test
     fun selectedReaderReturnsUnavailableCryptoPromptToLoader() = exercise {
         ReflectionHelpers.setField(reader, "isActive", true)
         val sender = mock<IntentSender>()
@@ -218,8 +291,27 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         val context = object : android.content.ContextWrapper(host), ReaderWebViewPool.Owner {
             override val readerWebViewPool = pool
         }
-        val root = FrameLayout(context).apply {
-            addView(FrameLayout(context).apply { id = R.id.reader_body_slot })
+        val mountedTop = top
+        (mountedTop.parent as android.view.ViewGroup).removeView(mountedTop)
+        val root = FrameLayout(context).apply { addView(mountedTop) }
+        host.setContentView(root)
+        val viewport = top.findViewById<View>(R.id.message_scrollview)
+        val slot = top.findViewById<View>(R.id.reader_body_slot)
+        fun traverse(width: Int) {
+            val exact = View.MeasureSpec.EXACTLY
+            // A reparented subtree can retain measure caches from its earlier identical bounds.
+            top.forceLayout()
+            viewport.forceLayout()
+            (slot.parent as View).forceLayout()
+            slot.forceLayout()
+            root.forceLayout()
+            root.measure(View.MeasureSpec.makeMeasureSpec(width, exact), View.MeasureSpec.makeMeasureSpec(480, exact))
+            root.layout(0, 0, width, 480)
+            root.viewTreeObserver.dispatchOnPreDraw()
+            assertTrue("Owned viewport laidOut=${viewport.isLaidOut} height=${viewport.height}; " +
+                "body laidOut=${slot.isLaidOut} top=${slot.top} height=${slot.height}; " +
+                "page=${top.width}x${top.height} root=${root.width}x${root.height}",
+                viewport.isLaidOut && slot.isLaidOut && viewport.height > slot.top)
         }
         val parent = mock<MessageViewContainerFragment> { on { isSwipeTarget(reference) }.thenReturn(true) }
         val page = spy(reader)
@@ -230,10 +322,20 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         whenever(row.account).thenReturn(account)
         whenever(row.folderId).thenReturn(reference.folderId)
         whenever(row.databaseId).thenReturn(317L)
+        whenever(row.messageReference).thenReturn(reference)
+        whenever(row.uniqueId).thenReturn(17L)
+        whenever(row.threadCount).thenReturn(1)
+        whenever(row.subject).thenReturn("Late neighboring message")
+        whenever(row.displayName).thenReturn("Local sender")
+        whenever(row.previewText).thenReturn("Local pending excerpt")
+        top.isSelectedReader = { false }
+        // Bind the real pending header/excerpt before requesting work in the synthetic late lifecycle.
+        // This test isolates the renderer-start hook and leaves the independent envelope worker inactive.
+        page.refreshLoadingHeader(MessageListInfo(listOf(row), false, false, false, false))
         ReflectionHelpers.setField(page, "pendingRow", row)
         top.renderPlainFormat = false
         try {
-            if (layoutFirst) root.layout(0, 0, 320, 480)
+            if (layoutFirst) traverse(320)
             assertFalse(page.prepareSwipeDocument())
             assertFalse(page.prepareSwipeDocument())
             verify(parent, never()).prioritizeSwipeRenderer(any())
@@ -241,9 +343,9 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
             owner.registry.currentState = Lifecycle.State.STARTED
             if (!layoutFirst) {
                 verify(parent, never()).prioritizeSwipeRenderer(any())
-                root.layout(0, 0, 320, 480)
+                traverse(320)
             }
-            root.layout(0, 0, 321, 480)
+            traverse(321)
             val expectedReference = reference
             verify(parent, times(if (retire) 0 else 1)).prioritizeSwipeRenderer(
                 argThat { this.reference == expectedReference && databaseId == 317L },
@@ -257,7 +359,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
 
     private enum class HeldRowCase {
         READING, DISPLAYED, REPEATED, CANCEL, REPLACED, OLD_GENERATION, ENCRYPTED, STALE_POLICY, LATE_CANCEL,
-        DIRECT_BIND, UNPROJECTABLE, NEW_GESTURE,
+        DIRECT_BIND, UNPROJECTABLE, NEW_GESTURE, IDLE_READ, IDLE_CANCEL, IDLE_CLAIM, IDLE_DIRECT, IDLE_RESIZE, LAYOUT_OFFER, LAYOUT_INPUT, FENCE_RESIZE, FOOTER_HEIGHT, FOOTER_FENCE, HELD_HEIGHT, HELD_FENCE,
     }
 
     @Test
@@ -300,15 +402,249 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         checkHeldRow(HeldRowCase.UNPROJECTABLE)
     }
 
-    private fun Session.checkHeldRow(mode: HeldRowCase) {
-        // Robolectric has no AndroidX provider for the optional darkening API. Keep the real renderer,
-        // source read, navigation and image policy; physical QA owns provider darkening qualification.
-        org.mockito.Mockito.mockStatic(androidx.webkit.WebViewFeature::class.java).use {
-            checkHeldRowWithHostProvider(mode)
+    @Test
+    fun untouchedAdjacentPreviewReadsAtIdleAndKeepsTheExcerptUntilGesture() = exercise {
+        checkHeldRow(HeldRowCase.IDLE_READ)
+    }
+
+    @Test
+    fun inputDuringIdlePreviewReadCannotTakeTheSpare() = exercise {
+        checkHeldRow(HeldRowCase.IDLE_CANCEL)
+    }
+
+    @Test
+    fun submittedIdlePreviewCanTransferOnDirectionBeforeItsFirstFence() = exercise { checkHeldRow(HeldRowCase.IDLE_CLAIM) }
+
+    @Test
+    fun submittedIdlePreviewCanTransferToDirectSelectionWithoutGestureOwnership() = exercise { checkHeldRow(HeldRowCase.IDLE_DIRECT) }
+
+    @Test
+    fun optionalSelectedRendererAdoptionReturnsWhileAccountLockIsHeld() = exercise {
+        checkHeldRow(HeldRowCase.IDLE_DIRECT, checkAdoptionContention = true)
+    }
+
+    @Test
+    fun changedHeldViewportRebindsSubmittedForecastOnSameRenderer() = exercise { checkHeldRow(HeldRowCase.IDLE_RESIZE) }
+
+    @Test
+    fun firstPresentedPageMountsLocalNeighborAfterLayoutAndFreshIdles() = exercise { checkHeldRow(HeldRowCase.LAYOUT_OFFER) }
+
+    @Test
+    fun inputBeforeNeighborLayoutCancelsFirstPageOffer() = exercise { checkHeldRow(HeldRowCase.LAYOUT_INPUT) }
+
+    @org.robolectric.annotation.Implements(android.webkit.WebView::class)
+    class DelayedViewportFence : org.robolectric.shadows.ShadowWebView() {
+        val callbacks = mutableMapOf<Long, android.webkit.WebView.VisualStateCallback>()
+
+        @org.robolectric.annotation.Implementation(methodName = "postVisualStateCallback")
+        protected fun recordViewportFence(id: Long, callback: android.webkit.WebView.VisualStateCallback) {
+            callbacks[id] = callback
         }
     }
 
-    private fun Session.checkHeldRowWithHostProvider(mode: HeldRowCase) {
+    @Test
+    @org.robolectric.annotation.Config(shadows = [DelayedViewportFence::class])
+    fun completedResizeBetweenRequestedFenceAndCallbackKeepsStalePixelsHidden() = exercise {
+        checkHeldRow(HeldRowCase.FENCE_RESIZE)
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "en-rUS-w320dp-h1600dp-notnight-mdpi")
+    fun predictedDocumentHeightEndsAtMountedCompactFooter() = exercise {
+        checkHeldRow(HeldRowCase.FOOTER_HEIGHT)
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "en-rUS-w320dp-h1600dp-notnight-mdpi", shadows = [DelayedViewportFence::class])
+    fun mountedFooterResizeInvalidatesPendingPromotionFenceAtConstantPageHeight() = exercise {
+        checkHeldRow(HeldRowCase.FOOTER_FENCE)
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "en-rUS-w320dp-h1600dp-notnight-mdpi", shadows = [DelayedViewportFence::class])
+    fun unpredictedSwipeMeasuresCurrentFooterViewportAfterMimeRead() = exercise {
+        checkHeldRow(HeldRowCase.HELD_HEIGHT)
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "en-rUS-w320dp-h1600dp-notnight-mdpi", shadows = [DelayedViewportFence::class])
+    fun unpredictedSwipeRejectsFooterResizeAtVisualFenceAndReusesTheLease() = exercise {
+        checkHeldRow(HeldRowCase.HELD_FENCE)
+    }
+
+    @Test
+    fun retiredHeldTraversalInDispatchSnapshotCannotRemoveItsSuccessor() = exercise {
+        val viewport = top.findViewById<View>(R.id.message_scrollview)
+        val slot = top.findViewById<FrameLayout>(R.id.reader_body_slot)
+        fun layoutPage() {
+            val exact = View.MeasureSpec.EXACTLY
+            top.measure(View.MeasureSpec.makeMeasureSpec(320, exact), View.MeasureSpec.makeMeasureSpec(1000, exact))
+            top.layout(0, 0, 320, 1000)
+        }
+        layoutPage()
+        val bounds = android.graphics.Rect(slot.left, slot.top, slot.right, viewport.height)
+        assertTrue(slot.isShown && bounds.width() > 0 && bounds.height() > 0)
+        val first = mock<SwipeDocumentPresentation>()
+        val second = mock<SwipeDocumentPresentation>()
+        val eligible: () -> Boolean = { true }
+        val recover = MessageViewFragment::class.java.declaredMethods.single { it.name == "recoverHeldViewport" }
+        recover.isAccessible = true
+        fun register(body: SwipeDocumentPresentation) {
+            ReflectionHelpers.setField(reader, "passiveBody", body)
+            recover.invoke(reader, body, top, slot, viewport, "<p>local</p>", bounds, false, eligible, eligible)
+        }
+        val observer = slot.viewTreeObserver
+        val handoff = object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                observer.removeOnPreDrawListener(this)
+                reader.retireSwipeDocument()
+                register(second)
+                return true
+            }
+        }
+        try {
+            observer.addOnPreDrawListener(handoff)
+            register(first)
+            observer.dispatchOnPreDraw()
+            verify(first).release()
+            verify(first, never()).revealAfterFreshFence(any(), any())
+            verify(second, never()).revealAfterFreshFence(any(), any())
+            layoutPage()
+            observer.dispatchOnPreDraw()
+            verify(second).revealAfterFreshFence(any(), any())
+        } finally {
+            observer.removeOnPreDrawListener(handoff)
+            reader.retireSwipeDocument()
+        }
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "en-rUS-w320dp-h960dp-notnight-mdpi")
+    fun temporarilyDetachedHeldPageRearmsOnlyTheCurrentTraversalOnReattach() = exercise {
+        val content = top.parent as android.view.ViewGroup
+        val params = top.layoutParams
+        val slot = top.findViewById<FrameLayout>(R.id.reader_body_slot)
+        val viewport = top.findViewById<View>(R.id.message_scrollview)
+        fun layoutPage() {
+            val exact = View.MeasureSpec.EXACTLY
+            assertEquals(320, content.width)
+            assertEquals(960, content.height)
+            // Reattach clears descendant layout state; equal parent bounds can reuse cached measures.
+            for (v in listOf(content, top, viewport, slot.parent as View, slot)) v.forceLayout()
+            content.measure(View.MeasureSpec.makeMeasureSpec(content.width, exact),
+                View.MeasureSpec.makeMeasureSpec(content.height, exact))
+            content.layout(content.left, content.top, content.right, content.bottom)
+            assertTrue("Page ${top.width}x${top.height} shown=${top.isShown} requested=${top.isLayoutRequested}",
+                top.isShown && top.isLaidOut && !top.isLayoutRequested)
+            assertTrue("Viewport ${viewport.width}x${viewport.height} laidOut=${viewport.isLaidOut} " +
+                "requested=${viewport.isLayoutRequested} scrollY=${viewport.scrollY}",
+                viewport.isLaidOut && !viewport.isLayoutRequested && viewport.scrollY == 0)
+            assertTrue("Slot ${slot.width}x${slot.height} laidOut=${slot.isLaidOut} requested=${slot.isLayoutRequested}",
+                slot.isShown && slot.isLaidOut && !slot.isLayoutRequested && slot.width > 0 && viewport.height > slot.top)
+        }
+        fun bounds() = android.graphics.Rect(slot.left, slot.top, slot.right, viewport.height)
+        fun pending(): Any? = ReflectionHelpers.getField(reader, "heldViewportTraversal")
+        fun frame(work: Any): Any? = ReflectionHelpers.getField(work, "frame")
+        layoutPage()
+        val recover = MessageViewFragment::class.java.declaredMethods.single { it.name == "recoverHeldViewport" }
+        recover.isAccessible = true
+        val eligible: () -> Boolean = { true }
+        fun register(body: SwipeDocumentPresentation): Any {
+            ReflectionHelpers.setField(reader, "passiveBody", body)
+            recover.invoke(reader, body, top, slot, viewport, "<p>local</p>", bounds(), false, eligible, eligible)
+            return checkNotNull(pending()).also { assertNotNull(frame(it)) }
+        }
+        val retired = mock<SwipeDocumentPresentation>()
+        val current = mock<SwipeDocumentPresentation>()
+        try {
+            val old = register(retired)
+            content.removeView(top)
+            assertFalse(slot.isAttachedToWindow)
+            assertNull(frame(old))
+            reader.retireSwipeDocument()
+            assertNull(pending())
+            content.addView(top, params)
+            layoutPage()
+            slot.viewTreeObserver.dispatchOnPreDraw()
+            verify(retired, never()).revealAfterFreshFence(any(), any())
+
+            val expectedBounds = bounds()
+            val work = register(current)
+            val originalFrame = checkNotNull(frame(work))
+            content.removeView(top)
+            assertFalse(slot.isAttachedToWindow)
+            assertSame(work, pending())
+            assertNull(frame(work))
+            content.addView(top, params)
+            assertTrue(slot.isAttachedToWindow)
+            assertSame(work, pending())
+            assertNotSame(originalFrame, checkNotNull(frame(work)))
+            layoutPage()
+            assertEquals(expectedBounds, bounds())
+            slot.viewTreeObserver.dispatchOnPreDraw()
+            assertNull("Eligible current traversal must have been consumed", pending())
+            slot.viewTreeObserver.dispatchOnPreDraw()
+            verify(current, times(1)).revealAfterFreshFence(any(), any())
+        } finally {
+            if (top.parent == null) content.addView(top, params)
+            reader.retireSwipeDocument()
+        }
+    }
+
+    private fun Session.checkHeldRow(mode: HeldRowCase, checkAdoptionContention: Boolean = false) {
+        // Robolectric has no AndroidX provider for the optional darkening API. Keep the real renderer,
+        // source read, navigation and image policy; physical QA owns provider darkening qualification.
+        org.mockito.Mockito.mockStatic(androidx.webkit.WebViewFeature::class.java).use {
+            checkHeldRowWithHostProvider(mode, checkAdoptionContention)
+        }
+    }
+
+    private fun Session.assertOptionalAdoptionDeclinesLockedOrReplacedAccount(
+        accounts: LegacyAccountManager,
+        adopt: () -> MessageWebView?,
+    ) {
+        val lock = java.util.concurrent.locks.ReentrantLock()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val leaving = CountDownLatch(1)
+        val writer = Thread {
+            lock.lock()
+            try {
+                entered.countDown()
+                // Watchdog releases a blocking baseline so it can reach the ownership assertion.
+                release.await(5, TimeUnit.SECONDS)
+            } finally {
+                leaving.countDown()
+                lock.unlock()
+            }
+        }
+        whenever(accounts.findById(account.id)).thenAnswer {
+            lock.lock()
+            try { account } finally { lock.unlock() }
+        }
+        whenever(accounts.tryGetLoadedAccount(account.id)).thenAnswer {
+            if (!lock.tryLock()) null else try { account } finally { lock.unlock() }
+        }
+        writer.start()
+        try {
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            val busy = adopt()
+            assertEquals("Optional renderer adoption did not return while the account lock was held", 1L, leaving.count)
+            assertNull(busy)
+        } finally {
+            release.countDown()
+            writer.join(5_000)
+        }
+        assertFalse(writer.isAlive)
+
+        val replacement = account.copy()
+        assertEquals(account, replacement)
+        assertNotSame(account, replacement)
+        whenever(accounts.tryGetLoadedAccount(account.id)).thenReturn(replacement)
+        assertNull("An equal account object from another publication cannot claim the staged lease", adopt())
+    }
+
+    private fun Session.checkHeldRowWithHostProvider(mode: HeldRowCase, checkAdoptionContention: Boolean) {
         // TestApp does not include the app's theme resource provider.
         loadKoinModules(module {
             single<ThemeProvider> {
@@ -381,6 +717,302 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         val slot = root.findViewById<FrameLayout>(R.id.reader_body_slot)
         var finalRow = newRow
         try {
+            if (mode == HeldRowCase.HELD_HEIGHT || mode == HeldRowCase.HELD_FENCE) {
+                // Install the native envelope before direction is known. This exercises ordinary held admission.
+                whenever(parent.isSwipeTarget(reference)).thenReturn(false)
+                page.refreshLoadingHeader(info(oldRow))
+                top.setCompactActions(true)
+                fun traverse() {
+                    val exact = View.MeasureSpec.EXACTLY
+                    root.measure(View.MeasureSpec.makeMeasureSpec(320, exact), View.MeasureSpec.makeMeasureSpec(1600, exact))
+                    root.layout(0, 0, 320, 1600)
+                    slot.viewTreeObserver.dispatchOnPreDraw()
+                }
+                traverse()
+                val viewport = top.findViewById<View>(R.id.message_scrollview)
+                val footer = top.getChildAt(top.indexOfChild(viewport) + 1)
+                assertTrue(footer.height > 0 && footer.findViewById<View>(R.id.reader_footer_reply).isShown)
+                val cover = slot.findViewById<TextView>(R.id.reader_pending_excerpt)
+                fun rect(v: View) = android.graphics.Rect(0, 0, v.width, v.height).also {
+                    root.offsetDescendantRectToMyCoords(v, it)
+                }
+                fun resizeFooter() {
+                    val before = rect(viewport)
+                    val bodyTop = rect(slot).top
+                    val oldHeight = footer.height
+                    footer.layoutParams = footer.layoutParams.apply { height = oldHeight + 48 }
+                    traverse()
+                    assertEquals(oldHeight + 48, footer.height)
+                    assertEquals(before.bottom - 48, rect(viewport).bottom)
+                    assertEquals(rect(footer).top, rect(viewport).bottom)
+                    assertEquals(bodyTop, rect(slot).top)
+                    assertEquals(1600, root.height)
+                }
+                pool.warm()
+                val spare = checkNotNull(ReflectionHelpers.getField<MessageWebView?>(pool, "spare"))
+                whenever(parent.isSwipeTarget(reference)).thenReturn(true)
+                assertTrue(page.prepareSwipeDocument())
+                advance(16)
+                runBlocking { verify(loaderFactory).neighborDocument(reference, 317L, generation) }
+                assertTrue(pool.hasReady)
+                traverse()
+                resizeFooter()
+                finishRead.complete(Unit)
+                shadowOf(Looper.getMainLooper()).idle()
+                traverse()
+                traverse()
+                assertSame(slot, spare.parent)
+                assertTrue(spare.settings.blockNetworkLoads)
+                val first = checkNotNull(shadowOf(spare).lastLoadDataWithBaseURL)
+                assertTrue(first.data.contains(contentMarker))
+                val frames = org.robolectric.shadow.api.Shadow.extract<DelayedViewportFence>(spare).callbacks
+                if (mode == HeldRowCase.HELD_HEIGHT) {
+                    assertEquals("Ordinary held renderer must fit the post-read viewport",
+                        rect(viewport).bottom - rect(slot).top, spare.measuredHeight)
+                } else {
+                    spare.webViewClient.onPageCommitVisible(spare, first.baseUrl)
+                    val oldFrame = checkNotNull(frames.remove(1L))
+                    resizeFooter()
+                    oldFrame.onComplete(1L)
+                    assertEquals("Ordinary held frame must reject a completed footer resize", View.INVISIBLE, spare.visibility)
+                    assertTrue(cover.isShown)
+                    traverse()
+                    traverse()
+                    val replacement = checkNotNull(shadowOf(spare).lastLoadDataWithBaseURL)
+                    assertFalse(first.baseUrl == replacement.baseUrl)
+                    assertSame(slot, spare.parent)
+                    assertEquals(rect(viewport).bottom - rect(slot).top, spare.measuredHeight)
+                    spare.webViewClient.onPageCommitVisible(spare, replacement.baseUrl)
+                    checkNotNull(frames.remove(1L)).onComplete(1L)
+                    checkNotNull(frames.remove(2L)).onComplete(2L)
+                    assertEquals(View.VISIBLE, spare.visibility)
+                    assertEquals(View.INVISIBLE, cover.visibility)
+                    assertFalse(page.readerLoadStarted)
+                }
+                return
+            }
+            val mountedFooter = mode == HeldRowCase.FOOTER_HEIGHT || mode == HeldRowCase.FOOTER_FENCE
+            if (mountedFooter || mode in setOf(HeldRowCase.IDLE_READ, HeldRowCase.IDLE_CANCEL, HeldRowCase.IDLE_CLAIM, HeldRowCase.IDLE_DIRECT, HeldRowCase.IDLE_RESIZE, HeldRowCase.LAYOUT_OFFER, HeldRowCase.LAYOUT_INPUT, HeldRowCase.FENCE_RESIZE)) {
+                whenever(parent.isSwipeTarget(reference)).thenReturn(false)
+                page.refreshLoadingHeader(info(oldRow))
+                val exact = View.MeasureSpec.EXACTLY
+                val paneHeight = if (mountedFooter) 1600 else 480
+                if (mountedFooter) top.setCompactActions(true)
+                fun traverse(width: Int) {
+                    root.measure(View.MeasureSpec.makeMeasureSpec(width, exact), View.MeasureSpec.makeMeasureSpec(paneHeight, exact))
+                    root.layout(0, 0, width, paneHeight)
+                }
+                fun inPage(v: View) = android.graphics.Rect(0, 0, v.width, v.height).also {
+                    root.offsetDescendantRectToMyCoords(v, it)
+                }
+                val viewport = root.findViewById<View>(R.id.message_scrollview)
+                traverse(320)
+                val footer = if (mountedFooter) {
+                    top.getChildAt(top.indexOfChild(viewport) + 1).also {
+                        assertTrue(it.height > 0 && it.findViewById<View>(R.id.reader_footer_reply).isShown)
+                        assertEquals(inPage(viewport).bottom, inPage(it).top)
+                    }
+                } else null
+                val cover = slot.findViewById<TextView>(R.id.reader_pending_excerpt)
+                val bounds = android.graphics.Rect(slot.left, slot.top, slot.right, slot.bottom)
+                pool.warm()
+                val spare = checkNotNull(ReflectionHelpers.getField<MessageWebView?>(pool, "spare"))
+                if (mode == HeldRowCase.LAYOUT_OFFER || mode == HeldRowCase.LAYOUT_INPUT) {
+                    val origin = MessageReference(reference.accountId, reference.folderId, "origin")
+                    val container = spy(MessageViewContainerFragment())
+                    val selected = mock<MessageViewFragment>()
+                    whenever(selected.bodyPresented).thenReturn(true)
+                    val fragments = mock<androidx.fragment.app.FragmentManager>()
+                    whenever(fragments.findFragmentByTag("f41")).thenReturn(selected)
+                    whenever(fragments.findFragmentByTag("f42")).thenReturn(page)
+                    val pagerView = androidx.viewpager2.widget.ViewPager2(host)
+                    val adapterType = MessageViewContainerFragment::class.java.declaredClasses.single { it.simpleName == "MessageViewContainerAdapter" }
+                    val adapter = adapterType.declaredConstructors.single().apply { isAccessible = true }
+                        .newInstance(reader, false, MessageReaderFragmentIds())
+                    ReflectionHelpers.setField(adapter, "mailbox", MessageReaderMailbox(listOf(
+                        MessageReaderPage(origin, 41L), MessageReaderPage(reference, 42L),
+                    )))
+                    ReflectionHelpers.setField(container, "adapter", adapter)
+                    ReflectionHelpers.setField(container, "isActive", true)
+                    ReflectionHelpers.setField(container, "messageReference", origin)
+                    ReflectionHelpers.setField(container, "viewStateRestored", true)
+                    ReflectionHelpers.setField(container, "viewPager", pagerView)
+                    doReturn(true).whenever(container).isResumed
+                    doReturn(fragments).whenever(container).childFragmentManager
+                    doReturn(root).whenever(container).view
+                    doReturn(root).whenever(container).readerSwipeScroll
+                    doReturn(null).whenever(container).currentMessageList
+                    val home = mock<app.smallthings.email.legacy.activity.MessageHomeActivity>()
+                    doReturn(home).whenever(container).activity
+                    whenever(home.permitsIdleNextPreview(same(container), eq(false), any())).thenReturn(true)
+                    org.mockito.kotlin.doAnswer { container.requestIdleNextPreview(); Unit }
+                        .whenever(home).requestReaderSwipeSpare(container)
+                    doReturn(container).whenever(page).parentFragment
+                    root.requestLayout()
+                    container.prepareNextInFolder(origin)
+                    assertEquals(1, pagerView.offscreenPageLimit)
+                    assertNotNull(ReflectionHelpers.getField<Any?>(container, "pendingPreviewLayout"))
+                    assertNull(ReflectionHelpers.getField<Any?>(page, "idleNext"))
+                    if (mode == HeldRowCase.LAYOUT_INPUT) container.interruptIdleNextPreview(keepSubmitted = true)
+                    root.measure(View.MeasureSpec.makeMeasureSpec(320, exact), View.MeasureSpec.makeMeasureSpec(480, exact))
+                    root.layout(0, 0, 320, 480)
+                    root.viewTreeObserver.dispatchOnPreDraw()
+                    assertNull(ReflectionHelpers.getField<Any?>(container, "pendingPreviewLayout"))
+                    runBlocking { verify(loaderFactory, never()).neighborDocument(any(), any(), any()) }
+                    assertSame(spare, ReflectionHelpers.getField<MessageWebView?>(pool, "spare"))
+                    if (mode == HeldRowCase.LAYOUT_INPUT) {
+                        assertNull(ReflectionHelpers.getField<Any?>(page, "idleNext"))
+                        return
+                    }
+                    assertSame(page, ReflectionHelpers.getField<MessageViewFragment?>(container, "idleNextPage"))
+                } else {
+                    assertTrue(page.startIdleNextPreview { true })
+                }
+                val work = ReflectionHelpers.getField<Any>(page, "idleNext")
+                fun drainPredictionIdle() {
+                    val idle = ReflectionHelpers.getField<android.os.MessageQueue.IdleHandler>(work, "queued")
+                    android.os.Looper.myQueue().removeIdleHandler(idle)
+                    assertFalse(idle.queueIdle())
+                }
+                drainPredictionIdle()
+                advance(16)
+                if (mountedFooter) {
+                    assertEquals("Owned decor traversal must preserve the forecast page width", 320, root.width)
+                    assertEquals("Owned decor traversal must preserve the forecast page height", paneHeight, root.height)
+                    assertEquals(paneHeight, root.measuredHeight)
+                }
+                runBlocking { verify(loaderFactory).neighborDocument(reference, 317L, generation) }
+                assertTrue(pool.hasReady)
+                if (mode == HeldRowCase.IDLE_CANCEL) page.cancelIdleNextPreview()
+                finishRead.complete(Unit)
+                // Drain posted coroutine completion without manufacturing a gesture or a selected load.
+                shadowOf(Looper.getMainLooper()).idle()
+                val queued = ReflectionHelpers.getField<android.os.MessageQueue.IdleHandler?>(work, "queued")
+                if (queued != null) drainPredictionIdle()
+                assertEquals(bounds, android.graphics.Rect(slot.left, slot.top, slot.right, slot.bottom))
+                assertTrue(cover.isShown)
+                assertEquals("Old", cover.text.toString())
+                assertFalse(page.readerLoadStarted)
+                verify(parent, never()).publishPreparedImagePolicy(any())
+                if (mode == HeldRowCase.IDLE_CANCEL) {
+                    assertTrue(pool.hasReady)
+                    assertFalse(spare.parent === slot)
+                } else {
+                    assertSame(slot, spare.parent)
+                    assertEquals(View.INVISIBLE, spare.visibility)
+                    assertTrue(spare.settings.blockNetworkLoads)
+                    assertTrue(checkNotNull(shadowOf(spare).lastLoadDataWithBaseURL).data.contains(contentMarker))
+                    if (mode == HeldRowCase.FOOTER_HEIGHT) {
+                        traverse(320)
+                        val visibleBodyHeight = inPage(viewport).bottom - inPage(slot).top
+                        assertTrue(visibleBodyHeight > 0 && visibleBodyHeight < root.height - slot.top)
+                        assertEquals("Hidden forecast height must end at the mounted footer",
+                            visibleBodyHeight, spare.measuredHeight)
+                    }
+                    if (mode == HeldRowCase.FOOTER_FENCE || mode in setOf(HeldRowCase.IDLE_CLAIM, HeldRowCase.IDLE_DIRECT, HeldRowCase.IDLE_RESIZE, HeldRowCase.FENCE_RESIZE)) {
+                        val matchingDrag = mode != HeldRowCase.IDLE_DIRECT
+                        assertTrue(page.hasSubmittedIdleNext())
+                        whenever(parent.isSwipeTarget(reference)).thenReturn(matchingDrag)
+                        val mayReveal: (() -> Boolean)? = if (matchingDrag) ({ true }) else null
+                        val initialDispatch = checkNotNull(shadowOf(spare).lastLoadDataWithBaseURL)
+                        val frames = if (mode == HeldRowCase.FENCE_RESIZE || mode == HeldRowCase.FOOTER_FENCE) {
+                            org.robolectric.shadow.api.Shadow.extract<DelayedViewportFence>(spare).callbacks
+                        } else null
+                        fun layoutWidth(width: Int) {
+                            traverse(width)
+                        }
+                        if (frames != null) {
+                            layoutWidth(320)
+                            spare.webViewClient.onPageCommitVisible(spare, initialDispatch.baseUrl)
+                            checkNotNull(frames.remove(1L)).onComplete(1L)
+                        }
+                        if (mode == HeldRowCase.IDLE_RESIZE) root.requestLayout()
+                        assertTrue(page.claimIdleNextPreview(reference, mayReveal))
+                        var retiredFence: android.webkit.WebView.VisualStateCallback? = null
+                        if (frames != null) {
+                            slot.viewTreeObserver.dispatchOnPreDraw()
+                            val firstFence = checkNotNull(frames.remove(2L))
+                            if (footer != null) {
+                                val previousHeight = footer.height
+                                val previousViewport = inPage(viewport)
+                                val oldBodyTop = inPage(slot).top
+                                footer.layoutParams = footer.layoutParams.apply { height = previousHeight + 48 }
+                                traverse(320)
+                                assertEquals(previousHeight + 48, footer.height)
+                                assertEquals(previousViewport.bottom - 48, inPage(viewport).bottom)
+                                assertEquals(oldBodyTop, inPage(slot).top)
+                                assertEquals(paneHeight, root.height)
+                            } else {
+                                layoutWidth(400)
+                            }
+                            firstFence.onComplete(2L)
+                            if (footer != null) assertEquals("Changing only the mounted footer invalidates the visual fence",
+                                View.INVISIBLE, spare.visibility)
+                            assertEquals("A completed resize invalidates the requested fence", View.INVISIBLE, spare.visibility)
+                            assertTrue(cover.isShown)
+                            slot.viewTreeObserver.dispatchOnPreDraw()
+                            val resized = checkNotNull(shadowOf(spare).lastLoadDataWithBaseURL)
+                            assertFalse(initialDispatch.baseUrl == resized.baseUrl)
+                            layoutWidth(if (footer == null) 400 else 320)
+                            slot.viewTreeObserver.dispatchOnPreDraw()
+                            spare.webViewClient.onPageCommitVisible(spare, resized.baseUrl)
+                            checkNotNull(frames.remove(1L)).onComplete(1L)
+                            retiredFence = checkNotNull(frames.remove(2L))
+                            layoutWidth(440)
+                            retiredFence.onComplete(2L)
+                            assertEquals("The resized document also needs exact callback-time bounds", View.INVISIBLE, spare.visibility)
+                            assertTrue(cover.isShown)
+                        }
+                        if (mode == HeldRowCase.IDLE_RESIZE) {
+                            slot.viewTreeObserver.dispatchOnPreDraw()
+                            assertSame(initialDispatch, shadowOf(spare).lastLoadDataWithBaseURL)
+                            root.measure(View.MeasureSpec.makeMeasureSpec(400, exact), View.MeasureSpec.makeMeasureSpec(480, exact))
+                            root.layout(0, 0, 400, 480)
+                            slot.viewTreeObserver.dispatchOnPreDraw()
+                            val resized = checkNotNull(shadowOf(spare).lastLoadDataWithBaseURL)
+                            assertFalse("Viewport change must redispatch the bounded local DOM", resized === initialDispatch)
+                            assertTrue(resized.data.contains(contentMarker))
+                            assertSame(slot, spare.parent)
+                            assertTrue(spare.settings.blockNetworkLoads)
+                        }
+                        assertTrue(page.holdsSwipeRenderer)
+                        assertSame(slot, spare.parent)
+                        assertFalse(pool.hasReady)
+                        assertEquals(View.INVISIBLE, spare.visibility)
+                        assertTrue(cover.isShown)
+                        assertFalse(page.readerLoadStarted)
+                        val folder = mock<app.smallthings.email.legacy.mailstore.LocalFolder>()
+                        whenever(folder.databaseId).thenReturn(reference.folderId)
+                        whenever(localMessage.folder).thenReturn(folder)
+                        whenever(localMessage.uid).thenReturn(reference.uid)
+                        whenever(localMessage.accountId).thenReturn(reference.accountId)
+                        val expectedDatabaseId = oldRow.databaseId
+                        whenever(localMessage.databaseId).thenReturn(expectedDatabaseId)
+                        whenever(localMessage.messagePartId).thenReturn(policy.messagePartId)
+                        ReflectionHelpers.setField(page, "message", localMessage)
+                        top.isSelectedReader = { true }
+                        val decoded = decodedBody()
+                        fun adopt(): MessageWebView? = ReflectionHelpers.callInstanceMethod(page, "takeSelectedRenderer",
+                            ReflectionHelpers.ClassParameter.from(app.smallthings.email.legacy.mailstore.MessageViewInfo::class.java, decoded),
+                            ReflectionHelpers.ClassParameter.from(ReaderWebViewPool::class.java, pool),
+                            ReflectionHelpers.ClassParameter.from(android.content.Context::class.java, context))
+                        val accounts = org.koin.core.context.GlobalContext.get().get<LegacyAccountManager>()
+                        if (checkAdoptionContention) {
+                            assertOptionalAdoptionDeclinesLockedOrReplacedAccount(accounts, ::adopt)
+                            assertSame("A declined adoption leaves the owner's lease available for retirement", slot, spare.parent)
+                        }
+                        whenever(accounts.tryGetLoadedAccount(account.id)).thenReturn(account)
+                        assertSame("Exact selection must adopt the submitted spare", spare, adopt())
+                        assertNull(spare.parent)
+                        retiredFence?.onComplete(2L)
+                        assertTrue(cover.isShown)
+                        assertNull(spare.parent)
+                        assertFalse(page.holdsSwipeRenderer)
+                        pool.release(spare)
+                    }
+                }
+                return
+            }
             if (mode == HeldRowCase.DIRECT_BIND) {
                 pool.warm()
                 val renderer = checkNotNull(pool.acquireReady(slot.context))

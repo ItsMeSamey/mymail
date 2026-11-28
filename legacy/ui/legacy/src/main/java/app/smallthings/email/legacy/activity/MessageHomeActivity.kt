@@ -176,6 +176,7 @@ open class MessageHomeActivity :
     private var drawerMotionState = DrawerLayout.STATE_IDLE
     private var warmupObserver: ViewTreeObserver? = null
     private var swipeSpareOwner: MessageViewContainerFragment? = null
+    private var previewInputOwner: WeakReference<MessageViewContainerFragment>? = null
     private var spentSwipeOpportunity: WeakReference<MessageViewContainerFragment>? = null
     private val swipeScrollChanged = ViewTreeObserver.OnScrollChangedListener {
         val scroll = swipeSpareOwner?.readerSwipeScroll
@@ -220,6 +221,7 @@ open class MessageHomeActivity :
                 SwipeSpareReadiness.READY -> {
                     retireSwipeOpportunity()
                     ownedReaderPool?.warmForSwipe()
+                    owner.requestIdleNextPreview()
                 }
             }
         } else if (canWarmReader()) {
@@ -242,8 +244,8 @@ open class MessageHomeActivity :
 
     @Suppress("ReturnCount")
     public override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
         prepareReaderWebViewBackgroundTasks(applicationContext)
+        super.onCreate(savedInstanceState)
 
         if (useSplitView()) {
             setLayout(R.layout.split_message_list)
@@ -719,6 +721,7 @@ open class MessageHomeActivity :
         }
         val handled = super.dispatchTouchEvent(event)
         if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            messageViewContainerFragment?.interruptIdleNextPreview(keepSubmitted = false)
             queueReaderWarmupIfIdle()
         }
         return handled
@@ -726,7 +729,13 @@ open class MessageHomeActivity :
 
     override fun onUserInteraction() {
         super.onUserInteraction()
-        if (displayMode == DisplayMode.MESSAGE_VIEW) retireSwipeOpportunity()
+        if (displayMode == DisplayMode.MESSAGE_VIEW) {
+            messageViewContainerFragment?.let { owner ->
+                previewInputOwner = WeakReference(owner)
+                owner.interruptIdleNextPreview(keepSubmitted = touchingWindow)
+            }
+            retireSwipeOpportunity()
+        }
     }
 
     // A vertical ScrollView fling can outlive UP. Retire the untouched reader's opportunity
@@ -737,7 +746,17 @@ open class MessageHomeActivity :
         if (swipeSpareOwner != null) stopObservingReaderWarmup()
     }
 
+    internal fun permitsIdleNextPreview(owner: MessageViewContainerFragment, allowGesture: Boolean = false, requireLayout: Boolean = true): Boolean {
+        val root = owner.view ?: return false
+        return owner === messageViewContainerFragment && (allowGesture || owner !== previewInputOwner?.get()) &&
+            displayMode == DisplayMode.MESSAGE_VIEW && warmupResumed && (allowGesture || !touchingWindow) &&
+            readerWarmup != ReaderWarmup.TRIMMED && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+            !isFinishing && !isDestroyed && !routeMotion.isRunning && root.isAttachedToWindow && root.isShown &&
+            root.hasWindowFocus() && (!requireLayout || (root.isLaidOut && !root.isLayoutRequested))
+    }
+
     internal fun requestReaderSwipeSpare(owner: MessageViewContainerFragment) {
+        if (ownedReaderPool?.hasReady == true && permitsIdleNextPreview(owner, requireLayout = false)) owner.requestIdleNextPreview()
         if (swipeSpareOwner != null || !ownsSwipeOpportunity(owner)) return
         swipeSpareOwner = owner
         observeWarmupDraw()
@@ -769,6 +788,7 @@ open class MessageHomeActivity :
         if (hasFocus) observeReaderWarmup() else {
             messageListFragment?.retirePressedRenderer()
             messageViewContainerFragment?.releasePressedRenderer()
+            messageViewContainerFragment?.retireIdlePreviewOnOwnerLoss()
             touchingWindow = false
             if (swipeSpareOwner != null) retireSwipeOpportunity()
         }
@@ -941,6 +961,7 @@ open class MessageHomeActivity :
             stopObservingReaderWarmup()
             readerWarmup = ReaderWarmup.TRIMMED
             ownedReaderPool?.trim()
+            messageViewContainerFragment?.retireIdlePreviewOnOwnerLoss()
             messageListFragment?.retirePressedRenderer()
         }
     }
@@ -1105,7 +1126,16 @@ open class MessageHomeActivity :
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         var eventHandled = false
         if (event.action == KeyEvent.ACTION_DOWN && isSearchViewCollapsed()) {
-            eventHandled = onCustomKeyDown(event)
+            val owner = messageViewContainerFragment
+            owner?.let {
+                previewInputOwner = WeakReference(it)
+                it.interruptIdleNextPreview(keepSubmitted = true)
+            }
+            try {
+                eventHandled = onCustomKeyDown(event)
+            } finally {
+                owner?.interruptIdleNextPreview(keepSubmitted = false)
+            }
         }
 
         if (!eventHandled) {
@@ -1698,6 +1728,7 @@ open class MessageHomeActivity :
     override fun onPause() {
         messageListFragment?.retirePressedRenderer()
         messageViewContainerFragment?.releasePressedRenderer()
+        messageViewContainerFragment?.retireIdlePreviewOnOwnerLoss()
         warmupResumed = false
         touchingWindow = false
         stopObservingReaderWarmup()

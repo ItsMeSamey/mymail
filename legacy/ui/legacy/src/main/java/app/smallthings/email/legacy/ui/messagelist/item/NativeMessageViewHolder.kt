@@ -26,6 +26,7 @@ class NativeMessageViewHolder(
     private val resolveColors: (Context) -> NativeColorScheme = Context::nativeColorScheme,
     private val groupingGeneration: () -> Long = { 0L },
     private val onRowDown: (MessageListItem) -> (() -> Unit)? = { null },
+    private val onRowUp: (() -> Unit) -> Unit = {},
 ) : MessageListViewHolder(container) {
     var uniqueId: Long = -1L
         private set
@@ -89,6 +90,7 @@ class NativeMessageViewHolder(
                         downY = event.y
                         cancelPress = actionableItem?.let(onRowDown)
                     }
+                    MotionEvent.ACTION_UP -> cancelPress?.let(onRowUp)
                     MotionEvent.ACTION_MOVE -> if (kotlin.math.abs(event.x - downX) > slop ||
                         kotlin.math.abs(event.y - downY) > slop) retirePress()
                     MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> retirePress()
@@ -122,13 +124,14 @@ class NativeMessageViewHolder(
             resolveColors: (Context) -> NativeColorScheme = Context::nativeColorScheme,
             groupingGeneration: () -> Long = { 0L },
             onRowDown: (MessageListItem) -> (() -> Unit)? = { null },
+            onRowUp: (() -> Unit) -> Unit = {},
         ): NativeMessageViewHolder {
             val container = FrameLayout(context).apply {
                 layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             }
             return NativeMessageViewHolder(
                 container, onClick, onLongClick, onAvatarClick, onFavouriteClick, appearance,
-                contactsPictureLoader, resolveColors, groupingGeneration, onRowDown,
+                contactsPictureLoader, resolveColors, groupingGeneration, onRowDown, onRowUp,
             ).also { container.tag = it }
         }
     }

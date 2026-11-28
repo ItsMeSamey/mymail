@@ -880,7 +880,8 @@ class CompactReaderBehaviorTest {
                                 putString("compactReaderFallbackPopup", after.put("capture", png.name).toString())
                             })
                         } else null
-                        verifyOverflowConsent(c, home, decor, toolbar, overflowLabel, consentLabel, capturePopup) {
+                        verifyOverflowConsent(c, home, decor, toolbar, overflowLabel, consentLabel, capturePopup,
+                            if (fallback) "$id-overflow-failure" else null) {
                             val web = next.findViewById<MessageWebView>(R.id.message_content)
                             heading(nextSender) != null && heading("fixture@example.invalid") == null && menuConsent() === item &&
                                 web != null && web.committedReaderDocumentUrl == activeDocument && web.url == activeDocument &&
@@ -1045,6 +1046,38 @@ class CompactReaderBehaviorTest {
         }
     }
 
+    private data class ViewportClip(val rawLocal: Rect?, val expected: Rect, val drawn: Rect)
+
+    private fun viewportClip(bounds: Rect, viewport: Rect, view: View): ViewportClip {
+        val local = Rect()
+        return viewportClip(bounds, viewport, local.takeIf { view.getLocalVisibleRect(it) })
+    }
+
+    private fun viewportClip(bounds: Rect, viewport: Rect, rawLocal: Rect?): ViewportClip {
+        fun intersect(first: Rect, second: Rect) = Rect(first).apply {
+            if (!intersect(second)) setEmpty()
+        }
+        val expected = intersect(bounds, viewport)
+        // NativeVerticalViewport clips vertically via its RenderNode outline or software canvas.
+        val hierarchy = rawLocal?.let { Rect(it).apply { offset(bounds.left, bounds.top) } } ?: Rect()
+        return ViewportClip(rawLocal, expected, intersect(intersect(hierarchy, bounds), viewport))
+    }
+
+    private fun checkViewportClipControls() {
+        val viewport = Rect(2, 10, 102, 70)
+        val below = Rect(2, 60, 102, 85)
+        val expected = Rect(2, 60, 102, 70)
+        // A raw rect can include the 15 px that the viewport's draw clip hides.
+        check(viewportClip(below, viewport, Rect(0, 0, 100, 25)).drawn == expected)
+        check(viewportClip(below, viewport, Rect(0, 0, 100, 10)).drawn == expected)
+        for (missing in listOf(null, Rect(0, 0, 100, 9), Rect(1, 0, 100, 25))) {
+            val clip = viewportClip(below, viewport, missing)
+            check(clip.drawn != clip.expected)
+        }
+        val fullyAbove = viewportClip(Rect(2, -20, 102, 0), viewport, Rect(0, 0, 100, 20))
+        check(fullyAbove.drawn.isEmpty && fullyAbove.expected.isEmpty)
+    }
+
     private fun verifyOverflowConsent(
         c: WindowCapture,
         home: MessageHomeActivity,
@@ -1053,6 +1086,7 @@ class CompactReaderBehaviorTest {
         overflowLabel: String,
         consentLabel: String,
         capturePopup: ((ViewGroup, org.json.JSONObject) -> Unit)? = null,
+        failureCaptureId: String? = null,
         ownsSelectedReader: () -> Boolean,
     ) {
         c.onMain {
@@ -1189,13 +1223,18 @@ class CompactReaderBehaviorTest {
                         params.token == decor.applicationWindowToken && ownsSelectedReader())
                     checkNotNull(IsolatedVisualDisplay.snapshot(home, popup))
                 }
-                val target = await(c, onTimeout = { "No unique owned consent label and scroll viewport" }) {
+                checkViewportClipControls()
+                fun isUntransformed(view: View): Boolean = generateSequence(view) { it.parent as? View }
+                    .all { it.matrix.isIdentity && it.alpha == 1f }
+                val target = await(c, onTimeout = { "No settled owned consent label and scroll viewport" }) {
                     requireOwner()
                     val label = popup.descendants.filterIsInstance<ParagraphView>()
                         .singleOrNull { it.getText() == consentLabel && it.isShown && it.isLaidOut } ?: return@await null
                     val viewport = generateSequence(label.parent as? View) { it.parent as? View }
                         .filterIsInstance<smallthingz.ui.scroll.NativeVerticalViewport>().singleOrNull() ?: return@await null
-                    (label to viewport).takeIf { viewport.isLaidOut && viewport.state.viewportSize > 0 }
+                    (label to viewport).takeIf {
+                        viewport.isLaidOut && viewport.state.viewportSize > 0 && isUntransformed(label)
+                    }
                 }
                 val (label, viewport) = target
                 fun bounds(view: View): Rect {
@@ -1204,17 +1243,17 @@ class CompactReaderBehaviorTest {
                 }
                 fun observation(): org.json.JSONObject {
                     requireOwner()
-                    check(label.rootView === popup && viewport.rootView === popup &&
+                    check(isUntransformed(label) && label.rootView === popup && viewport.rootView === popup &&
                         popup.descendants.filterIsInstance<ParagraphView>().singleOrNull { it.getText() == consentLabel } === label)
                     val row = label.parent as View
                     check(generateSequence(row) { it.parent as? View }.any { it === viewport })
                     val lr = bounds(label)
                     val rr = bounds(row)
                     val vr = bounds(viewport)
-                    val local = Rect()
-                    val fullLabel = label.getLocalVisibleRect(local) && local == Rect(0, 0, label.width, label.height)
-                    val localRow = Rect()
-                    val fullRow = row.getLocalVisibleRect(localRow) && localRow == Rect(0, 0, row.width, row.height)
+                    val labelClip = viewportClip(lr, vr, label)
+                    val rowClip = viewportClip(rr, vr, row)
+                    val fullLabel = labelClip.drawn == lr && labelClip.expected == lr
+                    val fullRow = rowClip.drawn == rr && rowClip.expected == rr
                     val node = checkNotNull(row.createAccessibilityNodeInfo())
                     try {
                         check(label.isShown && row.isShown && row.isEnabled && row.isClickable && row.isFocusable &&
@@ -1223,17 +1262,9 @@ class CompactReaderBehaviorTest {
                         val viewportLocal = Rect()
                         check(viewport.getLocalVisibleRect(viewportLocal) &&
                             viewportLocal == Rect(0, 0, viewport.width, viewport.height))
-                        fun matchesViewport(rect: Rect, view: View): Boolean {
-                            val expected = Rect(rect)
-                            val inside = expected.intersect(vr)
-                            val actual = Rect()
-                            val available = view.getLocalVisibleRect(actual)
-                            if (!inside) return !available || actual.isEmpty
-                            expected.offset(-rect.left, -rect.top)
-                            return available && actual == expected
-                        }
-                        check(matchesViewport(lr, label) && matchesViewport(rr, row)) {
-                            "Consent label or row clipped outside its owned scroll viewport"
+                        check(labelClip.drawn == labelClip.expected && rowClip.drawn == rowClip.expected) {
+                            "Drawn consent bounds differ at scroll=${viewport.state.value} viewport=$vr " +
+                                "label=$lr $labelClip row=$rr $rowClip"
                         }
                         return org.json.JSONObject().put("label", lr.toShortString()).put("row", rr.toShortString())
                             .put("viewport", vr.toShortString()).put("position", viewport.state.value)
@@ -1287,6 +1318,32 @@ class CompactReaderBehaviorTest {
                 verifyPopup()
                 check(c.onMain { observation().toString() } == settled.toString())
             }
+        } catch (failure: Exception) {
+            if (failureCaptureId != null && capturePopup != null) {
+                try {
+                    fun ownedSnapshot() = c.onMain {
+                        val params = popup.layoutParams as? WindowManager.LayoutParams
+                        check(popup.isAttachedToWindow && popup.rootView === popup && popup.hasWindowFocus() &&
+                            toolbar.isOverflowMenuShowing && popup.display?.displayId == home.display?.displayId &&
+                            params?.type == WindowManager.LayoutParams.TYPE_APPLICATION_SUB_PANEL &&
+                            params.token == decor.applicationWindowToken && ownsSelectedReader())
+                        org.json.JSONObject(checkNotNull(IsolatedVisualDisplay.snapshot(home, popup)))
+                    }
+                    val before = ownedSnapshot()
+                    val png = c.captureViewWindow(home, popup, failureCaptureId)
+                    val after = ownedSnapshot()
+                    for (key in listOf("nonce", "displayId", "windowId", "windowToken", "decorX", "decorY", "decorWidth", "decorHeight")) {
+                        check(before.get(key) == after.get(key))
+                    }
+                    ins.sendStatus(0, Bundle().apply {
+                        putString("compactReaderFallbackFailurePopup", after.put("capture", png.name)
+                            .put("popupOwner", "neighbor").put("reason", failure.message?.take(1800)).toString())
+                    })
+                } catch (captureFailure: Exception) {
+                    failure.addSuppressed(captureFailure)
+                }
+            }
+            throw failure
         } finally {
             c.onMain {
                 if (popup.isAttachedToWindow) {
