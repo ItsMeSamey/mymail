@@ -1,5 +1,7 @@
 package app.smallthings.email.readerqa
 
+import android.content.Context
+import android.content.res.AssetManager
 import app.smallthings.email.compat.backend.demo.DemoBackend
 import app.smallthings.email.core.android.account.AccountDefaultsProvider
 import app.smallthings.email.core.android.account.FolderMode
@@ -48,6 +50,12 @@ private const val RECOVERY_PREFIX = "reader-qa-recovery-"
 private const val RECOVERY_SETTING = "readerQaRecovery"
 private const val FAIL_ONCE = "fail:"
 private const val READY = "ready:"
+private val authoredFixtureIds = setOf(
+    "card-no-scheme",
+    "card-sender-meta",
+    "card-sender-meta-media",
+    "remote-image",
+)
 private val recoveryId = Regex("${RECOVERY_PREFIX}[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
 private val server = ServerSettings(
     type = "demo",
@@ -106,7 +114,7 @@ internal object ReaderQaMailbox {
         koin.get<SpecialLocalFoldersCreator>().createSpecialLocalFolders(readerQaAccountId)
         val backend = koin.get<BackendManager>().getBackend(readerQaAccountId) as ReaderQaBackend
         backend.refreshFolderList()
-        backend.prepareInbox(failFirst)
+        backend.prepareInbox(failFirst, koin.get<Context>().assets)
         val folder = koin.get<LocalStoreProvider>().getInstance(readerQaAccountId).getFolder(INBOX)
         folder.open()
         val inboxId = folder.databaseId
@@ -140,10 +148,10 @@ internal class ReaderQaBackend(
 ) : Backend by DemoBackend(storage) {
     private val inboxLock = Mutex()
 
-    suspend fun prepareInbox(failFirst: Boolean) = inboxLock.withLock {
+    suspend fun prepareInbox(failFirst: Boolean, assets: AssetManager) = inboxLock.withLock {
         val inbox = storage.getFolder(INBOX)
         val existing = inbox.getMessageServerIds()
-        check(existing.all { it == PLAIN_UID || it == HTML_UID || recoveryId.matches(it) })
+        check(existing.all { it == PLAIN_UID || it == HTML_UID || it in authoredFixtureIds || recoveryId.matches(it) })
 
         if (PLAIN_UID !in existing) {
             inbox.saveMessage(
@@ -156,6 +164,15 @@ internal class ReaderQaBackend(
                 fixtureMail(HTML_UID, "HTML sample", 11, htmlBody, "text/html"),
                 MessageDownloadState.FULL,
             )
+        }
+
+        for (fixtureId in authoredFixtureIds) {
+            if (fixtureId in existing) continue
+            val message = assets.open("reader-fixtures/$fixtureId.eml").use { input ->
+                MimeMessage.parseMimeMessage(input, false)
+            }
+            message.uid = fixtureId
+            inbox.saveMessage(message, MessageDownloadState.FULL)
         }
 
         val uid = RECOVERY_PREFIX + UUID.randomUUID().toString()
