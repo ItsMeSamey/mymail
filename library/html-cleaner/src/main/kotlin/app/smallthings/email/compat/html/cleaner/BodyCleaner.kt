@@ -125,8 +125,23 @@ internal class BodyCleaner {
             if (paintStyle.hasBackground && paintStyle.onlyNeutralUnconditionalPaint) {
                 ReaderNeutralPaper.mark(body, allowBackdrop = true, neutralStylesheetCanvas = true)
             }
-            if (canUseProseGutter) markBoundedPaintedProse(body, paintStyle.hasPairedCanvas())
+            if (canUseProseGutter) markBoundedProse(body, paintStyle.hasPairedCanvas())
         }
+        // A screen stylesheet containing only comments cannot supply reader spacing.
+        // Prove only the gutter here. Sender paint still uses the stricter paths above.
+        if (canUseProseGutter && !plainHeadStyles && dirtyDocument.head().parent()?.hasAttr("style") != true &&
+            stylesheets.indices.all { index ->
+                val sheet = stylesheets[index]
+                sheet.parent() === dirtyDocument.head() && when {
+                    sheet.attributes().isEmpty() -> sources[index].all { it in CSS_WHITESPACE }
+                    sheet.attributes().size() == 1 -> {
+                        val media = sheet.attr("media")
+                        media.length <= 64 && SCREEN_MEDIA.matches(media) && containsOnlyCssCommentsAndWhitespace(sources[index])
+                    }
+                    else -> false
+                }
+            }
+        ) markBoundedProse(body, pairedCanvas = false)
         // Empty, unqualified head styles cannot compete with the sole sender class rule.
         val simplePaperCss = if (identifyReaderProse && !layoutOnly && paintStyle == null && plainHeadStyles) {
             sources.singleOrNull { css -> css.any { it !in CSS_WHITESPACE } }
@@ -279,6 +294,21 @@ internal class BodyCleaner {
         return declarations.all { ZERO_RESET_DECLARATION.matches(it.trim()) }
     }
 
+    private fun containsOnlyCssCommentsAndWhitespace(css: String): Boolean {
+        var offset = 0
+        while (offset < css.length) {
+            if (css[offset] in CSS_WHITESPACE) {
+                offset++
+            } else {
+                if (!css.startsWith("/*", offset)) return false
+                val close = css.indexOf("*/", offset + 2)
+                if (close < 0) return false
+                offset = close + 2
+            }
+        }
+        return true
+    }
+
     private fun isLayoutOnlyStylesheet(css: String): Boolean {
         val rules = css.split('}')
         if (rules.last().isNotBlank()) return false
@@ -334,7 +364,7 @@ internal class BodyCleaner {
         return hasPaper
     }
 
-    private fun markBoundedPaintedProse(body: Element, pairedCanvas: Boolean) {
+    private fun markBoundedProse(body: Element, pairedCanvas: Boolean) {
         var exposeCanvas = pairedCanvas
         var foundText = false
         var remaining = MAX_PROSE_NODES
@@ -549,6 +579,8 @@ internal class BodyCleaner {
         )
         const val MAX_PROSE_NODES = 512
         const val CSS_WHITESPACE = " \t\r\n\u000c"
+        // Embedded ASCII-only case matching keeps Unicode folds outside the CSS media type.
+        val SCREEN_MEDIA = Regex("[$CSS_WHITESPACE]*(?i:screen)[$CSS_WHITESPACE]*")
         const val MAX_LAYOUT_STYLESHEETS = 16
         const val MAX_LAYOUT_CSS_CHARS = 8_192
         const val LAYOUT_LENGTH = """(?:auto|[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:px|em|rem|%)?)"""
