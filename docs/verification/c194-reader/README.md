@@ -43,6 +43,55 @@ Original runs and their XML/source/command/capacity receipts remain under
 `/workspace/verification/final-local-email/`. The three previous timing
 classifications also remain unchanged by the separately prepared future validator.
 
+## Shared UI update
+
+Commit `6d978bf8fec619b4d95835c3521fb7004af969b8` updates the library to
+`af4653f92a43da7e4323e1546008f2927d9312ea`. Its actual debug and release Kotlin
+compilation completed. Nineteen distinct tests passed on this source: the ten
+reader controls above, five Email toolbar/search controls, and four upstream
+glyph-cache/permission-row controls. An independent review verified the original
+XML, source fingerprints and unchanged OOM counters.
+
+The original `c194-af465-host-candidate.682apds1` remains unqualified: ten reader
+tests passed, but missing SDK 28 prevented the toolbar/search classes from
+initializing, and the native runtime's offline cache record prevented the upstream
+tests from starting. Restoring the declared SDKs and resolving the unchanged
+runtime through the configured repository corrected those setup failures.
+
+- Five Email tests passed in `c194-af465-missing-toolbar.r7pylp4q`.
+- Four upstream tests passed in `c194-af465-missing-native.npy2n46f`.
+- The combined nineteen-test receipt is
+  `/workspace/verification/c194/af465-combined.json`, SHA-256
+  `819919d7bd3b9b1d9f66facd6767553f7fa86b3d8fcb8f486e948e7580d05e35`.
+
+The intervening native setup failure and later pre-dispatch memory admission
+failure remain preserved. They are not successful test runs. No dependency
+versions or resource floors were changed to obtain the passing results.
+
+## Separate release-style reader benchmark
+
+The opt-in `releaseReaderCohort` build uses `benchmarkDelivery`, release library
+variants and delivery's bundled feature-flag configuration. It excludes the
+visual debug override provider. Its two fixed package pairs are
+`app.smallthings.email.visual.perf.c194baseline` and
+`app.smallthings.email.visual.perf.c194candidate`, each with its own `.tests`
+runner. They retain the isolated offline manifest and existing QA signer. Normal
+visual and delivery builds keep their original admission paths.
+
+The dedicated runner accepts only the owned-store control and ordinary touch
+measurements for the existing local plain-text and HTML fixtures. Both require
+the expected fixture identity and unchanged account, permission, display and
+caller checks. The release cohort does not admit ART sampling. Before Home, it
+checks the eight effective delivery flags and absence of the debug override
+provider; this is outside the touch interval and cannot establish cold production
+launch latency.
+
+The baseline and candidate will differ only in the three reader production files
+changed for pending-commit layout. Their harness and UI source must match. Source
+review and fixture admission checks are complete; compilation, emitted optimized
+linkage, signed pair validation and physical measurements remain pending. The
+existing debug-cohort times cannot serve as the release-style baseline.
+
 ## Existing physical evidence and limits
 
 C193 light LTR and dark RTL 2× footer cases passed, with independently reviewed
@@ -57,6 +106,6 @@ was incomplete. A later clear observation does not change that result. All nativ
 cases finished and their original artifact downloads were hash/size verified.
 The personal C182 installation and accounts remain untouched.
 
-Release-style performance qualification, the newer shared UI pin, final personal
-delivery and broader application qualification remain unfinished. There is no
-speedup or production-readiness claim for this change.
+Release-style performance qualification, physical qualification with the newer
+shared UI, final personal delivery and broader application qualification remain
+unfinished. There is no speedup or production-readiness claim for this change.

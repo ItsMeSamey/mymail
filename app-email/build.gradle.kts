@@ -397,12 +397,28 @@ require(!optimizeVisual || !(testCoverageEnabled || unsignedDebug || optimizeDeb
     "optimizeVisual requires isolated signing and cannot be combined with coverage or debug optimization"
 }
 
+// A separate process invocation selects a single instrumentation target in AGP.
+val releaseReaderCohort = providers.gradleProperty("releaseReaderCohort")
+    .map(String::toBooleanStrict).orElse(false).get()
+require(!releaseReaderCohort || !(optimizeVisual || optimizeDebug || unsignedDebug || testCoverageEnabled ||
+    buildOptimizedDelivery || visualQaSuffix.isNotEmpty())) {
+    "The release reader cohort owns its exact isolated package and build graph"
+}
+val readerPerfArm = providers.gradleProperty("readerPerfArm").orNull
+require(if (releaseReaderCohort) readerPerfArm in setOf("c194baseline", "c194candidate") else readerPerfArm == null)
+val readerPerfSuffix = ".visual.perf.$readerPerfArm"
+val fixtureBuildType = if (releaseReaderCohort) "benchmarkDelivery" else "visual"
+
 // Instrumentation has a separate UID, storage and APK. Personal debug is never a test target.
 android {
-    testBuildType = "visual"
+    testBuildType = fixtureBuildType
     defaultConfig {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        testApplicationId = "app.smallthings.email$visualPackageSuffix.tests"
+        testApplicationId = if (releaseReaderCohort) "app.smallthings.email$readerPerfSuffix.tests"
+            else "app.smallthings.email$visualPackageSuffix.tests"
+        if (releaseReaderCohort) {
+            testInstrumentationRunner = "app.smallthings.email.visual.ReleaseReaderRunner"
+        }
     }
     buildTypes.create("visual") {
         initWith(buildTypes.getByName("debug"))
@@ -420,6 +436,31 @@ android {
         matchingFallbacks += listOf("debug")
         manifestPlaceholders["oauthRedirectScheme"] = "app.smallthings.email$visualPackageSuffix.disabled"
     }
+    if (releaseReaderCohort) {
+        buildTypes.create("benchmarkDelivery") {
+            initWith(buildTypes.getByName("release"))
+            matchingFallbacks += "release"
+            isDebuggable = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = signingConfigs.getByName("debug")
+            applicationIdSuffix = readerPerfSuffix
+            buildConfigField("String", "OAUTH_REDIRECT_SCHEME", "\"app.smallthings.email$readerPerfSuffix.disabled\"")
+            manifestPlaceholders["oauthRedirectScheme"] = "app.smallthings.email$readerPerfSuffix.disabled"
+            proguardFile("proguard-visual-fixture-abi.pro")
+            testProguardFiles("proguard-visual-tests.pro")
+        }
+        sourceSets.named("benchmarkDelivery") {
+            manifest.srcFile("src/visual/AndroidManifest.xml")
+            // Reuse the original delivery Koin module, including its offline backend and absence of debug overrides.
+            kotlin.directories += listOf(
+                "src/delivery/kotlin",
+                "src/demoBackend/kotlin",
+                "src/visual/kotlin/app/smallthings/email/android/auth",
+                "src/visual/kotlin/app/smallthings/email/visual",
+            )
+        }
+    }
 }
 androidComponents {
     if (optimizeVisual) {
@@ -427,11 +468,17 @@ androidComponents {
             variant.packaging.dex.useLegacyPackaging.set(true)
         }
     }
+    if (releaseReaderCohort) {
+        onVariants(selector().withBuildType("benchmarkDelivery")) { variant ->
+            variant.packaging.dex.useLegacyPackaging.set(true)
+            variant.packaging.resources.excludes.add("org/publicsuffix/list/effective_tld_names.dat")
+        }
+    }
     beforeVariants(selector().all()) { builder ->
         val isFoss = builder.productFlavors.any { it.first == "app" && it.second == "foss" }
-        val isolated = builder.buildType == "visual" && isFoss
+        val isolated = builder.buildType == fixtureBuildType && isFoss
         val delivery = builder.buildType == "delivery" && buildOptimizedDelivery && isFoss
-        if (builder.buildType == "visual" && !isolated) builder.enable = false
+        if (builder.buildType in setOf("visual", "benchmarkDelivery") && !isolated) builder.enable = false
         if (builder.buildType == "delivery" && !delivery) builder.enable = false
         builder.enableAndroidTest = isolated
         // The visual device-test build type overrides AGP's default host test selection.
@@ -449,6 +496,15 @@ listOf("Implementation", "RuntimeOnly", "CompileOnly").forEach { suffix ->
     }
 }
 dependencies {
+    if (releaseReaderCohort) {
+        "benchmarkDeliveryImplementation"(projects.backend.demo)
+        "benchmarkDeliveryImplementation"(libs.appauth)
+        "benchmarkDeliveryImplementation"(project(":legacy:ui:base"))
+        "benchmarkDeliveryImplementation"(libs.androidx.appcompat)
+        "benchmarkDeliveryImplementation"(project(":core:ui:theme:api"))
+        "benchmarkDeliveryImplementation"(libs.koin.core)
+        "benchmarkDeliveryRuntimeOnly"("androidx.concurrent:concurrent-futures-ktx:1.2.0")
+    }
     "visualImplementation"(project(":legacy:ui:base"))
     "visualImplementation"(libs.androidx.appcompat)
     "visualImplementation"(project(":core:ui:theme:api"))

@@ -56,7 +56,7 @@ class PerformanceRoutesTest {
         check(readerTiming == null || (mail != null && readerTiming in setOf("fast-open", "ready-idle", "touch-down-open")))
         if (backDifferent) check(readerTiming == "touch-down-open" && args.getString("visualReaderSampling") == null)
         if (readerTiming == "touch-down-open") {
-            check(mail == PerfMail.PLAIN || backDifferent)
+            check(mail == PerfMail.PLAIN || mail == PerfMail.HTML || backDifferent)
             check(context.checkSelfPermission(android.Manifest.permission.INTERNET) ==
                 android.content.pm.PackageManager.PERMISSION_DENIED)
         }
@@ -82,6 +82,9 @@ class PerformanceRoutesTest {
         trace.use {
             val session = HomeOverviewVisualFixtures.seed(context, populateInbox = !backDifferent)
             try {
+                if (app.smallthings.email.android.BuildConfig.BUILD_TYPE == "benchmarkDelivery") {
+                    DeliveryReaderFlags.verify(instrumentation)
+                }
                 if (backDifferent) BackDifferentTiming.seed(session) else mail?.seed(session)
                 IsolatedVisualDisplay.runIfRequested {
                     val capture = WindowCapture(instrumentation, { listOf(session.accountId.toString()) }, session::assertOwnedAccountsOnly)

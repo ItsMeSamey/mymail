@@ -82,7 +82,11 @@ class VisualLargeTextComponentFactory : CoreComponentFactory() {
         private const val NATIVE_THEME_FIXTURE = "app.smallthings.email.visual.NativeThemeFixtureActivity"
         private const val COMPOSER = "app.smallthings.email.legacy.activity.MessageCompose"
         private val PACKAGE = app.smallthings.email.android.BuildConfig.APPLICATION_ID.also {
-            require(it.matches(Regex("""app\.smallthings\.email\.visual(?:\.[a-z][a-z0-9]{0,23})?""")))
+            if (app.smallthings.email.android.BuildConfig.BUILD_TYPE == "benchmarkDelivery") {
+                require(it in setOf("app.smallthings.email.visual.perf.c194baseline", "app.smallthings.email.visual.perf.c194candidate"))
+            } else {
+                require(it.matches(Regex("""app\.smallthings\.email\.visual(?:\.[a-z][a-z0-9]{0,23})?""")))
+            }
         }
         private const val REQUIRED_FLAGS = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK
         private val NONCE = Regex("[0-9a-f]{16}")
