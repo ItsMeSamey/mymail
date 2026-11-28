@@ -2380,6 +2380,124 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun selectedStartupUsesPublishedAccountWithoutEnteringTheBlockingStore() = exercise {
+        val accounts = org.koin.core.context.GlobalContext.get().get<LegacyAccountManager>()
+        whenever(accounts.tryGetLoadedAccount(account.id)).thenReturn(account)
+        whenever(accounts.findById(account.id)).thenAnswer { error("Selected startup entered the blocking store") }
+        startReader()
+    }
+
+    @Test
+    fun selectedStartupYieldsToMainWhileAccountWriterHoldsLock() = exercise {
+        verifyContendedReaderStart("current")
+    }
+
+    @Test
+    fun changedPagerReferenceRejectsTheOutstandingAccountStart() = exercise {
+        verifyContendedReaderStart("replaced")
+    }
+
+    @Test
+    fun destroyedReaderViewRejectsTheOutstandingAccountStart() = exercise {
+        verifyContendedReaderStart("destroyed")
+    }
+
+    @Test
+    fun indexedPolicyRefreshDuringContendedStartupDoesNotUseTheSelectedAccount() = exercise {
+        verifyContendedReaderStart("policy")
+    }
+
+    @Test
+    fun canceledPendingStartCannotAttachAfterReturningToSameReader() = exercise {
+        verifyContendedReaderStart("return")
+    }
+
+    private fun Session.verifyContendedReaderStart(outcome: String) {
+        val accounts = org.koin.core.context.GlobalContext.get().get<LegacyAccountManager>()
+        val parent = mock<MessageViewContainerFragment>()
+        whenever(parent.messageReference).thenReturn(reference)
+        ReflectionHelpers.setField(reader, "mParentFragment", parent)
+        val lock = java.util.concurrent.locks.ReentrantLock()
+        val held = CountDownLatch(1)
+        val unlock = CountDownLatch(1)
+        val lookupStarted = CountDownLatch(1)
+        val lookupReturned = CountDownLatch(1)
+        val writer = Thread {
+            lock.lock()
+            try {
+                held.countDown()
+                check(unlock.await(10, TimeUnit.SECONDS))
+            } finally { lock.unlock() }
+        }
+        whenever(accounts.tryGetLoadedAccount(account.id)).thenReturn(null)
+        whenever(accounts.findById(account.id)).thenAnswer {
+            check(Looper.myLooper() != Looper.getMainLooper()) { "Selected startup queried the blocking store on main" }
+            lookupStarted.countDown()
+            lock.lock()
+            try { account } finally { lock.unlock(); lookupReturned.countDown() }
+        }
+        val callbacksDrained = CountDownLatch(1)
+        writer.start()
+        try {
+            assertTrue(held.await(3, TimeUnit.SECONDS))
+            fun begin() = ReflectionHelpers.callInstanceMethod<Unit>(reader, "startReaderLoad")
+            begin()
+            val pending = ReflectionHelpers.getField<kotlinx.coroutines.Job>(reader, "readerAccountJob")
+            begin()
+            android.os.Handler(Looper.getMainLooper()).post { callbacksDrained.countDown() }
+            advance(0)
+            assertTrue(lookupStarted.await(3, TimeUnit.SECONDS))
+            if (outcome == "policy") {
+                val row = mock<MessageListItem>()
+                whenever(row.account).thenReturn(account)
+                val policy = PreparedReaderImagePolicy(reference, 2, 3,
+                    app.smallthings.email.compat.html.cleaner.ReaderHtmlCache.shared.currentGeneration(),
+                    HtmlSettings(useDarkMode = false, useFixedWidthFont = false), account.showPictures, true)
+                ReflectionHelpers.setField(reader, "pendingRow", row)
+                ReflectionHelpers.setField(reader, "pendingImagePolicy", policy)
+                whenever(loaderFactory.currentPressedAccount(policy)).thenReturn(null)
+                reader.refreshLoadingHeader(null)
+                verify(loaderFactory).currentPressedAccount(policy)
+                assertNull(ReflectionHelpers.getField<PreparedReaderImagePolicy?>(reader, "pendingImagePolicy"))
+                assertFalse(reader.readerLoadStarted)
+            }
+            assertEquals(0L, callbacksDrained.count)
+            verifyReaderNeverStarted()
+            if (outcome == "replaced") {
+                whenever(parent.messageReference).thenReturn(MessageReference(reference.accountId, reference.folderId, "replacement"))
+            } else if (outcome == "destroyed") {
+                reader.onDestroyView()
+                ReflectionHelpers.setField(reader, "mView", null)
+            }
+            if (outcome == "return") {
+                reader.pauseSelectedFrame()
+                assertFalse(reader.readerLoadStarted)
+                whenever(accounts.tryGetLoadedAccount(account.id)).thenReturn(account)
+                begin()
+                verifySingleReaderStart()
+            }
+            unlock.countDown()
+            assertTrue(lookupReturned.await(3, TimeUnit.SECONDS))
+            // The worker has returned from the mock, but its main continuation may still be queued.
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+            while (!pending.isCompleted && System.nanoTime() < deadline) {
+                advance(1)
+                Thread.sleep(1)
+            }
+            assertTrue("Reader start continuation did not finish", pending.isCompleted)
+            if (outcome in setOf("current", "policy", "return")) verifySingleReaderStart() else {
+                assertFalse(reader.readerLoadStarted)
+                verifyReaderNeverStarted()
+            }
+            verify(accounts, times(1)).findById(account.id)
+        } finally {
+            unlock.countDown()
+            writer.join(3_000)
+            ReflectionHelpers.setField(reader, "mParentFragment", null)
+        }
+    }
+
+    @Test
     fun selectedHeaderDeliversWhileAnAccountWriterHoldsItsLock() = exercise(isFinishedSetup = true) {
         startWithPreparedConsent()
         val accounts = org.koin.core.context.GlobalContext.get().get<LegacyAccountManager>()
@@ -4960,6 +5078,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         val reference = MessageReference(account.id, 9L, "reader-loading-fixture")
         whenever(factory.createForMessageView(any(), any(), any(), any())).thenReturn(loader)
         whenever(accounts.findById(account.id)).thenReturn(account)
+        whenever(accounts.tryGetLoadedAccount(account.id)).thenReturn(account)
         loadKoinModules(module {
             single<MessageLoaderHelperFactory> { factory }
             single<LegacyAccountManager> { accounts }
@@ -5058,6 +5177,10 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         fun startReader() {
             ReflectionHelpers.callInstanceMethod<Unit>(reader, "startReaderLoad")
             verifySingleReaderStart()
+        }
+
+        fun verifyReaderNeverStarted() {
+            verify(loader, never()).startSelectedReader(any(), any(), anyOrNull(), anyOrNull())
         }
 
         fun verifySingleReaderStart() {

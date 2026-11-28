@@ -18,3 +18,13 @@ The exact five-case host baseline reproduced three expected failures and passed 
 - Candidate: `c196-zoom-viewport-host-v3-candidate.ataysrtu`, source diff `f7d7940d5b5aafe03ac1f618bc81a07544e753a80549a6232562b2683b79a977`.
 
 Both use the C196 producer and UI revision `af4653f92a43da7e4323e1546008f2927d9312ea`. These controls establish the state transitions, not a measured Android rendering speedup.
+
+
+## Nonblocking selected-account startup
+
+Reader startup uses the account manager's nonblocking published-account lookup. On a miss, it performs the mandatory authoritative lookup off the UI thread. A delayed result can attach only to its original view, message, parent and selected page. Cancellation or a newer selection retires that pending start. The reader publishes its started state only after assigning the account, so an indexed header refresh cannot read an uninitialized or previous account.
+
+The six-case host baseline reproduced five main-thread blocking lookups and one unnecessary lookup despite a published account. The candidate passed all six without errors or skips, including policy refresh during contention and cancellation followed by reentry. Independent review checked both XML hashes, identical witnesses and stable source snapshots. This does not qualify a full Android stop/resume cycle or device timing.
+
+- Baseline: `c196-account-start-host-baseline.mv_yu2ab`, effective source diff `a556ab7fa923896911917094e00e91cccf3ca3b9eaa6b61d556ce6fe1450bea5`.
+- Candidate: `c196-account-start-host-candidate.afeqovy9`, effective source diff `de4beb1ff22056c1aba46e48ddcabdbc39825001cc467908331129fe31722bfd`.

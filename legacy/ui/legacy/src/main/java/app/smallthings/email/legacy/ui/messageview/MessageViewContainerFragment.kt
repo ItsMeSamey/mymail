@@ -689,6 +689,7 @@ class MessageViewContainerFragment : Fragment() {
             return
         }
 
+        messageViewFragment?.cancelPendingReaderStart()
         if (selectedPreparation?.first != newMessageReference) retireSelectedPreparation()
         messageReference = newMessageReference
         activeMessageReference = newMessageReference
