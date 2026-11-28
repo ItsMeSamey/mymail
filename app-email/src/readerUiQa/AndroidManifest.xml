@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" tools:node="remove" />
+    <uses-permission android:name="android.permission.CAMERA" tools:node="remove" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" tools:node="remove" />
+
+    <queries tools:node="removeAll" />
+
+    <application
+        android:label="@string/reader_qa_name"
+        android:usesCleartextTraffic="false"
+        tools:replace="android:label,android:usesCleartextTraffic">
+
+        <activity android:name="net.openid.appauth.RedirectUriReceiverActivity" tools:node="remove" />
+        <activity android:name="net.openid.appauth.AuthorizationManagementActivity" tools:node="remove" />
+        <activity android:name="app.smallthings.email.compat.feature.account.oauth.data.loopback.LoopbackOAuthActivity" tools:node="remove" />
+        <activity android:name="app.smallthings.email.compat.feature.account.oauth.data.loopback.LoopbackOAuthReturnActivity" tools:node="remove" />
+        <activity android:name="app.smallthings.email.compat.feature.settings.import.ui.OAuthFlowActivity" tools:node="remove" />
+        <activity android:name="app.smallthings.email.feature.mcp.ui.McpSettingsActivity" tools:node="remove" />
+        <activity android:name="app.smallthings.email.feature.mcp.ui.McpConsentActivity" tools:node="remove" />
+        <service android:name="app.smallthings.email.feature.mcp.android.McpProviderService" tools:node="remove" />
+
+        <activity android:name="app.smallthings.email.app.common.MainActivity"
+            android:enabled="false" android:exported="false" tools:replace="android:exported">
+            <intent-filter tools:node="removeAll" />
+        </activity>
+        <activity android:name="app.smallthings.email.legacy.activity.MessageHomeActivity"
+            android:exported="false" tools:replace="android:exported">
+            <intent-filter tools:node="removeAll" />
+        </activity>
+        <activity android:name="app.smallthings.email.legacy.activity.MessageCompose"
+            android:exported="false" tools:replace="android:exported">
+            <intent-filter tools:node="removeAll" />
+        </activity>
+        <activity android:name="app.smallthings.email.compat.feature.widget.shortcut.LauncherShortcutActivity"
+            android:exported="false" tools:replace="android:exported">
+            <intent-filter tools:node="removeAll" />
+        </activity>
+
+        <activity android:name="app.smallthings.email.readerqa.ReaderQaHomeActivity"
+            android:exported="false" android:launchMode="singleTop" />
+        <activity android:name="app.smallthings.email.readerqa.ReaderQaLauncherActivity"
+            android:exported="true" android:launchMode="singleTask" android:configChanges="uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
