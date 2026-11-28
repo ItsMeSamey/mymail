@@ -134,7 +134,14 @@ class LegacyMailWebViewClient(
             if (previous < QA_MAIN_FRAME_REPORT_LIMIT) {
                 val interceptedAt = System.nanoTime()
                 main.post {
-                    if (!retired && passive) trace.markWebView(kind.phase, web, interceptedAt)
+                    if (!retired && passive) {
+                        trace.markWebView(kind.phase, web, interceptedAt)
+                        if (trace.includesPassiveDocumentReceipts) {
+                            // Carry the generated load identity, never the intercepted request URL.
+                            val kindName = kind.phase.removePrefix("qa-passive-main-frame-")
+                            trace.markWebView("qa-passive-document-$kindName|$expectedUrl", web, interceptedAt)
+                        }
+                    }
                 }
             }
         }
