@@ -90,3 +90,9 @@ The four-case baseline reproduced both missing-marker failures and passed two ex
 - Candidate: `c197-mixed-head-reset-host-candidate.8sceldyy`, XML SHA-256 `06637c00a33949a504f394cbe396270dff282449332cc33a10eb26b3a14519d7`.
 
 The earlier candidate memory-admission failure ran no Gradle task and remains recorded. This verifies DOM/style transformation, not rendered pixels or sender-specific email. The installed `7064c8c2` QA pair predates this HTML change; the personal C182 app is unchanged.
+
+## Latest published Native UI source
+
+The source pin advances to `4e9356c02e2c8c58cd45c4ba3a20d7340760a3f2`, rechecked against public `main` before this change. Its tree is `714e232f82335c67723de84097a6e5a558f4570b`. The 23 published commits change 18 files; all changed blobs and the 1,312-file input manifest were verified. The shared changes relevant to Email concern settings-row input ownership and Home/End key-release handling. No reader-renderer speed improvement follows from this source update.
+
+The original staging typo and shallow-history verification failure are preserved. A separate local continuation verified every published commit and parent list, identified the 14 older ancestors included by the shallow range, and retained the original failed object store and all donor stores. This establishes source provenance; latest-library compilation, affected settings/attachment/editor interactions and rendered behavior remain pending. Earlier `d839cd1e` benchmark artifacts remain bound to Native UI `eb6f30a5`.
