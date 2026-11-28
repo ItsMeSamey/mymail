@@ -110,6 +110,7 @@ class PressedPlainNavigationTest : RobolectricTest() {
                     activity.create().start().postCreate(null)
                     val slot = FrameLayout(home)
                     home.setContentView(slot)
+                    home.layoutInflater.inflate(R.layout.reader_reset_host, home.findViewById<FrameLayout>(android.R.id.content))
                     activity.resume().visible().topActivityResumed(true)
                     activity.windowFocusChanged(true)
                     home.readerWebViewPool.use { pool ->

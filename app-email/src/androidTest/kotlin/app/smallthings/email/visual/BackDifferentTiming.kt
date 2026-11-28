@@ -25,7 +25,7 @@ import java.util.IdentityHashMap
 internal class BackDifferentTiming : View.OnAttachStateChangeListener, AutoCloseable {
     private val servedAt = IdentityHashMap<WebView, Long>()
     private var predicted: MessageWebView? = null
-    private var decor: View? = null
+    private var resetHost: ViewGroup? = null
     private var evidence = "none"
     private var seenSubmitted = 0L
     private var resetAttached = 0L
@@ -89,12 +89,12 @@ internal class BackDifferentTiming : View.OnAttachStateChangeListener, AutoClose
             else -> "owned-B-mounted-submission-unconfirmed"
         }
         predicted = web
-        decor = home.window.decorView
+        resetHost = checkNotNull(home.findViewById<ViewGroup>(R.id.reader_reset_host))
         web.addOnAttachStateChangeListener(this)
     }
 
     override fun onViewAttachedToWindow(v: View) {
-        if (v === predicted && back != 0L && resetAttached == 0L && v.parent === decor &&
+        if (v === predicted && back != 0L && resetAttached == 0L && v.parent === resetHost &&
             v.id == View.NO_ID && v.visibility == View.INVISIBLE && v.layoutParams.width == 1 && v.layoutParams.height == 1) {
             resetAttached = System.nanoTime()
         }
@@ -111,7 +111,8 @@ internal class BackDifferentTiming : View.OnAttachStateChangeListener, AutoClose
     fun onDown(window: View, nanos: Long) {
         check(back > 0L && down == 0L)
         down = nanos
-        scrubbingAtDown = predicted?.parent === window && resetAttached != 0L && resetDetached == 0L
+        scrubbingAtDown = resetHost?.rootView === window && predicted?.parent === resetHost &&
+            resetAttached != 0L && resetDetached == 0L
     }
 
     fun result(up: Long, verified: Long, selected: WebView): JSONObject {
@@ -139,7 +140,7 @@ internal class BackDifferentTiming : View.OnAttachStateChangeListener, AutoClose
     override fun close() {
         predicted?.removeOnAttachStateChangeListener(this)
         predicted = null
-        decor = null
+        resetHost = null
         servedAt.clear()
     }
 

@@ -400,7 +400,7 @@ class RowDownListIntegrationTest : LegacyMailRobolectricTest() {
                                 list.swapAdapter(null, true)
                                 assertNull(holder.itemView.parent)
                                 assertNotSame(content, renderer.parent)
-                                assertSame(decor, renderer.parent)
+                                assertTrue(pool.hasPendingReset)
                                 assertSame(renderer, ReflectionHelpers.getField<MessageWebView>(pool, "spare"))
                                 assertFalse(pool.hasReady)
                                 assertEquals("Retiring a held row must preserve the traversing ancestor's children",

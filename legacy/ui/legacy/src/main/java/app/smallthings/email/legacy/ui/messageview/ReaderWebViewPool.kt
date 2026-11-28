@@ -12,6 +12,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
+import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.view.MessageWebView
 import java.io.ByteArrayInputStream
 import java.lang.ref.WeakReference
@@ -144,8 +145,8 @@ class ReaderWebViewPool(private val activity: Activity) : AutoCloseable {
             return
         }
         (view.context as MutableContextWrapper).baseContext = activity
-        val decor = activity.window.decorView as? ViewGroup
-        if (decor == null || !decor.isAttachedToWindow) {
+        val resetHost = activity.findViewById<FrameLayout>(R.id.reader_reset_host)
+        if (resetHost == null || !resetHost.isAttachedToWindow) {
             view.destroy()
             return
         }
@@ -180,7 +181,7 @@ class ReaderWebViewPool(private val activity: Activity) : AutoCloseable {
         view.id = View.NO_ID
         view.visibility = View.INVISIBLE
         view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        decor.addView(view, FrameLayout.LayoutParams(1, 1))
+        resetHost.addView(view, FrameLayout.LayoutParams(1, 1))
         timeout = Runnable { if (spare === view && generation == ticket && !ready) trim() }
         view.postDelayed(checkNotNull(timeout), 3000L)
         view.loadUrl(blank)

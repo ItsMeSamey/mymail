@@ -700,6 +700,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         val root = FrameLayout(context)
         (top.parent as android.view.ViewGroup).removeView(top)
         root.addView(top)
+        host.layoutInflater.inflate(R.layout.reader_reset_host, root)
         host.setContentView(root)
         root.layout(0, 0, 320, 480)
         top.renderPlainFormat = false
@@ -2196,6 +2197,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
             ReflectionHelpers.setField(top, "layoutInflater", inflater)
             val list = FrameLayout(context)
             val stage = host.findViewById<FrameLayout>(android.R.id.content)
+            host.layoutInflater.inflate(R.layout.reader_reset_host, stage)
             stage.addView(list, FrameLayout.LayoutParams(320, 480))
             val generation = app.smallthings.email.compat.html.cleaner.ReaderHtmlCache.shared.currentGeneration()
             val row = mock<MessageListItem>()
