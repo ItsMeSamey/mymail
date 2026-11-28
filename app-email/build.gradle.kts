@@ -448,6 +448,7 @@ android {
             buildConfigField("String", "OAUTH_REDIRECT_SCHEME", "\"app.smallthings.email$readerPerfSuffix.disabled\"")
             manifestPlaceholders["oauthRedirectScheme"] = "app.smallthings.email$readerPerfSuffix.disabled"
             proguardFile("proguard-visual-fixture-abi.pro")
+            proguardFile("proguard-benchmark-reader-callback.pro")
             testProguardFiles("proguard-visual-tests.pro")
         }
         sourceSets.named("benchmarkDelivery") {
