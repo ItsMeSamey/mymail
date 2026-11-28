@@ -14,7 +14,7 @@ import kotlinx.coroutines.withTimeout
 import org.koin.core.context.GlobalContext
 import org.koin.core.qualifier.named
 
-internal object DeliveryReaderFlags {
+object DeliveryReaderFlags {
     // At this catalog revision all defaults are true except the two flags enabled by email/delivery.
     private val expected = setOf(
         "archive_marks_as_read", "disable_font_size_config", "email_notification_default",
@@ -22,6 +22,7 @@ internal object DeliveryReaderFlags {
         "message_view_action_export_eml", "use_new_message_reader_css_styles", "push_enabled_on_inbox_by_default",
     )
 
+    @JvmStatic
     fun verify(instrumentation: Instrumentation) {
         check(app.smallthings.email.android.BuildConfig.BUILD_TYPE == "benchmarkDelivery")
         check(Looper.myLooper() != Looper.getMainLooper())
