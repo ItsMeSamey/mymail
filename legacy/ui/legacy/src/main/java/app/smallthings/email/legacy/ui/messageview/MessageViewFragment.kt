@@ -370,18 +370,18 @@ class MessageViewFragment :
         menuHost.addMenuProvider(
             object : MenuProvider {
                 override fun onCreateMenu(menu: Menu, menuInflater: MenuInflater) {
-                    if (!isActive) return
+                    if (!isActive || readerAccountJob != null) return
                     menuInflater.inflate(R.menu.message_view_option_menu, menu)
                     if (usesFullscreenReaderToolbar()) addFullscreenReaderCommands(menu)
                 }
 
                 override fun onPrepareMenu(menu: Menu) {
-                    if (!isActive) return
+                    if (!isActive || readerAccountJob != null) return
                     prepareMenu(menu)
                 }
 
                 override fun onMenuItemSelected(menuItem: MenuItem): Boolean {
-                    if (!isActive || (usesFullscreenReaderToolbar() && !messageTopView.isSelectedReader())) return false
+                    if (!isActive || readerAccountJob != null || (usesFullscreenReaderToolbar() && !messageTopView.isSelectedReader())) return false
                     return selectMenuItem(menuItem)
                 }
             },
@@ -504,7 +504,7 @@ class MessageViewFragment :
         val container = parentFragment as? MessageViewContainerFragment ?: return
         if (!container.isActive || container.messageReference == messageReference ||
             container.messageReference.accountId != messageReference.accountId ||
-            container.messageReference.folderId != messageReference.folderId || readerLoadStarted) return
+            container.messageReference.folderId != messageReference.folderId || readerStartRequested) return
         pendingRow = row
         val reference = messageReference
         val generation = ReaderHtmlCache.shared.currentGeneration()
@@ -653,7 +653,7 @@ class MessageViewFragment :
         work.body?.release()
     }
 
-    private fun IdleNext.ownsPage(): Boolean = pendingRow === row && !readerLoadStarted && !attachmentMetadataLoadFailed &&
+    private fun IdleNext.ownsPage(): Boolean = pendingRow === row && !readerStartRequested && !attachmentMetadataLoadFailed &&
         !messageTopView.renderPlainFormat && row.messageReference == messageReference &&
         view?.findViewById<FrameLayout>(R.id.reader_body_slot) === slot && slot.isAttachedToWindow &&
         viewLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
@@ -887,7 +887,7 @@ class MessageViewFragment :
         val root = view ?: return false
         val row = pendingRow ?: return false
         val reference = messageReference
-        if (!container.isSwipeTarget(reference) || readerLoadStarted || row.isMessageEncrypted ||
+        if (!container.isSwipeTarget(reference) || readerStartRequested || row.isMessageEncrypted ||
             row.hasAttachments || messageTopView.renderPlainFormat) return false
         val generation = ReaderHtmlCache.shared.currentGeneration()
         swipeRequest?.let { request ->
@@ -896,7 +896,7 @@ class MessageViewFragment :
         }
         if (row.isInOutbox || row.folderId == row.account.draftsFolderId) return false
         val pool = ReaderWebViewPool.from(root.context) ?: return false
-        fun rowIsCurrent() = !readerLoadStarted && view === root && pendingRow === row && container.isSwipeTarget(reference) &&
+        fun rowIsCurrent() = !readerStartRequested && view === root && pendingRow === row && container.isSwipeTarget(reference) &&
             viewLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
             !attachmentMetadataLoadFailed && ReaderHtmlCache.shared.currentGeneration() == generation
         val source = ReaderPagePreparation.Source(reference, row.databaseId, generation)
@@ -1153,6 +1153,7 @@ class MessageViewFragment :
     }
 
     override fun onStop() {
+        cancelPendingReaderStart()
         (parentFragment as? MessageViewContainerFragment)?.retireSwipeDocumentFallback(messageReference, this)
         retireSwipeDocument()
         retirePendingEnvelope()
@@ -1167,6 +1168,7 @@ class MessageViewFragment :
     }
 
     override fun onDestroyView() {
+        cancelPendingReaderStart()
         if (::messageTopView.isInitialized) {
             messageTopView.clearFirstGeometryTrace()
             messageTopView.onImageConsentMenuChanged = null
@@ -1207,10 +1209,19 @@ class MessageViewFragment :
 
     private var readerQaTrace: ReaderOpenQaTrace.Trace? = null
 
+    private var readerAccountJob: Job? = null
+    private val readerStartRequested: Boolean get() = readerLoadStarted || readerAccountJob != null
+
+    internal fun cancelPendingReaderStart() {
+        val job = readerAccountJob ?: return
+        readerAccountJob = null
+        job.cancel()
+    }
+
     private fun startReaderLoad() {
-        if (view == null || readerLoadStarted) return
+        val ownerView = view ?: return
+        if (readerStartRequested) return
         cancelSwipeMountRetry?.invoke()
-        readerLoadStarted = true
         passiveBody?.stopWatchingViewport()
         val parent = parentFragment as? MessageViewContainerFragment
         val trace = parent?.traceFor(messageReference)
@@ -1231,8 +1242,35 @@ class MessageViewFragment :
             if (isResumed && isActive) parent?.prepareNextInFolder(messageReference)
         }
         trace?.mark("selected-account-start")
-        account = accountManager.findById(messageReference.accountId)
-            ?: error("Account ${messageReference.accountId} not found")
+        val reference = messageReference
+        val cached = accountManager.tryGetLoadedAccount(reference.accountId)
+        if (cached != null) {
+            startReaderWithAccount(cached, parent, trace)
+            return
+        }
+        val job = lifecycleScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val loaded = withContext(Dispatchers.IO) { accountManager.findById(reference.accountId) }
+                if (view !== ownerView || messageReference != reference || parentFragment !== parent ||
+                    (parent != null && parent.messageReference != reference)) return@launch
+                val current = checkNotNull(loaded) { "Reader account not found" }
+                readerAccountJob = null
+                startReaderWithAccount(current, parent, trace)
+            } finally {
+                if (readerAccountJob === coroutineContext[Job]) {
+                    readerAccountJob = null
+                }
+            }
+        }
+        readerAccountJob = job
+        job.start()
+    }
+
+    private fun startReaderWithAccount(
+        current: LegacyAccount, parent: MessageViewContainerFragment?, trace: ReaderOpenQaTrace.Trace?,
+    ) {
+        account = current
+        readerLoadStarted = true
         trace?.mark("selected-account-complete")
 
         readerQaTrace = trace
@@ -1269,6 +1307,7 @@ class MessageViewFragment :
         } else {
             // When the menu is hidden, the message associated with this fragment is no longer active. If the user
             // returns to it, we want to mark the message as opened again.
+            cancelPendingReaderStart()
             wasMessageMarkedAsOpened = false
             retireAttachmentPresentation()
             clearSenderHeading()
@@ -2244,6 +2283,7 @@ class MessageViewFragment :
     }
 
     internal fun pauseSelectedFrame() {
+        cancelPendingReaderStart()
         if (view != null && ::messageTopView.isInitialized) {
             messageTopView.clearFirstGeometryTrace()
             messageTopView.pauseSelectedFrame()
