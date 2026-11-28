@@ -263,7 +263,7 @@ class ReaderContentCaptureTest {
                         InkPalette(colors.surface, colors.onSurface, colors.primary,
                             smallthingz.ui.components.NativeUiAppearance.Default.backdrops.pageBackground(colors).paintedTextSurface.toInt())
                     }
-                    val reference = if (dark && !media) {
+                    val reference = if (!media) {
                         capture.onMain {
                             check(web.alpha == 1f && bounds == readerBodyBounds(activity, ready))
                             web.alpha = 0f
@@ -280,7 +280,7 @@ class ReaderContentCaptureTest {
                     val paperWitness = whiteSurfacePixels(png, reference, bounds, palette, dark, media)
                     if (noInsetPaper) {
                         if (largeText) capture.onMain { check(web.layoutDirection == View.LAYOUT_DIRECTION_RTL) }
-                        val ink = if (dark) palette else InkPalette(Color.WHITE, Color.BLACK)
+                        val ink = if (dark) palette else palette.copy(foreground = Color.BLACK)
                         val (left, right) = measureInkGutters(png, bounds, ink)
                         val dp = activity.resources.displayMetrics.density
                         val expected = (12 * dp).roundToInt()..(22 * dp).roundToInt()
@@ -442,7 +442,11 @@ class ReaderContentCaptureTest {
                             fixture?.close()
                         } finally {
                             activity.viewModelStore.clear()
-                            activity.finish()
+                            if (paper && IsolatedVisualDisplay.isActive()) {
+                                IsolatedVisualDisplay.retirePaperHostOnClose(activity)
+                            } else {
+                                activity.finish()
+                            }
                         }
                     }
                 }
@@ -526,9 +530,9 @@ class ReaderContentCaptureTest {
     ): JSONObject {
         val pixels = bodySample(content, bounds)
         val native = reference?.let { bodySample(it, bounds) }
-        val adapted = dark && !media
-        check(adapted == (native != null))
-        val witness = if (native != null) backdropPixels(pixels, native, bounds, palette) else JSONObject()
+        check(!media == (native != null))
+        val inkPalette = if (dark) palette else palette.copy(foreground = Color.BLACK)
+        val witness = if (native != null) backdropPixels(pixels, native, bounds, inkPalette) else JSONObject()
         val originalFill = if (dark) Color.rgb(34, 53, 74) else Color.WHITE
         val originalInk = if (dark) Color.rgb(255, 233, 187) else Color.BLACK
         val originalAccent = if (dark) Color.rgb(255, 162, 77) else Color.BLUE
@@ -543,7 +547,7 @@ class ReaderContentCaptureTest {
             if (colorDistance(pixels[i], expected) <= 1) stripMatches++
         }
         check(stripMatches >= strip.width() * strip.height() * .98) { "Paper fill mismatch inside authored padding" }
-        val accent = if (native != null) {
+        val accent = if (dark && native != null) {
             // Require actual colored glyphs and contrast against the same scene behind each pixel.
             // An older provider taking the native monocolor fallback cannot qualify this mix witness.
             fun mixed(author: Int, percent: Int): Int {
@@ -570,10 +574,22 @@ class ReaderContentCaptureTest {
             witness.put("expectedAccentArgb", expected).put("authoredAccentPercent", share)
             matches
         } else {
-            val ink = pixels.count { colorDistance(it, originalInk) <= 1 }
+            var ink = 0
+            var accentPixels = 0
+            for (i in pixels.indices) {
+                val baseGlyph = colorDistance(pixels[i], originalInk) <= 1
+                val accentGlyph = colorDistance(pixels[i], originalAccent) <= 1
+                if (baseGlyph) ink++
+                if (accentGlyph) accentPixels++
+                if (native != null && (baseGlyph || accentGlyph)) {
+                    check(androidx.core.graphics.ColorUtils.calculateContrast(pixels[i], native[i]) >= 4.5) {
+                        "Authored light glyph falls below 4.5 on the sampled native page"
+                    }
+                }
+            }
             check(ink >= 8) { "Authored base or dark-media letter ink missing" }
             witness.put("authoredInkPixels", ink)
-            pixels.count { colorDistance(it, originalAccent) <= 1 }
+            accentPixels
         }
         check(accent >= 8) { "Authored or contrast-adjusted accent missing" }
         return witness.put("sampledPaperPixels", strip.width() * strip.height()).put("matchedPaperPixels", stripMatches)

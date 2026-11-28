@@ -135,6 +135,17 @@ class NativeMessageHtmlThemeTest {
     }
 
     @Test
+    fun lightSimplePaperExposesOnlyTheBackdropAndPreservesAuthoredInk() {
+        val colors = NativeColorScheme.fallback(false)
+        val css = NativeMessageHtmlTheme.readerCanvas(colors)
+        val rule = "[data-email-reader-light-paper] { background-color: transparent !important; }"
+        assertTrue(css.contains(rule))
+        assertFalse(css.replace(rule, "").contains("!important"))
+        assertFalse(css.contains("data-email-reader-neutral"))
+        assertFalse(css.contains("data-email-reader-white-paper"))
+    }
+
+    @Test
     fun darkAuthoredCanvasUsesNativeColorsOnlyForProvenWhitePaper() {
         val colors = NativeColorScheme.fallback(true).copy(
             background = 0xff123456.toInt(),
@@ -149,7 +160,7 @@ class NativeMessageHtmlThemeTest {
         assertFalse(paper.contains("#654321ff"))
         assertTrue(dark.indexOf("data-email-reader-ink") < dark.indexOf("data-email-reader-white-paper"))
         assertFalse(default.contains("data-email-reader-white-paper"))
-        assertFalse(default.contains("!important"))
+        assertFalse(default.replace("[data-email-reader-light-paper] { background-color: transparent !important; }", "").contains("!important"))
         assertTrue(dark.contains("""body[data-email-reader-neutral="canvas"]"""))
         val backdrop = dark.substringAfter("""[data-email-reader-neutral="backdrop"] {""").substringBefore('}')
         assertTrue(backdrop.contains("background-color: transparent !important;"))

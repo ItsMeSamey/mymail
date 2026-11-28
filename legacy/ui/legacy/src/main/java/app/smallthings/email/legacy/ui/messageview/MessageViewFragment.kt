@@ -930,16 +930,22 @@ class MessageViewFragment :
             bodyPresented = true
             if (isResumed && isActive) parent?.prepareNextInFolder(messageReference)
         }
+        trace?.mark("selected-account-start")
         account = accountManager.findById(messageReference.accountId)
             ?: error("Account ${messageReference.accountId} not found")
+        trace?.mark("selected-account-complete")
 
         readerQaTrace = trace
         messageTopView.readerQaTrace = readerQaTrace
         messageTopView.beginLoadingFeedback()
+        trace?.mark("selected-projection-start")
         messageLoaderHelper.setReaderProjection(messageTopView.captureReaderProjection(account))
+        trace?.mark("selected-projection-complete")
+        trace?.mark("selected-loader-attachment-start")
         messageLoaderHelper.startSelectedReader(
             messageReference, account, parent?.takeInitialRead(messageReference), readerQaTrace,
         )
+        trace?.mark("selected-loader-attachment-complete")
 
         invalidateMenu()
     }

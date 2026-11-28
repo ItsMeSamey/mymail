@@ -42,7 +42,11 @@ internal object NativeMessageHtmlTheme {
         html[data-email-reader] body[data-email-reader-prose-canvas] { background-color: transparent; color: ${colors.onSurface.cssColor()}; }
         :where([data-email-reader-ink="black"]) { color: black; }
         :where([data-email-reader-ink="white"]) { color: white; }
-        ${if (darkAuthoredDocument && colors.background ushr 24 == 0xff) whitePaperTreatment(colors) else ""}
+        ${when {
+            colors.background ushr 24 != 0xff -> ""
+            darkAuthoredDocument -> whitePaperTreatment(colors)
+            else -> "[data-email-reader-light-paper] { background-color: transparent !important; }"
+        }}
     """.trimIndent()
 
     // Keep known opaque paper opaque, including over sender-painted table layers.

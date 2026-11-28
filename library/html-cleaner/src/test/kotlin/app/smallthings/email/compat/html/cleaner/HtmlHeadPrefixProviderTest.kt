@@ -98,6 +98,36 @@ class HtmlHeadPrefixProviderTest {
     }
 
     @Test
+    fun onlyOptedInSimplePaperCanExposeTheLightReaderSurface() {
+        val meta = "<meta name='color-scheme' content='light dark'>"
+        val accent = "<span style='color:#0000ff'>Blue</span>"
+        val text = "Words $accent"
+        val style = "background:#fff;color:#000"
+        val marker = "data-email-reader-light-paper"
+        val reader = HtmlProcessor(emptySet(), withPrefix)
+        fun marked(head: String, body: String) = org.jsoup.Jsoup.parse(
+            reader.processForDisplay("<head>$head</head>$body"),
+        ).select("[$marker]").map { it.tagName() }
+
+        assertEquals(listOf("body"), marked(meta, "<body style='$style'>$text</body>"))
+        val sheet = "<style>.paper{$style;padding:16px}</style>"
+        val wrapper = "<body><div class='paper'>$text</div></body>"
+        assertEquals(listOf("body", "div"), marked(meta + sheet, wrapper))
+
+        for ((head, body) in listOf(
+            "" to "<body style='$style'>$text</body>",
+            meta to "<body style='background:#284768;color:#fff'>$text</body>",
+            meta to "<body style='$style'><p>Words</p><img src='cid:logo'></body>",
+            meta to "<body style='$style'><div style='background:#284768;color:#fff'>$text</div></body>",
+            meta to "<body><table bgcolor='#fff'><tr><td>$text</td></tr></table></body>",
+            meta + "<style>.paper{$style}@media (prefers-color-scheme:dark){.paper{background:#222}}</style>" to wrapper,
+            "" to "<body $marker><div $marker>$text</div></body>",
+        )) {
+            assertTrue(body, marked(head, body).isEmpty())
+        }
+    }
+
+    @Test
     fun optedInSimpleNeutralPaperGetsOneGutterOnItsOwnSurface() {
         val meta = "<meta name='color-scheme' content='light dark'>"
         val processor = HtmlProcessor(emptySet(), withPrefix)

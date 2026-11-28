@@ -71,6 +71,7 @@ public class LocalMessageExtractorLoader extends AsyncTaskLoader<MessageViewInfo
 
     @Override
     public void deliverResult(MessageViewInfo messageViewInfo) {
+        if (readerQaTrace != null) readerQaTrace.mark("extract-main-delivery-start");
         this.messageViewInfo = messageViewInfo;
         super.deliverResult(messageViewInfo);
     }

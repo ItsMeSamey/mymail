@@ -191,6 +191,9 @@ internal object ReaderNeutralPaper {
 
         // The display processor may append a body class after cleaning. Keep the proven
         // empty outer body transparent even if that class matches the sole sender rule.
+        // A fully proven text-only root can share the light page without changing sender ink.
+        body.attr("data-email-reader-light-paper", "")
+        if (surface !== body) surface.attr("data-email-reader-light-paper", "")
         body.attr("data-email-reader-neutral", "canvas")
         if (surface !== body) surface.attr("data-email-reader-neutral", "backdrop")
         onProvenSurface(surface, declarations)

@@ -75,6 +75,10 @@ internal object IsolatedVisualDisplay {
 
     fun checkActivity(activity: Activity) { active?.checkActivity(activity) }
 
+    fun retirePaperHostOnClose(activity: Activity) {
+        checkNotNull(active).retirePaperHostOnClose(activity)
+    }
+
     fun checkChild(owner: Activity, child: Activity, component: String) {
         checkNotNull(active).checkChild(owner, child, component)
     }
@@ -143,6 +147,8 @@ internal object IsolatedVisualDisplay {
         private var lifecycleRegistered = false
         private var unresolvedEscapes = 0
         private var lingeringOwnedActivities = 0
+        private var paperDecor: View? = null
+        private var paperDecorDetached: Boolean? = null
         var displayId = Display.INVALID_DISPLAY
             private set
 
@@ -235,6 +241,15 @@ internal object IsolatedVisualDisplay {
             check(activity.display?.displayId == displayId)
         }
 
+        fun retirePaperHostOnClose(activity: Activity) {
+            checkActivity(activity)
+            check(activity.taskId !in baselineTasks && paperDecor == null)
+            paperDecor = activity.window.decorView.also {
+                check(it.isAttachedToWindow && it.display?.displayId == displayId)
+            }
+            paperDecorDetached = false
+        }
+
         /** A child opened normally by an owned Activity must share its newly created private task. */
         fun checkChild(owner: Activity, child: Activity, component: String) {
             checkActivity(owner)
@@ -297,6 +312,19 @@ internal object IsolatedVisualDisplay {
                 }
             }
             attempt { check(unresolvedEscapes == 0) { "Untracked new QA Activity escape requires coordinator reconciliation." } }
+            paperDecor?.let { decor ->
+                attempt {
+                    val end = SystemClock.uptimeMillis() + 2_000
+                    while (true) {
+                        var attached = true
+                        instrumentation.runOnMainSync { attached = decor.isAttachedToWindow }
+                        if (!attached) break
+                        check(SystemClock.uptimeMillis() < end) { "Owned paper host decor stayed attached after finish." }
+                        SystemClock.sleep(20)
+                    }
+                    paperDecorDetached = true
+                }
+            }
             attempt { virtual?.release() }
             attempt {
                 instrumentation.runOnMainSync {
@@ -341,6 +369,7 @@ internal object IsolatedVisualDisplay {
                     .put("drainedFrames", frames.get()).put("localInputEvents", localInputs.get())
                     .put("semanticInputEvents", semanticInputs.get()).put("unresolvedEscapes", unresolvedEscapes)
                     .put("lingeringOwnedActivities", lingeringOwnedActivities)
+                    .apply { paperDecorDetached?.let { put("paperDecorDetachedBeforeRelease", it) } }
                     .put("released", released).put("physicalInputInjected", false)
                     .put("primaryFocusProof", "external-coordinator-required").toString())
             })

@@ -1,12 +1,48 @@
 package app.smallthings.email.core.android.common.view
 
 import java.lang.ref.WeakReference
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.FutureTask
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReaderProviderStartupTest {
+    @Test fun blockedRawObserverCannotReorderOppositeProviderOutcomes() {
+        for (first in listOf(false, true)) {
+            val entered = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            val main = LinkedBlockingQueue<() -> Unit>()
+            val results = mutableListOf<Boolean>()
+            val report = postFirstProviderOutcome({ main.add(it) }) { results += it }
+            val trace = ReaderOpenQaTrace.Trace(null) { _, phase, _, _, _ ->
+                if (phase == "first") {
+                    entered.countDown()
+                    check(release.await(5, TimeUnit.SECONDS))
+                    error("synthetic observer exception")
+                }
+            }
+            val worker = FutureTask<Unit> {
+                trace.observeProviderDispatch("first") { report(first) }
+            }
+            Thread(worker).start()
+            try {
+                assertTrue(entered.await(5, TimeUnit.SECONDS))
+                trace.observeProviderDispatch("second") { report(!first) }
+                while (true) (main.poll() ?: break).invoke()
+                assertEquals(listOf(first), results)
+            } finally {
+                release.countDown()
+                worker.get(5, TimeUnit.SECONDS)
+            }
+            assertTrue(main.isEmpty())
+        }
+    }
+
     @Test fun earlyBackgroundRequestRunsOnceWithoutAdmittingFullReadiness() {
         val provider = ReaderProviderStartup()
         var backgroundStarts = 0
