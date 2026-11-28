@@ -2105,7 +2105,34 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     fun readerNightModeChangeRetiresTheEarlyParentBeforeDecode() =
         exercise(focusWindow = true) { checkPressedHeaderLayout(HeaderLayoutChange.THEME) }
 
-    private fun Session.checkPressedHeaderLayout(change: HeaderLayoutChange) {
+    private enum class PassiveCommit { BEFORE_HEADER, AFTER_HEADER, AFTER_LAYOUT, NEVER, RETIRED, REPLACED }
+
+    @Test
+    @Config(shadows = [PressedHeaderFrame::class])
+    fun submittedPressLaidOutBeforeItsMatchingCommitCanUseTheSelectedFence() =
+        exercise(focusWindow = true) { checkPressedHeaderLayout(HeaderLayoutChange.NONE, PassiveCommit.AFTER_LAYOUT) }
+
+    @Test
+    @Config(shadows = [PressedHeaderFrame::class])
+    fun submittedPressCommittingBeforeItsNaturalLayoutUsesTheSameSelectedFence() =
+        exercise(focusWindow = true) { checkPressedHeaderLayout(HeaderLayoutChange.NONE, PassiveCommit.AFTER_HEADER) }
+
+    @Test
+    @Config(shadows = [PressedHeaderFrame::class])
+    fun uncommittedPressImmediatelyReloadsAndRejectsWrongAndLateCommits() =
+        exercise(focusWindow = true) { checkPressedHeaderLayout(HeaderLayoutChange.NONE, PassiveCommit.NEVER) }
+
+    @Test
+    @Config(shadows = [PressedHeaderFrame::class])
+    fun retiringSubmittedPressAfterLayoutRejectsItsLateMatchingCommit() =
+        exercise(focusWindow = true) { checkPressedHeaderLayout(HeaderLayoutChange.NONE, PassiveCommit.RETIRED) }
+
+    @Test
+    @Config(shadows = [PressedHeaderFrame::class])
+    fun newNavigationCannotUseAnotherNavigationsEarlyGeometry() =
+        exercise(focusWindow = true) { checkPressedHeaderLayout(HeaderLayoutChange.NONE, PassiveCommit.REPLACED) }
+
+    private fun Session.checkPressedHeaderLayout(change: HeaderLayoutChange, commit: PassiveCommit = PassiveCommit.BEFORE_HEADER) {
         org.mockito.Mockito.mockStatic(androidx.webkit.WebViewFeature::class.java).use {
             val pool = ReaderWebViewPool(host)
             val context = object : android.content.ContextWrapper(host), ReaderWebViewPool.Owner {
@@ -2163,16 +2190,26 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                 val passive = checkNotNull(shadowOf(renderer).lastLoadDataWithBaseURL)
                 assertTrue(passive.data.contains("Selected prepared plain mail"))
                 val oldClient = renderer.webViewClient
-                oldClient.onPageCommitVisible(renderer, passive.baseUrl)
-                assertEquals(passive.baseUrl, renderer.committedReaderDocumentUrl)
+                if (commit == PassiveCommit.BEFORE_HEADER) {
+                    oldClient.onPageCommitVisible(renderer, passive.baseUrl)
+                    assertEquals(passive.baseUrl, renderer.committedReaderDocumentUrl)
+                } else {
+                    assertNull(renderer.committedReaderDocumentUrl)
+                }
                 top.setCompactActions(true)
                 top.presentPendingBody("Selected indexed excerpt")
                 callbacks.onMessageDataLoadFinished(localMessage)
+                if (commit == PassiveCommit.AFTER_HEADER) oldClient.onPageCommitVisible(renderer, passive.baseUrl)
                 advance(32)
                 val frame = top.findViewById<FrameLayout>(R.id.message_container)
                 val body = frame.getChildAt(0) as? MessageContainerView
-                assertTrue("The actual selected header must mount its committed renderer under the final body before decode",
-                    body != null && renderer.parent === body)
+                if (commit != PassiveCommit.BEFORE_HEADER) {
+                    assertTrue("The selected header must lay out the submitted press before its Chromium commit",
+                        body != null && renderer.parent === body)
+                } else {
+                    assertTrue("The actual selected header must mount its committed renderer under the final body before decode",
+                        body != null && renderer.parent === body)
+                }
                 assertTrue(renderer.isLaidOut && renderer.width > 0 && renderer.height > 0 && !renderer.isLayoutRequested)
                 assertEquals(0, animator.displayedChild)
                 assertFalse(top.hasDisplayedMessageBody())
@@ -2180,6 +2217,29 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                 assertFalse(renderer.isFocusable || renderer.isLongClickable)
                 assertTrue(renderer.settings.blockNetworkLoads)
                 assertTrue(top.findViewById<View>(R.id.reader_pending_excerpt).isShown)
+                if (commit == PassiveCommit.RETIRED) {
+                    parent.releasePressedRenderer()
+                    oldClient.onPageCommitVisible(renderer, passive.baseUrl)
+                    assertNull(renderer.committedReaderDocumentUrl)
+                    assertEquals(0, frame.childCount)
+                    assertTrue(top.findViewById<View>(R.id.reader_pending_excerpt).isShown)
+                    return
+                }
+                if (commit == PassiveCommit.AFTER_LAYOUT || commit == PassiveCommit.NEVER) {
+                    oldClient.onPageCommitVisible(renderer, passive.baseUrl + "-wrong")
+                    assertNull(renderer.committedReaderDocumentUrl)
+                    if (commit == PassiveCommit.AFTER_LAYOUT) oldClient.onPageCommitVisible(renderer, passive.baseUrl)
+                }
+                var replacementUrl: String? = null
+                if (commit == PassiveCommit.REPLACED) {
+                    renderer.displayPressedPlainDocument(html)
+                    replacementUrl = checkNotNull(shadowOf(renderer).lastLoadDataWithBaseURL.baseUrl)
+                    assertFalse(passive.baseUrl == replacementUrl)
+                    oldClient.onPageCommitVisible(renderer, passive.baseUrl)
+                    assertNull(renderer.committedReaderDocumentUrl)
+                    renderer.webViewClient.onPageCommitVisible(renderer, replacementUrl)
+                    assertEquals(replacementUrl, renderer.committedReaderDocumentUrl)
+                }
                 when (change) {
                     HeaderLayoutChange.BACK, HeaderLayoutChange.ROTATION, HeaderLayoutChange.THEME -> {
                         if (change == HeaderLayoutChange.BACK) parent.releasePressedRenderer()
@@ -2212,7 +2272,13 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                 assertSame(body, renderer.parent)
                 assertEquals(View.INVISIBLE, renderer.visibility)
                 val fence = org.robolectric.shadow.api.Shadow.extract<PressedHeaderFrame>(renderer)
-                if (change == HeaderLayoutChange.NONE) {
+                if (commit == PassiveCommit.REPLACED) {
+                    assertEquals(replacementUrl, shadowOf(renderer).lastLoadDataWithBaseURL.baseUrl)
+                    assertFalse("Fresh navigation must wait for selected-parent layout", renderer.confirmingPlainPromotion)
+                    assertTrue(renderer.schedulingPlainPromotion)
+                    assertNull(fence.fence)
+                    assertTrue(top.findViewById<View>(R.id.reader_pending_excerpt).isShown)
+                } else if (change == HeaderLayoutChange.NONE && commit != PassiveCommit.NEVER) {
                     assertSame(passive, shadowOf(renderer).lastLoadDataWithBaseURL)
                     assertTrue("Promotion must request its fresh visual fence before another traversal", renderer.confirmingPlainPromotion)
                     val selectedFence = checkNotNull(fence.fence)

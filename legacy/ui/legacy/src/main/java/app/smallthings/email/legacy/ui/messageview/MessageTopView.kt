@@ -153,7 +153,8 @@ class MessageTopView(
         if (!isSelectedReader() || !isAttachedToWindow || !hasWindowFocus() || renderPlainFormat ||
             pendingCover?.visibility != VISIBLE || viewAnimator.displayedChild != 0 ||
             containerView.childCount != 0 || earlyPress != null) return false
-        return press.prepareSelectedLayout(layoutInflater.context, windowToken, message, account, currentAccount, build = {
+        return press.prepareSelectedLayout(layoutInflater.context, windowToken, message, account, currentAccount, build = { pendingCommit ->
+            if (pendingCommit) readerQaTrace?.mark("selected-press-inflight-layout-admitted")
             readerQaTrace?.mark("selected-press-early-inflate-start")
             val body = layoutInflater.inflate(R.layout.message_container, containerView, false) as MessageContainerView
             readerQaTrace?.mark("selected-press-early-inflate-complete")
