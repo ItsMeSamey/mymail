@@ -1,5 +1,17 @@
 # Current fork status
 
+## C197 source, build and installed revisions
+
+| Revision | Verified result |
+| --- | --- |
+| Email `f5e32d1b` with Native UI `4e9356c0` | Both Home layouts isolate pressed staging and pooled WebView resets from ordinary content traversal. The reset host has source review, Kotlin syntax and AAPT2 resource checks. Runtime regressions and the full replay remain pending. |
+| HTML cleaner `9342e94f` | All 38 standalone JVM cases passed. Rendered reader paper still requires verification. |
+| Optimized production `a2747beb` | The unsigned 8,100,222-byte APK passed static checks with Native UI `4e9356c0`, and both original output directories were restored. The seal has `installEligible=false`. |
+| Isolated benchmark `d839cd1e` with Native UI `eb6f30a5` | The one-test startup guard passed. The plain-text replay failed after Back with a `NullPointerException` in `FrameLayout.layoutChildren`. The first verified body took 1,060.628 ms and 9 of 82 frames missed their deadlines. A complete plain-text aggregate and the HTML run remain pending. |
+| Personal installation | C182 is the last verified personal installation. |
+
+The current verification covers the listed source, component and artifact checks. Build admission, host runtime and physical qualification remain open, so production readiness remains unverified. [Build and UI pin](c196-reader/README.md#latest-published-native-ui-source) · [Failed replay](c196-reader/README.md#successful-runner-startup-and-failed-reader-replay) · [Current source and holds](c196-reader/README.md#staging-reset-and-css-verification) · [C182 installation](c182-reader/delivery.md)
+
 ## C193 reader preparation candidate
 
 The candidate removes a blocking account lookup from selected-reader image-consent validation, reoffers a fresh bounded neighbor read after an untyped list refresh, and publishes the image policy when a gesture claims an idle renderer. Eligible already-committed plain-text renderers can obtain their final parent layout while the loading pane remains selected; decoded content, account identity, geometry and a fresh visual fence still gate exposure. Animation durations are unchanged. Native UI is updated to observed upstream `be8d5500be7fb908c3ce8ad9514d981829198b45`.
