@@ -12,6 +12,11 @@ internal object ReaderNeutralPaper {
     private val surfaces = setOf("body", "center", "div", "table", "thead", "tbody", "tfoot", "tr", "td", "th", "p", "blockquote")
     private val normalFlowTags = surfaces + setOf("a", "span", "b", "strong", "i", "em", "u", "s", "small", "br")
     private const val POSITIVE_LENGTH = """(?:0|(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:px|em|rem|%))"""
+    // Only CSS whitespace is accepted. The caller checks ASCII before case folding.
+    private const val CSS_SPACE = """[ \t\r\n\f]*"""
+    private val transparentWrapperStyle =
+        Regex("""${CSS_SPACE}background(?:-color)?${CSS_SPACE}:${CSS_SPACE}transparent${CSS_SPACE};?${CSS_SPACE}""", RegexOption.IGNORE_CASE)
+
     private val inset = Regex("""$POSITIVE_LENGTH(?:\s+$POSITIVE_LENGTH){0,3}""", RegexOption.IGNORE_CASE)
     private val layout = Regex(
         """(?:margin|padding)(?:-(?:top|right|bottom|left))?|(?:min-|max-)?(?:width|height)|""" +
@@ -220,6 +225,10 @@ internal object ReaderNeutralPaper {
         var foreground = if (node.hasAttr(ink)) color(node.attr(ink)) ?: return null else null
         if (inline.length > 512) return null
         if (inline.isEmpty()) return Paint(background, foreground, normalFlow = true)
+        // A lone transparent fill on an otherwise unpainted wrapper adds no layer.
+        if (checkNormalFlow && node.normalName() == "div" && inline.all { it.code < 128 } && transparentWrapperStyle.matches(inline) &&
+            node.attributes().all { it.key == "style" || it.key in simpleAttributes }
+        ) return Paint(null, null, normalFlow = true)
         var normalFlow = checkNormalFlow
         for (declaration in inline.split(';')) {
             if (declaration.isBlank()) continue

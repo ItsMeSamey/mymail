@@ -28,3 +28,24 @@ The six-case host baseline reproduced five main-thread blocking lookups and one 
 
 - Baseline: `c196-account-start-host-baseline.mv_yu2ab`, effective source diff `a556ab7fa923896911917094e00e91cccf3ca3b9eaa6b61d556ce6fe1450bea5`.
 - Candidate: `c196-account-start-host-candidate.afeqovy9`, effective source diff `de4beb1ff22056c1aba46e48ddcabdbc39825001cc467908331129fe31722bfd`.
+
+## Shared UI update and unsigned production build
+
+Revision `d3289ecf1e73937891fd5b218b4b21986e7b78c6` updates Native UI to `eb6f30a50ee0892257ca772cfbcc8cb29bbaa5b3`. Four Email integration cases passed for settings activation, rejected toggle persistence, typed server choices, and dropdown detach/reattach ownership. The ten additional shared-library cases remain unrun: the exact public native test runtime is unavailable, and the dependency server's retry deadline is 29 November 2026 at 8:51:02 pm Brisbane time (10:51:02 UTC). The earlier activation failures remain recorded.
+
+The optimized production graph completed successfully. Its original wrapper failed after AGP replaced the reserved delivery-directory symlink. A separately reviewed continuation verified the produced APK, preserved the original failure, and restored both original output directories. The unsigned APK is 8,100,222 bytes, SHA-256 `a345e97814c729331bc0b787a6d7baa943d01d51b08c35d0d8864330f7a32ead`. Static package/version, manifest policy, optimization, notices, icon, and artifact checks passed. The seal explicitly says `installEligible=false`; this is not a signed or installed update. This artifact predates the transparent-wrapper fix below.
+
+## Neutral tables inside transparent wrappers
+
+An otherwise unpainted `div` with only an explicit transparent background no longer prevents an enclosed neutral table from sharing the reader backdrop. The rule accepts the complete original ASCII declaration and CSS whitespace. It preserves authored padding and continues to reject mixed declarations, painted ancestors, unsupported backgrounds, and malformed Unicode lookalikes.
+
+The four-case baseline reproduced the missing backdrop marker and passed three controls. The same candidate cases passed without skips or errors. Independent review verified both XML hashes and the unchanged witnesses. The earlier candidate admission failure ran zero tests and remains separate.
+
+- Baseline: `c196-transparent-wrapper-host-v2-baseline.didowbx1`.
+- Candidate: `c196-transparent-wrapper-host-v2-candidate.ok5488sl`, effective source diff `a81619daaac6f86aacbc960a2ff8c446333235d62bd470e2ca9482edccb11f8b`.
+
+These tests establish DOM markers and retained styles, not rendered device pixels or a speed improvement.
+
+## Remaining device qualification
+
+The isolated C196 benchmark pair was installed with its exact package identities. Its original final readback failed because the caller changed; a separately recorded read-only interval later verified matching packages and an unchanged caller. The first account-guard instrumentation then crashed before any JUnit status. The original transcript, exit information, and unchanged caller/animation observations are retained. No plain-text or HTML timing route followed that failure. The frozen benchmark still represents `ea8a3c3d` and UI `af4653f9`, so it does not qualify the later production changes. Physical rendering performance, private-provider flows, and final personal installation remain unfinished.
