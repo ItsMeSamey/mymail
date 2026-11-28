@@ -307,6 +307,37 @@ class HtmlHeadPrefixProviderTest {
     }
 
     @Test
+    fun emptySiblingStylePreservesNeutralPaintAndAuthoredSpacing() {
+        val processor = HtmlProcessor(emptySet(), withPrefix)
+        val paint = "body { background-color:white; color:#222; }"
+        val sheet = "<style>$paint</style>"
+        val marker = "data-email-reader-neutral"
+        fun render(head: String) = org.jsoup.Jsoup.parse(processor.processForDisplay(
+            "<!doctype html><html><head><meta name='color-scheme' content='light dark'>$head</head>" +
+                "<body marginwidth='7'><p style='padding:12px 20px'>Receipt</p></body></html>",
+        ))
+
+        val single = render(sheet)
+        assertEquals("canvas", single.body().attr(marker))
+        for (unproven in listOf("<style media='print'></style>", "<style>/*comment*/</style>",
+            "<style>p { color: red }</style>", "<style></style>".repeat(16))) {
+            assertFalse(render(sheet + unproven).body().hasAttr(marker))
+        }
+        for (empty in listOf("", "  ", "\u000c\t")) {
+            val peer = "<style>$empty</style>"
+            for ((head, styleOrder) in listOf(sheet + peer to listOf(paint, empty), peer + sheet to listOf(empty, paint))) {
+                val doc = render(head)
+                assertEquals("An empty sibling style must preserve the proven neutral canvas",
+                    "canvas", doc.body().attr(marker))
+                assertEquals("7", doc.body().attr("marginwidth"))
+                assertEquals("padding:12px 20px", doc.selectFirst("p")!!.attr("style"))
+                assertFalse(doc.body().hasAttr("data-email-reader-prose"))
+                assertEquals(styleOrder, doc.head().select("style").take(2).map { it.data() })
+            }
+        }
+    }
+
+    @Test
     fun `unconditional neutral body stylesheets expose the canvas and preserve sender layout`() {
         val processor = HtmlProcessor(emptySet(), withPrefix)
         val css = "body { background-color:white; color:#222; }"
@@ -614,6 +645,31 @@ class HtmlHeadPrefixProviderTest {
         val structured = parse(reset, "<body><table><tr><td>Delivery update</td></tr></table></body>")
         assertFalse(structured.body().hasAttr("data-email-reader-prose"))
         assertFalse(structured.body().hasAttr("style"))
+    }
+
+    @Test
+    fun pairedRgbBodyPaintKeepsTheSameReaderCanvasAndGutterAsHex() {
+        val processor = HtmlProcessor(emptySet(), withPrefix)
+        fun clean(light: String, dark: String, content: String = "<p>Delivery update</p>") =
+            org.jsoup.Jsoup.parse(processor.processForDisplay(
+                "<head><style>body{background:$light;color:black;padding:0}" +
+                    "@media(prefers-color-scheme:dark){body{background:$dark;color:white}}</style></head>" +
+                    "<body>$content</body>",
+            )).body()
+
+        val canvas = "data-email-reader-prose-canvas"
+        val gutter = "data-email-reader-prose"
+        val hex = clean("#fafafa", "#141414")
+        assertTrue(hex.hasAttr(canvas) && hex.hasAttr(gutter))
+        for (unsupported in listOf("rgb(300,20,20)", "rgb(20,\u000b20,20)", "rgb(٢٠,20,20)", "\u00a0rgb(20,20,20)",
+            "rgba(20,20,20,0.5)", "linear-gradient(white,black)")) {
+            assertFalse(clean("#fafafa", unsupported).hasAttr(canvas))
+        }
+        assertFalse(clean("rgb(250,250,250)", "rgb(20,20,20)", "<table><tr><td>Card</td></tr></table>").hasAttr(canvas))
+        val rgb = clean("rgb(250, 250, 250)", "rgb(20, 20, 20)")
+        assertTrue("Equivalent RGB paper must expose native grain in both schemes", rgb.hasAttr(canvas))
+        assertTrue(rgb.hasAttr(gutter))
+        assertEquals(hex.attr("style"), rgb.attr("style"))
     }
 
     @Test
