@@ -8,7 +8,6 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
-import androidx.viewpager2.widget.ViewPager2
 import app.smallthings.email.backend.api.BackendStorageFactory
 import app.smallthings.email.core.common.mail.Flag
 import app.smallthings.email.legacy.activity.MessageHomeActivity
@@ -68,10 +67,15 @@ internal class BackDifferentTiming : View.OnAttachStateChangeListener, AutoClose
     }
 
     fun watchBeforeBack(home: MessageHomeActivity, selected: WebView) {
-        val pager = checkNotNull(home.findViewById<ViewPager2>(R.id.message_viewpager))
-        check(pager.currentItem == 0)
-        if (pager.adapter?.itemCount != 3) return
-        val pages = pager.getChildAt(0) as RecyclerView
+        val pager = checkNotNull(home.findViewById<ViewGroup>(R.id.message_viewpager))
+        val pages = checkNotNull(pager.getChildAt(0) as? RecyclerView)
+        check(pages.scrollState == RecyclerView.SCROLL_STATE_IDLE)
+        val first = checkNotNull(pages.findViewHolderForAdapterPosition(0)).itemView
+        check(pages.findChildViewUnder(pages.width / 2f, pages.height / 2f) === first)
+        check(first.findViewById<TextView>(R.id.subject)?.text?.toString() == PerfMail.BACK_A.subject)
+        check(first.findViewById<WebView>(R.id.message_content) === selected && selected.isShown &&
+            selected.rootView === home.window.decorView)
+        if (pages.adapter?.itemCount != 3) return
         val item = pages.findViewHolderForAdapterPosition(1)?.itemView ?: return
         if (item.findViewById<TextView>(R.id.subject)?.text?.toString() != PerfMail.BACK_B.subject) return
         val slot = item.findViewById<ViewGroup>(R.id.reader_body_slot) ?: return
