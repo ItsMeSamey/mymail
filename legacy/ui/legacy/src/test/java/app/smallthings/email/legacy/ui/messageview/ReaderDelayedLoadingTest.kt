@@ -360,7 +360,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     private enum class HeldRowCase {
         CLAIM_POLICY_BEFORE_ENVELOPE, CLAIM_POLICY_AFTER_ENVELOPE,
         READING, DISPLAYED, REPEATED, CANCEL, REPLACED, OLD_GENERATION, ENCRYPTED, STALE_POLICY, LATE_CANCEL,
-        DIRECT_BIND, UNPROJECTABLE, NEW_GESTURE, IDLE_READ, IDLE_CANCEL, IDLE_CLAIM, IDLE_DIRECT, IDLE_RESIZE, LAYOUT_OFFER, LAYOUT_REFRESH, RESET_GENERATION, RESET_DOWN, LAYOUT_INPUT, FENCE_RESIZE, FOOTER_HEIGHT, FOOTER_FENCE, HELD_HEIGHT, HELD_FENCE,
+        DIRECT_BIND, UNPROJECTABLE, NEW_GESTURE, IDLE_READ, IDLE_CANCEL, IDLE_CLAIM, IDLE_DIRECT, IDLE_RESIZE, LAYOUT_OFFER, LAYOUT_REFRESH, RESET_GENERATION, RESET_DOWN, LAYOUT_INPUT, FENCE_RESIZE, FOOTER_HEIGHT, FOOTER_FENCE, HELD_HEIGHT, HELD_FENCE, HELD_REVERT_AFTER_REVEAL,
     }
 
     @Test
@@ -490,6 +490,12 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     @org.robolectric.annotation.Config(qualifiers = "en-rUS-w320dp-h1600dp-notnight-mdpi", shadows = [DelayedViewportFence::class])
     fun unpredictedSwipeRejectsFooterResizeAtVisualFenceAndReusesTheLease() = exercise {
         checkHeldRow(HeldRowCase.HELD_FENCE)
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "en-rUS-w320dp-h1600dp-notnight-mdpi", shadows = [DelayedViewportFence::class])
+    fun directHeldRevealRecoversIfFooterReturnsToOriginalHeightBeforePreDraw() = exercise {
+        checkHeldRow(HeldRowCase.HELD_REVERT_AFTER_REVEAL)
     }
 
     @Test
@@ -748,7 +754,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         val slot = root.findViewById<FrameLayout>(R.id.reader_body_slot)
         var finalRow = newRow
         try {
-            if (mode == HeldRowCase.HELD_HEIGHT || mode == HeldRowCase.HELD_FENCE) {
+            if (mode in setOf(HeldRowCase.HELD_HEIGHT, HeldRowCase.HELD_FENCE, HeldRowCase.HELD_REVERT_AFTER_REVEAL)) {
                 // Install the native envelope before direction is known. This exercises ordinary held admission.
                 whenever(parent.isSwipeTarget(reference)).thenReturn(false)
                 page.refreshLoadingHeader(info(oldRow))
@@ -797,6 +803,30 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                 val first = checkNotNull(shadowOf(spare).lastLoadDataWithBaseURL)
                 assertTrue(first.data.contains(contentMarker))
                 val frames = org.robolectric.shadow.api.Shadow.extract<DelayedViewportFence>(spare).callbacks
+                if (mode == HeldRowCase.HELD_REVERT_AFTER_REVEAL) {
+                    spare.webViewClient.onPageCommitVisible(spare, first.baseUrl)
+                    checkNotNull(frames.remove(1L)).onComplete(1L)
+                    assertEquals(View.VISIBLE, spare.visibility)
+                    fun relayoutFooter(height: Int) {
+                        footer.layoutParams = footer.layoutParams.apply { this.height = height }
+                        val exact = View.MeasureSpec.EXACTLY
+                        root.measure(View.MeasureSpec.makeMeasureSpec(320, exact), View.MeasureSpec.makeMeasureSpec(1600, exact))
+                        root.layout(0, 0, 320, 1600)
+                    }
+                    val initialHeight = footer.height
+                    relayoutFooter(initialHeight - 48)
+                    assertEquals(View.INVISIBLE, spare.visibility)
+                    assertTrue(cover.isShown)
+                    relayoutFooter(initialHeight)
+                    slot.viewTreeObserver.dispatchOnPreDraw()
+                    assertSame(first, shadowOf(spare).lastLoadDataWithBaseURL)
+                    val restoredFence = checkNotNull(frames.remove(2L))
+                    assertTrue(cover.isShown)
+                    restoredFence.onComplete(2L)
+                    assertEquals(View.VISIBLE, spare.visibility)
+                    assertEquals(View.INVISIBLE, cover.visibility)
+                    return
+                }
                 if (mode == HeldRowCase.HELD_HEIGHT) {
                     assertEquals("Ordinary held renderer must fit the post-read viewport",
                         rect(viewport).bottom - rect(slot).top, spare.measuredHeight)
@@ -819,6 +849,30 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                     assertEquals(View.VISIBLE, spare.visibility)
                     assertEquals(View.INVISIBLE, cover.visibility)
                     assertFalse(page.readerLoadStarted)
+
+                    val priorBottom = rect(viewport).bottom
+                    val priorTop = rect(slot).top
+                    footer.layoutParams = footer.layoutParams.apply { height -= 48 }
+                    traverse()
+                    traverse()
+                    assertEquals(priorBottom + 48, rect(viewport).bottom)
+                    assertEquals(priorTop, rect(slot).top)
+                    assertEquals(View.INVISIBLE, spare.visibility)
+                    assertTrue(cover.isShown)
+                    val expanded = checkNotNull(shadowOf(spare).lastLoadDataWithBaseURL)
+                    assertFalse(replacement.baseUrl == expanded.baseUrl)
+                    assertEquals(rect(viewport).bottom - rect(slot).top, spare.measuredHeight)
+                    spare.webViewClient.onPageCommitVisible(spare, expanded.baseUrl)
+                    checkNotNull(frames.remove(1L)).onComplete(1L)
+                    checkNotNull(frames.remove(2L)).onComplete(2L)
+                    assertEquals(View.VISIBLE, spare.visibility)
+                    assertEquals(View.INVISIBLE, cover.visibility)
+                    traverse()
+                    assertSame(expanded, shadowOf(spare).lastLoadDataWithBaseURL)
+                    page.retireSwipeDocument()
+                    resizeFooter()
+                    assertFalse(slot === spare.parent)
+                    assertTrue(cover.isShown)
                 }
                 return
             }

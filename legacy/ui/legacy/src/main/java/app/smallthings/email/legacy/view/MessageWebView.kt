@@ -170,11 +170,8 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
 
             overScrollMode = OVER_SCROLL_NEVER
 
-            textZoom = config.textZoom
-
-            // Values range from smaller than default (1.0) to double size: 0.85, 1.0, 1.15, 1.3, 1.5, 1.8, 2.0
-            val fontScale = resources.configuration.fontScale
-            settings.textZoom = (settings.textZoom * fontScale).roundToInt()
+            // Set the embedder zoom even when the provider already reports the same percentage.
+            textZoom = (config.textZoom * resources.configuration.fontScale).roundToInt()
         }
 
         // Disable network images by default. This is overridden by preferences.

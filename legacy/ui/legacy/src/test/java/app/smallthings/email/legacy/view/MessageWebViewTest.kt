@@ -184,6 +184,61 @@ class MessageWebViewTest : RobolectricTest() {
         }
     }
 
+    @org.robolectric.annotation.Implements(WebView::class)
+    class RecordingZoomWebView : org.robolectric.shadows.ShadowWebView() {
+        class Settings : org.robolectric.fakes.RoboWebSettings() {
+            val writes = mutableListOf<Int>()
+
+            override fun setTextZoom(textZoom: Int) {
+                writes += textZoom
+                super.setTextZoom(textZoom)
+            }
+        }
+
+        private val recording = Settings()
+
+        @org.robolectric.annotation.Implementation
+        override fun getSettings(): android.webkit.WebSettings = recording
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(shadows = [RecordingZoomWebView::class])
+    fun configuringRetainedRendererOnlyWritesTheRoundedEffectiveTextZoom() {
+        fun checkScale(scale: Float, first: Int, next: Int) {
+            val config = android.content.res.Configuration(context.resources.configuration).apply { fontScale = scale }
+            val renderer = MessageWebView(context.createConfigurationContext(config))
+            try {
+                assertEquals(scale, renderer.resources.configuration.fontScale, 0f)
+                val settings = renderer.settings as RecordingZoomWebView.Settings
+                settings.textZoom = 80
+                settings.writes.clear()
+                renderer.configure(WebViewConfig(false, false, 125))
+                assertEquals("Configure should send only the effective text zoom", listOf(first), settings.writes)
+                assertEquals(first, settings.textZoom)
+                settings.writes.clear()
+                renderer.configure(WebViewConfig(false, true, 125))
+                assertEquals("Rebind should reaffirm the embedder zoom without an intermediate size", listOf(first), settings.writes)
+                assertTrue(settings.loadWithOverviewMode)
+
+                settings.textZoom = 211
+                settings.writes.clear()
+                renderer.configure(WebViewConfig(false, true, 125))
+                assertEquals("Rebind must correct an external WebSettings change", listOf(first), settings.writes)
+                settings.writes.clear()
+                renderer.configure(WebViewConfig(false, true, 105))
+                assertEquals(listOf(next), settings.writes)
+                assertEquals(next, settings.textZoom)
+            } finally {
+                renderer.destroy()
+            }
+        }
+        org.mockito.Mockito.mockStatic(androidx.webkit.WebViewFeature::class.java).use {
+            checkScale(2f, 250, 210)
+            checkScale(1.5f, 188, 158)
+            checkScale(1f, 125, 105)
+        }
+    }
+
     @Test
     fun retainedRendererQueriesTouchCapabilityOnceAndReappliesMutableSettings() {
         val manager = org.mockito.Mockito.spy(context.packageManager)
