@@ -4,12 +4,18 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
 import android.os.Process
+import android.view.Menu
+import android.view.MenuInflater
+import android.view.MenuItem
+import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import androidx.core.view.MenuProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
@@ -23,11 +29,15 @@ import app.smallthings.email.core.preference.SplitViewMode
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingsPreferenceManager
 import app.smallthings.email.core.preference.update
 import app.smallthings.email.core.ui.nativeui.NativeXmlButton
+import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
 import app.smallthings.email.feature.search.legacy.LocalMessageSearch
 import app.smallthings.email.legacy.activity.MessageHomeActivity
 import app.smallthings.email.legacy.ui.base.BaseActivity
+import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -35,6 +45,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.core.context.GlobalContext
 
 private const val QA_PACKAGE = "app.smallthings.email.readerqa"
+private const val LAST_CAPTURE = "last_capture_id"
+private const val EXTRA_FAIL_FIRST = "reader_qa_fail_first"
 private const val PREF_DARK = "dark"
 private const val PREF_LARGE = "large"
 private const val PREF_FAIL_FIRST = "fail_first"
@@ -46,6 +58,8 @@ class ReaderQaLauncherActivity : BaseActivity() {
     private lateinit var textScale: NativeXmlButton
     private lateinit var recovery: NativeXmlButton
     private lateinit var openInbox: NativeXmlButton
+
+    private lateinit var captureReceipt: NativeXmlTextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         assertFixture()
@@ -63,6 +77,9 @@ class ReaderQaLauncherActivity : BaseActivity() {
         openInbox = list.addControl(::prepareInbox)
         openInbox.setText(R.string.reader_qa_open)
         bindOptions()
+        captureReceipt = NativeXmlTextView(this).also {
+            list.addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
 
         val scroll = ScrollView(this).apply { addView(list) }
         val padding = (16 * resources.displayMetrics.density).toInt()
@@ -74,6 +91,18 @@ class ReaderQaLauncherActivity : BaseActivity() {
             windowInsets
         }
         setContentView(scroll)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val saved = qaPreferences().getString(LAST_CAPTURE, null)
+        val id = saved?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+        val path = id?.let {
+            val directory = File(cacheDir, "$CAPTURE_DIRECTORY/$it")
+            File(directory, "$it.png").takeIf { png -> png.isFile && File(directory, "$it.json").isFile }?.path
+        }
+        captureReceipt.visibility = if (path == null) View.GONE else View.VISIBLE
+        if (path != null) captureReceipt.text = getString(R.string.reader_qa_last_capture, path)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -140,6 +169,7 @@ class ReaderQaLauncherActivity : BaseActivity() {
                     newTask = false,
                     clearTop = false,
                 ).setClass(this@ReaderQaLauncherActivity, ReaderQaHomeActivity::class.java)
+                inboxIntent.putExtra(EXTRA_FAIL_FIRST, failFirst)
                 startActivity(inboxIntent)
                 openInbox.setText(R.string.reader_qa_open)
             } catch (cancelled: CancellationException) {
@@ -167,6 +197,48 @@ class ReaderQaLauncherActivity : BaseActivity() {
 /** The fixture enters the standard list and reader in one ordinary Android task. */
 class ReaderQaHomeActivity : MessageHomeActivity() {
     override val isDrawerEnabled = false
+    private var captureJob: Job? = null
+    private var captureTitle = R.string.reader_qa_capture
+
+    public override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val command = View.generateViewId()
+        addMenuProvider(object : MenuProvider {
+            override fun onCreateMenu(menu: Menu, menuInflater: MenuInflater) {
+                menu.add(Menu.NONE, command, Menu.NONE, captureTitle)
+                    .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+            }
+
+            override fun onMenuItemSelected(menuItem: MenuItem): Boolean {
+                if (menuItem.itemId != command) return false
+                if (captureJob?.isCompleted != false && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    val sourceIntent = intent
+                    val failFirst = if (sourceIntent.hasExtra(EXTRA_FAIL_FIRST)) {
+                        sourceIntent.getBooleanExtra(EXTRA_FAIL_FIRST, true)
+                    } else {
+                        null
+                    }
+                    captureJob = lifecycleScope.launch {
+                        val saved = captureReaderWindow(
+                            sourceIntent = sourceIntent,
+                            failFirst = failFirst,
+                            onPublished = { id -> qaPreferences().edit().putString(LAST_CAPTURE, id).apply() },
+                        )
+                        captureTitle = if (saved) R.string.reader_qa_capture_saved else R.string.reader_qa_capture_failed
+                        invalidateMenu()
+                        window.decorView.announceForAccessibility(getText(captureTitle))
+                    }
+                }
+                return true
+            }
+        }, this)
+    }
+
+    override fun onPause() {
+        captureJob?.cancel()
+        super.onPause()
+    }
 
     override fun attachBaseContext(baseContext: Context) {
         val fontScale = if (baseContext.qaPreferences().getBoolean(PREF_LARGE, false)) 2f else 1f
