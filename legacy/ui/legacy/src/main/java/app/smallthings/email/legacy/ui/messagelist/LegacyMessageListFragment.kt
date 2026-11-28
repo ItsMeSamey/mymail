@@ -899,7 +899,7 @@ open class LegacyMessageListFragment :
             val imagePolicy = policy
             if (html != null && imagePolicy != null && pressedRenderer === press) {
                 fun stageIfCurrent() {
-                    val stage = activity?.findViewById<FrameLayout>(android.R.id.content)
+                    val stage = activity?.findViewById<FrameLayout>(R.id.reader_pressed_document_stage)
                     if ((!retryingReset || heldPressCancellation === cancel) &&
                         pressedRenderer === press && isActive && recyclerView === list && stage != null &&
                         list.isShown && list.hasWindowFocus() && list.scrollState == RecyclerView.SCROLL_STATE_IDLE &&
