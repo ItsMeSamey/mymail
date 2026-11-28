@@ -426,12 +426,18 @@ internal class BodyCleaner {
             // Inline resets win the cascade. Keep zero as the fallback for non-reader
             // consumers and opt only their horizontal sides into the reader gutter.
             element.attr("style", style.split(';').joinToString(";") { declaration ->
-                val property = zeroPaddingProperty(declaration.trim())
+                val trimmed = declaration.trim()
+                val property = zeroPaddingProperty(trimmed)
                 when (property) {
                     "padding" -> "padding: 0 $READER_GUTTER"
                     "padding-left", "padding-right", "padding-inline", "padding-inline-start", "padding-inline-end" ->
                         "$property: $READER_GUTTER"
-                    else -> declaration
+                    else -> {
+                        val reset = VERTICAL_PADDING_RESET.matchEntire(trimmed) ?: return@joinToString declaration
+                        val top = reset.groupValues[1]
+                        val bottom = reset.groupValues[2].ifEmpty { top }
+                        "padding: $top $READER_GUTTER $bottom"
+                    }
                 }
             })
         }
@@ -446,7 +452,8 @@ internal class BodyCleaner {
             val declaration = it.trim()
             declaration.isEmpty() || TEXT_STYLE.matches(declaration) ||
                 FONT_FAMILY.matches(declaration) || LINE_HEIGHT.matches(declaration) ||
-                ZERO_MARGIN.matches(declaration) || zeroPaddingProperty(declaration) != null
+                ZERO_MARGIN.matches(declaration) || zeroPaddingProperty(declaration) != null ||
+                VERTICAL_PADDING_RESET.matches(declaration)
         }
 
     private fun zeroPaddingProperty(declaration: String): String? {
@@ -501,6 +508,13 @@ internal class BodyCleaner {
             RegexOption.IGNORE_CASE,
         )
         const val READER_GUTTER = "var(--smallthings-email-reader-prose-gutter, 0px)"
+        // One-sided or nonzero authored horizontal padding still belongs to the sender.
+        const val PADDING_LENGTH_WITH_UNIT = """(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:px|em|rem|%)"""
+        const val VERTICAL_PADDING_LENGTH = """(?:$ZERO_LENGTH|$PADDING_LENGTH_WITH_UNIT)"""
+        val VERTICAL_PADDING_RESET = Regex(
+            """padding\s*:\s*($VERTICAL_PADDING_LENGTH)\s+$ZERO_LENGTH(?:\s+($VERTICAL_PADDING_LENGTH)(?:\s+$ZERO_LENGTH)?)?""",
+            RegexOption.IGNORE_CASE,
+        )
         val ZERO_PADDING_LENGTH = Regex(ZERO_LENGTH)
         val PADDING_WHITESPACE = Regex("""\s+""")
         val ZERO_PADDING = Regex(
