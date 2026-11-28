@@ -1,5 +1,13 @@
 # Current verification increment
 
+## C197 reader source and verification
+
+The isolated benchmark pair at `d839cd1e` used Native UI `eb6f30a5` and passed its one-test startup guard. The plain-text open–Back–reopen route then failed in Android’s `FrameLayout.layoutChildren` after Back. The first verified body took 1,060.628 ms from touch-up dispatch start, and 9 of 82 frames missed their deadlines. The failure ended the run before a three-open aggregate or the HTML route. [Benchmark evidence](c196-reader/README.md#successful-runner-startup-and-failed-reader-replay)
+
+The current source at `f5e32d1b` includes dedicated attached hosts for pressed reader staging and pooled WebView resets. The reset-host source review, Kotlin syntax check and AAPT2 resource compilation passed. Runtime regression results and the physical replay remain pending. The standalone CSS suite at `9342e94f` passed all 38 cases for the HTML cleaner, including neutral paper beside empty head stylesheets. Rendered verification remains pending. [Reader and CSS checks](c196-reader/README.md#staging-reset-and-css-verification)
+
+The preceding optimized production build at `a2747beb` compiled Native UI `4e9356c0` and produced an unsigned 8,100,222-byte APK that passed static checks. Both original output directories were restored. The artifact predates the staging, CSS and reset-host changes. Current build admission and public Robolectric dependency holds are recorded with the pending verification. [Artifact and UI pin](c196-reader/README.md#latest-published-native-ui-source) · [Pending verification](c196-reader/README.md#staging-reset-and-css-verification)
+
 ## C193 reader preparation candidate
 
 The candidate removes a blocking account lookup from selected-reader image-consent validation, reoffers a fresh bounded neighbor read after an untyped list refresh, and publishes the image policy when a gesture claims an idle renderer. Eligible already-committed plain-text renderers can obtain their final parent layout while the loading pane remains selected; decoded content, account identity, geometry and a fresh visual fence still gate exposure. Animation durations are unchanged. Native UI is updated to observed upstream `be8d5500be7fb908c3ce8ad9514d981829198b45`.
