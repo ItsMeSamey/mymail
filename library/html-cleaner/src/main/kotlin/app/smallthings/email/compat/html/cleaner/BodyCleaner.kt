@@ -127,16 +127,18 @@ internal class BodyCleaner {
             }
             if (canUseProseGutter) markBoundedPaintedProse(body, paintStyle.hasPairedCanvas())
         }
-        // A single unqualified class rule or an inline canvas with a colored word can
-        // fall outside the general paper proof. Only inspect previously unmarked reader content.
+        // Empty, unqualified head styles cannot compete with the sole sender class rule.
+        val simplePaperCss = if (identifyReaderProse && !layoutOnly && paintStyle == null && plainHeadStyles) {
+            sources.singleOrNull { css -> css.any { it !in CSS_WHITESPACE } }
+        } else {
+            null
+        }
         if (identifyReaderProse && !body.hasAttr("data-email-reader-neutral") &&
-            ((stylesheets.isEmpty() && body.hasAttr("style")) ||
-                (!layoutOnly && paintStyle == null && sources.size == 1 && stylesheets.size == 1 &&
-                    stylesheets.single().let { it.parent() === dirtyDocument.head() && it.attributes().size() == 0 })) &&
+            ((stylesheets.isEmpty() && body.hasAttr("style")) || simplePaperCss != null) &&
             dirtyDocument.head().parent()?.attributes()?.all { it.key == "lang" || it.key == "dir" } == true &&
             ReaderWhitePaper.optsIntoDarkScheme(dirtyDocument)
         ) {
-            ReaderNeutralPaper.markSimpleProse(body, sources.singleOrNull()) { surface, declarations ->
+            ReaderNeutralPaper.markSimpleProse(body, simplePaperCss) { surface, declarations ->
                 markSimplePaperProseGutter(surface, declarations, paintComesFromStylesheet = surface !== body)
             }
         }
@@ -200,7 +202,7 @@ internal class BodyCleaner {
         val rootClasses = cleanedDocument.head().parent()?.classNames().orEmpty()
         val style = BodyPaintStyle()
         for (css in sources) {
-            if (css.all { it == ' ' || it == '\t' || it == '\r' || it == '\n' || it == '\u000c' }) continue
+            if (css.all { it in CSS_WHITESPACE }) continue
             if (!parseBodyPaintStyle(css, rootClasses, style)) return null
         }
         return style.takeIf { it.paints }
@@ -546,6 +548,7 @@ internal class BodyCleaner {
             RegexOption.IGNORE_CASE,
         )
         const val MAX_PROSE_NODES = 512
+        const val CSS_WHITESPACE = " \t\r\n\u000c"
         const val MAX_LAYOUT_STYLESHEETS = 16
         const val MAX_LAYOUT_CSS_CHARS = 8_192
         const val LAYOUT_LENGTH = """(?:auto|[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:px|em|rem|%)?)"""

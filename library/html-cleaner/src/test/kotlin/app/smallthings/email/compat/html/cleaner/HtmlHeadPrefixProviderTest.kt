@@ -21,6 +21,43 @@ class HtmlHeadPrefixProviderTest {
         HtmlProcessor(emptySet(), withPrefix).processForDisplay("<head>$head</head><body>$content</body>"),
     ).body()
 
+    private val noticeCss = ".notice{background:white;color:#222;padding:8px 0 4px}"
+    private val noticeSheet = "<style>$noticeCss</style>"
+
+    private fun renderNotice(head: String, content: String = "<p>Dispatch status</p>") =
+        org.jsoup.Jsoup.parse(HtmlProcessor(emptySet(), withPrefix).processForDisplay(
+            "<!doctype html><html><head><meta name='color-scheme' content='light dark'>$head</head>" +
+                "<body><div class='notice' dir='rtl'>$content</div></body></html>",
+        ))
+
+    @Test
+    fun emptyPeerStylesPreserveNeutralClassBackdropAndProseGutter() {
+        for (head in listOf(noticeSheet, "<style></style>$noticeSheet", "$noticeSheet<style> \t\r\n\u000c</style>",
+            "<style></style>".repeat(15) + noticeSheet)) {
+            val notice = renderNotice(head)
+            val surface = notice.selectFirst(".notice")!!
+            assertEquals("canvas", notice.body().attr("data-email-reader-neutral"))
+            assertEquals("backdrop", surface.attr("data-email-reader-neutral"))
+            assertEquals(listOf(surface), notice.select("[data-email-reader-prose]"))
+            assertEquals(listOf(notice.body(), surface), notice.select("[data-email-reader-light-paper]"))
+            assertEquals("padding-inline: var(--smallthings-email-reader-prose-gutter, 0px)", surface.attr("style"))
+            assertEquals("rtl", surface.attr("dir"))
+            assertTrue(notice.head().select("style").any { it.data() == noticeCss })
+        }
+    }
+
+    @Test
+    fun competingStylesAndImageMattesKeepNeutralClassPaperAuthored() {
+        for (other in listOf("<style>\u00a0</style>", "<style media='print'></style>", noticeSheet,
+            "<style>.notice{color:#154489}</style>", "<style></style>".repeat(16))) {
+            val notice = renderNotice(noticeSheet + other)
+            assertTrue(notice.select("[data-email-reader-neutral], [data-email-reader-prose], [data-email-reader-light-paper]").isEmpty())
+        }
+        for (content in listOf("<p>Dispatch</p><img src='cid:logo'>", "<p>Dispatch</p><style></style>")) {
+            assertTrue(renderNotice(noticeSheet + "<style></style>", content).select("[data-email-reader-neutral]").isEmpty())
+        }
+    }
+
     @Test
     fun emptyStylesAlongsideBodyResetKeepTheProseGutter() {
         val prose = "<p>Dispatch details</p>"
@@ -797,6 +834,10 @@ class HtmlHeadPrefixProviderTest {
         assertEquals("Delivery update", result.body().text())
         assertTrue(result.selectFirst("html")?.hasClass("newsletter") == true)
         assertEquals(css, result.selectFirst("style")?.data())
+        val equivalentRgb = css.replace("color: #202124", "color: rgb(32,33,36)")
+        val rgbResult = parse(equivalentRgb)
+        assertEquals(result.body().attributes(), rgbResult.body().attributes())
+        assertEquals(equivalentRgb, rgbResult.selectFirst("style")?.data())
         assertFalse(result.select("[data-email-reader-ink], [data-email-reader-white-paper]").isNotEmpty())
         for (stylesheet in listOf(
             css + "body { padding: 3px }",
@@ -804,7 +845,7 @@ class HtmlHeadPrefixProviderTest {
             css.replace(".newsletter body", ".newsletter > body"),
             css.replace("prefers-color-scheme:dark", "min-width:480px"),
             css.replace("prefers-color-scheme:dark", "prefers-color-scheme:dark) and (min-width:480px"),
-            css.replace("color: #202124", "color: rgb(32,33,36)"),
+            css.replace("color: #202124", "color: rgb(32,33,256)"),
             css.replace("color: #202124", "color: #202124 !important"),
             css.replace("body { color: #202124 }", "@media(prefers-color-scheme:light) { $css }"),
             css + " ".repeat(8_192),
