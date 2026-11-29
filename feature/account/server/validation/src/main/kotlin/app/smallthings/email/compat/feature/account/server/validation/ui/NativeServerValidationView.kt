@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import app.smallthings.email.core.ui.theme.api.ReverbStartTopBarLayout
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import org.koin.core.context.GlobalContext.get
 import org.koin.core.parameter.parametersOf
@@ -38,7 +39,6 @@ import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.components.NativeText
 import smallthingz.ui.components.NativeTextStyle
 import smallthingz.ui.components.NativeButtonTouchTarget
-import smallthingz.ui.components.NativeCenteredTopBarLayout
 import smallthingz.ui.components.NativeCircularProgress
 import smallthingz.ui.components.NativeToolbarBackground
 import smallthingz.ui.interaction.view.readCachedAnimatorDurationScale
@@ -236,7 +236,7 @@ private class ValidationToolbar(context: Context, title: String) : FrameLayout(c
         setText(title)
         isAccessibilityHeading = true
     }
-    private val bar = NativeCenteredTopBarLayout(context, ui.textDensity.density,
+    private val bar = ReverbStartTopBarLayout(context, ui.textDensity.density,
         Space(context), heading, Space(context), ui.appearance.toolbars)
     private val backdrop = NativeToolbarBackground(bar, ui.appearance.toolbars,
         ui.appearance.toolbars.backgroundColor(ui.colors))
@@ -245,7 +245,7 @@ private class ValidationToolbar(context: Context, title: String) : FrameLayout(c
     override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); bind() }
     private fun bind() {
         ui = context.reverbUiEnvironment()
-        bar.bindStyle(ui.textDensity.density, ui.appearance.toolbars)
+        bar.bindStartStyle(ui.textDensity.density, ui.appearance.toolbars)
         backdrop.bind(ui.appearance.toolbars, ui.appearance.toolbars.backgroundColor(ui.colors))
         heading.setTypography(ui.appearance.typography[ui.appearance.toolbars.centeredTitleRole],
             ui.textDensity, ui.fontResolver)
