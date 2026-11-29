@@ -5,13 +5,13 @@ import android.content.Context
 import android.content.res.Configuration
 import android.view.Choreographer
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
+import app.smallthings.email.core.ui.theme.api.ReverbStartTopBarLayout
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import smallthingz.ui.components.NativeButtonRecipe
-import smallthingz.ui.components.NativeCenteredTopBarLayout
 import smallthingz.ui.components.NativeCircularProgress
 import smallthingz.ui.interaction.view.readCachedAnimatorDurationScale
 import smallthingz.ui.platform.AndroidUiFrameClock
@@ -88,13 +88,13 @@ internal class NativeSetupScreen(
             setText(title)
             isAccessibilityHeading = true
         }
-        val header = NativeCenteredTopBarLayout(context, environment.textDensity.density,
+        val header = ReverbStartTopBarLayout(context, environment.textDensity.density,
             Space(context), heading, Space(context), appearance.toolbars)
         val toolbarBackdrop = ImmediateToolbarBackdrop(header)
         onEnvironmentChanged { ui ->
             ui.appearance.backdrops.bindPage(backdrop, ui.colors)
             toolbarBackdrop.bind(ui)
-            header.bindStyle(ui.textDensity.density, ui.appearance.toolbars)
+            header.bindStartStyle(ui.textDensity.density, ui.appearance.toolbars)
             heading.setTypography(ui.appearance.typography[ui.appearance.toolbars.centeredTitleRole],
                 ui.textDensity, ui.fontResolver)
             heading.setTextColor(ui.appearance.toolbars.contentColor(ui.colors))

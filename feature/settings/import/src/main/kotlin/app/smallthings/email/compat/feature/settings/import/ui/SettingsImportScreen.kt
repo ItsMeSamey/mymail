@@ -12,8 +12,8 @@ import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.lifecycle.LifecycleEventObserver
 import app.smallthings.email.compat.feature.settings.importing.R
 import app.smallthings.email.core.ui.theme.api.NativeToolbarBackAction
+import app.smallthings.email.core.ui.theme.api.ReverbStartTopBarLayout
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import smallthingz.ui.components.NativeCenteredTopBarLayout
 import smallthingz.ui.text.view.ParagraphView
 
 /** Native host for the compatible import workflow, including password and OAuth activation. */
@@ -39,7 +39,7 @@ private class ImportScreenView(
     }
     private val back = NativeToolbarBackAction(activity, ui,
         activity.getString(androidx.appcompat.R.string.abc_action_bar_up_description))
-    private val toolbar = NativeCenteredTopBarLayout(activity, ui.textDensity.density,
+    private val toolbar = ReverbStartTopBarLayout(activity, ui.textDensity.density,
         back, title, Space(activity), appearance.toolbars)
     private val toolbarBackdrop = ImmediateToolbarBackdrop(toolbar)
     private val backdrop = appearance.backdrops.attachPage(this, ui.colors)
@@ -82,7 +82,7 @@ private class ImportScreenView(
         if (closed) return
         ui = activity.reverbUiEnvironment()
         ui.appearance.backdrops.bindPage(backdrop, ui.colors)
-        toolbar.bindStyle(ui.textDensity.density, appearance.toolbars)
+        toolbar.bindStartStyle(ui.textDensity.density, appearance.toolbars)
         toolbarBackdrop.bind(ui)
         title.setTypography(appearance.typography[appearance.toolbars.centeredTitleRole], ui.textDensity, ui.fontResolver)
         title.setTextColor(appearance.toolbars.contentColor(ui.colors))

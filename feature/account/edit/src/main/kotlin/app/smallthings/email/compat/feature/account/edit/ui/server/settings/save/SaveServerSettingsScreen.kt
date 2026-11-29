@@ -19,13 +19,13 @@ import app.smallthings.email.compat.feature.account.edit.ui.server.settings.save
 import app.smallthings.email.compat.feature.account.edit.ui.server.settings.save.SaveServerSettingsContract.Event
 import app.smallthings.email.compat.feature.account.edit.ui.server.settings.save.SaveServerSettingsContract.ViewModel
 import app.smallthings.email.core.ui.theme.api.NativeToolbarBackAction
+import app.smallthings.email.core.ui.theme.api.ReverbStartTopBarLayout
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
-import smallthingz.ui.components.NativeCenteredTopBarLayout
 import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.text.view.ParagraphView
@@ -62,7 +62,7 @@ private class NativeSaveServerSettingsScreen(
         setText(title)
         isAccessibilityHeading = true
     }
-    private val toolbar = NativeCenteredTopBarLayout(context, ui.textDensity.density,
+    private val toolbar = ReverbStartTopBarLayout(context, ui.textDensity.density,
         navigationButton, titleView, Space(context), appearance.toolbars)
     private val toolbarBackdrop = ImmediateToolbarBackdrop(toolbar)
     private val backdrop = appearance.backdrops.attachPage(this, ui.colors)
@@ -149,7 +149,7 @@ private class NativeSaveServerSettingsScreen(
     private fun bindAppearance() {
         ui = context.reverbUiEnvironment()
         ui.appearance.backdrops.bindPage(backdrop, ui.colors)
-        toolbar.bindStyle(ui.textDensity.density, appearance.toolbars)
+        toolbar.bindStartStyle(ui.textDensity.density, appearance.toolbars)
         toolbarBackdrop.bind(ui)
         titleView.setTypography(appearance.typography[appearance.toolbars.centeredTitleRole], ui.textDensity, ui.fontResolver)
         titleView.setTextColor(appearance.toolbars.contentColor(ui.colors))

@@ -16,6 +16,7 @@ import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import app.smallthings.email.core.ui.theme.api.ReverbStartTopBarLayout
 import app.smallthings.email.legacy.activity.setup.AccountSetupCompositionContract.Effect
 import app.smallthings.email.legacy.activity.setup.AccountSetupCompositionContract.Event
 import app.smallthings.email.legacy.activity.setup.signature.SignatureContent
@@ -29,7 +30,6 @@ import app.smallthings.email.core.ui.theme.api.NativeToolbarBackAction
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import smallthingz.ui.components.NativeButtonTouchTarget
-import smallthingz.ui.components.NativeCenteredTopBarLayout
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.text.view.ParagraphView
 
@@ -61,7 +61,7 @@ class AccountSetupComposition : BaseActivity() {
             setText(getString(R.string.account_settings_composition_label))
             isAccessibilityHeading = true
         }
-        val toolbar = NativeCenteredTopBarLayout(this, ui.textDensity.density, backButton, title,
+        val toolbar = ReverbStartTopBarLayout(this, ui.textDensity.density, backButton, title,
             NativeButtonTouchTarget(saveButton), appearance.toolbars)
         val toolbarBackdrop = ImmediateToolbarBackdrop(toolbar)
         root.addView(toolbar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -95,7 +95,7 @@ class AccountSetupComposition : BaseActivity() {
             ui = reverbUiEnvironment()
             ui.appearance.backdrops.bindPage(backdrop, ui.colors)
             addresses.bindPalette(ui.colors)
-            toolbar.bindStyle(ui.textDensity.density, appearance.toolbars)
+            toolbar.bindStartStyle(ui.textDensity.density, appearance.toolbars)
             toolbarBackdrop.bind(ui)
             title.setTypography(appearance.typography[appearance.toolbars.centeredTitleRole], ui.textDensity, ui.fontResolver)
             title.setTextColor(appearance.toolbars.contentColor(ui.colors))

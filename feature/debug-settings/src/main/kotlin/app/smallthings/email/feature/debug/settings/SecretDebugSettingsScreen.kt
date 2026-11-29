@@ -29,6 +29,7 @@ import app.smallthings.email.core.ui.navigation.NativeRouteScope
 import app.smallthings.email.core.ui.theme.api.NativeToolbarBackAction
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.core.ui.theme.api.ReverbSegmentedTouchTarget
+import app.smallthings.email.core.ui.theme.api.ReverbStartTopBarLayout
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
 import app.smallthings.email.core.ui.theme.api.nativeButtonPalette
@@ -49,7 +50,6 @@ import smallthingz.ui.components.NativeFloatingDialog
 import smallthingz.ui.components.NativeFloatingDialogContent
 import smallthingz.ui.components.NativeFloatingPanelSurface
 import smallthingz.ui.components.NativeButtonTouchTarget
-import smallthingz.ui.components.NativeCenteredTopBarLayout
 import smallthingz.ui.components.NativeChoice
 import smallthingz.ui.components.NativeLabeledTextField
 import smallthingz.ui.components.NativeToolbarBackground
@@ -246,7 +246,7 @@ private class NativeDebugSettingsScreen(
             setText(context.getString(R.string.debug_settings_screen_title))
             isAccessibilityHeading = true
         }
-        val bar = NativeCenteredTopBarLayout(context, ui.textDensity.density, back, title, Space(context), recipe)
+        val bar = ReverbStartTopBarLayout(context, ui.textDensity.density, back, title, Space(context), recipe)
         NativeToolbarBackground(bar, recipe, recipe.backgroundColor(ui.colors))
         view.addView(bar, LinearLayout.LayoutParams(-1, -2))
     }

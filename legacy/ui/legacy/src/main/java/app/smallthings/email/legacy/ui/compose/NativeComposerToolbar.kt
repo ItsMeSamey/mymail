@@ -17,10 +17,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
+import app.smallthings.email.core.ui.theme.api.ReverbStartTopBarLayout
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.ui.R
-import smallthingz.ui.components.NativeCenteredTopBarLayout
 import smallthingz.ui.components.NativeTopBarAction
 import smallthingz.ui.components.NativeToolbarActionTone
 import smallthingz.ui.components.NativeToolbarBackground
@@ -41,7 +41,7 @@ class NativeComposerToolbar @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
 ) : Toolbar(context, attrs), AutoCloseable {
-    private var nativeContent: NativeCenteredTopBarLayout? = null
+    private var nativeContent: ReverbStartTopBarLayout? = null
     private var navigationListener: OnClickListener? = null
     private var currentMenu: Menu? = null
     private var popup: NativeComposerMenu? = null
@@ -193,7 +193,7 @@ class NativeComposerToolbar @JvmOverloads constructor(
     fun rebindEnvironment() {
         if (closed) return
         ui = context.reverbUiEnvironment()
-        nativeContent?.bindStyle(ui.textDensity.density, ui.appearance.toolbars)
+        nativeContent?.bindStartStyle(ui.textDensity.density, ui.appearance.toolbars)
         backdrop.bind(ui.appearance.toolbars, ui.appearance.toolbars.backgroundColor(ui.colors))
         titleLabel.setTypography(ui.appearance.typography[ui.appearance.toolbars.centeredTitleRole], ui.textDensity, ui.fontResolver)
         subtitleLabel.setTypography(ui.appearance.typography[NativeTypographyRole.BODY_SMALL], ui.textDensity, ui.fontResolver)
@@ -344,7 +344,7 @@ private class NarrowComposerTopBarLayout(
     actions: View,
     private val environment: () -> ReverbUiEnvironment,
     private val hasHeading: () -> Boolean,
-) : NativeCenteredTopBarLayout(
+) : ReverbStartTopBarLayout(
     context, environment().textDensity.density, navigation, heading, actions, environment().appearance.toolbars,
 ) {
     private var wrapsHeading = false

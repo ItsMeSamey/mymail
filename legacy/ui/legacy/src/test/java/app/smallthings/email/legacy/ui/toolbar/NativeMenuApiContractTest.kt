@@ -12,6 +12,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.view.ActionMode
+import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailActionMode
 import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
@@ -283,6 +284,29 @@ class NativeMenuApiContractTest {
         toolbar.title = "Forward a copy to everyone with an attachment"
         layout(toolbar, dp(320))
         assertTrue(heading.top >= actions.bottom)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun composerInlineTitleUsesLogicalStartAndKeepsActionLanes() {
+        toolbar.title = "Compose"
+        toolbar.navigationIcon = ColorDrawable(Color.WHITE)
+        toolbar.menu.add(Menu.NONE, R.id.add_attachment, Menu.NONE, "Attach")
+        toolbar.menu.add(Menu.NONE, R.id.send, Menu.NONE, "Send")
+        toolbar.menu.add(Menu.NONE, 903, Menu.NONE, "More")
+        toolbar.bindMenu(toolbar.menu)
+        val content = toolbar.getChildAt(0) as NativeCenteredTopBarLayout
+        val ui = activity.reverbUiEnvironment()
+        val gap = (ui.appearance.toolbars.centeredPaddingDp * ui.textDensity.density).roundToInt()
+        val inset = (ui.appearance.toolbars.centeredTitleStartDp * ui.textDensity.density).roundToInt()
+        val width = (600 * ui.textDensity.density).roundToInt()
+        layout(toolbar, width)
+        assertEquals(maxOf(inset, content.navigationView.right + gap), content.titleView.left)
+        assertTrue(content.titleView.right <= content.actionView.left - gap)
+        toolbar.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        layout(toolbar, width)
+        assertEquals(content.navigationView.left - gap, content.titleView.right)
+        assertTrue(content.titleView.left >= content.actionView.right + gap)
     }
 
     private fun layout(view: View, width: Int = 640) {
