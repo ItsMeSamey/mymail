@@ -75,7 +75,6 @@ import app.smallthings.email.legacy.helper.HttpsUnsubscribeUri
 import app.smallthings.email.legacy.helper.MailtoUnsubscribeUri
 import app.smallthings.email.legacy.helper.UnsubscribeUri
 import app.smallthings.email.legacy.mail.FolderType
-import app.smallthings.email.legacy.LegacyMail
 import app.smallthings.email.legacy.mail.Message
 import app.smallthings.email.legacy.mail.Part
 import app.smallthings.email.legacy.mailstore.AttachmentViewInfo
@@ -462,7 +461,7 @@ class MessageViewFragment :
             retirePendingImagePolicy()
             clearSenderHeading()
             cells.visibility = View.GONE
-            messageTopView.presentPendingBody(getString(R.string.message_progress_text))
+            messageTopView.presentPendingBody()
             return
         }
         val list = checkNotNull(info)
@@ -510,13 +509,7 @@ class MessageViewFragment :
         }
         cells.visibility = View.VISIBLE
         if (fullscreen && messageTopView.isSelectedReader()) bindSenderHeading()
-        // Only plain indexed preview text from this exact single-message row can appear during a drag.
-        val preview = if (row.isMessageEncrypted) "" else row.previewText.orEmpty().take(512)
-        if (preview.isEmpty()) {
-            messageTopView.presentPendingBody(getString(R.string.message_progress_text))
-        } else {
-            messageTopView.presentPendingBody(preview, LegacyMail.fontSizes.messageViewContentAsPercent)
-        }
+        messageTopView.presentPendingBody()
 
         // The selected local loader already supplies this envelope. An offscreen page may bind a bounded
         // copy read from the existing store, but never becomes an owner of the message or command menu.
@@ -1067,9 +1060,7 @@ class MessageViewFragment :
         passiveOwner = null
         passiveBody?.release()
         passiveBody = null
-        view?.findViewById<TextView>(R.id.reader_pending_excerpt)?.let {
-            if (it.visibility == View.INVISIBLE && it.text.isNotEmpty()) it.visibility = View.VISIBLE
-        }
+        if (view != null) messageTopView.restorePendingBodyCover()
     }
 
     private fun retirePendingEnvelope() {

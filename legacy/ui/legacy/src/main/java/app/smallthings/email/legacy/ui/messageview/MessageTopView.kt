@@ -6,9 +6,6 @@ import android.graphics.drawable.Drawable
 import android.os.Parcel
 import android.os.Parcelable
 import android.os.SystemClock
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.style.RelativeSizeSpan
 import android.util.AttributeSet
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -86,10 +83,9 @@ class MessageTopView(
     private lateinit var progressEnvironment: ReverbUiEnvironment
     private var pageBackdrop: NativeBackdropBinding? = null
     private var pendingBackdrop: NativeBackdropBinding? = null
-    private var pendingCover: TextView? = null
+    private var pendingCover: View? = null
     private var attachmentSummaryInHeader = true
     private var attachmentSummaryInfo: MessageViewInfo? = null
-    private var pendingZoomPercent = 100
     private var previousBodyAccessibility = IMPORTANT_FOR_ACCESSIBILITY_AUTO
     private var previousBodyFocusability = FOCUS_BEFORE_DESCENDANTS
     internal var onNativeLoadingFeedback: (() -> Unit)? = null
@@ -103,9 +99,9 @@ class MessageTopView(
         if (!show) onNativeLoadingFeedback?.invoke()
     }
 
-    internal fun presentPendingBody(text: CharSequence, zoomPercent: Int = 100) {
-        val cover = findViewById<TextView>(R.id.reader_pending_excerpt)
+    internal fun presentPendingBody() {
         if (pendingCover == null) {
+            val cover = findViewById<View>(R.id.reader_pending_body_cover)
             pendingCover = cover
             previousBodyAccessibility = viewAnimator.importantForAccessibility
             previousBodyFocusability = viewAnimator.descendantFocusability
@@ -116,16 +112,13 @@ class MessageTopView(
             if (retained == null) pendingBackdrop = ui.appearance.backdrops.attachPage(cover, ui.colors)
             else ui.appearance.backdrops.bindPage(retained, ui.colors)
         }
-        if (pendingZoomPercent != zoomPercent || !text.contentEquals(cover.text)) {
-            pendingZoomPercent = zoomPercent
-            // Native text already includes the system font scale. Apply just the reader's content zoom.
-            cover.text = if (zoomPercent == 100) text else SpannableString(text).apply {
-                setSpan(RelativeSizeSpan(zoomPercent / 100f), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
-        }
         val nativeFeedback = viewAnimator.displayedChild == 1 ||
             viewAnimator.displayedChild == 0 && loadingIndicator?.visibility == VISIBLE
         showPendingCover(!nativeFeedback)
+    }
+
+    internal fun restorePendingBodyCover() {
+        if (pendingCover?.visibility == INVISIBLE) showPendingCover(true)
     }
 
     internal fun retirePendingBody() {
@@ -393,7 +386,7 @@ class MessageTopView(
             (20 * resources.displayMetrics.density).toInt() else 0
         val measuredHeader = if (header.visibility == GONE) 0 else header.measuredHeight
         val headerRoom = maxOf(measuredHeader, titleRow + metadata + badgeRoom)
-        val line = findViewById<TextView>(R.id.reader_pending_excerpt).lineHeight
+        val line = findViewById<TextView>(R.id.reader_pending_body_cover).lineHeight
         val minBody = maxOf((48 * resources.displayMetrics.density).toInt(), line * 3)
         val show = height - measuredActionsHeight - headerRoom >= minBody
         if (show != compactActions) {

@@ -543,7 +543,7 @@ class PressedPlainNavigationTest : RobolectricTest() {
     }
 
     private fun exerciseSwipeHandoff(change: SwipeHandoffChange) = withPool { home, pool, slot ->
-        slot.addView(View(home).apply { id = R.id.reader_pending_excerpt })
+        slot.addView(View(home).apply { id = R.id.reader_pending_body_cover })
         pool.warm()
         val renderer = requireNotNull(pool.acquireReady(home))
         val swipe = SwipeDocumentPresentation(pool, renderer, slot)
