@@ -97,7 +97,7 @@ object McpToolCatalog {
             account + mapOf("key" to identifier), setOf("key")),
         mail("settings.set", "Set one supported application or account setting.",
             account + mapOf("key" to identifier, "value" to string(2048)), setOf("key", "value"), Capability.APPLICATION),
-        mail("navigation.open", "Request a foreground screen. Folder settings requires account and folder IDs. Message and reply screens also require a message ID.",
+        mail("navigation.open", "Request a foreground screen. Folder settings requires account_id and folder_id. Opening a message, reply, reply-all, or existing draft requires account_id, folder_id, and message_id.",
             key + mapOf("screen" to choice("home", "settings", "account_settings", "folder_settings", "folder", "message", "reply", "reply_all", "draft")),
             setOf("screen"), Capability.APPLICATION),
         mail("accounts.list", "List permitted accounts in stable ID order.", page, emptySet()),
