@@ -61,6 +61,8 @@ import app.smallthings.email.legacy.activity.MessageLoaderHelperFactory
 import app.smallthings.email.legacy.activity.MessageLoaderHelperFactory.PreparedReaderImagePolicy
 import app.smallthings.email.legacy.mail.internet.MimeMessage
 import app.smallthings.email.legacy.mail.Address
+import app.smallthings.email.legacy.mail.Flag
+import app.smallthings.email.legacy.mail.Message
 import app.smallthings.email.legacy.mail.Part
 import app.smallthings.email.legacy.mailstore.LocalMessage
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
@@ -82,11 +84,13 @@ import java.nio.file.Files
 import java.nio.file.Paths
 import java.nio.file.StandardOpenOption
 import java.time.Duration
+import java.util.Date
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
@@ -4482,6 +4486,131 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun bodyNetworkFailureAndRetryKeepTheOwnedHeaderInPlace() = exercise {
+        val header = bindOwnedFailureTestHeader()
+        val subject = header.findViewById<TextView>(R.id.subject)
+        val star = header.findViewById<View>(R.id.flagged)
+        val participants = header.findViewById<View>(R.id.participants_container)
+        val date = header.findViewById<TextView>(R.id.date)
+        val sender = header.findViewById<TextView>(R.id.from)
+        val recipients = header.findViewById<TextView>(R.id.recipient_names)
+        val body = top.findViewById<View>(R.id.reader_body_slot)
+        fun metadata() = listOf(subject, date, sender, recipients).map { it.text.toString() }
+        fun bodyTop() = animatorBounds().let { body.top }
+        val oldBodyTop = bodyTop()
+        val oldMetadata = metadata()
+        assertTrue(oldMetadata.all { it.isNotBlank() })
+        assertTrue(header.isShown && star.isSelected && star.isClickable && participants.isClickable)
+
+        callbacks.onDownloadErrorNetworkError()
+
+        val pane = animator.currentView
+        val retry = pane.findViewById<NativeXmlButton>(R.id.reader_load_failure_retry)
+        val error = pane.findViewById<NativeXmlTextView>(R.id.reader_load_failure_message)
+        assertEquals(host.getString(R.string.status_network_error), error.text.toString())
+        assertTrue(header.isShown && star.isSelected)
+        assertFalse(star.isClickable || star.isFocusable || participants.isClickable || participants.isFocusable)
+        assertEquals(oldMetadata, metadata())
+        assertEquals(oldBodyTop, bodyTop())
+        assertNull(currentDecodedMessage())
+
+        clickRetry(retry)
+
+        assertEquals(0, animator.displayedChild)
+        assertNull(pane.parent)
+        assertTrue(header.isShown)
+        assertFalse(star.isClickable)
+        assertEquals(oldMetadata, metadata())
+        assertEquals(oldBodyTop, bodyTop())
+        callbacks.onMessageDataLoadFinished(localMessage)
+        callbacks.onMessageViewInfoLoadFinished(decodedBody())
+        assertTrue(header.isShown && star.isClickable)
+        assertEquals(oldMetadata, metadata())
+        assertEquals(oldBodyTop, bodyTop())
+        assertEquals(2, animator.displayedChild)
+    }
+
+    @Test
+    fun missingRemoteMessageDoesNotRetainItsPreviouslyBoundHeader() = exercise {
+        val header = bindOwnedFailureTestHeader()
+
+        callbacks.onDownloadErrorMessageNotFound()
+
+        assertEquals(View.GONE, header.visibility)
+        val error = animator.currentView.findViewById<NativeXmlTextView>(R.id.reader_load_failure_message)
+        assertEquals(host.getString(R.string.status_invalid_id_error), error.text.toString())
+    }
+
+    @Test
+    fun deselectingFailedReaderRetiresHeaderAndDisarmsItsRetry() = exercise {
+        val header = bindOwnedFailureTestHeader()
+        callbacks.onDownloadErrorNetworkError()
+        assertTrue(header.isShown)
+        val retry = animator.currentView.findViewById<NativeXmlButton>(R.id.reader_load_failure_retry)
+
+        deselect()
+        retry.performClick()
+
+        assertEquals(View.GONE, header.visibility)
+        verifyNoAttachedReaderRetry()
+    }
+
+    @Test
+    fun accountReplacementRetiresFailedHeaderWithoutWaitingForRetry() = exercise {
+        val header = bindOwnedFailureTestHeader()
+        callbacks.onDownloadErrorNetworkError()
+        assertTrue(header.isShown)
+        val retry = animator.currentView.findViewById<NativeXmlButton>(R.id.reader_load_failure_retry)
+
+        val replacement = account.copy(email = "different@example.invalid")
+        publishFailureTestAccount(replacement)
+        advance(16)
+
+        assertEquals(View.GONE, header.visibility)
+        assertNull(currentDecodedMessage())
+        verifyNoAttachedReaderRetry()
+        assertTrue(retry.performClick())
+        verifyUnavailableAccountRetry()
+        assertEquals(View.GONE, header.visibility)
+    }
+
+    @Test
+    fun firstUnavailableAccountPublicationRetiresHeaderAndItsObserver() = exercise {
+        val header = bindOwnedFailureTestHeader()
+        // The immediate account lookup can succeed just before the first observed removal.
+        publishFailureTestAccount(null, updateLookup = false)
+        callbacks.onDownloadErrorNetworkError()
+        advance(16)
+
+        assertEquals(View.GONE, header.visibility)
+        assertEquals(0, failedHeaderAccountSubscriberCount())
+        verifyNoAttachedReaderRetry()
+    }
+
+    @Test
+    fun initialDecodeFailureRetainsOnlyItsOwnCurrentEnvelope() = exercise {
+        val header = bindOwnedFailureTestHeader()
+        val before = animatorBounds()
+
+        callbacks.onMessageViewInfoLoadFailed(MessageViewInfo.createWithErrorState(localMessage, false))
+
+        assertTrue(header.isShown)
+        assertEquals(before, animatorBounds())
+        assertNotNull(animator.currentView.findViewById<View>(R.id.reader_load_failure_retry))
+    }
+
+    @Test
+    fun failureForDifferentDecodedEnvelopeDoesNotPreserveCurrentHeader() = exercise {
+        val header = bindOwnedFailureTestHeader()
+
+        val other = mock<LocalMessage> { on { subject }.thenReturn("Other envelope") }
+        callbacks.onMessageViewInfoLoadFailed(MessageViewInfo.createWithErrorState(other, false))
+
+        assertEquals(View.GONE, header.visibility)
+        assertNotNull(animator.currentView.findViewById<View>(R.id.reader_load_failure_retry))
+    }
+
+    @Test
     fun retryAfterFailureStartsANewDelayAndDeselectStopsFeedback() = exercise {
         startReader()
         advance(300)
@@ -5179,7 +5308,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                     .add(reader, "reader")
                     .setMaxLifecycle(reader, Lifecycle.State.CREATED)
                     .commitNow()
-                val session = Session(host, reader, loader, factory, reference, account, readerModel)
+                val session = Session(host, reader, loader, factory, reference, account, accounts, readerModel)
                 try {
                     if (focusWindow) {
                         // Session has attached the real reader and advanced the first window traversal.
@@ -5210,6 +5339,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         val loaderFactory: MessageLoaderHelperFactory,
         val reference: MessageReference,
         val account: LegacyAccount,
+        private val accounts: LegacyAccountManager,
         readerModel: MessageReaderViewContract.ViewModel<Part>,
     ) {
         val top = LayoutInflater.from(host).inflate(R.layout.message, null) as MessageTopView
@@ -5222,6 +5352,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         private var boundRenderer = webView
         val callbacks = ReflectionHelpers.getField<MessageLoaderHelper.MessageLoaderCallbacks>(reader, "messageLoaderCallbacks")
         private var selected = true
+        private val failureTestAccount = MutableStateFlow<LegacyAccount?>(account)
 
         init {
             top.messageHeaderView = mock()
@@ -5257,6 +5388,11 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
             verify(loader, never()).retryReaderLoad(anyOrNull())
         }
 
+        fun verifyUnavailableAccountRetry() {
+            verify(loader).retryReaderLoad(isNull())
+            verify(loader, never()).retryReaderLoad(any())
+        }
+
         fun verifySingleReaderStart() {
             verify(loader).startSelectedReader(eq(reference), same(account), isNull(), isNull())
         }
@@ -5278,6 +5414,39 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
             verify(loader, times(2)).retryFailedPlainTextExtraction(same(localMessage))
             verify(loader, never()).retryReaderLoad(any())
         }
+
+        fun bindOwnedFailureTestHeader(): MessageHeader {
+            whenever(accounts.observeById(account.id)).thenReturn(failureTestAccount)
+            whenever(localMessage.makeMessageReference()).thenReturn(reference)
+            whenever(localMessage.databaseId).thenReturn(42L)
+            whenever(localMessage.from).thenReturn(arrayOf(Address("sender@example.invalid", "Alex Rivera")))
+            whenever(localMessage.getRecipients(Message.RecipientType.TO))
+                .thenReturn(arrayOf(Address("team@example.invalid", "Support Team")))
+            whenever(localMessage.getRecipients(Message.RecipientType.CC)).thenReturn(emptyArray())
+            whenever(localMessage.getRecipients(Message.RecipientType.BCC)).thenReturn(emptyArray())
+            whenever(localMessage.replyTo).thenReturn(emptyArray())
+            whenever(localMessage.getHeader(any())).thenReturn(emptyArray())
+            whenever(localMessage.sentDate).thenReturn(Date(1_700_000_000_000L))
+            whenever(localMessage.isSet(Flag.FLAGGED)).thenReturn(true)
+            val header = top.findViewById<MessageHeader>(R.id.header_container).apply {
+                setOnFlagListener { }
+            }
+            top.messageHeaderView = header
+            startReader()
+            callbacks.onMessageDataLoadFinished(localMessage)
+            assertTrue(header.isShown)
+            return header
+        }
+
+        fun publishFailureTestAccount(current: LegacyAccount?, updateLookup: Boolean = true) {
+            if (updateLookup) {
+                whenever(accounts.tryGetLoadedAccount(account.id)).thenReturn(current)
+                whenever(accounts.findById(account.id)).thenReturn(current)
+            }
+            failureTestAccount.value = current
+        }
+
+        fun failedHeaderAccountSubscriberCount() = failureTestAccount.subscriptionCount.value
 
         fun clickRetry(button: NativeXmlButton) {
             assertTrue(button.performClick())
