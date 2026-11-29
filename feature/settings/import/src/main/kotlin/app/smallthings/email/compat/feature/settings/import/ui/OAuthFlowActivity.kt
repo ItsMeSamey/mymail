@@ -22,6 +22,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import app.smallthings.email.compat.feature.settings.importing.R
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.ui.theme.api.NativeToolbarBackAction
+import app.smallthings.email.core.ui.theme.api.ReverbStartTopBarLayout
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.legacy.ui.base.BaseActivity
@@ -34,7 +35,6 @@ import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import smallthingz.ui.components.NativeButtonTouchTarget
-import smallthingz.ui.components.NativeCenteredTopBarLayout
 import smallthingz.ui.components.NativeCircularProgress
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.platform.AndroidUiDispatcher
@@ -193,7 +193,7 @@ private class NativeOAuthContent(
         id = R.id.settings_import_sign_in_progress
         visibility = GONE
     }
-    private val toolbar = NativeCenteredTopBarLayout(context, ui.textDensity.density,
+    private val toolbar = ReverbStartTopBarLayout(context, ui.textDensity.density,
         back, title, Space(context), appearance.toolbars)
     private val toolbarBackdrop = ImmediateToolbarBackdrop(toolbar)
     private var closed = false
@@ -237,7 +237,7 @@ private class NativeOAuthContent(
         if (closed) return
         ui = context.reverbUiEnvironment()
         ui.appearance.backdrops.bindPage(backdrop, ui.colors)
-        toolbar.bindStyle(ui.textDensity.density, appearance.toolbars)
+        toolbar.bindStartStyle(ui.textDensity.density, appearance.toolbars)
         toolbarBackdrop.bind(ui)
         title.setTypography(appearance.typography[appearance.toolbars.centeredTitleRole], ui.textDensity, ui.fontResolver)
         title.setTextColor(appearance.toolbars.contentColor(ui.colors))
