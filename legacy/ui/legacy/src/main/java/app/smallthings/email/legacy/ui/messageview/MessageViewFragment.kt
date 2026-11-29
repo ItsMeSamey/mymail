@@ -420,6 +420,17 @@ class MessageViewFragment :
     }
 
     private var pendingControls = emptyList<PendingControl>()
+    private var failedHeaderDatabaseId: Long? = null
+    private var failedHeaderAccountObservation: Job? = null
+
+    private fun disablePendingHeaderControls(header: View) {
+        if (pendingControls.isEmpty()) {
+            pendingControls = listOf(R.id.subject, R.id.flagged, R.id.participants_container, R.id.menu_primary_action,
+                R.id.menu_overflow).map { PendingControl(header.findViewById(it)) }
+        }
+        pendingControls.forEach { it.disable() }
+    }
+
     private val dateFormatter: RelativeDateTimeFormatter by inject()
     private var pendingRow: MessageListItem? = null
     private var pendingEnvelopePartId: Long? = null
@@ -430,6 +441,14 @@ class MessageViewFragment :
     internal fun refreshLoadingHeader(info: MessageListInfo?) {
         val root = view ?: return
         revalidatePendingImagePolicy()
+        failedHeaderDatabaseId?.let { databaseId ->
+            if (info == null) return
+            val row = info.messageListItems.getOrNull(info.readerMailbox.positionOf(messageReference))
+            if (row != null && row.databaseId == databaseId && row.messageReference == messageReference &&
+                row.account === account
+            ) return
+            retireFailedReaderHeader()
+        }
         if (message != null || attachmentMetadataLoadFailed) return
         val header = info?.loadingHeader(messageReference)
         val cells = root.findViewById<app.smallthings.email.legacy.view.MessageHeader>(R.id.header_container)
@@ -465,11 +484,7 @@ class MessageViewFragment :
         cells.clearRecipientNames()
         cells.bindAccountIndicator(row.account, showAccountIndicator)
         if (row.account.isOpenPgpProviderConfigured()) cells.setCryptoStatusLoading() else cells.hideCryptoStatus()
-        if (pendingControls.isEmpty()) {
-            pendingControls = listOf(R.id.subject, R.id.flagged, R.id.participants_container, R.id.menu_primary_action,
-                R.id.menu_overflow).map { PendingControl(cells.findViewById(it)) }
-        }
-        pendingControls.forEach { it.disable() }
+        disablePendingHeaderControls(cells)
         cells.findViewById<TextView>(R.id.date).apply {
             if (row.messageDate > 0L) {
                 val date = dateFormatter.formatDate(row.messageDate, MessageListDateTimeFormat.Contextual)
@@ -1207,6 +1222,7 @@ class MessageViewFragment :
         retireSwipeDocument()
         retirePendingEnvelope()
         retirePendingImagePolicy()
+        retireFailedReaderHeader()
         pendingControls = emptyList()
         clearSenderHeading()
         readToggleIcons = null
@@ -1341,6 +1357,7 @@ class MessageViewFragment :
             // returns to it, we want to mark the message as opened again.
             cancelPendingReaderStart()
             wasMessageMarkedAsOpened = false
+            retireFailedReaderHeader()
             retireAttachmentPresentation()
             clearSenderHeading()
             if (::messageTopView.isInitialized) messageTopView.pauseReaderPresentation()
@@ -2316,6 +2333,7 @@ class MessageViewFragment :
 
     internal fun pauseSelectedFrame() {
         cancelPendingReaderStart()
+        retireFailedReaderHeader()
         if (view != null && ::messageTopView.isInitialized) {
             messageTopView.clearFirstGeometryTrace()
             messageTopView.pauseSelectedFrame()
@@ -2387,7 +2405,47 @@ class MessageViewFragment :
         fun performNavigationAfterMarkAsUnread()
     }
 
-    private fun showReaderLoadFailure(reason: Int) {
+    private fun retainFailedReaderHeader(owner: View, local: LocalMessage?): Boolean {
+        if (local == null || local !== message || local.makeMessageReference() != messageReference ||
+            local.isSet(Flag.DELETED) || !messageTopView.isSelectedReader() || !::account.isInitialized ||
+            accountManager.tryGetLoadedAccount(messageReference.accountId) !== account
+        ) return false
+        val header = messageTopView.messageHeaderView
+        if (header.visibility != View.VISIBLE) return false
+
+        val boundAccount = account
+        val databaseId = local.databaseId
+        failedHeaderDatabaseId = databaseId
+        disablePendingHeaderControls(header)
+        mountedSenderHeading?.apply {
+            isClickable = false
+            isFocusable = false
+        }
+        // This extra observation exists only while a local envelope is retained by failure or Retry.
+        val observation = lifecycleScope.launch(start = CoroutineStart.LAZY) {
+            accountManager.observeById(boundAccount.id).collect { current ->
+                if (view === owner && current !== boundAccount && failedHeaderDatabaseId == databaseId) {
+                    retireFailedReaderHeader()
+                }
+            }
+        }
+        failedHeaderAccountObservation = observation
+        observation.start()
+        return failedHeaderDatabaseId != null
+    }
+
+    private fun retireFailedReaderHeader() {
+        if (failedHeaderDatabaseId == null) return
+        failedHeaderDatabaseId = null
+        failedHeaderAccountObservation?.cancel()
+        failedHeaderAccountObservation = null
+        if (view != null) {
+            clearSenderHeading()
+            messageTopView.hideHeaderView()
+        }
+    }
+
+    private fun showReaderLoadFailure(reason: Int, header: LocalMessage? = null) {
         val container = parentFragment as? MessageViewContainerFragment
         if (container != null && container.pressedRenderer?.reference == messageReference) container.releasePressedRenderer()
         retireSwipeDocument()
@@ -2396,29 +2454,38 @@ class MessageViewFragment :
         hideLoadingHeader()
         val owner = view ?: return
         val reference = messageReference
+        retireFailedReaderHeader()
+        val keepHeader = retainFailedReaderHeader(owner, header)
         remainderFailureReason = null
         replacementHeader = null
         remainderDownloadPending = false
         message = null
-        clearSenderHeading()
+        if (!keepHeader) clearSenderHeading()
         pendingPlainTextBody = null
         bindDecodedMessageInfo(null)
         preferredUnsubscribeUri = null
         attachmentMetadataLoadFailed = true
         completePendingDocument()
-        messageTopView.showLoadFailure(reason) {
+        messageTopView.showLoadFailure(reason, keepHeader) {
             if (view === owner && messageReference == reference) {
                 attachmentMetadataLoadFailed = false
                 messageTopView.setToLoadingState()
-                refreshLoadingHeader((parentFragment as? MessageViewContainerFragment)?.currentMessageList)
                 if (readerAccountUnavailable) {
                     // A first load never attached its reference to the helper.
                     readerAccountUnavailable = false
                     startReaderLoad()
                 } else {
                     val refreshed = accountManager.findById(reference.accountId)
-                    if (refreshed != null) account = refreshed
-                    messageLoaderHelper.retryReaderLoad(refreshed)
+                    val sameAccountSnapshot = refreshed === account
+                    if (!sameAccountSnapshot) retireFailedReaderHeader()
+                    val retryAccount = refreshed?.takeIf { hasSameReaderAccount(account, it) }
+                    if (retryAccount != null) {
+                        account = retryAccount
+                        if (sameAccountSnapshot) {
+                            refreshLoadingHeader((parentFragment as? MessageViewContainerFragment)?.currentMessageList)
+                        }
+                    }
+                    messageLoaderHelper.retryReaderLoad(retryAccount)
                 }
             }
         }
@@ -2430,7 +2497,7 @@ class MessageViewFragment :
         invalidateMenu()
     }
 
-    private fun onReaderDownloadFailure(reason: Int) {
+    private fun onReaderDownloadFailure(reason: Int, header: LocalMessage? = null) {
         if (view == null) return
         if (remainderDownloadPending && mMessageViewInfo?.isMessageIncomplete == true) {
             replacementHeader = null
@@ -2438,7 +2505,7 @@ class MessageViewFragment :
             remainderFailureReason = reason
             messageTopView.showRemainderFailure(reason)
         } else if (mMessageViewInfo == null) {
-            showReaderLoadFailure(reason)
+            showReaderLoadFailure(reason, header)
         }
     }
 
@@ -2453,6 +2520,7 @@ class MessageViewFragment :
             bindDecodedMessageInfo(null)
             preferredUnsubscribeUri = null
             readerQaTrace?.mark("header-bind-start")
+            retireFailedReaderHeader()
             this@MessageViewFragment.message = message
 
             displayHeaderForLoadingMessage(message)
@@ -2520,7 +2588,7 @@ class MessageViewFragment :
                 (remainderFailureReason != null && messageViewInfo.message === mMessageViewInfo?.message)
             ) return
             if (mMessageViewInfo == null) {
-                showReaderLoadFailure(R.string.status_loading_error)
+                showReaderLoadFailure(R.string.status_loading_error, messageViewInfo.message as? LocalMessage)
                 return
             }
             bindDecodedMessageInfo(null)
@@ -2541,7 +2609,7 @@ class MessageViewFragment :
         }
 
         override fun onDownloadErrorNetworkError() {
-            onReaderDownloadFailure(R.string.status_network_error)
+            onReaderDownloadFailure(R.string.status_network_error, message)
         }
 
         override fun startIntentSenderForMessageLoaderHelper(intentSender: IntentSender, requestCode: Int): Boolean {
