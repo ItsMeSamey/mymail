@@ -61,6 +61,10 @@ internal class McpConnectionFormView(
         rendered = form
         style.bind(environment)
         fields.bindPalette(environment.colors)
+        val reference = snapshot.connections.firstOrNull { !form.request && it.id == form.id }
+            ?.let { context.connectionLabels(it, snapshot.connections).reference }
+        val brokerLabel = listOfNotNull(form.broker.label, form.broker.packageName, reference).joinToString("\n")
+        if (broker.getText().toString() != brokerLabel) broker.setText(brokerLabel)
         val live = if (form.request) snapshot.connectionRequests.any {
             it.id == form.id && it.revision == form.revision && it.expiresAtMillis > System.currentTimeMillis()
         } else snapshot.connections.any { it.id == form.id && it.revision == form.revision && it.revoked == form.revoked }

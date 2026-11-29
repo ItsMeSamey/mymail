@@ -22,6 +22,9 @@ internal class McpConnectionsView(
     private val recoveryTitle = style.text(context.getString(R.string.mcp_uncertain_results), heading = true)
     private val recoveryGroup = style.group()
     private val recoveryRows = linkedMapOf<String, NativeSettingsRow>()
+    private val connectionTitle = style.text(context.getString(R.string.mcp_connections), heading = true)
+    private val connectionGroup = style.group()
+    private val connectionRows = linkedMapOf<String, NativeSettingsRow>()
     private val empty = style.row(context.getString(R.string.mcp_no_connections), context.getString(R.string.mcp_start_connection))
     private val brokerTitle = style.text(context.getString(R.string.mcp_connected_apps), heading = true)
     private val brokerGroup = style.group()
@@ -32,8 +35,9 @@ internal class McpConnectionsView(
         orientation = VERTICAL
         addSection(requestTitle, requestGroup)
         addSection(recoveryTitle, recoveryGroup)
+        addSection(connectionTitle, connectionGroup)
+        connectionGroup.addMcpRow(empty, divider = false)
         addSection(brokerTitle, brokerGroup)
-        brokerGroup.addMcpRow(empty, divider = false)
     }
 
     private fun addSection(title: View, group: View) {
@@ -98,6 +102,28 @@ internal class McpConnectionsView(
         recoveryTitle.visibility = if (next.recoveryRequests.isEmpty()) GONE else VISIBLE
         recoveryGroup.visibility = recoveryTitle.visibility
 
+        val showConnections = next.available && !state.loading
+        syncRows(connectionGroup, connectionRows, next.connections.map { it.id })
+        val disconnected = context.getString(R.string.mcp_disconnected)
+        for (connection in next.connections) {
+            val row = connectionRows.getValue(connection.id)
+            row.isEnabled = showConnections && connection.id !in state.busy
+            row.bindMcpAction(
+                title = connection.name,
+                detail = context.connectionLabels(connection, next.connections).rowDetail(),
+                value = disconnected.takeIf { connection.revoked || !connection.enabled },
+            ) {
+                val current = vm.snapshots.value
+                val currentState = vm.state.value
+                if (current.available && !currentState.loading && connection.id !in currentState.busy) {
+                    current.connections.firstOrNull { it.id == connection.id }?.let(vm::openConnection)
+                }
+            }
+        }
+        connectionTitle.visibility = if (showConnections) VISIBLE else GONE
+        connectionGroup.visibility = connectionTitle.visibility
+        empty.visibility = if (next.connections.isEmpty()) VISIBLE else GONE
+
         val brokerIds = next.brokers.map { it.id }.toSet()
         brokerRows.keys.filter { it !in brokerIds }.forEach { id ->
             val old = brokerRows.remove(id)!!
@@ -116,8 +142,7 @@ internal class McpConnectionsView(
             (row.view.layoutParams as NativeGroupLayout.LayoutParams).dividerTop = index > 0
             brokerGroup.pointerContent.bringChildToFront(row.view)
         }
-        brokerTitle.visibility = if (next.available && !state.loading) VISIBLE else GONE
-        empty.visibility = if (next.brokers.isEmpty()) VISIBLE else GONE
+        brokerTitle.visibility = if (showConnections && next.brokers.isNotEmpty()) VISIBLE else GONE
         brokerGroup.visibility = brokerTitle.visibility
         brokerGroup.requestLayout()
     }
@@ -146,9 +171,11 @@ internal class McpConnectionsView(
     override fun close() {
         requestRows.values.forEach { it.bind("", onClick = null) }
         recoveryRows.values.forEach { it.bind("", onClick = null) }
+        connectionRows.values.forEach { it.bind("", onClick = null) }
         style.close()
         requestRows.clear()
         recoveryRows.clear()
+        connectionRows.clear()
         brokerRows.clear()
     }
 }

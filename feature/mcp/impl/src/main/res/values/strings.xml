@@ -1,5 +1,7 @@
 <resources>
     <string name="mcp_connections">Connections</string>
+    <string name="mcp_connection_broker_package">%1$s (%2$s)</string>
+    <string name="mcp_connection_reference">Connection %1$s</string>
     <string name="mcp_requests">Requests</string>
     <string name="mcp_no_connections">No connections</string>
     <string name="mcp_no_accounts">Add an account to connect an agent.</string>
