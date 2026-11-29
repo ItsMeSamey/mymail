@@ -640,6 +640,106 @@ class NativeSettingsPreferencesTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun versionedDropdownOnlyOffersChoicesWhileItsOwnerHasARevision() {
+        val delivered = mutableListOf<String>()
+        val preference = twoChoices(context(), "Count").apply {
+            onBoundChoice = { _, id -> delivered += id }
+        }
+        val holder = bind(preference)
+        fun assertReadOnly() {
+            val views = descendants(holder.itemView).toList()
+            assertTrue(views.none { it is NativeDropdown<*> })
+            val row = views.filterIsInstance<NativeSettingsRow>().single()
+            assertFalse(row.isClickable)
+            assertFalse(row.isFocusable)
+        }
+        assertReadOnly()
+
+        preference.boundChoiceVersion = Any()
+        preference.onBindViewHolder(holder)
+        val trigger = dropdownOf(holder)
+        awaitDropdown { trigger.width > 0 && trigger.isShown }
+        assertTrue(trigger.performClick())
+        awaitDropdown { checkNotNull(dropdownOwner).isExpanded }
+
+        preference.boundChoiceVersion = null
+        preference.onBindViewHolder(holder)
+        assertReadOnly()
+        assertFalse(checkNotNull(dropdownOwner).isExpanded)
+        assertTrue(delivered.isEmpty())
+
+        preference.boundChoiceVersion = Any()
+        preference.onBindViewHolder(holder)
+        assertNotSame(trigger, dropdownOf(holder))
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun versionedDropdownDeliversItsOpeningRevisionBeforeTheHolderRebinds() {
+        val openingRevision = Any()
+        val delivered = mutableListOf<Pair<Any, String>>()
+        val preference = twoChoices(context(), "Count").apply {
+            boundChoiceVersion = openingRevision
+            onBoundChoice = { revision, id -> delivered += revision to id }
+        }
+        val holder = bind(preference)
+        val trigger = dropdownOf(holder)
+        val window = controller.get().findViewById<FrameLayout>(android.R.id.content)
+        awaitDropdown { trigger.width > 0 && trigger.isShown }
+        assertTrue(trigger.performClick())
+        fun stagedOption() = descendants(window).filterIsInstance<NativeDropdown<*>>().singleOrNull {
+            it.isShown && it.isFocusable && it.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_YES &&
+                it.createAccessibilityNodeInfo().contentDescription == "Two"
+        }
+        awaitDropdown { stagedOption() != null }
+        val option = checkNotNull(stagedOption())
+
+        // The observer has updated the preference. Its manually held row still shows the opening snapshot.
+        preference.boundChoiceVersion = Any()
+        preference.value = "two"
+        assertTrue(checkNotNull(dropdownOwner).isExpanded)
+        assertTrue(descendants(trigger).filterIsInstance<ParagraphView>().any { it.getText().toString() == "One" })
+        assertTrue(option.performClick())
+        awaitDropdown { !checkNotNull(dropdownOwner).isExpanded }
+
+        assertEquals(listOf(openingRevision to "two"), delivered)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun retiredVersionedChoiceCannotFallBackToTheOrdinaryPreferenceSetter() {
+        val delivered = mutableListOf<String>()
+        val writes = mutableListOf<String>()
+        val preference = twoChoices(context(), "Count").apply {
+            boundChoiceVersion = Any()
+            onBoundChoice = { _, id -> delivered += id }
+            onPreferenceChangeListener = Preference.OnPreferenceChangeListener { _, value ->
+                writes += value.toString()
+                true
+            }
+        }
+        val holder = bind(preference)
+        val trigger = dropdownOf(holder)
+        val window = controller.get().findViewById<FrameLayout>(android.R.id.content)
+        awaitDropdown { trigger.width > 0 && trigger.isShown }
+        assertTrue(trigger.performClick())
+        fun option() = descendants(window).filterIsInstance<NativeDropdown<*>>().singleOrNull {
+            it.isShown && it.isFocusable && it.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_YES &&
+                it.createAccessibilityNodeInfo().contentDescription == "Two"
+        }
+        awaitDropdown { option() != null }
+        // Hold the adapter bind so the native option still carries its retired owner's revision.
+        preference.onBoundChoice = null
+        preference.boundChoiceVersion = null
+        assertTrue(requireNotNull(option()).performClick())
+        awaitDropdown { !checkNotNull(dropdownOwner).isExpanded }
+        assertEquals("one", preference.value)
+        assertTrue(delivered.isEmpty())
+        assertTrue(writes.isEmpty())
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun cachedDropdownDetachRetiresOnlyItsOwnPopupAndKeepsSiblingChoiceActionable() {
         val page = FrameLayout(context())
         controller.get().setContentView(page)

@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Intent
 import android.os.Bundle
 import android.os.Looper
+import android.view.View
 import android.view.ViewGroup
 import androidx.core.view.descendants
 import androidx.fragment.app.Fragment
@@ -14,6 +15,8 @@ import androidx.preference.PreferenceViewHolder
 import androidx.preference.PreferenceGroup.PreferencePositionCallback
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.test.core.app.ApplicationProvider
+import app.smallthings.email.core.android.account.AccountOverviewChoice
+import app.smallthings.email.core.android.account.AccountOverviewChoiceField
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.core.android.account.fake.FakeLegacyAccountManager
@@ -36,6 +39,7 @@ import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
 import app.smallthings.email.legacy.ui.settings.general.reverbDropdownOwner
 import app.smallthings.email.legacy.ui.test.R as TestR
 import java.time.Duration
+import java.util.concurrent.ExecutorService
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import net.thunderbird.components.core.outcome.Outcome
@@ -60,13 +64,39 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import smallthingz.ui.components.NativeDropdown
+import smallthingz.ui.components.NativeMaterialButtonView
 
 @Config(sdk = [28], qualifiers = "w360dp-h480dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @LooperMode(LooperMode.Mode.PAUSED)
 class AccountSettingsNavigationTest : LegacyMailRobolectricTest() {
     private val account = FakeLegacyAccount.create(name = "Original")
-    private val accounts = FakeLegacyAccountManager(listOf(account))
+    private var failPictureChoice = false
+    private var holdSettingsSaves = false
+    private val heldSettingsSaves = ArrayDeque<Runnable>()
+    private val saveExecutor = object : ExecutorService by DirectExecutorService() {
+        override fun execute(command: Runnable) {
+            if (holdSettingsSaves) heldSettingsSaves.addLast(command) else command.run()
+        }
+    }
+    private var pictureChoiceAttempts = 0
+    private val accounts = object : FakeLegacyAccountManager(listOf(account)) {
+        override fun saveOverviewChoiceSync(
+            accountId: AccountId,
+            field: AccountOverviewChoiceField,
+            displayed: AccountOverviewChoice,
+            value: String,
+        ): Boolean {
+            if (field == AccountOverviewChoiceField.SHOW_PICTURES) {
+                pictureChoiceAttempts++
+                if (failPictureChoice) {
+                    failPictureChoice = false
+                    error("Synthetic storage rejection")
+                }
+            }
+            return super.saveOverviewChoiceSync(accountId, field, displayed, value)
+        }
+    }
     private val folderResult = CompletableDeferred<Outcome<List<RemoteFolder>, FolderError>>()
     private val folderQuery = object : RemoteFolderQueryRepository {
         override suspend fun getAllByAccountId(accountId: AccountId): Outcome<List<RemoteFolder>, FolderError> {
@@ -96,7 +126,7 @@ class AccountSettingsNavigationTest : LegacyMailRobolectricTest() {
             viewModel { AccountSettingsViewModel(accounts, folderQuery, mock(), Dispatchers.Main.immediate) }
             single {
                 AccountSettingsDataStoreFactory(
-                    accounts, lazyOf(mock()), DirectExecutorService(), mock(), mock(), mock(), TestApp.logger,
+                    accounts, lazyOf(mock()), saveExecutor, mock(), mock(), mock(), TestApp.logger,
                 )
             }
             single<Vibrator> { mock() }
@@ -111,6 +141,100 @@ class AccountSettingsNavigationTest : LegacyMailRobolectricTest() {
     @After
     fun close() {
         controller?.pause()?.stop()?.destroy()
+    }
+
+    @Test
+    fun failedPictureChoiceKeepsTheStoredSelectionAndRetriesTheSameChoice() {
+        val preference = picturePreference()
+        assertEquals(account.showPictures.name, preference.value)
+        failPictureChoice = true
+
+        val next = selectNextPictureChoice(preference)
+        await { retryButton() != null && pictureChoiceAttempts == 1 }
+        assertEquals(account.showPictures, accounts.findById(account.id)?.showPictures)
+        assertEquals(account.showPictures.name, preference.value)
+        val oldRetry = requireNotNull(retryButton())
+        assertTrue(oldRetry.performClick())
+        await { pictureChoiceAttempts == 2 && preference.value == next.name }
+        assertEquals(next, accounts.findById(account.id)?.showPictures)
+        assertEquals(1, accounts.savedAccounts.size)
+        oldRetry.performClick()
+        assertEquals(2, pictureChoiceAttempts)
+    }
+
+    @Test
+    fun acceptedPictureChoiceStillPersistsAfterItsScreenIsDestroyed() {
+        holdSettingsSaves = true
+        val next = selectNextPictureChoice(picturePreference())
+        await { heldSettingsSaves.size == 1 }
+        assertEquals(account.showPictures, accounts.findById(account.id)?.showPictures)
+
+        replaceSettingsActivity()
+        assertEquals(account.showPictures.name, picturePreference().value)
+        heldSettingsSaves.removeFirst().run()
+        await { pictureChoiceAttempts == 1 && picturePreference().value == next.name }
+        assertEquals(next, accounts.findById(account.id)?.showPictures)
+        assertEquals(1, accounts.savedAccounts.size)
+    }
+
+    @Test
+    fun failedChoiceFromDestroyedScreenDoesNotInstallRetryOnItsReplacement() {
+        holdSettingsSaves = true
+        failPictureChoice = true
+        val next = selectNextPictureChoice(picturePreference())
+        await { heldSettingsSaves.size == 1 }
+
+        replaceSettingsActivity()
+        heldSettingsSaves.removeFirst().run()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(250))
+        assertEquals(1, pictureChoiceAttempts)
+        assertEquals(account.showPictures.name, picturePreference().value)
+        assertEquals(account.showPictures, accounts.findById(account.id)?.showPictures)
+        assertEquals(null, retryButton())
+
+        holdSettingsSaves = false
+        assertEquals(next, selectNextPictureChoice(picturePreference()))
+        await { pictureChoiceAttempts == 2 && picturePreference().value == next.name }
+        assertEquals(next, accounts.findById(account.id)?.showPictures)
+        assertEquals(1, accounts.savedAccounts.size)
+    }
+
+    private fun replaceSettingsActivity() {
+        requireNotNull(controller).pause().stop().destroy()
+        controller = Robolectric.buildActivity(AccountSettingsActivity::class.java, launch).setup().visible()
+    }
+
+    private fun picturePreference(): ListPreference =
+        requireNotNull(section("main").findPreference("show_pictures_enum"))
+
+    private fun retryButton() = (activity.window.decorView as ViewGroup).descendants
+        .filterIsInstance<NativeMaterialButtonView>().singleOrNull {
+            it.isShown && it.createAccessibilityNodeInfo().contentDescription ==
+                activity.getString(R.string.account_overview_choice_retry)
+        }
+
+    private fun selectNextPictureChoice(preference: ListPreference): ShowPictures {
+        requireNotNull(controller).windowFocusChanged(true)
+        val list = section("main").listView
+        val layout = list.layoutManager as LinearLayoutManager
+        val index = (list.adapter as PreferencePositionCallback).getPreferenceAdapterPosition(preference.key)
+        check(index >= 0)
+        fun trigger() = (list.findViewHolderForAdapterPosition(index)?.itemView as? ViewGroup)?.descendants
+            ?.filterIsInstance<NativeDropdown<*>>()?.singleOrNull()
+        val window = activity.window.decorView as ViewGroup
+        val next = ShowPictures.entries.first { it.name != preference.value }
+        val label = preference.entries[preference.findIndexOfValue(next.name)]
+        fun option() = window.descendants.filterIsInstance<NativeDropdown<*>>().singleOrNull {
+            it !== trigger() && it.isShown && it.isFocusable &&
+                it.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_YES &&
+                it.createAccessibilityNodeInfo().contentDescription == label
+        }
+        layout.scrollToPositionWithOffset(index, list.height / 3)
+        await { trigger()?.let { it.width > 0 && it.isShown } == true }
+        assertTrue(requireNotNull(trigger()).performClick())
+        await { option() != null }
+        assertTrue(requireNotNull(option()).performClick())
+        return next
     }
 
     @Test

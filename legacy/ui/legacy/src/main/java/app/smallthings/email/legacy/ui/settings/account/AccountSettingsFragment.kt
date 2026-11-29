@@ -16,6 +16,7 @@ import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import androidx.core.view.MenuProvider
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.preference.ListPreference
@@ -32,6 +33,7 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.legacy.ui.settings.general.ReverbActionPreference
+import app.smallthings.email.legacy.ui.settings.general.ReverbDropdownPreference
 import app.smallthings.email.legacy.ui.settings.general.bindNative
 import app.smallthings.email.legacy.ui.settings.general.bindNativePreferenceEdges
 import app.smallthings.email.legacy.ui.settings.general.PreferenceRowBindings
@@ -57,6 +59,9 @@ import app.smallthings.email.legacy.ui.settings.onClick
 import app.smallthings.email.legacy.ui.settings.oneTimeClickListener
 import app.smallthings.email.legacy.ui.settings.remove
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.NO_OPENPGP_KEY
+import app.smallthings.email.core.android.account.AccountOverviewChoice
+import app.smallthings.email.core.android.account.AccountOverviewChoiceField
+import app.smallthings.email.core.android.account.AccountOverviewChoices
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.common.provider.AppNameProvider
@@ -99,6 +104,13 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
     private var dropdowns: ReverbDropdownOwner? = null
     private var keepTopOnRetryInsert: (() -> Unit)? = null
     private var pendingMissingProviderNotice = false
+    private val overviewChoices
+        get() = mapOf(
+            AccountOverviewChoiceField.SHOW_PICTURES to
+                findPreference<ReverbDropdownPreference>(PREFERENCE_SHOW_PICTURES),
+            AccountOverviewChoiceField.REMOTE_SEARCH_LIMIT to
+                findPreference<ReverbDropdownPreference>(PREFERENCE_REMOTE_SEARCH_LIMIT),
+        )
 
     private val accountId: AccountId by lazy {
         checkNotNull(
@@ -260,6 +272,10 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
         findPreference<AccountAvatarPreference>(PREFERENCE_GENERAL)?.onEditAvatar = null
         dropdowns?.close()
         dropdowns = null
+        overviewChoices.values.filterNotNull().forEach { preference ->
+            preference.boundChoiceVersion = null
+            preference.onBoundChoice = null
+        }
         super.onDestroyView()
     }
 
@@ -278,6 +294,7 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
             (listView.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
         }
         if (preferenceScreen.key == PREFERENCE_MAIN) {
+            bindOverviewChoices(view, owner)
             addAccountMenu()
             findPreference<AccountAvatarPreference>(PREFERENCE_GENERAL)?.onEditAvatar = avatarEditor.attach(
                 anchor = view,
@@ -385,20 +402,77 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
         findPreference<AccountNamePreference>("account_description")?.let {
             if (it.text != account.profile.name) it.displayValue { text = account.profile.name }
         }
-        fun bindChoice(key: String, value: String) {
-            findPreference<ListPreference>(key)?.let {
-                if (it.value != value) it.displayValue { this.value = value }
-            }
-        }
         fun bindSwitch(key: String, checked: Boolean) {
             findPreference<TwoStatePreference>(key)?.let {
                 if (it.isChecked != checked) it.displayValue { isChecked = checked }
             }
         }
-        bindChoice(PREFERENCE_SHOW_PICTURES, account.showPictures.name)
-        bindChoice(PREFERENCE_REMOTE_SEARCH_LIMIT, account.remoteSearchNumResults.toString())
         bindSwitch("account_hide_mail_client", account.isHideUserAgent)
         bindSwitch("account_hide_timezone", account.isHideTimeZone)
+    }
+
+    private fun bindOverviewChoices(anchor: View, owner: LifecycleOwner) {
+        val preferences = overviewChoices.mapNotNull { (field, preference) ->
+            preference?.let { field to it }
+        }.toMap()
+        val pending = mutableSetOf<AccountOverviewChoiceField>()
+        var storedChoices: AccountOverviewChoices? = null
+        fun bind(field: AccountOverviewChoiceField, preference: ReverbDropdownPreference) {
+            val stored = storedChoices?.get(field)
+            if (stored != null && preference.value != stored.value) {
+                preference.displayValue { value = stored.value }
+            }
+            preference.boundChoiceVersion = stored?.takeUnless { field in pending }
+        }
+        fun canInteract() = view === anchor && anchor.isAttachedToWindow && anchor.isShown &&
+            owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        for ((field, preference) in preferences) {
+            var failureNotice: NativeNotice? = null
+            var latestAttempt: Any? = null
+            fun write(displayed: AccountOverviewChoice, value: String) {
+                if (!canInteract() || preference.boundChoiceVersion !== displayed || value == displayed.value ||
+                    !pending.add(field)
+                ) return
+                failureNotice?.dismiss()
+                failureNotice = null
+                val attempt = Any()
+                latestAttempt = attempt
+                bind(field, preference)
+                dataStore.saveOverviewChoiceInBackground(field, displayed, value) { result ->
+                    owner.lifecycleScope.launch {
+                        pending.remove(field)
+                        if (view !== anchor || latestAttempt !== attempt) return@launch
+                        bind(field, preference)
+                        if (!canInteract()) return@launch
+                        when (result) {
+                            OverviewChoiceSaveResult.SAVED, OverviewChoiceSaveResult.CANCELLED -> Unit
+                            OverviewChoiceSaveResult.STALE -> NativeNotice.make(
+                                anchor, R.string.account_overview_choice_stale, NativeNotice.LENGTH_LONG,
+                            ).show()
+                            OverviewChoiceSaveResult.FAILED -> if (preference.boundChoiceVersion === displayed) {
+                                failureNotice = NativeNotice.make(
+                                    anchor, R.string.account_overview_choice_failed, NativeNotice.LENGTH_LONG,
+                                ).setAction(R.string.account_overview_choice_retry) {
+                                    if (latestAttempt === attempt) write(displayed, value)
+                                }.also { it.show() }
+                            }
+                        }
+                    }
+                }
+            }
+            preference.onBoundChoice = { revision, value ->
+                (revision as? AccountOverviewChoice)?.let { write(it, value) }
+            }
+            bind(field, preference)
+        }
+        owner.lifecycleScope.launch {
+            owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                accountManager.observeOverviewChoices(accountId).collect { choices ->
+                    storedChoices = choices
+                    for ((field, preference) in preferences) bind(field, preference)
+                }
+            }
+        }
     }
 
     // AndroidX preference setters also persist. An observed account is a display update.

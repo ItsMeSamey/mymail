@@ -8,11 +8,15 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.withContext
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.UNASSIGNED_ACCOUNT_NUMBER
+import app.smallthings.email.core.android.account.AccountOverviewChoice
+import app.smallthings.email.core.android.account.AccountOverviewChoiceField
+import app.smallthings.email.core.android.account.AccountOverviewChoices
 import app.smallthings.email.core.android.account.ExistingMailboxScopeChangeException
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
@@ -39,10 +43,16 @@ internal class DefaultLegacyAccountManager(
             .distinctUntilChanged()
 
     private val accountLock = ReentrantLock()
+    private val overviewChoices = MutableStateFlow<Map<AccountId, AccountOverviewChoices>>(emptyMap())
     @Volatile
     private var accountsLoaded = false
 
-    private fun observeLoadedAccounts() = accountCache.observeAll().onStart {
+    private fun observeLoadedAccounts() = accountCache.observeAll().loadOnStart()
+
+    override fun observeOverviewChoices(accountId: AccountId): Flow<AccountOverviewChoices?> =
+        overviewChoices.loadOnStart().map { it[accountId] }.distinctUntilChanged()
+
+    private fun <T> Flow<T>.loadOnStart() = onStart {
         if (!accountsLoaded) {
             withContext(backgroundDispatcher) {
                 accountLock.withLock { loadAccountsIfNeeded() }
@@ -71,7 +81,7 @@ internal class DefaultLegacyAccountManager(
 
     private fun loadAccountsIfNeeded() {
         if (!accountsLoaded) {
-            accountCache.updateAll(accountStorage.loadAll())
+            loadAllIntoCache()
             accountsLoaded = true
         }
     }
@@ -79,7 +89,20 @@ internal class DefaultLegacyAccountManager(
     override fun moveAccount(accountId: AccountId, newPosition: Int) = accountLock.withLock {
         loadAccountsIfNeeded()
         accountDisplayOrderManager.moveToPosition(accountId, newPosition)
-        accountCache.updateAll(accountStorage.loadAll())
+        loadAllIntoCache()
+    }
+
+    private fun loadAllIntoCache() {
+        val accounts = accountStorage.loadAll()
+        accountCache.updateAll(accounts)
+        val previous = overviewChoices.value
+        overviewChoices.value = accounts.associate { it.id to AccountOverviewChoices.bind(it, previous[it.id]) }
+    }
+
+    private fun publishOverviewChoices(account: LegacyAccount) {
+        val previous = overviewChoices.value
+        val choices = AccountOverviewChoices.bind(account, previous[account.id])
+        if (choices != previous[account.id]) overviewChoices.value = previous + (account.id to choices)
     }
 
     override suspend fun create(account: LegacyAccount) = withContext(backgroundDispatcher) {
@@ -116,6 +139,35 @@ internal class DefaultLegacyAccountManager(
         return saveAccount(accountId) { currentAccount -> currentAccount?.let(transform) }
     }
 
+    override fun saveOverviewChoiceSync(
+        accountId: AccountId,
+        field: AccountOverviewChoiceField,
+        displayed: AccountOverviewChoice,
+        value: String,
+    ): Boolean = accountLock.withLock {
+        loadAccountsIfNeeded()
+        if (overviewChoices.value[accountId]?.get(field) !== displayed) return@withLock false
+        val cached = accountCache.findById(accountId) ?: return@withLock false
+        // Start from storage so an unrelated committed edit is preserved even after a failed cache refresh.
+        val latest = accountStorage.getById(accountId)
+        if (latest == null) {
+            overviewChoices.value -= accountId
+            return@withLock false
+        }
+        publishOverviewChoices(latest)
+        if (overviewChoices.value[accountId]?.get(field) !== displayed) return@withLock false
+        val updated = field.update(latest, value)
+        if (updated == latest) return@withLock true
+
+        // These two typed fields round-trip unchanged. Once commit returns there is no follow-up
+        // operation that could report failure for a value that actually reached disk.
+        accountStorage.save(updated)
+        publishOverviewChoices(updated)
+        // Keep unrelated cache publication and folder-limit follow-up on their existing save path.
+        accountCache.update(field.update(cached, value))
+        true
+    }
+
     /**
      * Saves the account returned by [createAccount], which receives the cached account (or `null` if there is none).
      *
@@ -139,10 +191,12 @@ internal class DefaultLegacyAccountManager(
 
             val assignedAccount = ensureAssignedAccountNumber(account)
             accountStorage.save(assignedAccount, pendingFolderSettings)
+            publishOverviewChoices(assignedAccount)
             // Cache what was stored, not what was passed in, so the in-memory account matches storage
             val storedAccount = checkNotNull(accountStorage.getById(assignedAccount.id)) {
                 "Account ${assignedAccount.id} was not found right after saving it"
             }
+            publishOverviewChoices(storedAccount)
             accountCache.update(storedAccount)
 
             storedAccount to (previousAccount != null && previousAccount.displayCount != storedAccount.displayCount)
@@ -165,6 +219,7 @@ internal class DefaultLegacyAccountManager(
     fun delete(accountId: AccountId) = accountLock.withLock {
         loadAccountsIfNeeded()
         accountStorage.delete(accountId)
+        overviewChoices.value -= accountId
         accountCache.delete(accountId)
         ReaderHtmlCache.shared.removeAccount(accountId.toString())
     }

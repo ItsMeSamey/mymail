@@ -18,11 +18,14 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.UNASSIGNED_ACCOUNT_NUMBER
 import app.smallthings.email.core.android.account.ExistingMailboxScopeChangeException
 import app.smallthings.email.core.android.account.LegacyAccount
+import app.smallthings.email.core.android.account.AccountOverviewChoiceField
+import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.account.storage.profile.AvatarDto
@@ -46,6 +49,78 @@ class DefaultLegacyAccountManagerTest {
         accountFolderUpdater = accountFolderUpdater,
         backgroundDispatcher = testDispatcher,
     )
+
+    @Test
+    fun `failed overview choice keeps its stored revision and can be retried`() = runTest(testDispatcher) {
+        val account = createFakeAccount("Overview").copy(showPictures = ShowPictures.NEVER)
+        accountStorage.accounts += account
+        val field = AccountOverviewChoiceField.SHOW_PICTURES
+        val choices = testSubject.observeOverviewChoices(account.id)
+        val before = checkNotNull(choices.first())
+
+        accountStorage.onSave = { error("Synthetic storage rejection") }
+        assertFailure { testSubject.saveOverviewChoiceSync(account.id, field, before[field], ShowPictures.ALWAYS.name) }
+            .isInstanceOf<IllegalStateException>()
+        check(accountStorage.getById(account.id)?.showPictures == ShowPictures.NEVER)
+        check(choices.first()?.get(field) === before[field])
+        assertThat(accountStorage.savedAccounts).isEmpty()
+
+        accountStorage.onSave = { it }
+        assertThat(testSubject.saveOverviewChoiceSync(account.id, field, before[field], ShowPictures.ALWAYS.name))
+            .isEqualTo(true)
+        val after = checkNotNull(choices.first())
+        check(after[field] !== before[field])
+        check(after.remoteSearchLimit === before.remoteSearchLimit)
+        check(accountStorage.getById(account.id)?.showPictures == ShowPictures.ALWAYS)
+    }
+
+    @Test
+    fun `overview choice ignores unrelated edits and rejects a completed field ABA`() = runTest(testDispatcher) {
+        val account = createFakeAccount("Overview").copy(showPictures = ShowPictures.NEVER, remoteSearchNumResults = 25)
+        accountStorage.accounts += account
+        val field = AccountOverviewChoiceField.SHOW_PICTURES
+        val choices = testSubject.observeOverviewChoices(account.id)
+        val opened = checkNotNull(choices.first())
+        testSubject.updateSync(account.id) {
+            it.copy(remoteSearchNumResults = 50, profile = it.profile.copy(name = "New name"))
+        }
+
+        check(choices.first()?.get(field) === opened[field])
+        assertThat(testSubject.saveOverviewChoiceSync(account.id, field, opened[field], ShowPictures.ALWAYS.name))
+            .isEqualTo(true)
+        val stored = checkNotNull(accountStorage.getById(account.id))
+        assertThat(stored.profile.name).isEqualTo("New name")
+        assertThat(stored.remoteSearchNumResults).isEqualTo(50)
+        assertThat(stored.showPictures).isEqualTo(ShowPictures.ALWAYS)
+
+        testSubject.updateSync(account.id) { it.copy(showPictures = ShowPictures.NEVER) }
+        val writes = accountStorage.savedAccounts.size
+        val reopened = checkNotNull(choices.first())
+        check(reopened[field].value == opened[field].value && reopened[field] !== opened[field])
+        assertThat(testSubject.saveOverviewChoiceSync(account.id, field, opened[field], ShowPictures.ALWAYS.name))
+            .isEqualTo(false)
+        assertThat(accountStorage.savedAccounts.size).isEqualTo(writes)
+        assertThat(accountStorage.getById(account.id)?.showPictures).isEqualTo(ShowPictures.NEVER)
+    }
+
+    @Test
+    fun `old overview choice cannot edit a replacement with the same account ID`() = runTest(testDispatcher) {
+        val account = createFakeAccount("Original").copy(remoteSearchNumResults = 25)
+        testSubject.createSync(account)
+        val field = AccountOverviewChoiceField.REMOTE_SEARCH_LIMIT
+        val choices = testSubject.observeOverviewChoices(account.id)
+        val opened = checkNotNull(choices.first())[field]
+        testSubject.delete(account.id)
+        assertThat(choices.first()).isNull()
+        testSubject.createSync(createFakeAccount("Replacement", account.id).copy(remoteSearchNumResults = 25))
+        val replacement = checkNotNull(choices.first())[field]
+        check(replacement.value == opened.value && replacement !== opened)
+        val writes = accountStorage.savedAccounts.size
+        assertThat(testSubject.saveOverviewChoiceSync(account.id, field, opened, "50")).isEqualTo(false)
+        assertThat(accountStorage.savedAccounts.size).isEqualTo(writes)
+        assertThat(testSubject.saveOverviewChoiceSync(account.id, field, replacement, "50")).isEqualTo(true)
+        assertThat(accountStorage.getById(account.id)?.remoteSearchNumResults).isEqualTo(50)
+    }
 
     @Test
     fun `reject changing a saved mailbox without replacing its settings or publishing new credentials`() {

@@ -54,14 +54,14 @@ open class FakeAccountManager<TAccount : Account>(
     }
 
     /** Adds or replaces [account] without recording a save, e.g. to simulate a change made by another component. */
-    fun replace(account: TAccount) {
+    open fun replace(account: TAccount) {
         val list = accounts.value
         val index = list.indexOfFirst { it.id == account.id }
         accounts.value = if (index == -1) list + account else list.toMutableList().apply { set(index, account) }
     }
 
     /** Removes the account without recording a save. */
-    fun remove(accountId: AccountId) {
+    open fun remove(accountId: AccountId) {
         accounts.value = accounts.value.filterNot { it.id == accountId }
     }
 }

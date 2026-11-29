@@ -8,7 +8,10 @@ import app.smallthings.email.legacy.notification.NotificationController
 import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.ExecutorService
+import java.util.concurrent.RejectedExecutionException
 import net.thunderbird.components.core.logging.Logger
+import app.smallthings.email.core.android.account.AccountOverviewChoice
+import app.smallthings.email.core.android.account.AccountOverviewChoiceField
 import app.smallthings.email.core.android.account.DeletePolicy
 import app.smallthings.email.core.android.account.Expunge
 import app.smallthings.email.core.android.account.LegacyAccount
@@ -296,6 +299,41 @@ class AccountSettingsDataStore(
         requestFollowUpAction(FollowUpAction.RECREATE_NOTIFICATION_CHANNEL)
     }
 
+    @Suppress("TooGenericExceptionCaught")
+    internal fun saveOverviewChoiceInBackground(
+        field: AccountOverviewChoiceField,
+        displayed: AccountOverviewChoice,
+        value: String,
+        complete: (OverviewChoiceSaveResult) -> Unit,
+    ) {
+        // A committed wheel gesture owns its save even if the settings view is closed before it runs.
+        val save = Runnable {
+            val result = try {
+                if (accountManager.saveOverviewChoiceSync(accountId, field, displayed, value)) {
+                    OverviewChoiceSaveResult.SAVED
+                } else {
+                    OverviewChoiceSaveResult.STALE
+                }
+            } catch (_: CancellationException) {
+                OverviewChoiceSaveResult.CANCELLED
+            } catch (error: Exception) {
+                logger.error(tag = TAG, throwable = error) { "Failed to save an account overview choice" }
+                OverviewChoiceSaveResult.FAILED
+            }
+            complete(result)
+        }
+        if (saveImmediately) {
+            save.run()
+        } else {
+            try {
+                executorService.execute(save)
+            } catch (error: RejectedExecutionException) {
+                logger.error(tag = TAG, throwable = error) { "Could not enqueue an account overview choice" }
+                complete(OverviewChoiceSaveResult.FAILED)
+            }
+        }
+    }
+
     fun saveSettingsInBackground() {
         if (saveImmediately) {
             try {
@@ -417,6 +455,13 @@ class AccountSettingsDataStore(
             requestFollowUpAction(FollowUpAction.REFRESH_FOLDER_LIST)
         }
     }
+}
+
+internal enum class OverviewChoiceSaveResult {
+    SAVED,
+    STALE,
+    FAILED,
+    CANCELLED,
 }
 
 private data class ChannelSnapshot(

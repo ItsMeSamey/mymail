@@ -1133,6 +1133,9 @@ You can keep this message and use it as a backup for your secret key. If you wan
     <string name="global_settings_privacy_client_id_preset_email_mobile">Mobile</string>
     <string name="global_settings_privacy_client_id_preset_email_desktop">Desktop</string>
     <string name="message_compose_draft_load_failed">Unable to load the complete draft.</string>
+    <string name="account_overview_choice_failed">Couldn’t save this setting</string>
+    <string name="account_overview_choice_retry">Retry</string>
+    <string name="account_overview_choice_stale">This setting changed. Choose again.</string>
     <string name="folder_settings_save_failed">Couldn’t save folder settings</string>
     <string name="compose_recovery_cleanup_pending">The message is queued. Draft cleanup is waiting for synchronization.</string>
     <string name="compose_recovery_busy">Another editor is sending this draft.</string>
