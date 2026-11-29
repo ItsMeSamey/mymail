@@ -20,6 +20,7 @@ import app.smallthings.email.feature.mcp.api.McpAppNavigationException
 import app.smallthings.email.feature.mcp.api.McpReaderFormat
 import app.smallthings.email.legacy.controller.MessagingController
 import app.smallthings.email.legacy.mailstore.LocalMessage
+import app.smallthings.email.legacy.ui.base.AppLanguageManager
 import app.smallthings.email.legacy.ui.messageview.MessageViewContainerFragment
 import app.smallthings.email.legacy.ui.messageview.MessageViewFragment
 import app.smallthings.email.legacy.ui.settings.SettingsActivity
@@ -31,6 +32,9 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.koin.core.context.startKoin
+import org.koin.core.context.stopKoin
+import org.koin.dsl.module
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.eq
@@ -293,26 +297,33 @@ class LegacyMcpAppNavigationTest {
     @Test
     @Config(sdk = [28])
     fun `reader format host accepts split reader and rejects placeholder list and active input`() {
-        val home = Robolectric.buildActivity(ReaderFormatHome::class.java).get()
-        val lifecycle = mock<Lifecycle>()
-        whenever(lifecycle.currentState).thenReturn(Lifecycle.State.RESUMED)
-        home.readerFormatLifecycle = lifecycle
-        ReflectionHelpers.setField(home, "displayMode", MessageHomeActivity.DisplayMode.SPLIT_VIEW)
-        assertNull(home.readerForMcpFormat())
+        startKoin {
+            modules(module { single<AppLanguageManager> { mock() } })
+        }
+        try {
+            val home = Robolectric.buildActivity(ReaderFormatHome::class.java).get()
+            val lifecycle = mock<Lifecycle>()
+            whenever(lifecycle.currentState).thenReturn(Lifecycle.State.RESUMED)
+            home.readerFormatLifecycle = lifecycle
+            ReflectionHelpers.setField(home, "displayMode", MessageHomeActivity.DisplayMode.SPLIT_VIEW)
+            assertNull(home.readerForMcpFormat())
 
-        val container = mock<MessageViewContainerFragment>()
-        val reader = mock<MessageViewFragment>()
-        whenever(container.readerForMcpFormat()).thenReturn(reader)
-        ReflectionHelpers.setField(home, "messageViewContainerFragment", container)
-        assertSame(reader, home.readerForMcpFormat())
-        ReflectionHelpers.setField(home, "touchingWindow", true)
-        assertNull(home.readerForMcpFormat())
-        ReflectionHelpers.setField(home, "touchingWindow", false)
-        home.readerWindowFocused = false
-        assertNull(home.readerForMcpFormat())
-        home.readerWindowFocused = true
-        ReflectionHelpers.setField(home, "displayMode", MessageHomeActivity.DisplayMode.MESSAGE_LIST)
-        assertNull(home.readerForMcpFormat())
+            val container = mock<MessageViewContainerFragment>()
+            val reader = mock<MessageViewFragment>()
+            whenever(container.readerForMcpFormat()).thenReturn(reader)
+            ReflectionHelpers.setField(home, "messageViewContainerFragment", container)
+            assertSame(reader, home.readerForMcpFormat())
+            ReflectionHelpers.setField(home, "touchingWindow", true)
+            assertNull(home.readerForMcpFormat())
+            ReflectionHelpers.setField(home, "touchingWindow", false)
+            home.readerWindowFocused = false
+            assertNull(home.readerForMcpFormat())
+            home.readerWindowFocused = true
+            ReflectionHelpers.setField(home, "displayMode", MessageHomeActivity.DisplayMode.MESSAGE_LIST)
+            assertNull(home.readerForMcpFormat())
+        } finally {
+            stopKoin()
+        }
     }
 
     class ReaderFormatHome : MessageHomeActivity() {
