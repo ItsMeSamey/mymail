@@ -1212,6 +1212,7 @@ class MessageViewFragment :
         readToggleIcons = null
         dismissReaderDialog()
         readerLoadStarted = false
+        readerAccountUnavailable = false
         remainderFailureReason = null
         replacementHeader = null
         remainderDownloadPending = false
@@ -1235,7 +1236,9 @@ class MessageViewFragment :
     private var readerQaTrace: ReaderOpenQaTrace.Trace? = null
 
     private var readerAccountJob: Job? = null
-    private val readerStartRequested: Boolean get() = readerLoadStarted || readerAccountJob != null
+    private var readerAccountUnavailable = false
+    private val readerStartRequested: Boolean
+        get() = readerLoadStarted || readerAccountJob != null || readerAccountUnavailable
 
     internal fun cancelPendingReaderStart() {
         val job = readerAccountJob ?: return
@@ -1278,9 +1281,13 @@ class MessageViewFragment :
                 val loaded = withContext(Dispatchers.IO) { accountManager.findById(reference.accountId) }
                 if (view !== ownerView || messageReference != reference || parentFragment !== parent ||
                     (parent != null && parent.messageReference != reference)) return@launch
-                val current = checkNotNull(loaded) { "Reader account not found" }
                 readerAccountJob = null
-                startReaderWithAccount(current, parent, trace)
+                if (loaded == null) {
+                    readerAccountUnavailable = true
+                    showReaderLoadFailure(R.string.status_loading_error)
+                } else {
+                    startReaderWithAccount(loaded, parent, trace)
+                }
             } finally {
                 if (readerAccountJob === coroutineContext[Job]) {
                     readerAccountJob = null
@@ -2404,9 +2411,15 @@ class MessageViewFragment :
                 attachmentMetadataLoadFailed = false
                 messageTopView.setToLoadingState()
                 refreshLoadingHeader((parentFragment as? MessageViewContainerFragment)?.currentMessageList)
-                val refreshed = accountManager.findById(reference.accountId)
-                if (refreshed != null) account = refreshed
-                messageLoaderHelper.retryReaderLoad(refreshed)
+                if (readerAccountUnavailable) {
+                    // A first load never attached its reference to the helper.
+                    readerAccountUnavailable = false
+                    startReaderLoad()
+                } else {
+                    val refreshed = accountManager.findById(reference.accountId)
+                    if (refreshed != null) account = refreshed
+                    messageLoaderHelper.retryReaderLoad(refreshed)
+                }
             }
         }
         dismissReaderDialog()

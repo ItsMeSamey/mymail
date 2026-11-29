@@ -4,6 +4,7 @@ package app.smallthings.email.legacy.view;
 
 import android.content.Context;
 import android.content.res.Configuration;
+import android.text.TextUtils;
 import android.util.AttributeSet;
 import android.view.View;
 import android.view.ViewGroup;
@@ -481,7 +482,9 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
     }
 
     public void setSubject(@NonNull String subject) {
-        subjectView.setText(subject);
+        if (!TextUtils.equals(subjectView.getText(), subject)) {
+            subjectView.setText(subject);
+        }
     }
 
     public void hideCryptoStatus() {

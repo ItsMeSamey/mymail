@@ -2414,6 +2414,16 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         verifyContendedReaderStart("return")
     }
 
+    @Test
+    fun missingAccountAtSelectedBootstrapShowsRetryAndClearsThePreviousMessage() = exercise {
+        verifyContendedReaderStart("missing")
+    }
+
+    @Test
+    fun missingAccountResultCannotShowFailureOnARetiredSelection() = exercise {
+        verifyContendedReaderStart("missing-retired")
+    }
+
     private fun Session.verifyContendedReaderStart(outcome: String) {
         val accounts = org.koin.core.context.GlobalContext.get().get<LegacyAccountManager>()
         val parent = mock<MessageViewContainerFragment>()
@@ -2436,7 +2446,12 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
             check(Looper.myLooper() != Looper.getMainLooper()) { "Selected startup queried the blocking store on main" }
             lookupStarted.countDown()
             lock.lock()
-            try { account } finally { lock.unlock(); lookupReturned.countDown() }
+            try {
+                account.takeUnless { outcome == "missing" || outcome == "missing-retired" }
+            } finally {
+                lock.unlock()
+                lookupReturned.countDown()
+            }
         }
         val callbacksDrained = CountDownLatch(1)
         writer.start()
@@ -2465,8 +2480,10 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
             }
             assertEquals(0L, callbacksDrained.count)
             verifyReaderNeverStarted()
-            if (outcome == "replaced") {
+            if (outcome == "replaced" || outcome == "missing-retired") {
                 whenever(parent.messageReference).thenReturn(MessageReference(reference.accountId, reference.folderId, "replacement"))
+            } else if (outcome == "missing") {
+                ReflectionHelpers.setField(reader, "message", localMessage)
             } else if (outcome == "destroyed") {
                 reader.onDestroyView()
                 ReflectionHelpers.setField(reader, "mView", null)
@@ -2492,6 +2509,23 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                 verifyReaderNeverStarted()
             }
             verify(accounts, times(1)).findById(account.id)
+            if (outcome == "missing") {
+                assertFalse(pending.isCancelled)
+                assertNull(ReflectionHelpers.getField<LocalMessage?>(reader, "message"))
+                val retry = animator.currentView.findViewById<View>(R.id.reader_load_failure_retry)
+                assertNotNull(retry)
+                assertEquals(host.getString(R.string.status_loading_error),
+                    animator.currentView.findViewById<NativeXmlTextView>(R.id.reader_load_failure_message).text.toString())
+                whenever(accounts.tryGetLoadedAccount(account.id)).thenReturn(account)
+                begin()
+                verifyReaderNeverStarted()
+                assertTrue(retry.performClick())
+                retry.performClick()
+                verifySingleReaderStart()
+                verifyNoAttachedReaderRetry()
+            } else if (outcome == "missing-retired") {
+                assertNull(animator.currentView.findViewById<View>(R.id.reader_load_failure_retry))
+            }
         } finally {
             unlock.countDown()
             writer.join(3_000)
@@ -2916,6 +2950,40 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         val fence = argumentCaptor<android.webkit.WebView.VisualStateCallback>()
         verify(renderer).postVisualStateCallback(generation.capture(), fence.capture())
         return generation.firstValue to fence.firstValue
+    }
+
+    @Test
+    fun readerHeaderOnlyWritesChangedSubjectText() = exercise {
+        val header = top.findViewById<MessageHeader>(R.id.header_container)
+        val subject = header.findViewById<TextView>(R.id.subject)
+        val envelope = "Synthetic outer subject"
+        header.setSubject(envelope)
+        var writes = 0
+        subject.doAfterTextChanged { writes++ }
+
+        val decoded = String(envelope.toCharArray())
+        assertNotSame(envelope, decoded)
+        header.setSubject(decoded)
+        assertEquals(0, writes)
+        assertEquals(envelope, subject.text.toString())
+
+        val protectedSubject = "Synthetic protected subject"
+        header.setSubject(protectedSubject)
+        assertEquals(1, writes)
+        assertEquals(protectedSubject, subject.text.toString())
+
+        header.context.setTheme(ThemeR.style.Theme2_Main_Dark)
+        header.dispatchConfigurationChanged(Configuration(header.resources.configuration))
+        val writesAfterRebind = writes
+        header.setSubject(String(protectedSubject.toCharArray()))
+        assertEquals(writesAfterRebind, writes)
+        assertEquals(protectedSubject, subject.text.toString())
+
+        val noSubject = host.getString(R.string.general_no_subject)
+        header.setSubject(noSubject)
+        header.setSubject(String(noSubject.toCharArray()))
+        assertEquals(writesAfterRebind + 1, writes)
+        assertEquals(noSubject, subject.text.toString())
     }
 
     @Test
@@ -5183,6 +5251,10 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
 
         fun verifyReaderNeverStarted() {
             verify(loader, never()).startSelectedReader(any(), any(), anyOrNull(), anyOrNull())
+        }
+
+        fun verifyNoAttachedReaderRetry() {
+            verify(loader, never()).retryReaderLoad(anyOrNull())
         }
 
         fun verifySingleReaderStart() {

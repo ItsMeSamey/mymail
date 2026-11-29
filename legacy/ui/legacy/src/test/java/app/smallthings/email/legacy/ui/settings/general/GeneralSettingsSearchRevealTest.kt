@@ -1,9 +1,13 @@
 package app.smallthings.email.legacy.ui.settings.general
 
 import android.app.Application
+import android.content.Context
 import android.graphics.Rect
 import android.os.Looper
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import androidx.core.view.descendants
 import androidx.preference.PreferenceGroup.PreferencePositionCallback
 import androidx.test.core.app.ApplicationProvider
@@ -16,6 +20,9 @@ import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
 import app.smallthings.email.legacy.ui.test.R as TestR
 import java.time.Duration
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -37,7 +44,74 @@ import smallthingz.ui.components.NativeSettingsRow
 @LooperMode(LooperMode.Mode.PAUSED)
 class GeneralSettingsSearchRevealTest : LegacyMailRobolectricTest() {
     @Test
-    fun offscreenSearchResultIsHighlightedAfterItsFirstLayout() {
+    fun submittingSettingsSearchHidesImeAndKeepsTheResultsOpen() = withExpandedSettingsSearch { activity ->
+        val toolbar = activity.findViewById<NativeMailToolbar>(R.id.toolbar)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(32))
+        val editor = toolbar.descendants.filterIsInstance<EditText>().single { it.isShown }
+        assertTrue(editor.requestFocus())
+        assertTrue(editor.isAttachedToWindow && editor.hasFocus())
+        assertNotNull(editor.windowToken)
+        assertSame(activity.window.decorView.windowToken, editor.windowToken)
+        val input = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        input.showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT)
+        val keyboard = shadowOf(input)
+        assertTrue(keyboard.isSoftInputVisible)
+        editor.onEditorAction(EditorInfo.IME_ACTION_SEARCH)
+        assertTrue("Empty submit keeps the keyboard available", keyboard.isSoftInputVisible)
+
+        val label = activity.getString(R.string.settings_theme_label)
+        editor.setText(label)
+        val results = activity.supportFragmentManager.findFragmentByTag("settings_search") as SettingsSearchFragment
+        val body = results.requireView() as ViewGroup
+        val firstResult = body.descendants.filterIsInstance<NativeSettingsRow>().first { it.isShown }
+        editor.onEditorAction(EditorInfo.IME_ACTION_SEARCH)
+        assertFalse("Nonempty submit should dismiss the IME", keyboard.isSoftInputVisible)
+        assertEquals(label, editor.text.toString())
+        assertEquals(label, activity.settingsSearchQuery)
+        assertTrue(toolbar.menu.findItem(R.id.search).isActionViewExpanded)
+        assertSame(results, activity.supportFragmentManager.findFragmentById(R.id.generalSettingsContainer))
+        assertSame(firstResult, body.descendants.filterIsInstance<NativeSettingsRow>().first { it.isShown })
+        activity.onBackPressedDispatcher.onBackPressed()
+        assertFalse(toolbar.menu.findItem(R.id.search).isActionViewExpanded)
+        assertEquals("", activity.settingsSearchQuery)
+    }
+
+    @Test
+    fun offscreenSearchResultIsHighlightedAfterItsFirstLayout() = withExpandedSettingsSearch { activity ->
+        val looper = shadowOf(Looper.getMainLooper())
+        val key = "notification_actions_settings"
+        activity.openSettingsSearchResult(key, "interaction_preferences")
+        activity.supportFragmentManager.executePendingTransactions()
+        val target = activity.supportFragmentManager.findFragmentById(R.id.generalSettingsContainer) as GeneralSettingsFragment
+        val list = target.listView
+        val position = (list.adapter as PreferencePositionCallback).getPreferenceAdapterPosition(key)
+        assertTrue(position >= 0)
+        assertNull("The selected row must start offscreen", list.findViewHolderForAdapterPosition(position))
+        fun revealedRow(): NativeSettingsRow? {
+            val holder = list.findViewHolderForAdapterPosition(position) ?: return null
+            return (holder.itemView as ViewGroup).descendants.filterIsInstance<NativeSettingsRow>()
+                .singleOrNull { it.isShown && it.getGlobalVisibleRect(Rect()) }
+        }
+
+        // Let the actual window traverse and deliver normal UI work. Sample within the
+        // brief search-result highlight without prescribing a handler/layout ordering.
+        var action = revealedRow()
+        repeat(25) {
+            if (action?.isSelected != true) {
+                looper.idleFor(Duration.ofMillis(16))
+                action = revealedRow()
+            }
+        }
+        val result = checkNotNull(action) { "The exact offscreen preference must become visible" }
+        assertTrue("The exact offscreen preference must receive the reveal highlight", result.isSelected)
+        assertTrue("The search destination must be visible", target.isVisible)
+        assertTrue("The exact result must remain keyboard-focusable", result.isFocusable)
+        if (!result.isInTouchMode || result.isFocusableInTouchMode) {
+            assertTrue("The exact result must receive keyboard focus", result.isFocused)
+        }
+    }
+
+    private fun withExpandedSettingsSearch(runTest: (GeneralSettingsActivity) -> Unit) {
         val context = ApplicationProvider.getApplicationContext<Application>()
         loadKoinModules(module {
             single<PushController> { mock() }
@@ -62,43 +136,13 @@ class GeneralSettingsSearchRevealTest : LegacyMailRobolectricTest() {
             }
             val activity = controller.get()
             val decor = activity.window.decorView
-            val looper = shadowOf(Looper.getMainLooper())
-            looper.idleFor(Duration.ofMillis(32))
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(32))
             activity.supportFragmentManager.executePendingTransactions()
             val toolbar = activity.findViewById<NativeMailToolbar>(R.id.toolbar)
             assertTrue(toolbar.menu.findItem(R.id.search).expandActionView())
             assertNotNull(activity.supportFragmentManager.findFragmentByTag("settings_search"))
             assertTrue(decor.width > 0 && decor.height > 0)
-            val key = "notification_actions_settings"
-            activity.openSettingsSearchResult(key, "interaction_preferences")
-            activity.supportFragmentManager.executePendingTransactions()
-            val target = activity.supportFragmentManager.findFragmentById(R.id.generalSettingsContainer) as GeneralSettingsFragment
-            val list = target.listView
-            val position = (list.adapter as PreferencePositionCallback).getPreferenceAdapterPosition(key)
-            assertTrue(position >= 0)
-            assertNull("The selected row must start offscreen", list.findViewHolderForAdapterPosition(position))
-            fun revealedRow(): NativeSettingsRow? {
-                val holder = list.findViewHolderForAdapterPosition(position) ?: return null
-                return (holder.itemView as ViewGroup).descendants.filterIsInstance<NativeSettingsRow>()
-                    .singleOrNull { it.isShown && it.getGlobalVisibleRect(Rect()) }
-            }
-
-            // Let the actual window traverse and deliver normal UI work. Sample within the
-            // brief search-result highlight without prescribing a handler/layout ordering.
-            var action = revealedRow()
-            repeat(25) {
-                if (action?.isSelected != true) {
-                    looper.idleFor(Duration.ofMillis(16))
-                    action = revealedRow()
-                }
-            }
-            val result = checkNotNull(action) { "The exact offscreen preference must become visible" }
-            assertTrue("The exact offscreen preference must receive the reveal highlight", result.isSelected)
-            assertTrue("The search destination must be visible", target.isVisible)
-            assertTrue("The exact result must remain keyboard-focusable", result.isFocusable)
-            if (!result.isInTouchMode || result.isFocusableInTouchMode) {
-                assertTrue("The exact result must receive keyboard focus", result.isFocused)
-            }
+            runTest(activity)
         } catch (failure: Throwable) {
             primaryFailure = failure
             throw failure
