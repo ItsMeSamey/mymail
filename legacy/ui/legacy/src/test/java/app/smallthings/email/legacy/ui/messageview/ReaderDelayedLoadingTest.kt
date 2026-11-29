@@ -774,7 +774,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                 val viewport = top.findViewById<View>(R.id.message_scrollview)
                 val footer = top.getChildAt(top.indexOfChild(viewport) + 1)
                 assertTrue(footer.height > 0 && footer.findViewById<View>(R.id.reader_footer_reply).isShown)
-                val cover = slot.findViewById<TextView>(R.id.reader_pending_excerpt)
+                val cover = slot.findViewById<TextView>(R.id.reader_pending_body_cover)
                 fun rect(v: View) = android.graphics.Rect(0, 0, v.width, v.height).also {
                     root.offsetDescendantRectToMyCoords(v, it)
                 }
@@ -903,7 +903,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                         assertEquals(inPage(viewport).bottom, inPage(it).top)
                     }
                 } else null
-                val cover = slot.findViewById<TextView>(R.id.reader_pending_excerpt)
+                val cover = slot.findViewById<TextView>(R.id.reader_pending_body_cover)
                 val bounds = android.graphics.Rect(slot.left, slot.top, slot.right, slot.bottom)
                 pool.warm()
                 val spare = checkNotNull(ReflectionHelpers.getField<MessageWebView?>(pool, "spare"))
@@ -993,7 +993,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                 if (queued != null) drainPredictionIdle()
                 assertEquals(bounds, android.graphics.Rect(slot.left, slot.top, slot.right, slot.bottom))
                 assertTrue(cover.isShown)
-                assertEquals("Old", cover.text.toString())
+                assertTrue(cover.text.isNullOrEmpty())
                 assertFalse(page.readerLoadStarted)
                 verify(parent, never()).publishPreparedImagePolicy(any())
                 if (claimedPolicy) {
@@ -1355,9 +1355,9 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                 val released = checkNotNull(oldLease)
                 assertNull(shadowOf(released).lastLoadDataWithBaseURL)
                 assertTrue(root.findViewById<View>(R.id.header_container).isShown)
-                val cover = root.findViewById<TextView>(R.id.reader_pending_excerpt)
+                val cover = root.findViewById<TextView>(R.id.reader_pending_body_cover)
                 assertTrue(cover.isShown)
-                assertEquals("New", cover.text.toString())
+                assertTrue(cover.text.isNullOrEmpty())
             } else {
                 assertTrue(renderers.isEmpty())
                 assertTrue(pool.hasReady)
@@ -1387,9 +1387,9 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         }
         bind(null, "Alice")
         val shell = top.findViewById<View>(R.id.header_container)
-        val excerpt = top.findViewById<TextView>(R.id.reader_pending_excerpt)
-        assertEquals("Preview for Alice", excerpt.text.toString())
-        assertEquals(View.VISIBLE, excerpt.visibility)
+        val cover = top.findViewById<TextView>(R.id.reader_pending_body_cover)
+        assertTrue(cover.text.isNullOrEmpty())
+        assertEquals(View.VISIBLE, cover.visibility)
         assertFalse(shell.findViewById<View>(R.id.menu_overflow).isClickable)
         assertFalse(shell.findViewById<View>(R.id.flagged).isClickable)
         val subject = shell.findViewById<TextView>(R.id.subject)
@@ -1412,8 +1412,8 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         assertEquals(1, senderWrites)
         reader.refreshLoadingHeader(null)
         assertEquals(View.GONE, shell.visibility)
-        assertEquals(View.VISIBLE, excerpt.visibility)
-        assertEquals(host.getString(R.string.message_progress_text), excerpt.text.toString())
+        assertEquals(View.VISIBLE, cover.visibility)
+        assertTrue(cover.text.isNullOrEmpty())
         bind("Updated", "Ben")
         assertEquals(View.VISIBLE, shell.visibility)
         assertEquals(View.VISIBLE, sender.visibility)
@@ -1423,41 +1423,32 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     }
 
     @Test
-    fun pendingExcerptAppliesMessageZoomOnceAndLoadingTextKeepsItsThemeSize() = exercise {
+    fun pendingCoverNeverDisplaysIndexedBodyAtDifferentReaderZooms() = exercise {
         val sizes = app.smallthings.email.legacy.LegacyMail.fontSizes
         val saved = sizes.messageViewContentAsPercent
-        val cover = top.findViewById<TextView>(R.id.reader_pending_excerpt)
-        val themeSize = cover.textSize
-        val ink = cover.currentTextColor
-        fun bind(zoom: Int) {
-            sizes.messageViewContentAsPercent = zoom
-            val row = mock<MessageListItem>()
-            whenever(row.messageReference).thenReturn(reference)
-            whenever(row.account).thenReturn(account)
-            whenever(row.uniqueId).thenReturn(12L)
-            whenever(row.threadCount).thenReturn(1)
-            whenever(row.displayName).thenReturn("Fixture sender")
-            whenever(row.subject).thenReturn("Fixture subject")
-            whenever(row.previewText).thenReturn("Same indexed text")
-            reader.refreshLoadingHeader(MessageListInfo(listOf(row), false, false, false, false))
-            assertEquals("Same indexed text", cover.text.toString())
-        }
-        fun renderedSize(): Float {
-            val paint = android.text.TextPaint(cover.paint)
-            val text = cover.text as? android.text.Spanned
-            text?.getSpans(0, text.length, android.text.style.MetricAffectingSpan::class.java)
-                ?.forEach { it.updateMeasureState(paint) }
-            return paint.textSize
-        }
+        val cover = top.findViewById<TextView>(R.id.reader_pending_body_cover)
+        val lineHeight = cover.lineHeight
         try {
-            for (zoom in listOf(100, 175, 175, 85, 100, 175)) {
-                bind(zoom)
-                assertEquals("Indexed excerpt at reader zoom $zoom", themeSize * zoom / 100f, renderedSize(), .01f)
-                assertEquals(ink, cover.currentTextColor)
+            for (zoom in listOf(100, 175, 85)) {
+                sizes.messageViewContentAsPercent = zoom
+                val row = mock<MessageListItem>()
+                whenever(row.messageReference).thenReturn(reference)
+                whenever(row.account).thenReturn(account)
+                whenever(row.uniqueId).thenReturn(12L)
+                whenever(row.threadCount).thenReturn(1)
+                whenever(row.displayName).thenReturn("Fixture sender")
+                whenever(row.subject).thenReturn("Fixture subject")
+                whenever(row.previewText).thenReturn("Indexed text must stay in the list")
+                reader.refreshLoadingHeader(MessageListInfo(listOf(row), false, false, false, false))
+                verify(row, never()).previewText
+                assertEquals(View.VISIBLE, cover.visibility)
+                assertTrue(cover.text.isNullOrEmpty())
+                assertEquals(lineHeight, cover.lineHeight)
             }
             reader.refreshLoadingHeader(null)
-            assertEquals(host.getString(R.string.message_progress_text), cover.text.toString())
-            assertEquals(themeSize, renderedSize(), .01f)
+            assertEquals(View.VISIBLE, cover.visibility)
+            assertTrue(cover.text.isNullOrEmpty())
+            assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, cover.importantForAccessibility)
         } finally {
             sizes.messageViewContentAsPercent = saved
         }
@@ -1833,11 +1824,11 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
 
         startReader()
         callbacks.onMessageDataLoadFinished(localMessage)
-        top.presentPendingBody("Matching selected excerpt")
+        top.presentPendingBody()
         val html = "<img src='https://fixture.invalid/selected.png'>"
         callbacks.onMessageViewInfoLoadFinished(decodedBody(html = html))
         measure(top)
-        val cover = top.findViewById<View>(R.id.reader_pending_excerpt)
+        val cover = top.findViewById<View>(R.id.reader_pending_body_cover)
         val (generation, fence) = captureVisualFence(currentBodyRenderer(), html, "about:blank?email-reader=1")
         assertTrue(cover.isShown)
         fence.onComplete(generation)
@@ -2257,7 +2248,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                     assertNull(renderer.committedReaderDocumentUrl)
                 }
                 top.setCompactActions(true)
-                top.presentPendingBody("Selected indexed excerpt")
+                top.presentPendingBody()
                 callbacks.onMessageDataLoadFinished(localMessage)
                 if (commit == PassiveCommit.AFTER_HEADER) oldClient.onPageCommitVisible(renderer, passive.baseUrl)
                 advance(32)
@@ -2276,13 +2267,13 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                 assertEquals(View.INVISIBLE, renderer.visibility)
                 assertFalse(renderer.isFocusable || renderer.isLongClickable)
                 assertTrue(renderer.settings.blockNetworkLoads)
-                assertTrue(top.findViewById<View>(R.id.reader_pending_excerpt).isShown)
+                assertTrue(top.findViewById<View>(R.id.reader_pending_body_cover).isShown)
                 if (commit == PassiveCommit.RETIRED) {
                     parent.releasePressedRenderer()
                     oldClient.onPageCommitVisible(renderer, passive.baseUrl)
                     assertNull(renderer.committedReaderDocumentUrl)
                     assertEquals(0, frame.childCount)
-                    assertTrue(top.findViewById<View>(R.id.reader_pending_excerpt).isShown)
+                    assertTrue(top.findViewById<View>(R.id.reader_pending_body_cover).isShown)
                     return
                 }
                 if (commit == PassiveCommit.AFTER_LAYOUT || commit == PassiveCommit.NEVER) {
@@ -2337,21 +2328,21 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                     assertFalse("Fresh navigation must wait for selected-parent layout", renderer.confirmingPlainPromotion)
                     assertTrue(renderer.schedulingPlainPromotion)
                     assertNull(fence.fence)
-                    assertTrue(top.findViewById<View>(R.id.reader_pending_excerpt).isShown)
+                    assertTrue(top.findViewById<View>(R.id.reader_pending_body_cover).isShown)
                 } else if (change == HeaderLayoutChange.NONE && commit != PassiveCommit.NEVER) {
                     assertSame(passive, shadowOf(renderer).lastLoadDataWithBaseURL)
                     assertTrue("Promotion must request its fresh visual fence before another traversal", renderer.confirmingPlainPromotion)
                     val selectedFence = checkNotNull(fence.fence)
-                    assertTrue(top.findViewById<View>(R.id.reader_pending_excerpt).isShown)
+                    assertTrue(top.findViewById<View>(R.id.reader_pending_body_cover).isShown)
                     advance(32)
                     selectedFence.second.onComplete(selectedFence.first)
                     assertEquals(View.VISIBLE, renderer.visibility)
-                    assertFalse(top.findViewById<View>(R.id.reader_pending_excerpt).isShown)
+                    assertFalse(top.findViewById<View>(R.id.reader_pending_body_cover).isShown)
                 } else {
                     assertNotSame(passive, shadowOf(renderer).lastLoadDataWithBaseURL)
                     assertFalse(renderer.confirmingPlainPromotion)
                     oldClient.onPageCommitVisible(renderer, passive.baseUrl)
-                    assertTrue(top.findViewById<View>(R.id.reader_pending_excerpt).isShown)
+                    assertTrue(top.findViewById<View>(R.id.reader_pending_body_cover).isShown)
                     assertEquals(View.INVISIBLE, renderer.visibility)
                 }
             } finally {
@@ -2690,9 +2681,9 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
 
     @Test
     fun pendingBodyUsesAnOpaquePageUntilTheOwnedVisualHandoff() = exercise {
-        val cover = top.findViewById<TextView>(R.id.reader_pending_excerpt)
+        val cover = top.findViewById<TextView>(R.id.reader_pending_body_cover)
         val slot = top.findViewById<View>(R.id.reader_body_slot)
-        top.presentPendingBody(host.getString(R.string.message_progress_text))
+        top.presentPendingBody()
         fun firstLayout(height: Int) {
             top.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
@@ -2710,16 +2701,22 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, animator.importantForAccessibility)
         assertEquals(ViewGroup.FOCUS_BLOCK_DESCENDANTS, animator.descendantFocusability)
         assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, cover.layoutParams.height)
-        assertEquals(host.getString(R.string.message_progress_text), cover.text.toString())
+        assertTrue(cover.text.isNullOrEmpty())
         assertNotNull(cover.background)
         val target = android.graphics.Bitmap.createBitmap(32, 32, android.graphics.Bitmap.Config.ARGB_8888)
         cover.background.setBounds(0, 0, 32, 32)
         cover.background.draw(android.graphics.Canvas(target))
         assertEquals(255, android.graphics.Color.alpha(target.getPixel(16, 16)))
         val background = cover.background
-        top.presentPendingBody("Matching locally indexed excerpt")
+        top.presentPendingBody()
         assertSame(background, cover.background)
+        assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, cover.importantForAccessibility)
+        assertFalse(cover.isFocusable)
+        cover.visibility = View.INVISIBLE
+        top.restorePendingBodyCover()
+        assertEquals(View.VISIBLE, cover.visibility)
         top.retirePendingBody()
+        top.restorePendingBodyCover()
         assertEquals(View.GONE, cover.visibility)
         assertEquals(0, slot.minimumHeight)
     }
@@ -2733,8 +2730,8 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         top.messageHeaderView = header
         populateConsentFixtureHeader(header)
         header.visibility = View.VISIBLE
-        top.presentPendingBody("Owned pending excerpt")
-        val cover = top.findViewById<View>(R.id.reader_pending_excerpt)
+        top.presentPendingBody()
+        val cover = top.findViewById<View>(R.id.reader_pending_body_cover)
         val slot = top.findViewById<View>(R.id.reader_body_slot)
         fun measure() {
             top.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
@@ -2764,7 +2761,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         )
         measure()
         assertTrue("The existing cover still owns loading presentation", cover.isShown)
-        assertEquals("Decoded attachment metadata must not move the visible fullscreen excerpt", pendingTop, slot.top)
+        assertEquals("Decoded attachment metadata must not move the visible fullscreen body cover", pendingTop, slot.top)
 
         val (generation, fence) = captureVisualFence(
             currentBodyRenderer(), "<p>Body</p>", "about:blank?email-reader=1",
@@ -2884,9 +2881,9 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     fun matchingAuthoritativeFenceUncoversBodyBeforeDeferredAttachmentAndNeighborWork() = exercise {
         startReader()
         callbacks.onMessageDataLoadFinished(localMessage)
-        top.presentPendingBody("Owned pending excerpt")
+        top.presentPendingBody()
         callbacks.onMessageViewInfoLoadFinished(decodedBody())
-        val cover = top.findViewById<View>(R.id.reader_pending_excerpt)
+        val cover = top.findViewById<View>(R.id.reader_pending_body_cover)
         val (generation, fence) = captureVisualFence(webView, "<p>Body</p>", "about:blank?email-reader=1")
         assertTrue(cover.isShown)
         fence.onComplete(generation + 1)
@@ -2923,9 +2920,9 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     fun replacedContainerAndChangedUrlCannotUncoverRetainedReader() = exercise {
         startReader()
         callbacks.onMessageDataLoadFinished(localMessage)
-        top.presentPendingBody("Retained pending excerpt")
+        top.presentPendingBody()
         callbacks.onMessageViewInfoLoadFinished(decodedBody())
-        val cover = top.findViewById<View>(R.id.reader_pending_excerpt)
+        val cover = top.findViewById<View>(R.id.reader_pending_body_cover)
         val (oldGeneration, oldFence) = captureVisualFence(webView, "<p>Body</p>", "about:blank?email-reader=1")
         val replacement = "<p>Replacement</p>"
         top.showMessage(account, decodedBody(html = replacement))
@@ -3129,7 +3126,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                     assertFalse(android.graphics.Rect.intersects(rect(reply), rect(secondary)))
                     val viewport = rect(frame.findViewById(R.id.message_scrollview))
                     val bodyStart = rect(frame.findViewById(R.id.reader_body_slot)).top
-                    val minBody = maxOf(dp(48), 3 * frame.findViewById<TextView>(R.id.reader_pending_excerpt).lineHeight)
+                    val minBody = maxOf(dp(48), 3 * frame.findViewById<TextView>(R.id.reader_pending_body_cover).lineHeight)
                     assertTrue("Initial body area must remain usable", viewport.bottom - bodyStart >= minBody)
                     assertTrue(viewport.bottom <= rect(group).top)
                     if (download) {
@@ -3680,7 +3677,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
             }
             assertEquals(previousNameBinding + 1, ReflectionHelpers.getField<Long>(top, "headerBinding"))
             assertNull(ReflectionHelpers.getField<Any?>(top, "pendingHeaderNames"))
-            assertEquals("Current indexed preview", top.findViewById<TextView>(R.id.reader_pending_excerpt).text.toString())
+            assertTrue(top.findViewById<TextView>(R.id.reader_pending_body_cover).text.isNullOrEmpty())
         } finally {
             preferences.save(original)
         }
@@ -4838,8 +4835,8 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     @Test
     fun replacementHeaderAfterNumericProgressResumesElapsedLoadingFeedback() = exercise {
         startReader()
-        val cover = top.findViewById<View>(R.id.reader_pending_excerpt)
-        top.presentPendingBody("Synthetic pending excerpt")
+        val cover = top.findViewById<View>(R.id.reader_pending_body_cover)
+        top.presentPendingBody()
         assertTrue(cover.isShown)
         callbacks.onMessageDataLoadFinished(localMessage)
         callbacks.setLoadingProgress(1, 4)

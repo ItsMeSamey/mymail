@@ -88,14 +88,11 @@
 
                 </app.smallthings.email.legacy.view.ToolableViewAnimator>
                     <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
-                        android:id="@+id/reader_pending_excerpt"
+                        android:id="@+id/reader_pending_body_cover"
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
-                        android:gravity="top|start"
-                        android:paddingHorizontal="16dp"
-                        android:paddingVertical="8dp"
-                        android:maxLines="6"
-                        android:ellipsize="end"
+                        android:importantForAccessibility="no"
+                        android:focusable="false"
                         android:visibility="gone"
                         android:textAppearance="?attr/textAppearanceBodyMedium" />
             </FrameLayout>
