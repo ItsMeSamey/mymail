@@ -529,17 +529,19 @@ class PressedPlainNavigationTest : RobolectricTest() {
     }
 
     @Test
+    @Config(sdk = [28])
     fun fencedPlainSwipeKeepsItsNavigationWithAnEqualAuthoritativeCopy() =
         exerciseSwipeHandoff(SwipeHandoffChange.NONE)
 
     @Test
+    @Config(sdk = [28])
     fun fencedPlainSwipeRenavigatesWhenTheSelectedDocumentIsIncompatible() {
         SwipeHandoffChange.entries.filter { it != SwipeHandoffChange.NONE }.forEach(::exerciseSwipeHandoff)
     }
 
     private enum class SwipeHandoffChange {
         NONE, CONTENT, WIDTH, DARK_MODE, ZOOM, REMOTE_IMAGES, CID_RESOLVER, ACCOUNT_OWNER,
-        MISSING_COMMIT, OVERSIZED, AUTHORED,
+        OWNER_RETIRED_AFTER_DISPATCH, MISSING_COMMIT, OVERSIZED, AUTHORED,
     }
 
     private fun exerciseSwipeHandoff(change: SwipeHandoffChange) = withPool { home, pool, slot ->
@@ -580,6 +582,9 @@ class PressedPlainNavigationTest : RobolectricTest() {
                 SwipeHandoffChange.ZOOM -> config.copy(textZoom = 150)
                 else -> config
             })
+            if (change == SwipeHandoffChange.DARK_MODE) {
+                home.setTheme(app.smallthings.email.compat.core.ui.legacy.theme2.common.R.style.Theme2_Main_Dark)
+            }
             renderer.setReaderNetworkAllowed(change == SwipeHandoffChange.REMOTE_IMAGES)
             if (change == SwipeHandoffChange.ACCOUNT_OWNER) ownsSelectedAccount = false
             val selected = if (change == SwipeHandoffChange.CONTENT) {
@@ -600,11 +605,17 @@ class PressedPlainNavigationTest : RobolectricTest() {
             assertEquals(View.INVISIBLE, renderer.visibility)
             assertEquals(0, selectedCommits)
 
-            if (change == SwipeHandoffChange.NONE) {
-                // Baseline dispatches a second load here. The selected page must reuse the exact
-                // load object and acknowledge only after laying out its selected parent.
+            val beginsPromotion = change in setOf(
+                SwipeHandoffChange.NONE, SwipeHandoffChange.WIDTH, SwipeHandoffChange.OWNER_RETIRED_AFTER_DISPATCH,
+            )
+            if (beginsPromotion) {
                 assertSame(passiveLoad, shadowOf(renderer).lastLoadDataWithBaseURL)
+                assertTrue(renderer.schedulingPlainPromotion)
+                val cached = ReflectionHelpers.getField<Any>(renderer, "selectedProjection")
+                assertSame(selected, ReflectionHelpers.getField<Any>(cached, "source"))
+                assertSame(passiveLoad.data, ReflectionHelpers.getField<Any>(cached, "html"))
             }
+            if (change == SwipeHandoffChange.OWNER_RETIRED_AFTER_DISPATCH) ownsSelectedAccount = false
             layout(slot, if (change == SwipeHandoffChange.WIDTH) 400 else 320)
             renderer.viewTreeObserver.dispatchOnPreDraw()
             if (change == SwipeHandoffChange.NONE) {
@@ -615,9 +626,22 @@ class PressedPlainNavigationTest : RobolectricTest() {
                 assertTrue(renderer.settings.blockNetworkLoads)
                 ownsSelectedAccount = false
                 assertTrue(renderer.promotionInvalidated())
+                renderer.displayReaderDocument(selected, resolver) { selectedCommits++ }
+                val reload = checkNotNull(shadowOf(renderer).lastLoadDataWithBaseURL)
+                assertNotEquals(passiveLoad.baseUrl, reload.baseUrl)
+                assertSame(passiveLoad.data, reload.data)
+                assertEquals(1, selectedCommits)
+                renderer.retireReaderDocument()
+                assertNull(ReflectionHelpers.getField<Any?>(renderer, "selectedProjection"))
             } else {
                 val selectedLoad = checkNotNull(shadowOf(renderer).lastLoadDataWithBaseURL)
                 assertNotEquals("$change must navigate again", passiveLoad.baseUrl, selectedLoad.baseUrl)
+                if (beginsPromotion) {
+                    // New navigation with the authoritative source's exact projection.
+                    assertSame(passiveLoad.data, selectedLoad.data)
+                } else {
+                    assertNotSame(passiveLoad.data, selectedLoad.data)
+                }
                 assertEquals(0, selectedCommits)
                 assertFalse(renderer.confirmingPlainPromotion)
             }
@@ -628,6 +652,7 @@ class PressedPlainNavigationTest : RobolectricTest() {
     }
 
     @Test
+    @Config(sdk = [28])
     fun exactCommittedPlainGetsANewSelectedClientAndKeepsTheNavigationUntilItsSelectedFence() =
         fixture { home, pool, slot, renderer ->
             renderer.displayPressedPlainDocument(html)
@@ -650,6 +675,9 @@ class PressedPlainNavigationTest : RobolectricTest() {
             assertEquals(View.INVISIBLE, renderer.visibility)
             assertEquals(0, selectedCommits)
             assertSame(passive, shadowOf(renderer).lastLoadDataWithBaseURL)
+            val cached = ReflectionHelpers.getField<Any>(renderer, "selectedProjection")
+            assertSame(html, ReflectionHelpers.getField<Any>(cached, "source"))
+            assertSame(passive.data, ReflectionHelpers.getField<Any>(cached, "html"))
             oldClient.onPageCommitVisible(renderer, passive.baseUrl)
             assertEquals(0, selectedCommits)
             layout(slot, stagedWidth)
