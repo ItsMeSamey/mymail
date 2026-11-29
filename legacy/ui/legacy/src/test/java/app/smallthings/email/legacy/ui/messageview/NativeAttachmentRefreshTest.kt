@@ -944,6 +944,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         val web = ReflectionHelpers.getField<MessageWebView>(container, "messageContentView")
 
         top.showMessage(account, info)
+        assertSame(info, ReflectionHelpers.getField<MessageViewInfo>(top, "attachmentSummaryInfo"))
         verify(web).displayReaderDocument(eq("body"), same(resolver), any())
         verify(account, never()).showPictures
         assertSame(frame, container.parent)
@@ -951,7 +952,10 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
 
         animator.displayedChild = 0
         top.releaseMessageContent()
+        // onDestroyView calls this release while the fragment can still retain the top view.
+        assertNull(ReflectionHelpers.getField<MessageViewInfo?>(top, "attachmentSummaryInfo"))
         top.releaseMessageContent()
+        assertNull(ReflectionHelpers.getField<MessageViewInfo?>(top, "attachmentSummaryInfo"))
         container.release()
         assertNull(container.parent)
         assertEquals(0, frame.childCount)
@@ -961,6 +965,31 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         verify(web, never()).setReaderNetworkAllowed(true)
         verify(web).retireReaderDocument()
         verify(web).destroy()
+
+        // Rebinding the same top view must publish only the next body and its resolver.
+        val next = MessageContainerView(activity, null)
+        val nextAttachments = LinearLayout(activity)
+        next.addView(nextAttachments)
+        val nextWeb = mock<MessageWebView>()
+        ReflectionHelpers.setField(next, "attachmentsContainer", nextAttachments)
+        ReflectionHelpers.setField(next, "messageContentView", nextWeb)
+        whenever(inflater.inflate(R.layout.message_container, frame, false)).thenReturn(next)
+        val nextResolver = mock<AttachmentResolver>()
+        val nextInfo = MessageViewInfo(mock(), false, null, null, false, "next body", null, emptyList(),
+            null, nextResolver, null, emptyList(), null)
+        try {
+            top.showMessage(account, nextInfo)
+            assertSame(nextInfo, ReflectionHelpers.getField<MessageViewInfo>(top, "attachmentSummaryInfo"))
+            assertSame(frame, next.parent)
+            assertEquals(2, animator.displayedChild)
+            verify(nextWeb).displayReaderDocument(eq("next body"), same(nextResolver), any())
+            verify(web).displayReaderDocument(eq("body"), same(resolver), any())
+        } finally {
+            top.releaseMessageContent()
+        }
+        assertNull(ReflectionHelpers.getField<MessageViewInfo?>(top, "attachmentSummaryInfo"))
+        verify(nextWeb).retireReaderDocument()
+        verify(nextWeb).destroy()
     }
 
     @Test

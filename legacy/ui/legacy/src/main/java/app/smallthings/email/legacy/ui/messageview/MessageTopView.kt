@@ -616,6 +616,8 @@ class MessageTopView(
     fun releaseMessageContent() = releaseMessageContent(null)
 
     private fun releaseMessageContent(keep: MessageContainerView?) {
+        // The summary owns the decoded body too; a fragment can retain this view after release.
+        attachmentSummaryInfo = null
         if (keep == null) earlyPress?.close()
         footerBody = null
         cancelFooterCommands()
