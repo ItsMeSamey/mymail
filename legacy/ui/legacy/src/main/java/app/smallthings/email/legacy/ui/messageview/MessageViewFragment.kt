@@ -738,7 +738,7 @@ class MessageViewFragment :
             neighborFactory.currentPressedAccount(policy) !== work.row.account) return false
         idleNext = null
         if (mayReveal != null) swipeRequest = SwipeDocumentRequest(work.row, work.generation)
-        passiveOwner = PassiveOwner(work.row, work.generation, policy.messagePartId)
+        passiveOwner = PassiveOwner(work.row, work.generation, policy.messagePartId, policy)
         passiveBody = body
         claimedIdleBody = body
         if (mayReveal != null) {
@@ -828,6 +828,7 @@ class MessageViewFragment :
         val row: MessageListItem,
         val generation: Long,
         val messagePartId: Long,
+        val imagePolicy: PreparedReaderImagePolicy?,
     )
     private var passiveOwner: PassiveOwner? = null
     private val readerConfig: WebViewConfigProvider by inject()
@@ -960,7 +961,7 @@ class MessageViewFragment :
                 val renderer = pool.acquireReady(slot.context) ?: run { decline(); return }
                 val body = SwipeDocumentPresentation(pool, renderer, slot)
                 passiveBody = body
-                passiveOwner = PassiveOwner(row, generation, document.messagePartId)
+                passiveOwner = PassiveOwner(row, generation, document.messagePartId, document.imagePolicy)
                 try {
                     fun recover() {
                         recoverHeldViewport(body, root, slot, viewport, document.html, bounds,
@@ -993,18 +994,42 @@ class MessageViewFragment :
     ): app.smallthings.email.legacy.view.MessageWebView? {
         val owner = passiveOwner ?: return null
         val local = info.message as? LocalMessage ?: return null
-        if (message !== local || local.accountId != messageReference.accountId ||
-            local.folder.databaseId != messageReference.folderId || local.uid != messageReference.uid ||
-            local.databaseId != owner.row.databaseId || local.messagePartId != owner.messagePartId ||
-            ReaderHtmlCache.shared.currentGeneration() != owner.generation ||
-            info.isMessageIncomplete || info.cryptoResultAnnotation != null || !info.attachments.isNullOrEmpty() ||
-            !messageTopView.isSelectedReader() || messageTopView.renderPlainFormat) return null
+        val reference = messageReference
+        fun ownsSelection() = messageReference == reference && message === local && local.accountId == reference.accountId &&
+            local.folder.databaseId == reference.folderId && local.uid == reference.uid &&
+            local.databaseId == owner.row.databaseId && local.messagePartId == owner.messagePartId &&
+            ReaderHtmlCache.shared.currentGeneration() == owner.generation && messageTopView.isSelectedReader() &&
+            !messageTopView.renderPlainFormat
+        if (!ownsSelection() || info.isMessageIncomplete || info.cryptoResultAnnotation != null ||
+            !info.attachments.isNullOrEmpty()
+        ) return null
         // Optional reuse must not wait behind an account write. Selected content still binds normally.
-        if (accountManager.tryGetLoadedAccount(messageReference.accountId) !== owner.row.account) return null
-        val selectedRenderer = passiveBody?.takeForSelected(pool) ?: return null
+        if (accountManager.tryGetLoadedAccount(reference.accountId) !== owner.row.account) return null
+
+        val preview = passiveBody ?: return null
+        val selectedView = view
+        val selectedWindow = selectedView?.windowToken
+        val width = preview.fencedWidth(selectedWindow)
+        val policy = owner.imagePolicy
+        fun canKeepDocument(): Boolean =
+            policy != null && !policy.hasExternalImages && policy.reference == reference &&
+                policy.databaseId == owner.row.databaseId && policy.messagePartId == owner.messagePartId &&
+                policy.generation == owner.generation && selectedView != null && view === selectedView &&
+                selectedView.isAttachedToWindow && selectedView.windowToken === selectedWindow && ownsSelection() &&
+                neighborFactory.currentPressedAccount(policy) === owner.row.account && info.rootPart === local &&
+                local.isMimeType("text/plain") && local.isSet(Flag.X_DOWNLOADED_FULL) && !local.isSet(Flag.DELETED) &&
+                !local.hasAttachments() && !info.hasExternalImages && info.extraText == null &&
+                info.extraAttachments.isNullOrEmpty() && info.attachmentResolver?.hasContentIds() != true
+
+        val selectedRenderer = preview.takeForSelected(pool) ?: return null
         passiveBody = null
         retireSwipeDocument()
-        return pool.adoptReady(context, selectedRenderer) ?: run {
+        val adopted = if (width > 0) {
+            pool.adoptReady(context, selectedRenderer, width, ::canKeepDocument)
+        } else {
+            pool.adoptReady(context, selectedRenderer)
+        }
+        return adopted ?: run {
             pool.release(selectedRenderer)
             null
         }

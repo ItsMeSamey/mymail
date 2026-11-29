@@ -20,12 +20,19 @@ internal class QrCodeAnalyzer(
     private val qrCodeListener: (String) -> Unit,
 ) : ImageAnalysis.Analyzer {
     private val qrCodeReader = QRCodeMultiReader()
+    // CameraX calls this analyzer on its serial executor. The synchronous decode only returns strings.
+    private var luminanceBuffer = ByteArray(0)
 
     override fun analyze(image: ImageProxy) {
         image.use {
             val plane = image.planes[0]
             val buffer = plane.buffer
-            val data = ByteArray(buffer.remaining()).also { buffer.get(it) }
+            val byteCount = buffer.remaining()
+            if (luminanceBuffer.size != byteCount) {
+                luminanceBuffer = ByteArray(byteCount)
+            }
+            val data = luminanceBuffer
+            buffer.get(data)
 
             val height = image.height
             val width = image.width

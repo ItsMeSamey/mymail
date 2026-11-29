@@ -47,6 +47,7 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
         val config: Configuration,
         val webConfig: WebViewConfig,
         val textZoom: Int,
+        val fromSwipePreview: Boolean,
     )
 
     private var configuredFor: WebViewConfig? = null
@@ -107,6 +108,7 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
 
     internal val schedulingPlainPromotion: Boolean get() = cancelPromotionLayout != null
     internal val confirmingPlainPromotion: Boolean get() = promotedOwner != null
+    internal val readerWindowAttachmentCount: Int get() = windowAttachCount
 
     internal fun promotionInvalidated(): Boolean {
         val owner = promotedOwner ?: return false
@@ -220,8 +222,12 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
         dispatchReaderDocument(html, resolver, false, onCommit, projection = projection, projectionTrace = trace)
     }
 
-    internal fun displayPassiveReaderDocument(html: String, onCommit: () -> Unit) {
-        dispatchReaderDocument(html, null, true, onCommit)
+    internal fun displayPassiveReaderDocument(
+        html: String,
+        allowSwipePlainPromotion: Boolean = false,
+        onCommit: () -> Unit,
+    ) {
+        dispatchReaderDocument(html, null, true, onCommit, permitSwipePlain = allowSwipePlainPromotion)
     }
 
     internal fun displayPressedPlainDocument(html: String) {
@@ -234,6 +240,7 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
         passive: Boolean,
         onCommit: () -> Unit,
         permitPlain: Boolean = false,
+        permitSwipePlain: Boolean = false,
         projection: ReaderWorkerProjection.Prepared? = null,
         projectionTrace: ReaderOpenQaTrace.Trace? = null,
     ) {
@@ -292,8 +299,10 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
         val recognizedDocument = readerHtml != null
         val webConfig = configuredFor
         if (!passive && !allowRemoteImages && owner != null && prior != null && prior.url == previousUrl &&
-            prior.source === html && prior.projected == readerHtml && prior.config == resources.configuration &&
-            prior.webConfig == webConfig && prior.textZoom == settings.textZoom && owner()) {
+            prior.config == resources.configuration && prior.webConfig == webConfig && prior.textZoom == settings.textZoom &&
+            owner() && (!prior.fromSwipePreview || resolver?.hasContentIds() != true) &&
+            (prior.source === html || prior.fromSwipePreview && prior.source == html) && prior.projected == readerHtml
+        ) {
             blockNetworkData(true)
             settings.blockNetworkImage = true
             webViewClient = client
@@ -301,18 +310,23 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
             // even if the old parent happened to give it the same dimensions.
             val selectedParent = parent
             val selectedWindow = windowToken
+            val attachCount = windowAttachCount
             val observer = viewTreeObserver
             fun stillCurrent() = isAttachedToWindow && selectedWindow != null && windowToken === selectedWindow &&
                 selectedParent is View && parent === selectedParent && selectedParent.isLaidOut &&
                 !selectedParent.isLayoutRequested && isLaidOut && !isLayoutRequested && width == previousWidth &&
                 width > 0 && height > 0 && owner() && prior.config == resources.configuration &&
                 prior.webConfig == configuredFor && prior.textZoom == settings.textZoom &&
-                context.nativeThemeIsDark() == darkTheme && context.nativeColorScheme() == colors
+                context.nativeThemeIsDark() == darkTheme && context.nativeColorScheme() == colors &&
+                (!prior.fromSwipePreview || hasWindowFocus() && windowAttachCount == attachCount &&
+                    resolver?.hasContentIds() != true)
             fun promote(valid: () -> Boolean) {
                 committedReaderDocumentUrl = prior.url
                 promotedOwner = valid
                 settings.blockNetworkImage = false
-                ReaderOpenQaTrace.markContext("row-plain-promotion-laid-out")
+                ReaderOpenQaTrace.markContext(
+                    if (prior.fromSwipePreview) "swipe-plain-promotion-laid-out" else "row-plain-promotion-laid-out",
+                )
                 onCommit()
             }
             if (early != null && early() && stillCurrent()) {
@@ -326,7 +340,10 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
                     cancelPromotionLayout = null
                     if (!stillCurrent()) {
                         displayReaderDocument(html, resolver, onCommit)
-                        ReaderOpenQaTrace.markContext("row-promotion-fallback-load-dispatched")
+                        ReaderOpenQaTrace.markContext(
+                            if (prior.fromSwipePreview) "swipe-promotion-fallback-load-dispatched"
+                            else "row-promotion-fallback-load-dispatched",
+                        )
                         return true
                     }
                     promote(::stillCurrent)
@@ -351,10 +368,14 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
         // Keep the old document fail-closed until this navigation owns the renderer.
         blockNetworkData(true)
         settings.blockNetworkImage = true
-        val plainAtDispatch = if (permitPlain && readerHtml != null && webConfig != null &&
-            MessageHtmlThemeSlot.isGeneratedReaderDocument(html)
-        ) {
-            PlainProjection(documentUrl, client, html, readerHtml, Configuration(resources.configuration), webConfig, settings.textZoom)
+        // Swipe and selected extraction can yield separate immutable copies of the same document.
+        // Keep both comparisons bounded and leave the pressed-row identity check unchanged.
+        val boundedSwipe = permitSwipePlain && html.length <= 16_384 && readerHtml != null && readerHtml.length <= 32_768
+        val plainAtDispatch = if ((permitPlain || boundedSwipe) && readerHtml != null && webConfig != null && generatedDocument) {
+            PlainProjection(
+                documentUrl, client, html, readerHtml, Configuration(resources.configuration), webConfig,
+                settings.textZoom, fromSwipePreview = boundedSwipe,
+            )
         } else null
         client.onReaderCommit = { url ->
             if (readerClient === client && url == documentUrl) {

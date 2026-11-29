@@ -7,6 +7,7 @@ import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.core.common.mail.html.HtmlSettings
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.legacy.activity.MessageLoaderHelperFactory.PreparedReaderImagePolicy
+import app.smallthings.email.legacy.mailstore.AttachmentResolver
 import app.smallthings.email.legacy.mailstore.LocalMessage
 import app.smallthings.email.legacy.mailstore.LocalFolder
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
@@ -33,8 +34,10 @@ import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.messageview.MessageContainerView
 import app.smallthings.email.legacy.ui.messageview.ReaderWebViewPool
 import app.smallthings.email.legacy.ui.messageview.ReaderWebViewPoolTest.Home
+import app.smallthings.email.legacy.ui.messageview.SwipeDocumentPresentation
 import org.junit.Assert.*
 import org.junit.Test
+import org.koin.core.context.GlobalContext
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
 import org.koin.dsl.module
@@ -48,6 +51,7 @@ import org.robolectric.annotation.Implements
 import org.robolectric.annotation.RealObject
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowWebView
+import org.robolectric.util.ReflectionHelpers
 import org.robolectric.util.ReflectionHelpers.ClassParameter
 
 @Config(shadows = [PressedPlainNavigationTest.FramedWebViewShadow::class])
@@ -56,6 +60,12 @@ class PressedPlainNavigationTest : RobolectricTest() {
     open class FramedWebViewShadow : ShadowWebView() {
         @RealObject
         private lateinit var webView: WebView
+        val visualFences = mutableMapOf<Long, WebView.VisualStateCallback>()
+
+        @Implementation
+        protected fun postVisualStateCallback(requestId: Long, callback: WebView.VisualStateCallback) {
+            visualFences[requestId] = callback
+        }
 
         @Implementation
         protected fun setFrame(left: Int, top: Int, right: Int, bottom: Int): Boolean {
@@ -516,6 +526,105 @@ class PressedPlainNavigationTest : RobolectricTest() {
         assertEquals(passive.data, selected.data)
         renderer.webViewClient.onPageCommitVisible(renderer, selected.baseUrl)
         assertEquals(1, commits)
+    }
+
+    @Test
+    fun fencedPlainSwipeKeepsItsNavigationWithAnEqualAuthoritativeCopy() =
+        exerciseSwipeHandoff(SwipeHandoffChange.NONE)
+
+    @Test
+    fun fencedPlainSwipeRenavigatesWhenTheSelectedDocumentIsIncompatible() {
+        SwipeHandoffChange.entries.filter { it != SwipeHandoffChange.NONE }.forEach(::exerciseSwipeHandoff)
+    }
+
+    private enum class SwipeHandoffChange {
+        NONE, CONTENT, WIDTH, DARK_MODE, ZOOM, REMOTE_IMAGES, CID_RESOLVER, ACCOUNT_OWNER,
+        MISSING_COMMIT, OVERSIZED, AUTHORED,
+    }
+
+    private fun exerciseSwipeHandoff(change: SwipeHandoffChange) = withPool { home, pool, slot ->
+        slot.addView(View(home).apply { id = R.id.reader_pending_excerpt })
+        pool.warm()
+        val renderer = requireNotNull(pool.acquireReady(home))
+        val swipe = SwipeDocumentPresentation(pool, renderer, slot)
+        try {
+            val passiveSource = when (change) {
+                SwipeHandoffChange.OVERSIZED -> html.replace("First local message", "x".repeat(16_385))
+                SwipeHandoffChange.AUTHORED -> "<html><head><title>Email</title></head><body>Authored content</body></html>"
+                else -> html
+            }
+            val provider = GlobalContext.get().get<WebViewConfigProvider>()
+            swipe.bind(passiveSource, provider, 120) { true }
+            layout(slot, 320)
+            assertRendererLayout("plain swipe preview", slot, renderer, 320)
+            val passiveLoad = checkNotNull(shadowOf(renderer).lastLoadDataWithBaseURL)
+            val passiveClient = renderer.webViewClient
+            assertServedInline(renderer, passiveClient, passiveLoad.data)
+            if (change == SwipeHandoffChange.MISSING_COMMIT) {
+                assertEquals(View.INVISIBLE, renderer.visibility)
+            } else {
+                passiveClient.onPageCommitVisible(renderer, passiveLoad.baseUrl)
+                val shadow = Shadow.extract<FramedWebViewShadow>(renderer)
+                checkNotNull(shadow.visualFences.remove(1L)).onComplete(1L)
+                assertEquals(View.VISIBLE, renderer.visibility)
+            }
+            assertTrue(renderer.settings.blockNetworkLoads)
+
+            val stagedWidth = renderer.width
+            assertSame(renderer, swipe.takeForSelected(pool))
+            var ownsSelectedAccount = true
+            assertSame(renderer, pool.adoptReady(home, renderer, stagedWidth) { ownsSelectedAccount })
+            slot.addView(renderer, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, 120))
+            renderer.configure(when (change) {
+                SwipeHandoffChange.DARK_MODE -> config.copy(useDarkMode = true)
+                SwipeHandoffChange.ZOOM -> config.copy(textZoom = 150)
+                else -> config
+            })
+            renderer.setReaderNetworkAllowed(change == SwipeHandoffChange.REMOTE_IMAGES)
+            if (change == SwipeHandoffChange.ACCOUNT_OWNER) ownsSelectedAccount = false
+            val selected = if (change == SwipeHandoffChange.CONTENT) {
+                passiveSource.replace("First", "Second")
+            } else {
+                String(passiveSource.toCharArray()).also { assertNotSame(passiveSource, it) }
+            }
+            val resolver = if (change == SwipeHandoffChange.CID_RESOLVER) {
+                ReflectionHelpers.callConstructor(
+                    AttachmentResolver::class.java,
+                    ClassParameter.from(Map::class.java, mapOf("inline" to Uri.parse("content://fixture/inline"))),
+                )
+            } else null
+            var selectedCommits = 0
+            renderer.displayReaderDocument(selected, resolver) { selectedCommits++ }
+            assertNotSame(passiveClient, renderer.webViewClient)
+            assertNull(checkNotNull(passiveClient.shouldInterceptRequest(renderer, request(inlinePrefix))).data)
+            assertEquals(View.INVISIBLE, renderer.visibility)
+            assertEquals(0, selectedCommits)
+
+            if (change == SwipeHandoffChange.NONE) {
+                // Baseline dispatches a second load here. The selected page must reuse the exact
+                // load object and acknowledge only after laying out its selected parent.
+                assertSame(passiveLoad, shadowOf(renderer).lastLoadDataWithBaseURL)
+            }
+            layout(slot, if (change == SwipeHandoffChange.WIDTH) 400 else 320)
+            renderer.viewTreeObserver.dispatchOnPreDraw()
+            if (change == SwipeHandoffChange.NONE) {
+                assertEquals(1, selectedCommits)
+                assertEquals(passiveLoad.baseUrl, renderer.committedReaderDocumentUrl)
+                assertSame(passiveLoad, shadowOf(renderer).lastLoadDataWithBaseURL)
+                assertTrue(renderer.confirmingPlainPromotion)
+                assertTrue(renderer.settings.blockNetworkLoads)
+                ownsSelectedAccount = false
+                assertTrue(renderer.promotionInvalidated())
+            } else {
+                val selectedLoad = checkNotNull(shadowOf(renderer).lastLoadDataWithBaseURL)
+                assertNotEquals("$change must navigate again", passiveLoad.baseUrl, selectedLoad.baseUrl)
+                assertEquals(0, selectedCommits)
+                assertFalse(renderer.confirmingPlainPromotion)
+            }
+        } finally {
+            (renderer.parent as? android.view.ViewGroup)?.removeView(renderer)
+            pool.release(renderer)
+        }
     }
 
     @Test
