@@ -38,8 +38,52 @@ class ReaderClassPaperTest {
             assertEquals(first + second + suffix, result.selectFirst("style")!!.data())
             assertEquals("cid:swatch@example.invalid", result.selectFirst("img")!!.attr("src"))
             assertFalse(result.body().hasAttr("style"))
-            assertTrue(result.select("[data-email-reader-prose]").isEmpty())
+            assertEquals(
+                if (suffix.isEmpty()) listOf(cells[0].selectFirst("p")) else emptyList(),
+                result.select("[data-email-reader-prose]"),
+            )
         }
+    }
+
+    @Test
+    fun insetsOnlyTheUnpaddedParagraphOfAFullWidthNewsletter() {
+        for (direction in listOf("ltr", "rtl")) {
+            val original = source(first + second, scheme = "").replace("<body>", "<body dir='$direction'>")
+            val result = clean(original)
+            val paragraph = result.selectFirst("td.note > p")!!
+            assertEquals(listOf(paragraph), result.select("[data-email-reader-prose]"))
+            assertEquals("Heading", paragraph.text())
+            assertEquals(direction, result.body().attr("dir"))
+            assertEquals("100%", result.selectFirst("table")!!.attr("width"))
+            assertEquals(first + second, result.selectFirst("style")!!.data())
+            assertEquals("cid:swatch@example.invalid", result.selectFirst("td.bottom img")!!.attr("src"))
+            assertTrue(result.select(selector).isEmpty())
+            val ordinary = Jsoup.parse(HtmlProcessor(emptySet(), object : HtmlHeadProvider {
+                override val headHtml = ""
+            }).processForDisplay(original))
+            assertTrue(ordinary.select("[data-email-reader-prose]").isEmpty())
+        }
+    }
+
+    @Test
+    fun keepsAuthorSpacingMixedArtworkAndAmbiguousTableGrids() {
+        fun unchanged(body: String = table, css: String = first + second) {
+            assertTrue(body, clean(source(css, body, scheme = "")).select("[data-email-reader-prose]").isEmpty())
+        }
+        unchanged(css = first.replace("color:#222", "padding:0 12px;color:#222") + second)
+        unchanged(css = first + second + media)
+        unchanged(table.replace("cellpadding='0'", "cellpadding='12'"))
+        unchanged(table.replace("width='100%'", "width='300'"))
+        unchanged(table.replace("<p>Heading", "<p style='margin-inline:8px'>Heading"))
+        unchanged(table.replace("<p>Heading", "Lead <p>Heading"))
+        unchanged(table.replace("Heading</p>", "Heading $img</p>"))
+        unchanged(table.replace("<td class='bottom'>", "<td>Other</td><td class='bottom'>"))
+        unchanged(table.replace("<td class='bottom'>", "<td rowspan='2' class='bottom'>"))
+        unchanged(table.replace("<td class='note'>", "<td colspan='2' class='note'>"))
+        unchanged(table.replace(img, img.replace("width='32'", "width='800'")))
+        unchanged(table.replace(img, img.replace("width='32'", "")))
+        unchanged(table.replace(img, "<table><tr><td>Nested artwork</td></tr></table>"))
+        unchanged("<div style='padding:12px'>$table</div>")
     }
 
     @Test
