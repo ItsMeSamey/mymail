@@ -1170,17 +1170,15 @@ class MessagingController internal constructor(
             return
         }
 
+        // Local counts are committed even when resolving a backend fails.
+        notifyFolderStatusChanged(accountId, *folderMap.keys.toLongArray())
+
         val accountSupportsFlags = supportsFlags(accountId)
 
         // Loop over all folders
         for (entry in folderMap.entries) {
             val folderId = entry.key
             val uids = entry.value
-
-            // Notify listeners of changed folder status
-            for (l in listeners) {
-                l.folderStatusChanged(accountId, folderId)
-            }
 
             if (flag == Flag.SEEN && newState) {
                 cancelNotificationsForMessages(accountId, folderId, uids)

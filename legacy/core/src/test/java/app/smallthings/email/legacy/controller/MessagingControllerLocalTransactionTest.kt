@@ -836,6 +836,78 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun queuedStarCountsPublishEvenWhenBackendResolutionFails() = checkQueuedStarCounts(backendSupportsFlags = null)
+
+    @Test
+    fun queuedStarCountsPublishWhenBackendSupportsFlags() = checkQueuedStarCounts(backendSupportsFlags = true)
+
+    @Test
+    fun queuedStarCountsPublishWhenBackendDoesNotSupportFlags() = checkQueuedStarCounts(backendSupportsFlags = false)
+
+    private fun checkQueuedStarCounts(backendSupportsFlags: Boolean?) {
+        val serverFolder = "synthetic-star-inbox"
+        val uid = "synthetic-star-message"
+        val inbox = store.createFolders(listOf(CreateFolderInfo(
+            serverId = serverFolder, name = "Synthetic Inbox", type = FolderType.INBOX,
+            settings = FolderSettings(25, true, false, false, false, false),
+        ))).single()
+        account = account.copy(inboxFolderId = inbox)
+        val message = mail("Change local star").apply { this.uid = uid }
+        store.saveRemoteMessage(inbox, uid, saveData.createSaveMessageData(message, MessageDownloadState.FULL))
+        val messageId = checkNotNull(localStore.getFolder(inbox).getMessage(uid)).databaseId
+        val accountCounts = DefaultMessageCountsProvider(accounts, stores, controller, outboxManager, TestLogger())
+        fun starredCounts(): Pair<Int, Int> {
+            val folderCount = store.getDisplayFolders(includeHiddenFolders = false, outboxFolderId = null) {
+                it.id to it.starredMessageCount
+            }.single { it.first == inbox }.second
+            return folderCount to accountCounts.getMessageCounts(accountId).starred
+        }
+        fun awaitController() {
+            val barrier = CountDownLatch(1)
+            controller.putBackground("synthetic star publication barrier", null) { barrier.countDown() }
+            check(barrier.await(10, TimeUnit.SECONDS))
+        }
+
+        if (backendSupportsFlags == null) {
+            whenever(backends.getBackend(accountId)).thenThrow(IllegalStateException("Synthetic backend unavailable"))
+        } else {
+            whenever(backend.supportsFlags).thenReturn(backendSupportsFlags)
+        }
+        assertEquals(0 to 0, starredCounts())
+        val countsAtNotification = mutableListOf<Pair<Int, Int>>()
+        val listener = object : SimpleMessagingListener() {
+            override fun folderStatusChanged(changedAccountId: AccountId, folderId: Long) {
+                if (changedAccountId == accountId && folderId == inbox) countsAtNotification += starredCounts()
+            }
+        }
+        controller.addListener(listener)
+        try {
+            controller.setFlag(accountId, listOf(messageId), Flag.FLAGGED, true)
+            awaitController()
+            assertEquals(1 to 1, starredCounts())
+            assertEquals(listOf(1 to 1), countsAtNotification)
+
+            controller.setFlag(accountId, listOf(messageId), Flag.FLAGGED, false)
+            awaitController()
+            assertEquals(0 to 0, starredCounts())
+            assertEquals(listOf(1 to 1, 0 to 0), countsAtNotification)
+
+            // Pending processing is queued by the flag action itself.
+            awaitController()
+            if (backendSupportsFlags == true) {
+                verify(backend).setFlag(serverFolder, listOf(uid), Flag.FLAGGED, true)
+                verify(backend).setFlag(serverFolder, listOf(uid), Flag.FLAGGED, false)
+            } else {
+                verify(backends, times(2)).getBackend(accountId)
+                verify(backend, never()).setFlag(any(), any(), any(), any())
+            }
+            assertNoTransport()
+        } finally {
+            controller.removeListener(listener)
+        }
+    }
+
+    @Test
     fun pendingCommandInsertFailureRollsBackNativeFlagAndCannotAcknowledge() {
         val inbox = store.createFolders(listOf(CreateFolderInfo(
             serverId = "synthetic-inbox", name = "Synthetic remote Inbox", type = FolderType.INBOX,
