@@ -1111,7 +1111,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
             do {
                 val event = layout.next()
                 check(event != XmlPullParser.END_DOCUMENT) { "Missing reader_header_footer in message_view_header" }
-            } while (event != XmlPullParser.START_TAG || layout.getIdAttributeResourceValue(View.NO_ID) != R.id.reader_header_footer)
+            } while (event != XmlPullParser.START_TAG || layout.getAttributeResourceValue("http://schemas.android.com/apk/res/android", "id", View.NO_ID) != R.id.reader_header_footer)
             check(layout.name == ReaderHeaderFooter::class.java.name)
             ReaderHeaderFooter(activity, layout)
         }
