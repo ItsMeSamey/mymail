@@ -126,14 +126,17 @@ internal class BodyCleaner {
                 ReaderNeutralPaper.mark(body, allowBackdrop = true, neutralStylesheetCanvas = true)
             }
             if (canUseProseGutter) markBoundedProse(body, paintStyle.hasPairedCanvas())
+        } else if (identifyReaderProse && plainHeadStyles && sources.size == 1) {
+            ReaderWhitePaper.mark(dirtyDocument, body, classCss = sources.single())
         }
-        // A screen stylesheet containing only comments cannot supply reader spacing.
+        // Head styles containing only comments and CSS whitespace cannot supply reader spacing.
         // Prove only the gutter here. Sender paint still uses the stricter paths above.
-        if (canUseProseGutter && !plainHeadStyles && dirtyDocument.head().parent()?.hasAttr("style") != true &&
+        if (canUseProseGutter && !proseLayoutAvailable && paintStyle == null &&
+            dirtyDocument.head().parent()?.hasAttr("style") != true &&
             stylesheets.indices.all { index ->
                 val sheet = stylesheets[index]
                 sheet.parent() === dirtyDocument.head() && when {
-                    sheet.attributes().isEmpty() -> sources[index].all { it in CSS_WHITESPACE }
+                    sheet.attributes().isEmpty() -> containsOnlyCssCommentsAndWhitespace(sources[index])
                     sheet.attributes().size() == 1 -> {
                         val media = sheet.attr("media")
                         media.length <= 64 && SCREEN_MEDIA.matches(media) && containsOnlyCssCommentsAndWhitespace(sources[index])

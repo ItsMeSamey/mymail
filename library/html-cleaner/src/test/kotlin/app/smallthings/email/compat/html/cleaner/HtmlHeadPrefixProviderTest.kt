@@ -91,11 +91,13 @@ class HtmlHeadPrefixProviderTest {
     }
 
     @Test
-    fun commentOnlyScreenStylesLeaveUnpaddedProseEligibleForOneGutter() {
+    fun commentOnlyHeadStylesLeaveUnpaddedProseEligibleForOneGutter() {
         val processor = HtmlProcessor(emptySet(), withPrefix)
         val css = "/* blank */"
         val sample = "<p>First paragraph.</p><p>Second paragraph.</p><p><strong>HTML sample.</strong></p>"
-        for (head in listOf("<style media='screen'>$css</style><style></style>",
+        for (head in listOf("<style>$css</style><style></style>",
+            "<style>/* first */ /* p{padding:2em} */</style><style media='screen'>/* second */</style>",
+            "<style media='screen'>$css</style><style></style>",
             "<style> </style><style media=' SCREEN '>/* first */ /* { p { padding:2em } } */</style>")) {
             val source = "<head>$head</head><body>$sample</body>"
             val doc = org.jsoup.Jsoup.parse(processor.processForDisplay(source))
@@ -144,7 +146,8 @@ class HtmlHeadPrefixProviderTest {
         val empty = "<style></style>"
         // Verify conservative controls first, so the baseline failure identifies the new case.
         for (head in listOf("<style media='print'></style>", "<style media='print'>p{margin:1em}</style>",
-            "<style>p { margin-left: 2em }</style>", "<style>/* sender sheet */</style>",
+            "<style>p { margin-left: 2em }</style>", "<style>/* sender sheet */p{padding:8px}</style>",
+            "<style>/* unterminated</style>", "<style>/* blank */\u00a0</style>",
             empty.repeat(17), "<style>" + " ".repeat(8193) + "</style>")) {
             assertFalse(body(head).hasAttr(marker))
         }
@@ -155,7 +158,7 @@ class HtmlHeadPrefixProviderTest {
         val table = body(empty, "<table width='100%'><tr><td>Full width</td></tr></table>")
         assertTrue(table.select("[$marker]").isEmpty())
         assertEquals("100%", table.selectFirst("table")!!.attr("width"))
-        for (head in listOf("", empty, "<style>   </style>")) {
+        for (head in listOf("", empty, "<style>   </style>", "<style>/* sender sheet */</style>")) {
             val plain = body(head)
             assertTrue("Ordinary prose must retain its reader gutter for head [$head]", plain.hasAttr(marker))
             assertFalse(plain.hasAttr("style"))

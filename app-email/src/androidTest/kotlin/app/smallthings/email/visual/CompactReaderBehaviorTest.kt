@@ -46,6 +46,7 @@ import app.smallthings.email.legacy.mail.internet.MimeMessage
 import app.smallthings.email.legacy.mailstore.LocalStoreProvider
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.view.MessageWebView
+import app.smallthings.email.legacy.ui.messageview.MessageViewContainerFragment
 import app.smallthings.email.legacy.ui.messageview.TouchInterceptView
 import java.util.IdentityHashMap
 import java.util.concurrent.CountDownLatch
@@ -333,7 +334,7 @@ class CompactReaderBehaviorTest {
                         visible(it) && it.isClickable && it.contentDescription?.toString() == sender
                     }
                     var missing = emptyList<String>()
-                    val first = await(c, onTimeout = {
+                    var first = await(c, onTimeout = {
                         val placement = if (fallback) c.onMain {
                             val page = pageWith(R.id.subject, PerfMail.BLOCKEDIMAGE.subject)
                             val pane = page?.findViewById<View>(R.id.message_scrollview)?.parent as? View
@@ -392,11 +393,56 @@ class CompactReaderBehaviorTest {
                             check(header.findViewById<View>(R.id.show_pictures) === first.findViewById<View>(R.id.show_pictures))
                         }
                     }
-                    val firstDocument = if (multipartMode == null) {
+                    var firstDocument = if (multipartMode == null) {
                         verifyBody(c, home, first, PerfMail.BLOCKEDIMAGE.text)
                     } else {
                         // WebView find-in-page can request scroll before the natural idle spare is observed.
                         c.onMain { checkNotNull(first.findViewById<MessageWebView>(R.id.message_content).committedReaderDocumentUrl) }
+                    }
+                    if (args.getString("readerParentViewTeardown") == "true") {
+                        check(id == "reader-compact-ltr" && multipartMode == null)
+                        val restoredId = c.onMain {
+                            val manager = home.supportFragmentManager
+                            val reader = manager.fragments.filterIsInstance<MessageViewContainerFragment>().single()
+                            check(!manager.isStateSaved && reader.isAdded && reader.isResumed && reader.isActive)
+                            val reference = reader.messageReference
+                            val previousView = reader.requireView().findViewById<ViewGroup>(R.id.message_viewpager)
+                            val previousList = previousView.getChildAt(0) as RecyclerView
+                            val previousAdapter = checkNotNull(previousList.adapter)
+                            val selectedId = checkNotNull(previousList.findContainingViewHolder(first)).itemId
+                            check(selectedId != RecyclerView.NO_ID)
+                            val fields = MessageViewContainerFragment::class.java.declaredFields
+                            // This proof intentionally uses an unminified target.
+                            val modelField = fields.single { it.name == "pager" }.apply { isAccessible = true }
+                            val previousModel = checkNotNull(modelField.get(reader))
+                            val objects = listOf(previousView, previousAdapter, previousModel)
+                            fun retained(): List<Int> = objects.indices.filter { index ->
+                                fields.any { field ->
+                                    field.isAccessible = true
+                                    field.get(reader) === objects[index]
+                                }
+                            }
+                            check(retained() == listOf(0, 1, 2))
+                            manager.beginTransaction().detach(reader).commitNow()
+                            try {
+                                check(reader.view == null && previousList.adapter == null)
+                                check(retained().isEmpty()) { "Retained old parent view / adapter / model indices: ${retained()}" }
+                                check(!reader.showPreviousMessage() && !reader.showNextMessage())
+                            } finally {
+                                manager.beginTransaction().attach(reader).commitNow()
+                            }
+                            check(reader.messageReference == reference)
+                            check(reader.requireView().findViewById<ViewGroup>(R.id.message_viewpager) !== previousView)
+                            selectedId
+                        }
+                        val before = first
+                        first = await(c) {
+                            val page = pageWith(R.id.subject, PerfMail.BLOCKEDIMAGE.subject) ?: return@await null
+                            val pager = home.findViewById<ViewGroup>(R.id.message_viewpager) ?: return@await null
+                            val list = pager.getChildAt(0) as RecyclerView
+                            page.takeIf { it !== before && list.findContainingViewHolder(it)?.itemId == restoredId }
+                        }
+                        firstDocument = verifyBody(c, home, first, PerfMail.BLOCKEDIMAGE.text)
                     }
                     if (overflowConsent && !externalImageNeighbor) {
                         val item = c.onMain { checkNotNull(menuConsent()) }

@@ -79,6 +79,7 @@ internal object NativeMessageHtmlTheme {
           background-color: ${colors.background.cssColor()} !important;
           color: ${colors.onSurface.cssColor()} !important;
         }
+        img[data-email-reader-neutral="white-matte"] { background-color: white; color: black; }
         [data-email-reader-neutral="accent"] {
           color: ${fallback.cssColor()} !important;
         }

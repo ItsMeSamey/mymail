@@ -10,7 +10,7 @@ import org.jsoup.select.NodeTraversor
 
 /**
  * Recognize plain white text cells that can adopt the native dark reader palette.
- * The caller must already have established that sender stylesheets contain only layout rules.
+ * The caller admits layout-only styles or one unqualified head stylesheet for the class proof.
  */
 internal object ReaderWhitePaper {
     private const val PAPER_ATTRIBUTE = "data-email-reader-white-paper"
@@ -34,19 +34,24 @@ internal object ReaderWhitePaper {
     )
     private val paperAttributes = structuralAttributes + setOf("style", "bgcolor", INK_ATTRIBUTE)
 
-    fun mark(dirty: Document, cleanBody: Element) {
+    fun mark(dirty: Document, cleanBody: Element, classCss: String? = null) {
         if (!optsIntoDarkScheme(dirty)) return
         // Root attributes are discarded by the sanitizer. A discarded sender root style
         // still makes this optional conversion ineligible.
         val root = dirty.selectFirst("html") ?: return
         if (!root.attributes().all { it.key in commonAttributes }) return
-        val proven = mutableListOf<Element>()
+        val classes = if (classCss == null) null else {
+            if (root.hasAttr("class") || dirty.quirksMode() != Document.QuirksMode.noQuirks) return
+            ClassSheet.whiteCellClasses(classCss) ?: return
+        }
+        val proven = mutableListOf<CellProof>()
+        val nodeLimit = if (classes == null) MAX_PROOF_NODES else 512
         var visited = 0
         var remainingText = MAX_PROOF_TEXT_CHARS
         var current: CellProof? = null
         val result = NodeTraversor.filter(object : NodeFilter {
             override fun head(node: Node, depth: Int): FilterResult {
-                if (++visited > MAX_PROOF_NODES) return FilterResult.STOP
+                if (++visited > nodeLimit) return FilterResult.STOP
                 val cell = current
                 if (cell != null) {
                     if (!cell.safe) return FilterResult.SKIP_CHILDREN
@@ -57,20 +62,27 @@ internal object ReaderWhitePaper {
                                 if (text.length > remainingText) return FilterResult.STOP
                                 remainingText -= text.length
                                 cell.hasText = text.codePoints().anyMatch {
-                                    !Character.isWhitespace(it) && !Character.isSpaceChar(it)
+                                    if (classes != null) Character.isLetterOrDigit(it) else !Character.isWhitespace(it) && !Character.isSpaceChar(it)
                                 }
                             }
                         }
-                        node is Element && node.tagName() in textTags &&
+                        classes != null && node is Element && node.tagName() == "img" &&
+                            cell.image == null && node.attr("src").let { it.length in 5..256 && it.startsWith("cid:", ignoreCase = true) } &&
+                            node.attributes().all { it.key in ClassSheet.imageAttributes } -> cell.image = node
+                        classes != null && node is Element && node.tagName() == "p" &&
+                            node.attributes().isEmpty() -> Unit
+                        node is Element && (classes == null || !node.hasAttr("class")) && node.tagName() in textTags &&
                             node.attributes().all { it.key in commonAttributes } -> Unit
                         else -> {
                             cell.safe = false
                             return FilterResult.SKIP_CHILDREN
                         }
                     }
-                } else if (node is Element && isWhiteCell(node)) {
+                } else if (node is Element && (if (classes == null) isWhiteCell(node) else
+                        node.tagName() in ClassSheet.cellTags && node.attr("class").let { it.length <= 64 && it in classes } &&
+                            node.attributes().all { it.key in structuralAttributes })) {
                     current = CellProof(node)
-                } else if (node !is Element || !isUnpaintedAncestor(node)) {
+                } else if (node !is Element || !isUnpaintedAncestor(node) || classes != null && node.hasAttr("class")) {
                     return FilterResult.SKIP_CHILDREN
                 }
                 return FilterResult.CONTINUE
@@ -79,14 +91,90 @@ internal object ReaderWhitePaper {
             override fun tail(node: Node, depth: Int): FilterResult {
                 val cell = current
                 if (cell != null && cell.element === node) {
-                    if (cell.safe && cell.hasText) proven.add(cell.element)
+                    if (cell.safe && cell.hasText) proven.add(cell)
                     current = null
                 }
                 return FilterResult.CONTINUE
             }
         }, cleanBody)
         // Do not publish any optional paint markers from a partially inspected document.
-        if (result != FilterResult.STOP) proven.forEach { it.attr(PAPER_ATTRIBUTE, "") }
+        if (result == FilterResult.STOP) return
+        for (cell in proven) {
+            if (classes == null) {
+                cell.element.attr(PAPER_ATTRIBUTE, "")
+            } else {
+                cell.element.attr("data-email-reader-neutral", "paper")
+                cell.image?.attr("data-email-reader-neutral", "white-matte")
+            }
+        }
+    }
+
+    // Keep the optional class grammar off the ordinary text and layout-only initialization path.
+    private object ClassSheet {
+        val cellTags = setOf("td", "th")
+        val imageAttributes = setOf("src", "alt", "width", "height")
+        private val classRule = Regex("""\.([a-zA-Z][a-zA-Z0-9-]{0,63})\s*\{([^{}]{1,256})\}""")
+        private val darkMedia = Regex("""@media\s*\(\s*prefers-color-scheme\s*:\s*dark\s*\)\s*\{""", RegexOption.IGNORE_CASE)
+        private val padding = Regex("""(?:0|[0-9]{1,3}px)(?:\s+(?:0|[0-9]{1,3}px)){0,3}""")
+
+        /** Accept whole class sheets only. A class with any dark override keeps its sender appearance. */
+        fun whiteCellClasses(css: String): Set<String>? {
+            if (css.length > 2048 || css.any { it !in ' '..'~' && it !in "\t\n\r\u000c" }) return null
+            val source = css.trim()
+            val names = mutableSetOf<String>()
+            val paper = mutableSetOf<String>()
+            var index = 0
+            var inDarkMedia = false
+            while (index < source.length) {
+                if (source[index].isWhitespace()) {
+                    index++
+                    continue
+                }
+                if (source[index] == '@' && !inDarkMedia) {
+                    val media = darkMedia.matchAt(source, index) ?: return null
+                    inDarkMedia = true
+                    index = media.range.last + 1
+                    continue
+                }
+                if (inDarkMedia && source[index] == '}' && index == source.lastIndex) break
+                val rule = classRule.matchAt(source, index) ?: return null
+                val name = rule.groupValues[1]
+                val neutral = isWhiteClassRule(rule.groupValues[2]) ?: return null
+                if (inDarkMedia) {
+                    paper.remove(name)
+                } else {
+                    if (!names.add(name)) return null
+                    if (neutral) paper.add(name)
+                }
+                index = rule.range.last + 1
+            }
+            if (inDarkMedia && index == source.length) return null
+            return paper.takeIf { it.isNotEmpty() }
+        }
+
+        /** Restrict the cascade to explicit solid paint and normal cell padding. */
+        private fun isWhiteClassRule(declarations: String): Boolean? {
+            var whiteFill: Boolean? = null
+            var neutralInk: Boolean? = null
+            for (declaration in declarations.trim().removeSuffix(";").split(';')) {
+                val colon = declaration.indexOf(':')
+                if (colon < 1) return null
+                val value = declaration.substring(colon + 1).trim()
+                when (declaration.substring(0, colon).trim().lowercase()) {
+                    "background", "background-color" -> {
+                        if (whiteFill != null || ReaderNeutralPaper.isNeutralStylesheetColor(value, background = true) == null) return null
+                        whiteFill = white.matches(value)
+                    }
+                    "color" -> {
+                        if (neutralInk != null) return null
+                        neutralInk = ReaderNeutralPaper.isNeutralStylesheetColor(value, background = false) ?: return null
+                    }
+                    "padding" -> if (!padding.matches(value)) return null
+                    else -> return null
+                }
+            }
+            return whiteFill == true && neutralInk == true
+        }
     }
 
     fun optsIntoDarkScheme(document: Document): Boolean {
@@ -120,6 +208,7 @@ internal object ReaderWhitePaper {
     }
 
     private class CellProof(val element: Element) {
+        var image: Element? = null
         var safe = true
         var hasText = false
     }

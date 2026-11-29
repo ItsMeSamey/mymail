@@ -40,6 +40,10 @@ public class AttachmentResolver {
         this.contentIdToAttachmentUriMap = contentIdToAttachmentUriMap;
     }
 
+    public boolean hasContentIds() {
+        return !contentIdToAttachmentUriMap.isEmpty();
+    }
+
     @Nullable
     public Uri getAttachmentUriForContentId(String cid) {
         return contentIdToAttachmentUriMap.get(cid);

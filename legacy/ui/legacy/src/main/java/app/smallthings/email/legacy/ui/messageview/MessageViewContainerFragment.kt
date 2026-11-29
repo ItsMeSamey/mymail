@@ -89,7 +89,7 @@ class MessageViewContainerFragment : Fragment() {
 
     internal fun traceForAdjacentInflation(reference: MessageReference): ReaderOpenQaTrace.Trace? {
         val selected = tracedSelection ?: return null
-        if (!isActive || !::adapter.isInitialized || !::viewPager.isInitialized) return null
+        if (!isActive || mountedAdapter == null || mountedPagerView == null) return null
         val index = viewPager.currentItem
         if (adapter.getMessageReference(index) != selected.first) return null
         return selected.second.takeIf {
@@ -371,7 +371,7 @@ class MessageViewContainerFragment : Fragment() {
     }
 
     internal fun prepareNextInFolder(reference: MessageReference) {
-        if (!isActive || messageReference != reference || viewPager.scrollState != ViewPager2.SCROLL_STATE_IDLE) return
+        if (!isActive || !viewStateRestored || messageReference != reference || viewPager.scrollState != ViewPager2.SCROLL_STATE_IDLE) return
         // Mount each adjacent native shell after the first selected body draw. The selected loader
         // remains the only owner of crypto, downloads, WebView dispatch and mark-as-read.
         if (viewPager.offscreenPageLimit != 1) viewPager.offscreenPageLimit = 1
@@ -396,10 +396,11 @@ class MessageViewContainerFragment : Fragment() {
     private var replacingPages = false
     private var viewStateRestored = false
     private var listViewModel: MessageListViewModel? = null
-    private lateinit var pager: MessageReaderPager
+    private var pager: MessageReaderPager? = null
     private val messageListObserver = Observer<MessageListInfo>(::onReaderListChanged)
 
     internal fun onReaderListChanged(info: MessageListInfo) {
+        val pager = pager ?: return
         val previous = previewOffer
         interruptIdleNextPreview(keepSubmitted = false)
         documentPreparation.keepCurrentSource(::readerDocumentSource)
@@ -432,13 +433,15 @@ class MessageViewContainerFragment : Fragment() {
         get() = listViewModel?.getMessageListLiveData()?.value
 
     private lateinit var fragmentListener: MessageViewContainerListener
-    private lateinit var viewPager: ViewPager2
-    private lateinit var adapter: MessageViewContainerAdapter
+    private var mountedPagerView: ViewPager2? = null
+    private var mountedAdapter: MessageViewContainerAdapter? = null
+    private val viewPager: ViewPager2 get() = checkNotNull(mountedPagerView)
+    private val adapter: MessageViewContainerAdapter get() = checkNotNull(mountedAdapter)
 
     private val messageViewFragment: MessageViewFragment?
         get() {
             if (!isResumed) return null
-            val itemId = adapter.getPage(messageReference)?.itemId ?: return null
+            val itemId = mountedAdapter?.getPage(messageReference)?.itemId ?: return null
 
             // FragmentStateAdapter identifies each page by its stable item ID.
             return childFragmentManager.findFragmentByTag("f$itemId") as? MessageViewFragment
@@ -474,12 +477,12 @@ class MessageViewContainerFragment : Fragment() {
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? {
         val view = inflater.inflate(R.layout.message_view_container, container, false)
-        adapter = MessageViewContainerAdapter(this, showAccountIndicator, fragmentIds)
+        mountedAdapter = MessageViewContainerAdapter(this, showAccountIndicator, fragmentIds)
 
         val resources = inflater.context.resources
         val pageMargin = resources.getDimension(R.dimen.message_view_pager_page_margin).toInt()
 
-        viewPager = view.findViewById(R.id.message_viewpager)
+        mountedPagerView = view.findViewById(R.id.message_viewpager)
         (view as TouchInterceptView).onHorizontalIntent = { direction ->
             if (isActive && viewStateRestored && !replacingPages) {
                 val selected = adapter.mailbox.positionOf(messageReference)
@@ -512,7 +515,7 @@ class MessageViewContainerFragment : Fragment() {
             lastDragTarget = RecyclerView.NO_POSITION
             if (replacingPages || !viewStateRestored) return
             if (state == ViewPager2.SCROLL_STATE_IDLE) setActiveMessage(viewPager.currentItem)
-            pager.setScrolling(state != ViewPager2.SCROLL_STATE_IDLE)
+            pager?.setScrolling(state != ViewPager2.SCROLL_STATE_IDLE)
         }
 
         override fun onPageScrolled(position: Int, positionOffset: Float, positionOffsetPixels: Int) {
@@ -616,7 +619,8 @@ class MessageViewContainerFragment : Fragment() {
         documentPreparation.clear()
         preparedImagePolicy = null
         retireSelectedPreparation()
-        if (viewStateRestored) pager.close()
+        pager?.close()
+        pager = null
         viewStateRestored = false
         restoredPage = adapter.getPage(messageReference) ?: restoredPage
         (viewPager.parent as? TouchInterceptView)?.apply {
@@ -625,13 +629,15 @@ class MessageViewContainerFragment : Fragment() {
         }
         viewPager.unregisterOnPageChangeCallback(pageChangeCallback)
         viewPager.adapter = null
+        mountedAdapter = null
+        mountedPagerView = null
         super.onDestroyView()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(STATE_MESSAGE_REFERENCE, messageReference.toIdentityString())
-        val page = (if (::adapter.isInitialized) adapter.getPage(messageReference) else null) ?: restoredPage
+        val page = mountedAdapter?.getPage(messageReference) ?: restoredPage
         page?.let { outState.putLong(STATE_PAGE_ID, it.itemId) }
     }
 
@@ -645,7 +651,7 @@ class MessageViewContainerFragment : Fragment() {
 
     private fun observeMessageList() {
         val liveData = listViewModel?.getMessageListLiveData()
-        pager.submit(liveData?.value?.readerMailbox ?: MessageReaderMailbox.EMPTY)
+        pager?.submit(liveData?.value?.readerMailbox ?: MessageReaderMailbox.EMPTY)
         liveData?.observe(viewLifecycleOwner, messageListObserver)
     }
 
@@ -693,12 +699,13 @@ class MessageViewContainerFragment : Fragment() {
         if (selectedPreparation?.first != newMessageReference) retireSelectedPreparation()
         messageReference = newMessageReference
         activeMessageReference = newMessageReference
-        pager.select(newMessageReference)
+        pager?.select(newMessageReference)
         fragmentListener.setActiveMessage(newMessageReference)
         if (isActive) messageViewFragment?.onReaderSelected()
     }
 
     fun showPreviousMessage(): Boolean {
+        if (!viewStateRestored) return false
         val newPosition = viewPager.currentItem - 1
         return if (newPosition >= 0) {
             setActiveMessage(newPosition)
@@ -710,6 +717,7 @@ class MessageViewContainerFragment : Fragment() {
     }
 
     fun showNextMessage(): Boolean {
+        if (!viewStateRestored) return false
         val newPosition = viewPager.currentItem + 1
         return if (newPosition < adapter.itemCount) {
             setActiveMessage(newPosition)
