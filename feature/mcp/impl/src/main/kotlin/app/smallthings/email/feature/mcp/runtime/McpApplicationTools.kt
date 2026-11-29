@@ -16,9 +16,14 @@ internal class McpApplicationTools(
     private val budget = MailResultBudget()
 
     suspend fun prepareNavigation(command: MailCommand.Application): McpPreparedNavigation? {
-        val action = command.action as? MailCommand.AppAction.Open ?: return null
         return try {
-            navigation.prepare(action.screen, command.accountId, action.folderId, action.messageId)
+            when (val action = command.action) {
+                is MailCommand.AppAction.Open ->
+                    navigation.prepare(action.screen, command.accountId, action.folderId, action.messageId)
+                is MailCommand.AppAction.SetReaderFormat ->
+                    navigation.prepareReaderFormat(action.key.accountId, action.key.folderId, action.key.messageId, action.format)
+                else -> null
+            }
         } catch (failure: McpAppNavigationException) {
             throw MailBackendException(failure.code)
         }

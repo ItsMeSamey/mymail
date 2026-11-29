@@ -447,6 +447,15 @@ class MessageViewContainerFragment : Fragment() {
             return childFragmentManager.findFragmentByTag("f$itemId") as? MessageViewFragment
         }
 
+    internal fun readerForMcpFormat(): MessageViewFragment? {
+        val pagerView = mountedPagerView ?: return null
+        if (!isActive || !viewStateRestored || replacingPages || view?.isShown != true ||
+            pagerView.scrollState != ViewPager2.SCROLL_STATE_IDLE ||
+            mountedAdapter?.getMessageReference(pagerView.currentItem) != messageReference
+        ) return null
+        return messageViewFragment
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 

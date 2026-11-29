@@ -1,6 +1,7 @@
 package app.smallthings.email.feature.mcp.tools
 
 import app.smallthings.email.compat.legacy.mailstore.FolderSetting
+import app.smallthings.email.feature.mcp.api.McpReaderFormat
 import app.smallthings.email.feature.mcp.backend.MailAttachmentLimits
 import app.smallthings.email.feature.mcp.policy.Capability
 
@@ -181,6 +182,10 @@ object McpToolCatalog {
         mail("drafts.send", "Queue the exact draft version for sending, subject to local policy.",
             key + mapOf("expected_version" to identifier), key.keys + "expected_version",
             Capability.SEND, destructive = true),
+        mail("messages.set_reader_format", "Select plain or HTML for the exact message in the active foreground reader. " +
+            "The selection applies only to the current reader session. format_requested acknowledges the request.",
+            key + mapOf("format" to choice(*McpReaderFormat.entries.map { it.wireName }.toTypedArray())),
+            key.keys + "format", Capability.APPLICATION),
     )
     fun find(name: String): McpToolDefinition? = entries.firstOrNull { it.name == name }
 }

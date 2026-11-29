@@ -1,6 +1,7 @@
 package app.smallthings.email.feature.mcp.tools
 
 import app.smallthings.email.compat.legacy.mailstore.FolderSetting
+import app.smallthings.email.feature.mcp.api.McpReaderFormat
 import app.smallthings.email.feature.mcp.backend.MailAddress
 import app.smallthings.email.feature.mcp.backend.MailAttachmentEdit
 import app.smallthings.email.feature.mcp.backend.MailAttachmentLimits
@@ -83,6 +84,12 @@ object McpToolCodec {
                     }
                 }
                 return MailCommand.Application(token, operation, definition.capability ?: invalid(), accountId, action, canonical())
+            }
+            "messages.set_reader_format" -> {
+                val key = a.key()
+                val format = a.choice("format", McpReaderFormat.entries.map { it.wireName })
+                val action = MailCommand.AppAction.SetReaderFormat(key, McpReaderFormat.entries.single { it.wireName == format })
+                return MailCommand.Application(token, operation, definition.capability ?: invalid(), key.accountId, action, canonical())
             }
             "accounts.list" -> {
                 val offset = a.integer("offset", 0, Int.MAX_VALUE, default = 0)
