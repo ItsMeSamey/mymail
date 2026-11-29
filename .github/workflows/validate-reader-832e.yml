@@ -1,0 +1,284 @@
+name: Validate the offline reader QA candidate
+
+on:
+  push:
+    branches:
+      - validation/reader-832e-cloud
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    if: github.repository == 'ItsMeSamey/email' && github.event.created && !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      QA_COMMIT: 0eb6644fa576d10367fb073344cdc31a84cd3c5d
+      QA_TREE: ede6eaa364c8da42f1f0261b28f571ed86075efd
+      QA_PACKAGE: app.smallthings.email.readerqa.validation832e
+      NATIVE_COMMIT: 27c724d539ad4b59c1a59e610f0e3c61f400d8a1
+      NATIVE_MANIFEST_SHA: f66e35ae629f9d6919c1a7f7158e3301380c395031589f02cae923d1c21db4bf
+
+    steps:
+      - name: Check out the validation commit and its parent
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Verify the source and select the exact QA tree
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = "$QA_COMMIT"
+          test "$(git diff --name-only "$QA_COMMIT" HEAD)" = ".github/workflows/validate-reader-832e.yml"
+          git checkout --quiet --detach "$QA_COMMIT"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$QA_TREE"
+          printf '%s  %s\n' "$NATIVE_MANIFEST_SHA" third_party/native-ui/source.json | sha256sum --check
+          test "$(jq -r .base_commit third_party/native-ui/source.json)" = "$NATIVE_COMMIT"
+          mkdir -p validation-evidence
+          printf '%s\n' "$GITHUB_SHA" "$QA_COMMIT" "$QA_TREE" "$NATIVE_COMMIT" "$NATIVE_MANIFEST_SHA" > validation-evidence/source.txt
+
+      - name: Set up the repository JDK and Gradle wrapper
+        uses: ./.github/actions/setup-gradle
+        with:
+          disable-cache: 'true'
+
+      - name: Prepare the compile SDK and bounded Gradle invocation
+        id: tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37'
+          java -version 2>validation-evidence/jdk.txt
+          ./gradlew --version >validation-evidence/gradle.txt
+          cp "$ANDROID_HOME/platforms/android-37/source.properties" validation-evidence/sdk.txt
+          cat > "$RUNNER_TEMP/reader-gradle" <<'SH'
+          #!/usr/bin/env bash
+          exec ./gradlew --no-daemon --max-workers=1 --no-parallel --no-build-cache --console=plain \
+            '-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8' "$@"
+          SH
+          chmod u+x "$RUNNER_TEMP/reader-gradle"
+
+      - name: Run focused sanitizer and reader UI tests
+        id: tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > validation-evidence/selectors.txt <<'TESTS'
+          app.smallthings.email.compat.html.cleaner.HtmlHeadPrefixProviderTest.paragraphBlockSpacingKeepsOneReaderGutterAndPreservesAuthoredInsets
+          app.smallthings.email.legacy.ui.messageview.ReaderLoadFailureRecoveryTest.initialDownloadFailureReplacesProgressWithPersistentRetry
+          app.smallthings.email.legacy.ui.messageview.ReaderLoadFailureRecoveryTest.remainderNetworkFailureRestoresSameBodyAndAllowsRetry
+          app.smallthings.email.legacy.ui.messageview.ReaderDelayedLoadingTest.pendingCoverNeverDisplaysIndexedBodyAtDifferentReaderZooms
+          app.smallthings.email.legacy.ui.messageview.ReaderDelayedLoadingTest.pendingBodyUsesAnOpaquePageUntilTheOwnedVisualHandoff
+          app.smallthings.email.legacy.ui.messageview.ReaderDelayedLoadingTest.fullscreenAttachmentSummaryCannotMoveTheVisiblePendingBodyOrigin
+          app.smallthings.email.legacy.ui.messageview.ReaderDelayedLoadingTest.completedResizeBetweenRequestedFenceAndCallbackKeepsStalePixelsHidden
+          app.smallthings.email.legacy.ui.messageview.ReaderDelayedLoadingTest.headerAndFooterImageActionsMeasureOneLeadingIcon
+          app.smallthings.email.legacy.ui.settings.general.NativeSettingsPreferencesTest.toggle retains the native track and thumb surface when the window changes theme
+          app.smallthings.email.legacy.ui.toolbar.NativeMenuApiContractTest.composerInlineTitleUsesLogicalStartAndKeepsActionLanes
+          app.smallthings.email.legacy.view.PressedPlainNavigationTest.fencedPlainSwipeKeepsItsNavigationWithAnEqualAuthoritativeCopy
+          app.smallthings.email.legacy.view.PressedPlainNavigationTest.fencedPlainSwipeRenavigatesWhenTheSelectedDocumentIsIncompatible
+          app.smallthings.email.legacy.view.PressedPlainNavigationTest.exactCommittedPlainGetsANewSelectedClientAndKeepsTheNavigationUntilItsSelectedFence
+          TESTS
+          html=()
+          reader=()
+          while IFS= read -r selector; do
+            case "$selector" in
+              *HtmlHeadPrefixProviderTest.*) html+=(--tests "$selector") ;;
+              *) reader+=(--tests "$selector") ;;
+            esac
+          done < validation-evidence/selectors.txt
+          "$RUNNER_TEMP/reader-gradle" --continue :library:html-cleaner:test "${html[@]}" \
+            :legacy:ui:legacy:testDebugUnitTest "${reader[@]}"
+          python3 - <<'PY'
+          import collections, pathlib, xml.etree.ElementTree as ET
+          expected = pathlib.Path("validation-evidence/selectors.txt").read_text().splitlines()
+          observed = collections.Counter()
+          for module, task in (("library/html-cleaner", "test"), ("legacy/ui/legacy", "testDebugUnitTest")):
+              for path in pathlib.Path(module, "build/test-results", task).glob("TEST-*.xml"):
+                  for case in ET.parse(path).iter("testcase"):
+                      key = case.attrib["classname"] + "." + case.attrib["name"]
+                      if any(node.tag in {"failure", "error", "skipped"} for node in case):
+                          raise SystemExit(f"Non-passing JUnit result: {key}")
+                      observed[key] += 1
+          if observed != collections.Counter(expected):
+              raise SystemExit(f"JUnit roster mismatch: {observed}")
+          PY
+
+      - name: Assemble unsigned synthetic QA
+        id: assemble
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        shell: bash
+        run: |
+          "$RUNNER_TEMP/reader-gradle" -PreaderUiQa=true -PreaderUiQaValidation832e=true :app-email:assembleFossReaderUiQa
+
+      - name: Verify the unsigned package and bind the artifact to its source
+        id: package
+        if: ${{ !cancelled() && steps.assemble.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, shutil, subprocess, zipfile
+          import xml.etree.ElementTree as ET
+          root = pathlib.Path("app-email/build/outputs/apk")
+          evidence = pathlib.Path("validation-evidence")
+          outputs = [(p, json.loads(p.read_text())) for p in root.rglob("output-metadata.json")]
+          (path, output), = [(p, m) for p, m in outputs if m["variantName"] == "fossReaderUiQa"]
+          assert output["applicationId"] == os.environ["QA_PACKAGE"]
+          entry, = output["elements"]
+          assert entry["versionCode"] == 4 and entry["versionName"] == "0.1.0"
+          apk = path.parent / entry["outputFile"]
+          assert apk.is_file() and apk.parent == path.parent and apk.suffix == ".apk"
+          with zipfile.ZipFile(apk) as archive, apk.open("rb") as raw:
+              assert archive.testzip() is None
+              assert not any(n.upper().startswith("META-INF/") and n.upper().endswith((".SF", ".RSA", ".DSA", ".EC"))
+                             for n in archive.namelist())
+              raw.seek(archive.start_dir - 16)
+              assert raw.read(16) != b"APK Sig Block 42"
+          analyzer = pathlib.Path(os.environ["ANDROID_HOME"], "cmdline-tools/latest/bin/apkanalyzer")
+          xml = subprocess.check_output([analyzer, "manifest", "print", apk])
+          (evidence / "AndroidManifest.xml").write_bytes(xml)
+          manifest = ET.fromstring(xml)
+          attr = "{http://schemas.android.com/apk/res/android}"
+          assert manifest.attrib["package"] == os.environ["QA_PACKAGE"]
+          assert manifest.get(attr + "versionCode") == "4" and manifest.get(attr + "versionName") == "0.1.0"
+          assert attr + "sharedUserId" not in manifest.attrib and manifest.find("instrumentation") is None
+          forbidden = {"android.permission." + p for p in ("INTERNET", "CAMERA", "READ_CONTACTS", "POST_NOTIFICATIONS")}
+          assert not any(n.get(attr + "name") in forbidden for n in manifest if n.tag.startswith("uses-permission"))
+          application = manifest.find("application")
+          assert application is not None and application.get(attr + "usesCleartextTraffic") == "false"
+          assert application.get(attr + "debuggable") == "true"
+          activities = {n.attrib[attr + "name"]: n for n in application if n.tag in ("activity", "activity-alias")}
+          launcher = "app.smallthings.email.readerqa.ReaderQaLauncherActivity"
+          assert {name for name, n in activities.items() if n.get(attr + "exported") == "true"} == {launcher}
+          for name in ("app.smallthings.email.legacy.activity.MessageCompose", "app.smallthings.email.legacy.activity.MessageHomeActivity",
+                       "app.smallthings.email.readerqa.ReaderQaHomeActivity"):
+              assert activities[name].get(attr + "exported") == "false" and activities[name].find("intent-filter") is None
+          main = activities["app.smallthings.email.app.common.MainActivity"]
+          assert main.get(attr + "enabled") == "false" and main.get(attr + "exported") == "false"
+          assert main.find("intent-filter") is None
+          providers = manifest.findall("application/provider")
+          for provider in providers:
+              assert provider.get(attr + "exported") == "false"
+              assert all(a.startswith(os.environ["QA_PACKAGE"] + ".") for a in provider.attrib[attr + "authorities"].split(";"))
+          for n in manifest.findall("application/*"):
+              name = n.get(attr + "name", "")
+              assert not any(v in name for v in ("McpProviderService", "McpConsentActivity", "McpSettingsActivity",
+                                                   "RedirectUriReceiverActivity", "AuthorizationManagementActivity",
+                                                   "LoopbackOAuth", "OAuthFlowActivity"))
+          shutil.copyfile(path, evidence / "output-metadata.json")
+          digest = hashlib.sha256(apk.read_bytes()).hexdigest()
+          data = {k: os.environ[k] for k in ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "QA_COMMIT",
+                                              "QA_TREE", "NATIVE_COMMIT", "NATIVE_MANIFEST_SHA", "QA_PACKAGE")}
+          data.update(variant=output["variantName"], version_code=entry["versionCode"], version_name=entry["versionName"],
+                      unsigned_sha256=digest, bytes=apk.stat().st_size)
+          (evidence / "apk-provenance.json").write_text(json.dumps(data, indent=2) + "\n")
+          shutil.copyfile(apk, evidence / "reader-validation-unsigned.apk")
+          PY
+
+      - name: Sign the qualified synthetic QA APK with a one-run test identity
+        id: sign
+        if: ${{ !cancelled() && steps.tests.outcome == 'success' && steps.package.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          umask 077
+          evidence="$GITHUB_WORKSPACE/validation-evidence"
+          unsigned="$evidence/reader-validation-unsigned.apk"
+          analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          test "$QA_PACKAGE" = app.smallthings.email.readerqa.validation832e
+          test "$("$analyzer" manifest application-id "$unsigned")" = "$QA_PACKAGE"
+          test "$("$analyzer" manifest min-sdk "$unsigned")" = 28
+          jq -e --arg pkg "$QA_PACKAGE" --arg src "$QA_COMMIT" \
+            '.QA_PACKAGE == $pkg and .QA_COMMIT == $src and .variant == "fossReaderUiQa"' "$evidence/apk-provenance.json" >/dev/null
+          printf '%s  %s\n' "$(jq -er .unsigned_sha256 "$evidence/apk-provenance.json")" "$unsigned" | sha256sum --check
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0'
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          grep -Ex 'Pkg.Revision[[:blank:]]*=[[:blank:]]*36\.0\.0[[:space:]]*' "$tools/source.properties" >/dev/null
+          work=$(mktemp -d "$RUNNER_TEMP/reader-validation-sign.XXXXXXXX")
+          trap 'rm -rf -- "$work"' EXIT
+          openssl rand -hex 32 > "$work/pass"
+          keystore="$work/qa.p12"
+          "$JAVA_HOME/bin/keytool" -genkeypair -alias validation -dname 'CN=Temporary Reader QA Test' \
+            -keyalg RSA -keysize 3072 -validity 30 -noprompt -storetype PKCS12 -keystore "$keystore" \
+            -storepass:file "$work/pass" -keypass:file "$work/pass"
+          "$JAVA_HOME/bin/keytool" -exportcert -alias validation -keystore "$keystore" -storepass:file "$work/pass" \
+            | sha256sum | awk '{print $1}' > "$work/cert.sha256"
+          "$tools/apksigner" sign --min-sdk-version 28 --v1-signing-enabled false --v2-signing-enabled true \
+            --v3-signing-enabled true --v4-signing-enabled false --ks "$keystore" --ks-key-alias validation \
+            --ks-pass "file:$work/pass" --key-pass "file:$work/pass" --out "$work/signed.apk" "$unsigned"
+          "$tools/apksigner" verify --min-sdk-version 28 --verbose --print-certs "$work/signed.apk" > "$work/verification.txt"
+          # Exercise v2 independently of the API 28+ v3 verifier.
+          "$tools/apksigner" verify --min-sdk-version 24 --max-sdk-version 27 --verbose --print-certs "$work/signed.apk" > "$work/v2.txt"
+          python3 - "$work" "$evidence" <<'PY'
+          import hashlib, json, pathlib, re, shutil, sys, zipfile
+          work, evidence = map(pathlib.Path, sys.argv[1:])
+          unsigned = evidence / "reader-validation-unsigned.apk"
+          signed = work / "signed.apk"
+          cert = (work / "cert.sha256").read_text().strip()
+          assert re.fullmatch("[0-9a-f]{64}", cert)
+          for filename, version in (("verification.txt", 3), ("v2.txt", 2)):
+              report = (work / filename).read_text()
+              assert re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([a-fA-F0-9]+)$", report, re.M) == [cert]
+              assert "Number of signers: 1" in report.splitlines()
+              assert f"Verified using v{version} scheme (APK Signature Scheme v{version}): true" in report.splitlines()
+          def entries(path):
+              result = {}
+              with zipfile.ZipFile(path) as apk:
+                  for entry in apk.infolist():
+                      name = entry.filename
+                      member = pathlib.PurePosixPath(name)
+                      key = member.as_posix()
+                      if (key in result or not member.parts or member.is_absolute() or ".." in member.parts
+                              or "\\" in name or key + ("/" if entry.is_dir() else "") != name):
+                          raise ValueError("Ambiguous APK entry: " + name)
+                      with apk.open(entry) as content:
+                          digest = hashlib.file_digest(content, "sha256").hexdigest()
+                      result[key] = (name, entry.file_size, entry.compress_type, digest)
+              return result
+          payload = entries(unsigned)
+          assert payload == entries(signed)
+          with signed.open("rb") as stream:
+              signed_sha = hashlib.file_digest(stream, "sha256").hexdigest()
+          data = json.loads((evidence / "apk-provenance.json").read_text())
+          data.update(signed_sha256=signed_sha, signed_bytes=signed.stat().st_size, signer_cert_sha256=cert,
+                      signing_build_tools="36.0.0", min_sdk=28, payload_entries=len(payload),
+                      zip_payload_sha256=hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest())
+          (evidence / "signed-provenance.json").write_text(json.dumps(data, indent=2) + "\n")
+          shutil.copyfile(work / "verification.txt", evidence / "test-signature.txt")
+          shutil.copyfile(work / "v2.txt", evidence / "test-signature-v2.txt")
+          staged = evidence / ".test-signed.tmp"
+          shutil.copyfile(signed, staged)
+          with staged.open("rb") as stream:
+              assert hashlib.file_digest(stream, "sha256").hexdigest() == signed_sha
+          staged.replace(evidence / "reader-validation-test-signed.apk")
+          PY
+
+      - name: Record the qualification status of each stage
+        if: ${{ always() && steps.source.outcome == 'success' }}
+        env:
+          TOOLCHAIN_STATUS: ${{ steps.tools.outcome }}
+          TEST_STATUS: ${{ steps.tests.outcome }}
+          ASSEMBLE_STATUS: ${{ steps.assemble.outcome }}
+          PACKAGE_STATUS: ${{ steps.package.outcome }}
+          SIGN_STATUS: ${{ steps.sign.outcome }}
+        run: |
+          jq -n '{tools: env.TOOLCHAIN_STATUS, tests: env.TEST_STATUS, assemble: env.ASSEMBLE_STATUS, package: env.PACKAGE_STATUS, sign: env.SIGN_STATUS}' > validation-evidence/stages.json
+
+      - name: Preserve synthetic test evidence and verified QA artifacts
+        if: ${{ always() && steps.source.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: reader-832e-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            validation-evidence/
+            library/html-cleaner/build/test-results/test/TEST-*.xml
+            legacy/ui/legacy/build/test-results/testDebugUnitTest/TEST-*.xml
