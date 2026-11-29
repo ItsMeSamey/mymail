@@ -44,6 +44,8 @@ import app.smallthings.email.legacy.mailstore.CryptoResultAnnotation.CryptoError
 import app.smallthings.email.legacy.mailstore.MessageViewInfoExtractor.ViewableExtractedText;
 import app.smallthings.email.legacy.message.extractors.AttachmentInfoExtractor;
 import app.smallthings.email.compat.html.cleaner.HtmlProcessor;
+import app.smallthings.email.compat.html.cleaner.HtmlHeadPrefixProvider;
+import app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot;
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache;
 import app.smallthings.email.legacy.logging.Log;
 import net.thunderbird.components.core.logging.testing.TestLogger;
@@ -672,6 +674,26 @@ public class MessageViewInfoExtractorTest extends LegacyMailRobolectricTest {
 
         assertEquals(expectedText, container.text);
         assertEquals(expectedHtml, container.html);
+
+        HtmlHeadPrefixProvider head = new HtmlHeadPrefixProvider() {
+            @Override public String getHeadHtml() { return ""; }
+            @Override public String getHeadPrefixHtml() { return MessageHtmlThemeSlot.HEAD_PREFIX_HTML; }
+        };
+        MessageViewInfoExtractor reader = new MessageViewInfoExtractor(attachmentInfoExtractor,
+                new HtmlProcessor(Set.of(), head), new TestCoreResourceProvider()).forReader();
+        String plain = reader.extractTextFromViewables(outputViewableParts).html;
+        assertTrue(MessageHtmlThemeSlot.INSTANCE.isGeneratedReaderDocument(plain));
+        assertTrue(plain.contains("Display name &amp; email address"));
+        assertTrue(plain.contains(innerBodyText));
+
+        Viewable header = outputViewableParts.stream().filter(MessageHeader.class::isInstance).findFirst().get();
+        assertFalse(MessageHtmlThemeSlot.INSTANCE.isGeneratedReaderDocument(
+                reader.extractTextFromViewables(List.of(header)).html));
+        MimeBodyPart authored = new MimeBodyPart(new TextBody("<p style='padding:30px'>Newsletter</p>"), "text/html");
+        Viewable alternative = new Viewable.Alternative(List.of(outputViewableParts.get(0)), List.of(new Viewable.Html(authored)));
+        String mixed = reader.extractTextFromViewables(List.of(header, alternative)).html;
+        assertFalse(MessageHtmlThemeSlot.INSTANCE.isGeneratedReaderDocument(mixed));
+        assertTrue(mixed.contains("padding:30px"));
     }
 
     @Test

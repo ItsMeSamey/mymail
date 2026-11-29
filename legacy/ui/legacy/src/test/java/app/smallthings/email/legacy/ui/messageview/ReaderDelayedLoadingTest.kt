@@ -1692,6 +1692,23 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun headerAndFooterImageActionsMeasureOneLeadingIcon() = exercise {
+        val header = LayoutInflater.from(host).inflate(R.layout.reader_show_pictures, null)
+        val strip = ReaderActionStrip(host, owner = null, blocked = true, canReply = false) {}
+        try {
+            for (action in listOf(header.findViewById<NativeXmlButton>(R.id.show_pictures), strip.images)) {
+                val label = host.getString(R.string.message_view_show_remote_images_action)
+                assertEquals(label, action.text.toString())
+                val withIcon = action.preferredWidth(compact = false)
+                action.setLeadingIcon(null)
+                assertTrue("Image action must reserve native leading icon space", withIcon > action.preferredWidth(compact = false))
+            }
+        } finally {
+            strip.retire()
+        }
+    }
+
+    @Test
     fun trustedProjectedContactRetiresTheActionAfterSelection() = exercise(
         showPictures = ShowPictures.ONLY_FROM_CONTACTS,
         contactRepository = mock<ContactRepository>().apply { whenever(hasContactFor(any())).thenReturn(true) },
