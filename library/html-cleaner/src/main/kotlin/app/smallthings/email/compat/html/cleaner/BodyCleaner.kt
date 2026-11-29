@@ -127,7 +127,7 @@ internal class BodyCleaner {
             }
             if (canUseProseGutter) markBoundedProse(body, paintStyle.hasPairedCanvas())
         } else if (identifyReaderProse && plainHeadStyles && sources.size == 1) {
-            ReaderWhitePaper.mark(dirtyDocument, body, classCss = sources.single())
+            ReaderWhitePaper.mark(dirtyDocument, body, classCss = sources.single(), allowCellGutter = canUseProseGutter)
         }
         // Head styles containing only comments and CSS whitespace cannot supply reader spacing.
         // Prove only the gutter here. Sender paint still uses the stricter paths above.
