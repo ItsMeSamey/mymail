@@ -70,6 +70,7 @@ import java.util.Date
 import java.util.EnumSet
 import java.util.LinkedList
 import java.util.concurrent.BlockingQueue
+import java.util.concurrent.CancellationException
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
@@ -2363,10 +2364,12 @@ class MessagingController internal constructor(
 
             val messages = localSrcFolder.getMessagesByUids(uids)
             if (messages.size > 0) {
-                moveOrCopyLocalMessages(accountId, srcFolderId, destFolderId, messages, operation, unreadCountAffected)
+                moveOrCopyLocalMessages(
+                    accountId, srcFolderId, destFolderId, messages, operation, unreadCountAffected, localStore,
+                )
+            } else {
+                processPendingCommands(accountId)
             }
-
-            processPendingCommands(accountId)
         } catch (me: MessagingException) {
             throw IllegalStateException("Error moving message", me)
         }
@@ -2375,7 +2378,7 @@ class MessagingController internal constructor(
     @Throws(MessagingException::class)
     private fun moveOrCopyLocalMessages(
         accountId: AccountId, srcFolderId: Long, destFolderId: Long, messages: List<LocalMessage>,
-        operation: MoveOrCopyFlavor, unreadCountAffected: Boolean,
+        operation: MoveOrCopyFlavor, unreadCountAffected: Boolean, localStore: LocalStore,
     ) {
         logger.info(TAG) {
             "moveOrCopyMessageSynchronous: source folder = $srcFolderId, ${messages.size} messages, " +
@@ -2384,44 +2387,87 @@ class MessagingController internal constructor(
 
         val messageStore = messageStoreManager.getMessageStore(accountId)
 
-        val messageIds = ArrayList<Long>()
-        val messageIdToUidMapping = HashMap<Long, String>()
-        for (message in messages) {
-            val messageId = message.databaseId
-            messageIds.add(messageId)
-            messageIdToUidMapping[messageId] = message.uid
-        }
-
-        val resultIdMapping: Map<Long, Long>?
-        if (operation == MoveOrCopyFlavor.COPY) {
-            resultIdMapping = messageStore.copyMessages(messageIds, destFolderId)
-
-            if (unreadCountAffected) {
-                // If this copy operation changes the unread count in the destination
-                // folder, notify the listeners.
-                notifyFolderStatusChanged(accountId, destFolderId)
+        val isCopy = operation == MoveOrCopyFlavor.COPY
+        val resultIdMapping = LinkedHashMap<Long, Long>()
+        val sourceUids = HashMap<Long, String>()
+        var transferredStarredMessage = false
+        val transfer = runCatching {
+            for (message in messages) {
+                val messageId = message.databaseId
+                // Use the underlying bulk APIs so the single-message wrapper cannot publish during the transfer.
+                // A successful return records the row even if the next SQLite operation fails.
+                val transferred = if (isCopy) {
+                    messageStore.copyMessages(listOf(messageId), destFolderId)
+                } else {
+                    messageStore.moveMessages(listOf(messageId), destFolderId)
+                }
+                resultIdMapping[messageId] = transferred.getValue(messageId)
+                sourceUids[messageId] = message.uid
+                transferredStarredMessage = transferredStarredMessage || message.isSet(Flag.FLAGGED)
             }
-        } else {
-            resultIdMapping = messageStore.moveMessages(messageIds, destFolderId)
 
-            if (unreadCountAffected) {
-                // If this move operation changes the unread count, notify the listeners
-                // that the unread count changed in both the source and destination folder.
-                notifyFolderStatusChanged(accountId, srcFolderId, destFolderId)
+            val destinationUids = messageStore.getMessageServerIds(resultIdMapping.values)
+            val uidMap = HashMap<String?, String?>()
+            for ((sourceId, destinationId) in resultIdMapping) {
+                uidMap[sourceUids[sourceId]] = destinationUids[destinationId]
+            }
+            queueMoveOrCopy(accountId, srcFolderId, destFolderId, operation, uidMap)
+        }
+        val publication = runCatching {
+            if (resultIdMapping.isNotEmpty()) {
+                val changedFolders = when {
+                    !unreadCountAffected && !transferredStarredMessage -> longArrayOf()
+                    isCopy -> longArrayOf(destFolderId)
+                    else -> longArrayOf(srcFolderId, destFolderId)
+                }
+                publishLocalTransferChanges(accountId, localStore, changedFolders)
             }
         }
 
-        val destinationMapping: Map<Long, String> =
-            messageStore.getMessageServerIds(resultIdMapping.values)
-
-        val uidMap = HashMap<String?, String?>()
-        for ((sourceMessageId, destinationMessageId) in resultIdMapping) {
-            val sourceUid = messageIdToUidMapping[sourceMessageId]
-            val destinationUid = destinationMapping[destinationMessageId]
-            uidMap[sourceUid] = destinationUid
+        fun rethrowWithPublication(failure: Throwable): Nothing {
+            publication.exceptionOrNull()?.takeUnless { it === failure }?.let(failure::addSuppressed)
+            throw failure
         }
 
-        queueMoveOrCopy(accountId, srcFolderId, destFolderId, operation, uidMap)
+        // A write failure stays primary. After a durable enqueue, schedule replay before surfacing observer cancellation.
+        transfer.exceptionOrNull()?.let(::rethrowWithPublication)
+        runCatching { processPendingCommands(accountId) }.exceptionOrNull()?.let(::rethrowWithPublication)
+        publication.getOrThrow()
+    }
+
+    private fun publishLocalTransferChanges(accountId: AccountId, localStore: LocalStore, folderIds: LongArray) {
+        val folderListeners = if (folderIds.isEmpty()) emptyList() else listeners.toList()
+        LocalMessageTransactionCallbacks.runOrDefer(accountId) {
+            var observerSignal: Exception? = null
+            var interrupted = false
+            fun publish(callback: () -> Unit) {
+                try {
+                    callback()
+                } catch (failure: Exception) {
+                    when (failure) {
+                        is CancellationException, is InterruptedException -> {
+                            val first = observerSignal
+                            if (first == null) observerSignal = failure
+                            else if (first !== failure) first.addSuppressed(failure)
+                            interrupted = interrupted || failure is InterruptedException
+                        }
+                        else -> logger.warn(TAG) { "Local transfer change callback failed" }
+                    }
+                }
+            }
+
+            try {
+                publish(localStore::notifyChange)
+                for (listener in folderListeners) {
+                    for (folderId in folderIds) {
+                        publish { listener.folderStatusChanged(accountId, folderId) }
+                    }
+                }
+            } finally {
+                if (interrupted) Thread.currentThread().interrupt()
+            }
+            observerSignal?.let { throw it }
+        }
     }
 
     fun moveToDraftsFolder(
