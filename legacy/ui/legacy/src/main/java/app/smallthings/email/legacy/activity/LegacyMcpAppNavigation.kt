@@ -14,10 +14,12 @@ import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.mcp.api.McpAppNavigation
 import app.smallthings.email.feature.mcp.api.McpAppNavigationException
 import app.smallthings.email.feature.mcp.api.McpPreparedNavigation
+import app.smallthings.email.feature.mcp.api.McpReaderFormat
 import app.smallthings.email.feature.search.legacy.LocalMessageSearch
 import app.smallthings.email.legacy.activity.compose.MessageActions
 import app.smallthings.email.legacy.controller.MessagingController
 import app.smallthings.email.legacy.ui.managefolders.ManageFoldersActivity
+import app.smallthings.email.legacy.ui.messageview.MessageViewFragment
 import app.smallthings.email.legacy.ui.settings.SettingsActivity
 import app.smallthings.email.legacy.ui.settings.account.AccountSettingsActivity
 import java.nio.ByteBuffer
@@ -66,6 +68,38 @@ internal class LegacyMcpAppNavigation(
         }
     }
 
+    override suspend fun prepareReaderFormat(
+        accountId: String,
+        folderId: Long,
+        messageId: Long,
+        format: McpReaderFormat,
+    ): McpPreparedNavigation {
+        val target = withContext(ioDispatcher) { resolveTarget(Destination.MESSAGE.wireName, accountId, folderId, messageId) }
+        val reference = checkNotNull(target.reference)
+        val messagePartId = checkNotNull(target.messagePartId)
+        val ownerRevision = withContext(mainDispatcher) {
+            currentReader().mcpReaderFormatRevision(reference, messageId, messagePartId) ?: fail("reader_target_changed")
+        }
+        return object : McpPreparedNavigation {
+            override val revision = revisionOf(target.revision, ownerRevision)
+
+            override suspend fun launch(commit: (() -> String) -> String): String {
+                withContext(ioDispatcher) {
+                    val current = resolveTarget(Destination.MESSAGE.wireName, accountId, folderId, messageId)
+                    if (current.revision != target.revision) fail("navigation_target_changed")
+                }
+                return withContext(mainDispatcher) {
+                    commit {
+                        currentReader().applyMcpReaderFormat(reference, messageId, messagePartId, ownerRevision, format)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun currentReader(): MessageViewFragment =
+        (activities.getCurrent() as? MessageHomeActivity)?.readerForMcpFormat() ?: fail("reader_not_active")
+
     private fun resolveTarget(
         screen: String,
         accountId: String?,
@@ -111,8 +145,9 @@ internal class LegacyMcpAppNavigation(
             fail("message_not_found")
         }
         if (message.databaseId != messageId || message.isSet(Flag.DELETED)) fail("message_not_found")
-        val messageRevision = revisionOf(folderRevision, messageId, uid, message.messagePartId, message.messageId)
-        return Target(destination, messageRevision, account.id, folderId, MessageReference(account.id, folderId, uid))
+        val messagePartId = message.messagePartId
+        val messageRevision = revisionOf(folderRevision, messageId, uid, messagePartId, message.messageId)
+        return Target(destination, messageRevision, account.id, folderId, MessageReference(account.id, folderId, uid), messagePartId)
     }
 
     private fun dispatch(intent: Intent, commit: (() -> String) -> String): String {
@@ -144,6 +179,7 @@ internal class LegacyMcpAppNavigation(
         val accountId: AccountId? = null,
         val folderId: Long? = null,
         val reference: MessageReference? = null,
+        val messagePartId: Long? = null,
     ) {
         fun intent(context: Context): Intent = when (destination) {
             Destination.HOME -> MessageHomeActivity.intentDisplaySearch(

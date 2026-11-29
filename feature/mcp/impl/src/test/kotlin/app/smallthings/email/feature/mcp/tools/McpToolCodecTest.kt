@@ -1,8 +1,10 @@
 package app.smallthings.email.feature.mcp.tools
 
+import app.smallthings.email.feature.mcp.api.McpReaderFormat
 import app.smallthings.email.feature.mcp.backend.MailAttachmentEdit
 import app.smallthings.email.feature.mcp.backend.MailAttachmentLimits
 import app.smallthings.email.feature.mcp.backend.MailBodyMode
+import app.smallthings.email.feature.mcp.backend.MailKey
 import app.smallthings.email.feature.mcp.backend.MailMutation
 import app.smallthings.email.feature.mcp.protocol.McpJson
 import app.smallthings.email.feature.mcp.policy.Capability
@@ -336,8 +338,33 @@ class McpToolCodecTest {
     }
 
     @Test
+    fun readerFormatRequiresAnExactMessageAndReplaysOnlyItsTypedSelection() {
+        val name = "messages.set_reader_format"
+        val plain = base + ("format" to "plain")
+        for (format in McpReaderFormat.entries) {
+            val arguments = plain + ("format" to format.wireName)
+            val parsed = parse(name, arguments) as MailCommand.Application
+            val restored = McpToolCodec.restoreMail(parsed.canonicalCommand) as MailCommand.Application
+            val selection = restored.action as MailCommand.AppAction.SetReaderFormat
+            assertEquals(Capability.APPLICATION, restored.capability)
+            assertEquals(setOf("account-1"), restored.accountIds)
+            assertEquals(MailKey("account-1", 9007199254740993L, Long.MAX_VALUE), selection.key)
+            assertEquals(format, selection.format)
+            assertNull(restored.connectionToken)
+            assertNull(restored.operationId)
+        }
+        for (key in plain.keys) rejects(name, plain - key)
+        rejects(name, plain + ("format" to "default"))
+        rejects(name, plain + ("format" to "HTML"))
+        rejects(name, plain + ("message_id" to "9223372036854775808"))
+        rejects(name, plain + ("folder_id" to 9))
+        rejects(name, plain + ("message_id" to "0"))
+        rejects(name, plain + ("screen" to "message"))
+    }
+
+    @Test
     fun catalogHasStrictSchemasAndNoRemoteApprovalTools() {
-        assertEquals(33, McpToolCatalog.entries.size)
+        assertEquals(34, McpToolCatalog.entries.size)
         assertEquals(listOf("connection.request", "connection.claim"),
             McpToolCatalog.entries.filter { it.bootstrap }.map { it.name })
         for (entry in McpToolCatalog.entries) {

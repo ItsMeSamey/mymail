@@ -3,6 +3,7 @@ package app.smallthings.email.feature.mcp.runtime
 import app.smallthings.email.feature.mcp.api.McpAppNavigation
 import app.smallthings.email.feature.mcp.api.McpAppNavigationException
 import app.smallthings.email.feature.mcp.api.McpPreparedNavigation
+import app.smallthings.email.feature.mcp.api.McpReaderFormat
 import app.smallthings.email.feature.mcp.api.McpAppSettings
 import app.smallthings.email.feature.mcp.backend.*
 import app.smallthings.email.feature.mcp.policy.*
@@ -300,9 +301,12 @@ class McpOperationRunnerTest {
     }
 
     @Test fun `application commands recheck authority at owner dispatch and cannot repeat a completed write`() = runBlocking {
-        for (name in listOf("navigation.open", "settings.set")) {
-            val scenarios = if (name == "navigation.open") listOf("ok", "revoked", "rejected", "changed")
-                else listOf("ok", "revoked")
+        for (name in listOf("navigation.open", "settings.set", "messages.set_reader_format")) {
+            val scenarios = when (name) {
+                "settings.set" -> listOf("ok", "revoked")
+                "messages.set_reader_format" -> listOf("ok", "unchanged", "revoked", "rejected", "changed")
+                else -> listOf("ok", "revoked", "rejected", "changed")
+            }
             for (scenario in scenarios) {
                 val f = Fixture()
                 var calls = 0
@@ -311,14 +315,31 @@ class McpOperationRunnerTest {
                     private fun deliver(commit: (() -> String) -> String): String {
                         if (scenario == "revoked") f.brokerAllowed = false
                         return commit {
-                            if (scenario == "rejected") throw McpAppNavigationException("navigation_unavailable")
+                            if (scenario == "rejected") {
+                                val code = if (name == "messages.set_reader_format") "reader_target_changed" else "navigation_unavailable"
+                                throw McpAppNavigationException(code)
+                            }
+                            if (scenario == "unchanged") return@commit "unchanged"
                             calls++
-                            "accepted"
+                            if (name == "messages.set_reader_format") "format_requested" else "accepted"
                         }
                     }
                     override suspend fun prepare(
                         screen: String, accountId: String?, folderId: Long?, messageId: Long?,
                     ): McpPreparedNavigation {
+                        val target = revision
+                        return object : McpPreparedNavigation {
+                            override val revision = target
+                            override suspend fun launch(commit: (() -> String) -> String) = deliver(commit)
+                        }
+                    }
+                    override suspend fun prepareReaderFormat(
+                        accountId: String, folderId: Long, messageId: Long, format: McpReaderFormat,
+                    ): McpPreparedNavigation {
+                        assertEquals(ACCOUNT, accountId)
+                        assertEquals(9L, folderId)
+                        assertEquals(21L, messageId)
+                        assertEquals(McpReaderFormat.PLAIN, format)
                         val target = revision
                         return object : McpPreparedNavigation {
                             override val revision = target
@@ -332,7 +353,12 @@ class McpOperationRunnerTest {
                 }
                 val tools = McpApplicationTools(owner, owner)
                 val runner = McpOperationRunner(f.engine, f.backend, f.executor, Semaphore(1), tools)
-                val args = if (name == "settings.set") mapOf("key" to "theme", "value" to "dark") else mapOf("screen" to "home")
+                val args = when (name) {
+                    "settings.set" -> mapOf("key" to "theme", "value" to "dark")
+                    "messages.set_reader_format" -> mapOf("account_id" to ACCOUNT, "folder_id" to "9",
+                        "message_id" to "21", "format" to "plain")
+                    else -> mapOf("screen" to "home")
+                }
                 val command = McpToolCodec.parse(name, args + mapOf(
                     "connection_token" to f.connection.token, "operation_id" to "app-request",
                 )) as MailCommand.Application
@@ -342,8 +368,19 @@ class McpOperationRunnerTest {
                 runner.run(op.id)
                 runner.run(op.id)
                 assertEquals(if (scenario == "ok") 1 else 0, calls)
-                assertEquals(if (scenario == "ok") OperationState.SUCCEEDED else OperationState.FAILED, f.record(op).state)
-                if (scenario == "rejected") assertEquals("navigation_unavailable", f.record(op).errorCode)
+                val succeeded = scenario in listOf("ok", "unchanged")
+                assertEquals(if (succeeded) OperationState.SUCCEEDED else OperationState.FAILED, f.record(op).state)
+                if (scenario == "rejected") {
+                    val expected = if (name == "messages.set_reader_format") "reader_target_changed" else "navigation_unavailable"
+                    assertEquals(expected, f.record(op).errorCode)
+                    assertNull(f.record(op).resultJson)
+                }
+                if (scenario == "changed") assertFalse(f.record(op).commitAttempted)
+                if (name == "messages.set_reader_format" && succeeded) {
+                    val expectedDelivery = if (scenario == "ok") "format_requested" else "unchanged"
+                    val result = McpJson.parseObject(f.record(op).resultJson!!)
+                    assertEquals(mapOf("format" to "plain", "delivery" to expectedDelivery), result)
+                }
                 if (name == "settings.set" && scenario == "ok") {
                     assertEquals("accepted", McpJson.parseObject(f.record(op).resultJson!!)["delivery"])
                 }

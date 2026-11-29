@@ -62,6 +62,7 @@ import app.smallthings.email.legacy.ui.messagelist.DefaultFolderProvider
 import app.smallthings.email.legacy.ui.messagelist.MessageListFragmentBridgeContract
 import app.smallthings.email.legacy.ui.messagelist.MessageListFragmentBridgeContract.MessageListFragmentListener
 import app.smallthings.email.legacy.ui.messageview.MessageViewContainerFragment
+import app.smallthings.email.legacy.ui.messageview.MessageViewFragment
 import app.smallthings.email.legacy.ui.messageview.ReaderWebViewPool
 import app.smallthings.email.legacy.ui.messageview.MessageViewContainerFragment.MessageViewContainerListener
 import app.smallthings.email.legacy.ui.messageview.MessageViewFragment.MessageViewFragmentListener
@@ -753,6 +754,17 @@ open class MessageHomeActivity :
             readerWarmup != ReaderWarmup.TRIMMED && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
             !isFinishing && !isDestroyed && !routeMotion.isRunning && root.isAttachedToWindow && root.isShown &&
             root.hasWindowFocus() && (!requireLayout || (root.isLaidOut && !root.isLayoutRequested))
+    }
+
+    internal fun readerForMcpFormat(): MessageViewFragment? {
+        if (displayMode == DisplayMode.MESSAGE_LIST || isFinishing || isDestroyed ||
+            !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !hasWindowFocus() ||
+            routeMotion.isRunning || touchingWindow
+        ) return null
+        if (isDrawerEnabled && findViewById<DrawerLayout>(R.id.navigation_drawer_layout).isDrawerVisible(GravityCompat.START)) {
+            return null
+        }
+        return messageViewContainerFragment?.readerForMcpFormat()
     }
 
     internal fun requestReaderSwipeSpare(owner: MessageViewContainerFragment) {
