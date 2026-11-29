@@ -39,7 +39,7 @@ class ReaderClassPaperTest {
             assertEquals("cid:swatch@example.invalid", result.selectFirst("img")!!.attr("src"))
             assertFalse(result.body().hasAttr("style"))
             assertEquals(
-                if (suffix.isEmpty()) listOf(cells[0].selectFirst("p")) else emptyList(),
+                listOf(cells[0].selectFirst("p")),
                 result.select("[data-email-reader-prose]"),
             )
         }
@@ -66,12 +66,31 @@ class ReaderClassPaperTest {
     }
 
     @Test
+    fun paintOnlyDarkOverrideKeepsSenderColorsAndOneLogicalGutter() {
+        val sheets = first + second + media
+        for (scheme in listOf("", meta)) {
+            val result = clean(source(sheets, scheme = scheme).replace("<body>", "<body dir='rtl'>"))
+            val note = result.selectFirst("td.note")!!
+            assertEquals(listOf(note.selectFirst("p")), result.select("[data-email-reader-prose]"))
+            assertFalse(note.hasAttr("data-email-reader-neutral"))
+            assertEquals(sheets, result.selectFirst("style")!!.data())
+            assertEquals("cid:swatch@example.invalid", result.selectFirst("td.bottom img")!!.attr("src"))
+            assertEquals(if (scheme.isEmpty()) "" else "white-matte",
+                result.selectFirst("td.bottom img")!!.attr("data-email-reader-neutral"))
+        }
+    }
+
+    @Test
     fun keepsAuthorSpacingMixedArtworkAndAmbiguousTableGrids() {
         fun unchanged(body: String = table, css: String = first + second) {
             assertTrue(body, clean(source(css, body, scheme = "")).select("[data-email-reader-prose]").isEmpty())
         }
         unchanged(css = first.replace("color:#222", "padding:0 12px;color:#222") + second)
-        unchanged(css = first + second + media)
+        unchanged(css = first + second + media.replace("color:#eee", "color:#eee;padding:0 9px"))
+        unchanged(css = first + second + media.replace(".note {", ".note {padding:9px} .note {"))
+        unchanged(css = first.replace("color:#222", "padding:12px;color:#222") + second + media)
+        unchanged(css = first + second + "@media (max-width:320px){.note{color:#eee}}")
+        unchanged(table.replace("Heading", "$img Heading"), first + second + media)
         unchanged(table.replace("cellpadding='0'", "cellpadding='12'"))
         unchanged(table.replace("width='100%'", "width='300'"))
         unchanged(table.replace("<p>Heading", "<p style='margin-inline:8px'>Heading"))
