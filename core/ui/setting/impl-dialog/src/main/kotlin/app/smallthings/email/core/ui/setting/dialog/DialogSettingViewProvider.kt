@@ -20,13 +20,13 @@ import app.smallthings.email.core.ui.setting.SettingDecoration
 import app.smallthings.email.core.ui.setting.SettingValue
 import app.smallthings.email.core.ui.setting.SettingViewProvider
 import app.smallthings.email.core.ui.setting.Settings
+import app.smallthings.email.core.ui.theme.api.ReverbStartTopBarLayout
 import app.smallthings.email.core.ui.theme.api.reverbActionSheet
 import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
 import app.smallthings.email.core.ui.theme.api.nativeSheetCloseIcon
 import app.smallthings.email.core.ui.theme.api.NativeToolbarBackAction
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import smallthingz.ui.components.NativeCenteredTopBarLayout
 import smallthingz.ui.components.NativeToolbarBackground
 import smallthingz.ui.components.NativeChip
 import smallthingz.ui.components.NativeChoiceStyle
@@ -109,7 +109,7 @@ private class NativeSettingScreen(
         addView(subtitleView)
     }
     private val actionRow = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-    private val toolbar = NativeCenteredTopBarLayout(context, ui.textDensity.density, backButton, heading, actionRow)
+    private val toolbar = ReverbStartTopBarLayout(context, ui.textDensity.density, backButton, heading, actionRow)
     private val toolbarBackground = NativeToolbarBackground(toolbar, ui.appearance.toolbars,
         ui.appearance.toolbars.backgroundColor(ui.colors))
     private val items = LinearLayout(context).apply { orientation = VERTICAL }
@@ -173,7 +173,7 @@ private class NativeSettingScreen(
         dropdowns.bindTheme(ui)
         ui.appearance.backdrops.bindPage(backdrop, ui.colors)
         toolbarBackground.bind(ui.appearance.toolbars, ui.colors)
-        toolbar.bindStyle(ui.textDensity.density, ui.appearance.toolbars)
+        toolbar.bindStartStyle(ui.textDensity.density, ui.appearance.toolbars)
         backButton.bind(ui, onBack = onBack)
         activeDialog?.updateStyle(ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
         bindEditorPalette?.invoke()

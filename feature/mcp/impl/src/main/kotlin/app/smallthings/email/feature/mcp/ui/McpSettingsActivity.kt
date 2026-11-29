@@ -21,6 +21,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import app.smallthings.email.core.ui.navigation.NativeRouteMotion
+import app.smallthings.email.core.ui.theme.api.ReverbStartTopBarLayout
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.feature.mcp.api.McpSettingsNavigation
@@ -31,7 +32,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
-import smallthingz.ui.components.NativeCenteredTopBarLayout
 import smallthingz.ui.components.NativeTopBarAction
 import smallthingz.ui.text.NativeTypographyRole
 import smallthingz.ui.text.view.ParagraphView
@@ -306,12 +306,12 @@ internal class McpSettingsToolbar(context: Context, env: ReverbUiEnvironment, pr
         filterTouchesWhenObscured = true
     }
     // The shared bar measures both slots with AT_MOST. An empty Space has zero intrinsic width.
-    val view = NativeCenteredTopBarLayout(context, env.textDensity.density, back, title, Space(context))
+    val view = ReverbStartTopBarLayout(context, env.textDensity.density, back, title, Space(context))
 
     fun bind(env: ReverbUiEnvironment, label: String, backEnabled: Boolean) {
         val recipe = env.appearance.toolbars
         val ink = recipe.contentColor(env.colors)
-        view.bindStyle(env.textDensity.density, recipe)
+        view.bindStartStyle(env.textDensity.density, recipe)
         title.setTypography(env.appearance.typography[recipe.centeredTitleRole], env.textDensity, env.fontResolver)
         title.animateTextColor(ink)
         title.setText(label)

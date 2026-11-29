@@ -28,6 +28,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
 import app.smallthings.email.compat.feature.account.server.settings.R
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
+import app.smallthings.email.core.ui.theme.api.ReverbStartTopBarLayout
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.feature.account.server.settings.ui.common.AuthenticationError
 import app.smallthings.email.feature.account.server.settings.ui.common.Authenticator
@@ -38,7 +39,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import net.thunderbird.components.core.outcome.Outcome
 import smallthingz.ui.components.NativeButtonTouchTarget
-import smallthingz.ui.components.NativeCenteredTopBarLayout
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeLabeledTextField
 import smallthingz.ui.components.NativeMaterialButtonView
@@ -72,7 +72,7 @@ internal class NativeServerForm(
             setText(title)
             isAccessibilityHeading = true
         }
-    private val topBar = NativeCenteredTopBarLayout(context, ui.textDensity.density,
+    private val topBar = ReverbStartTopBarLayout(context, ui.textDensity.density,
         Space(context), titleView, Space(context), ui.appearance.toolbars)
     private val pageBackdrop = ui.appearance.backdrops.attachPage(this, ui.colors)
     private val toolbarBackdrop = NativeToolbarBackground(topBar, ui.appearance.toolbars,
@@ -163,7 +163,7 @@ internal class NativeServerForm(
         dropdowns.bindTheme(ui)
         ui.appearance.backdrops.bindPage(pageBackdrop, ui.colors)
         toolbarBackdrop.bind(ui.appearance.toolbars, ui.appearance.toolbars.backgroundColor(ui.colors))
-        topBar.bindStyle(ui.textDensity.density, ui.appearance.toolbars)
+        topBar.bindStartStyle(ui.textDensity.density, ui.appearance.toolbars)
         titleView.setTypography(ui.appearance.typography[ui.appearance.toolbars.centeredTitleRole], ui.textDensity, ui.fontResolver)
         titleView.animateTextColor(ui.appearance.toolbars.contentColor(ui.colors))
         val layout = ui.appearance.settingsSelectors.recordingSection
