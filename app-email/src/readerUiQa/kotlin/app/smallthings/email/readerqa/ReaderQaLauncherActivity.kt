@@ -62,7 +62,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.core.context.GlobalContext
 
-private const val VALIDATION_PACKAGE = "app.smallthings.email.readerqa.validation832e"
 private const val LAST_CAPTURE = "last_capture_id"
 private const val EXTRA_FAIL_FIRST = "reader_qa_fail_first"
 private const val EXTRA_ARCHIVE = "readerQaOwnedArchiveId"
@@ -122,7 +121,7 @@ class ReaderQaLauncherActivity : BaseActivity() {
         openInbox.setText(R.string.reader_qa_open)
         openArchive = list.addControl { prepareFolder(archive = true) }
         openArchive.setText(R.string.reader_qa_open_archive)
-        if (packageName == VALIDATION_PACKAGE) {
+        if (packageName == READER_QA_VALIDATION_PACKAGE) {
             openSettings = list.addControl { openValidationRoute { SettingsActivity.launch(this) } }.apply {
                 setText(R.string.reader_qa_open_settings)
             }
@@ -209,7 +208,7 @@ class ReaderQaLauncherActivity : BaseActivity() {
                 check(evaluator.provide(GeneratedFeatureFlagKey.USE_NEW_MESSAGE_READER_CSS_STYLES).isEnabled())
                 check(evaluator.provide(GeneratedFeatureFlagKey.DISABLE_FONT_SIZE_CONFIG).isEnabled())
                 val folder = withContext(Dispatchers.IO) { ReaderQaMailbox.prepare(failFirst, archive) }
-                if (packageName == VALIDATION_PACKAGE) preparedAccount = true
+                if (packageName == READER_QA_VALIDATION_PACKAGE) preparedAccount = true
                 GlobalContext.get().get<DisplayCoreSettingsPreferenceManager>().update {
                     it.copy(
                         appTheme = if (dark) AppTheme.DARK else AppTheme.LIGHT,
@@ -249,7 +248,7 @@ class ReaderQaLauncherActivity : BaseActivity() {
     }
 
     private fun openValidationRoute(action: () -> Unit) {
-        if (packageName != VALIDATION_PACKAGE || !preparedAccount || openingValidationRoute ||
+        if (packageName != READER_QA_VALIDATION_PACKAGE || !preparedAccount || openingValidationRoute ||
             !openInbox.isEnabled || !hasWindowFocus()
         ) return
         openingValidationRoute = true
@@ -276,11 +275,14 @@ class ReaderQaLauncherActivity : BaseActivity() {
 
     @Suppress("DEPRECATION")
     private fun launchValidationCompose() {
-        check(packageName == VALIDATION_PACKAGE)
+        check(packageName == READER_QA_VALIDATION_PACKAGE)
         val component = ComponentName(this, MessageCompose::class.java)
         val info = packageManager.getActivityInfo(component, PackageManager.MATCH_DISABLED_COMPONENTS)
         check(info.packageName == packageName && info.applicationInfo.uid == Process.myUid() && !info.exported)
-        if (packageManager.getComponentEnabledSetting(component) != PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
+        val enabled = packageManager.getComponentEnabledSetting(component)
+        if (enabled != PackageManager.COMPONENT_ENABLED_STATE_ENABLED &&
+            (enabled != PackageManager.COMPONENT_ENABLED_STATE_DEFAULT || !info.enabled)
+        ) {
             packageManager.setComponentEnabledSetting(
                 component, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP,
             )

@@ -254,12 +254,14 @@ internal data class PagePalette(
         "card-sender-meta-media" -> "card-sender-meta-media"
         "rtl-plain" -> "rtl-plain"
         "rtl-newsletter" -> "rtl-newsletter"
-        "reader-qa-plain" -> "plain"
-        "reader-qa-html" -> "html"
-        "remote-image" -> "remote-image"
-        "forwarded-plain" -> "forwarded-plain"
-        "block-spacing" -> "block-spacing"
-        else -> if (uid != null && isReaderQaRecovery(uid)) "recovery" else null
+        else -> when {
+            BuildConfig.READER_QA_PACKAGE != READER_QA_VALIDATION_PACKAGE -> null
+            uid == "reader-qa-plain" -> "plain"
+            uid == "reader-qa-html" -> "html"
+            uid == "remote-image" || uid == "forwarded-plain" || uid == "block-spacing" -> uid
+            uid != null && isReaderQaRecovery(uid) -> "recovery"
+            else -> null
+        }
     }
     val requiresExactRequest get() = archive || messageTag != null
 
@@ -267,7 +269,7 @@ internal data class PagePalette(
         .put("kind", if (reference != null) "reader" else if (archive) "archive" else "inbox")
         .put("fixtureFolder", if (archive) "archive" else "inbox")
         .put("syntheticMessage", messageTag ?: JSONObject.NULL)
-        .put("readerState", readerState?.json() ?: JSONObject.NULL)
+        .apply { readerState?.let { put("readerState", it.json()) } }
         .put("rootVisibleBoundsPx", JSONArray(listOf(bounds.left, bounds.top, bounds.right, bounds.bottom)))
         .put("paintedDarkestArgb", if (paintedRange == 0L) JSONObject.NULL else (paintedRange ushr 32).toInt().argb32())
         .put("paintedLightestArgb", if (paintedRange == 0L) JSONObject.NULL else paintedRange.toInt().argb32())
@@ -382,7 +384,9 @@ private fun ReaderQaHomeActivity.observeWindowPalette(decor: View, includeReader
         if (!page.getGlobalVisibleRect(bounds) || bounds.isEmpty) return@runCatching null
         PagePalette(page, reference, page.context.observePalette(page),
             (page.background as? NoiseDrawable)?.paintedTextSurface ?: 0L, archive, bounds,
-            if (includeReaderState && reference != null) ReaderVisualState.observe(page) else null)
+            if (includeReaderState && reference != null && packageName == READER_QA_VALIDATION_PACKAGE) {
+                ReaderVisualState.observe(page)
+            } else null)
     }.getOrNull()
     return WindowPalette(activityPalette, pagePalette)
 }
