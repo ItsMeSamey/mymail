@@ -100,7 +100,7 @@ class McpReaderFormatOwnerTest : LegacyMailRobolectricTest() {
             whenever(root.isAttachedToWindow).thenReturn(true)
             whenever(root.isShown).thenReturn(true)
             whenever(root.hasWindowFocus()).thenReturn(true)
-            whenever(top.isSelectedReader).thenReturn { true }
+            whenever<() -> Boolean>(top.isSelectedReader).thenReturn { true }
             whenever(top.hasDisplayedMessageBody()).thenReturn(true)
 
             var renderPlain = false
