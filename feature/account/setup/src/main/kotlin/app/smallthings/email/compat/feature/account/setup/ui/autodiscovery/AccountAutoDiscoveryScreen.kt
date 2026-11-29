@@ -99,7 +99,7 @@ internal fun AccountAutoDiscoveryScreen(
         context,
         screen.label(context.getString(R.string.account_setup_auto_discovery_result_approval_checkbox_label)),
         null,
-        NativeMaterialSwitchView(context, screen.environment.colors.switchPalette),
+        NativeMaterialSwitchView(context, screen.environment.colors),
         onChanged = { viewModel.event(Event.ResultApprovalChanged(it)) },
     )
     val approvalGroup = groupRecipe.create(context).apply {
@@ -134,7 +134,7 @@ internal fun AccountAutoDiscoveryScreen(
         groupRecipe.bind(summary, environment.colors)
         groupRecipe.bind(approvalGroup, environment.colors)
         approval.bindToggle(viewModel.state.value.configurationApproved.value == true, true,
-            environment.textDensity.density, environment.colors.ink, environment.colors.switchPalette)
+            environment.colors, environment.textDensity.density)
         approvalError.setTextColor(environment.colors.error)
         passwordToggle.bind(context.getString(if (passwordVisible) R.string.account_setup_native_hide_password
             else R.string.account_setup_native_show_password), true, environment.colors.buttonPalette)
@@ -195,7 +195,7 @@ internal fun AccountAutoDiscoveryScreen(
         approvalGroup.visibility = if (needsApproval) View.VISIBLE else View.GONE
         val environment = screen.environment
         approval.bindToggle(state.configurationApproved.value == true, true,
-            environment.textDensity.density, environment.colors.ink, environment.colors.switchPalette)
+            environment.colors, environment.textDensity.density)
         val error = state.configurationApproved.error?.toAutoDiscoveryValidationErrorString(context.resources)
         approvalError.text = error
         approvalError.visibility = if (needsApproval && error != null) View.VISIBLE else View.GONE

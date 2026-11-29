@@ -82,7 +82,7 @@ internal class ReverbPreferenceSheet(
                 sheet.context,
                 label,
                 null,
-                NativeMaterialSwitchView(sheet.context, initial.colors.switchPalette),
+                NativeMaterialSwitchView(sheet.context, initial.colors),
                 onChanged = { checked ->
                     if (!closed && sheet.acceptsContentActions && preference.isEnabled) {
                         val changed = if (checked) pending.add(id) else pending.remove(id)
@@ -172,7 +172,7 @@ internal class ReverbPreferenceSheet(
         timePicker?.apply { bindEnabled(preference.isEnabled); bindAppearance() }
         toggleLabels.forEach { it.setTextColor(ui.colors.ink) }
         toggleRows.forEach { (id, row) ->
-            row.bindToggle(id in pending, preference.isEnabled, ui.textDensity.density, ui.colors.ink, ui.colors.switchPalette)
+            row.bindToggle(id in pending, preference.isEnabled, ui.colors, ui.textDensity.density)
         }
         buttons.forEach {
             it.bindTypography(ui.textDensity, ui.fontResolver)

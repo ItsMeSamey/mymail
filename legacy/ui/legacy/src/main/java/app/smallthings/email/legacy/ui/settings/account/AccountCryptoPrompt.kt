@@ -140,11 +140,11 @@ class AccountCryptoPrompt(anchor: View, title: String, onDismiss: Runnable) : Au
             val ui = dialog.context.reverbUiEnvironment()
             title.setTypography(ui.appearance.typography[NativeTypographyRole.BODY_LARGE], ui.textDensity, ui.fontResolver)
             title.animateTextColor(ui.colors.settingsControls.content)
-            row.bindToggle(current, true, ui.textDensity.density, ui.colors.ink, ui.colors.switchPalette)
+            row.bindToggle(current, true, ui.colors, ui.textDensity.density)
         }
         row = NativeToggleRow(
             dialog.context, title, null,
-            NativeMaterialSwitchView(dialog.context, initial.colors.switchPalette),
+            NativeMaterialSwitchView(dialog.context, initial.colors),
             onChanged = { value ->
                 if (!closed && dialog.acceptsContentActions) {
                     current = value

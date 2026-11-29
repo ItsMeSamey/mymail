@@ -55,7 +55,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.SQLiteMode
+import org.robolectric.util.ReflectionHelpers
 import org.robolectric.shadows.ShadowChoreographer
+import smallthingz.ui.components.NativeMaterialSwitchView
 import smallthingz.ui.components.NativeDropdown
 import smallthingz.ui.components.NativeSegmentedChoice
 import smallthingz.ui.components.NativeSegmentedControl
@@ -128,6 +130,40 @@ class NativeSettingsPreferencesTest {
         assertNull(restored.validate())
         assertTrue(drafts.isEmpty())
         restored.close()
+    }
+
+    @Test
+    fun `toggle retains the native track and thumb surface when the window changes theme`() {
+        val activity = controller.get()
+        activity.setTheme(app.smallthings.email.compat.core.ui.legacy.theme2.common.R.style.Theme2_Main_Light)
+        var writes = 0
+        val preference = ReverbSwitchPreference(activity).apply {
+            title = "Sync"
+            onPreferenceChangeListener = Preference.OnPreferenceChangeListener { _, _ -> writes++; true }
+        }
+        val holder = bind(preference)
+        val row = descendants(holder.itemView).filterIsInstance<NativeToggleRow>().single()
+        val mark = descendants(row).filterIsInstance<NativeMaterialSwitchView>().single()
+        fun verifyWindowSurface(dark: Boolean): Any {
+            val environment = activity.reverbUiEnvironment()
+            assertEquals(dark, environment.darkTheme)
+            val expected = checkNotNull(ReflectionHelpers.getField<Any?>(environment.colors, "surfacePreset"))
+            assertEquals(expected, ReflectionHelpers.getField<Any?>(mark, "surfacePreset"))
+            assertEquals(environment.colors.switchPalette, ReflectionHelpers.getField<Any>(mark, "boundPalette"))
+            assertNotNull(ReflectionHelpers.getField<Any?>(mark, "trackGrain"))
+            assertNotNull(ReflectionHelpers.getField<Any?>(mark, "thumbGrain"))
+            return expected
+        }
+        val light = verifyWindowSurface(dark = false)
+        activity.setTheme(app.smallthings.email.compat.core.ui.legacy.theme2.common.R.style.Theme2_Main_Dark)
+        preference.onBindViewHolder(holder)
+        assertSame(row, descendants(holder.itemView).filterIsInstance<NativeToggleRow>().single())
+        assertSame(mark, descendants(row).filterIsInstance<NativeMaterialSwitchView>().single())
+        assertNotEquals(light, verifyWindowSurface(dark = true))
+        assertEquals(0, writes)
+        assertTrue(row.performClick())
+        assertTrue(preference.isChecked)
+        assertEquals(1, writes)
     }
 
     @Test

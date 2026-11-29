@@ -181,7 +181,7 @@ internal class NativeSettingsExportView(
         private val title = paragraph(NativeTypographyRole.BODY_LARGE)
         private val detail = if (account) paragraph(NativeTypographyRole.BODY_MEDIUM) else null
         private val row = NativeToggleRow(
-            context, title, detail, NativeMaterialSwitchView(context, ui.colors.switchPalette),
+            context, title, detail, NativeMaterialSwitchView(context, ui.colors),
             onChanged = { checked ->
                 bound?.takeIf { state.isSettingsListEnabled }?.let {
                     dispatch(SettingsExportContract.Event.OnSettingsItemSelectionChange(it.stableId, checked))
@@ -220,8 +220,7 @@ internal class NativeSettingsExportView(
             detail?.setTypography(appearance.typography[NativeTypographyRole.BODY_MEDIUM], ui.textDensity, ui.fontResolver)
             detail?.animateTextColor(ui.colors.settingsControls.muted)
             bound?.let {
-                row.bindToggle(it.selected, state.isSettingsListEnabled, ui.textDensity.density,
-                    ui.colors.ink, ui.colors.switchPalette)
+                row.bindToggle(it.selected, state.isSettingsListEnabled, ui.colors, ui.textDensity.density)
             }
         }
 

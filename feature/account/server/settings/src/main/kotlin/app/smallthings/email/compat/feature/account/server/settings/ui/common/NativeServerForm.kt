@@ -225,12 +225,12 @@ internal class NativeServerForm(
 
     inner class Toggle(private val labelView: NativeText, changed: (Boolean) -> Unit) :
         NativeToggleRow(this@NativeServerForm.context, labelView, null,
-            NativeMaterialSwitchView(this@NativeServerForm.context, ui.colors.switchPalette),
+            NativeMaterialSwitchView(this@NativeServerForm.context, ui.colors),
             onChanged = { value -> if (!binding) changed(value) }) {
         var isChecked: Boolean = false
             set(value) { field = value; bindAppearance() }
         init { bindAppearance() }
-        fun bindAppearance() = bindToggle(isChecked, isEnabled, ui.textDensity.density, ui.colors.ink, ui.colors.switchPalette)
+        fun bindAppearance() = bindToggle(isChecked, isEnabled, ui.colors, ui.textDensity.density)
     }
 
     fun certificate(currentAlias: () -> String?, changed: (String?) -> Unit): Field {

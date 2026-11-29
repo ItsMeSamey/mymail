@@ -71,7 +71,7 @@ internal class NativeArchiveFolderDialogView(
     private val actionSemantics = mutableListOf<AutoCloseable>()
     private val doNotShow = NativeToggleRow(context,
         context.listText(context.getString(R.string.setup_archive_folder_dialog_dont_show_again)),
-        null, NativeMaterialSwitchView(context, ui.colors.switchPalette),
+        null, NativeMaterialSwitchView(context, ui.colors),
         onChanged = { checked ->
             if (admitted() && state is State.EmailCantBeArchived) dispatch(Event.OnDoNotShowDialogAgainChanged(checked))
         })
@@ -161,8 +161,7 @@ internal class NativeArchiveFolderDialogView(
     }
 
     private fun bindToggle(next: State) {
-        doNotShow.bindToggle(next.isDoNotShowDialogAgainChecked, started, ui.textDensity.density,
-            ui.colors.ink, ui.colors.switchPalette)
+        doNotShow.bindToggle(next.isDoNotShowDialogAgainChecked, started, ui.colors, ui.textDensity.density)
     }
 
     private fun bindActions(next: State) {
