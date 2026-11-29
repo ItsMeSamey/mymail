@@ -31,7 +31,15 @@ open class ReverbDropdownPreference @JvmOverloads constructor(
     attrs: AttributeSet? = null,
     defStyleAttr: Int = androidx.preference.R.attr.dialogPreferenceStyle,
     defStyleRes: Int = 0,
-) : ReverbListPreference(context, attrs, defStyleAttr, defStyleRes)
+) : ReverbListPreference(context, attrs, defStyleAttr, defStyleRes) {
+    internal var boundChoiceVersion: Any? = null
+        set(version) {
+            if (field == version) return
+            field = version
+            notifyChanged()
+        }
+    internal var onBoundChoice: ((Any, String) -> Unit)? = null
+}
 
 open class ReverbCheckBoxPreference @JvmOverloads constructor(
     context: Context, attrs: AttributeSet? = null,
@@ -333,10 +341,17 @@ private class ReverbPreferenceContent(
         val selected = preference as? ListPreference ?: return
         val id = choice.id ?: return
         if (!isAttachedToWindow || !isShown || !selected.isEnabled || !selected.isSelectable ||
-            id == selected.value || selected.entryValues.none { it.toString() == id }
+            selected.entryValues.none { it.toString() == id }
         ) return
-        // An owner update can reach the preference before RecyclerView rebinds its open field.
-        if (dropdownContent?.selected?.id == selected.value && selected.callChangeListener(id)) {
+        val onBoundChoice = (selected as? ReverbDropdownPreference)?.onBoundChoice
+        val openingVersion = choice.version
+        if (openingVersion != null) {
+            // A versioned option cannot become an ordinary preference write after its owner is retired.
+            if (onBoundChoice != null && selected.callChangeListener(id)) onBoundChoice(openingVersion, id)
+        } else if (onBoundChoice == null && id != selected.value &&
+            dropdownContent?.selected?.id == selected.value && selected.callChangeListener(id)
+        ) {
+            // An owner update can reach the preference before RecyclerView rebinds its open field.
             selected.value = id
         }
         if (isAttachedToWindow && preference === selected) bind(selected, actionOnly, dropdownOwner)
@@ -347,10 +362,13 @@ private class ReverbPreferenceContent(
             entryValues.none { it.toString() == value } ||
             key == "post_remove_navigation" || key == "post_mark_as_unread_navigation"
 
-    private data class PreferenceChoice(val id: String?, val label: String)
+    private data class PreferenceChoice(val id: String?, val label: String, val version: Any?)
 
     private fun ListPreference.dropdownContent(): DropdownContent<PreferenceChoice>? {
-        val options = entryValues.zip(entries) { id, label -> PreferenceChoice(id.toString(), label.toString()) }
+        val preference = this as? ReverbDropdownPreference
+        val version = preference?.boundChoiceVersion
+        if (preference?.onBoundChoice != null && version == null) return null
+        val options = entryValues.zip(entries) { id, label -> PreferenceChoice(id.toString(), label.toString(), version) }
             .distinctBy(PreferenceChoice::id)
         if (options.isEmpty()) return null
         val current = options.find { it.id == value }
@@ -359,6 +377,7 @@ private class ReverbPreferenceContent(
         val selected = current ?: PreferenceChoice(
             value,
             summary?.toString()?.takeIf(String::isNotBlank) ?: context.getString(androidx.preference.R.string.not_set),
+            version,
         )
         return DropdownContent(title?.toString().orEmpty(), selected, options, PreferenceChoice::label)
     }
