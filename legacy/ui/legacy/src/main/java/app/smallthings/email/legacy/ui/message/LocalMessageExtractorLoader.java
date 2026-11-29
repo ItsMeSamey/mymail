@@ -82,7 +82,7 @@ public class LocalMessageExtractorLoader extends AsyncTaskLoader<MessageViewInfo
         try {
             if (readerQaTrace != null) readerQaTrace.mark("extract-worker-start");
             ReaderHtmlCache.Message owner = messageViewInfoExtractor.beginReaderDocument(message, sourceGeneration);
-            if (owner != null && readerQaTrace != null) {
+            if (owner != null && readerQaTrace != null && readerQaTrace.getHasPhaseObserver()) {
                 owner = owner.withQaObserver(phase -> {
                     readerQaTrace.mark(phase);
                     return kotlin.Unit.INSTANCE;
@@ -118,6 +118,10 @@ public class LocalMessageExtractorLoader extends AsyncTaskLoader<MessageViewInfo
     protected void onReset() {
         if (projectionSlot != null) projectionSlot.retire();
         super.onReset();
+    }
+
+    public long sourceGenerationForHandlerQa(MessageViewInfo result) {
+        return messageViewInfo == result && result.message == message ? sourceGeneration : -1L;
     }
 
     public boolean isCreatedFor(LocalMessage localMessage, MessageCryptoAnnotations messageCryptoAnnotations,

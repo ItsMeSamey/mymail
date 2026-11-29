@@ -713,7 +713,7 @@ class MessageTopView(
         val trace = readerQaTrace
         view.onDocumentReadyForDraw = {
             if (ownsBody()) {
-                val coverWasVisible = trace != null && pendingCover?.visibility == VISIBLE
+                val coverWasVisible = trace?.hasPhaseObserver == true && pendingCover?.visibility == VISIBLE
                 onDocumentReadyForDraw?.invoke()
                 retirePendingBody()
                 trace?.mark(if (coverWasVisible) "selected-cover-retired" else "selected-cover-already-hidden")

@@ -411,6 +411,8 @@ val fixtureBuildType = if (releaseReaderCohort) "benchmarkDelivery" else "visual
 
 // Ordinary launcher QA is a separately opted-in local APK, independent of instrumentation.
 val readerUiQa = providers.gradleProperty("readerUiQa").map(String::toBooleanStrict).orElse(false).get()
+val readerUiQaC198 = providers.gradleProperty("readerUiQaC198").map(String::toBooleanStrict).orElse(false).get()
+require(!readerUiQaC198 || readerUiQa) { "readerUiQaC198 requires readerUiQa" }
 require(!readerUiQa || !(releaseReaderCohort || buildOptimizedDelivery || optimizeVisual || optimizeDebug ||
     unsignedDebug || testCoverageEnabled || visualQaSuffix.isNotEmpty())) {
     "readerUiQa is an independent Foss-only QA build"
@@ -447,9 +449,12 @@ android {
         buildTypes.create("readerUiQa") {
             initWith(buildTypes.getByName("debug"))
             matchingFallbacks += "release"
-            applicationIdSuffix = ".readerqa"
-            buildConfigField("String", "OAUTH_REDIRECT_SCHEME", "\"app.smallthings.email.readerqa.disabled\"")
-            manifestPlaceholders["oauthRedirectScheme"] = "app.smallthings.email.readerqa.disabled"
+            val qaSuffix = if (readerUiQaC198) ".readerqa.c198" else ".readerqa"
+            val qaPackage = "app.smallthings.email$qaSuffix"
+            applicationIdSuffix = qaSuffix
+            buildConfigField("String", "READER_QA_PACKAGE", "\"$qaPackage\"")
+            buildConfigField("String", "OAUTH_REDIRECT_SCHEME", "\"$qaPackage.disabled\"")
+            manifestPlaceholders["oauthRedirectScheme"] = "$qaPackage.disabled"
             isDebuggable = true
             isMinifyEnabled = false
             isShrinkResources = false

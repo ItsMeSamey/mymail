@@ -14,23 +14,38 @@ object ReaderOpenQaTrace {
     class Trace internal constructor(
         private val selection: Any?,
         val includesPassiveDocumentReceipts: Boolean = false,
-        private val observer: ReaderQaObserver,
+        private val observer: ReaderQaObserver?,
+        val handlerTiming: ReaderHandlerQaTiming? = null,
     ) {
-        fun mark(phase: String) = markAt(phase, System.nanoTime())
+        val hasPhaseObserver: Boolean get() = observer != null
 
-        internal fun markAt(phase: String, nanos: Long) = observer(selection, phase, null, null, nanos)
+        fun mark(phase: String) {
+            observer?.invoke(selection, phase, null, null, System.nanoTime())
+        }
+
+        internal fun markAt(phase: String, nanos: Long) {
+            observer?.invoke(selection, phase, null, null, nanos)
+        }
 
         @MainThread
-        fun markWebView(phase: String, web: WebView) = markWebView(phase, web, System.nanoTime())
+        fun markWebView(phase: String, web: WebView) {
+            observer?.invoke(selection, phase, web, null, System.nanoTime())
+        }
 
         @MainThread
-        fun markWebView(phase: String, web: WebView, observedAtNanos: Long) =
-            observer(selection, phase, web, null, observedAtNanos)
+        fun markWebView(phase: String, web: WebView, observedAtNanos: Long) {
+            observer?.invoke(selection, phase, web, null, observedAtNanos)
+        }
 
         @MainThread
-        fun documentFence(web: WebView, isCurrentDocument: () -> Boolean) =
-            observer(selection, "production-visual-fence", web, isCurrentDocument, System.nanoTime())
+        fun documentFence(web: WebView, isCurrentDocument: () -> Boolean) {
+            observer?.invoke(selection, "production-visual-fence", web, isCurrentDocument, System.nanoTime())
+        }
     }
+
+    @MainThread
+    fun handlerTrace(timing: ReaderHandlerQaTiming): Trace? =
+        if (observer == null && pendingSelection == null) Trace(null, observer = null, handlerTiming = timing) else null
 
     @MainThread
     fun observeForQa(observer: ReaderQaObserver?) = observeForQa(false, observer)

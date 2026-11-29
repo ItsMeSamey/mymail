@@ -1,6 +1,7 @@
 package app.smallthings.email.legacy.ui.messageview
 
 import app.smallthings.email.compat.html.cleaner.ReaderEmptyBody
+import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
 import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.content.ActivityNotFoundException
@@ -20,6 +21,7 @@ import android.view.View
 import android.view.ViewStub
 import android.view.ViewGroup
 import android.webkit.WebView
+import app.smallthings.email.core.android.common.view.ReaderHandlerQaTiming
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
 import android.webkit.WebView.HitTestResult
 import android.widget.LinearLayout
@@ -608,27 +610,65 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         fun isCurrent() = !released && documentGeneration == generation
         val trace = readerQaTrace
         trace?.mark("document-bind-start")
+        val bindTiming = trace?.handlerTiming
+        val selectedDocument = bindTiming?.beginDocument(
+            generation, this, messageContentView, displayedMessage, htmlText, currentAttachmentResolver,
+        )
         var dispatchReturned = false
         var promotedDuringBind = false
         val onCommit: () -> Unit = committed@{
             if (!isCurrent()) return@committed
             val committedUrl = messageContentView.committedReaderDocumentUrl ?: return@committed
+            val timing = trace?.handlerTiming
+            val qaDocument = timing?.documentForGeneration(generation)
+            if (qaDocument != null && timing != null) {
+                val commitNanos = System.nanoTime()
+                val renderer = messageContentView
+                timing.documentCommitted(
+                    qaDocument, renderer.readerDispatchSerialForQa, renderer.readerWindowAttachCountForQa,
+                    ReaderHtmlCache.shared.currentGeneration(), committedUrl, renderer.confirmingPlainPromotion,
+                    commitNanos, renderer.isAttachedToWindow && renderer.hasWindowFocus() &&
+                        timing.matchesWindow(renderer.windowToken) &&
+                        qaDocument.matches(
+                            documentGeneration, this, renderer, displayedMessage, currentHtmlText, currentAttachmentResolver,
+                        ),
+                )
+            }
             fun ownsDocument() = isCurrent() && messageContentView.committedReaderDocumentUrl == committedUrl
             if (!dispatchReturned && messageContentView.confirmingPlainPromotion) {
                 promotedDuringBind = true
                 trace?.mark("selected-existing-document-scheduled")
             }
             trace?.mark(if (messageContentView.confirmingPlainPromotion) "selected-existing-document" else "matching-document-commit")
+            if (qaDocument != null && timing?.preCommitActive == true) {
+                val renderer = messageContentView
+                val visibility = renderer.visibility
+                val shown = renderer.isShown
+                val stableLayout = renderer.isLaidOut && !renderer.isLayoutRequested
+                val positiveSize = renderer.width > 0 && renderer.height > 0
+                val covered = !exposedForPresentation()
+                timing.noteFenceRequest(qaDocument, ReaderHandlerQaTiming.FenceRequest(
+                    System.nanoTime(), visibility, shown, stableLayout, positiveSize, covered,
+                ))
+            }
             // The visual fence includes the committed DOM without waiting for remote resource completion.
             messageContentView.postVisualStateCallback(generation, object : WebView.VisualStateCallback() {
                 override fun onComplete(requestId: Long) {
-                    if (requestId != generation || !ownsDocument()) return
+                    val timing = trace?.handlerTiming
+                    val fenceArrival = if (timing == null || timing.result != null) 0L else System.nanoTime()
+                    val qaDocument = timing?.documentForGeneration(generation)
+                    if (requestId != generation || !ownsDocument()) {
+                        if (qaDocument != null) timing?.invalidate(ReaderHandlerQaTiming.Reason.FENCE_UNOWNED)
+                        return
+                    }
                     val promoted = messageContentView.confirmingPlainPromotion
                     if (messageContentView.promotionInvalidated()) {
+                        if (qaDocument != null) timing?.invalidate(ReaderHandlerQaTiming.Reason.FENCE_UNOWNED)
                         trace?.mark("selected-existing-document-fence-rejected")
                         refreshDisplayedContent()
                         return
                     }
+                    val selectedAtArrival = qaDocument != null && selectedForPresentation()
                     if (promoted) trace?.mark("selected-existing-document-fence")
                     if (waitingForSelectedFrame) {
                         waitingForSelectedFrame = false
@@ -636,7 +676,27 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
                         messageContentView.visibility = VISIBLE
                     }
                     onDocumentReadyForDraw?.invoke()
-                    trace?.documentFence(messageContentView, ::ownsDocument)
+                    val acceptedAt = if (qaDocument == null) 0L else System.nanoTime()
+                    if (trace?.hasPhaseObserver == true) trace.documentFence(messageContentView, ::ownsDocument)
+                    if (qaDocument != null && timing != null) {
+                        val renderer = messageContentView
+                        val selectedAndExposed = selectedForPresentation() && exposedForPresentation() &&
+                            renderer.windowVisibility == VISIBLE && renderer.isShown && renderer.isLaidOut &&
+                            !renderer.isLayoutRequested && renderer.width > 0 && renderer.height > 0 &&
+                            renderer.getGlobalVisibleRect(android.graphics.Rect())
+                        timing.visualFenceAccepted(
+                            qaDocument, renderer.readerDispatchSerialForQa, renderer.readerWindowAttachCountForQa,
+                            ReaderHtmlCache.shared.currentGeneration(), renderer.committedReaderDocumentUrl, promoted,
+                            fenceArrival, acceptedAt,
+                            ownsDocument() && renderer.isAttachedToWindow && renderer.hasWindowFocus() &&
+                                timing.matchesWindow(renderer.windowToken) &&
+                                qaDocument.matches(
+                                    documentGeneration, this@MessageContainerView, renderer, displayedMessage,
+                                    currentHtmlText, currentAttachmentResolver,
+                                ),
+                            selectedAtArrival, selectedAndExposed,
+                        )
+                    }
                     armFrame = {
                         val renderer = messageContentView
                         val observer = renderer.viewTreeObserver
@@ -768,7 +828,17 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
                 }
             })
         }
-        if (projection == null) {
+        if (selectedDocument != null && bindTiming?.preCommitActive == true) {
+            val probe = MessageWebView.ReaderSubmitForQa { renderer, serial, attachCount, url, entered, returned ->
+                bindTiming.noteSelectedSubmit(
+                    selectedDocument, serial, attachCount, url, entered, returned,
+                    isCurrent() && renderer.isAttachedToWindow && bindTiming.matchesWindow(renderer.windowToken) &&
+                        selectedDocument.matches(documentGeneration, this, renderer, displayedMessage,
+                            currentHtmlText, currentAttachmentResolver),
+                )
+            }
+            messageContentView.displayReaderDocumentForQa(htmlText, currentAttachmentResolver, projection, trace, probe, onCommit)
+        } else if (projection == null) {
             messageContentView.displayReaderDocument(htmlText, currentAttachmentResolver, onCommit)
         } else {
             messageContentView.displayPreparedReaderDocument(htmlText, currentAttachmentResolver, projection, trace, onCommit)
@@ -881,6 +951,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
 
     internal fun release() {
         if (released) return
+        readerQaTrace?.handlerTiming?.invalidate(ReaderHandlerQaTiming.Reason.INTERRUPTED)
         released = true
         pauseFrame()
         armFrame = null

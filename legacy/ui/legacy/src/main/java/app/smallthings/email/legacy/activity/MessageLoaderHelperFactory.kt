@@ -15,6 +15,7 @@ import androidx.fragment.app.FragmentManager
 import androidx.loader.app.LoaderManager
 import app.smallthings.email.legacy.activity.MessageLoaderHelper.MessageLoaderCallbacks
 import app.smallthings.email.legacy.mailstore.MessageViewInfoExtractorFactory
+import app.smallthings.email.legacy.ui.messageview.ReaderDecodeQa
 import app.smallthings.email.legacy.ui.message.LocalMessageLoader.InitialRead
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.core.android.account.LegacyAccount
@@ -107,8 +108,11 @@ class MessageLoaderHelperFactory(
     )
 
     /** Only bounded fully cached text bodies are eligible for offline swipe display. */
-    internal suspend fun neighborDocument(reference: MessageReference, databaseId: Long, generation: Long): NeighborDocument? =
+    internal suspend fun neighborDocument(
+        reference: MessageReference, databaseId: Long, generation: Long, decodeForQa: ReaderDecodeQa? = null,
+    ): NeighborDocument? =
         withContext(readerPreparation) {
+            decodeForQa?.started()
             if (!canPrepareSelectedReaderHtml(reference.accountId, generation)) return@withContext null
             val folder = localStoreProvider.existingInstance(reference.accountId)?.getFolder(reference.folderId)
                 ?: return@withContext null
@@ -152,9 +156,11 @@ class MessageLoaderHelperFactory(
         expectedDatabaseId: Long? = null,
         includePlainText: Boolean = false,
         onPressedPlain: ((String, PreparedReaderImagePolicy) -> Unit)? = null,
+        decodeForQa: ReaderDecodeQa? = null,
         onImagePolicy: ((PreparedReaderImagePolicy) -> Unit)?,
     ): Long? {
         return withContext(readerPreparation) {
+            decodeForQa?.started()
             val job = currentCoroutineContext().job
             try {
                 if (!canPrepareSelectedReaderHtml(reference.accountId, sourceGeneration)) return@withContext null
