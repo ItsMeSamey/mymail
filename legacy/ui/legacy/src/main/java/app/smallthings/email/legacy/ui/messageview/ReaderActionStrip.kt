@@ -5,6 +5,8 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.core.content.ContextCompat
+import app.smallthings.email.compat.core.ui.legacy.designsystem.R as DesignSystemR
 import app.smallthings.email.core.ui.nativeui.NativeXmlButton
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.ui.R
@@ -28,7 +30,10 @@ internal class ReaderActionStrip(
 
     val reply = action(R.string.reply_action).apply { id = R.id.reader_footer_reply }
     val forward = action(R.string.forward_action).apply { id = R.id.reader_footer_forward }
-    val images = action(R.string.message_view_show_remote_images_action).apply { id = R.id.reader_footer_images }
+    val images = action(R.string.message_view_show_remote_images_action).apply {
+        id = R.id.reader_footer_images
+        setLeadingIcon(ContextCompat.getDrawable(context, DesignSystemR.drawable.ic_image)?.mutate())
+    }
     private val alternatives = object : FrameLayout(context), NativeMergedActionChild {
         override val actionMinimumWidthPx get() = maxOf(forward.actionMinimumWidthPx, images.actionMinimumWidthPx)
         override fun joinActionSurface() {

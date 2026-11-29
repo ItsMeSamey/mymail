@@ -571,7 +571,7 @@
     <string name="size_format_gigabytes">%.1f GB</string>
     <string name="debug_export_logs_failure">Export failed.</string>
     <string name="notification_action_delete_all">Delete All</string>
-    <string name="message_view_show_remote_images_action">Show remote images</string>
+    <string name="message_view_show_remote_images_action">Load images</string>
     <string name="privacy_preferences">Privacy</string>
     <string name="account_settings_autodownload_message_size_256">256 KiB</string>
     <string name="settings_export_share_button">Share</string>

@@ -349,7 +349,7 @@ class CompactReaderBehaviorTest {
                     }) {
                         val page = pageWith(R.id.subject, PerfMail.BLOCKEDIMAGE.subject)
                         val web = page?.findViewById<MessageWebView>(R.id.message_content)
-                        val cover = page?.findViewById<View>(R.id.reader_pending_excerpt)
+                        val cover = page?.findViewById<View>(R.id.reader_pending_body_cover)
                         val consent = page?.findViewById<NativeXmlButton>(actionId)
                         val document = web?.committedReaderDocumentUrl
                         missing = buildList {
@@ -619,7 +619,7 @@ class CompactReaderBehaviorTest {
                         val subject = page?.findViewById<TextView>(R.id.subject)
                         val sender = page?.findViewById<TextView>(R.id.from)
                         val slot = page?.findViewById<View>(R.id.reader_body_slot)
-                        val cover = page?.findViewById<TextView>(R.id.reader_pending_excerpt)
+                        val cover = page?.findViewById<TextView>(R.id.reader_pending_body_cover)
                         val clipped = Rect()
                         val exposedWidth = if (page?.getGlobalVisibleRect(clipped) == true) clipped.width() else 0
                         val renderers = page?.descendants?.filterIsInstance<MessageWebView>()?.toList().orEmpty()
@@ -635,8 +635,7 @@ class CompactReaderBehaviorTest {
                             append(" originHeading=${heading("fixture@example.invalid") != null} targetHeading=${heading(nextSender) != null}")
                             append(" menuPresent=${currentMenu != null} menuSame=${currentMenu != null && currentMenu === retainedConsentMenu}")
                             append(" popup=${toolbar.isOverflowMenuShowing} badge=${hasAccountBadge(page)} inline=${hasInlineConsent(page)}")
-                            append(" cover=${visible(cover)} plainExcerpt=${cover?.text?.toString() == plainBranch}")
-                            append(" htmlExcerpt=${cover?.text?.toString() == nextBody}")
+                            append(" cover=${visible(cover)} coverHasText=${!cover?.text.isNullOrEmpty()}")
                             append(" acquired=${spareCheckouts - beforeCheckouts} resets=${spareResetsCommitted - beforeResets}")
                             if (footer) {
                                 val action = page?.findViewById<View>(actionId)
@@ -687,6 +686,8 @@ class CompactReaderBehaviorTest {
                                 toolbar.isOverflowMenuShowing)) return null
                         if (fallback && page.findViewById<View>(footerId) != null) return null
                         val consent = if (externalImageNeighbor && !overflowConsent) consentOn(page) else null
+                        val cover = page.findViewById<TextView>(R.id.reader_pending_body_cover) ?: return null
+                        if (!cover.text.isNullOrEmpty()) return null
                         val visibleRenderers = page.descendants.filterIsInstance<MessageWebView>().filter(::visible).toList()
                         if (observesPassiveRenderer && visibleRenderers.size > 1) return null
                         val web = visibleRenderers.singleOrNull()
@@ -695,23 +696,18 @@ class CompactReaderBehaviorTest {
                             if (!web.settings.blockNetworkLoads) return null
                             if (requireOwnedDocument && !ownsHeldDocumentUrl(web, document)) return null
                             if (observesPassiveRenderer && (web.parent !== page.findViewById<View>(R.id.reader_body_slot) ||
-                                    visible(page.findViewById(R.id.reader_pending_excerpt)))) return null
+                                    visible(cover))) return null
                             return PendingReader(page, readerGeometry(page, web), web, consent, document)
                         }
-                        // Find the body text without depending on a resource absent from the baseline.
-                        val preview = page.descendants.filterIsInstance<TextView>().singleOrNull {
-                            visible(it) && (multipartMode == null || it.id == R.id.reader_pending_excerpt) &&
-                                (it.text.toString() == nextBody ||
-                                multipartMode != null && it.text.toString() == plainBranch)
-                        } ?: return null
+                        if (!visible(cover) || cover.importantForAccessibility != View.IMPORTANT_FOR_ACCESSIBILITY_NO) return null
                         val coverBounds = Rect()
                         val viewportBounds = Rect()
                         val viewport = page.findViewById<View>(R.id.message_scrollview)
-                        if (!preview.getGlobalVisibleRect(coverBounds) ||
+                        if (!cover.getGlobalVisibleRect(coverBounds) ||
                             !viewport.getGlobalVisibleRect(viewportBounds) ||
                             coverBounds.bottom != viewportBounds.bottom
                         ) return null
-                        return PendingReader(page, readerGeometry(page, preview), null, consent)
+                        return PendingReader(page, readerGeometry(page, cover), null, consent)
                     }
                     fun readRequiredPending(requireOwnedDocument: Boolean = true): PendingReader? =
                         readPending(requireOwnedDocument)?.takeIf { pending ->
@@ -934,7 +930,7 @@ class CompactReaderBehaviorTest {
                             .singleOrNull(::visible) === web
                         web != null && document != null && visible(web) && web.url == document && web.progress == 100 &&
                             exclusive && web.contentHeight > 0 && heading(nextSender) != null &&
-                            !visible(it.findViewById(R.id.reader_pending_excerpt))
+                            !visible(it.findViewById(R.id.reader_pending_body_cover))
                     } }
                     val activeDocument = verifyBody(c, home, next, nextBody, excludedMarkers = when {
                         multipartMode != null -> listOf(plainBranch, PerfMail.BLOCKEDIMAGE.text)
@@ -944,7 +940,7 @@ class CompactReaderBehaviorTest {
                     val handoff = c.onMain {
                         val active = checkNotNull(next.findViewById<MessageWebView>(R.id.message_content))
                         when {
-                            pending.web == null -> "native-excerpt"
+                            pending.web == null -> "native-cover"
                             pending.web !== active -> "different-renderer"
                             else -> {
                                 check(active.committedReaderDocumentUrl == activeDocument && activeDocument != passiveDocument)
@@ -954,7 +950,7 @@ class CompactReaderBehaviorTest {
                     }
                     when (multipartMode) {
                         "passive-handoff" -> check(handoff == "same-renderer-fresh-document")
-                        "baseline-native" -> check(handoff == "native-excerpt")
+                        "baseline-native" -> check(handoff == "native-cover")
                     }
                     val (settled, selectedConsent) = c.onMain {
                         val web = checkNotNull(next.findViewById<MessageWebView>(R.id.message_content))

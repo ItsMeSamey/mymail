@@ -66,7 +66,7 @@ internal class SwipeDocumentPresentation(
                 (slot.left != bounds.left || slot.top != bounds.top || slot.right != bounds.right || viewport.height != bounds.bottom)) {
                 stopWatchingViewport()
                 renderer.visibility = View.INVISIBLE
-                slot.findViewById<View>(R.id.reader_pending_excerpt).visibility = View.VISIBLE
+                slot.findViewById<View>(R.id.reader_pending_body_cover).visibility = View.VISIBLE
                 changed()
             }
         }
@@ -105,7 +105,7 @@ internal class SwipeDocumentPresentation(
                 if (!released && !nativeFeedbackShown && current() && renderer.parent === slot &&
                     renderer.committedReaderDocumentUrl == url) {
                     fencedLayout = currentFencedLayout()
-                    slot.findViewById<View>(R.id.reader_pending_excerpt).visibility = View.INVISIBLE
+                    slot.findViewById<View>(R.id.reader_pending_body_cover).visibility = View.INVISIBLE
                     renderer.visibility = View.VISIBLE
                 } else if (!released && !nativeFeedbackShown) deferred()
             }
@@ -148,7 +148,7 @@ internal class SwipeDocumentPresentation(
                         } else {
                             fencedLayout = currentFencedLayout()
                             if (fenced == null) {
-                                slot.findViewById<View>(R.id.reader_pending_excerpt).visibility = View.INVISIBLE
+                                slot.findViewById<View>(R.id.reader_pending_body_cover).visibility = View.INVISIBLE
                                 renderer.visibility = View.VISIBLE
                             } else {
                                 fenced()
