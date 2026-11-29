@@ -14,18 +14,12 @@ class LegacyReplyActionStrategy(private val replyRoParser: ReplyToParser) :
         account: LegacyAccount,
         message: Message,
     ): app.smallthings.email.feature.mail.message.reader.api.domain.ReplyActions {
-        val recipientsToReplyTo = replyRoParser.getRecipientsToReplyTo(message, account)
-        val recipientsToReplyAllTo = replyRoParser.getRecipientsToReplyAllTo(message, account)
-
-        val replyToAllCount = recipientsToReplyAllTo.to.size + recipientsToReplyAllTo.cc.size
-        return if (replyToAllCount <= 1) {
-            if (recipientsToReplyTo.to.isEmpty()) {
-                ReplyActions(defaultAction = null)
-            } else {
-                ReplyActions(defaultAction = ReplyAction.REPLY)
-            }
-        } else {
-            ReplyActions(defaultAction = ReplyAction.REPLY, additionalActions = listOf(ReplyAction.REPLY_ALL))
+        val replyTo = replyRoParser.getRecipientsToReplyTo(message, account)
+        return when {
+            replyRoParser.hasMultipleReplyAllRecipients(message, account, replyTo) ->
+                ReplyActions(defaultAction = ReplyAction.REPLY, additionalActions = listOf(ReplyAction.REPLY_ALL))
+            replyTo.to.isEmpty() -> ReplyActions(defaultAction = null)
+            else -> ReplyActions(defaultAction = ReplyAction.REPLY)
         }
     }
 }
