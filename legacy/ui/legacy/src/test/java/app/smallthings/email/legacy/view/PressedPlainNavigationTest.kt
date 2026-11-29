@@ -541,10 +541,15 @@ class PressedPlainNavigationTest : RobolectricTest() {
 
     private enum class SwipeHandoffChange {
         NONE, CONTENT, WIDTH, DARK_MODE, ZOOM, REMOTE_IMAGES, CID_RESOLVER, ACCOUNT_OWNER,
-        OWNER_RETIRED_AFTER_DISPATCH, MISSING_COMMIT, OVERSIZED, AUTHORED,
+        PALETTE_ONLY, OWNER_RETIRED_AFTER_DISPATCH, MISSING_COMMIT, OVERSIZED, AUTHORED,
     }
 
     private fun exerciseSwipeHandoff(change: SwipeHandoffChange) = withPool { home, pool, slot ->
+        val paletteOnly = change == SwipeHandoffChange.PALETTE_ONLY
+        if (paletteOnly) {
+            home.setTheme(app.smallthings.email.compat.core.ui.legacy.theme2.common.R.style.Theme2_Main_Light)
+            assertFalse(home.nativeThemeIsDark())
+        }
         slot.addView(View(home).apply { id = R.id.reader_pending_excerpt })
         pool.warm()
         val renderer = requireNotNull(pool.acquireReady(home))
@@ -557,6 +562,9 @@ class PressedPlainNavigationTest : RobolectricTest() {
             }
             val provider = GlobalContext.get().get<WebViewConfigProvider>()
             swipe.bind(passiveSource, provider, 120) { true }
+            val initialConfiguration = if (paletteOnly) Configuration(renderer.resources.configuration) else null
+            val initialZoom = renderer.settings.textZoom
+            if (paletteOnly) assertSame(config, ReflectionHelpers.getField<WebViewConfig>(renderer, "configuredFor"))
             layout(slot, 320)
             assertRendererLayout("plain swipe preview", slot, renderer, 320)
             val passiveLoad = checkNotNull(shadowOf(renderer).lastLoadDataWithBaseURL)
@@ -582,8 +590,13 @@ class PressedPlainNavigationTest : RobolectricTest() {
                 SwipeHandoffChange.ZOOM -> config.copy(textZoom = 150)
                 else -> config
             })
-            if (change == SwipeHandoffChange.DARK_MODE) {
+            if (paletteOnly) {
                 home.setTheme(app.smallthings.email.compat.core.ui.legacy.theme2.common.R.style.Theme2_Main_Dark)
+                assertTrue(home.nativeThemeIsDark())
+                assertSame(config, ReflectionHelpers.getField<WebViewConfig>(renderer, "configuredFor"))
+                assertEquals(initialConfiguration, renderer.resources.configuration)
+                assertEquals(initialZoom, renderer.settings.textZoom)
+                assertTrue(ownsSelectedAccount)
             }
             renderer.setReaderNetworkAllowed(change == SwipeHandoffChange.REMOTE_IMAGES)
             if (change == SwipeHandoffChange.ACCOUNT_OWNER) ownsSelectedAccount = false
@@ -641,6 +654,19 @@ class PressedPlainNavigationTest : RobolectricTest() {
                     assertSame(passiveLoad.data, selectedLoad.data)
                 } else {
                     assertNotSame(passiveLoad.data, selectedLoad.data)
+                }
+                if (paletteOnly) {
+                    val colors = home.nativeColorScheme()
+                    val expected = ReaderProjectionRecipe(
+                        NativeMessageHtmlTheme.readerCanvas(colors, false),
+                        NativeMessageHtmlTheme.css(colors, "--quote-border", true),
+                        darkTheme = true,
+                        allowRemoteImages = false,
+                    ).project(selected)
+                    assertNotEquals(passiveLoad.data, selectedLoad.data)
+                    assertEquals(checkNotNull(expected), selectedLoad.data)
+                    assertTrue(selectedLoad.data.contains("color-scheme: dark"))
+                    assertTrue(selectedLoad.data.contains("Content-Security-Policy"))
                 }
                 assertEquals(0, selectedCommits)
                 assertFalse(renderer.confirmingPlainPromotion)
