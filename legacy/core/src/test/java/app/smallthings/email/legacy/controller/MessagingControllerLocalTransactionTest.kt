@@ -79,6 +79,7 @@ import app.smallthings.email.legacy.mail.DefiniteSubmissionFailureException
 import app.smallthings.email.core.common.exception.MessagingException
 import app.smallthings.email.legacy.mailstore.LocalStoreProvider
 import app.smallthings.email.legacy.mailstore.SendState
+import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -806,6 +807,326 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
             store.getMessages("1 = 1", emptyArray(), "messages.id") { it.folderId })
         assertNoTransport()
     }
+
+    @Test
+    fun readStarredMovePublishesCommittedCounts() = checkReadStarredTransfer(MessagingController.MoveOrCopyFlavor.MOVE)
+
+    @Test
+    fun readStarredCopyPublishesCommittedCounts() = checkReadStarredTransfer(MessagingController.MoveOrCopyFlavor.COPY)
+
+    @Test
+    fun readStarredMovePublishesCountsBeforeFailedBackendReplay() =
+        checkReadStarredTransfer(MessagingController.MoveOrCopyFlavor.MOVE, failReplay = true)
+
+    @Test
+    fun readStarredCopyPublishesCountsBeforeFailedBackendReplay() =
+        checkReadStarredTransfer(MessagingController.MoveOrCopyFlavor.COPY, failReplay = true)
+
+    private fun checkReadStarredTransfer(operation: MessagingController.MoveOrCopyFlavor, failReplay: Boolean = false) {
+        val inboxServer = "synthetic-transfer-inbox"
+        val targetServer = "synthetic-transfer-target"
+        val uid = "synthetic-read-starred"
+        val remoteUid = "synthetic-transferred-uid"
+        val fixture = seedReadStarredTransfer(uid)
+        val (inbox, target, messages) = fixture
+        val localMessage = messages.single()
+        fun folderCounts() = transferFolderCounts(fixture)
+
+        val isCopy = operation == MessagingController.MoveOrCopyFlavor.COPY
+        val expected = mapOf(inbox to (0 to if (isCopy) 1 else 0), target to (0 to 1))
+        val counts = DefaultMessageCountsProvider(accounts, stores, controller, outboxManager, TestLogger())
+        assertEquals(mapOf(inbox to (0 to 1), target to (0 to 0)), folderCounts())
+        assertEquals(1, counts.getMessageCounts(accountId).starred)
+        whenever(backend.supportsMove).thenReturn(true)
+        whenever(backend.supportsCopy).thenReturn(true)
+        whenever(backend.moveMessages(inboxServer, targetServer, listOf(uid))).thenReturn(mapOf(uid to remoteUid))
+        whenever(backend.copyMessages(inboxServer, targetServer, listOf(uid))).thenReturn(mapOf(uid to remoteUid))
+
+        val transactionOwner = Thread.currentThread()
+        val replayEntered = CountDownLatch(1)
+        val allowReplay = CountDownLatch(1)
+        whenever(backends.getBackend(accountId)).thenAnswer {
+            if (Thread.currentThread() !== transactionOwner) {
+                replayEntered.countDown()
+                check(allowReplay.await(10, TimeUnit.SECONDS))
+                if (failReplay) throw MessagingException("Synthetic backend unavailable during replay")
+            }
+            backend
+        }
+        val accountEvents = mutableListOf<Map<Long, Pair<Int, Int>>>()
+        val folderEvents = mutableListOf<Pair<Long, Map<Long, Pair<Int, Int>>>>()
+        val storeListener = MessageListChangedListener { accountEvents += folderCounts() }
+        val folderListener = object : SimpleMessagingListener() {
+            override fun folderStatusChanged(changedAccountId: AccountId, folderId: Long) {
+                if (changedAccountId == accountId) folderEvents += folderId to folderCounts()
+            }
+        }
+        messageLists.addListener(accountId, storeListener)
+        controller.addListener(folderListener)
+        try {
+            controller.runLocalMessageTransaction(accountId) {
+                controller.moveOrCopyMessageSynchronous(accountId, inbox, listOf(localMessage), target, operation)
+                assertTrue(accountEvents.isEmpty())
+                assertTrue(folderEvents.isEmpty())
+            }
+            check(replayEntered.await(10, TimeUnit.SECONDS))
+            assertEquals(expected, folderCounts())
+            assertEquals(listOf(expected), accountEvents)
+            val affectedFolders = if (isCopy) listOf(target) else listOf(inbox, target)
+            assertEquals(affectedFolders.map { it to expected }, folderEvents)
+            assertEquals(if (isCopy) 2 else 1, counts.getMessageCounts(accountId).starred)
+
+            allowReplay.countDown()
+            val finished = CountDownLatch(1)
+            controller.putBackground("synthetic transfer replay barrier", null) { finished.countDown() }
+            check(finished.await(10, TimeUnit.SECONDS))
+            assertEquals(expected, folderCounts())
+            assertEquals(if (failReplay) 1 else 0, localStore.pendingCommands.size)
+            if (failReplay) {
+                verify(backend, never()).moveMessages(any(), any(), any())
+                verify(backend, never()).copyMessages(any(), any(), any())
+            } else if (isCopy) {
+                verify(backend).copyMessages(inboxServer, targetServer, listOf(uid))
+            } else {
+                verify(backend).moveMessages(inboxServer, targetServer, listOf(uid))
+            }
+            assertNoTransport()
+        } finally {
+            allowReplay.countDown()
+            controller.removeListener(folderListener)
+            messageLists.removeListener(storeListener)
+        }
+    }
+
+    @Test
+    fun ordinaryReadStarredCopyPublishesCommittedPrefixAfterLocalFailure() =
+        checkReadStarredTransferWriteFailure(MessagingController.MoveOrCopyFlavor.COPY)
+
+    @Test
+    fun ordinaryReadStarredMovePublishesCommittedPrefixAfterLocalFailure() =
+        checkReadStarredTransferWriteFailure(MessagingController.MoveOrCopyFlavor.MOVE)
+
+    @Test
+    fun guardedReadStarredCopyPublishesNothingAfterLocalRollback() =
+        checkReadStarredTransferWriteFailure(MessagingController.MoveOrCopyFlavor.COPY, guarded = true)
+
+    private fun checkReadStarredTransferWriteFailure(
+        operation: MessagingController.MoveOrCopyFlavor,
+        guarded: Boolean = false,
+    ) {
+        val fixture = seedReadStarredTransfer("first-local-write", "second-local-write")
+        val (inbox, target, messages) = fixture
+        val isCopy = operation == MessagingController.MoveOrCopyFlavor.COPY
+        whenever(backend.supportsMove).thenReturn(true)
+        whenever(backend.supportsCopy).thenReturn(true)
+        localStore.database.execute(true) { db ->
+            val failurePoint = if (isCopy) {
+                "BEFORE INSERT ON message_parts WHEN EXISTS(" +
+                    "SELECT 1 FROM messages WHERE folder_id = $target AND empty = 0 AND deleted = 0)"
+            } else {
+                "BEFORE UPDATE OF deleted ON messages WHEN OLD.id = ${messages[1].databaseId} AND NEW.deleted = 1"
+            }
+            db.execSQL("CREATE TRIGGER fail_read_starred_transfer $failurePoint " +
+                "BEGIN SELECT RAISE(ABORT, 'synthetic later row failure'); END")
+        }
+        val accountEvents = mutableListOf<Map<Long, Pair<Int, Int>>>()
+        val folderEvents = mutableListOf<Long>()
+        val storeListener = MessageListChangedListener { accountEvents += transferFolderCounts(fixture) }
+        val folderListener = object : SimpleMessagingListener() {
+            override fun folderStatusChanged(changedAccountId: AccountId, folderId: Long) {
+                if (changedAccountId == accountId) folderEvents += folderId
+            }
+        }
+        messageLists.addListener(accountId, storeListener)
+        controller.addListener(folderListener)
+        try {
+            val failure = runCatching {
+                val transfer = { controller.moveOrCopyMessageSynchronous(accountId, inbox, messages, target, operation) }
+                if (guarded) controller.runLocalMessageTransaction(accountId, transfer) else transfer()
+            }.exceptionOrNull()
+            assertTrue(failure is SQLiteException)
+            assertTrue(failure?.message.orEmpty().contains("synthetic later row failure"))
+            val expected = if (guarded) {
+                mapOf(inbox to (0 to 2), target to (0 to 0))
+            } else if (isCopy) {
+                mapOf(inbox to (0 to 2), target to (0 to 1))
+            } else {
+                mapOf(inbox to (0 to 1), target to (0 to 1))
+            }
+            assertEquals(expected, transferFolderCounts(fixture))
+            assertEquals(if (guarded) emptyList() else listOf(expected), accountEvents)
+            assertEquals(if (guarded) emptyList() else if (isCopy) listOf(target) else listOf(inbox, target), folderEvents)
+            assertTrue(localStore.pendingCommands.isEmpty())
+            verify(backend, never()).moveMessages(any(), any(), any())
+            verify(backend, never()).copyMessages(any(), any(), any())
+            assertNoTransport()
+        } finally {
+            controller.removeListener(folderListener)
+            messageLists.removeListener(storeListener)
+            localStore.database.execute(true) { it.execSQL("DROP TRIGGER fail_read_starred_transfer") }
+        }
+    }
+
+    @Test
+    fun ordinaryReadStarredCopyKeepsDurableReplayDespiteThrowingObservers() {
+        val fixture = seedReadStarredTransfer("observer-failure-uid")
+        val (inbox, target, messages) = fixture
+        whenever(backend.supportsCopy).thenReturn(true)
+        val uid = messages.single().uid
+        whenever(backend.copyMessages("synthetic-transfer-inbox", "synthetic-transfer-target", listOf(uid)))
+            .thenReturn(mapOf(uid to "synthetic-replayed-copy"))
+        var pendingAtAccountNotification = -1
+        val throwingAccount = object : MessageListChangedListener {
+            override fun onMessageListChanged() {
+                pendingAtAccountNotification = localStore.pendingCommands.size
+                messageLists.removeListener(this)
+                throw IllegalStateException("synthetic account observer failure")
+            }
+        }
+        val throwingFolder = object : SimpleMessagingListener() {
+            override fun folderStatusChanged(changedAccountId: AccountId, folderId: Long) {
+                throw IllegalStateException("synthetic folder observer failure")
+            }
+        }
+        val observedFolders = mutableListOf<Long>()
+        val folderListener = object : SimpleMessagingListener() {
+            override fun folderStatusChanged(changedAccountId: AccountId, folderId: Long) {
+                if (changedAccountId == accountId) observedFolders += folderId
+            }
+        }
+        messageLists.addListener(accountId, throwingAccount)
+        controller.addListener(throwingFolder)
+        controller.addListener(folderListener)
+        try {
+            controller.moveOrCopyMessageSynchronous(accountId, inbox, messages, target, MessagingController.MoveOrCopyFlavor.COPY)
+            assertEquals(1, pendingAtAccountNotification)
+            assertEquals(listOf(target), observedFolders)
+            val finished = CountDownLatch(1)
+            controller.putBackground("synthetic observer failure barrier", null) { finished.countDown() }
+            check(finished.await(10, TimeUnit.SECONDS))
+            verify(backend).copyMessages("synthetic-transfer-inbox", "synthetic-transfer-target", listOf(uid))
+            assertTrue(localStore.pendingCommands.isEmpty())
+            assertEquals(mapOf(inbox to (0 to 1), target to (0 to 1)), transferFolderCounts(fixture))
+            assertNoTransport()
+        } finally {
+            controller.removeListener(folderListener)
+            controller.removeListener(throwingFolder)
+            messageLists.removeListener(throwingAccount)
+        }
+    }
+
+    @Test
+    fun ordinaryReadStarredCopyPropagatesObserverCancellationAfterSchedulingReplay() =
+        checkReadStarredObserverSignal(CancellationException("synthetic observer cancellation"))
+
+    @Test
+    fun ordinaryReadStarredCopyRestoresObserverInterruptAndSchedulesReplay() =
+        checkReadStarredObserverSignal(InterruptedException("synthetic observer interrupt"))
+
+    private fun checkReadStarredObserverSignal(signal: Exception) {
+        val fixture = seedReadStarredTransfer("observer-signal-uid")
+        val (inbox, target, messages) = fixture
+        whenever(backend.supportsCopy).thenReturn(true)
+        val uid = messages.single().uid
+        whenever(backend.copyMessages("synthetic-transfer-inbox", "synthetic-transfer-target", listOf(uid)))
+            .thenReturn(mapOf(uid to "synthetic-replayed-signal-copy"))
+        val accountsListener = object : MessageListChangedListener {
+            override fun onMessageListChanged() {
+                messageLists.removeListener(this)
+                throw signal
+            }
+        }
+        val folders = mutableListOf<Long>()
+        val folderListener = object : SimpleMessagingListener() {
+            override fun folderStatusChanged(changedAccountId: AccountId, folderId: Long) {
+                if (changedAccountId == accountId) folders += folderId
+            }
+        }
+        messageLists.addListener(accountId, accountsListener)
+        controller.addListener(folderListener)
+        try {
+            val failure = runCatching {
+                controller.moveOrCopyMessageSynchronous(accountId, inbox, messages, target, MessagingController.MoveOrCopyFlavor.COPY)
+            }.exceptionOrNull()
+            val interrupted = Thread.interrupted()
+            assertSame(signal, failure)
+            assertEquals(signal is InterruptedException, interrupted)
+            assertEquals(listOf(target), folders)
+            val finished = CountDownLatch(1)
+            controller.putBackground("synthetic observer signal replay barrier", null) { finished.countDown() }
+            check(finished.await(10, TimeUnit.SECONDS))
+            verify(backend).copyMessages("synthetic-transfer-inbox", "synthetic-transfer-target", listOf(uid))
+            assertTrue(localStore.pendingCommands.isEmpty())
+            assertNoTransport()
+        } finally {
+            if (signal is InterruptedException) Thread.interrupted()
+            controller.removeListener(folderListener)
+            messageLists.removeListener(accountsListener)
+        }
+    }
+
+    @Test
+    fun ordinaryReadStarredCopyKeepsOriginalQueueFailureAndPublishesLocalCommit() {
+        val fixture = seedReadStarredTransfer("queue-failure-uid")
+        val (inbox, target, messages) = fixture
+        whenever(backend.supportsCopy).thenReturn(true)
+        localStore.database.execute(true) {
+            it.execSQL("CREATE TRIGGER fail_transfer_enqueue BEFORE INSERT ON pending_commands " +
+                "BEGIN SELECT RAISE(ABORT, 'synthetic transfer queue failure'); END")
+        }
+        val accountEvents = mutableListOf<Map<Long, Pair<Int, Int>>>()
+        val observerCancellation = CancellationException("synthetic observer cancellation")
+        val storeListener = MessageListChangedListener {
+            accountEvents += transferFolderCounts(fixture)
+            throw observerCancellation
+        }
+        messageLists.addListener(accountId, storeListener)
+        try {
+            val failure = runCatching {
+                controller.moveOrCopyMessageSynchronous(accountId, inbox, messages, target, MessagingController.MoveOrCopyFlavor.COPY)
+            }.exceptionOrNull()
+            assertEquals("Unable to enqueue pending command", failure?.message)
+            assertTrue(failure?.cause?.message.orEmpty().contains("synthetic transfer queue failure"))
+            assertSame(observerCancellation, failure?.suppressed?.single())
+            val expected = mapOf(inbox to (0 to 1), target to (0 to 1))
+            assertEquals(expected, transferFolderCounts(fixture))
+            assertEquals(listOf(expected), accountEvents)
+            assertTrue(localStore.pendingCommands.isEmpty())
+            verify(backend, never()).copyMessages(any(), any(), any())
+            assertNoTransport()
+        } finally {
+            messageLists.removeListener(storeListener)
+            localStore.database.execute(true) { it.execSQL("DROP TRIGGER fail_transfer_enqueue") }
+        }
+    }
+
+    private data class ReadStarredTransferFixture(val inbox: Long, val target: Long, val messages: List<LocalMessage>)
+
+    private fun seedReadStarredTransfer(vararg uids: String): ReadStarredTransferFixture {
+        fun createFolder(serverId: String, type: FolderType) = store.createFolders(listOf(CreateFolderInfo(
+            serverId = serverId, name = serverId, type = type,
+            settings = FolderSettings(25, true, false, false, false, false),
+        ))).single()
+        val inbox = createFolder("synthetic-transfer-inbox", FolderType.INBOX)
+        val target = createFolder("synthetic-transfer-target", FolderType.REGULAR)
+        account = account.copy(inboxFolderId = inbox)
+        val messages = uids.map { serverId ->
+            val message = mail("Read and starred").apply {
+                uid = serverId
+                setMessageId("<$serverId@example.test>")
+                setFlag(Flag.SEEN, true)
+                setFlag(Flag.FLAGGED, true)
+            }
+            store.saveRemoteMessage(inbox, serverId, saveData.createSaveMessageData(message, MessageDownloadState.FULL))
+            checkNotNull(localStore.getFolder(inbox).getMessage(serverId))
+        }
+        return ReadStarredTransferFixture(inbox, target, messages)
+    }
+
+    private fun transferFolderCounts(fixture: ReadStarredTransferFixture): Map<Long, Pair<Int, Int>> =
+        store.getDisplayFolders(includeHiddenFolders = false, outboxFolderId = null) {
+            it.id to (it.unreadMessageCount to it.starredMessageCount)
+        }.filter { it.first == fixture.inbox || it.first == fixture.target }.toMap()
 
     @Test
     fun trashCapabilityCannotUseImmediateDeletePolicyForSpam() {
