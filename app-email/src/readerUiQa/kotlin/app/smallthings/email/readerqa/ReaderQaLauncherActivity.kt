@@ -1,6 +1,7 @@
 package app.smallthings.email.readerqa
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -38,12 +39,15 @@ import app.smallthings.email.core.preference.update
 import app.smallthings.email.core.ui.nativeui.NativeXmlButton
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
 import app.smallthings.email.feature.search.legacy.LocalMessageSearch
+import app.smallthings.email.legacy.activity.MessageCompose
 import app.smallthings.email.legacy.activity.MessageHomeActivity
+import app.smallthings.email.legacy.activity.compose.MessageActions
 import app.smallthings.email.legacy.ui.R as LegacyUiR
 import app.smallthings.email.legacy.ui.base.BaseActivity
 import app.smallthings.email.legacy.ui.messagelist.MessageListFragmentBridgeContract
 import app.smallthings.email.legacy.ui.messageview.ReaderPagerQaTiming
 import app.smallthings.email.legacy.ui.messageview.ReaderPressPreparationQa
+import app.smallthings.email.legacy.ui.settings.SettingsActivity
 import java.io.File
 import java.io.FileDescriptor
 import java.io.PrintWriter
@@ -58,6 +62,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.core.context.GlobalContext
 
+private const val VALIDATION_PACKAGE = "app.smallthings.email.readerqa.validation832e"
 private const val LAST_CAPTURE = "last_capture_id"
 private const val EXTRA_FAIL_FIRST = "reader_qa_fail_first"
 private const val EXTRA_ARCHIVE = "readerQaOwnedArchiveId"
@@ -93,6 +98,10 @@ class ReaderQaLauncherActivity : BaseActivity() {
     private lateinit var recovery: NativeXmlButton
     private lateinit var openInbox: NativeXmlButton
     private lateinit var openArchive: NativeXmlButton
+    private var openSettings: NativeXmlButton? = null
+    private var openCompose: NativeXmlButton? = null
+    private var preparedAccount = false
+    private var openingValidationRoute = false
 
     private lateinit var captureReceipt: NativeXmlTextView
 
@@ -113,6 +122,15 @@ class ReaderQaLauncherActivity : BaseActivity() {
         openInbox.setText(R.string.reader_qa_open)
         openArchive = list.addControl { prepareFolder(archive = true) }
         openArchive.setText(R.string.reader_qa_open_archive)
+        if (packageName == VALIDATION_PACKAGE) {
+            openSettings = list.addControl { openValidationRoute { SettingsActivity.launch(this) } }.apply {
+                setText(R.string.reader_qa_open_settings)
+            }
+            openCompose = list.addControl { openValidationRoute(::launchValidationCompose) }.apply {
+                setText(R.string.reader_qa_open_compose)
+            }
+            updateValidationButtons()
+        }
         bindOptions()
         captureReceipt = NativeXmlTextView(this).also {
             list.addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
@@ -175,8 +193,9 @@ class ReaderQaLauncherActivity : BaseActivity() {
     }
 
     private fun prepareFolder(archive: Boolean) {
+        if (openingValidationRoute) return
         val button = if (archive) openArchive else openInbox
-        val controls = listOf(themeControl, textScale, recovery, openInbox, openArchive)
+        val controls = listOfNotNull(themeControl, textScale, recovery, openInbox, openArchive, openSettings, openCompose)
         controls.forEach { it.isEnabled = false }
         button.setText(if (archive) R.string.reader_qa_preparing_archive else R.string.reader_qa_preparing)
         val failFirst = qaPreferences().getBoolean(PREF_FAIL_FIRST, true)
@@ -190,6 +209,7 @@ class ReaderQaLauncherActivity : BaseActivity() {
                 check(evaluator.provide(GeneratedFeatureFlagKey.USE_NEW_MESSAGE_READER_CSS_STYLES).isEnabled())
                 check(evaluator.provide(GeneratedFeatureFlagKey.DISABLE_FONT_SIZE_CONFIG).isEnabled())
                 val folder = withContext(Dispatchers.IO) { ReaderQaMailbox.prepare(failFirst, archive) }
+                if (packageName == VALIDATION_PACKAGE) preparedAccount = true
                 GlobalContext.get().get<DisplayCoreSettingsPreferenceManager>().update {
                     it.copy(
                         appTheme = if (dark) AppTheme.DARK else AppTheme.LIGHT,
@@ -217,8 +237,55 @@ class ReaderQaLauncherActivity : BaseActivity() {
                 button.setText(if (archive) R.string.reader_qa_retry_archive else R.string.reader_qa_retry_inbox)
             } finally {
                 controls.forEach { it.isEnabled = true }
+                updateValidationButtons()
             }
         }
+    }
+
+    private fun updateValidationButtons() {
+        val available = preparedAccount && !openingValidationRoute
+        openSettings?.isEnabled = available
+        openCompose?.isEnabled = available
+    }
+
+    private fun openValidationRoute(action: () -> Unit) {
+        if (packageName != VALIDATION_PACKAGE || !preparedAccount || openingValidationRoute ||
+            !openInbox.isEnabled || !hasWindowFocus()
+        ) return
+        openingValidationRoute = true
+        updateValidationButtons()
+        lifecycleScope.launch {
+            try {
+                preparedAccount = withContext(Dispatchers.IO) { ReaderQaMailbox.hasPreparedAccount() }
+                if (!preparedAccount || !hasWindowFocus() || isFinishing || isDestroyed ||
+                    !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                ) return@launch
+                assertFixture()
+                action()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                preparedAccount = false
+                openInbox.setText(R.string.reader_qa_retry_inbox)
+            } finally {
+                openingValidationRoute = false
+                updateValidationButtons()
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun launchValidationCompose() {
+        check(packageName == VALIDATION_PACKAGE)
+        val component = ComponentName(this, MessageCompose::class.java)
+        val info = packageManager.getActivityInfo(component, PackageManager.MATCH_DISABLED_COMPONENTS)
+        check(info.packageName == packageName && info.applicationInfo.uid == Process.myUid() && !info.exported)
+        if (packageManager.getComponentEnabledSetting(component) != PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
+            packageManager.setComponentEnabledSetting(
+                component, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP,
+            )
+        }
+        MessageActions.actionCompose(this, readerQaAccountId)
     }
 
     @Suppress("DEPRECATION")

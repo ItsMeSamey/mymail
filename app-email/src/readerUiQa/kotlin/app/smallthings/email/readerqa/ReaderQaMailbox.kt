@@ -63,8 +63,12 @@ private val authoredFixtureIds = setOf(
     "cid-isolation-b",
     "rtl-plain",
     "rtl-newsletter",
+    "forwarded-plain",
+    "block-spacing",
 )
 private val recoveryId = Regex("${RECOVERY_PREFIX}[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
+internal fun isReaderQaRecovery(uid: String) = recoveryId.matches(uid)
+
 private val server = ServerSettings(
     type = "demo",
     host = "reader-qa.example.invalid",
@@ -79,6 +83,12 @@ private val incomingServer = server.withConcreteClientIdentity()
 
 internal object ReaderQaMailbox {
     private val preparation = Mutex()
+
+    suspend fun hasPreparedAccount(): Boolean = preparation.withLock {
+        GlobalContext.get().get<LegacyAccountManager>().findAll().singleOrNull()?.let {
+            isOwnedAccount(it) && it.isFinishedSetup
+        } == true
+    }
 
     suspend fun prepare(failFirst: Boolean, archive: Boolean): Long = preparation.withLock {
         val koin = GlobalContext.get()

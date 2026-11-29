@@ -8,6 +8,8 @@
     <string name="reader_qa_fail_once">Recovery · Fail once</string>
     <string name="reader_qa_delay_only">Recovery · Delay only</string>
     <string name="reader_qa_open">Open inbox</string>
+    <string name="reader_qa_open_settings">Settings</string>
+    <string name="reader_qa_open_compose">Compose sample</string>
     <string name="reader_qa_preparing">Preparing inbox…</string>
     <string name="reader_qa_retry_inbox">Retry opening inbox</string>
     <string name="reader_qa_capture">Capture window</string>
