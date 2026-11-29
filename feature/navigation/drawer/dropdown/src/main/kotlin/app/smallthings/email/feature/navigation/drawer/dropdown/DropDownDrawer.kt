@@ -1,5 +1,6 @@
 package app.smallthings.email.feature.navigation.drawer.dropdown
 
+import android.animation.ValueAnimator
 import androidx.appcompat.app.AppCompatActivity
 import android.widget.FrameLayout
 import androidx.core.view.GravityCompat
@@ -122,11 +123,11 @@ class DropDownDrawer(
     }
 
     override fun open() {
-        drawer.openDrawer(GravityCompat.START)
+        drawer.openDrawer(GravityCompat.START, ValueAnimator.areAnimatorsEnabled())
     }
 
     override fun close() {
-        drawer.closeDrawer(GravityCompat.START)
+        drawer.closeDrawer(GravityCompat.START, ValueAnimator.areAnimatorsEnabled())
     }
 
     override fun lock() {
