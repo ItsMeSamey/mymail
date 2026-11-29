@@ -523,7 +523,7 @@ class MessageViewContainerFragment : Fragment() {
         override fun onPageScrollStateChanged(state: Int) {
             lastDragTarget = RecyclerView.NO_POSITION
             if (replacingPages || !viewStateRestored) return
-            if (state == ViewPager2.SCROLL_STATE_IDLE) setActiveMessage(viewPager.currentItem)
+            if (state == ViewPager2.SCROLL_STATE_IDLE) setActiveMessage(viewPager.currentItem, pagerIdle = true)
             pager?.setScrolling(state != ViewPager2.SCROLL_STATE_IDLE)
         }
 
@@ -540,7 +540,7 @@ class MessageViewContainerFragment : Fragment() {
         override fun onPageSelected(position: Int) {
             if (!viewStateRestored || replacingPages || position != viewPager.currentItem) return
             when (viewPager.scrollState) {
-                ViewPager2.SCROLL_STATE_IDLE -> setActiveMessage(position)
+                ViewPager2.SCROLL_STATE_IDLE -> setActiveMessage(position, pagerIdle = true)
                 ViewPager2.SCROLL_STATE_SETTLING -> prepareSwipeTarget(position)
             }
         }
@@ -688,7 +688,7 @@ class MessageViewContainerFragment : Fragment() {
         initialTrace?.mark("pager-initial-publication-complete")
     }
 
-    private fun setActiveMessage(position: Int) {
+    private fun setActiveMessage(position: Int, pagerIdle: Boolean = false) {
         val newMessageReference = adapter.getMessageReference(position) ?: return
         if (newMessageReference != activeMessageReference) {
             val predicted = takeIdleNextPage()
@@ -697,7 +697,13 @@ class MessageViewContainerFragment : Fragment() {
             }
         }
         if (swipeReference != newMessageReference) keepSwipeTarget(null)
-        documentPreparation.keepOnly(newMessageReference)
+        documentPreparation.keepOnly(newMessageReference) { source ->
+            // A drag can settle back on its origin. The independent next-message read still belongs to it.
+            // A pending list reconciliation can change adjacency, including for a retained unread-filter page.
+            pagerIdle && newMessageReference == activeMessageReference &&
+                currentMessageList?.let { pager?.hasApplied(it.readerMailbox) } == true &&
+                adapter.getMessageReference(position + 1) == source.reference && readerDocumentSource(source.reference) == source
+        }
         if (newMessageReference == activeMessageReference) {
             // If the position of current message changes (e.g. because messages were added or removed from the list),
             // we ignore the event.
@@ -852,9 +858,13 @@ internal class ReaderPagePreparation(private val start: (Source) -> Job) {
         if (!listOwnsDocument) pending = Pending(source, start(source), swipeOwned)
     }
 
-    fun keepOnly(reference: MessageReference) {
+    fun keepOnly(reference: MessageReference, keepLookahead: (Source) -> Boolean = { false }) {
         val previous = pending ?: return
-        if (previous.source.reference == reference) previous.swipeOwned = false else clear()
+        if (previous.source.reference == reference) {
+            previous.swipeOwned = false
+        } else if (previous.swipeOwned || !keepLookahead(previous.source)) {
+            clear()
+        }
     }
 
     fun keepCurrentSource(current: (MessageReference) -> Source?) {

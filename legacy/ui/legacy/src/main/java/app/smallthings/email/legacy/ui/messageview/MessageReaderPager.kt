@@ -51,6 +51,8 @@ internal class MessageReaderPager(
     private var scrolling = false
     private var closed = false
 
+    fun hasApplied(mailbox: MessageReaderMailbox): Boolean = !closed && requested === mailbox && applied === mailbox
+
     fun submit(mailbox: MessageReaderMailbox) {
         if (requested === mailbox) return
         requested = mailbox
