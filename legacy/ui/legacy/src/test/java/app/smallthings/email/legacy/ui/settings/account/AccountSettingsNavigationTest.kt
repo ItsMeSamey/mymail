@@ -209,7 +209,7 @@ class AccountSettingsNavigationTest : LegacyMailRobolectricTest() {
 
     private fun retryButton() = (activity.window.decorView as ViewGroup).descendants
         .filterIsInstance<NativeMaterialButtonView>().singleOrNull {
-            it.isShown && it.createAccessibilityNodeInfo().contentDescription ==
+            it.isShown && it.createAccessibilityNodeInfo()?.contentDescription ==
                 activity.getString(R.string.account_overview_choice_retry)
         }
 
