@@ -378,13 +378,11 @@ public class LocalFolder {
         return getSmallCachedAlternative(uid);
     }
 
-    /** Preserve the direct lookup order for ordinary HTML and plain swipe targets. */
+    /** Read either permitted single root before trying the bounded alternative fallback. */
     @Nullable
     public CachedReaderHtml getSmallCachedSwipeBody(String uid) throws MessagingException {
-        CachedReaderHtml html = getSmallCachedReaderBody(uid, "text/html");
-        if (html != null) return html;
-        CachedReaderHtml plain = getSmallCachedReaderBody(uid, "text/plain");
-        return plain != null ? plain : getSmallCachedAlternative(uid);
+        CachedReaderHtml single = getSmallCachedReaderBody(uid, "text/html", "text/plain");
+        return single != null ? single : getSmallCachedAlternative(uid);
     }
 
     @Nullable
@@ -448,13 +446,19 @@ public class LocalFolder {
     @Nullable
     public CachedReaderHtml getSmallCachedReaderBody(String uid, String mimeType) throws MessagingException {
         if (!"text/html".equals(mimeType) && !"text/plain".equals(mimeType)) return null;
+        return getSmallCachedReaderBody(uid, mimeType, mimeType);
+    }
+
+    @Nullable
+    private CachedReaderHtml getSmallCachedReaderBody(String uid, String firstMimeType, String secondMimeType)
+            throws MessagingException {
         if (databaseId <= 0 || uid == null || uid.isEmpty() || uid.length() > 1024) return null;
-        String query = "SELECT m.id, m.sender_list, p.header, p.encoding, p.data, p.id FROM messages m " +
+        String query = "SELECT m.id, m.sender_list, p.header, p.encoding, p.data, p.id, m.mime_type FROM messages m " +
                 "JOIN folders f ON f.id = m.folder_id JOIN message_parts p ON p.id = m.message_part_id " +
                 "WHERE m.folder_id = ? AND m.uid = ? AND (m.account_id IS NULL OR m.account_id = ?) " +
                 "AND (f.account_id IS NULL OR f.account_id = ?) AND coalesce(m.attachment_count, 0) = 0 " +
                 "AND coalesce(m.deleted, 0) = 0 AND coalesce(m.empty, 0) = 0 " +
-                "AND m.mime_type = ? COLLATE NOCASE AND p.mime_type = ? COLLATE NOCASE " +
+                "AND m.mime_type COLLATE NOCASE IN (?, ?) AND p.mime_type = m.mime_type COLLATE NOCASE " +
                 "AND length(CAST(m.flags AS BLOB)) <= 1024 " +
                 "AND instr(',' || m.flags || ',', ',X_DOWNLOADED_FULL,') > 0 " +
                 "AND (m.sender_list IS NULL OR length(CAST(m.sender_list AS BLOB)) <= 4096) " +
@@ -466,13 +470,14 @@ public class LocalFolder {
                 "AND other.uid = m.uid AND other.id != m.id) " +
                 "AND NOT EXISTS (SELECT 1 FROM message_parts child WHERE child.parent = p.id) LIMIT 1";
         String account = getAccountId().toString();
-        String[] args = { Long.toString(databaseId), uid, account, account, mimeType, mimeType, Integer.toString(DataLocation.IN_DATABASE) };
+        String[] args = { Long.toString(databaseId), uid, account, account, firstMimeType, secondMimeType, Integer.toString(DataLocation.IN_DATABASE) };
         return localStore.getDatabase().execute(false, db -> {
             try (Cursor cursor = db.rawQuery(query, args)) {
                 if (!cursor.moveToFirst()) return null;
                 CachedReaderHtml part = new CachedReaderHtml(cursor.getLong(0), cursor.getLong(5), cursor.getString(1));
                 parseHeaderBytes(part, cursor.getBlob(2));
-                if (!part.isMimeType(mimeType)) return null;
+                // The parsed header must match this row, not merely either permitted root type.
+                if (!part.isMimeType(cursor.getString(6))) return null;
                 part.setBody(new BinaryMemoryBody(cursor.getBlob(4), cursor.getString(3)));
                 return part;
             }
