@@ -550,7 +550,7 @@ class PressedPlainNavigationTest : RobolectricTest() {
             home.setTheme(app.smallthings.email.compat.core.ui.legacy.theme2.common.R.style.Theme2_Main_Light)
             assertFalse(home.nativeThemeIsDark())
         }
-        slot.addView(View(home).apply { id = R.id.reader_pending_excerpt })
+        slot.addView(View(home).apply { id = R.id.reader_pending_body_cover })
         pool.warm()
         val renderer = requireNotNull(pool.acquireReady(home))
         val swipe = SwipeDocumentPresentation(pool, renderer, slot)
