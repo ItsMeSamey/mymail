@@ -381,7 +381,7 @@ public class MessageViewInfoExtractor {
                 }
             }
 
-            boolean generated = containsOnlyGeneratedPlainText(viewables);
+            boolean generated = containsOnlyGeneratedReaderContent(viewables);
             String source = html.toString();
             String sanitizedHtml;
             if (owner != null) {
@@ -400,27 +400,31 @@ public class MessageViewInfoExtractor {
 
     /**
      * Trust comes from the selected MIME viewables, never from sender markup or CSS class names.
-     * Embedded headers, unknown viewables and any selected HTML keep the original display path.
+     * The forwarded header table is app markup with escaped labels and values.
+     * Any selected sender HTML still owns the layout of the complete document.
      */
-    private boolean containsOnlyGeneratedPlainText(List<Viewable> viewables) {
-        if (viewables.isEmpty()) {
-            return false;
-        }
+    private boolean containsOnlyGeneratedReaderContent(List<Viewable> viewables) {
+        boolean hasPlainText = false;
         for (Viewable viewable : viewables) {
             if (viewable instanceof Text) {
+                hasPlainText = true;
+                continue;
+            }
+            if (viewable instanceof MessageHeader) {
                 continue;
             }
             if (viewable instanceof Alternative) {
                 Alternative alternative = (Alternative) viewable;
                 List<Viewable> selected = alternative.getHtml().isEmpty() ?
                         alternative.getText() : alternative.getHtml();
-                if (containsOnlyGeneratedPlainText(selected)) {
+                if (containsOnlyGeneratedReaderContent(selected)) {
+                    hasPlainText = true;
                     continue;
                 }
             }
             return false;
         }
-        return true;
+        return hasPlainText;
     }
 
     private String asHtml(Viewable viewable, @Nullable String decoded) {

@@ -31,6 +31,35 @@ class HtmlHeadPrefixProviderTest {
         ))
 
     @Test
+    fun paragraphBlockSpacingKeepsOneReaderGutterAndPreservesAuthoredInsets() {
+        val processor = HtmlProcessor(emptySet(), withPrefix)
+        fun render(sheet: String, paragraph: String, inner: String = "שלום mixed text") =
+            org.jsoup.Jsoup.parse(processor.processForDisplay(
+                "<head>$sheet</head><body dir='rtl'><div><p style='$paragraph'>$inner</p></div></body>",
+            )).body()
+
+        for (sheet in listOf("", "<style>p { margin: 0 0 1em; }</style>")) {
+            val paragraph = "margin:12px 0 6px; padding-block:2px 3px"
+            val body = render(sheet, paragraph)
+            assertEquals(listOf(body), body.select("[data-email-reader-prose]"))
+            assertEquals("rtl", body.attr("dir"))
+            assertEquals(paragraph, body.selectFirst("p")!!.attr("style"))
+        }
+        for (paragraph in listOf("padding-inline-start:2em", "margin:12px 4px 6px 0",
+            "padding-block:1em; writing-mode:vertical-rl", "margin:0 auto", "margin:0!important")) {
+            assertTrue(paragraph, render("", paragraph).select("[data-email-reader-prose]").isEmpty())
+        }
+        for (sheet in listOf("p{margin:0 12px}", "p{padding:1em}", "@media(min-width:30em){p{margin:0}}")) {
+            assertTrue(sheet, render("<style>$sheet</style>", "").select("[data-email-reader-prose]").isEmpty())
+        }
+        val authored = "<table width='100%'><tr><td style='padding:1em'><img src='cid:logo'></td></tr></table>"
+        val body = render("<style>p{margin:0 0 1em}</style>", "", authored)
+        assertTrue(body.select("[data-email-reader-prose]").isEmpty())
+        assertEquals("cid:logo", body.selectFirst("img")!!.attr("src"))
+        assertEquals("100%", body.selectFirst("table")!!.attr("width"))
+    }
+
+    @Test
     fun emptyPeerStylesPreserveNeutralClassBackdropAndProseGutter() {
         for (head in listOf(noticeSheet, "<style></style>$noticeSheet", "$noticeSheet<style> \t\r\n\u000c</style>",
             "<style></style>".repeat(15) + noticeSheet)) {
