@@ -34,8 +34,10 @@ internal object ReaderWhitePaper {
     )
     private val paperAttributes = structuralAttributes + setOf("style", "bgcolor", INK_ATTRIBUTE)
 
-    fun mark(dirty: Document, cleanBody: Element, classCss: String? = null) {
-        if (!optsIntoDarkScheme(dirty)) return
+    fun mark(dirty: Document, cleanBody: Element, classCss: String? = null, allowCellGutter: Boolean = false) {
+        val markPaint = optsIntoDarkScheme(dirty)
+        val gutterRows = if (allowCellGutter) singleColumnRows(cleanBody) else null
+        if (!markPaint && gutterRows == null) return
         // Root attributes are discarded by the sanitizer. A discarded sender root style
         // still makes this optional conversion ineligible.
         val root = dirty.selectFirst("html") ?: return
@@ -99,15 +101,63 @@ internal object ReaderWhitePaper {
         }, cleanBody)
         // Do not publish any optional paint markers from a partially inspected document.
         if (result == FilterResult.STOP) return
+        // A different row can still widen this grid. Decline unknown subtrees or oversized artwork.
+        val insetParagraphs = gutterRows != null && proven.count { cell ->
+            val image = cell.image
+            cell.element.parent()?.parent() === gutterRows && (image == null ||
+                image.attr("width").let { it.length in 1..2 && (it.toIntOrNull() ?: 0) in 1..64 })
+        } == gutterRows.childrenSize()
         for (cell in proven) {
             if (classes == null) {
                 cell.element.attr(PAPER_ATTRIBUTE, "")
             } else {
-                cell.element.attr("data-email-reader-neutral", "paper")
-                cell.image?.attr("data-email-reader-neutral", "white-matte")
+                if (markPaint) {
+                    cell.element.attr("data-email-reader-neutral", "paper")
+                    cell.image?.attr("data-email-reader-neutral", "white-matte")
+                }
+                if (insetParagraphs && cell.element.parent()?.parent() === gutterRows &&
+                    classes[cell.element.className()] == ClassSheet.Rule.PAINT_ONLY && cell.image == null
+                ) {
+                    soleChild(cell.element, "p")?.attr("data-email-reader-prose", "")
+                }
             }
         }
     }
+
+    /** Only a full-width, single-column table can supply an unambiguous reading edge. */
+    private fun singleColumnRows(body: Element): Element? {
+        if (!body.attributes().all { it.key == "dir" || it.key == "lang" }) return null
+        val table = soleChild(body, "table") ?: return null
+        if (table.attr("width") != "100%" || table.attr("cellpadding") != "0" || table.attr("cellspacing") != "0" ||
+            !table.attributes().all { it.key in tableGutterAttributes }
+        ) return null
+        val rows = soleChild(table, "tbody") ?: return null
+        if (rows.attributes().size() != 0 || rows.childNodeSize() !in 1..64) return null
+        for (i in 0 until rows.childNodeSize()) {
+            val row = rows.childNode(i)
+            if (row is TextNode && smallWhitespace(row)) continue
+            if (row !is Element || row.tagName() != "tr" || row.attributes().size() != 0) return null
+            val cell = soleChild(row, "td") ?: return null
+            if (!cell.attributes().all { it.key == "class" || it.key == "dir" || it.key == "lang" }) return null
+        }
+        return rows
+    }
+
+    private val tableGutterAttributes = setOf("width", "cellpadding", "cellspacing", "dir", "lang")
+
+    private fun soleChild(parent: Element, tag: String): Element? {
+        if (parent.childNodeSize() !in 1..3) return null
+        var match: Element? = null
+        for (i in 0 until parent.childNodeSize()) {
+            val node = parent.childNode(i)
+            if (node is TextNode && smallWhitespace(node)) continue
+            if (node !is Element || node.tagName() != tag || match != null) return null
+            match = node
+        }
+        return match
+    }
+
+    private fun smallWhitespace(node: TextNode) = node.wholeText.length <= 128 && node.isBlank
 
     // Keep the optional class grammar off the ordinary text and layout-only initialization path.
     private object ClassSheet {
@@ -117,12 +167,14 @@ internal object ReaderWhitePaper {
         private val darkMedia = Regex("""@media\s*\(\s*prefers-color-scheme\s*:\s*dark\s*\)\s*\{""", RegexOption.IGNORE_CASE)
         private val padding = Regex("""(?:0|[0-9]{1,3}px)(?:\s+(?:0|[0-9]{1,3}px)){0,3}""")
 
+        enum class Rule { OTHER, PAINT_ONLY, PADDED_PAPER }
+
         /** Accept whole class sheets only. A class with any dark override keeps its sender appearance. */
-        fun whiteCellClasses(css: String): Set<String>? {
+        fun whiteCellClasses(css: String): Map<String, Rule>? {
             if (css.length > 2048 || css.any { it !in ' '..'~' && it !in "\t\n\r\u000c" }) return null
             val source = css.trim()
             val names = mutableSetOf<String>()
-            val paper = mutableSetOf<String>()
+            val paper = mutableMapOf<String, Rule>()
             var index = 0
             var inDarkMedia = false
             while (index < source.length) {
@@ -139,12 +191,12 @@ internal object ReaderWhitePaper {
                 if (inDarkMedia && source[index] == '}' && index == source.lastIndex) break
                 val rule = classRule.matchAt(source, index) ?: return null
                 val name = rule.groupValues[1]
-                val neutral = isWhiteClassRule(rule.groupValues[2]) ?: return null
+                val kind = cellRule(rule.groupValues[2]) ?: return null
                 if (inDarkMedia) {
                     paper.remove(name)
                 } else {
                     if (!names.add(name)) return null
-                    if (neutral) paper.add(name)
+                    if (kind != Rule.OTHER) paper[name] = kind
                 }
                 index = rule.range.last + 1
             }
@@ -153,7 +205,8 @@ internal object ReaderWhitePaper {
         }
 
         /** Restrict the cascade to explicit solid paint and normal cell padding. */
-        private fun isWhiteClassRule(declarations: String): Boolean? {
+        private fun cellRule(declarations: String): Rule? {
+            var hasPadding = false
             var whiteFill: Boolean? = null
             var neutralInk: Boolean? = null
             for (declaration in declarations.trim().removeSuffix(";").split(';')) {
@@ -169,11 +222,15 @@ internal object ReaderWhitePaper {
                         if (neutralInk != null) return null
                         neutralInk = ReaderNeutralPaper.isNeutralStylesheetColor(value, background = false) ?: return null
                     }
-                    "padding" -> if (!padding.matches(value)) return null
+                    "padding" -> {
+                        if (!padding.matches(value)) return null
+                        hasPadding = true
+                    }
                     else -> return null
                 }
             }
-            return whiteFill == true && neutralInk == true
+            if (whiteFill != true || neutralInk != true) return Rule.OTHER
+            return if (hasPadding) Rule.PADDED_PAPER else Rule.PAINT_ONLY
         }
     }
 
