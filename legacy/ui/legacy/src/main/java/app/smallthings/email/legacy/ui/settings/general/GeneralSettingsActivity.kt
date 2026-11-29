@@ -89,9 +89,8 @@ class GeneralSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback 
         searchView = searchMenuItem.actionView as NativeSearchView
         searchView.queryHint = getString(R.string.search_action)
         searchView.setOnQueryTextListener(object : NativeSearchView.OnQueryTextListener {
-            override fun onQueryTextSubmit(query: String): Boolean {
-                return true
-            }
+            // Results follow edits. Let the toolbar dismiss the keyboard after a nonempty submit.
+            override fun onQueryTextSubmit(query: String) = false
             override fun onQueryTextChange(query: String): Boolean {
                 settingsSearchQuery = query
                 searchFragment()?.refresh()
