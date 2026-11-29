@@ -2,10 +2,15 @@ package app.smallthings.email.legacy.ui.settings.account
 
 import android.app.Application
 import android.content.Intent
+import android.graphics.Rect
 import android.os.Bundle
 import android.os.Looper
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.core.view.descendants
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
@@ -20,6 +25,7 @@ import app.smallthings.email.core.android.account.AccountOverviewChoiceField
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.core.android.account.fake.FakeLegacyAccountManager
+import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.core.ui.theme.manager.ThemeManager
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.mail.folder.api.RemoteFolder
@@ -40,6 +46,7 @@ import app.smallthings.email.legacy.ui.settings.general.reverbDropdownOwner
 import app.smallthings.email.legacy.ui.test.R as TestR
 import java.time.Duration
 import java.util.concurrent.ExecutorService
+import kotlin.math.abs
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import net.thunderbird.components.core.outcome.Outcome
@@ -147,6 +154,9 @@ class AccountSettingsNavigationTest : LegacyMailRobolectricTest() {
     fun failedPictureChoiceKeepsTheStoredSelectionAndRetriesTheSameChoice() {
         val preference = picturePreference()
         assertEquals(account.showPictures.name, preference.value)
+        assertPictureChoiceOnReopen(preference)
+        assertEquals(0, pictureChoiceAttempts)
+        assertTrue(accounts.savedAccounts.isEmpty())
         failPictureChoice = true
 
         val next = selectNextPictureChoice(preference)
@@ -159,6 +169,8 @@ class AccountSettingsNavigationTest : LegacyMailRobolectricTest() {
         assertEquals(next, accounts.findById(account.id)?.showPictures)
         assertEquals(1, accounts.savedAccounts.size)
         oldRetry.performClick()
+        assertEquals(2, pictureChoiceAttempts)
+        assertPictureChoiceOnReopen(preference)
         assertEquals(2, pictureChoiceAttempts)
     }
 
@@ -175,6 +187,8 @@ class AccountSettingsNavigationTest : LegacyMailRobolectricTest() {
         await { pictureChoiceAttempts == 1 && picturePreference().value == next.name }
         assertEquals(next, accounts.findById(account.id)?.showPictures)
         assertEquals(1, accounts.savedAccounts.size)
+        assertPictureChoiceOnReopen(picturePreference())
+        assertEquals(1, pictureChoiceAttempts)
     }
 
     @Test
@@ -197,6 +211,8 @@ class AccountSettingsNavigationTest : LegacyMailRobolectricTest() {
         await { pictureChoiceAttempts == 2 && picturePreference().value == next.name }
         assertEquals(next, accounts.findById(account.id)?.showPictures)
         assertEquals(1, accounts.savedAccounts.size)
+        assertPictureChoiceOnReopen(picturePreference())
+        assertEquals(2, pictureChoiceAttempts)
     }
 
     private fun replaceSettingsActivity() {
@@ -214,27 +230,131 @@ class AccountSettingsNavigationTest : LegacyMailRobolectricTest() {
         }
 
     private fun selectNextPictureChoice(preference: ListPreference): ShowPictures {
-        requireNotNull(controller).windowFocusChanged(true)
+        val original = requireNotNull(preference.value)
+        val next = ShowPictures.entries.first { it.name != original }
+        val initialIndex = preference.findIndexOfValue(original)
+        val targetIndex = preference.findIndexOfValue(next.name)
+        check(initialIndex >= 0 && targetIndex >= 0)
+        val step = if (targetIndex > initialIndex) 1 else -1
+        val action = if (step == 1) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+            else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+        val attempts = pictureChoiceAttempts
+        val queued = heldSettingsSaves.size
+        val saved = accounts.savedAccounts.size
+        val wheel = openPictureWheel(preference)
+        var index = initialIndex
+        while (index != targetIndex) {
+            val actions = requireNotNull(wheel.picker.createAccessibilityNodeInfo()).actionList
+            assertTrue("The account wheel must offer the next browse action", actions.any { it.id == action })
+            assertTrue(wheel.picker.performAccessibilityAction(action, null))
+            index += step
+            val label = preference.entries[index].toString()
+            await("Account wheel did not reveal the draft '$label' at its anchor") {
+                wheel.rowAtAnchor()?.let { !it.isSelected && it.choiceLabel() == label } == true
+            }
+        }
+        assertEquals("Browsing should keep the preference unchanged", original, preference.value)
+        assertEquals(original, accounts.findById(account.id)?.showPictures?.name)
+        assertEquals(attempts, pictureChoiceAttempts)
+        assertEquals(queued, heldSettingsSaves.size)
+        assertEquals(saved, accounts.savedAccounts.size)
+        tapOutsidePictureWheel(wheel)
+        return next
+    }
+
+    private fun assertPictureChoiceOnReopen(preference: ListPreference) {
+        tapOutsidePictureWheel(openPictureWheel(preference))
+    }
+
+    private fun openPictureWheel(preference: ListPreference): PictureWheel {
         val list = section("main").listView
         val layout = list.layoutManager as LinearLayoutManager
-        val index = (list.adapter as PreferencePositionCallback).getPreferenceAdapterPosition(preference.key)
+        val adapter = requireNotNull(list.adapter) as PreferencePositionCallback
+        val index = adapter.getPreferenceAdapterPosition(preference.key)
         check(index >= 0)
-        fun trigger() = (list.findViewHolderForAdapterPosition(index)?.itemView as? ViewGroup)?.descendants
+        fun holder() = list.findViewHolderForAdapterPosition(index) as? PreferenceViewHolder
+        fun trigger() = (holder()?.itemView as? ViewGroup)?.descendants
             ?.filterIsInstance<NativeDropdown<*>>()?.singleOrNull()
         val window = activity.window.decorView as ViewGroup
-        val next = ShowPictures.entries.first { it.name != preference.value }
-        val label = preference.entries[preference.findIndexOfValue(next.name)]
-        fun option() = window.descendants.filterIsInstance<NativeDropdown<*>>().singleOrNull {
-            it !== trigger() && it.isShown && it.isFocusable &&
-                it.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_YES &&
-                it.createAccessibilityNodeInfo().contentDescription == label
-        }
+        requireNotNull(controller).windowFocusChanged(true)
         layout.scrollToPositionWithOffset(index, list.height / 3)
-        await { trigger()?.let { it.width > 0 && it.isShown } == true }
-        assertTrue(requireNotNull(trigger()).performClick())
-        await { option() != null }
-        assertTrue(requireNotNull(option()).performClick())
-        return next
+        await("Account picture dropdown trigger did not become fully visible") {
+            val field = trigger()
+            val rect = Rect()
+            field != null && field.isAttachedToWindow && field.isShown && field.getGlobalVisibleRect(rect) &&
+                rect.width() == field.width && rect.height() == field.height &&
+                !field.isLayoutRequested && !list.isLayoutRequested && window.hasWindowFocus()
+        }
+        val field = requireNotNull(trigger())
+        val owner = requireNotNull(holder()?.reverbDropdownOwner())
+        val anchor = field.screenBounds()
+        assertTrue(field.performClick())
+        val title = preference.title.toString()
+        fun pane() = window.descendants.filterIsInstance<ViewGroup>().singleOrNull {
+            it.accessibilityPaneTitle?.toString() == title && it.isVisibleInWindow() &&
+                it.windowToken === window.windowToken
+        }
+        await("No attached account dropdown pane opened after tapping '$title'") {
+            owner.isExpanded && pane() != null
+        }
+        val popup = requireNotNull(pane())
+        val picker = popup.descendants.filterIsInstance<ViewGroup>().single {
+            it.createAccessibilityNodeInfo()?.className == "android.widget.NumberPicker"
+        }
+        val wheel = PictureWheel(popup, picker, anchor)
+        val currentIndex = preference.findIndexOfValue(preference.value)
+        check(currentIndex >= 0)
+        val savedLabel = preference.entries[currentIndex].toString()
+        val scrim = (0 until popup.childCount).map(popup::getChildAt).single {
+            it.isClickable && it.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        val opacity = window.context.reverbUiEnvironment().appearance.anchoredDropdown.scrimOpacity
+        await("Account dropdown did not expose the saved '$savedLabel' at its anchor") {
+            wheel.rowAtAnchor()?.let { it.isSelected && it.choiceLabel() == savedLabel } == true &&
+                abs(scrim.alpha - opacity) <= .0001f
+        }
+        return wheel
+    }
+
+    private fun tapOutsidePictureWheel(wheel: PictureWheel) {
+        val pane = wheel.pane
+        val overlay = pane.screenBounds()
+        val picker = wheel.picker.screenBounds()
+        val x = when {
+            picker.left > overlay.left + 1 -> 1f
+            picker.right < overlay.right - 1 -> pane.width - 1f
+            else -> error("Account dropdown must leave a visible scrim tap target")
+        }
+        val now = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(now, SystemClock.uptimeMillis(), action, x, pane.height / 2f, 0)
+            try {
+                event.source = InputDevice.SOURCE_TOUCHSCREEN
+                assertTrue("The real dropdown pane rejected a scrim touch event", pane.dispatchTouchEvent(event))
+            } finally {
+                event.recycle()
+            }
+        }
+        await("A complete scrim tap did not dismiss the account dropdown") { !pane.isAttachedToWindow }
+    }
+
+    private data class PictureWheel(val pane: ViewGroup, val picker: ViewGroup, val anchor: Rect) {
+        fun rowAtAnchor() = picker.descendants.filterIsInstance<NativeDropdown<*>>().singleOrNull {
+            it.isVisibleInWindow() && it.isEnabled && it.isFocusable &&
+                it.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_YES &&
+                it.windowToken === pane.windowToken && it.screenBounds() == anchor
+        }
+    }
+
+    private companion object {
+        fun View.isVisibleInWindow() = isAttachedToWindow && isShown && getGlobalVisibleRect(Rect())
+
+        fun View.screenBounds(): Rect {
+            val location = IntArray(2).also(::getLocationOnScreen)
+            return Rect(location[0], location[1], location[0] + width, location[1] + height)
+        }
+
+        fun NativeDropdown<*>.choiceLabel() = createAccessibilityNodeInfo()?.contentDescription?.toString()
     }
 
     @Test
@@ -428,11 +548,11 @@ class AccountSettingsNavigationTest : LegacyMailRobolectricTest() {
         return requireNotNull(active())
     }
 
-    private fun await(ready: () -> Boolean) {
+    private fun await(reason: String = "Account settings state did not settle", ready: () -> Boolean) {
         repeat(120) {
             if (ready()) return
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
         }
-        assertTrue("Account settings state did not settle", ready())
+        assertTrue(reason, ready())
     }
 }

@@ -66,6 +66,7 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.robolectric.Robolectric
+import org.xmlpull.v1.XmlPullParser
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
@@ -933,7 +934,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         ReflectionHelpers.setField(top, "containerView", frame)
         ReflectionHelpers.setField(top, "viewAnimator", animator)
         ReflectionHelpers.setField(top, "downloadRemainderButton", View(activity))
-        attachImageConsentFooter(top, View(activity))
+        attachImageConsentFooter(top)
         top.messageHeaderView = mock()
         top.setMessageReaderViewModel(model)
         top.setAttachmentCallback(callback)
@@ -1080,14 +1081,13 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         val top = MessageTopView(activity, null)
         val frame = LinearLayout(activity)
         val animator = ToolableViewAnimator(activity).apply { repeat(3) { addView(View(activity)) } }
-        val showPictures = View(activity)
         val downloadRemainder = View(activity)
         ReflectionHelpers.setField(top, "layoutInflater", LayoutInflater.from(activity))
         ReflectionHelpers.setField(top, "containerView", frame)
         ReflectionHelpers.setField(top, "viewAnimator", animator)
         ReflectionHelpers.setField(top, "progressSlot", FrameLayout(activity))
         ReflectionHelpers.setField(top, "downloadRemainderButton", downloadRemainder)
-        attachImageConsentFooter(top, showPictures)
+        val showPictures = attachImageConsentFooter(top)
         top.messageHeaderView = mock()
 
         showPictures.visibility = View.VISIBLE
@@ -1106,12 +1106,20 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         verify(top.messageHeaderView, times(2)).hideAttachmentSummary()
     }
 
-    private fun attachImageConsentFooter(top: MessageTopView, consentRow: View) {
-        consentRow.id = R.id.extra_header_container
-        val footer = ReaderHeaderFooter(activity, Robolectric.buildAttributeSet().build())
-        footer.addView(consentRow)
+    private fun attachImageConsentFooter(top: MessageTopView): View {
+        val footer = activity.resources.getLayout(R.layout.message_view_header).use { layout ->
+            do {
+                val event = layout.next()
+                check(event != XmlPullParser.END_DOCUMENT) { "Missing reader_header_footer in message_view_header" }
+            } while (event != XmlPullParser.START_TAG || layout.getIdAttributeResourceValue(View.NO_ID) != R.id.reader_header_footer)
+            check(layout.name == ReaderHeaderFooter::class.java.name)
+            ReaderHeaderFooter(activity, layout)
+        }
+        LayoutInflater.from(activity).inflate(R.layout.reader_show_pictures, footer)
+        val consentRow = requireNotNull(footer.findViewById<View>(R.id.extra_header_container))
         ReflectionHelpers.setField(top, "headerFooter", footer)
         ReflectionHelpers.setField(top, "extraHeaderContainer", consentRow)
+        return consentRow
     }
 
     @Test
