@@ -283,6 +283,119 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun swipeSingleRootReadsOnceAndKeepsExactTypedAdmission() {
+        val folderId = remoteDrafts()
+        val folder = localStore.getFolder(folderId)
+        for ((index, type) in listOf("text/plain", "text/html").withIndex()) {
+            val uid = "single-root-$index"
+            val original = mail("Résumé $index").apply { setHeader("Content-Type", "$type; charset=utf-8") }
+            store.saveRemoteMessage(folderId, uid, saveData.createSaveMessageData(original, MessageDownloadState.FULL, uid))
+            val expected = kotlin.requireNotNull(folder.getSmallCachedReaderBody(uid, type))
+            localStore.database.execute(true) { db ->
+                db.execSQL("UPDATE messages SET mime_type=upper(mime_type) WHERE id=?", arrayOf<Any>(expected.databaseId))
+                db.execSQL("UPDATE message_parts SET mime_type=upper(mime_type) WHERE id=?", arrayOf<Any>(expected.messagePartId))
+            }
+            val (result, reads) = countedReaderReads(folderId) { it.getSmallCachedSwipeBody(uid) }
+            val actual = kotlin.requireNotNull(result)
+            assertEquals(1, reads)
+            assertEquals(expected.databaseId, actual.databaseId)
+            assertEquals(expected.messagePartId, actual.messagePartId)
+            assertEquals(MessageExtractor.getTextFromPart(expected), MessageExtractor.getTextFromPart(actual))
+            assertTrue(actual.isMimeType(type))
+            assertFalse(kotlin.requireNotNull(folder.getMessage(uid)).isSet(Flag.SEEN))
+            val other = if (type == "text/plain") "text/html" else "text/plain"
+            val (wrongType, typedReads) = countedReaderReads(folderId) { it.getSmallCachedReaderBody(uid, other) }
+            assertNull(wrongType)
+            assertEquals(1, typedReads)
+            for (invalid in listOf("TEXT/PLAIN", "application/octet-stream")) {
+                val (rejected, invalidReads) = countedReaderReads(folderId) { it.getSmallCachedReaderBody(uid, invalid) }
+                assertNull(rejected)
+                assertEquals(0, invalidReads)
+            }
+        }
+        assertNoTransport()
+    }
+
+    @Test
+    fun swipeSingleRootRejectsHeaderMismatchAndBoundViolationsBeforeFallback() {
+        val folderId = remoteDrafts()
+        val folder = localStore.getFolder(folderId)
+        val mutations = listOf<Pair<String, Any?>>(
+            // Both MIME types are permitted, but a plain stored row cannot claim an HTML header.
+            "header=?" to "Content-Type: text/html; charset=utf-8\r\n\r\n".toByteArray(),
+            "mime_type=?" to "text/html",
+            "header=zeroblob(32769)" to null,
+            "data=zeroblob(131073)" to null,
+            "data=zeroblob(0)" to null,
+            "decoded_body_size=131073" to null,
+            "encoding=?" to "x".repeat(65),
+        )
+        mutations.forEachIndexed { index, (mutation, value) ->
+            val uid = "rejected-root-$index"
+            val original = mail("Bounded body")
+            store.saveRemoteMessage(folderId, uid, saveData.createSaveMessageData(original, MessageDownloadState.FULL, uid))
+            val valid = kotlin.requireNotNull(folder.getSmallCachedReaderBody(uid, "text/plain"))
+            localStore.database.execute(true) { db ->
+                val args = if (value == null) arrayOf<Any>(valid.messagePartId) else arrayOf(value, valid.messagePartId)
+                db.execSQL("UPDATE message_parts SET $mutation WHERE id=?", args)
+            }
+            val (result, reads) = countedReaderReads(folderId) { it.getSmallCachedSwipeBody(uid) }
+            assertNull("mutation $index", result)
+            assertEquals(2, reads)
+            assertFalse(kotlin.requireNotNull(folder.getMessage(uid)).isSet(Flag.SEEN))
+        }
+        assertNoTransport()
+    }
+
+    @Test
+    fun swipeAlternativeStillUsesBoundedMimeFallbackWithTwoReads() {
+        val folderId = remoteDrafts()
+        val folder = localStore.getFolder(folderId)
+        val uid = "two-read-alternative"
+        val raw = listOf(
+            "From: reader@example.invalid", "MIME-Version: 1.0",
+            "Content-Type: multipart/alternative; boundary=alt", "",
+            "--alt", "Content-Type: text/plain; charset=utf-8", "", "Plain branch",
+            "--alt", "Content-Type: text/html; charset=windows-1252",
+            "Content-Transfer-Encoding: quoted-printable", "", "<p>Caf=E9 branch</p>",
+            "--alt--", "",
+        ).joinToString("\r\n")
+        val original = raw.byteInputStream().use { MimeMessage.parseMimeMessage(it, false) }
+        store.saveRemoteMessage(folderId, uid, saveData.createSaveMessageData(original, MessageDownloadState.FULL, uid))
+        val (result, reads) = countedReaderReads(folderId) { it.getSmallCachedSwipeBody(uid) }
+        val actual = kotlin.requireNotNull(result)
+        assertEquals(2, reads)
+        assertTrue(actual.isMimeType("multipart/alternative"))
+        val parts = (actual.body as MimeMultipart).bodyParts
+        assertEquals(2, parts.size)
+        assertTrue(MessageExtractor.getTextFromPart(parts[0]).contains("Plain branch"))
+        assertTrue(MessageExtractor.getTextFromPart(parts[1]).contains("Café branch"))
+        assertFalse(kotlin.requireNotNull(folder.getMessage(uid)).isSet(Flag.SEEN))
+        localStore.database.execute(true) { db ->
+            db.execSQL("UPDATE message_parts SET data=zeroblob(131072) WHERE root=? AND mime_type='text/html'",
+                arrayOf<Any>(actual.messagePartId))
+        }
+        val (oversized, fallbackReads) = countedReaderReads(folderId) { it.getSmallCachedSwipeBody(uid) }
+        assertNull(oversized)
+        assertEquals(2, fallbackReads)
+        assertNoTransport()
+    }
+
+    /** Spy only the lock boundary; each production callback still executes its real native SQLite SELECT. */
+    private fun <T> countedReaderReads(folderId: Long, read: (app.smallthings.email.legacy.mailstore.LocalFolder) -> T): Pair<T, Int> {
+        val database = spy(localStore.database)
+        val observedStore = spy(localStore)
+        doReturn(database).whenever(observedStore).database
+        val observedFolder = app.smallthings.email.legacy.mailstore.LocalFolder(
+            observedStore, folderId, mock(), FakeLocalMessageUidPrefixProvider(),
+        )
+        clearInvocations(database)
+        val result = read(observedFolder)
+        val reads = org.mockito.Mockito.mockingDetails(database).invocations.count { it.method.name == "execute" }
+        return result to reads
+    }
+
+    @Test
     fun swipeEnvelopeAndPlainBodyAreLocalBoundedAndNeverMarkOpened() {
         val folderId = remoteDrafts()
         val folder = localStore.getFolder(folderId)
