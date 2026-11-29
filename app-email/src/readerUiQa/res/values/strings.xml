@@ -14,4 +14,7 @@
     <string name="reader_qa_capture_saved">Window saved · Capture again</string>
     <string name="reader_qa_capture_failed">Capture failed · Retry</string>
     <string name="reader_qa_last_capture">Last saved window capture\n%1$s</string>
+    <string name="reader_qa_open_archive">Open synthetic archive</string>
+    <string name="reader_qa_preparing_archive">Preparing archive…</string>
+    <string name="reader_qa_retry_archive">Retry opening archive</string>
 </resources>

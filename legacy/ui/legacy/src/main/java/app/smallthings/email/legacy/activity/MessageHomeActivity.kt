@@ -36,6 +36,7 @@ import androidx.fragment.app.commitNow
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.Lifecycle
 import androidx.recyclerview.widget.RecyclerView
+import app.smallthings.email.core.android.common.view.ReaderHandlerQaTiming
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
 import app.smallthings.email.core.android.common.view.observeReaderWebViewProvider
 import app.smallthings.email.core.android.common.view.prepareReaderWebViewBackgroundTasks
@@ -59,10 +60,13 @@ import app.smallthings.email.legacy.ui.BuildConfig
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.base.BaseActivity
 import app.smallthings.email.legacy.ui.messagelist.DefaultFolderProvider
+import app.smallthings.email.legacy.ui.messagelist.LegacyMessageListFragment
 import app.smallthings.email.legacy.ui.messagelist.MessageListFragmentBridgeContract
 import app.smallthings.email.legacy.ui.messagelist.MessageListFragmentBridgeContract.MessageListFragmentListener
 import app.smallthings.email.legacy.ui.messageview.MessageViewContainerFragment
 import app.smallthings.email.legacy.ui.messageview.MessageViewFragment
+import app.smallthings.email.legacy.ui.messageview.ReaderPagerQaTiming
+import app.smallthings.email.legacy.ui.messageview.ReaderPressPreparationQa
 import app.smallthings.email.legacy.ui.messageview.ReaderWebViewPool
 import app.smallthings.email.legacy.ui.messageview.MessageViewContainerFragment.MessageViewContainerListener
 import app.smallthings.email.legacy.ui.messageview.MessageViewFragment.MessageViewFragmentListener
@@ -688,6 +692,7 @@ open class MessageHomeActivity :
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
+        activeHandlerTiming?.invalidate(ReaderHandlerQaTiming.Reason.INTERRUPTED)
         super.onConfigurationChanged(newConfig)
         bindNativeHomeHostPalette()
     }
@@ -793,6 +798,7 @@ open class MessageHomeActivity :
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
+        if (!hasFocus) activeHandlerTiming?.invalidate(ReaderHandlerQaTiming.Reason.INTERRUPTED)
         super.onWindowFocusChanged(hasFocus)
         if (readerWarmup == ReaderWarmup.PROVIDER) {
             ReaderOpenQaTrace.markContext(if (hasFocus) "provider-home-focused" else "provider-home-unfocused")
@@ -1416,7 +1422,49 @@ open class MessageHomeActivity :
     override fun listOwnsPressedDocument(reference: MessageReference): Boolean =
         messageListFragment?.ownsPressedDocument(reference) == true
 
+    protected fun bindReaderPressPreparationForQa(preparation: ReaderPressPreparationQa?) {
+        (messageListFragment as? LegacyMessageListFragment)?.readerPressPreparationQa = preparation
+    }
+
+    protected fun ownsReaderPressPreparationForQa(preparation: ReaderPressPreparationQa): Boolean =
+        (messageListFragment as? LegacyMessageListFragment)?.readerPressPreparationQa === preparation
+
+    protected fun armReaderPagerQa(timing: ReaderPagerQaTiming): Boolean =
+        messageViewContainerFragment?.armPagerQa(timing) == true
+
+    protected fun ownsReaderPagerQaStatus(timing: ReaderPagerQaTiming): Boolean =
+        messageViewContainerFragment?.ownsPagerQaStatus(timing) == true
+
+    protected fun retireReaderPagerQa(timing: ReaderPagerQaTiming) {
+        messageViewContainerFragment?.retirePagerQa(timing)
+    }
+
+    private var pendingHandlerTrace: ReaderOpenQaTrace.Trace? = null
+    private var activeHandlerTiming: ReaderHandlerQaTiming? = null
+
+    /** Calls the ordinary handler exactly once within this activity's one-shot QA scope. */
+    protected fun withReaderHandlerTimingForQa(timing: ReaderHandlerQaTiming, open: () -> Unit) {
+        val trace = ReaderOpenQaTrace.handlerTrace(timing)
+        if (trace == null || pendingHandlerTrace != null) {
+            pendingHandlerTrace?.handlerTiming?.invalidate(ReaderHandlerQaTiming.Reason.ROUTE_REPLACED)
+            timing.invalidate(ReaderHandlerQaTiming.Reason.TRACE_UNAVAILABLE)
+            open()
+            return
+        }
+        pendingHandlerTrace = trace
+        try {
+            open()
+        } finally {
+            if (pendingHandlerTrace === trace) pendingHandlerTrace = null
+            timing.handlerReturned()
+        }
+    }
+
     override fun openMessage(messageReference: MessageReference) {
+        val handlerTrace = pendingHandlerTrace
+        pendingHandlerTrace = null
+        activeHandlerTiming?.invalidate(ReaderHandlerQaTiming.Reason.ROUTE_REPLACED)
+        activeHandlerTiming = handlerTrace?.handlerTiming
         val account = accountManager.findById(messageReference.accountId) ?: error("Account not found")
         val folderId = messageReference.folderId
 
@@ -1429,7 +1477,21 @@ open class MessageHomeActivity :
                 reference = messageReference,
                 isShowAccountIndicator = isShowAccountIndicator,
             )
-            fragment.startSelectedMessageLoad(messageReference, messageListFragment?.takePressedDocument(messageReference))
+            val selectedTrace = handlerTrace?.takeIf { trace ->
+                val home = java.lang.ref.WeakReference(this)
+                val route = java.lang.ref.WeakReference(fragment)
+                trace.handlerTiming?.routeCreated(messageReference) {
+                    val currentHome = home.get()
+                    val currentRoute = route.get()
+                    currentHome != null && currentRoute != null &&
+                        currentHome.messageViewContainerFragment === currentRoute && currentRoute.isAdded &&
+                        currentRoute.isActive && currentRoute.messageReference == messageReference &&
+                        currentHome.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && currentHome.hasWindowFocus()
+                } == true
+            }
+            fragment.startSelectedMessageLoad(
+                messageReference, messageListFragment?.takePressedDocument(messageReference), selectedTrace,
+            )
             messageListFragment?.transferPressedRenderer(messageReference, fragment)
             // Supply the current mailbox before the pager installs its initial adapter.
             messageListFragment?.let { fragment.setViewModel(it.legacyViewModel) }
@@ -1738,6 +1800,7 @@ open class MessageHomeActivity :
     }
 
     override fun onPause() {
+        activeHandlerTiming?.invalidate(ReaderHandlerQaTiming.Reason.INTERRUPTED)
         messageListFragment?.retirePressedRenderer()
         messageViewContainerFragment?.releasePressedRenderer()
         messageViewContainerFragment?.retireIdlePreviewOnOwnerLoss()

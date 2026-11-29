@@ -129,6 +129,10 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
         promotedOwner = null
         passiveWidth = 0
     }
+    internal val hasReservedPlainForQa: Boolean get() = selectedPlain != null
+    internal val readerDispatchSerialForQa: Long get() = readerSerial
+    internal val readerWindowAttachCountForQa: Int get() = windowAttachCount
+
     var committedReaderDocumentUrl: String? = null
         private set
 
@@ -235,6 +239,23 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
         dispatchReaderDocument(html, null, true, onCommit = {}, permitPlain = true)
     }
 
+    internal fun interface ReaderSubmitForQa {
+        fun onSubmit(renderer: MessageWebView, serial: Long, attachCount: Int, url: String, entered: Long, returned: Long)
+    }
+
+    internal fun displayReaderDocumentForQa(
+        html: String,
+        resolver: AttachmentResolver?,
+        projection: ReaderWorkerProjection.Prepared?,
+        trace: ReaderOpenQaTrace.Trace?,
+        submit: ReaderSubmitForQa,
+        onCommit: () -> Unit,
+    ) {
+        dispatchReaderDocument(
+            html, resolver, false, onCommit, projection = projection, projectionTrace = trace, submitForQa = submit,
+        )
+    }
+
     private fun dispatchReaderDocument(
         html: String,
         resolver: AttachmentResolver?,
@@ -244,6 +265,7 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
         permitSwipePlain: Boolean = false,
         projection: ReaderWorkerProjection.Prepared? = null,
         projectionTrace: ReaderOpenQaTrace.Trace? = null,
+        submitForQa: ReaderSubmitForQa? = null,
     ) {
         // Both the ordinary passive reader and the row-press probe bypass selected caching.
         if (passive) selectedProjection = null
@@ -348,7 +370,8 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
                     cancelPromotionLayout?.invoke()
                     cancelPromotionLayout = null
                     if (!stillCurrent()) {
-                        displayReaderDocument(html, resolver, onCommit)
+                        if (submitForQa == null) displayReaderDocument(html, resolver, onCommit)
+                        else dispatchReaderDocument(html, resolver, false, onCommit, submitForQa = submitForQa)
                         ReaderOpenQaTrace.markContext(
                             if (committedPlain.fromSwipePreview) "swipe-promotion-fallback-load-dispatched"
                             else "row-promotion-fallback-load-dispatched",
@@ -409,7 +432,14 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
         }
         webViewClient = client
         rowTrace?.markWebView("row-passive-load-dispatched", this)
+        val qaSerial = if (submitForQa == null) 0L else readerSerial
+        val qaAttachCount = if (submitForQa == null) 0 else windowAttachCount
+        val qaEntered = if (submitForQa == null) 0L else System.nanoTime()
         loadDataWithBaseURL(documentUrl, documentHtml, "text/html", "utf-8", documentUrl)
+        if (submitForQa != null) {
+            val qaReturned = System.nanoTime()
+            submitForQa.onSubmit(this, qaSerial, qaAttachCount, documentUrl, qaEntered, qaReturned)
+        }
         if (plainAtDispatch != null && readerClient === client && committedReaderDocumentUrl != documentUrl) {
             pendingPlain = plainAtDispatch
         }

@@ -8,6 +8,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import app.smallthings.email.core.common.mail.Flag
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
+import app.smallthings.email.core.android.common.view.ReaderHandlerQaTiming
 import app.smallthings.email.legacy.activity.MessageLoaderHelperFactory.PreparedReaderImagePolicy
 import app.smallthings.email.legacy.mailstore.LocalMessage
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
@@ -30,6 +31,13 @@ internal class PressedReaderDocument(
     private var listWidth = 0
     private var onEarlyRetired: (() -> Unit)? = null
     val hasLease: Boolean get() = renderer != null
+
+    fun stateBeforeAdoptionForQa(): ReaderHandlerQaTiming.PressState {
+        val view = renderer ?: return ReaderHandlerQaTiming.PressState.NO_LEASE
+        if (!view.hasSubmittedPressedPlain) return ReaderHandlerQaTiming.PressState.ADOPTED_UNCONFIRMED
+        return if (view.pendingPressedCommit) ReaderHandlerQaTiming.PressState.ADOPTED_PENDING
+        else ReaderHandlerQaTiming.PressState.ADOPTED_COMMITTED
+    }
 
     fun stage(host: FrameLayout, width: Int, height: Int, html: String, source: PreparedReaderImagePolicy,
               config: WebViewConfigProvider) {

@@ -9,6 +9,7 @@ import app.smallthings.email.core.android.account.Identity
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.android.account.ShowPictures
+import app.smallthings.email.core.android.account.withConcreteClientIdentity
 import app.smallthings.email.core.common.exception.MessagingException
 import app.smallthings.email.core.common.mail.Flag
 import app.smallthings.email.feature.account.AccountId
@@ -23,6 +24,7 @@ import app.smallthings.email.legacy.backend.api.SyncConfig
 import app.smallthings.email.legacy.backend.api.SyncListener
 import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.ConnectionSecurity
+import app.smallthings.email.legacy.mail.FolderType
 import app.smallthings.email.legacy.mail.Message
 import app.smallthings.email.legacy.mail.MessageDownloadState
 import app.smallthings.email.legacy.mail.ServerSettings
@@ -41,6 +43,8 @@ import org.koin.core.context.GlobalContext
 @OptIn(ExperimentalUuidApi::class)
 internal val readerQaAccountId = AccountId(Uuid.parse("9055bbcc-2841-43ea-8747-b519a5ce5df9"))
 
+internal const val ALPHA_UID = "reader-qa-alpha-note"
+private const val ARCHIVE = "archive"
 private const val INBOX = "inbox"
 private const val ADDRESS = "reader@example.invalid"
 private const val NAME = "Reader QA"
@@ -55,6 +59,10 @@ private val authoredFixtureIds = setOf(
     "card-sender-meta",
     "card-sender-meta-media",
     "remote-image",
+    "cid-isolation-a",
+    "cid-isolation-b",
+    "rtl-plain",
+    "rtl-newsletter",
 )
 private val recoveryId = Regex("${RECOVERY_PREFIX}[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
 private val server = ServerSettings(
@@ -67,11 +75,12 @@ private val server = ServerSettings(
     password = null,
     clientCertificateAlias = null,
 )
+private val incomingServer = server.withConcreteClientIdentity()
 
 internal object ReaderQaMailbox {
     private val preparation = Mutex()
 
-    suspend fun prepare(failFirst: Boolean): Long = preparation.withLock {
+    suspend fun prepare(failFirst: Boolean, archive: Boolean): Long = preparation.withLock {
         val koin = GlobalContext.get()
         val manager = koin.get<LegacyAccountManager>()
         val accounts = manager.findAll()
@@ -87,7 +96,7 @@ internal object ReaderQaMailbox {
                     color = 0xff4b6cb7.toInt(),
                     avatar = AvatarDto(readerQaAccountId, AvatarTypeDto.MONOGRAM, "RQ", null, null),
                 ),
-                incomingServerSettings = server,
+                incomingServerSettings = incomingServer,
                 outgoingServerSettings = server,
                 identities = emptyList(),
             )
@@ -114,11 +123,23 @@ internal object ReaderQaMailbox {
         koin.get<SpecialLocalFoldersCreator>().createSpecialLocalFolders(readerQaAccountId)
         val backend = koin.get<BackendManager>().getBackend(readerQaAccountId) as ReaderQaBackend
         backend.refreshFolderList()
-        backend.prepareInbox(failFirst, koin.get<Context>().assets)
-        val folder = koin.get<LocalStoreProvider>().getInstance(readerQaAccountId).getFolder(INBOX)
+        val assets = koin.get<Context>().assets
+        val store = koin.get<LocalStoreProvider>().getInstance(readerQaAccountId)
+        val folder = store.getFolder(INBOX)
         folder.open()
         val inboxId = folder.databaseId
-        check(inboxId > 0)
+        check(inboxId > 0 && folder.serverId == INBOX && folder.type == FolderType.INBOX)
+        val selectedId = if (archive) {
+            val selected = store.getFolder(ARCHIVE)
+            selected.open()
+            check(selected.databaseId > 0 && selected.databaseId != inboxId && selected.serverId == ARCHIVE &&
+                selected.type == FolderType.ARCHIVE)
+            backend.prepareArchive(assets)
+            selected.databaseId
+        } else {
+            backend.prepareInbox(failFirst, assets)
+            inboxId
+        }
         checkNotNull(
             manager.update(readerQaAccountId) {
                 check(isOwnedAccount(it))
@@ -130,14 +151,14 @@ internal object ReaderQaMailbox {
                 )
             },
         )
-        inboxId
+        selectedId
     }
 
     private fun isOwnedAccount(account: LegacyAccount): Boolean =
         account.id == readerQaAccountId && account.name == NAME && account.email == ADDRESS &&
             account.profile.avatar.avatarImageUri == null &&
             account.identities.isNotEmpty() && account.identities.all { it.email == ADDRESS } &&
-            account.incomingServerSettings == server && account.outgoingServerSettings == server &&
+            account.incomingServerSettings == incomingServer && account.outgoingServerSettings == server &&
             account.oAuthState == null && account.openPgpProvider == null && !account.isNotifyNewMail &&
             !account.isNotifySync && account.automaticCheckIntervalMinutes == -1 &&
             account.folderSyncMode == FolderMode.NONE && account.folderPushMode == FolderMode.NONE
@@ -147,6 +168,23 @@ internal class ReaderQaBackend(
     private val storage: BackendStorage,
 ) : Backend by DemoBackend(storage) {
     private val inboxLock = Mutex()
+
+    suspend fun prepareArchive(assets: AssetManager) = inboxLock.withLock {
+        val archive = storage.getFolder(ARCHIVE)
+        val existing = archive.getMessageServerIds()
+        check(existing.all { it == ALPHA_UID })
+        if (ALPHA_UID !in existing) {
+            check(!archive.isMessagePresent(ALPHA_UID))
+            val message = assets.open("reader-fixtures/alpha-note.eml").use { MimeMessage.parseMimeMessage(it, false) }
+            message.uid = ALPHA_UID
+            message.setFlag(Flag.SEEN, true)
+            archive.saveMessage(message, MessageDownloadState.FULL)
+        }
+        check(archive.getMessageServerIds().singleOrNull() == ALPHA_UID && archive.isMessagePresent(ALPHA_UID))
+        val flags = archive.getMessageFlags(ALPHA_UID)
+        check(Flag.X_DOWNLOADED_FULL in flags && Flag.X_DOWNLOADED_PARTIAL !in flags && Flag.DELETED !in flags)
+        archive.setMoreMessages(BackendFolder.MoreMessages.FALSE)
+    }
 
     suspend fun prepareInbox(failFirst: Boolean, assets: AssetManager) = inboxLock.withLock {
         val inbox = storage.getFolder(INBOX)

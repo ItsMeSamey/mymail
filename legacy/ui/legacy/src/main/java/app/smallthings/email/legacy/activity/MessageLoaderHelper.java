@@ -11,6 +11,8 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.Parcelable;
 
+import java.lang.ref.WeakReference;
+
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.UiThread;
@@ -39,6 +41,7 @@ import app.smallthings.email.legacy.ui.crypto.OpenPgpApiFactory;
 import app.smallthings.email.legacy.ui.message.LocalMessageExtractorLoader;
 import app.smallthings.email.legacy.view.ReaderWorkerProjection;
 import app.smallthings.email.legacy.ui.message.LocalMessageLoader;
+import app.smallthings.email.core.android.common.view.ReaderHandlerQaTiming;
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace;
 import app.smallthings.email.feature.account.AccountId;
 import org.openintents.openpgp.OpenPgpDecryptionResult;
@@ -399,7 +402,27 @@ public class MessageLoaderHelper {
         startOrResumeDecodeMessage();
     }
 
+    private ReaderHandlerQaTiming handlerTimingForQa() {
+        return readerQaTrace == null ? null : readerQaTrace.getHandlerTiming();
+    }
+
+    private void invalidateHandlerSourceForQa() {
+        ReaderHandlerQaTiming timing = handlerTimingForQa();
+        if (timing != null) timing.invalidate(ReaderHandlerQaTiming.Reason.SOURCE_REPLACED);
+    }
+
+    private boolean ownsHandlerSourceForQa(LocalMessageExtractorLoader source, long generation) {
+        MessageViewInfo result = decodeMessageLoaderCallback.messageViewInfo;
+        return sourceGeneration == generation && result != null && result.message == localMessage &&
+                loaderManager.<LocalMessage>getLoader(LOCAL_MESSAGE_LOADER_ID) instanceof LocalMessageLoader localSource &&
+                localSource.readerGenerationFor(localMessage) == generation &&
+                decodeMessageLoaderCallback.lastResultLoader == source &&
+                loaderManager.<MessageViewInfo>getLoader(DECODE_MESSAGE_LOADER_ID) == source &&
+                source.sourceGenerationForHandlerQa(result) == generation;
+    }
+
     private void onLoadMessageFromDatabaseFailed() {
+        invalidateHandlerSourceForQa();
         if (callback == null) {
             throw new IllegalStateException("unexpected call when callback is already detached");
         }
@@ -440,9 +463,10 @@ public class MessageLoaderHelper {
                 return;
             }
 
+            if (localMessage != null) invalidateHandlerSourceForQa();
             sourceGeneration = loader instanceof LocalMessageLoader ?
                     ((LocalMessageLoader) loader).readerGenerationFor(message) : -1L;
-            if (readerQaTrace != null && loader instanceof LocalMessageLoader &&
+            if (readerQaTrace != null && readerQaTrace.getHasPhaseObserver() && loader instanceof LocalMessageLoader &&
                     ((LocalMessageLoader) loader).isTracedInitialResult(message, readerQaTrace)) {
                 readerQaTrace.mark("local-loader-main-result");
             }
@@ -631,6 +655,22 @@ public class MessageLoaderHelper {
 
             lastResultLoader = loader;
             this.messageViewInfo = messageViewInfo;
+            ReaderHandlerQaTiming timing = handlerTimingForQa();
+            if (timing != null) {
+                if (messageViewInfo != null && messageViewInfo.message == localMessage &&
+                        loader instanceof LocalMessageExtractorLoader source) {
+                    long generation = source.sourceGenerationForHandlerQa(messageViewInfo);
+                    WeakReference<MessageLoaderHelper> helperRef = new WeakReference<>(MessageLoaderHelper.this);
+                    WeakReference<LocalMessageExtractorLoader> sourceRef = new WeakReference<>(source);
+                    timing.sourceDelivered(messageViewInfo, generation, sourceGeneration, () -> {
+                        MessageLoaderHelper helper = helperRef.get();
+                        LocalMessageExtractorLoader current = sourceRef.get();
+                        return helper != null && current != null && helper.ownsHandlerSourceForQa(current, generation);
+                    });
+                } else {
+                    timing.invalidate(ReaderHandlerQaTiming.Reason.SOURCE_REPLACED);
+                }
+            }
             onDecodeMessageFinished(messageViewInfo);
         }
 
@@ -641,6 +681,7 @@ public class MessageLoaderHelper {
             }
 
             if (lastResultLoader == loader) {
+                invalidateHandlerSourceForQa();
                 lastResultLoader = null;
                 messageViewInfo = null;
             }
@@ -676,6 +717,7 @@ public class MessageLoaderHelper {
     }
 
     private void onDownloadMessageFailed(final Throwable t) {
+        invalidateHandlerSourceForQa();
         if (callback == null) {
             return;
         }

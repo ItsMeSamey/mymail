@@ -38,6 +38,7 @@ class TouchInterceptView(context: Context, attrs: AttributeSet?) : FrameLayout(c
     private var webParent: View? = null
     internal var onHorizontalIntent: ((Int) -> Unit)? = null
     internal var onHorizontalEnd: ((Boolean) -> Unit)? = null
+    internal var onPagerQaTouch: ((MotionEvent, Boolean?, Boolean) -> Unit)? = null
     private var intentDirection = 0
     private var startedOnWeb = false
     private lateinit var pager: ViewPager2
@@ -87,7 +88,17 @@ class TouchInterceptView(context: Context, attrs: AttributeSet?) : FrameLayout(c
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_DOWN) beginGesture(event)
+        val probe = onPagerQaTouch
+        if (probe != null) when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN ->
+                probe(event, null, startedOnWeb)
+            else -> Unit
+        }
         val handled = super.dispatchTouchEvent(event)
+        if (probe != null && probe === onPagerQaTouch) when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP -> probe(event, handled, false)
+            else -> Unit
+        }
         if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
             if (intentDirection != 0) onHorizontalEnd?.invoke(event.actionMasked == MotionEvent.ACTION_CANCEL)
             clearGesture()

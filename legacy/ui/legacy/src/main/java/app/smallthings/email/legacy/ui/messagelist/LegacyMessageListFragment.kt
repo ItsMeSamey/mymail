@@ -2,6 +2,12 @@ package app.smallthings.email.legacy.ui.messagelist
 
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
 import app.smallthings.email.legacy.ui.messageview.PressedReaderDocument
+import app.smallthings.email.legacy.ui.messageview.ReaderPressPreparationQa
+import app.smallthings.email.legacy.ui.messageview.ReaderPressPreparationQa.Cancel
+import app.smallthings.email.legacy.ui.messageview.ReaderPressPreparationQa.Lease
+import app.smallthings.email.legacy.ui.messageview.ReaderPressPreparationQa.Spare
+import app.smallthings.email.legacy.ui.messageview.ReaderPressPreparationQa.Stage
+import app.smallthings.email.legacy.ui.messageview.ReaderPressPreparationQa.Transfer
 import app.smallthings.email.legacy.ui.messageview.ReaderWebViewPool
 import app.smallthings.email.legacy.ui.messageview.MessageViewContainerFragment
 import app.smallthings.email.legacy.view.WebViewConfigProvider
@@ -296,7 +302,10 @@ open class LegacyMessageListFragment :
     override var isActive: Boolean = false
         set(value) {
             field = value
-            if (!value) clearPressedDocument()
+            if (!value) {
+                clearPressedDocument()
+                readerPressPreparationQa = null
+            }
             resetActionMode()
             invalidateMenu()
             maybeHideFloatingActionButton()
@@ -857,44 +866,72 @@ open class LegacyMessageListFragment :
 
     private var cancelPressedReset: (() -> Unit)? = null
     private var heldPressCancellation: (() -> Unit)? = null
+    internal var readerPressPreparationQa: ReaderPressPreparationQa? = null
+    private var pressQaWork: ReaderPressPreparationQa.Work? = null
 
     private fun clearPressedDocument() {
+        pressQaWork?.cancelled(Cancel.OWNER_RETIRED)
+        pressQaWork = null
         retirePressedRenderer()
         pressedDocument?.second?.cancel()
         pressedDocument = null
     }
 
     override fun onMessageRowDown(item: MessageListItem): (() -> Unit)? {
+        pressQaWork?.cancelled(Cancel.REPLACED)
         clearPressedDocument()
+        val qa = readerPressPreparationQa?.begin(item.messageReference, recyclerView?.windowToken)
+        pressQaWork = qa
         if (!isActive || adapter.selectedCount != 0 || showingThreadedList && item.threadCount > 1 ||
             item.folderId == item.account.draftsFolderId || item.isMessageEncrypted || item.hasAttachments ||
             recyclerView?.scrollState != RecyclerView.SCROLL_STATE_IDLE ||
             SystemClock.elapsedRealtime() - lastMessageClick < MINIMUM_CLICK_INTERVAL
         ) return null
         val reference = item.messageReference
-        if (fragmentListener.readerOwnsDocument(reference)) return null
+        if (fragmentListener.readerOwnsDocument(reference)) {
+            qa?.spare = Spare.ALREADY_OWNED
+            return null
+        }
         val generation = ReaderHtmlCache.shared.currentGeneration()
+        qa?.generation = generation
         val list = recyclerView
-        val pool = if (list != null && list.isShown && list.hasWindowFocus() && !item.isInOutbox &&
+        val availablePool = if (list != null && list.isShown && list.hasWindowFocus() && !item.isInOutbox &&
             list.width > 0 && list.height > 0 && fragmentListener.canStageRowDocument()
-        ) ReaderWebViewPool.from(list.context)?.takeIf { it.hasReady || it.hasPendingReset } else null
+        ) ReaderWebViewPool.from(list.context) else null
+        val pool = availablePool?.takeIf { it.hasReady || it.hasPendingReset }
+        qa?.spare = when {
+            availablePool == null -> Spare.NO_POOL
+            pool == null -> Spare.NO_SPARE
+            pool.hasReady -> Spare.READY
+            else -> Spare.PENDING_RESET
+        }
         val press = pool?.let { PressedReaderDocument(it, item, generation) }
         pressedRenderer = press
         lateinit var pending: Deferred<Long?>
-        val cancel: () -> Unit = { if (pressedDocument?.second === pending) clearPressedDocument() }
+        val cancel: () -> Unit = {
+            if (pressedDocument?.second === pending) {
+                qa?.cancelled(Cancel.INPUT_CANCELLED)
+                clearPressedDocument()
+            }
+        }
         heldPressCancellation = cancel
         val retryingReset = pool?.hasPendingReset == true
+        qa?.decode?.requested()
         pending = if (press == null || pool == null || list == null) {
             viewLifecycleOwner.lifecycleScope.async(Dispatchers.IO) {
-                readerLoaderFactory.prepareLocalReaderDocument(reference, generation)
+                readerLoaderFactory.prepareLocalReaderDocument(
+                    reference, generation, includePlainText = true, decodeForQa = qa?.decode, onImagePolicy = null,
+                ).also { qa?.decode?.finished(it != null) }
             }
         } else viewLifecycleOwner.lifecycleScope.async {
             var prepared: String? = null
             var policy: MessageLoaderHelperFactory.PreparedReaderImagePolicy? = null
             val result = readerLoaderFactory.prepareLocalReaderDocument(
                 reference, generation, item.databaseId, includePlainText = true,
-                onPressedPlain = { html, imagePolicy -> prepared = html; policy = imagePolicy }, onImagePolicy = null,
+                onPressedPlain = { html, imagePolicy -> prepared = html; policy = imagePolicy },
+                decodeForQa = qa?.decode, onImagePolicy = null,
             )
+            qa?.decode?.finished(result != null)
             val html = prepared
             val imagePolicy = policy
             if (html != null && imagePolicy != null && pressedRenderer === press) {
@@ -905,7 +942,12 @@ open class LegacyMessageListFragment :
                         list.isShown && list.hasWindowFocus() && list.scrollState == RecyclerView.SCROLL_STATE_IDLE &&
                         fragmentListener.canStageRowDocument() &&
                         readerLoaderFactory.currentPressedAccount(imagePolicy) === item.account
-                    ) press.stage(stage, list.width, list.height, html, imagePolicy, pressedConfig)
+                    ) {
+                        press.stage(stage, list.width, list.height, html, imagePolicy, pressedConfig)
+                        qa?.stage = if (press.hasLease) Stage.STAGED else Stage.STAGE_REJECTED
+                    } else {
+                        qa?.stage = Stage.OWNER_REJECTED
+                    }
                 }
                 if (pool.hasReady) {
                     stageIfCurrent()
@@ -914,9 +956,17 @@ open class LegacyMessageListFragment :
                         cancelPressedReset = null
                         stageIfCurrent()
                     }
+                    qa?.stage = if (cancelPressedReset != null) Stage.RESET_WAIT else Stage.STAGE_REJECTED
+                } else {
+                    qa?.stage = Stage.STAGE_REJECTED
                 }
+            } else if (qa != null && result != null) {
+                qa.stage = if (html == null || imagePolicy == null) Stage.NO_PLAIN_CANDIDATE else Stage.OWNER_REJECTED
             }
             result
+        }
+        if (qa != null) pending.invokeOnCompletion { failure ->
+            if (failure is java.util.concurrent.CancellationException) qa.decode.cancelled()
         }
         pressedDocument = reference to pending
         return cancel
@@ -925,6 +975,7 @@ open class LegacyMessageListFragment :
     override fun onMessageRowUp(cancelPress: () -> Unit) {
         if (heldPressCancellation !== cancelPress) return
         heldPressCancellation = null
+        if (cancelPressedReset != null) pressQaWork?.stage = Stage.RESET_ENDED
         clearPressedReset()
     }
 
@@ -933,8 +984,19 @@ open class LegacyMessageListFragment :
     override fun takePressedDocument(reference: MessageReference): Deferred<Long?>? {
         val pending = pressedDocument ?: return null
         if (pending.first != reference) {
+            pressQaWork?.cancelled(Cancel.DIFFERENT_SELECTION)
             clearPressedDocument()
             return null
+        }
+        readerPressPreparationQa?.forTransfer(reference)?.let { qa ->
+            val completed = pending.second.isCompleted
+            val outcome = when {
+                pending.second.isCancelled -> Transfer.CANCELLED
+                completed -> Transfer.COMPLETE
+                else -> Transfer.PENDING
+            }
+            // The decoder may advance between observing the deferred and noting the handoff.
+            qa.noteHandoff(outcome, ReaderHtmlCache.shared.currentGeneration())
         }
         pressedDocument = null
         return pending.second
@@ -955,9 +1017,17 @@ open class LegacyMessageListFragment :
     override fun transferPressedRenderer(reference: MessageReference, target: MessageViewContainerFragment) {
         heldPressCancellation = null
         clearPressedReset()
+        val qa = readerPressPreparationQa?.forTransfer(reference)
+        pressQaWork = null
         val press = pressedRenderer ?: return
         pressedRenderer = null
-        if (press.hasLease && press.reference == reference) target.holdPressedRenderer(press) else press.close()
+        if (press.hasLease && press.reference == reference) {
+            qa?.lease = Lease.TRANSFERRED
+            target.holdPressedRenderer(press)
+        } else {
+            qa?.lease = Lease.DISCARDED
+            press.close()
+        }
     }
 
     override fun onMessageClicked(messageListItem: MessageListItem) {

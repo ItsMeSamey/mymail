@@ -3,7 +3,9 @@ package app.smallthings.email.legacy.ui.messageview
 import kotlinx.coroutines.Deferred
 import android.content.Context
 import android.os.Bundle
+import android.view.InputDevice
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import androidx.core.view.MenuHost
@@ -31,6 +33,7 @@ import androidx.viewpager2.adapter.FragmentStateAdapter
 import androidx.viewpager2.widget.MarginPageTransformer
 import androidx.viewpager2.widget.ViewPager2
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
+import app.smallthings.email.core.android.common.view.ReaderHandlerQaTiming
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
 import app.smallthings.email.core.android.common.view.prepareWebViewProvider
 import app.smallthings.email.legacy.ui.R
@@ -52,6 +55,8 @@ class MessageViewContainerFragment : Fragment() {
             if (value) {
                 messageViewFragment?.onReaderSelected()
             } else {
+                tracedSelection?.second?.handlerTiming?.invalidate(ReaderHandlerQaTiming.Reason.INTERRUPTED)
+                retirePagerQa()
                 interruptIdleNextPreview(keepSubmitted = false)
                 keepSwipeTarget(null)
                 documentPreparation.clear()
@@ -78,17 +83,141 @@ class MessageViewContainerFragment : Fragment() {
     private val documentPreparation = ReaderPagePreparation { source ->
         viewLifecycleOwner.lifecycleScope.launch {
             var policy: PreparedReaderImagePolicy? = null
-            loaderFactory.prepareLocalReaderDocument(source.reference, source.generation, source.databaseId) { policy = it }
-            if (this.isActive) policy?.let(::publishOwnedPreparedImagePolicy)
+            val cacheForQa = swipePreparationForQa(source.reference)
+                ?.takeIf { source.generation == ReaderHtmlCache.shared.currentGeneration() }
+                ?.beginCache()
+            try {
+                val prepared = loaderFactory.prepareLocalReaderDocument(source.reference, source.generation, source.databaseId) {
+                    policy = it
+                }
+                cacheForQa?.status = if (prepared != null) ReaderSwipePreparationQa.Cache.PREPARED
+                else ReaderSwipePreparationQa.Cache.DECLINED
+                if (this.isActive) policy?.let(::publishOwnedPreparedImagePolicy)
+            } finally {
+                if (cacheForQa != null && !coroutineContext.isActive) cacheForQa.status = ReaderSwipePreparationQa.Cache.CANCELLED
+            }
         }
     }
     private var tracedSelection: Pair<MessageReference, ReaderOpenQaTrace.Trace>? = null
+    private var pagerQa: ReaderPagerQaTiming? = null
+    private var ownsPagerQaTarget: (() -> Boolean)? = null
+
+    internal fun armPagerQa(timing: ReaderPagerQaTiming): Boolean {
+        val root = view as? TouchInterceptView ?: return false
+        val selected = messageViewFragment ?: return false
+        if (pagerQa != null || !ownsPagerQaWindow(root, timing) || !selected.bodyPresented ||
+            viewPager.scrollState != ViewPager2.SCROLL_STATE_IDLE || viewPager.isFakeDragging ||
+            swipeReference != null || !timing.expectsSource(messageReference)
+        ) return false
+        val ownerAdapter = adapter
+        val sourceIndex = viewPager.currentItem
+        val sourcePage = ownerAdapter.getPage(messageReference) ?: return false
+        if (ownerAdapter.getMessageReference(sourceIndex) != sourcePage.reference) return false
+        val targetIndex = if (timing.expectsTarget(ownerAdapter.getMessageReference(sourceIndex - 1))) sourceIndex - 1
+        else sourceIndex + 1
+        val targetReference = ownerAdapter.getMessageReference(targetIndex) ?: return false
+        if (!timing.expectsTarget(targetReference)) return false
+        val targetPage = ownerAdapter.getPage(targetReference) ?: return false
+        fun ownsPair() = ownsPagerQaWindow(root, timing) && mountedAdapter === ownerAdapter &&
+            ownerAdapter.getPage(sourcePage.reference) === sourcePage && ownerAdapter.getPage(targetReference) === targetPage &&
+            ownerAdapter.getMessageReference(sourceIndex) == sourcePage.reference &&
+            ownerAdapter.getMessageReference(targetIndex) == targetReference
+        timing.preparation.forecast = idleNextPage?.takeIf { it.ownsSwipeReference(targetReference) }?.idleForecastForQa()
+            ?: ReaderSwipePreparationQa.Forecast.NONE
+        timing.preparation.cacheAtArm = documentPreparation.statusForQa(readerDocumentSource(targetReference))
+        pagerQa = timing
+        ownsPagerQaTarget = {
+            pagerQa === timing && ownsPair() && messageReference == targetReference &&
+                viewPager.currentItem == targetIndex && viewPager.scrollState == ViewPager2.SCROLL_STATE_IDLE
+        }
+        var downTime = -1L
+        var pointer = -1
+        root.onPagerQaTouch = touch@{ event, handled, hitBody ->
+            val confirmingProvisionalTarget = event.actionMasked == MotionEvent.ACTION_UP && handled != null &&
+                timing.awaitingUpConfirmation && ownsPagerQaStatus(timing)
+            if (!ownsPair() || (!timing.expectsSource(messageReference) && !confirmingProvisionalTarget) ||
+                viewPager.isFakeDragging
+            ) {
+                timing.fail(ReaderPagerQaTiming.Failure.INTERRUPTED)
+                return@touch
+            }
+            if (!event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN) || event.pointerCount != 1 ||
+                event.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER
+            ) {
+                timing.fail(ReaderPagerQaTiming.Failure.UP_UNOWNED)
+                return@touch
+            }
+            if (event.actionMasked == MotionEvent.ACTION_DOWN && handled == null &&
+                hitBody && selected.bodyPresented && downTime < 0) {
+                downTime = event.downTime
+                pointer = event.getPointerId(0)
+                timing.touchDown()
+                return@touch
+            }
+            if (event.downTime != downTime || event.getPointerId(0) != pointer) {
+                timing.fail(ReaderPagerQaTiming.Failure.UP_UNOWNED)
+                return@touch
+            }
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> if (handled == null) timing.fail(ReaderPagerQaTiming.Failure.UP_UNOWNED)
+                else timing.downReturned(handled)
+                MotionEvent.ACTION_UP -> if (handled == null) timing.dispatchingUp(System.nanoTime())
+                else {
+                    timing.touchUp(handled, System.nanoTime())
+                    val child = childFragmentManager.findFragmentByTag("f${targetPage.itemId}") as? MessageViewFragment
+                    timing.preparation.noteUp(
+                        child?.rendererAtUpForQa(root.windowToken) ?: ReaderSwipePreparationQa.Renderer.NONE,
+                    )
+                    root.onPagerQaTouch = null
+                }
+                else -> timing.fail(ReaderPagerQaTiming.Failure.UP_UNOWNED)
+            }
+        }
+        return true
+    }
+
+    private fun ownsPagerQaWindow(root: TouchInterceptView, timing: ReaderPagerQaTiming): Boolean =
+        isActive && isResumed && viewStateRestored && !replacingPages && view === root &&
+            root.isAttachedToWindow && root.hasWindowFocus() && timing.ownsWindow(root.windowToken) &&
+            mountedPagerView?.let { it.isUserInputEnabled && !it.isFakeDragging } == true
+
+    internal fun swipePreparationForQa(reference: MessageReference): ReaderSwipePreparationQa? =
+        pagerQa?.preparationForTarget(reference, view?.windowToken)
+
+    internal fun ownsPagerQaStatus(timing: ReaderPagerQaTiming) =
+        pagerQa === timing && ownsPagerQaTarget?.invoke() == true
+
+    internal fun retirePagerQa(timing: ReaderPagerQaTiming? = pagerQa) {
+        if (timing == null || pagerQa !== timing) return
+        pagerQa = null
+        ownsPagerQaTarget = null
+        (view as? TouchInterceptView)?.onPagerQaTouch = null
+        timing.fail(ReaderPagerQaTiming.Failure.INTERRUPTED)
+    }
+
+    private fun tracePagerQaSelection(reference: MessageReference) {
+        val timing = pagerQa ?: return
+        if (!timing.awaitingUpConfirmation) (view as? TouchInterceptView)?.onPagerQaTouch = null
+        if (timing.selectedTiming != null) {
+            timing.fail(ReaderPagerQaTiming.Failure.WRONG_SELECTION)
+            ownsPagerQaTarget = null
+            return
+        }
+        if (messageViewFragment?.readerLoadStarted == true) {
+            timing.fail(ReaderPagerQaTiming.Failure.TARGET_ALREADY_STARTED)
+            return
+        }
+        val selected = timing.select(reference, System.nanoTime()) { ownsPagerQaStatus(timing) } ?: return
+        val trace = ReaderOpenQaTrace.handlerTrace(selected)
+        if (trace == null) timing.fail(ReaderPagerQaTiming.Failure.TRACE_UNAVAILABLE)
+        else tracedSelection = reference to trace
+    }
 
     internal fun traceFor(reference: MessageReference): ReaderOpenQaTrace.Trace? =
         tracedSelection?.takeIf { it.first == reference }?.second
 
     internal fun traceForAdjacentInflation(reference: MessageReference): ReaderOpenQaTrace.Trace? {
-        val selected = tracedSelection ?: return null
+        val selected = tracedSelection?.takeIf { it.second.hasPhaseObserver } ?: return null
         if (!isActive || mountedAdapter == null || mountedPagerView == null) return null
         val index = viewPager.currentItem
         if (adapter.getMessageReference(index) != selected.first) return null
@@ -116,16 +245,22 @@ class MessageViewContainerFragment : Fragment() {
     }
 
     /** Start the selected disk read in parallel with mounting the pager. Flag changes stay in the active page. */
-    fun startSelectedMessageLoad(reference: MessageReference, pressedDocument: Deferred<Long?>? = null) {
+    fun startSelectedMessageLoad(reference: MessageReference, pressedDocument: Deferred<Long?>? = null) =
+        startSelectedMessageLoad(reference, pressedDocument, handlerTrace = null)
+
+    internal fun startSelectedMessageLoad(
+        reference: MessageReference, pressedDocument: Deferred<Long?>?, handlerTrace: ReaderOpenQaTrace.Trace?,
+    ) {
         retireSelectedPreparation()
         pressedDocumentJob = pressedDocument
         val preparation = SelectedReaderPreparation()
         selectedPreparation = reference to preparation
-        val trace = ReaderOpenQaTrace.takeSelection()
+        val trace = handlerTrace ?: ReaderOpenQaTrace.takeSelection()
         tracedSelection = trace?.let { reference to it }
+        val phaseTrace = trace?.takeIf { it.hasPhaseObserver }
         val generation = ReaderHtmlCache.shared.currentGeneration()
         val read = MessageLoaderHelperFactory.createSelectedReaderRead(
-            reference, generation, preparation, trace,
+            reference, generation, preparation, phaseTrace,
         ) {
             MessagingController.getInstance().loadMessage(reference.accountId, reference.folderId, reference.uid)
         }
@@ -154,7 +289,7 @@ class MessageViewContainerFragment : Fragment() {
                     ensureActive()
                     false
                 }
-                if (!alreadyPrepared) loaderFactory.prepareSelectedReaderHtml(reference, generation, preparation, trace)
+                if (!alreadyPrepared) loaderFactory.prepareSelectedReaderHtml(reference, generation, preparation, phaseTrace)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -365,7 +500,12 @@ class MessageViewContainerFragment : Fragment() {
         forgetPreviewOffer()
         cancelPreviewLayout()
         val page = idleNextPage ?: return
-        if (keepSubmitted && page.hasSubmittedIdleNext()) return
+        val qa = swipePreparationForQa(page.messageReference)
+        if (keepSubmitted && page.hasSubmittedIdleNext()) {
+            qa?.forecastExit = ReaderSwipePreparationQa.ForecastExit.PRESERVED
+            return
+        }
+        qa?.forecastExit = ReaderSwipePreparationQa.ForecastExit.CANCELLED
         takeIdleNextPage()
         page.cancelIdleNextPreview()
     }
@@ -495,7 +635,10 @@ class MessageViewContainerFragment : Fragment() {
         (view as TouchInterceptView).onHorizontalIntent = { direction ->
             if (isActive && viewStateRestored && !replacingPages) {
                 val selected = adapter.mailbox.positionOf(messageReference)
-                if (selected >= 0) prepareSwipeTarget(selected + direction)
+                if (selected >= 0) {
+                    pagerQa?.horizontalIntent(adapter.getMessageReference(selected + direction))
+                    prepareSwipeTarget(selected + direction)
+                }
             }
         }
         view.onHorizontalEnd = { cancelled ->
@@ -523,6 +666,13 @@ class MessageViewContainerFragment : Fragment() {
         override fun onPageScrollStateChanged(state: Int) {
             lastDragTarget = RecyclerView.NO_POSITION
             if (replacingPages || !viewStateRestored) return
+            if (state == ViewPager2.SCROLL_STATE_DRAGGING) {
+                pagerQa?.let {
+                    if (viewPager.isFakeDragging) it.fail(ReaderPagerQaTiming.Failure.NOT_A_QUALIFIED_DRAG)
+                    else it.dragStarted()
+                }
+            }
+            if (state == ViewPager2.SCROLL_STATE_SETTLING) pagerQa?.settlingStarted()
             if (state == ViewPager2.SCROLL_STATE_IDLE) setActiveMessage(viewPager.currentItem)
             pager?.setScrolling(state != ViewPager2.SCROLL_STATE_IDLE)
         }
@@ -532,6 +682,10 @@ class MessageViewContainerFragment : Fragment() {
                 viewPager.scrollState != ViewPager2.SCROLL_STATE_DRAGGING) return
             val selected = adapter.mailbox.positionOf(messageReference)
             val target = readerDragTarget(selected, position) ?: return
+            pagerQa?.let { timing ->
+                val progress = if (target > selected) positionOffset else 1f - positionOffset
+                timing.dragProgress(adapter.getMessageReference(target), progress)
+            }
             if (target == lastDragTarget) return
             lastDragTarget = target
             prepareSwipeTarget(target)
@@ -541,7 +695,10 @@ class MessageViewContainerFragment : Fragment() {
             if (!viewStateRestored || replacingPages || position != viewPager.currentItem) return
             when (viewPager.scrollState) {
                 ViewPager2.SCROLL_STATE_IDLE -> setActiveMessage(position)
-                ViewPager2.SCROLL_STATE_SETTLING -> prepareSwipeTarget(position)
+                ViewPager2.SCROLL_STATE_SETTLING -> {
+                    pagerQa?.settlingTarget(adapter.getMessageReference(position))
+                    prepareSwipeTarget(position)
+                }
             }
         }
     }
@@ -569,9 +726,17 @@ class MessageViewContainerFragment : Fragment() {
             return
         }
         keepSwipeTarget(page.reference)
+        val qa = swipePreparationForQa(page.reference)
+        if (qa != null && qa.path == ReaderSwipePreparationQa.Path.NONE) qa.path = ReaderSwipePreparationQa.Path.TARGETED
         val prediction = takeIdleNextPage()
-        if (prediction != null && !prediction.claimIdleNextPreview(page.reference) { readyForIdleNext(allowGesture = true) }) {
-            prediction.cancelIdleNextPreview()
+        if (prediction != null) {
+            val claimed = prediction.claimIdleNextPreview(page.reference) { readyForIdleNext(allowGesture = true) }
+            if (qa != null && prediction.ownsSwipeReference(page.reference)) {
+                qa.forecastExit = if (claimed) ReaderSwipePreparationQa.ForecastExit.CLAIMED
+                else ReaderSwipePreparationQa.ForecastExit.DECLINED
+                if (claimed) qa.path = ReaderSwipePreparationQa.Path.CLAIMED_FORECAST
+            }
+            if (!claimed) prediction.cancelIdleNextPreview()
         }
         val child = childFragmentManager.findFragmentByTag("f${page.itemId}") as? MessageViewFragment
         child?.revalidatePendingImagePolicy()
@@ -614,6 +779,7 @@ class MessageViewContainerFragment : Fragment() {
     }
 
     override fun onStop() {
+        retirePagerQa()
         interruptIdleNextPreview(keepSubmitted = false)
         keepSwipeTarget(null)
         documentPreparation.clear()
@@ -623,6 +789,8 @@ class MessageViewContainerFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        retirePagerQa()
+        tracedSelection?.second?.handlerTiming?.invalidate(ReaderHandlerQaTiming.Reason.INTERRUPTED)
         interruptIdleNextPreview(keepSubmitted = false)
         keepSwipeTarget(null)
         documentPreparation.clear()
@@ -665,7 +833,7 @@ class MessageViewContainerFragment : Fragment() {
     }
 
     private fun installPages(pages: MessageReaderMailbox, position: Int, diff: DiffUtil.DiffResult?) {
-        val initialTrace = traceFor(messageReference)?.takeIf { viewPager.adapter == null }
+        val initialTrace = traceFor(messageReference)?.takeIf { it.hasPhaseObserver && viewPager.adapter == null }
         initialTrace?.mark("pager-initial-publication-start")
         // Intermediate ViewPager2 callbacks refer to the old positions until the selected identity is placed.
         replacingPages = true
@@ -704,10 +872,14 @@ class MessageViewContainerFragment : Fragment() {
             return
         }
 
+        if (tracedSelection?.first != newMessageReference) {
+            tracedSelection?.second?.handlerTiming?.invalidate(ReaderHandlerQaTiming.Reason.ROUTE_REPLACED)
+        }
         messageViewFragment?.cancelPendingReaderStart()
         if (selectedPreparation?.first != newMessageReference) retireSelectedPreparation()
         messageReference = newMessageReference
         activeMessageReference = newMessageReference
+        tracePagerQaSelection(newMessageReference)
         pager?.select(newMessageReference)
         fragmentListener.setActiveMessage(newMessageReference)
         if (isActive) messageViewFragment?.onReaderSelected()
@@ -836,6 +1008,16 @@ internal class ReaderPagePreparation(private val start: (Source) -> Job) {
     private var pending: Pending? = null
 
     fun owns(source: Source): Boolean = pending?.source == source
+
+    internal fun statusForQa(source: Source?): ReaderSwipePreparationQa.Cache {
+        val current = pending?.takeIf { it.source == source } ?: return ReaderSwipePreparationQa.Cache.NONE
+        val completed = current.job.isCompleted
+        return when {
+            current.job.isCancelled -> ReaderSwipePreparationQa.Cache.CANCELLED
+            completed -> ReaderSwipePreparationQa.Cache.PREEXISTING_COMPLETE
+            else -> ReaderSwipePreparationQa.Cache.PREEXISTING_PENDING
+        }
+    }
 
     fun prioritizeSwipeRenderer(source: Source) {
         // Passive admission is narrower than advisory preparation. Keep useful work for the same source.
