@@ -129,14 +129,15 @@ internal class BodyCleaner {
         } else if (identifyReaderProse && plainHeadStyles && sources.size == 1) {
             ReaderWhitePaper.mark(dirtyDocument, body, classCss = sources.single(), allowCellGutter = canUseProseGutter)
         }
-        // Head styles containing only comments and CSS whitespace cannot supply reader spacing.
+        // Empty sheets and paragraph block spacing cannot supply a horizontal gutter.
         // Prove only the gutter here. Sender paint still uses the stricter paths above.
         if (canUseProseGutter && !proseLayoutAvailable && paintStyle == null &&
             dirtyDocument.head().parent()?.hasAttr("style") != true &&
             stylesheets.indices.all { index ->
                 val sheet = stylesheets[index]
                 sheet.parent() === dirtyDocument.head() && when {
-                    sheet.attributes().isEmpty() -> containsOnlyCssCommentsAndWhitespace(sources[index])
+                    sheet.attributes().isEmpty() -> containsOnlyCssCommentsAndWhitespace(sources[index]) ||
+                        hasOnlyParagraphBlockSpacing(sources[index])
                     sheet.attributes().size() == 1 -> {
                         val media = sheet.attr("media")
                         media.length <= 64 && SCREEN_MEDIA.matches(media) && containsOnlyCssCommentsAndWhitespace(sources[index])
@@ -296,6 +297,17 @@ internal class BodyCleaner {
         val declarations = reset.groupValues[1].trim().removeSuffix(";").split(';')
         return declarations.all { ZERO_RESET_DECLARATION.matches(it.trim()) }
     }
+
+    private fun hasOnlyParagraphBlockSpacing(css: String): Boolean {
+        val rule = PARAGRAPH_RULE.matchEntire(css) ?: return false
+        return rule.groupValues[1].split(';').all {
+            val declaration = it.trim()
+            declaration.isEmpty() || isBlockSpacing(declaration)
+        }
+    }
+
+    private fun isBlockSpacing(declaration: String): Boolean =
+        BLOCK_SPACING.matches(declaration) || VERTICAL_MARGIN.matches(declaration)
 
     private fun containsOnlyCssCommentsAndWhitespace(css: String): Boolean {
         var offset = 0
@@ -495,7 +507,7 @@ internal class BodyCleaner {
             val declaration = it.trim()
             declaration.isEmpty() || TEXT_STYLE.matches(declaration) ||
                 FONT_FAMILY.matches(declaration) || LINE_HEIGHT.matches(declaration) ||
-                ZERO_MARGIN.matches(declaration) || zeroPaddingProperty(declaration) != null ||
+                ZERO_MARGIN.matches(declaration) || isBlockSpacing(declaration) || zeroPaddingProperty(declaration) != null ||
                 VERTICAL_PADDING_RESET.matches(declaration)
         }
 
@@ -554,6 +566,16 @@ internal class BodyCleaner {
         // One-sided or nonzero authored horizontal padding still belongs to the sender.
         const val PADDING_LENGTH_WITH_UNIT = """(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:px|em|rem|%)"""
         const val VERTICAL_PADDING_LENGTH = """(?:$ZERO_LENGTH|$PADDING_LENGTH_WITH_UNIT)"""
+        val PARAGRAPH_RULE = Regex("""\s*(?:p|div)\s*\{([^{}]+)\}\s*""", RegexOption.IGNORE_CASE)
+        val BLOCK_SPACING = Regex(
+            """(?:margin|padding)-(?:top|bottom|block-start|block-end)\s*:\s*$VERTICAL_PADDING_LENGTH""" +
+                """|(?:margin|padding)-block\s*:\s*$VERTICAL_PADDING_LENGTH(?:\s+$VERTICAL_PADDING_LENGTH)?""",
+            RegexOption.IGNORE_CASE,
+        )
+        val VERTICAL_MARGIN = Regex(
+            """margin\s*:\s*$VERTICAL_PADDING_LENGTH\s+$ZERO_LENGTH(?:\s+$VERTICAL_PADDING_LENGTH(?:\s+$ZERO_LENGTH)?)?""",
+            RegexOption.IGNORE_CASE,
+        )
         val VERTICAL_PADDING_RESET = Regex(
             """padding\s*:\s*($VERTICAL_PADDING_LENGTH)\s+$ZERO_LENGTH(?:\s+($VERTICAL_PADDING_LENGTH)(?:\s+$ZERO_LENGTH)?)?""",
             RegexOption.IGNORE_CASE,

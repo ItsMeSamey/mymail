@@ -15,6 +15,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="start"
+        android:drawableStart="@drawable/ic_image"
         android:text="@string/message_view_show_remote_images_action"
         app:core_ui_common_showKeyboardFocusOutline="true"
         app:core_ui_common_useTextAction="true"
