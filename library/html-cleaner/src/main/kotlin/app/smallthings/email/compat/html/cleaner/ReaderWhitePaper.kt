@@ -44,7 +44,7 @@ internal object ReaderWhitePaper {
         if (!root.attributes().all { it.key in commonAttributes }) return
         val classes = if (classCss == null) null else {
             if (root.hasAttr("class") || dirty.quirksMode() != Document.QuirksMode.noQuirks) return
-            ClassSheet.whiteCellClasses(classCss) ?: return
+            ClassSheet.whiteCellClasses(classCss, keepGutterRules = gutterRows != null) ?: return
         }
         val proven = mutableListOf<CellProof>()
         val nodeLimit = if (classes == null) MAX_PROOF_NODES else 512
@@ -83,6 +83,13 @@ internal object ReaderWhitePaper {
                 } else if (node is Element && (if (classes == null) isWhiteCell(node) else
                         node.tagName() in ClassSheet.cellTags && node.attr("class").let { it.length <= 64 && it in classes } &&
                             node.attributes().all { it.key in structuralAttributes })) {
+                    if (classes?.get(node.className()) == ClassSheet.Rule.SENDER_PAINT) {
+                        // Leave the paint traversal and its node budget unchanged for author overrides.
+                        if (gutterRows != null && node.parent()?.parent() === gutterRows && hasBareTextParagraph(node)) {
+                            proven.add(CellProof(node))
+                        }
+                        return FilterResult.SKIP_CHILDREN
+                    }
                     current = CellProof(node)
                 } else if (node !is Element || !isUnpaintedAncestor(node) || classes != null && node.hasAttr("class")) {
                     return FilterResult.SKIP_CHILDREN
@@ -111,12 +118,13 @@ internal object ReaderWhitePaper {
             if (classes == null) {
                 cell.element.attr(PAPER_ATTRIBUTE, "")
             } else {
-                if (markPaint) {
+                val rule = classes.getValue(cell.element.className())
+                if (markPaint && rule.neutralPaper) {
                     cell.element.attr("data-email-reader-neutral", "paper")
                     cell.image?.attr("data-email-reader-neutral", "white-matte")
                 }
                 if (insetParagraphs && cell.element.parent()?.parent() === gutterRows &&
-                    classes[cell.element.className()] == ClassSheet.Rule.PAINT_ONLY && cell.image == null
+                    rule.unpadded && cell.image == null
                 ) {
                     soleChild(cell.element, "p")?.attr("data-email-reader-prose", "")
                 }
@@ -157,6 +165,13 @@ internal object ReaderWhitePaper {
         return match
     }
 
+    private fun hasBareTextParagraph(cell: Element): Boolean {
+        val paragraph = soleChild(cell, "p") ?: return false
+        if (paragraph.attributes().size() != 0 || paragraph.childNodeSize() != 1) return false
+        val text = (paragraph.childNode(0) as? TextNode)?.wholeText ?: return false
+        return text.length <= 256 && text.any { it.isLetterOrDigit() }
+    }
+
     private fun smallWhitespace(node: TextNode) = node.wholeText.length <= 128 && node.isBlank
 
     // Keep the optional class grammar off the ordinary text and layout-only initialization path.
@@ -167,10 +182,12 @@ internal object ReaderWhitePaper {
         private val darkMedia = Regex("""@media\s*\(\s*prefers-color-scheme\s*:\s*dark\s*\)\s*\{""", RegexOption.IGNORE_CASE)
         private val padding = Regex("""(?:0|[0-9]{1,3}px)(?:\s+(?:0|[0-9]{1,3}px)){0,3}""")
 
-        enum class Rule { OTHER, PAINT_ONLY, PADDED_PAPER }
+        enum class Rule(val neutralPaper: Boolean, val unpadded: Boolean) {
+            PAINT_ONLY(true, true), PADDED_PAPER(true, false), SENDER_PAINT(false, true), OTHER(false, false)
+        }
 
-        /** Accept whole class sheets only. A class with any dark override keeps its sender appearance. */
-        fun whiteCellClasses(css: String): Map<String, Rule>? {
+        /** A dark override always owns paint. A paint-only override may retain the base gutter proof. */
+        fun whiteCellClasses(css: String, keepGutterRules: Boolean): Map<String, Rule>? {
             if (css.length > 2048 || css.any { it !in ' '..'~' && it !in "\t\n\r\u000c" }) return null
             val source = css.trim()
             val names = mutableSetOf<String>()
@@ -193,10 +210,11 @@ internal object ReaderWhitePaper {
                 val name = rule.groupValues[1]
                 val kind = cellRule(rule.groupValues[2]) ?: return null
                 if (inDarkMedia) {
-                    paper.remove(name)
+                    val prior = paper.remove(name)
+                    if (keepGutterRules && prior?.unpadded == true && kind.unpadded) paper[name] = Rule.SENDER_PAINT
                 } else {
                     if (!names.add(name)) return null
-                    if (kind != Rule.OTHER) paper[name] = kind
+                    if (kind.neutralPaper) paper[name] = kind
                 }
                 index = rule.range.last + 1
             }
@@ -229,7 +247,7 @@ internal object ReaderWhitePaper {
                     else -> return null
                 }
             }
-            if (whiteFill != true || neutralInk != true) return Rule.OTHER
+            if (whiteFill != true || neutralInk != true) return if (hasPadding) Rule.OTHER else Rule.SENDER_PAINT
             return if (hasPadding) Rule.PADDED_PAPER else Rule.PAINT_ONLY
         }
     }
