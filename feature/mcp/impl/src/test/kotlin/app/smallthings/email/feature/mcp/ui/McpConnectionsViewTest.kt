@@ -20,6 +20,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.Mockito.mockingDetails
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
@@ -108,6 +109,7 @@ class McpConnectionsViewTest {
         val disabledRef = host.getString(R.string.mcp_connection_reference, "1234BBBB")
         update(active, disabled)
         val (activeRow, disabledRow) = rows(active.name)
+        assertTrue(activeRow.isClickable && activeRow.isFocusable && activeRow.hasAccessibilityClick())
         assertTrue(rows(none).isEmpty())
         assertTrue(activeRef in activeRow.accessibleLabel())
         assertTrue(disconnected !in activeRow.accessibleLabel())
@@ -155,10 +157,26 @@ class McpConnectionsViewTest {
         assertNull(vm.state.value.form)
         rebind()
         assertFalse(disconnectedRow.isAttachedToWindow)
-        assertFalse(disconnectedRow.performClick())
+        assertFalse(disconnectedRow.isClickable)
+        assertFalse(disconnectedRow.isFocusable)
+        assertFalse(disconnectedRow.hasAccessibilityClick())
+        assertNull(disconnectedRow.contentDescription)
+        val settledView = vm.state.value
+        val settledSnapshot = snapshots.value
+        val controllerCalls = mockingDetails(controller).invocations.size
+        // The platform can report listener dispatch after the row's bound action has been cleared.
+        disconnectedRow.performClick()
+        disconnectedRow.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null)
+        idle()
+        assertEquals(settledView, vm.state.value)
+        assertEquals(settledSnapshot, snapshots.value)
+        assertEquals(controllerCalls, mockingDetails(controller).invocations.size)
         assertTrue(rows(none).single().isShown)
         assertEquals(1, list.descendants.filterIsInstance<NativeToggleRow>().count { it.isShown })
     }
+
+    private fun NativeSettingsRow.hasAccessibilityClick(): Boolean =
+        createAccessibilityNodeInfo()?.actionList?.any { it.id == AccessibilityNodeInfo.ACTION_CLICK } == true
 
     private fun NativeSettingsRow.accessibleLabel() =
         checkNotNull(createAccessibilityNodeInfo()?.contentDescription).toString()
