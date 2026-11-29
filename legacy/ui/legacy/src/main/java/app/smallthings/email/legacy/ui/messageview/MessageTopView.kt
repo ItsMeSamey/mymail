@@ -936,7 +936,7 @@ class MessageTopView(
         messageHeaderView.setMessageHeaderClickListener(listener)
     }
 
-    private fun hideHeaderView() {
+    internal fun hideHeaderView() {
         messageHeaderView.visibility = GONE
     }
 
@@ -1106,10 +1106,10 @@ class MessageTopView(
         viewAnimator.displayedChild = 2
     }
 
-    internal fun showLoadFailure(reason: Int, retry: () -> Unit) {
+    internal fun showLoadFailure(reason: Int, keepHeader: Boolean, retry: () -> Unit) {
         releaseMessageContent()
         clearHeaderContactNames()
-        hideHeaderView()
+        if (!keepHeader) hideHeaderView()
         hideContentActions()
         downloadRemainderButton?.visibility = GONE
         val pane = LayoutInflater.from(context).inflate(R.layout.reader_load_failure, viewAnimator, false)
