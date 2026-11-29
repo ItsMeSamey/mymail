@@ -14,6 +14,8 @@ import android.view.Display
 import android.view.PixelCopy
 import android.view.View
 import android.view.WindowManager
+import android.view.ViewGroup
+import android.widget.TextView
 import androidx.annotation.RequiresApi
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -26,6 +28,8 @@ import app.smallthings.email.legacy.ui.base.BaseActivity
 import app.smallthings.email.legacy.ui.messageview.MessageTopView
 import app.smallthings.email.legacy.ui.messageview.MessageViewContainerFragment
 import app.smallthings.email.legacy.ui.messageview.MessageViewFragment
+import app.smallthings.email.legacy.view.MessageWebView
+import app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
 import java.io.File
 import java.io.IOException
 import java.io.PrintWriter
@@ -89,7 +93,7 @@ internal class ReaderQaWindowDiagnostic {
             return true
         }
         val home = owner as? ReaderQaHomeActivity
-        val strictPage = home?.observeWindowPalette(owner.window.decorView)?.page?.takeIf { it.requiresExactRequest }
+        val strictPage = home?.observeWindowPalette(owner.window.decorView, includeReaderState = true)?.page?.takeIf { it.requiresExactRequest }
         if (home != null && home.fixtureArchiveId > 0 && strictPage == null) {
             writer.println("Reader QA window unavailable")
             return true
@@ -123,7 +127,7 @@ internal class ReaderQaWindowDiagnostic {
                     ownerStillCurrent = {
                         epoch == acceptedEpoch && owner.window.decorView === decor &&
                             decor.windowToken === token && decor.hasWindowFocus() &&
-                            (strictPage == null || home?.observeWindowPalette(decor)?.page == strictPage)
+                            (strictPage == null || home?.observeWindowPalette(decor, includeReaderState = true)?.page == strictPage)
                     },
                     onCleanupFailure = { cleanupFailed = true },
                 ) {}
@@ -241,15 +245,21 @@ internal data class PagePalette(
     val paintedRange: Long,
     val archive: Boolean,
     val bounds: Rect,
+    val readerState: ReaderVisualState? = null,
 ) {
-    private val messageTag: String? get() = when (reference?.uid) {
+    private val messageTag: String? get() = when (val uid = reference?.uid) {
         ALPHA_UID -> if (archive) "alpha" else null
         "card-no-scheme" -> "card-no-scheme"
         "card-sender-meta" -> "card-sender-meta"
         "card-sender-meta-media" -> "card-sender-meta-media"
         "rtl-plain" -> "rtl-plain"
         "rtl-newsletter" -> "rtl-newsletter"
-        else -> null
+        "reader-qa-plain" -> "plain"
+        "reader-qa-html" -> "html"
+        "remote-image" -> "remote-image"
+        "forwarded-plain" -> "forwarded-plain"
+        "block-spacing" -> "block-spacing"
+        else -> if (uid != null && isReaderQaRecovery(uid)) "recovery" else null
     }
     val requiresExactRequest get() = archive || messageTag != null
 
@@ -257,9 +267,77 @@ internal data class PagePalette(
         .put("kind", if (reference != null) "reader" else if (archive) "archive" else "inbox")
         .put("fixtureFolder", if (archive) "archive" else "inbox")
         .put("syntheticMessage", messageTag ?: JSONObject.NULL)
+        .put("readerState", readerState?.json() ?: JSONObject.NULL)
         .put("rootVisibleBoundsPx", JSONArray(listOf(bounds.left, bounds.top, bounds.right, bounds.bottom)))
         .put("paintedDarkestArgb", if (paintedRange == 0L) JSONObject.NULL else (paintedRange ushr 32).toInt().argb32())
         .put("paintedLightestArgb", if (paintedRange == 0L) JSONObject.NULL else paintedRange.toInt().argb32())
+}
+
+internal data class ReaderVisualState(
+    val header: Rect?,
+    val bodySlot: Rect?,
+    val cover: Rect?,
+    val coverTextEmpty: Boolean?,
+    val coverDecorative: Boolean?,
+    val indicator: Rect?,
+    val retry: Rect?,
+    val retryEnabled: Boolean,
+    val retryFocused: Boolean,
+    val retryFocusable: Boolean,
+    val renderer: Rect?,
+    val rendererCommitted: Boolean,
+) {
+    private fun Rect?.jsonBounds(): Any =
+        if (this == null) JSONObject.NULL else JSONArray(listOf(left, top, right, bottom))
+
+    fun json() = JSONObject()
+        .put("headerBoundsPx", header.jsonBounds())
+        .put("bodySlotBoundsPx", bodySlot.jsonBounds())
+        .put("coverBoundsPx", cover.jsonBounds())
+        .put("coverTextEmpty", coverTextEmpty ?: JSONObject.NULL)
+        .put("coverDecorative", coverDecorative ?: JSONObject.NULL)
+        .put("indicatorBoundsPx", indicator.jsonBounds())
+        .put("retryBoundsPx", retry.jsonBounds())
+        .put("retryEnabled", retryEnabled)
+        .put("retryFocused", retryFocused)
+        .put("retryFocusable", retryFocusable)
+        .put("rendererBoundsPx", renderer.jsonBounds())
+        .put("rendererCommitted", rendererCommitted)
+
+    companion object {
+        fun observe(page: View): ReaderVisualState {
+            val cover = page.findViewById<TextView>(LegacyUiR.id.reader_pending_body_cover)
+            val retry = page.findViewById<View>(LegacyUiR.id.reader_load_failure_retry)
+            val renderer = page.findViewById<MessageWebView>(LegacyUiR.id.message_content)
+            val animator = page.findViewById<ViewGroup>(LegacyUiR.id.message_layout_animator)
+            val loading = animator?.getChildAt(0) as? ViewGroup
+            val indicator = loading?.let { slot ->
+                (0 until slot.childCount).firstNotNullOfOrNull { index ->
+                    (slot.getChildAt(index) as? NativeIndeterminateProgressView)?.visibleBounds()
+                }
+            }
+            val coverBounds = cover?.visibleBounds()
+            val retryBounds = retry?.visibleBounds()
+            val rendererBounds = if (coverBounds == null && indicator == null && retryBounds == null) {
+                renderer?.visibleBounds()
+            } else null
+            return ReaderVisualState(
+                page.findViewById<View>(LegacyUiR.id.header_container)?.visibleBounds(),
+                page.findViewById<View>(LegacyUiR.id.reader_body_slot)?.visibleBounds(),
+                coverBounds, cover?.text?.isEmpty(), cover?.let {
+                    !it.isFocusable && it.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                },
+                indicator, retryBounds, retryBounds != null && retry?.isEnabled == true,
+                retryBounds != null && retry?.isFocused == true, retryBounds != null && retry?.isFocusable == true,
+                rendererBounds, rendererBounds != null && renderer?.committedReaderDocumentUrl != null,
+            )
+        }
+
+        private fun View.visibleBounds(): Rect? {
+            if (!isAttachedToWindow || !isShown || !isLaidOut || isLayoutRequested) return null
+            return Rect().takeIf { getGlobalVisibleRect(it) && !it.isEmpty }
+        }
+    }
 }
 
 private data class WindowPalette(val activity: PaletteColors?, val page: PagePalette?) {
@@ -272,7 +350,7 @@ private data class WindowPalette(val activity: PaletteColors?, val page: PagePal
 }
 
 /** Fixed app-owned roots only. No view contents or resolver identities enter the receipt. */
-private fun ReaderQaHomeActivity.observeWindowPalette(decor: View): WindowPalette {
+private fun ReaderQaHomeActivity.observeWindowPalette(decor: View, includeReaderState: Boolean = false): WindowPalette {
     val activityPalette = runCatching { observePalette(decor) }.getOrNull()
     val pagePalette = runCatching {
         val token = decor.windowToken ?: return@runCatching null
@@ -303,7 +381,8 @@ private fun ReaderQaHomeActivity.observeWindowPalette(decor: View): WindowPalett
         val bounds = Rect()
         if (!page.getGlobalVisibleRect(bounds) || bounds.isEmpty) return@runCatching null
         PagePalette(page, reference, page.context.observePalette(page),
-            (page.background as? NoiseDrawable)?.paintedTextSurface ?: 0L, archive, bounds)
+            (page.background as? NoiseDrawable)?.paintedTextSurface ?: 0L, archive, bounds,
+            if (includeReaderState && reference != null) ReaderVisualState.observe(page) else null)
     }.getOrNull()
     return WindowPalette(activityPalette, pagePalette)
 }
@@ -392,10 +471,10 @@ internal suspend fun BaseActivity.captureReaderWindow(
             decor.nextFrame()
             check(frame() == first)
             check(ownerStillCurrent() && intent === sourceIntent)
-            val paletteBefore = paletteOwner?.observeWindowPalette(decor)
+            val paletteBefore = paletteOwner?.observeWindowPalette(decor, includeReaderState = true)
             owned = copyFrame(first)
             check(ownerStillCurrent() && intent === sourceIntent && frame() == first)
-            val paletteAfter = paletteOwner?.observeWindowPalette(decor)
+            val paletteAfter = paletteOwner?.observeWindowPalette(decor, includeReaderState = true)
             if (requiredPage != null || paletteBefore?.page?.requiresExactRequest == true ||
                 paletteAfter?.page?.requiresExactRequest == true) {
                 check(requiredPage != null && paletteBefore?.page == requiredPage && paletteAfter?.page == requiredPage)
@@ -443,9 +522,9 @@ internal suspend fun BaseActivity.captureReaderWindow(
         check(ownerStillCurrent() && intent === sourceIntent && frame() == captured)
         val temp = checkNotNull(staging)
         if (requiredPage != null) {
-            check(capturedPalette?.page == requiredPage && paletteOwner?.observeWindowPalette(decor)?.page == requiredPage)
+            check(capturedPalette?.page == requiredPage && paletteOwner?.observeWindowPalette(decor, includeReaderState = true)?.page == requiredPage)
         } else if (capturedPalette?.page != null && paletteOwner != null &&
-            paletteOwner.observeWindowPalette(decor).page != capturedPalette.page
+            paletteOwner.observeWindowPalette(decor, includeReaderState = true).page != capturedPalette.page
         ) {
             // The activity values describe the copy. The page identity must also hold at publish.
             withContext(Dispatchers.IO) {
