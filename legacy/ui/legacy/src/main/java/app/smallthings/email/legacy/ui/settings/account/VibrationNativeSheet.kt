@@ -69,7 +69,7 @@ internal class VibrationNativeSheet(
     ).apply { setText(context.getString(R.string.account_settings_vibrate_enable)) }
     private val toggle = NativeToggleRow(
         dialog.context, toggleLabel, null,
-        NativeMaterialSwitchView(dialog.context, initial.colors.switchPalette),
+        NativeMaterialSwitchView(dialog.context, initial.colors),
         onChanged = { enabled ->
             if (!disposed) {
                 isVibrationEnabled = enabled
@@ -201,7 +201,7 @@ internal class VibrationNativeSheet(
             ui.appearance.typography[NativeTypographyRole.BODY_LARGE], ui.textDensity, ui.fontResolver,
         )
         toggleLabel.animateTextColor(ui.colors.ink)
-        toggle.bindToggle(isVibrationEnabled, true, ui.textDensity.density, ui.colors.ink, ui.colors.switchPalette)
+        toggle.bindToggle(isVibrationEnabled, true, ui.colors, ui.textDensity.density)
         patternRows.forEachIndexed { index, row ->
             row.applyPalette(ui.colors.settingsControls)
             row.isSelected = index == checkedEntryIndex

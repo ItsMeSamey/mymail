@@ -42,7 +42,7 @@ internal fun SyncOptionsScreen(
         context,
         screen.label(context.getString(R.string.account_setup_options_show_notifications_label)),
         null,
-        NativeMaterialSwitchView(context, screen.environment.colors.switchPalette),
+        NativeMaterialSwitchView(context, screen.environment.colors),
         onChanged = { viewModel.event(Event.OnShowNotificationChanged(it)) },
     )
     val groupRecipe = screen.appearance.groupSurfaces.settingsGroup
@@ -53,7 +53,7 @@ internal fun SyncOptionsScreen(
     screen.onEnvironmentChanged { environment ->
         groupRecipe.bind(notificationGroup, environment.colors)
         notificationToggle.bindToggle(viewModel.state.value.showNotification, true,
-            environment.textDensity.density, environment.colors.ink, environment.colors.switchPalette)
+            environment.colors, environment.textDensity.density)
     }
     screen.setupBack(lifecycleOwner) { viewModel.event(Event.OnBackClicked) }
     screen.retireWith(lifecycleOwner)
@@ -67,7 +67,7 @@ internal fun SyncOptionsScreen(
         displayCount.bind(it.messageDisplayCount)
         val environment = screen.environment
         notificationToggle.bindToggle(it.showNotification, true,
-            environment.textDensity.density, environment.colors.ink, environment.colors.switchPalette)
+            environment.colors, environment.textDensity.density)
     }, initialize = { viewModel.event(Event.LoadAccountState) })
     return screen
 }

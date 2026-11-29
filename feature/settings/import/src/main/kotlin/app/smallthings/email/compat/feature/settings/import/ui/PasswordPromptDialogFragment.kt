@@ -158,11 +158,11 @@ class PasswordPromptDialogFragment : DialogFragment() {
         }
         lateinit var same: NativeToggleRow
         fun bindSamePassword() {
-            same.bindToggle(state.samePassword, true, ui.textDensity.density, ui.colors.ink, ui.colors.switchPalette)
+            same.bindToggle(state.samePassword, true, ui.colors, ui.textDensity.density)
             outgoingField.visibility = if (inputOutgoingServerPassword &&
                 !(inputIncomingServerPassword && state.samePassword)) View.VISIBLE else View.GONE
         }
-        same = NativeToggleRow(context, sameTitle, null, NativeMaterialSwitchView(context, ui.colors.switchPalette),
+        same = NativeToggleRow(context, sameTitle, null, NativeMaterialSwitchView(context, ui.colors),
             onChanged = { checked -> state.samePassword = checked; bindSamePassword() }).apply {
             id = R.id.settings_import_use_same_password_checkbox
             visibility = if (inputIncomingServerPassword && inputOutgoingServerPassword) View.VISIBLE else View.GONE

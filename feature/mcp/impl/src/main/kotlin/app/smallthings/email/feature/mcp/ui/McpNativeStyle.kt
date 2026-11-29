@@ -66,7 +66,7 @@ internal class McpNativeStyle(
     fun toggle(title: String, detail: String?, onChange: (Boolean) -> Unit): McpToggle {
         val titleView = text(title)
         val detailView = detail?.let { text(it, secondary = true) }
-        val switch = NativeMaterialSwitchView(context, environment.colors.switchPalette)
+        val switch = NativeMaterialSwitchView(context, environment.colors)
         lateinit var row: NativeToggleRow
         row = NativeToggleRow(context, titleView, detailView, switch, onChanged = { checked ->
             if (row.mcpInputAllowed()) onChange(checked)
@@ -74,8 +74,7 @@ internal class McpNativeStyle(
         row.filterTouchesWhenObscured = true
         val toggle = McpToggle(row, titleView, detailView)
         bindings[row] = { env ->
-            row.bindToggle(toggle.checked, toggle.enabled, env.textDensity.density,
-                env.colors.settingsControls.content, env.colors.switchPalette)
+            row.bindToggle(toggle.checked, toggle.enabled, env.colors, env.textDensity.density)
         }
         controls += row
         return toggle
@@ -110,8 +109,7 @@ internal class McpNativeStyle(
         toggle.checked = checked
         toggle.enabled = enabled
         val env = environment
-        toggle.view.bindToggle(checked, enabled, env.textDensity.density,
-            env.colors.settingsControls.content, env.colors.switchPalette)
+        toggle.view.bindToggle(checked, enabled, env.colors, env.textDensity.density)
     }
 
     fun bind(button: McpButton, enabled: Boolean, label: String = button.label) {

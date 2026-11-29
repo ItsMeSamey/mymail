@@ -215,7 +215,7 @@ internal class NativeSettingsImportView(
         private val group = itemView as NativeGroupLayout
         private val label = paragraph("", NativeTypographyRole.BODY_LARGE)
         private val toggle = NativeToggleRow(context, label, null,
-            NativeMaterialSwitchView(context, ui.colors.switchPalette), onChanged = {
+            NativeMaterialSwitchView(context, ui.colors), onChanged = {
                 activate()
             })
         private val result = NativeSettingsRow(context, ui.colors.settingsControls)
@@ -242,7 +242,7 @@ internal class NativeSettingsImportView(
             label.animateTextColor(ui.colors.settingsControls.content)
             val selecting = item.importStatus == ImportStatus.NOT_AVAILABLE
             toggle.isVisible = selecting
-            toggle.bindToggle(item.selected, item.enabled && listEnabled, ui.textDensity.density, ui.colors.ink, ui.colors.switchPalette)
+            toggle.bindToggle(item.selected, item.enabled && listEnabled, ui.colors, ui.textDensity.density)
             result.isVisible = !selecting
             result.applyPalette(ui.colors.settingsControls)
             val detail = when (item.importStatus) {

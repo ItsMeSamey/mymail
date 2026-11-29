@@ -170,7 +170,7 @@ internal class SignatureContent(
 
     private fun toggle(title: Int, detail: Int? = null, changed: (Boolean) -> Unit) =
         NativeToggleRow(context, label(title), detail?.let { label(it, NativeTypographyRole.BODY_MEDIUM) },
-            NativeMaterialSwitchView(context, ui.colors.switchPalette), onChanged = {
+            NativeMaterialSwitchView(context, ui.colors), onChanged = {
                 if (!binding && !closed) changed(it)
             })
 
@@ -194,8 +194,8 @@ internal class SignatureContent(
     }
 
     private fun bindControls(state: AccountSetupCompositionContract.State) {
-        useSignature.bindToggle(state.useSignature, true, ui.textDensity.density, ui.colors.ink, ui.colors.switchPalette)
-        html.bindToggle(state.saveSignatureAsHtml, state.useSignature, ui.textDensity.density, ui.colors.ink, ui.colors.switchPalette)
+        useSignature.bindToggle(state.useSignature, true, ui.colors, ui.textDensity.density)
+        html.bindToggle(state.saveSignatureAsHtml, state.useSignature, ui.colors, ui.textDensity.density)
         locations.bind(state.signatureLocations.map { NativeChoice(it.first.toString(), it.second, enabled = state.useSignature) },
             state.selectedSignatureLocations.first.toString(), ui.colors.settingsControls, ui.textDensity.density)
     }

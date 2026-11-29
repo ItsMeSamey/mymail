@@ -8,7 +8,6 @@ import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.Space
 import android.widget.LinearLayout
@@ -32,8 +31,7 @@ import app.smallthings.email.core.ui.theme.api.ReverbSegmentedTouchTarget
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
 import app.smallthings.email.core.ui.theme.api.nativeButtonPalette
-import app.smallthings.email.core.ui.theme.api.nativePalette
-import app.smallthings.email.core.ui.theme.api.nativeSwitchPalette
+import app.smallthings.email.core.ui.theme.api.nativeColorScheme
 import app.smallthings.email.feature.debug.settings.featureflag.DebugFeatureFlagSectionContract
 import app.smallthings.email.feature.debug.settings.featureflag.DebugFeatureFlagSectionViewModel
 import app.smallthings.email.feature.debug.settings.navigation.SecretDebugSettingsRoute
@@ -57,7 +55,8 @@ import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.components.NativeMaterialSwitchView
 import smallthingz.ui.components.NativeModalWindowRuntime
 import smallthingz.ui.components.NativeSettingsRow
-import smallthingz.ui.components.NativeSettingsRowStyle
+import smallthingz.ui.components.NativeTextRole
+import smallthingz.ui.components.NativeToggleRow
 import smallthingz.ui.components.NativeText
 import smallthingz.ui.components.NativeTextStyle
 import smallthingz.ui.components.NativeUiAppearance
@@ -308,12 +307,18 @@ private class NativeDebugSettingsScreen(
         initialState: DebugFeatureFlagSectionContract.State,
     ) : AutoCloseable {
         private var retired = false
-        private var checked = initialState.pendingOverrides[key] ?: initialState.overrides[key] ?: default
-        private val toggle = NativeMaterialSwitchView(context, context.nativeSwitchPalette(), checked)
-        private val row = NativeSettingsRow(context, palette, NativeSettingsRowStyle(
-            minHeightDp = 64f, horizontalPaddingDp = 16f, verticalPaddingDp = 8f,
-            titleWeight = 400, detailSizeSp = 12f, detailGapDp = 4f,
-        ))
+        private val title = NativeText(context, palette, NativeTextStyle(16f, 24f))
+        private val detail = NativeText(context, palette, NativeTextStyle(12f, 16f), NativeTextRole.MUTED)
+        private val row = NativeToggleRow(
+            context, title, detail, NativeMaterialSwitchView(context, ui.colors),
+            onChanged = {
+                if (!retired && acceptsTabInput(SecretDebugSettingsRoute.Tab.FeatureFlag) &&
+                    key in flagViewModel.state.value.defaults
+                ) {
+                    flagViewModel.event(FlagEvent.OnToggle(key))
+                }
+            },
+        )
         private val explanation = NativeText(context, palette, NativeTextStyle(12f, 16f)).apply {
             setPaddingRelative(dp(16), 0, dp(16), dp(8))
         }
@@ -329,37 +334,18 @@ private class NativeDebugSettingsScreen(
             addView(View(context).apply { setBackgroundColor(palette.outline) }, LinearLayout.LayoutParams(-1, dp(1)))
         }
 
-        init {
-            row.setAccessory(toggle, FrameLayout.LayoutParams(dp(52), dp(32)))
-            row.accessibilityDelegate = object : View.AccessibilityDelegate() {
-                override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
-                    super.onInitializeAccessibilityNodeInfo(host, info)
-                    info.className = "android.widget.Switch"
-                    info.isCheckable = true
-                    info.isChecked = checked
-                }
-            }
-        }
-
         fun bind(state: DebugFeatureFlagSectionContract.State, default: Boolean) {
             if (retired) return
-            checked = state.pendingOverrides[key] ?: state.overrides[key] ?: default
+            val checked = state.pendingOverrides[key] ?: state.overrides[key] ?: default
             val changed = key in state.pendingOverrides
             val overridden = (state.pendingOverrides[key] ?: state.overrides[key])?.let { it != default } == true
-            row.applyPalette(context.nativePalette())
-            row.bind(
-                title = (if (changed) context.getString(R.string.debug_settings_feature_flag_modified_indicator) else "") + key.key,
-                detail = key.description,
-                onClick = {
-                    if (!retired && acceptsTabInput(SecretDebugSettingsRoute.Tab.FeatureFlag) &&
-                        key in flagViewModel.state.value.defaults
-                    ) {
-                        flagViewModel.event(FlagEvent.OnToggle(key))
-                    }
-                },
-            )
-            toggle.setPalette(context.nativeSwitchPalette())
-            toggle.setState(checked, enabled = true)
+            val colors = context.nativeColorScheme()
+            title.applyPalette(colors.settingsControls)
+            detail.applyPalette(colors.settingsControls)
+            title.text = (if (changed) context.getString(R.string.debug_settings_feature_flag_modified_indicator) else "") + key.key
+            detail.text = key.description
+            detail.visibility = if (key.description.isNullOrEmpty()) View.GONE else View.VISIBLE
+            row.bindToggle(checked, true, colors)
             explanation.text = context.getString(R.string.debug_settings_feature_flag_overridden) + " " +
                 context.getString(R.string.debug_settings_feature_flag_default_value, default)
             reveal.bindVisible(overridden)
@@ -368,7 +354,7 @@ private class NativeDebugSettingsScreen(
         override fun close() {
             if (retired) return
             retired = true
-            row.isEnabled = false
+            row.close()
             reveal.close()
         }
     }

@@ -249,7 +249,7 @@ private class WidgetConfigurationView(
     private val toggleTitle = NativeText(context, initial.colors.settingsControls)
     private val toggleDetail = NativeText(context, initial.colors.settingsControls, role = NativeTextRole.MUTED)
     private val toggle = NativeToggleRow(
-        context, toggleTitle, toggleDetail, NativeMaterialSwitchView(context, initial.colors.switchPalette),
+        context, toggleTitle, toggleDetail, NativeMaterialSwitchView(context, initial.colors),
         onChanged = { value -> if (!closed && canChooseFolder) onFolderCountRequest?.invoke(value) },
     )
     private var closed = false
@@ -303,7 +303,7 @@ private class WidgetConfigurationView(
         toggleDetail.text = context.getString(R.string.unread_widget_folder_enabled_summary)
         toggleTitle.setTextColor(ui.colors.ink)
         toggleDetail.setTextColor(ui.colors.muted)
-        toggle.bindToggle(folderCountEnabled, canChooseFolder, ui.textDensity.density, ui.colors.ink, ui.colors.switchPalette)
+        toggle.bindToggle(folderCountEnabled, canChooseFolder, ui.colors, ui.textDensity.density)
         folder.applyPalette(ui.colors.settingsControls)
         folder.bind(context.getString(R.string.unread_widget_folder_title), detail = folderSummary) {
             if (!closed && canChooseFolder && folderCountEnabled) onFolderRequest?.invoke()

@@ -489,7 +489,7 @@ private class NativeSettingScreen(
                 val summaryNode = description?.let { text -> label(text, 14f, muted = true) }
                 title = titleNode
                 summary = summaryNode
-                val control = NativeMaterialSwitchView(context, ui.colors.switchPalette, current.value, current.enabled)
+                val control = NativeMaterialSwitchView(context, ui.colors, current.value, current.enabled)
                 row = NativeToggleRow(context, titleNode, summaryNode, control, onChanged = { checked ->
                     if (current.enabled) onChange(current.copy(value = checked))
                 }).also { next ->
@@ -505,8 +505,7 @@ private class NativeSettingScreen(
                 applyPalette(palette)
             }
             val bound = checkNotNull(row)
-            bound.bindToggle(current.value, current.enabled, ui.textDensity.density,
-                palette.content, ui.colors.switchPalette)
+            bound.bindToggle(current.value, current.enabled, ui.colors, ui.textDensity.density)
             if (current.enabled && restoreFocus) bound.requestFocus()
             if (current.enabled && restoreAccessibilityFocus) {
                 bound.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)

@@ -242,7 +242,7 @@ private class ReverbPreferenceContent(
                     ParagraphView(context, ui.appearance.typography[NativeTypographyRole.BODY_MEDIUM],
                         ui.textDensity, ui.fontResolver, ui.colors.muted).also { detail = it }
                 } else null
-                NativeToggleRow(context, label, summary, NativeMaterialSwitchView(context, ui.colors.switchPalette),
+                NativeToggleRow(context, label, summary, NativeMaterialSwitchView(context, ui.colors),
                     onChanged = {
                         // The Preference owns toggle order, change veto and specialized click listeners.
                         dispatchPreferenceClick()
@@ -308,7 +308,7 @@ private class ReverbPreferenceContent(
             visibility = if (selected.summary.isNullOrEmpty()) View.GONE else View.VISIBLE
         }
         if (selected is TwoStatePreference) toggle?.bindToggle(selected.isChecked, selected.isEnabled,
-            ui.textDensity.density, ui.colors.ink, ui.colors.switchPalette)
+            ui.colors, ui.textDensity.density)
         action?.apply {
             when (currentKind) {
                 "segments" -> bind(selected.title ?: "", icon = selected.icon)

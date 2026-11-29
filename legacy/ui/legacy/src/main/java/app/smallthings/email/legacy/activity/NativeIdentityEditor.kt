@@ -176,7 +176,7 @@ class NativeIdentityToggle(
             setText(context.getString(stringId))
         }
     }
-    private val nativeSwitch = NativeMaterialSwitchView(context, ui.colors.switchPalette)
+    private val nativeSwitch = NativeMaterialSwitchView(context, ui.colors)
     private var row: NativeToggleRow? = null
 
     var isChecked: Boolean = false
@@ -202,7 +202,7 @@ class NativeIdentityToggle(
     }
 
     private fun bindToggle() {
-        row?.bindToggle(isChecked, isEnabled, ui.textDensity.density, ui.colors.ink, ui.colors.switchPalette)
+        row?.bindToggle(isChecked, isEnabled, ui.colors, ui.textDensity.density)
     }
 
     fun rebind(environment: ReverbUiEnvironment) {
