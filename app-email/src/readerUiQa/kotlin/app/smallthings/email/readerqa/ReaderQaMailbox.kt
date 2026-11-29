@@ -1,5 +1,6 @@
 package app.smallthings.email.readerqa
 
+import app.smallthings.email.android.BuildConfig
 import android.content.Context
 import android.content.res.AssetManager
 import app.smallthings.email.compat.backend.demo.DemoBackend
@@ -44,6 +45,7 @@ import org.koin.core.context.GlobalContext
 internal val readerQaAccountId = AccountId(Uuid.parse("9055bbcc-2841-43ea-8747-b519a5ce5df9"))
 
 internal const val ALPHA_UID = "reader-qa-alpha-note"
+internal const val READER_QA_VALIDATION_PACKAGE = "app.smallthings.email.readerqa.validation832e"
 private const val ARCHIVE = "archive"
 private const val INBOX = "inbox"
 private const val ADDRESS = "reader@example.invalid"
@@ -63,9 +65,11 @@ private val authoredFixtureIds = setOf(
     "cid-isolation-b",
     "rtl-plain",
     "rtl-newsletter",
-    "forwarded-plain",
-    "block-spacing",
-)
+) + if (BuildConfig.READER_QA_PACKAGE == READER_QA_VALIDATION_PACKAGE) {
+    setOf("forwarded-plain", "block-spacing")
+} else {
+    emptySet()
+}
 private val recoveryId = Regex("${RECOVERY_PREFIX}[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
 internal fun isReaderQaRecovery(uid: String) = recoveryId.matches(uid)
 

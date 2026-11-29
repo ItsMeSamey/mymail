@@ -11,5 +11,5 @@ Content-Type: text/html; charset=utf-8
 <div>The first authored block has a long line that wraps when the reader is narrow.</div>
 <div>The second authored block should have a readable gap above it.</div>
 <p>A standard paragraph follows the adjacent blocks.</p>
-<p style="padding-inline-start: 20px; margin-block-start: 24px">The sender set an explicit inset here.</p>
+<div><p style="margin:12px 0 6px; padding-block:2px 3px">The sender set vertical spacing on this paragraph.</p></div>
 </body></html>
