@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Application
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
 import app.smallthings.email.compat.legacy.mailstore.FolderSettingSnapshot
 import app.smallthings.email.compat.legacy.mailstore.ListenableMessageStore
@@ -16,13 +17,17 @@ import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.common.mail.Flag
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.mcp.api.McpAppNavigationException
+import app.smallthings.email.feature.mcp.api.McpReaderFormat
 import app.smallthings.email.legacy.controller.MessagingController
 import app.smallthings.email.legacy.mailstore.LocalMessage
+import app.smallthings.email.legacy.ui.messageview.MessageViewContainerFragment
+import app.smallthings.email.legacy.ui.messageview.MessageViewFragment
 import app.smallthings.email.legacy.ui.settings.SettingsActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,11 +35,15 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
+import org.mockito.kotlin.verifyNoMoreInteractions
 import org.mockito.kotlin.whenever
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [34])
@@ -229,6 +238,89 @@ class LegacyMcpAppNavigationTest {
         }.exceptionOrNull()
 
         assertEquals("navigation_unavailable", (failure as? McpAppNavigationException)?.code)
+    }
+
+    @Test
+    @Config(sdk = [28])
+    fun `reader format revalidates a changed MIME root before entering the gate`() = runTest {
+        val home = mock<MessageHomeActivity>()
+        val reader = mock<MessageViewFragment>()
+        val reference = MessageReference(accountId, 8L, "local-uid")
+        whenever(home.readerForMcpFormat()).thenReturn(reader)
+        whenever(reader.mcpReaderFormatRevision(reference, 21, 31)).thenReturn("reader-session")
+        val prepared = navigation(home).prepareReaderFormat(accountId.toString(), 8, 21, McpReaderFormat.PLAIN)
+        whenever(message.messagePartId).thenReturn(32L)
+
+        val failure = runCatching { prepared.launch { error("unexpected gate") } }.exceptionOrNull()
+
+        assertEquals("navigation_target_changed", (failure as? McpAppNavigationException)?.code)
+        verify(reader).mcpReaderFormatRevision(reference, 21, 31)
+        verifyNoMoreInteractions(reader)
+    }
+
+    @Test
+    @Config(sdk = [28])
+    fun `reader format passes only the bound owner data and rejects a retired reader at dispatch`() = runTest {
+        val home = mock<MessageHomeActivity>()
+        val reader = mock<MessageViewFragment>()
+        val reference = MessageReference(accountId, 8L, "local-uid")
+        whenever(home.readerForMcpFormat()).thenReturn(reader)
+        whenever(reader.mcpReaderFormatRevision(reference, 21, 31)).thenReturn("reader-session")
+        whenever(reader.applyMcpReaderFormat(reference, 21, 31, "reader-session", McpReaderFormat.PLAIN)).thenReturn("format_requested")
+        val nav = navigation(home)
+        val prepared = nav.prepareReaderFormat(accountId.toString(), 8, 21, McpReaderFormat.PLAIN)
+        assertEquals("format_requested", prepared.launch { it() })
+
+        val failure = runCatching {
+            prepared.launch {
+                whenever(home.readerForMcpFormat()).thenReturn(null)
+                it()
+            }
+        }.exceptionOrNull()
+
+        assertEquals("reader_not_active", (failure as? McpAppNavigationException)?.code)
+        verify(reader).mcpReaderFormatRevision(reference, 21, 31)
+        verify(reader).applyMcpReaderFormat(reference, 21, 31, "reader-session", McpReaderFormat.PLAIN)
+        verifyNoMoreInteractions(reader)
+        val other = mock<Activity>()
+        val unavailable = runCatching {
+            navigation(other).prepareReaderFormat(accountId.toString(), 8, 21, McpReaderFormat.PLAIN)
+        }.exceptionOrNull()
+        assertEquals("reader_not_active", (unavailable as? McpAppNavigationException)?.code)
+        verifyNoInteractions(other)
+    }
+
+    @Test
+    @Config(sdk = [28])
+    fun `reader format host accepts split reader and rejects placeholder list and active input`() {
+        val home = Robolectric.buildActivity(ReaderFormatHome::class.java).get()
+        val lifecycle = mock<Lifecycle>()
+        whenever(lifecycle.currentState).thenReturn(Lifecycle.State.RESUMED)
+        home.readerFormatLifecycle = lifecycle
+        ReflectionHelpers.setField(home, "displayMode", MessageHomeActivity.DisplayMode.SPLIT_VIEW)
+        assertNull(home.readerForMcpFormat())
+
+        val container = mock<MessageViewContainerFragment>()
+        val reader = mock<MessageViewFragment>()
+        whenever(container.readerForMcpFormat()).thenReturn(reader)
+        ReflectionHelpers.setField(home, "messageViewContainerFragment", container)
+        assertSame(reader, home.readerForMcpFormat())
+        ReflectionHelpers.setField(home, "touchingWindow", true)
+        assertNull(home.readerForMcpFormat())
+        ReflectionHelpers.setField(home, "touchingWindow", false)
+        home.readerWindowFocused = false
+        assertNull(home.readerForMcpFormat())
+        home.readerWindowFocused = true
+        ReflectionHelpers.setField(home, "displayMode", MessageHomeActivity.DisplayMode.MESSAGE_LIST)
+        assertNull(home.readerForMcpFormat())
+    }
+
+    class ReaderFormatHome : MessageHomeActivity() {
+        var readerFormatLifecycle: Lifecycle? = null
+        var readerWindowFocused = true
+        override val lifecycle: Lifecycle get() = readerFormatLifecycle ?: super.lifecycle
+        override val isDrawerEnabled = false
+        override fun hasWindowFocus(): Boolean = readerWindowFocused
     }
 
     private fun navigation(activity: Activity?) = LegacyMcpAppNavigation(

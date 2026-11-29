@@ -22,6 +22,7 @@ import android.content.res.Configuration
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Bundle
+import java.util.UUID
 import java.util.WeakHashMap
 import android.os.Parcelable
 import android.util.TypedValue
@@ -58,6 +59,8 @@ import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
 import app.smallthings.email.core.ui.nativeui.inflateWithNativeTextColors
 import com.eygraber.uri.toKmpUri
+import app.smallthings.email.feature.mcp.api.McpAppNavigationException
+import app.smallthings.email.feature.mcp.api.McpReaderFormat
 import app.smallthings.email.legacy.activity.MessageCompose
 import app.smallthings.email.legacy.activity.MessageLoaderHelper
 import app.smallthings.email.legacy.activity.MessageLoaderHelper.MessageLoaderCallbacks
@@ -186,6 +189,7 @@ class MessageViewFragment :
     private lateinit var messageLoaderHelper: MessageLoaderHelper
     private lateinit var messageCryptoPresenter: MessageCryptoPresenter
     private var mMessageViewInfo: MessageViewInfo? = null
+    private var mcpFormatRevision: String? = null
     private var pendingPlainTextBody: MessageViewInfo? = null
     private var preferredUnsubscribeUri: UnsubscribeUri? = null
 
@@ -1208,6 +1212,7 @@ class MessageViewFragment :
     }
 
     override fun onDestroyView() {
+        mcpFormatRevision = null
         cancelPendingReaderStart()
         if (::messageTopView.isInitialized) {
             messageTopView.clearFirstGeometryTrace()
@@ -1353,6 +1358,7 @@ class MessageViewFragment :
             onReaderSelected()
             messageLoaderHelper.resumeCryptoOperationIfNecessary()
         } else {
+            mcpFormatRevision = null
             // When the menu is hidden, the message associated with this fragment is no longer active. If the user
             // returns to it, we want to mark the message as opened again.
             cancelPendingReaderStart()
@@ -1371,6 +1377,7 @@ class MessageViewFragment :
     }
 
     override fun onPause() {
+        mcpFormatRevision = null
         retireAttachmentPresentation()
         clearSenderHeading()
         if (::messageTopView.isInitialized) messageTopView.pauseReaderPresentation()
@@ -1815,16 +1822,52 @@ class MessageViewFragment :
         }
     }
 
-    private fun onDisplayPlainText() {
+    internal fun mcpReaderFormatRevision(reference: MessageReference, databaseId: Long, messagePartId: Long): String? {
+        if (!ownsMcpReaderFormat(reference, databaseId, messagePartId)) return null
+        return mcpFormatRevision ?: UUID.randomUUID().toString().also { mcpFormatRevision = it }
+    }
+
+    internal fun applyMcpReaderFormat(
+        reference: MessageReference,
+        databaseId: Long,
+        messagePartId: Long,
+        revision: String,
+        format: McpReaderFormat,
+    ): String {
+        if (mcpFormatRevision != revision || !ownsMcpReaderFormat(reference, databaseId, messagePartId)) {
+            throw McpAppNavigationException("reader_target_changed")
+        }
+        if (isRenderPlainFormat() == (format == McpReaderFormat.PLAIN)) return "unchanged"
+        when (format) {
+            McpReaderFormat.PLAIN -> if (!onDisplayPlainText(reportUnavailable = false)) {
+                throw McpAppNavigationException("reader_format_unavailable")
+            }
+            McpReaderFormat.HTML -> onDisplayHTML()
+        }
+        return "format_requested"
+    }
+
+    private fun ownsMcpReaderFormat(reference: MessageReference, databaseId: Long, messagePartId: Long): Boolean {
+        val local = message ?: return false
+        val root = view ?: return false
+        return reference == messageReference && local.makeMessageReference() == reference &&
+            local.databaseId == databaseId && local.messagePartId == messagePartId && !local.isSet(Flag.DELETED) &&
+            mMessageViewInfo?.message === local && !attachmentMetadataLoadFailed &&
+            ::account.isInitialized && accountManager.tryGetLoadedAccount(reference.accountId) === account &&
+            root.isAttachedToWindow && root.isShown && root.hasWindowFocus() &&
+            messageTopView.isSelectedReader() && bodyPresented && messageTopView.hasDisplayedMessageBody()
+    }
+
+    private fun onDisplayPlainText(reportUnavailable: Boolean = true): Boolean {
         val readableBody = mMessageViewInfo?.takeIf {
             it.text != null && it.textPlainFormatted == null &&
                 messageTopView.hasDisplayedMessageBody()
         }
         if (readableBody?.isMessageIncomplete == true && messageLoaderHelper.isReaderSourceUnavailableFor(readableBody.message)) {
-            if (messageTopView.isSelectedReader()) {
+            if (reportUnavailable && messageTopView.isSelectedReader()) {
                 Toast.makeText(requireContext(), R.string.status_loading_error, Toast.LENGTH_SHORT).show()
             }
-            return
+            return false
         }
         pendingPlainTextBody = readableBody
         messageTopView.renderPlainFormat = true
@@ -1832,11 +1875,13 @@ class MessageViewFragment :
         if (readableBody == null || !messageLoaderHelper.retryFailedPlainTextExtraction(readableBody.message)) {
             messageLoaderHelper.setIncludePlainText(true)
         }
-        if (readableBody != null) return
-        val info = mMessageViewInfo
-        if (info != null && (info.textPlainFormatted != null || info.text == null)) {
-            showMessage(info)
+        if (readableBody == null) {
+            val info = mMessageViewInfo
+            if (info != null && (info.textPlainFormatted != null || info.text == null)) {
+                showMessage(info)
+            }
         }
+        return true
     }
 
     private fun restoreReadableFormat() {
@@ -2332,6 +2377,7 @@ class MessageViewFragment :
     }
 
     internal fun pauseSelectedFrame() {
+        mcpFormatRevision = null
         cancelPendingReaderStart()
         retireFailedReaderHeader()
         if (view != null && ::messageTopView.isInitialized) {

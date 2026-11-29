@@ -92,7 +92,11 @@ internal class McpOperationRunner(
             engine.failUndeliveredNavigation(permit, "navigation_unavailable")
             throw MailBackendException("navigation_unavailable")
         }
-        return mapOf("screen" to (command.action as MailCommand.AppAction.Open).screen, "delivery" to delivery)
+        return when (val action = command.action) {
+            is MailCommand.AppAction.Open -> mapOf("screen" to action.screen, "delivery" to delivery)
+            is MailCommand.AppAction.SetReaderFormat -> mapOf("format" to action.format.wireName, "delivery" to delivery)
+            else -> error("Unexpected foreground action")
+        }
     }
 
     private fun restore(record: OperationRecord): MailCommand {

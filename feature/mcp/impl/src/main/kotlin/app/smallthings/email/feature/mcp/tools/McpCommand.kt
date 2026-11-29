@@ -1,5 +1,6 @@
 package app.smallthings.email.feature.mcp.tools
 
+import app.smallthings.email.feature.mcp.api.McpReaderFormat
 import app.smallthings.email.feature.mcp.backend.MailKey
 import app.smallthings.email.feature.mcp.backend.MailMutation
 import app.smallthings.email.feature.mcp.backend.MailQuery
@@ -29,6 +30,7 @@ sealed class MailCommand(
         class Get(val key: String) : AppAction
         class Set(val key: String, val value: String) : AppAction
         class Open(val screen: String, val folderId: Long?, val messageId: Long?) : AppAction
+        class SetReaderFormat(val key: MailKey, val format: McpReaderFormat) : AppAction
     }
 
     class Application(
