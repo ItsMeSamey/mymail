@@ -38,6 +38,28 @@ public class ReplyToParser {
         return new ReplyToAddresses(candidateAddress);
     }
 
+    /** Checks action availability using the same initial recipients and filtering as reply-all composition. */
+    public boolean hasMultipleReplyAllRecipients(Message message, LegacyAccount account, ReplyToAddresses replyTo) {
+        Address[] initial = replyTo.to;
+        // Composition keeps every initial recipient, including duplicates.
+        if (initial.length > 1) return true;
+
+        Address first = initial.length == 1 ? initial[0] : null;
+        Address[][] recipientGroups = {
+            message.getFrom(),
+            message.getRecipients(RecipientType.TO),
+            message.getRecipients(RecipientType.CC)
+        };
+        for (Address[] recipients : recipientGroups) {
+            for (Address address : recipients) {
+                if (address.equals(first) || account.isAnIdentity(address)) continue;
+                if (first != null) return true;
+                first = address;
+            }
+        }
+        return false;
+    }
+
     public ReplyToAddresses getRecipientsToReplyAllTo(Message message, LegacyAccount account) {
         List<Address> replyToAddresses = Arrays.asList(getRecipientsToReplyTo(message, account).to);
 
