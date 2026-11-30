@@ -31,6 +31,14 @@
 
     <PreferenceScreen
         android:layout="@layout/preference_reverb"
+        android:icon="@drawable/ic_save"
+        android:key="storage_preferences"
+        android:title="@string/email_storage_preferences"
+        app:settingsSearchIgnore="true"
+        />
+
+    <PreferenceScreen
+        android:layout="@layout/preference_reverb"
         android:icon="@drawable/ic_bug_report"
         android:key="debug_preferences"
         android:title="@string/debug_preferences"

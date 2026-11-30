@@ -13,6 +13,8 @@ import app.smallthings.email.core.preference.interaction.InteractionSettings
 import app.smallthings.email.core.preference.interaction.InteractionSettingKey
 import app.smallthings.email.core.preference.interaction.InteractionSettingsPreferenceManager
 import app.smallthings.email.core.preference.interaction.PostMarkAsUnreadNavigation
+import app.smallthings.email.core.preference.network.NETWORK_SETTINGS_REMOTE_IMAGE_CACHE_SIZES_MIB
+import app.smallthings.email.core.preference.network.NetworkSettingKey
 
 @Suppress("LargeClass")
 class GeneralSettingsDataStore(
@@ -104,6 +106,7 @@ class GeneralSettingsDataStore(
         val visualSettings = config.display.visualSettings
         val messageListSettings = visualSettings.messageListSettings
         return when (key) {
+            NetworkSettingKey.RemoteImageCacheSizeMiB.value -> config.network.remoteImageCacheSizeMiB.toString()
             "language" -> appLanguageManager.getAppLanguage()
             "messagelist_preview_lines" -> messageListSettings.previewLines.toString()
             "message_list_date_time_format" -> messageListSettings.dateTimeFormat.toString()
@@ -130,6 +133,14 @@ class GeneralSettingsDataStore(
         }
 
         when (key) {
+            NetworkSettingKey.RemoteImageCacheSizeMiB.value -> {
+                val limit = value.toIntOrNull()?.takeIf { it in NETWORK_SETTINGS_REMOTE_IMAGE_CACHE_SIZES_MIB } ?: return
+                generalSettingsManager.update { current ->
+                    current.copy(network = current.network.copy(remoteImageCacheSizeMiB = limit))
+                }
+                return
+            }
+
             "language" -> {
                 skipSaveSettings = true
                 appLanguageManager.setAppLanguage(value)
