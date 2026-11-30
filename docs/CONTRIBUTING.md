@@ -4,17 +4,7 @@ Welcome to the Email for Android project! We're excited to have you here and wel
 
 ## 🌱 New Contributor Essentials
 
-Before you start contributing, please take a moment to familiarize yourself with the following:
-
-- [About Email for Android](about.md).
-- [Email Developer Portal](https://developer.thunderbird.net/)
-- [Mozilla Community Participation Guidelines](https://www.mozilla.org/en-US/about/governance/policies/participation/)
-- [Matrix (developer chat)](https://matrix.to/#/#tb-mobile-dev:mozilla.org)
-- [Frequently Asked Questions (historical Email forum)](https://forum.k9mail.app/c/faq)
-- [Support Forum (historical Email forum)](https://forum.k9mail.app/)
-
-Note: Some support resources currently point to the Email forum due to the project’s history and ongoing migration.
-Where appropriate, we’ll update links to Email-specific channels.
+See [Source provenance](FORK_PROVENANCE.md) for the project’s origins.
 
 ### 📋 Recommended knowledge
 
