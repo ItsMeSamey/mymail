@@ -176,6 +176,22 @@ class LegacyMcpAppSettingsTest {
     }
 
     @Test
+    fun `unset quote prefix reads as an empty string and can be cleared`() {
+        val key = "account_quote_prefix"
+        accounts.replace(account.copy(quotePrefix = null))
+
+        assertEquals("", settings.read(id, key))
+        assertTrue(accounts.savedAccounts.isEmpty())
+        assertEquals(">", settings.write(id, key, ">") { it() })
+        assertEquals(">", accounts.findById(account.id)?.quotePrefix)
+
+        assertEquals("", settings.write(id, key, "") { it() })
+        assertEquals("", settings.read(id, key))
+        assertEquals("", accounts.findById(account.id)?.quotePrefix)
+        verifyNoInteractions(executor)
+    }
+
+    @Test
     fun `missing account fails before the write gate`() {
         val absent = "00000000-0000-0000-0000-000000000001"
         val result = runCatching {
