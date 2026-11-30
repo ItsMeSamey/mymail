@@ -170,6 +170,8 @@ public class MessageViewInfoExtractorTest extends LegacyMailRobolectricTest {
 
         assertEquals(ordinary.text, selected.text);
         assertEquals(ordinary.textPlainFormatted, selected.textPlainFormatted);
+        assertEquals(ReaderEmptyBody.VISIBLE_PLAIN_TEXT, ordinary.emptyBodyEvidence);
+        assertEquals(ReaderEmptyBody.VISIBLE_PLAIN_TEXT, selected.emptyBodyEvidence);
         assertTrue(selected.text.contains("Cell &lt; A &amp; B"));
         assertNotSame(ordinary.textPlainFormatted, ordinary.text);
         assertSame(selected.textPlainFormatted, selected.text);
@@ -808,6 +810,20 @@ public class MessageViewInfoExtractorTest extends LegacyMailRobolectricTest {
         assertFalse(messageViewInfoExtractor.extractMessageForView(authored, null, false).hasNoViewableBodyParts);
         assertFalse(MessageViewInfo.createForMetadataOnly(only, false).hasNoViewableBodyParts);
         assertFalse(MessageViewInfo.createWithErrorState(only, false).hasNoViewableBodyParts);
+    }
+
+    @Test
+    public void noFileWindowEvidenceRequiresProvenPlainText() throws Exception {
+        for (String html : List.of("Prose", "<html><body></body></html>", "<img src='https://fixture.invalid/i'>")) {
+            Message message = messageFromBody(bodypart("text/html", html));
+            MessageViewInfo info = messageViewInfoExtractor.extractMessageForView(message, null, false);
+            assertEquals(ReaderEmptyBody.UNKNOWN, info.emptyBodyEvidence);
+        }
+        for (String plain : List.of("", "   ", "  Leading space", "!Punctuation")) {
+            Message message = messageFromBody(bodypart("text/plain", plain));
+            MessageViewInfo info = messageViewInfoExtractor.extractMessageForView(message, null, false);
+            assertEquals(ReaderEmptyBody.UNKNOWN, info.emptyBodyEvidence);
+        }
     }
 
     @Test
