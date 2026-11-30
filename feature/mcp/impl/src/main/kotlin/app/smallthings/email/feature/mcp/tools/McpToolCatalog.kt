@@ -106,7 +106,9 @@ object McpToolCatalog {
             bootstrap = true, readOnly = false, idempotent = false),
         tool("operations.status", "Check the journal state and recorded result for a previously submitted operation without repeating it. Use the original token and operation_id.",
             connection, connection.keys),
-        mail("settings.list", "List supported setting keys in sorted pages. Omit account_id for application settings or supply one account ID.", account + page, emptySet()),
+        mail("settings.list", "List supported keys in sorted pages. Pass next_offset as offset until next_offset is null. " +
+            "Omit account_id for application settings such as theme and remoteImageCacheSizeMiB, or supply one account ID for account settings.",
+            account + page, emptySet()),
         mail("settings.describe", "Discover a setting's type, writability and choices, range or text limit. Use a key from settings.list in the same scope.",
             account + mapOf("key" to identifier), setOf("key")),
         mail("settings.get", "Read the current effective value as a string. Use a key from settings.list in the same scope.",

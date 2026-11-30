@@ -87,6 +87,10 @@ internal class LegacyMcpAppSettings(
 
     private fun choices(field: Setting.Choice): List<String> =
         when (field) {
+            Setting.Choice.Language -> {
+                val supported = resources.getStringArray(R.array.supported_languages).toSet()
+                resources.getStringArray(R.array.language_values).filter { it in supported }
+            }
             is Setting.Choice.Resource -> resources.getStringArray(field.array).toList()
             is Setting.Choice.Values -> field.values
         }
@@ -109,6 +113,7 @@ private sealed interface Setting {
     data object FixedOn : Setting
     data object Toggle : Setting
     sealed interface Choice : Setting {
+        data object Language : Choice
         data class Resource(val array: Int) : Choice
         data class Values(val values: List<String>) : Choice
     }
@@ -132,7 +137,7 @@ private val generalSettings = mapOf(
     "messageview_autofit_width" to Setting.Toggle,
     "drawerExpandAllFolder" to Setting.Toggle,
     "privacy_incognito_keyboard" to Setting.Toggle,
-    "language" to Setting.Choice.Resource(R.array.language_values),
+    "language" to Setting.Choice.Language,
     "message_list_subject_font" to Setting.Choice.Resource(UiR.array.font_values),
     "message_list_sender_font" to Setting.Choice.Resource(UiR.array.font_values),
     "message_list_date_font" to Setting.Choice.Resource(UiR.array.font_values),
