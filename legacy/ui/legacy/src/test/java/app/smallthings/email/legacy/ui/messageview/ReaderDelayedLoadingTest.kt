@@ -366,6 +366,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         READING, DISPLAYED, REPEATED, CANCEL, REPLACED, OLD_GENERATION, ENCRYPTED, STALE_POLICY, LATE_CANCEL,
         DIRECT_BIND, UNPROJECTABLE, NEW_GESTURE, IDLE_READ, IDLE_CANCEL, IDLE_CLAIM, IDLE_DIRECT, IDLE_RESIZE, LAYOUT_OFFER, LAYOUT_REFRESH, RESET_GENERATION, RESET_DOWN, LAYOUT_INPUT, FENCE_RESIZE, FOOTER_HEIGHT, FOOTER_FENCE, HELD_HEIGHT, HELD_FENCE, HELD_REVERT_AFTER_REVEAL,
         HELD_RESTORE_SPACE, HELD_RETARGET_WITHOUT_SPACE, HELD_SELECT_WITHOUT_SPACE, HELD_INVALIDATE_WITHOUT_SPACE,
+        HELD_RESTORE_VISIBILITY, HELD_RETARGET_WHILE_HIDDEN, HELD_INVALIDATE_WHILE_HIDDEN,
     }
 
     @Test
@@ -525,6 +526,24 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     @Config(sdk = [28, 35], qualifiers = "en-rUS-w320dp-h1600dp-notnight-mdpi", shadows = [DelayedViewportFence::class])
     fun invalidatedHeldDocumentDoesNotScheduleAFrameWhenBodySpaceReturns() = exercise {
         checkHeldRow(HeldRowCase.HELD_INVALIDATE_WITHOUT_SPACE)
+    }
+
+    @Test
+    @Config(sdk = [28, 35], qualifiers = "en-rUS-w320dp-h1600dp-notnight-mdpi", shadows = [DelayedViewportFence::class])
+    fun heldBodyRequestsAFreshFenceWhenItsAncestorIsShownAtTheSameBounds() = exercise {
+        checkHeldRow(HeldRowCase.HELD_RESTORE_VISIBILITY)
+    }
+
+    @Test
+    @Config(sdk = [28, 35], qualifiers = "en-rUS-w320dp-h1600dp-notnight-mdpi", shadows = [DelayedViewportFence::class])
+    fun retargetingWhileTheHeldAncestorIsHiddenDisarmsItsNaturalDraw() = exercise {
+        checkHeldRow(HeldRowCase.HELD_RETARGET_WHILE_HIDDEN)
+    }
+
+    @Test
+    @Config(sdk = [28, 35], qualifiers = "en-rUS-w320dp-h1600dp-notnight-mdpi", shadows = [DelayedViewportFence::class])
+    fun invalidatingTheHiddenHeldDocumentDisarmsItsNextNaturalDraw() = exercise {
+        checkHeldRow(HeldRowCase.HELD_INVALIDATE_WHILE_HIDDEN)
     }
 
     @Test
@@ -788,7 +807,10 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                 HeldRowCase.HELD_RESTORE_SPACE, HeldRowCase.HELD_RETARGET_WITHOUT_SPACE,
                 HeldRowCase.HELD_SELECT_WITHOUT_SPACE, HeldRowCase.HELD_INVALIDATE_WITHOUT_SPACE,
             )
-            if (exhaustViewport || mode in setOf(HeldRowCase.HELD_HEIGHT, HeldRowCase.HELD_FENCE, HeldRowCase.HELD_REVERT_AFTER_REVEAL)) {
+            val hideAncestor = mode in setOf(
+                HeldRowCase.HELD_RESTORE_VISIBILITY, HeldRowCase.HELD_RETARGET_WHILE_HIDDEN, HeldRowCase.HELD_INVALIDATE_WHILE_HIDDEN,
+            )
+            if (exhaustViewport || hideAncestor || mode in setOf(HeldRowCase.HELD_HEIGHT, HeldRowCase.HELD_FENCE, HeldRowCase.HELD_REVERT_AFTER_REVEAL)) {
                 // Install the native envelope before direction is known. This exercises ordinary held admission.
                 whenever(parent.isSwipeTarget(reference)).thenReturn(false)
                 page.refreshLoadingHeader(info(oldRow))
@@ -837,6 +859,60 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                 val first = checkNotNull(shadowOf(spare).lastLoadDataWithBaseURL)
                 assertTrue(first.data.contains(contentMarker))
                 val frames = org.robolectric.shadow.api.Shadow.extract<DelayedViewportFence>(spare).callbacks
+                if (hideAncestor) {
+                    val originalViewport = rect(viewport)
+                    val originalSlot = rect(slot)
+                    assertTrue(slot.isShown && slot.width > 0 && viewport.height > slot.top)
+                    spare.webViewClient.onPageCommitVisible(spare, first.baseUrl)
+                    val firstFence = checkNotNull(frames.remove(1L))
+                    top.visibility = View.INVISIBLE
+                    firstFence.onComplete(1L)
+                    repeat(5) { traverse() }
+                    val parked = ReflectionHelpers.getField<Any?>(page, "heldViewportTraversal")
+                    if (mode != HeldRowCase.HELD_RESTORE_VISIBILITY) {
+                        assertNotNull("Cancellation control must start with the hidden reader wait armed", parked)
+                    }
+                    assertNull("Hidden reader must not drive another frame",
+                        parked?.let { ReflectionHelpers.getField<Any?>(it, "frame") })
+                    slot.viewTreeObserver.dispatchOnPreDraw()
+                    assertSame(parked, ReflectionHelpers.getField<Any?>(page, "heldViewportTraversal"))
+                    assertFalse(frames.containsKey(2L))
+                    assertEquals(View.INVISIBLE, spare.visibility)
+                    assertEquals(View.VISIBLE, cover.visibility)
+                    when (mode) {
+                        HeldRowCase.HELD_RETARGET_WHILE_HIDDEN -> {
+                            whenever(parent.isSwipeTarget(reference)).thenReturn(false)
+                            page.retireSwipeDocument()
+                        }
+                        HeldRowCase.HELD_INVALIDATE_WHILE_HIDDEN -> {
+                            app.smallthings.email.compat.html.cleaner.ReaderHtmlCache.shared.clear()
+                            slot.viewTreeObserver.dispatchOnPreDraw()
+                        }
+                        else -> Unit
+                    }
+                    if (mode != HeldRowCase.HELD_RESTORE_VISIBILITY) {
+                        assertNull("Stale wait must be disarmed before the ancestor becomes visible",
+                            ReflectionHelpers.getField<Any?>(page, "heldViewportTraversal"))
+                    }
+                    top.visibility = View.VISIBLE
+                    traverse()
+                    assertEquals(originalViewport, rect(viewport))
+                    if (mode != HeldRowCase.HELD_RESTORE_VISIBILITY) {
+                        assertNull(ReflectionHelpers.getField<Any?>(page, "heldViewportTraversal"))
+                        assertFalse(frames.containsKey(2L))
+                        return
+                    }
+                    assertEquals(originalSlot, rect(slot))
+                    assertSame(slot, spare.parent)
+                    assertSame(first, shadowOf(spare).lastLoadDataWithBaseURL)
+                    runBlocking { verify(loaderFactory, times(1)).neighborDocument(reference, 317L, generation) }
+                    assertTrue(cover.isShown)
+                    assertEquals(View.INVISIBLE, spare.visibility)
+                    checkNotNull(frames.remove(2L)) { "Restored visible viewport must request a fresh fence" }.onComplete(2L)
+                    assertEquals(View.VISIBLE, spare.visibility)
+                    assertEquals(View.INVISIBLE, cover.visibility)
+                    return
+                }
                 if (exhaustViewport || mode == HeldRowCase.HELD_REVERT_AFTER_REVEAL) {
                     spare.webViewClient.onPageCommitVisible(spare, first.baseUrl)
                     checkNotNull(frames.remove(1L)).onComplete(1L)
