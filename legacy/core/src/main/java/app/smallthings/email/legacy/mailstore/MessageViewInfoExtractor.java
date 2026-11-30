@@ -292,8 +292,7 @@ public class MessageViewInfoExtractor {
                 Textual viewable = (Textual) viewables.get(0);
                 String decoded = getTextFromPart(viewable.getPart());
                 boolean generated = viewable instanceof Text;
-                ReaderEmptyBody emptyBodyEvidence = hasFiles && decoded != null ?
-                        ReaderEmptyBody.classify(decoded, generated) : ReaderEmptyBody.UNKNOWN;
+                ReaderEmptyBody emptyBodyEvidence = singlePartBodyEvidence(decoded, generated, hasFiles);
                 String text = needPlainText ? asPlainText(viewable, decoded) : "";
                 String source = asHtml(viewable, decoded);
                 String html = htmlProcessor.processForDisplay(source, generated, owner);
@@ -320,8 +319,8 @@ public class MessageViewInfoExtractor {
                     Part part = ((Textual) viewable).getPart();
                     addHtmlDivider(html, part, !hideDivider);
                     String decoded = getTextFromPart(part);
-                    if (hasFiles && viewables.size() == 1 && decoded != null) {
-                        emptyBodyEvidence = ReaderEmptyBody.classify(decoded, viewable instanceof Text);
+                    if (viewables.size() == 1) {
+                        emptyBodyEvidence = singlePartBodyEvidence(decoded, viewable instanceof Text, hasFiles);
                     }
                     if (needPlainText) {
                         addTextDivider(text, part, !hideDivider);
@@ -425,6 +424,16 @@ public class MessageViewInfoExtractor {
             return false;
         }
         return hasPlainText;
+    }
+
+    private static ReaderEmptyBody singlePartBodyEvidence(@Nullable String decoded, boolean plain, boolean hasFiles) {
+        if (decoded == null) return ReaderEmptyBody.UNKNOWN;
+        if (hasFiles) return ReaderEmptyBody.classify(decoded, plain);
+        // The reader escapes a decoded text/plain letter or digit as visible text.
+        if (plain && !decoded.isEmpty() && Character.isLetterOrDigit(decoded.codePointAt(0))) {
+            return ReaderEmptyBody.VISIBLE_PLAIN_TEXT;
+        }
+        return ReaderEmptyBody.UNKNOWN;
     }
 
     private String asHtml(Viewable viewable, @Nullable String decoded) {
