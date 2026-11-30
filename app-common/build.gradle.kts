@@ -13,7 +13,11 @@ android {
 }
 
 dependencies {
-    implementation(projects.appComposition)
+    implementation(libs.bundles.shared.kmp.common)
+    implementation(projects.core.common)
+    implementation(projects.core.logging.api)
+    implementation(projects.feature.mail.message.reader.impl)
+    implementation(projects.feature.notification.impl)
 
     api(projects.legacy.common)
     api(projects.legacy.ui.legacy)

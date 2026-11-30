@@ -1,68 +1,39 @@
 # Email
 
-Email is the temporary name of this Android mail client fork. Its application ID is
-`app.smallthings.email`.
+Email is an Android mail client fork with application ID `app.smallthings.email`.
+It uses SmallThingz Native UI and Android Views while retaining the mail engine,
+account storage, OAuth/client identity profiles, and compatible settings import/export.
 
-Every build variant uses version `0.1.0` and internal version code `4`. Both stay
-fixed until explicitly changed by the user; builds do not append version suffixes.
-The code remains `4` so existing test installs can update without resetting data.
-
-The UI uses SmallThingz Native UI and Android Views. The fork retains
-the mail engine, account storage, compatible settings import/export, and selected
-OAuth/client identity profiles. Telemetry, donation/support surfaces and About
-screens are removed.
+All build variants use version `0.1.0` and internal version code `4`.
 
 ## Build
 
-Edit and commit on CM, push to Git, then build on RD in
-`/mnt/downloads/dev/ai/email` with JDK 21 and the Android SDK.
-The application module is `app-email`.
+Use JDK 21 and the Android SDK in the connected cloud development environment.
+The application module is `app-email`:
 
 ```sh
-./gradlew --max-workers=4 -PunsignedDebug=true :app-email:assembleFossDebug
+./gradlew -PunsignedDebug=true :app-email:assembleFossDebug
 ```
 
-Add `-PoptimizeDebug=true` for code and resource shrinking in the debug APK.
-Transfer the APK back to CM, verify its hash, sign with the existing key, and
-install and test on the physical device while preserving app data. Signing keys
-stay on CM.
+Add `-PoptimizeDebug=true` to enable code and resource shrinking for the debug APK.
+Use the existing dependency cache and resource limits described in [AGENTS.md](AGENTS.md).
+DC/RD is a physical-device testing connection, not a build environment.
 
-## Status and verification
+Build the affected modules and run focused tests for changed behavior. Keep account
+data and settings formats compatible. Test fixtures must use an isolated application
+ID; do not clear or replace personal account data.
 
-The built application revision is `b41b3dbd`; subsequent changes are limited to
-dependency baselines and documentation. All five APK assemblies passed across
-the QA/main phases, and full release lint finished with zero errors, 4,087
-warnings and two hints. Version remains **0.1.0/code 4**.
+## Development references
 
-The signed release is **7,619,047 bytes** (7.62 MB); optimized debug is
-**13,144,044 bytes** (13.14 MB). The debug update is installed on CM with the
-same package, signer and UID, without clearing data. Its exact signed APK passed
-the existing Java/nested-Bundle compatibility proof. All eight QA packages
-were removed.
+- [Agent and project instructions](AGENTS.md)
+- [Native UI source pin](third_party/native-ui/README.md)
+- [MCP interface](docs/MCP.md)
+- [Historical verification records](docs/verification/)
 
-The final Interaction capture passed and root/council accepted its two native
-dropdown rows. Earlier main Settings, Display, Google, Home and mailbox captures
-retain their original revision labels. These are bounded static checks;
-complete UI/animation coverage and live Google completion remain unverified.
-Play Services authorization requires a verified Google registration matching
-this app's package and signing certificate; browser OAuth remains available.
-
-See [current fork status](docs/verification/current-fork-status.md) and the
-[complete settings-removal ledger](docs/verification/settings-simplification.md).
-
-- [Visual comparison record](docs/VISUAL_PARITY.md)
-- [Upstream bug ledger](docs/UPSTREAM_BUGS.md)
-- [Independent reviews](docs/reviews/)
-- [Verification evidence](docs/verification/)
-
-Build the affected application first, then run focused tests for changed behavior.
-Keep original settings file formats and existing account data compatible.
+Verification records apply only to their recorded source revision and variant.
+They do not establish that the current checkout has been built or tested.
 
 ## License and provenance
 
-The existing [LICENSE](LICENSE) and [NOTICE](NOTICE) are unchanged. Dependencies
-retain their own licenses and attribution. Historical source references and
-functional OAuth/client identity values are preserved where required; they are
-not the app's branding.
-
-See [source provenance](docs/FORK_PROVENANCE.md) and [agent instructions](AGENTS.md).
+The existing [LICENSE](LICENSE) and [NOTICE](NOTICE) remain in force. Dependencies
+retain their own licenses and attribution. See [source provenance](docs/FORK_PROVENANCE.md).

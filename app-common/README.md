@@ -1,7 +1,9 @@
 # App Common
 
-`app-common` contains Android-specific application integration and bridges to `legacy:*`, `mail:*`, and `backend:*`
-code shared by Email and Email for Android.
+`app-common` assembles the Android application: dependency-injection bindings,
+platform setup, and integration with `legacy:*`, `mail:*`, and `backend:*`.
+`app-email` is its application consumer.
 
-Shared Kotlin Multiplatform bindings belong in [`app-composition`](../app-composition/README.md). As legacy bridges are
-replaced, their platform-independent bindings should move there.
+The `app.smallthings.email.app.composition` package holds the shared core and
+feature bindings. It lives in this module alongside the Android bindings so
+the single application has one assembly module.
