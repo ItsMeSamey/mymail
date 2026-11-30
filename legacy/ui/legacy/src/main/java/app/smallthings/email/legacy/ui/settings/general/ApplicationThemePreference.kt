@@ -226,13 +226,14 @@ internal class ApplicationThemeView(
         val ui = context.reverbUiEnvironment()
         owner.bindTheme(ui)
         val group = ui.appearance.groupSurfaces.settingsGroup.create(context)
-        val field = owner.field(context, content(currentMode()), { rootView }) { mode ->
+        val field = owner.field(context, content(checkNotNull(boundMode)), { rootView }) { mode ->
             if (pendingResize == null && dropdownOwner === owner && dropdownGroup === group &&
                 group.isShown && isEnabled && hasWindowFocus()
             ) {
-                if (mode != currentMode()) onSelectionRequest(mode)
-                // A listener can veto or replace this row. Only its committed setting may be displayed.
-                if (dropdownGroup === group) dropdown?.bind(content(currentMode()))
+                // The settings owner may change before its flow collector updates this open field.
+                val current = currentMode()
+                if (current == boundMode && mode != current) onSelectionRequest(mode)
+                if (dropdownGroup === group) bindCommittedMode(force = true)
             }
         }
         dropdown = field
