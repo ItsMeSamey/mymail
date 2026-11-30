@@ -1,6 +1,8 @@
 package app.smallthings.email.legacy.view
 
 import android.content.Context
+import smallthingz.ui.components.NativeColorScheme
+import smallthingz.ui.components.NativeUiAppearance
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
 import app.smallthings.email.core.ui.theme.api.nativeColorScheme
@@ -16,6 +18,51 @@ internal data class ReaderProjectionRecipe(
 ) {
     fun project(source: String): String? =
         MessageHtmlThemeSlot.projectReader(source, canvasCss, allowRemoteImages) { checkNotNull(generatedCss) }
+}
+
+/** Capture immutable window colors on the UI thread. The worker formats the canvas CSS for authored mail. */
+internal class PassiveReaderPalette private constructor(
+    private val colors: NativeColorScheme,
+    private val dark: Boolean,
+) {
+    fun recipe() = ReaderProjectionRecipe(NativeMessageHtmlTheme.readerCanvas(colors, dark), null, dark, false)
+
+    companion object {
+        fun capture(context: Context): PassiveReaderPalette {
+            val dark = context.nativeThemeIsDark()
+            return PassiveReaderPalette(NativeUiAppearance.Default.resolveColorScheme(context, dark), dark)
+        }
+    }
+}
+
+/** A single initial passive dispatch can consume a worker copy. Viewport recovery uses the normal projection. */
+internal class PassiveReaderProjection private constructor(
+    private val source: String,
+    private val generation: Long,
+    private val recipe: ReaderProjectionRecipe,
+    projected: String,
+) {
+    internal var projected: String? = projected
+        private set
+
+    fun take(source: String, recipe: ReaderProjectionRecipe): String? {
+        val result = projected
+        projected = null
+        return result?.takeIf {
+            this.source === source && this.recipe == recipe && generation == ReaderHtmlCache.shared.currentGeneration()
+        }
+    }
+
+    companion object {
+        fun prepare(source: String, generation: Long, recipe: ReaderProjectionRecipe, active: () -> Boolean): PassiveReaderProjection? {
+            fun current() = active() && generation == ReaderHtmlCache.shared.currentGeneration()
+            if (!current() || recipe.allowRemoteImages || recipe.generatedCss != null ||
+                MessageHtmlThemeSlot.isGeneratedReaderDocument(source)
+            ) return null
+            val projected = recipe.project(source) ?: return null
+            return if (current()) PassiveReaderProjection(source, generation, recipe, projected) else null
+        }
+    }
 }
 
 /** Immutable reader window values. No view, context or resolver is retained. */

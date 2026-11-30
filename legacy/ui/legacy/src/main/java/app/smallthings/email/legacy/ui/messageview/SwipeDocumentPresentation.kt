@@ -9,6 +9,7 @@ import android.widget.FrameLayout
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.messagelist.MessageListItem
 import app.smallthings.email.legacy.view.MessageWebView
+import app.smallthings.email.legacy.view.PassiveReaderProjection
 import app.smallthings.email.legacy.view.WebViewConfigProvider
 
 /** The fragment retires this request when its gesture target, row, generation, or view changes. */
@@ -116,14 +117,15 @@ internal class SwipeDocumentPresentation(
         bindDocument(document, config, height, current, null)
 
     fun bindHeld(document: String, config: WebViewConfigProvider, height: Int, current: () -> Boolean,
-        ready: () -> Boolean, changed: () -> Unit,
-    ) = bindDocument(document, config, height, current, null, ready, changed)
+        ready: () -> Boolean, changed: () -> Unit, projection: PassiveReaderProjection? = null,
+    ) = bindDocument(document, config, height, current, null, ready, changed, projection)
 
-    fun bindPredicted(document: String, config: WebViewConfigProvider, height: Int, current: () -> Boolean, fenced: () -> Unit) =
-        bindDocument(document, config, height, current, fenced)
+    fun bindPredicted(document: String, config: WebViewConfigProvider, height: Int, current: () -> Boolean,
+        projection: PassiveReaderProjection? = null, fenced: () -> Unit,
+    ) = bindDocument(document, config, height, current, fenced, projection = projection)
 
     private fun bindDocument(document: String, config: WebViewConfigProvider, height: Int, current: () -> Boolean, fenced: (() -> Unit)?,
-        ready: (() -> Boolean)? = null, changed: (() -> Unit)? = null,
+        ready: (() -> Boolean)? = null, changed: (() -> Unit)? = null, projection: PassiveReaderProjection? = null,
     ) {
         renderer.visibility = View.INVISIBLE
         renderer.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -133,7 +135,7 @@ internal class SwipeDocumentPresentation(
         renderer.isLongClickable = false
         renderer.setOnTouchListener { _, _ -> true }
         slot.addView(renderer, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, height))
-        renderer.displayPassiveReaderDocument(document, allowSwipePlainPromotion = true) committed@{
+        renderer.displayPassiveReaderDocument(document, allowSwipePlainPromotion = true, projection = projection) committed@{
             if (released || !current()) return@committed
             val url = renderer.committedReaderDocumentUrl ?: return@committed
             renderer.postVisualStateCallback(1, object : WebView.VisualStateCallback() {

@@ -35,6 +35,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import android.widget.FrameLayout
+import app.smallthings.email.legacy.view.PassiveReaderPalette
 import app.smallthings.email.legacy.view.ReaderWorkerProjection
 import app.smallthings.email.legacy.view.WebViewConfigProvider
 import app.smallthings.email.legacy.ui.helper.RelativeDateTimeFormatter
@@ -771,7 +772,10 @@ class MessageViewFragment :
         }
         idle {
             work.job = viewLifecycleOwner.lifecycleScope.launch {
-                val doc = loadCurrentSwipeDocument(::current) { neighborFactory.neighborDocument(messageReference, row.databaseId, work.generation) }
+                val doc = loadCurrentSwipeDocument(::current) {
+                    val palette = PassiveReaderPalette.capture(slot.context)
+                    neighborFactory.neighborDocument(messageReference, row.databaseId, work.generation, palette)
+                }
                 val policy = doc?.imagePolicy
                 if (doc == null || policy == null || !current()) {
                     decline()
@@ -791,7 +795,7 @@ class MessageViewFragment :
                         body.bindPredicted(doc.html, readerConfig, work.height, {
                             (idleNext === work && work.ownsPage()) || (claimedIdleBody === body && passiveBody === body && work.ownsPage() &&
                                 (parentFragment as? MessageViewContainerFragment)?.isSwipeTarget(messageReference) == true)
-                        }) {}
+                        }, projection = doc.projection) {}
                     } catch (_: RuntimeException) {
                         decline()
                     }
@@ -1021,7 +1025,8 @@ class MessageViewFragment :
 
         val job = viewLifecycleOwner.lifecycleScope.launch(start = CoroutineStart.LAZY) {
             val document = loadCurrentSwipeDocument(::current) {
-                neighborFactory.neighborDocument(reference, row.databaseId, generation)
+                val palette = PassiveReaderPalette.capture(slot.context)
+                neighborFactory.neighborDocument(reference, row.databaseId, generation, palette)
             }
             fun validPolicy(policy: PreparedReaderImagePolicy) = neighborFactory.currentPressedAccount(policy) === row.account
             if (document == null || document.imagePolicy?.let(::validPolicy) == false) {
@@ -1053,7 +1058,7 @@ class MessageViewFragment :
                     body.bindHeld(document.html, readerConfig, bounds.height(), ::ownsSource, {
                         layoutReady() && root.isShown && slot.isShown && slot.left == bounds.left &&
                             slot.top == bounds.top && slot.right == bounds.right && viewport.height == bounds.bottom
-                    }, ::recover)
+                    }, ::recover, projection = document.projection)
                 } catch (_: RuntimeException) {
                     decline()
                 }

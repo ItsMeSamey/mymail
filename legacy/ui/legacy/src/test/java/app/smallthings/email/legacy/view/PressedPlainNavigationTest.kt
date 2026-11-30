@@ -317,6 +317,59 @@ class PressedPlainNavigationTest : RobolectricTest() {
     }
 
     @Test
+    fun passiveProjectionTransfersOnceOnlyForTheSameSourceWindowAndGeneration() = fixture { home, _, _, renderer ->
+        home.setTheme(app.smallthings.email.compat.core.ui.legacy.theme2.common.R.style.Theme2_Main_Light)
+        val source = "<html><head></head><body><img src='https://example.invalid/image'/></body></html>"
+        val generation = ReaderHtmlCache.shared.currentGeneration()
+        val recipe = PassiveReaderPalette.capture(home).recipe()
+        fun prepare() = checkNotNull(PassiveReaderProjection.prepare(source, generation, recipe) { true })
+        fun load(input: String, prepared: PassiveReaderProjection? = null): String {
+            renderer.displayPassiveReaderDocument(input, projection = prepared) {}
+            return checkNotNull(shadowOf(renderer).lastLoadDataWithBaseURL).data
+        }
+
+        val cold = load(source)
+        val matching = prepare()
+        val workerCopy = checkNotNull(matching.projected)
+        renderer.setReaderNetworkAllowed(true)
+        assertSame(workerCopy, load(source, matching))
+        assertEquals(cold, workerCopy)
+        assertTrue(workerCopy.contains("Content-Security-Policy"))
+        assertTrue(renderer.settings.blockNetworkLoads)
+        assertNull(matching.projected)
+        assertNotSame(workerCopy, load(source, matching))
+
+        val otherCopy = prepare()
+        val otherBytes = checkNotNull(otherCopy.projected)
+        val fallback = load(String(source.toCharArray()), otherCopy)
+        assertEquals(cold, fallback)
+        assertNotSame(otherBytes, fallback)
+        val oldWindow = prepare()
+        home.setTheme(app.smallthings.email.compat.core.ui.legacy.theme2.common.R.style.Theme2_Main_Dark)
+        assertEquals(load(source), load(source, oldWindow))
+        assertNotEquals(cold, load(source))
+        home.setTheme(app.smallthings.email.compat.core.ui.legacy.theme2.common.R.style.Theme2_Main_Light)
+        val oldGeneration = prepare()
+        val oldBytes = checkNotNull(oldGeneration.projected)
+        ReaderHtmlCache.shared.clear()
+        val afterClear = load(source, oldGeneration)
+        assertEquals(cold, afterClear)
+        assertNotSame(oldBytes, afterClear)
+    }
+
+    @Test
+    fun passiveWorkerDeclinesGeneratedPermissiveAndCancelledRequests() = fixture { home, _, _, _ ->
+        val recipe = PassiveReaderPalette.capture(home).recipe()
+        val generation = ReaderHtmlCache.shared.currentGeneration()
+        val source = "<html><head></head><body>Authored</body></html>"
+        assertNull(PassiveReaderProjection.prepare(html, generation, recipe) { true })
+        assertNull(PassiveReaderProjection.prepare(source, generation, recipe.copy(allowRemoteImages = true)) { true })
+        var checks = 0
+        assertNull(PassiveReaderProjection.prepare(source, generation, recipe) { ++checks == 1 })
+        assertEquals(2, checks)
+    }
+
+    @Test
     fun preparedRichHtmlTransfersOnlyWithMatchingWindowSourceAndImagePolicy() = fixture { home, _, _, renderer ->
         val light = app.smallthings.email.compat.core.ui.legacy.theme2.common.R.style.Theme2_Main_Light
         val dark = app.smallthings.email.compat.core.ui.legacy.theme2.common.R.style.Theme2_Main_Dark

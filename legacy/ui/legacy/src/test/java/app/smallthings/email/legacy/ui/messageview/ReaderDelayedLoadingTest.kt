@@ -77,6 +77,8 @@ import app.smallthings.email.legacy.view.ReaderSenderHeading
 import app.smallthings.email.legacy.view.MessageHeader
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.view.MessageWebView
+import app.smallthings.email.legacy.view.PassiveReaderPalette
+import app.smallthings.email.legacy.view.PassiveReaderProjection
 import app.smallthings.email.legacy.view.WebViewConfigProvider
 import app.smallthings.email.legacy.view.NonLockingScrollView
 import app.smallthings.email.legacy.view.ToolableViewAnimator
@@ -800,12 +802,20 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         val paragraph = "<p>$contentMarker</p>$image"
         val html = if (mode == HeldRowCase.UNPROJECTABLE) paragraph else
             "<html><head></head><body>$paragraph</body></html>"
+        var submittedProjection: String? = null
         var reply = MessageLoaderHelperFactory.NeighborDocument(html, 71L, policy)
         val finishRead = CompletableDeferred<Unit>()
         runBlocking {
-            whenever(loaderFactory.neighborDocument(reference, 317L, generation)) doSuspendableAnswer {
+            whenever(loaderFactory.neighborDocument(eq(reference), eq(317L), eq(generation), any())) doSuspendableAnswer {
                 finishRead.await()
-                reply
+                if (mode == HeldRowCase.HELD_HEIGHT || mode == HeldRowCase.IDLE_READ) {
+                    val palette = it.getArgument<PassiveReaderPalette>(3)
+                    val prepared = checkNotNull(PassiveReaderProjection.prepare(html, generation, palette.recipe()) { true })
+                    submittedProjection = checkNotNull(prepared.projected)
+                    reply.copy(projection = prepared)
+                } else {
+                    reply
+                }
             }
         }
         whenever(loaderFactory.currentPressedAccount(policy)).thenReturn(account.takeUnless { mode == HeldRowCase.STALE_POLICY })
@@ -860,7 +870,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                 whenever(parent.isSwipeTarget(reference)).thenReturn(true)
                 assertTrue(page.prepareSwipeDocument())
                 advance(16)
-                runBlocking { verify(loaderFactory).neighborDocument(reference, 317L, generation) }
+                runBlocking { verify(loaderFactory).neighborDocument(eq(reference), eq(317L), eq(generation), any()) }
                 assertTrue(pool.hasReady)
                 traverse()
                 resizeFooter()
@@ -872,6 +882,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                 assertTrue(spare.settings.blockNetworkLoads)
                 val first = checkNotNull(shadowOf(spare).lastLoadDataWithBaseURL)
                 assertTrue(first.data.contains(contentMarker))
+                if (mode == HeldRowCase.HELD_HEIGHT) assertSame(checkNotNull(submittedProjection), first.data)
                 val frames = org.robolectric.shadow.api.Shadow.extract<DelayedViewportFence>(spare).callbacks
                 if (headerHandoff) {
                     spare.webViewClient.onPageCommitVisible(spare, first.baseUrl)
@@ -976,7 +987,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                     assertEquals(originalSlot, rect(slot))
                     assertSame(slot, spare.parent)
                     assertSame(first, shadowOf(spare).lastLoadDataWithBaseURL)
-                    runBlocking { verify(loaderFactory, times(1)).neighborDocument(reference, 317L, generation) }
+                    runBlocking { verify(loaderFactory, times(1)).neighborDocument(eq(reference), eq(317L), eq(generation), any()) }
                     assertTrue(cover.isShown)
                     assertEquals(View.INVISIBLE, spare.visibility)
                     checkNotNull(frames.remove(2L)) { "Restored visible viewport must request a fresh fence" }.onComplete(2L)
@@ -1168,7 +1179,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                     root.layout(0, 0, 320, paneHeight)
                     root.viewTreeObserver.dispatchOnPreDraw()
                     assertNull(ReflectionHelpers.getField<Any?>(container, "pendingPreviewLayout"))
-                    runBlocking { verify(loaderFactory, never()).neighborDocument(any(), any(), any()) }
+                    runBlocking { verify(loaderFactory, never()).neighborDocument(any(), any(), any(), anyOrNull()) }
                     assertSame(spare, ReflectionHelpers.getField<MessageWebView?>(pool, "spare"))
                     if (mode == HeldRowCase.LAYOUT_INPUT) {
                         assertNull(ReflectionHelpers.getField<Any?>(page, "idleNext"))
@@ -1191,7 +1202,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                     assertEquals("Owned decor traversal must preserve the forecast page height", paneHeight, root.height)
                     assertEquals(paneHeight, root.measuredHeight)
                 }
-                runBlocking { verify(loaderFactory).neighborDocument(reference, 317L, generation) }
+                runBlocking { verify(loaderFactory).neighborDocument(eq(reference), eq(317L), eq(generation), any()) }
                 assertTrue(pool.hasReady)
                 if (mode == HeldRowCase.IDLE_CANCEL) page.cancelIdleNextPreview()
                 finishRead.complete(Unit)
@@ -1199,6 +1210,9 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                 shadowOf(Looper.getMainLooper()).idle()
                 val queued = ReflectionHelpers.getField<android.os.MessageQueue.IdleHandler?>(work, "queued")
                 if (queued != null) drainPredictionIdle()
+                if (mode == HeldRowCase.IDLE_READ) {
+                    assertSame(checkNotNull(submittedProjection), checkNotNull(shadowOf(spare).lastLoadDataWithBaseURL).data)
+                }
                 assertEquals(bounds, android.graphics.Rect(slot.left, slot.top, slot.right, slot.bottom))
                 assertTrue(cover.isShown)
                 assertTrue(cover.text.isNullOrEmpty())
@@ -1238,7 +1252,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                     assertFalse(page.readerLoadStarted)
                     assertTrue(spare.settings.blockNetworkLoads)
                     assertSame(dispatch, shadowOf(spare).lastLoadDataWithBaseURL)
-                    runBlocking { verify(loaderFactory).neighborDocument(reference, 317L, generation) }
+                    runBlocking { verify(loaderFactory).neighborDocument(eq(reference), eq(317L), eq(generation), any()) }
                     page.revalidatePendingImagePolicy()
                     assertSame(pending, images())
                     assertFalse(pending.isEnabled)
@@ -1300,7 +1314,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                             assertTrue(pool.hasReady)
                             assertFalse(spare.parent === slot)
                             assertSame(navigation, shadowOf(spare).lastLoadDataWithBaseURL)
-                            runBlocking { verify(loaderFactory).neighborDocument(reference, 317L, generation) }
+                            runBlocking { verify(loaderFactory).neighborDocument(eq(reference), eq(317L), eq(generation), any()) }
                             return
                         }
                         val replacement = policy.copy(messagePartId = 72L)
@@ -1329,7 +1343,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                         assertTrue(refreshed.data.contains("fresh-root-body"))
                         assertFalse(refreshed.data.contains(contentMarker))
                         assertEquals(View.INVISIBLE, spare.visibility)
-                        runBlocking { verify(loaderFactory, org.mockito.kotlin.times(2)).neighborDocument(reference, 317L, generation) }
+                        runBlocking { verify(loaderFactory, org.mockito.kotlin.times(2)).neighborDocument(eq(reference), eq(317L), eq(generation), any()) }
                         checkNotNull(refreshSubmitted).invoke(oldRow.copy(databaseId = 318L))
                         assertFalse(page.hasSubmittedIdleNext())
                         spare.webViewClient.onPageCommitVisible(spare, checkNotNull(shadowOf(spare).lastLoadedUrl))
@@ -1525,8 +1539,8 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
             verify(parent, times(expected)).prioritizeSwipeRenderer(any())
             advance(16)
             runBlocking {
-                verify(loaderFactory, times(expected)).neighborDocument(reference, 317L, generation)
-                verify(loaderFactory, times(expected)).neighborDocument(any(), any(), any())
+                verify(loaderFactory, times(expected)).neighborDocument(eq(reference), eq(317L), eq(generation), any())
+                verify(loaderFactory, times(expected)).neighborDocument(any(), any(), any(), anyOrNull())
             }
             // The suspended read cannot reserve a view or publish policy.
             assertTrue(pool.hasReady)
