@@ -598,11 +598,13 @@ class MessageViewFragment :
 
     private class HeldViewportTraversal(
         private val view: View,
-        private val ownsBoundsWake: (() -> Boolean)?,
+        private val ownsDormantWake: (() -> Boolean)?,
+        private val readyOnNaturalDraw: (() -> Boolean)?,
         private val finish: (registration: HeldViewportTraversal, reachedFrame: Boolean) -> Unit,
     ) : View.OnAttachStateChangeListener {
         private var frame: androidx.core.view.OneShotPreDrawListener? = null
         private var cancelled = false
+        private var removeNaturalDrawListener: (() -> Unit)? = null
         private var layoutViewport: View? = null
         private val boundsChanged = View.OnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
             if (!cancelled && layoutViewport != null && (l != oldL || t != oldT || r != oldR || b != oldB)) {
@@ -628,10 +630,29 @@ class MessageViewFragment :
         }
 
         override fun onViewAttachedToWindow(v: View) {
-            if (cancelled || frame != null || layoutViewport != null) return
-            if (ownsBoundsWake?.invoke() == false) {
+            if (cancelled || frame != null || layoutViewport != null || removeNaturalDrawListener != null) return
+            if (ownsDormantWake?.invoke() == false) {
                 cancel()
                 finish(this, false)
+                return
+            }
+            if (readyOnNaturalDraw != null) {
+                // INVISIBLE -> VISIBLE need not resize the viewport. Observe draws already scheduled by the window.
+                val observer = view.viewTreeObserver
+                lateinit var remove: () -> Unit
+                val listener = android.view.ViewTreeObserver.OnPreDrawListener {
+                    if (!cancelled && removeNaturalDrawListener === remove && view.isAttachedToWindow) {
+                        val owned = ownsDormantWake?.invoke() != false
+                        if (!owned || readyOnNaturalDraw.invoke()) {
+                            cancel()
+                            finish(this, owned)
+                        }
+                    }
+                    true
+                }
+                remove = { if (observer.isAlive) observer.removeOnPreDrawListener(listener) }
+                removeNaturalDrawListener = remove
+                observer.addOnPreDrawListener(listener)
                 return
             }
             lateinit var registration: androidx.core.view.OneShotPreDrawListener
@@ -645,7 +666,11 @@ class MessageViewFragment :
             view.postInvalidateOnAnimation()
         }
 
-        override fun onViewDetachedFromWindow(v: View) {
+        override fun onViewDetachedFromWindow(v: View) = removeDrawListeners()
+
+        private fun removeDrawListeners() {
+            removeNaturalDrawListener?.invoke()
+            removeNaturalDrawListener = null
             frame?.removeListener()
             frame = null
         }
@@ -654,8 +679,7 @@ class MessageViewFragment :
             cancelled = true
             stopWatchingBounds()
             view.removeOnAttachStateChangeListener(this)
-            frame?.removeListener()
-            frame = null
+            removeDrawListeners()
         }
     }
 
@@ -667,11 +691,12 @@ class MessageViewFragment :
     private fun awaitHeldViewport(
         view: View,
         afterLayoutOf: View? = null,
-        ownsBoundsWake: (() -> Boolean)? = null,
+        ownsDormantWake: (() -> Boolean)? = null,
+        readyOnNaturalDraw: (() -> Boolean)? = null,
         action: () -> Unit,
     ) {
         if (heldViewportTraversal != null) return
-        val registration = HeldViewportTraversal(view, ownsBoundsWake) { fired, reachedFrame ->
+        val registration = HeldViewportTraversal(view, ownsDormantWake, readyOnNaturalDraw) { fired, reachedFrame ->
             if (heldViewportTraversal === fired) {
                 heldViewportTraversal = null
                 if (reachedFrame) action()
@@ -819,21 +844,24 @@ class MessageViewFragment :
         var bounds = initialBounds
         var attempts = 0
         fun ownsHeld() = passiveBody === staged && (!predicted || claimedIdleBody === staged) && ownsSource()
-        fun ready() = ownsHeld() && mayReveal() && root.isShown && slot.isShown && slot.isLaidOut &&
+        fun layoutReady() = root.isShown && slot.isShown && mayReveal() && slot.isLaidOut &&
             !slot.isLayoutRequested && !root.isLayoutRequested && viewport.isLaidOut &&
             !viewport.isLayoutRequested && viewport.scrollY == 0 && slot.width > 0 && viewport.height > slot.top
+        fun ready() = ownsHeld() && layoutReady()
         fun matches(rect: android.graphics.Rect) = slot.left == rect.left && slot.top == rect.top &&
             slot.right == rect.right && viewport.height == rect.bottom
         fun waitForLayout() {
             if (!ownsHeld()) return
-            val waitForBounds = attempts >= 3
-            if (waitForBounds && slot.width > 0 && viewport.height > slot.top) return
-            // No space for the body. Resume on a real slot/viewport resize without requesting more frames.
+            val exhausted = attempts >= 3
+            val waitForBounds = exhausted && (slot.width <= 0 || viewport.height <= slot.top)
+            val waitForVisibility = exhausted && !waitForBounds && (!root.isShown || !slot.isShown)
+            if (exhausted && !waitForBounds && !waitForVisibility) return
             awaitHeldViewport(
                 slot, afterLayoutOf = if (waitForBounds) viewport else null,
-                ownsBoundsWake = if (waitForBounds) ::ownsHeld else null,
+                ownsDormantWake = if (exhausted) ::ownsHeld else null,
+                readyOnNaturalDraw = if (waitForVisibility) ::layoutReady else null,
             ) {
-                if (waitForBounds) attempts = 0
+                if (exhausted) attempts = 0
                 attempts++
                 if (ready()) {
                     if (!matches(bounds)) {
