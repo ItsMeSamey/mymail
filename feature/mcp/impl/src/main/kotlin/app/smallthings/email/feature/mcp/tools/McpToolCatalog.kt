@@ -15,6 +15,7 @@ class McpToolDefinition internal constructor(
     private val readOnly: Boolean,
     private val destructive: Boolean,
     private val idempotent: Boolean,
+    private val openWorld: Boolean,
 ) {
     fun asJson(): Map<String, Any?> = mapOf(
         "name" to name,
@@ -25,7 +26,7 @@ class McpToolDefinition internal constructor(
         ),
         "annotations" to mapOf(
             "readOnlyHint" to readOnly, "destructiveHint" to destructive,
-            "idempotentHint" to idempotent, "openWorldHint" to !readOnly,
+            "idempotentHint" to idempotent, "openWorldHint" to openWorld,
         ),
     )
 }
@@ -36,7 +37,7 @@ object McpToolCatalog {
         buildMap {
             put("type", "string")
             put("maxLength", max)
-            if (description != null) put("description", description)
+            put("description", listOfNotNull(description, "At most $max UTF-8 bytes.").joinToString(" "))
         }
     private fun integer(min: Int, max: Int) = mapOf<String, Any?>(
         "type" to "integer", "minimum" to min, "maximum" to max,
@@ -56,15 +57,22 @@ object McpToolCatalog {
     private val addresses = mapOf<String, Any?>("type" to "array", "items" to address, "maxItems" to 100)
     private val connection = linkedMapOf("connection_token" to secret, "operation_id" to operation)
     private val page = mapOf("offset" to integer(0, Int.MAX_VALUE), "limit" to integer(1, 25))
-    private val account = linkedMapOf("account_id" to identifier)
-    private val key = account + mapOf("folder_id" to decimal, "message_id" to decimal)
-    private val version = string(64) + mapOf("pattern" to "^[0-9a-f]{64}$")
+    private val account = linkedMapOf(
+        "account_id" to (identifier + mapOf("description" to "Account identifier returned by accounts.list.")),
+    )
+    private val key = account + mapOf(
+        "folder_id" to (decimal + mapOf("description" to "Local folder ID in this account, as a decimal string.")),
+        "message_id" to (decimal + mapOf("description" to "Local message ID in this folder, as a decimal string.")),
+    )
+    private val version = string(64, "Opaque revision from the corresponding read result.") + mapOf("pattern" to "^[0-9a-f]{64}$")
     private val attachmentSelection = mapOf("attachment_index" to integer(0, MailAttachmentLimits.MAX_INDEX))
     private val attachmentKey = key + mapOf("expected_version" to version)
     private val authoring = linkedMapOf(
-        "identity_index" to integer(0, 1000),
+        "identity_index" to (integer(0, 1000) + mapOf("description" to "Zero-based sender identity. Creation defaults to 0.")),
         "subject" to string(998),
-        "to" to addresses, "cc" to addresses, "bcc" to addresses,
+        "to" to (addresses + mapOf("description" to "To recipients. Across to, cc and bcc, at most 100 recipients.")),
+        "cc" to (addresses + mapOf("description" to "Cc recipients. Omit on creation to use an empty list.")),
+        "bcc" to (addresses + mapOf("description" to "Bcc recipients. Omit on creation to use an empty list.")),
         "body" to string(8192, "Authored plain text; at most 8 KiB UTF-8 per call. Never rendered draft HTML."),
         "format" to choice("plain", "html"),
         "body_mode" to choice("replace", "append"),
@@ -73,66 +81,75 @@ object McpToolCatalog {
         name: String, description: String, fields: Map<String, Map<String, Any?>>,
         required: Set<String>, capability: Capability? = null, bootstrap: Boolean = false,
         readOnly: Boolean = true, destructive: Boolean = false, idempotent: Boolean = readOnly,
-    ) = McpToolDefinition(name, capability, bootstrap, fields, required, description, readOnly, destructive, idempotent)
+        openWorld: Boolean = false,
+    ) = McpToolDefinition(
+        name, capability, bootstrap, fields, required, description, readOnly, destructive, idempotent, openWorld,
+    )
     private fun mail(
         name: String, description: String, fields: Map<String, Map<String, Any?>>,
         required: Set<String>, capability: Capability = Capability.READ,
         destructive: Boolean = false,
+        openWorld: Boolean = capability !in setOf(Capability.READ, Capability.APPLICATION),
     ) = tool(
         name, description, connection + fields,
         setOf("connection_token") + required + if (capability == Capability.READ) emptySet() else setOf("operation_id"),
         capability, readOnly = capability == Capability.READ, destructive = destructive,
         // Only reads claim protocol-level idempotence. Writes also require durable operation IDs.
         idempotent = capability == Capability.READ,
+        openWorld = openWorld,
     )
     val entries: List<McpToolDefinition> = listOf(
-        tool("connection.request", "Request a connection for local approval.", mapOf("label" to string(80)),
+        tool("connection.request", "Request local approval for this Android caller. Keep the returned request_id and proof for connection.claim.", mapOf("label" to string(80)),
             setOf("label"), bootstrap = true, readOnly = false, idempotent = false),
-        tool("connection.claim", "Claim an approved connection once. Store the returned secret.",
+        tool("connection.claim", "Claim an approved request from the same Android caller once. Keep the returned connection_token private.",
             mapOf("request_id" to identifier, "proof" to secret), setOf("request_id", "proof"),
             bootstrap = true, readOnly = false, idempotent = false),
-        tool("operations.status", "Check an operation without repeating it.",
+        tool("operations.status", "Check the journal state and recorded result for a previously submitted operation without repeating it. Use the original token and operation_id.",
             connection, connection.keys),
-        mail("settings.list", "List supported application settings or settings for one account.", account + page, emptySet()),
-        mail("settings.get", "Read one setting using a key from settings.list.",
+        mail("settings.list", "List supported setting keys in sorted pages. Omit account_id for application settings or supply one account ID.", account + page, emptySet()),
+        mail("settings.describe", "Discover a setting's type, writability and choices, range or text limit. Use a key from settings.list in the same scope.",
             account + mapOf("key" to identifier), setOf("key")),
-        mail("settings.set", "Set one supported application or account setting.",
-            account + mapOf("key" to identifier, "value" to string(2048)), setOf("key", "value"), Capability.APPLICATION),
-        mail("navigation.open", "Request a foreground screen. Folder settings requires account_id and folder_id. Opening a message, reply, reply-all, or existing draft requires account_id, folder_id, and message_id.",
+        mail("settings.get", "Read the current effective value as a string. Use a key from settings.list in the same scope.",
+            account + mapOf("key" to identifier), setOf("key")),
+        mail("settings.set", "Set one supported preference in the scope selected by account_id. Poll for acceptance and the effective value. Application preferences may flush asynchronously.",
+            account + mapOf("key" to identifier, "value" to string(2048, "Use settings.describe for accepted values. Send booleans and integers as strings, " +
+                "choices as exact tokens, and multi-choice as comma-separated tokens.")),
+            setOf("key", "value"), Capability.APPLICATION, destructive = true),
+        mail("navigation.open", "Request a screen or editor. Home/settings take no IDs, account_settings takes account_id, and folder/folder_settings also take folder_id. Message, reply, reply_all and draft take all three IDs. Android may require Email in the foreground.",
             key + mapOf("screen" to choice("home", "settings", "account_settings", "folder_settings", "folder", "message", "reply", "reply_all", "draft")),
             setOf("screen"), Capability.APPLICATION),
-        mail("accounts.list", "List permitted accounts in stable ID order.", page, emptySet()),
-        mail("folders.list", "List folders in stable ID order.", account + page, account.keys),
-        mail("folders.get_settings", "Read the supported settings and current revision of one folder.",
+        mail("accounts.list", "List configured accounts available to this connection in stable ID order. Continue with next_offset.", page, emptySet()),
+        mail("folders.list", "List remote and local folders for one account in stable ID order. Continue with next_offset.", account + page, account.keys),
+        mail("folders.get_settings", "Return one folder’s supported boolean settings and revision for folders.set_setting.",
             account + mapOf("folder_id" to decimal), account.keys + "folder_id"),
-        mail("folders.set_setting", "Change one folder setting at the expected revision. Returns saved or unchanged with the committed version.",
+        mail("folders.set_setting", "Change one boolean folder setting using the revision from folders.get_settings. Poll for saved or unchanged and the committed revision.",
             account + mapOf("folder_id" to decimal, "expected_version" to version,
                 "key" to choice(*FolderSetting.entries.map { it.key }.toTypedArray()), "value" to mapOf("type" to "boolean")),
             account.keys + setOf("folder_id", "expected_version", "key", "value"), Capability.APPLICATION),
-        mail("folders.create", "Create one regular IMAP folder. Reports created, already_exists, or rejected. Use folders.refresh to update the local list.",
-            account + mapOf("name" to string(255)), setOf("account_id", "name"), Capability.APPLICATION),
-        mail("folders.refresh", "Request an account folder-list refresh in the background.",
-            account, account.keys, Capability.APPLICATION),
-        mail("folders.sync", "Request synchronization of one remote folder. Acceptance does not report sync completion.",
-            account + mapOf("folder_id" to decimal), account.keys + "folder_id", Capability.APPLICATION),
+        mail("folders.create", "Create one regular IMAP folder using a single name without a hierarchy delimiter. Poll for created, already_exists or rejected. Refresh to update the local list.",
+            account + mapOf("name" to string(255)), setOf("account_id", "name"), Capability.APPLICATION, openWorld = true),
+        mail("folders.refresh", "Queue a refresh of one account’s remote folder list. Acceptance acknowledges queueing. Use folders.list to inspect the local result.",
+            account, account.keys, Capability.APPLICATION, openWorld = true),
+        mail("folders.sync", "Queue synchronization of one remote folder. Acceptance acknowledges queueing. Read the local folder afterward to inspect results.",
+            account + mapOf("folder_id" to decimal), account.keys + "folder_id", Capability.APPLICATION, openWorld = true),
         mail("messages.download_complete", "Use download_version from messages.read to request its complete remote message. accepted acknowledges queueing; already_complete needs no fetch.",
-            key + mapOf("download_version" to version), key.keys + "download_version", Capability.APPLICATION),
+            key + mapOf("download_version" to version), key.keys + "download_version", Capability.APPLICATION, openWorld = true),
         mail("messages.search_remote", "Queue a search and cache matches under account limits. With include_matches, " +
             "poll operation status for the IMAP search outcome and cached local IDs among the first 50 distinct matches. " +
             "This mode only reads. Check unresolved_in_slice and truncated. Provider failure or a stale target returns a reason without IDs.",
             account + mapOf("folder_id" to decimal, "query" to string(512), "include_matches" to mapOf("type" to "boolean")), account.keys + setOf("folder_id", "query"),
-            Capability.APPLICATION),
-        mail("messages.search", "Search locally stored mail.",
+            Capability.APPLICATION, openWorld = true),
+        mail("messages.search", "Search cached subject, sender, To recipients and preview in one account. Omit folder_id to search all its local folders. Omit query or pass an empty string to list mail. Continue with next_before_id.",
             account + mapOf("folder_id" to decimal, "query" to string(512),
-                "before_id" to decimal, "limit" to integer(1, 25)), account.keys),
-        mail("messages.read", "Read stored mail with body and attachment metadata pages.",
+                "before_id" to (decimal + mapOf("description" to "Exclusive account-local cursor from next_before_id.")), "limit" to integer(1, 25)), account.keys),
+        mail("messages.read", "Read one cached message without changing its read flag. Returns body text, download state and independently paged attachment metadata. Use drafts.read for authored draft text.",
             key + mapOf(
                 "body_offset" to (integer(0, Int.MAX_VALUE) + mapOf("description" to "Unicode codepoint offset.")),
                 "body_limit" to (integer(1, 2048) + mapOf("description" to "Maximum Unicode codepoints.")),
                 "attachment_offset" to (integer(0, Int.MAX_VALUE) + mapOf("description" to "Zero-based attachment metadata offset.")),
                 "attachment_limit" to (integer(1, 25) + mapOf("description" to "Maximum attachment metadata records.")),
             ), key.keys),
-        mail("drafts.read", "Read authored draft text, attachment metadata and version.",
+        mail("drafts.read", "Read a saved draft’s authored plain text, recipients, format, version and attachment metadata. Use the version for updates, attachment edits and send.",
             key + mapOf(
                 "body_offset" to (integer(0, Int.MAX_VALUE) + mapOf("description" to "Unicode codepoint offset.")),
                 "body_limit" to (integer(1, 2048) + mapOf("description" to "Maximum Unicode codepoints.")),
@@ -140,46 +157,46 @@ object McpToolCatalog {
                 "attachment_limit" to (integer(1, 25) + mapOf("description" to "Maximum attachment metadata records.")),
             ), key.keys),
         mail("attachments.read",
-            "Read decoded local attachment bytes in standard base64 pages. Use the index and version from the message or draft.",
+            "Read locally available attachment bytes in standard base64 pages. Use the index and version from the message or draft. Continue with next_byte_offset. Attachment limit is 8 MiB.",
             attachmentKey + attachmentSelection + mapOf(
                 "byte_offset" to integer(0, MailAttachmentLimits.MAX_READ_BYTES),
                 "byte_limit" to integer(1, MailAttachmentLimits.MAX_CHUNK_BYTES),
             ), attachmentKey.keys + attachmentSelection.keys),
-        mail("drafts.add_attachment", "Add a file of at most 4 KiB to the specified draft version.",
+        mail("drafts.add_attachment", "Append one file of at most 4 KiB decoded to a saved draft at its current version. Read the draft again before further edits.",
             attachmentKey + mapOf(
                 "name" to string(MailAttachmentLimits.MAX_NAME_BYTES),
                 "content_type" to string(MailAttachmentLimits.MAX_CONTENT_TYPE_BYTES),
                 "data_base64" to string(MailAttachmentLimits.MAX_BASE64_CHARS, "Canonical standard base64, including padding."),
             ), attachmentKey.keys + setOf("name", "content_type", "data_base64"), Capability.DRAFT_WRITE),
-        mail("drafts.remove_attachment", "Remove a regular attachment from the specified draft version.",
+        mail("drafts.remove_attachment", "Remove one regular attachment from a saved draft at its current version. Use the zero-based index from drafts.read.",
             attachmentKey + attachmentSelection, attachmentKey.keys + attachmentSelection.keys,
             Capability.DRAFT_WRITE, destructive = true),
-        mail("messages.set_flag", "Set read or starred state.",
+        mail("messages.set_flag", "Set read/unread or starred/unstarred on one message. True sets the selected flag and false clears it. The receipt confirms local queueing.",
             key + mapOf("flag" to choice("read", "starred"), "value" to mapOf("type" to "boolean")),
             key.keys + setOf("flag", "value"), Capability.MESSAGE_MODIFY),
-        mail("messages.move", "Move mail to an ordinary folder in the same account.",
+        mail("messages.move", "Move one message to an eligible folder in the same account. Use dedicated archive or trash actions for those destinations. Requires provider move support.",
             key + mapOf("destination_folder_id" to decimal), key.keys + "destination_folder_id",
             Capability.MESSAGE_MODIFY, destructive = true),
-        mail("messages.copy", "Copy mail to a remote folder in the same account.",
+        mail("messages.copy", "Copy one message to an eligible remote folder in the same account, retaining the source. Requires provider copy support.",
             key + mapOf("destination_folder_id" to decimal), key.keys + "destination_folder_id",
             Capability.MESSAGE_MODIFY),
-        mail("messages.spam", "Move mail to the account's Spam folder.",
+        mail("messages.spam", "Move one message to the account’s configured Spam folder. Requires provider move support.",
             key, key.keys, Capability.MESSAGE_MODIFY, destructive = true),
-        mail("messages.archive", "Archive mail.", key, key.keys, Capability.MESSAGE_MODIFY, destructive = true),
-        mail("messages.trash", "Move mail to Trash.", key, key.keys, Capability.TRASH, destructive = true),
-        mail("messages.delete_permanently", "Permanently delete mail.", key, key.keys,
+        mail("messages.archive", "Move one message to the account’s configured Archive folder. Requires provider move support.", key, key.keys, Capability.MESSAGE_MODIFY, destructive = true),
+        mail("messages.trash", "Move one message to the account’s configured Trash folder. Rejects actions that would permanently delete the message.", key, key.keys, Capability.TRASH, destructive = true),
+        mail("messages.delete_permanently", "Permanently delete a message already in the account’s configured Trash folder. The mail engine handles any server effects.", key, key.keys,
             Capability.PERMANENT_DELETE, destructive = true),
-        mail("drafts.create_from_message", "Create a threaded reply, reply-all or forward draft from fully downloaded mail.",
+        mail("drafts.create_from_message", "Save a reply, reply-all or forward draft from a fully downloaded message at the version returned by messages.read.",
             key + mapOf("expected_version" to identifier, "mode" to choice("reply", "reply_all", "forward"),
                 "body" to authoring.getValue("body")),
             key.keys + setOf("expected_version", "mode", "body"), Capability.DRAFT_WRITE),
-        mail("drafts.create", "Create a plain-text-authored draft. Existing attachments cannot be supplied.",
+        mail("drafts.create", "Save a new unsent draft in the account’s Drafts folder. Supply authored plain text and a plain or HTML output format. Add files after creation with drafts.add_attachment.",
             account + authoring + mapOf("body_mode" to choice("replace")),
             account.keys + setOf("subject", "to", "body", "format"), Capability.DRAFT_WRITE),
-        mail("drafts.update", "Replace draft authoring fields or append text at the expected version. Retains attachments.",
+        mail("drafts.update", "Save the full set of authoring fields at the version from drafts.read. body_mode selects replace or append for text. Preserves existing attachments and leaves the draft unsent.",
             key + authoring + mapOf("expected_version" to identifier),
             key.keys + authoring.keys + "expected_version", Capability.DRAFT_WRITE, destructive = true),
-        mail("drafts.send", "Queue the exact draft version for sending, subject to local policy.",
+        mail("drafts.send", "Queue the exact draft version from drafts.read in the Outbox. The saved draft remains. The receipt confirms local queueing. The mail engine handles remote delivery.",
             key + mapOf("expected_version" to identifier), key.keys + "expected_version",
             Capability.SEND, destructive = true),
         mail("messages.set_reader_format", "Select plain or HTML for the exact message in the active foreground reader. " +

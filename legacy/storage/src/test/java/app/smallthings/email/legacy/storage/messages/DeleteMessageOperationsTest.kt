@@ -149,6 +149,30 @@ class DeleteMessageOperationsTest : RobolectricTest() {
     }
 
     @Test
+    fun `destroy duplicate UID preserves the first message as a parent and leaves other messages intact`() {
+        val folderId = sqliteDatabase.createFolder()
+        val first = sqliteDatabase.createMessage(folderId, uid = "duplicate", subject = "First")
+        val second = sqliteDatabase.createMessage(folderId, uid = "duplicate", subject = "Second")
+        val child = sqliteDatabase.createMessage(folderId, uid = "child", subject = "Child")
+        sqliteDatabase.createThread(messageId = first)
+        val parentThread = sqliteDatabase.createThread(messageId = first)
+        sqliteDatabase.createThread(messageId = child, root = parentThread, parent = parentThread)
+        sqliteDatabase.createThread(messageId = second)
+        val before = sqliteDatabase.readMessages().associateBy { it.id }
+        val threadsBefore = sqliteDatabase.readThreads().toSet()
+
+        deleteMessageOperations.destroyMessages(folderId, listOf("duplicate"))
+
+        val after = sqliteDatabase.readMessages().associateBy { it.id }
+        assertThat(after.keys).isEqualTo(before.keys)
+        assertThat(after.getValue(first).empty).isEqualTo(1)
+        assertThat(after.getValue(first).subject).isNull()
+        assertThat(after.getValue(second)).isEqualTo(before.getValue(second))
+        assertThat(after.getValue(child)).isEqualTo(before.getValue(child))
+        assertThat(sqliteDatabase.readThreads().toSet()).isEqualTo(threadsBefore)
+    }
+
+    @Test
     fun `destroy message with child message should convert to empty message`() {
         val folderId = sqliteDatabase.createFolder()
         val messageId1 = sqliteDatabase.createMessage(

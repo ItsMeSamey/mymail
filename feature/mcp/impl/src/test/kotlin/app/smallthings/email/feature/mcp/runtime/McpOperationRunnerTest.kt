@@ -5,6 +5,7 @@ import app.smallthings.email.feature.mcp.api.McpAppNavigationException
 import app.smallthings.email.feature.mcp.api.McpPreparedNavigation
 import app.smallthings.email.feature.mcp.api.McpReaderFormat
 import app.smallthings.email.feature.mcp.api.McpAppSettings
+import app.smallthings.email.feature.mcp.api.McpSettingDefinition
 import app.smallthings.email.feature.mcp.backend.*
 import app.smallthings.email.feature.mcp.policy.*
 import app.smallthings.email.feature.mcp.protocol.McpJson
@@ -346,6 +347,7 @@ class McpOperationRunnerTest {
                             override suspend fun launch(commit: (() -> String) -> String) = deliver(commit)
                         }
                     }
+                    override fun describe(accountId: String?, key: String): McpSettingDefinition = error("unused")
                     override fun keys(accountId: String?) = listOf("theme")
                     override fun read(accountId: String?, key: String) = "dark"
                     override fun write(accountId: String?, key: String, value: String, commit: (() -> String) -> String) =

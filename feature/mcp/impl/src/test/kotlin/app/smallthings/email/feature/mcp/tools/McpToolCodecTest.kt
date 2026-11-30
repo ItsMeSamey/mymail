@@ -363,8 +363,21 @@ class McpToolCodecTest {
     }
 
     @Test
+    fun settingsDescriptionUsesTheSameAuthorizedAccountScopeAsGettingAValue() {
+        val global = mapOf("connection_token" to base.getValue("connection_token"), "key" to "theme")
+        val command = parse("settings.describe", global) as MailCommand.Application
+        assertEquals(Capability.READ, command.capability)
+        assertEquals(emptySet<String>(), command.accountIds)
+        assertEquals("theme", (command.action as MailCommand.AppAction.Describe).key)
+        val scoped = parse("settings.describe", global + ("account_id" to "account-1")) as MailCommand.Application
+        assertEquals(setOf("account-1"), scoped.accountIds)
+        rejects("settings.describe", global + ("value" to "dark"))
+        rejects("settings.describe", global - "connection_token")
+    }
+
+    @Test
     fun catalogHasStrictSchemasAndNoRemoteApprovalTools() {
-        assertEquals(34, McpToolCatalog.entries.size)
+        assertEquals(35, McpToolCatalog.entries.size)
         assertEquals(listOf("connection.request", "connection.claim"),
             McpToolCatalog.entries.filter { it.bootstrap }.map { it.name })
         for (entry in McpToolCatalog.entries) {

@@ -4,6 +4,11 @@ import android.content.res.Resources
 import app.smallthings.email.core.android.account.fake.FakeLegacyAccountManager
 import app.smallthings.email.core.preference.AppTheme
 import app.smallthings.email.core.preference.GeneralSettings
+import app.smallthings.email.core.preference.GeneralSettingsManager
+import app.smallthings.email.core.preference.network.NetworkSettingKey
+import app.smallthings.email.feature.mcp.api.McpSettingDefinition.Kind
+import app.smallthings.email.feature.mcp.api.McpSettingException
+import app.smallthings.email.feature.mcp.api.McpSettingException.Reason
 import app.smallthings.email.core.preference.interaction.InteractionSettings
 import app.smallthings.email.core.preference.interaction.InteractionSettingsPreferenceManager
 import app.smallthings.email.core.preference.interaction.PostRemoveNavigation
@@ -129,6 +134,52 @@ class LegacyMcpAppSettingsTest {
         }
         assertFalse(settings.keys(id).contains("password"))
         assertFalse(settings.keys(null).contains("debug_logging"))
+    }
+
+    @Test
+    fun `cache quota is an application choice with the UI owner's validation`() {
+        val key = NetworkSettingKey.RemoteImageCacheSizeMiB.value
+        val schema = settings.describe(null, key)
+        assertEquals(Kind.CHOICE, schema.kind)
+        assertEquals(listOf("16", "32", "64", "128", "256"), schema.choices)
+        assertTrue(schema.writable)
+        assertTrue(key in settings.keys(null))
+        assertFalse(key in settings.keys(id))
+        val invalid = runCatching { settings.write(null, key, "129") { error("Unexpected commit") } }
+        assertEquals(Reason.INVALID_VALUE, (invalid.exceptionOrNull() as McpSettingException).reason)
+        val wrongScope = runCatching { settings.describe(id, key) }
+        assertEquals(Reason.UNSUPPORTED_SETTING, (wrongScope.exceptionOrNull() as McpSettingException).reason)
+    }
+
+    @Test
+    fun `cache quota writes update the preference owner and its effective readback`() {
+        var admitted = GeneralSettings(platformConfigProvider = mock())
+        val general = mock<GeneralSettingsManager> {
+            on { getConfig() } doAnswer { admitted }
+            on { update(any()) } doAnswer {
+                admitted = it.getArgument<(GeneralSettings) -> GeneralSettings>(0)(admitted)
+            }
+        }
+        val owner = LegacyMcpAppSettings(
+            general = { GeneralSettingsDataStore(mock(), general, display, mock()) },
+            accounts = accounts,
+            factory = mock(),
+            resources = resources,
+        )
+        val key = NetworkSettingKey.RemoteImageCacheSizeMiB.value
+        assertEquals("64", owner.read(null, key))
+        assertEquals("128", owner.write(null, key, "128") { it() })
+        assertEquals(128, admitted.network.remoteImageCacheSizeMiB)
+        assertEquals("128", owner.read(null, key))
+    }
+
+    @Test
+    fun `missing account fails before the write gate`() {
+        val absent = "00000000-0000-0000-0000-000000000001"
+        val result = runCatching {
+            settings.write(absent, "account_description", "new") { error("Unexpected commit") }
+        }
+        assertEquals(Reason.UNKNOWN_ACCOUNT, (result.exceptionOrNull() as McpSettingException).reason)
     }
 
     @Test
