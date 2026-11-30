@@ -41,7 +41,10 @@ object PolicyStateCodec {
                 operations = operations.associateBy { it.id },
             )
             require(state.revision >= 0)
-            require(state.connections.values.map { it.tokenHash }.distinct().size == state.connections.size)
+            val tokenHashes = state.connections.values.flatMap { connection ->
+                (listOf(connection.tokenHash) + connection.sessionCredentials.map { it.hash }).distinct()
+            }
+            require(tokenHashes.distinct().size == tokenHashes.size)
             require(state.connectionRequests.values.map { it.proofHash }.distinct().size == state.connectionRequests.size)
             require(state.operations.values.all {
                 val connection = state.connections[it.connectionId]
@@ -95,6 +98,8 @@ object PolicyStateCodec {
     private fun connection(value: ConnectionRecord) = mapOf(
         "id" to value.id, "caller" to caller(value.caller), "label" to value.label, "policy" to policy(value.policy),
         "revision" to value.revision, "tokenHash" to value.tokenHash, "created" to value.createdAt, "revoked" to value.revoked,
+    ) + if (value.sessionCredentials.isEmpty()) emptyMap() else mapOf(
+        "sessions" to value.sessionCredentials.map { mapOf("hash" to it.hash, "expires" to it.expiresAt) },
     )
 
     private fun request(value: ConnectionRequestRecord) = mapOf(
@@ -136,13 +141,22 @@ object PolicyStateCodec {
     }
 
     private fun readConnection(value: Map<String, Any?>): ConnectionRecord {
-        value.keysExactly("id", "caller", "label", "policy", "revision", "tokenHash", "created", "revoked")
+        val keys = setOf("id", "caller", "label", "policy", "revision", "tokenHash", "created", "revoked")
+        require(value.keys == keys || value.keys == keys + "sessions")
+        val sessions = if ("sessions" in value) {
+            value.list("sessions", MAX_CONNECTION_SESSIONS).map {
+                val entry = it.obj()
+                entry.keysExactly("hash", "expires")
+                SessionCredential(entry.secret("hash"), entry.long("expires"))
+            }.also { require(it.isNotEmpty() && it.map(SessionCredential::hash).distinct().size == it.size) }
+        } else emptyList()
         val result = ConnectionRecord(
             value.secret("id"), readCaller(value.getValue("caller").obj()), value.label(),
             readPolicy(value.getValue("policy").obj()), value.long("revision"), value.secret("tokenHash"),
-            value.long("created"), value.bool("revoked"),
+            value.long("created"), value.bool("revoked"), sessions,
         )
         require(result.revision >= 0 && result.createdAt >= 0)
+        require(sessions.all { it.expiresAt > result.createdAt })
         return result
     }
 

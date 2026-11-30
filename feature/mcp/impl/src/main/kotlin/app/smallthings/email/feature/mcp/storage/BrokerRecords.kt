@@ -8,6 +8,7 @@ internal data class BrokerGrant(
     val label: String,
     val revision: Long,
     val allowed: Boolean,
+    val fullAccess: Boolean = false,
 )
 
 internal class BrokerConsentTicket(

@@ -99,9 +99,9 @@ object McpToolCatalog {
         openWorld = openWorld,
     )
     val entries: List<McpToolDefinition> = listOf(
-        tool("connection.request", "Request local approval for this Android caller. Keep the returned request_id and proof for connection.claim.", mapOf("label" to string(80)),
+        tool("connection.request", "Start a new session for an approved Android app. Keep the returned request_id and proof for connection.claim.", mapOf("label" to string(80)),
             setOf("label"), bootstrap = true, readOnly = false, idempotent = false),
-        tool("connection.claim", "Claim an approved request from the same Android caller once. Keep the returned connection_token private.",
+        tool("connection.claim", "Claim the request once from the same approved Android app. Keep the newly issued connection_token private. Each session token is valid for up to 24 hours.",
             mapOf("request_id" to identifier, "proof" to secret), setOf("request_id", "proof"),
             bootstrap = true, readOnly = false, idempotent = false),
         tool("operations.status", "Check the journal state and recorded result for a previously submitted operation without repeating it. Use the original token and operation_id.",

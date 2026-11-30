@@ -59,7 +59,18 @@ internal class DefaultMcpUiController(
     }
 
     override suspend fun revokeConnection(id: String, expectedRevision: Long) = mutate { engine ->
-        engine.revokeConnectionLocally(id, expectedRevision)
+        if (!engine.usesBrokerSessionApproval) {
+            engine.revokeConnectionLocally(id, expectedRevision)
+        } else {
+            engine.withBrokerRevocation {
+                val connection = engine.connectionsForLocalUi().firstOrNull { it.id == id } ?: stale()
+                if (connection.revision != expectedRevision || connection.revoked) stale()
+                services.brokers.grantsForLocalUi().firstOrNull {
+                    it.allowed && it.caller == connection.caller
+                }?.let { services.brokers.revoke(it.id, it.revision) }
+                engine.revokeCallerLocally(connection.caller)
+            }
+        }
     }
 
     override suspend fun forgetConnection(id: String, expectedRevision: Long) = mutate { engine ->
@@ -229,7 +240,7 @@ internal class DefaultMcpUiController(
                 accounts = accounts,
                 connections = connections.map { connectionUi(it) },
                 connectionRequests = engine.connectionRequestsForLocalUi().filter {
-                    global.enabled && it.state == ConnectionRequestState.PENDING &&
+                    !engine.usesBrokerSessionApproval && global.enabled && it.state == ConnectionRequestState.PENDING &&
                         it.expiresAt > now() && services.brokers.allowed(it.caller) &&
                         services.resolveCaller(it.caller) != null
                 }.map {
@@ -249,7 +260,8 @@ internal class DefaultMcpUiController(
                 available = true, enabled = global.enabled, revision = global.revision,
                 pendingBrokers = services.brokers.pendingForLocalUi().filter {
                     it.expiresAt > now() && services.resolveCaller(it.caller) != null &&
-                        !services.brokers.allowed(it.caller)
+                        if (engine.usesBrokerSessionApproval) !engine.hasSessionApproval(it.caller)
+                        else !services.brokers.allowed(it.caller)
                 }.map { McpUiBrokerConsent(it.nonce, brokerUi(it.caller), it.expiresAt) },
                 brokers = services.brokers.grantsForLocalUi().filter { it.allowed }.map {
                     McpUiBrokerGrant(it.id, it.revision, brokerUi(it.caller))

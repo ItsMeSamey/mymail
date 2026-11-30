@@ -18,6 +18,7 @@ class McpPolicyEngine(
     private val isAccountAvailable: (String) -> Boolean = { true },
     private val connectedAccountIds: (() -> Set<String>)? = null,
     private val hasCachedBrokerGrant: (CallerIdentity) -> Boolean = { true },
+    private val hasFullBrokerApproval: ((CallerIdentity) -> Boolean)? = null,
 ) {
     private val lock = ReentrantLock()
     private var committedState: PolicyState? = null
@@ -33,6 +34,7 @@ class McpPolicyEngine(
 
 
     init {
+        require(hasFullBrokerApproval == null || connectedAccountIds != null)
         require(limits.connectionRequestTtlMs > 0 && limits.preparationTtlMs > 0 && limits.operationTtlMs > 0)
         require(limits.maxConnections > 0 && limits.maxPendingConnectionRequests > 0)
         require(limits.maxConnectionRecords >= limits.maxConnections && limits.maxConnectionRequestRecords >= limits.maxPendingConnectionRequests)
@@ -112,23 +114,38 @@ class McpPolicyEngine(
         PolicyUpdate(updated, Unit)
     }
 
+    internal val usesBrokerSessionApproval: Boolean get() = hasFullBrokerApproval != null
+
+    internal fun hasSessionApproval(caller: CallerIdentity): Boolean = transaction { state ->
+        PolicyUpdate(state, principalCurrent(caller) && sessionApproved(state, caller))
+    }
+
+    private fun sessionApproved(state: PolicyState, caller: CallerIdentity): Boolean =
+        hasFullBrokerApproval?.invoke(caller) == true ||
+            state.connections.values.any { it.caller == caller && !it.revoked }
+
     fun requestConnection(caller: CallerIdentity, label: String): ConnectionRequestTicket = transaction { state ->
         requireEnabled(state)
         requireCurrent(caller)
         validateLabel(label)
-        if (state.connectionRequests.size >= limits.maxConnectionRequestRecords || state.connectionRequests.values.count { it.state in openConnectionRequests } >=
-            limits.maxPendingConnectionRequests
+        val approvedPolicy = if (usesBrokerSessionApproval) {
+            if (!sessionApproved(state, caller)) fail(PolicyError.DENIED)
+            fullConnectionPolicy(checkNotNull(connectedAccountIds)())
+        } else null
+        if (state.connectionRequests.size >= limits.maxConnectionRequestRecords ||
+            state.connectionRequests.values.count { it.state in openConnectionRequests } >= limits.maxPendingConnectionRequests
         ) fail(PolicyError.LIMIT_REACHED)
         val id = freshSecret(state)
         val proof = freshSecret(state, setOf(id))
         val now = clock()
         val request = ConnectionRequestRecord(
             id, caller, label.trim(), hash(proof), now, expires(now, limits.connectionRequestTtlMs),
-            ConnectionRequestState.PENDING,
+            if (approvedPolicy == null) ConnectionRequestState.PENDING else ConnectionRequestState.APPROVED,
+            approvedPolicy,
         )
         PolicyUpdate(
             state.copy(connectionRequests = state.connectionRequests + (id to request)),
-            ConnectionRequestTicket(id, proof),
+            ConnectionRequestTicket(id, proof, approved = approvedPolicy != null),
         )
     }
 
@@ -168,13 +185,26 @@ class McpPolicyEngine(
             requireEnabled(state)
             val request = ownedRequest(state, caller, requestId, proof)
             if (request.state == ConnectionRequestState.CLAIMED) fail(PolicyError.ALREADY_CLAIMED)
-            if (request.state != ConnectionRequestState.APPROVED) fail(PolicyError.DENIED)
-            if (state.connections.size >= limits.maxConnectionRecords || state.connections.values.count { !it.revoked } >= limits.maxConnections) fail(PolicyError.LIMIT_REACHED)
-            val approved = request.approvedPolicy ?: fail(PolicyError.DENIED)
-            val policy = connectedAccountIds?.let { fullConnectionPolicy(it()) } ?: approved
-            val id = freshSecret(state)
+            val reusable = if (usesBrokerSessionApproval) {
+                if (!sessionApproved(state, caller)) fail(PolicyError.DENIED)
+                state.connections.values.firstOrNull { it.caller == caller && !it.revoked }
+            } else null
+            if (request.state != ConnectionRequestState.APPROVED &&
+                !(usesBrokerSessionApproval && request.state == ConnectionRequestState.PENDING)
+            ) fail(PolicyError.DENIED)
+            if (reusable == null && (state.connections.size >= limits.maxConnectionRecords ||
+                    state.connections.values.count { !it.revoked } >= limits.maxConnections)
+            ) fail(PolicyError.LIMIT_REACHED)
+            val policy = connectedAccountIds?.let { fullConnectionPolicy(it()) } ?: request.approvedPolicy
+                ?: fail(PolicyError.DENIED)
+            val id = reusable?.id ?: freshSecret(state)
             val token = freshSecret(state, setOf(id))
-            val connection = ConnectionRecord(id, caller, request.label, policy, 0, hash(token), clock())
+            // Keep the connection ID and authority revision so accepted operation receipts survive reconnect.
+            val tokenHash = hash(token)
+            val base = reusable ?: ConnectionRecord(id, caller, request.label, policy, 0, tokenHash, clock())
+            val connection = if (usesBrokerSessionApproval) {
+                base.copy(sessionCredentials = openSession(reusable, tokenHash))
+            } else base
             val claimed = request.copy(state = ConnectionRequestState.CLAIMED, approvedPolicy = null, connectionId = id)
             PolicyUpdate(
                 state.copy(
@@ -184,6 +214,22 @@ class McpPolicyEngine(
                 ClaimedConnection(id, token),
             )
         }
+
+    private fun openSession(existing: ConnectionRecord?, tokenHash: String): List<SessionCredential> {
+        val now = clock()
+        val expiry = expires(now, SESSION_TTL_MS)
+        val live = when {
+            existing == null -> emptyList()
+            existing.sessionCredentials.isEmpty() -> listOf(SessionCredential(existing.tokenHash, expiry))
+            else -> existing.sessionCredentials.filter { it.expiresAt > now }
+        }
+        if (live.size >= MAX_CONNECTION_SESSIONS) fail(PolicyError.LIMIT_REACHED)
+        return live + SessionCredential(tokenHash, expiry)
+    }
+
+    private fun acceptsSession(connection: ConnectionRecord, hash: String): Boolean =
+        if (connection.sessionCredentials.isEmpty()) constantEquals(connection.tokenHash, hash)
+        else connection.sessionCredentials.any { it.expiresAt > clock() && constantEquals(it.hash, hash) }
 
     fun updateConnectionLocally(connectionId: String, expectedRevision: Long, label: String, policy: ConnectionPolicy) = transaction { state ->
         requireEnabled(state)
@@ -282,7 +328,7 @@ class McpPolicyEngine(
         val grant = PreparationGrant(
             connection.id, caller, connection.revision, state.revision, capability,
             requested, connection.policy.accountIds, expires(clock(), limits.preparationTtlMs),
-            engineInstance, recoveryEpoch,
+            hash(token), engineInstance, recoveryEpoch,
         )
         PolicyUpdate(state, grant)
     }
@@ -669,7 +715,7 @@ class McpPolicyEngine(
         requireCurrent(caller)
         if (!CallerIdentity.SECRET.matches(token)) fail(PolicyError.DENIED)
         val digest = hash(token)
-        val connection = state.connections.values.firstOrNull { constantEquals(it.tokenHash, digest) }
+        val connection = state.connections.values.firstOrNull { it.caller == caller && !it.revoked && acceptsSession(it, digest) }
             ?: fail(PolicyError.DENIED)
         if (connection.revoked || connection.caller != caller) fail(PolicyError.DENIED)
         return connection
@@ -682,7 +728,8 @@ class McpPolicyEngine(
         val connection = state.connections[grant.connectionId] ?: fail(PolicyError.DENIED)
         if (connection.revoked || connection.caller != grant.caller ||
             connection.revision != grant.connectionRevision || state.revision != grant.globalRevision ||
-            connection.policy.accountIds != grant.allowedAccountIds
+            connection.policy.accountIds != grant.allowedAccountIds ||
+            !acceptsSession(connection, grant.sessionTokenHash)
         ) fail(PolicyError.DENIED)
         requireCurrent(grant.caller)
         requireCapability(connection, grant.capability, grant.requestedAccountIds)
@@ -810,7 +857,9 @@ class McpPolicyEngine(
             if (!CallerIdentity.SECRET.matches(secret)) fail(PolicyError.INVALID_REQUEST)
             val digest = hash(secret)
             val collision = secret in forbidden || secret in state.connections || secret in state.connectionRequests ||
-                secret in state.operations || state.connections.values.any { constantEquals(it.tokenHash, digest) } ||
+                secret in state.operations || state.connections.values.any { row ->
+                    constantEquals(row.tokenHash, digest) || row.sessionCredentials.any { constantEquals(it.hash, digest) }
+                } ||
                 state.connectionRequests.values.any { constantEquals(it.proofHash, digest) } ||
                 state.operations.values.any { it.dispatchNonce?.let { nonce -> constantEquals(nonce, secret) } == true }
             if (!collision) return secret
@@ -930,6 +979,7 @@ class McpPolicyEngine(
     private fun expires(now: Long, ttl: Long): Long = Math.addExact(now, ttl)
 
     companion object {
+        private const val SESSION_TTL_MS = 24 * 60 * 60_000L
         private val OPERATION_ID = Regex("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
         private val SAFE_ERROR = Regex("[a-z][a-z0-9_]{0,63}")
         private val openConnectionRequests = setOf(ConnectionRequestState.PENDING, ConnectionRequestState.APPROVED)

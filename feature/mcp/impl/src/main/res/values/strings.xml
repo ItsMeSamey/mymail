@@ -19,7 +19,7 @@
     <string name="mcp_block">Block</string>
     <string name="mcp_save">Save</string>
     <string name="mcp_connect">Connect</string>
-    <string name="mcp_revoke">Disconnect</string>
+    <string name="mcp_revoke">Revoke access</string>
     <string name="mcp_deny">Deny</string>
     <string name="mcp_cancel">Cancel</string>
     <string name="mcp_back">Back</string>
@@ -40,8 +40,8 @@
     <string name="mcp_denied">Request is no longer allowed.</string>
     <string name="mcp_enter_name">Enter a name</string>
     <string name="mcp_select_account">Select an account</string>
-    <string name="mcp_disconnected">Disconnected</string>
-    <string name="mcp_connect_broker">Allow %1$s to request connections to %2$s?</string>
+    <string name="mcp_disconnected">Revoked</string>
+    <string name="mcp_connect_broker">Allow %1$s to read, send and manage mail in %2$s?</string>
     <string name="mcp_edit_folder_settings">Edit folder settings</string>
     <string name="mcp_create_folder">Create folder</string>
     <string name="mcp_create_draft">Create draft</string>

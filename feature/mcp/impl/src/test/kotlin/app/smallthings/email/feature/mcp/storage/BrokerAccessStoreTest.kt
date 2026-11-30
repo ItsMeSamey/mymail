@@ -1,8 +1,6 @@
 package app.smallthings.email.feature.mcp.storage
 
-import app.smallthings.email.feature.mcp.policy.CallerIdentity
-import app.smallthings.email.feature.mcp.policy.McpPolicyException
-import app.smallthings.email.feature.mcp.policy.PolicyError
+import app.smallthings.email.feature.mcp.policy.*
 import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -116,6 +114,131 @@ class BrokerAccessStoreTest {
         fixture.restart()
         expectStorage { fixture.store.allowed(fixture.caller(1)) }
         expectStorage { fixture.request(2) }
+    }
+
+    @Test
+    fun `one approval supports concurrent sessions and reconnects across restart until revoked`() {
+        val f = Fixture()
+        val caller = f.caller(1)
+        val other = f.caller(2)
+        val replacement = caller.copy(signerDigests = listOf("b".repeat(64)))
+        val journal = RestartablePolicy()
+        fun engine() = McpPolicyEngine(
+            journal, { f.store.allowed(it) }, { f.now },
+            connectedAccountIds = { setOf("account") },
+            hasFullBrokerApproval = { f.store.hasFullAccess(it) },
+        ).also { it.refreshConnectedAccounts() }
+        fun session(engine: McpPolicyEngine, identity: CallerIdentity): ClaimedConnection {
+            val ticket = engine.requestConnection(identity, "Synthetic runner")
+            assertTrue(ticket.approved)
+            return engine.claimConnection(identity, ticket.requestId, ticket.proof)
+        }
+
+        var engine = engine()
+        expect(PolicyError.DENIED) { engine.requestConnection(caller, "Unknown") }
+        val approval = f.approve(1)
+        val first = session(engine, caller)
+        val second = session(engine, caller)
+        val write = engine.authorizePrepare(caller, first.token, Capability.DRAFT_WRITE, setOf("account"))
+        val queued = engine.submit(write, "stable-id", OperationSpec("{}", "d".repeat(64), "Synthetic"))
+
+        f.restart()
+        journal.restart()
+        engine = engine()
+        assertTrue(engine.hasSessionApproval(caller))
+        val ticket = engine.requestConnection(caller, "Reconnected runner")
+        assertTrue(ticket.approved)
+        assertTrue(f.store.pendingForLocalUi().isEmpty())
+        expect(PolicyError.DENIED) { engine.claimConnection(other, ticket.requestId, ticket.proof) }
+        expect(PolicyError.DENIED) { engine.claimConnection(replacement, ticket.requestId, ticket.proof) }
+        val reconnected = engine.claimConnection(caller, ticket.requestId, ticket.proof)
+        val sessions = listOf(first, second, reconnected)
+        assertTrue(sessions.all { it.connectionId == first.connectionId })
+        assertEquals(sessions.size, sessions.map { it.token }.distinct().size)
+        sessions.forEach {
+            val read = engine.authorizePrepare(caller, it.token, Capability.READ, setOf("account"))
+            assertEquals("synthetic", engine.withReadPermit(read) { "synthetic" })
+        }
+        assertEquals(queued.id, engine.operationStatusByClientId(caller, reconnected.token, "stable-id")?.id)
+
+        engine.withBrokerRevocation {
+            f.store.revoke(approval.id, approval.revision)
+            engine.revokeCallerLocally(caller)
+        }
+        f.restart()
+        journal.restart()
+        engine = engine()
+        assertFalse(engine.hasSessionApproval(caller))
+        assertEquals(OperationState.CANCELLED, engine.operationForLocalUi(queued.id).state)
+        expect(PolicyError.DENIED) { engine.requestConnection(caller, "Revoked") }
+        sessions.forEach { session ->
+            expect(PolicyError.DENIED) {
+                engine.authorizePrepare(caller, session.token, Capability.READ, setOf("account"))
+            }
+        }
+        expect(PolicyError.DENIED) { engine.requestConnection(other, "Different app") }
+        f.approve(2)
+        val independent = session(engine, other)
+        assertFalse(first.connectionId == independent.connectionId)
+        expect(PolicyError.DENIED) {
+            engine.authorizePrepare(other, first.token, Capability.READ, setOf("account"))
+        }
+    }
+
+    @Test
+    fun `legacy bootstrap grants load without conferring full mail approval`() {
+        val f = Fixture()
+        val grant = f.approve(1)
+        val persisted = checkNotNull(f.persistence.value)
+        val legacy = (persisted.getValue("grants") as List<*>).map { (it as Map<*, *>) - "full_access" }
+        f.persistence.value = persisted + ("grants" to legacy)
+        f.restart()
+        assertTrue(f.store.allowed(grant.caller))
+        assertFalse(f.store.hasFullAccess(grant.caller))
+        val engine = McpPolicyEngine(
+            RestartablePolicy(), { f.store.allowed(it) }, { f.now },
+            connectedAccountIds = { setOf("account") }, hasFullBrokerApproval = { f.store.hasFullAccess(it) },
+        ).also { it.refreshConnectedAccounts() }
+        assertFalse(engine.hasSessionApproval(grant.caller))
+        expect(PolicyError.DENIED) { engine.requestConnection(grant.caller, "Legacy bootstrap only") }
+    }
+
+    @Test
+    fun `session capacity preserves live tokens and expiry permits silent renewal`() {
+        val f = Fixture()
+        val caller = f.approve(1).caller
+        val engine = McpPolicyEngine(
+            RestartablePolicy(), { f.store.allowed(it) }, { f.now },
+            connectedAccountIds = { setOf("account") }, hasFullBrokerApproval = { f.store.hasFullAccess(it) },
+        ).also { it.refreshConnectedAccounts() }
+        fun open(): ClaimedConnection {
+            val ticket = engine.requestConnection(caller, "Session")
+            return engine.claimConnection(caller, ticket.requestId, ticket.proof)
+        }
+        val first = open()
+        repeat(MAX_CONNECTION_SESSIONS - 1) { open() }
+        expect(PolicyError.LIMIT_REACHED) { open() }
+        engine.authorizePrepare(caller, first.token, Capability.READ, setOf("account"))
+        f.now += 24 * 60 * 60_000L
+        expect(PolicyError.DENIED) {
+            engine.authorizePrepare(caller, first.token, Capability.READ, setOf("account"))
+        }
+        val renewed = open()
+        assertEquals(first.connectionId, renewed.connectionId)
+        engine.authorizePrepare(caller, renewed.token, Capability.READ, setOf("account"))
+    }
+
+    private class RestartablePolicy : PolicyRepository {
+        private var state = PolicyState()
+        override fun <T> transact(change: (PolicyState) -> PolicyUpdate<T>): T {
+            val update = change(state)
+            state = update.state
+            return update.value
+        }
+
+        fun restart() {
+            state = PolicyStateCodec.fromMap(PolicyStateCodec.toMap(state))
+        }
     }
 
     private class Fixture {
