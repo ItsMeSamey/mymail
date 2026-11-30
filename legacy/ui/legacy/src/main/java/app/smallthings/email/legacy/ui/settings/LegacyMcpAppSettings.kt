@@ -81,7 +81,7 @@ internal class LegacyMcpAppSettings(
                 is Setting.MultiChoice -> store.putStringSet(key, parseSelection(value).toMutableSet())
                 else -> store.putString(key, value)
             }
-            readValue(store, key, field)
+            if (accountId == null) readValue(store, key, field) else read(accountId, key)
         }
     }
 

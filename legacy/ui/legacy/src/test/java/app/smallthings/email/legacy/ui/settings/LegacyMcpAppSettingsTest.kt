@@ -1,11 +1,13 @@
 package app.smallthings.email.legacy.ui.settings
 
 import android.content.res.Resources
+import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.fake.FakeLegacyAccountManager
 import app.smallthings.email.core.preference.AppTheme
 import app.smallthings.email.core.preference.GeneralSettings
 import app.smallthings.email.core.preference.GeneralSettingsManager
 import app.smallthings.email.core.preference.network.NetworkSettingKey
+import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.mcp.api.McpSettingDefinition.Kind
 import app.smallthings.email.feature.mcp.api.McpSettingException
 import app.smallthings.email.feature.mcp.api.McpSettingException.Reason
@@ -180,6 +182,33 @@ class LegacyMcpAppSettingsTest {
             settings.write(absent, "account_description", "new") { error("Unexpected commit") }
         }
         assertEquals(Reason.UNKNOWN_ACCOUNT, (result.exceptionOrNull() as McpSettingException).reason)
+    }
+
+    @Test
+    fun `account disappearance during save cannot report the staged value as effective`() {
+        val disappearing = object : FakeLegacyAccountManager(listOf(account)) {
+            override fun updateSync(accountId: AccountId, transform: (LegacyAccount) -> LegacyAccount): LegacyAccount? {
+                remove(accountId)
+                return null
+            }
+        }
+        val owner = LegacyMcpAppSettings(
+            general = { error("Unexpected global preference access") },
+            accounts = disappearing,
+            factory = AccountSettingsDataStoreFactory(
+                accountManager = disappearing,
+                jobManager = lazy { error("Unexpected scheduler request") },
+                executorService = executor,
+                notificationChannelManager = mock(),
+                notificationController = mock(),
+                messagingController = mock(),
+                logger = TestLogger(),
+            ),
+            resources = resources,
+        )
+        val failure = runCatching { owner.write(id, "account_description", "Staged") { it() } }.exceptionOrNull()
+        assertEquals(Reason.UNKNOWN_ACCOUNT, (failure as McpSettingException).reason)
+        assertTrue(disappearing.savedAccounts.isEmpty())
     }
 
     @Test
