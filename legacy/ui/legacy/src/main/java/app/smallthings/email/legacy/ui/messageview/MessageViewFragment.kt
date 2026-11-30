@@ -79,6 +79,7 @@ import app.smallthings.email.legacy.mail.FolderType
 import app.smallthings.email.legacy.mail.Message
 import app.smallthings.email.legacy.mail.Part
 import app.smallthings.email.legacy.mailstore.AttachmentViewInfo
+import app.smallthings.email.legacy.mailstore.LocalFolder.ReaderBodyStamp
 import app.smallthings.email.legacy.mailstore.LocalMessage
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
 import app.smallthings.email.legacy.provider.RawMessageProvider
@@ -589,6 +590,7 @@ class MessageViewFragment :
         var body: SwipeDocumentPresentation? = null
         var policy: PreparedReaderImagePolicy? = null
         var html: String? = null
+        var bodyStamp: ReaderBodyStamp? = null
         var held = false
     }
 
@@ -791,6 +793,7 @@ class MessageViewFragment :
                     work.body = body
                     work.policy = policy
                     work.html = doc.html
+                    work.bodyStamp = doc.bodyStamp
                     try {
                         body.bindPredicted(doc.html, readerConfig, work.height, {
                             (idleNext === work && work.ownsPage()) || (claimedIdleBody === body && passiveBody === body && work.ownsPage() &&
@@ -814,7 +817,7 @@ class MessageViewFragment :
             neighborFactory.currentPressedAccount(policy) !== work.row.account) return false
         idleNext = null
         if (mayReveal != null) swipeRequest = SwipeDocumentRequest(work.row, work.generation)
-        passiveOwner = PassiveOwner(work.row, work.generation, policy.messagePartId, policy)
+        passiveOwner = PassiveOwner(work.row, work.generation, policy.messagePartId, policy, work.bodyStamp)
         passiveBody = body
         claimedIdleBody = body
         if (mayReveal != null) {
@@ -915,6 +918,7 @@ class MessageViewFragment :
         val generation: Long,
         val messagePartId: Long,
         val imagePolicy: PreparedReaderImagePolicy?,
+        val bodyStamp: ReaderBodyStamp?,
     )
     private var passiveOwner: PassiveOwner? = null
     private val readerConfig: WebViewConfigProvider by inject()
@@ -1048,7 +1052,7 @@ class MessageViewFragment :
                 val renderer = pool.acquireReady(slot.context) ?: run { decline(); return }
                 val body = SwipeDocumentPresentation(pool, renderer, slot)
                 passiveBody = body
-                passiveOwner = PassiveOwner(row, generation, document.messagePartId, document.imagePolicy)
+                passiveOwner = PassiveOwner(row, generation, document.messagePartId, document.imagePolicy, document.bodyStamp)
                 try {
                     fun recover() {
                         recoverHeldViewport(body, root, slot, viewport, document.html, bounds,
@@ -1085,6 +1089,7 @@ class MessageViewFragment :
         fun ownsSelection() = messageReference == reference && message === local && local.accountId == reference.accountId &&
             local.folder.databaseId == reference.folderId && local.uid == reference.uid &&
             local.databaseId == owner.row.databaseId && local.messagePartId == owner.messagePartId &&
+            owner.bodyStamp != null && owner.bodyStamp == local.readerBodyStamp &&
             ReaderHtmlCache.shared.currentGeneration() == owner.generation && messageTopView.isSelectedReader() &&
             !messageTopView.renderPlainFormat
         if (!ownsSelection() || info.isMessageIncomplete || info.cryptoResultAnnotation != null ||
@@ -1800,6 +1805,7 @@ class MessageViewFragment :
         passiveOwner?.let { owner ->
             if (owner.row.account !== account || owner.row.messageReference != message.makeMessageReference() ||
                 owner.row.databaseId != message.databaseId || owner.messagePartId != message.messagePartId ||
+                owner.bodyStamp == null || owner.bodyStamp != message.readerBodyStamp ||
                 owner.generation != ReaderHtmlCache.shared.currentGeneration()
             ) retireSwipeDocument()
         }

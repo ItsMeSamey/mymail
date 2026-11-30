@@ -50,6 +50,33 @@ class StoreSchemaDefinition implements SchemaDefinition {
         ensureComposeActions(db);
         ensureOutboxSubmission(db);
         ensureFolderSettingRevisions(db);
+        ensureReaderBodyRevisions(db);
+    }
+
+    private static void ensureReaderBodyRevisions(SQLiteDatabase db) {
+        // An existing root without a row is an untouched pre-extension body. No backfill is needed.
+        db.execSQL("CREATE TABLE IF NOT EXISTS reader_body_revisions " +
+                "(root INTEGER PRIMARY KEY, revision BLOB NOT NULL)");
+        // Normalization of a newly inserted root is itself an AFTER INSERT trigger. Use the
+        // effective root in both triggers so either execution order establishes a revision.
+        db.execSQL("CREATE TRIGGER IF NOT EXISTS reader_body_part_inserted AFTER INSERT ON message_parts BEGIN " +
+                "INSERT OR REPLACE INTO reader_body_revisions " +
+                "SELECT coalesce(NEW.root, NEW.id), randomblob(16) WHERE EXISTS " +
+                "(SELECT 1 FROM message_parts WHERE id = coalesce(NEW.root, NEW.id)); END");
+        db.execSQL("CREATE TRIGGER IF NOT EXISTS reader_body_part_updated AFTER UPDATE ON message_parts BEGIN " +
+                "DELETE FROM reader_body_revisions WHERE root = OLD.id AND coalesce(OLD.root, OLD.id) = OLD.id " +
+                "AND NOT EXISTS (SELECT 1 FROM message_parts WHERE id = OLD.id AND root = OLD.id); " +
+                "INSERT OR REPLACE INTO reader_body_revisions " +
+                "SELECT coalesce(OLD.root, OLD.id), randomblob(16) WHERE " +
+                "coalesce(OLD.root, OLD.id) != coalesce(NEW.root, NEW.id) AND EXISTS " +
+                "(SELECT 1 FROM message_parts WHERE id = coalesce(OLD.root, OLD.id) AND root = id); " +
+                "INSERT OR REPLACE INTO reader_body_revisions " +
+                "SELECT coalesce(NEW.root, NEW.id), randomblob(16) WHERE EXISTS " +
+                "(SELECT 1 FROM message_parts WHERE id = coalesce(NEW.root, NEW.id)); END");
+        db.execSQL("CREATE TRIGGER IF NOT EXISTS reader_body_part_deleted AFTER DELETE ON message_parts BEGIN " +
+                "DELETE FROM reader_body_revisions WHERE root = OLD.id AND coalesce(OLD.root, OLD.id) = OLD.id; " +
+                "INSERT OR REPLACE INTO reader_body_revisions SELECT OLD.root, randomblob(16) " +
+                "WHERE OLD.root != OLD.id AND EXISTS (SELECT 1 FROM message_parts WHERE id = OLD.root); END");
     }
 
     // A folder row ID can be reused after deletion. A fresh token also distinguishes identical recreated folders.

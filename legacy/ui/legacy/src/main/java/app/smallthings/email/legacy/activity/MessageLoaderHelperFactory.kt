@@ -4,6 +4,7 @@ import android.content.Context
 import app.smallthings.email.legacy.view.PassiveReaderProjection
 import app.smallthings.email.legacy.view.PassiveReaderPalette
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
+import app.smallthings.email.legacy.mailstore.LocalFolder.ReaderBodyStamp
 import app.smallthings.email.legacy.mailstore.LocalMessage
 import app.smallthings.email.legacy.mailstore.LocalStoreProvider
 import kotlinx.coroutines.CancellationException
@@ -107,6 +108,7 @@ class MessageLoaderHelperFactory(
         val messagePartId: Long,
         val imagePolicy: PreparedReaderImagePolicy? = null,
         val projection: PassiveReaderProjection? = null,
+        val bodyStamp: ReaderBodyStamp? = null,
     )
 
     /** Only bounded fully cached text bodies are eligible for offline swipe display. */
@@ -119,6 +121,7 @@ class MessageLoaderHelperFactory(
                 ?: return@withContext null
             val part = folder.getSmallCachedSwipeBody(reference.uid) ?: return@withContext null
             if (part.databaseId != databaseId) return@withContext null
+            val bodyStamp = part.readerBodyStamp ?: return@withContext null
             val job = currentCoroutineContext().job
             job.ensureActive()
             val policy = messageReaderHtmlSettingsProvider.create()
@@ -149,7 +152,7 @@ class MessageLoaderHelperFactory(
                 PassiveReaderProjection.prepare(html, generation, palette.recipe()) { job.isActive }
             } else null
             job.ensureActive()
-            NeighborDocument(html, part.messagePartId, imagePolicy, projection)
+            NeighborDocument(html, part.messagePartId, imagePolicy, projection, bodyStamp)
         }
 
     /** Returns the issuing generation if the bounded local source populated or matched the reader cache. */

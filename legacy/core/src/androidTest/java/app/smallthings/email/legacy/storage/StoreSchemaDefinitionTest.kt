@@ -7,6 +7,8 @@ import org.junit.runner.RunWith
 import android.database.sqlite.SQLiteException
 import org.json.JSONArray
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -42,8 +44,63 @@ class StoreSchemaDefinitionTest {
                     "trigger|compose_mime_changed", "trigger|compose_mime_removed", "trigger|compose_source_removed",
                     "trigger|compose_source_revised", "table|folder_setting_revisions", "trigger|folder_setting_created",
                     "trigger|folder_setting_changed", "trigger|folder_setting_deleted",
+                    "table|reader_body_revisions", "trigger|reader_body_part_inserted",
+                    "trigger|reader_body_part_updated", "trigger|reader_body_part_deleted",
                 ), extensionIds.toSet())
             }
+        }
+    }
+
+    @Test
+    fun readerBodyRevisionTracksInlineWritesAndRootReuseAcrossTransactions() {
+        freshDatabase().use { database ->
+            database.execSQL("DROP TRIGGER reader_body_part_inserted")
+            database.execSQL("DROP TRIGGER reader_body_part_updated")
+            database.execSQL("DROP TRIGGER reader_body_part_deleted")
+            database.execSQL("DROP TABLE reader_body_revisions")
+            database.execSQL("INSERT INTO message_parts (id, type, parent, seq, data_location) " +
+                "VALUES (8, 0, -1, 0, 0), (9, 0, -1, 0, 0)")
+            database.execSQL("INSERT INTO messages (id, message_part_id) VALUES (4, 9)")
+            schema.initializeDatabase(database)
+
+            fun stamp(): String? = database.rawQuery(
+                "SELECT hex(r.revision), r.revision IS NULL FROM messages m " +
+                    "JOIN message_parts p ON p.id = m.message_part_id " +
+                    "LEFT JOIN reader_body_revisions r ON r.root = p.id WHERE m.id = 4",
+                null,
+            ).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                if (cursor.getInt(1) == 1) null else cursor.getString(0)
+            }
+
+            val replace = {
+                database.execSQL("DELETE FROM message_parts WHERE root = 9")
+                database.execSQL("INSERT INTO message_parts (type, parent, seq, data_location, data) " +
+                    "VALUES (0, -1, 0, 0, X'42')")
+            }
+            assertNull(stamp())
+            database.beginTransaction()
+            try {
+                replace()
+                assertTrue(stamp()?.matches(Regex("[0-9A-F]{32}")) == true)
+            } finally {
+                database.endTransaction()
+            }
+            assertNull(stamp())
+            replace()
+            val replacement = stamp()
+            assertTrue(replacement?.matches(Regex("[0-9A-F]{32}")) == true)
+            database.execSQL("UPDATE messages SET read = 1 WHERE id = 4")
+            assertEquals(replacement, stamp())
+
+            database.execSQL("INSERT INTO message_parts (id, type, root, parent, seq, data_location) " +
+                "VALUES (3, 0, 9, 9, 1, 0), (10, 0, 9, 9, 2, 0)")
+            val withChildren = stamp()
+            assertNotEquals(replacement, withChildren)
+            database.execSQL("UPDATE message_parts SET data = X'43' WHERE id = 10")
+            assertNotEquals(withChildren, stamp())
+            database.execSQL("DELETE FROM messages WHERE id = 4")
+            assertEquals(0L, number(database, "SELECT count(*) FROM reader_body_revisions"))
         }
     }
 

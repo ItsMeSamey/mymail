@@ -490,6 +490,45 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun inlineReaderBodyRequiresTheSameStoredRevisionAfterFetchingMime() {
+        val folderId = remoteDrafts()
+        val folder = localStore.getFolder(folderId)
+        val uid = "synthetic-inline-reader-revision"
+        val message = mail("Initial").apply { setHeader("Content-Type", "text/html; charset=utf-8") }
+        store.saveRemoteMessage(folderId, uid, saveData.createSaveMessageData(message, MessageDownloadState.FULL, uid))
+
+        val warmed = kotlin.requireNotNull(folder.getSmallCachedSwipeBody(uid))
+        val warmStamp = kotlin.requireNotNull(warmed.readerBodyStamp)
+        val firstRead = kotlin.requireNotNull(folder.getReaderMessage(uid))
+        assertNull(firstRead.readerBodyStamp)
+        assertTrue(folder.fetchReaderBody(firstRead))
+        assertEquals(warmStamp, firstRead.readerBodyStamp)
+
+        val racedRead = kotlin.requireNotNull(folder.getReaderMessage(uid))
+        localStore.database.execute(true) { database ->
+            database.execSQL("UPDATE message_parts SET data = X'42', decoded_body_size = 1 WHERE id = ?",
+                arrayOf<Any>(warmed.messagePartId))
+        }
+        assertFalse(folder.fetchReaderBody(racedRead))
+        assertNull(racedRead.readerBodyStamp)
+        val retry = kotlin.requireNotNull(folder.getReaderMessage(uid))
+        assertTrue(folder.fetchReaderBody(retry))
+        assertEquals(warmed.messagePartId, retry.messagePartId)
+        assertNotEquals(warmStamp, retry.readerBodyStamp)
+
+        val senderRace = kotlin.requireNotNull(folder.getReaderMessage(uid))
+        localStore.database.execute(true) { database ->
+            database.execSQL("UPDATE messages SET sender_list = ? WHERE id = ?",
+                arrayOf<Any>(app.smallthings.email.legacy.mail.Address.pack(
+                    arrayOf(app.smallthings.email.legacy.mail.Address("changed@example.invalid")),
+                ), warmed.databaseId))
+        }
+        assertFalse(folder.fetchReaderBody(senderRace))
+        assertNull(senderRace.readerBodyStamp)
+        assertNoTransport()
+    }
+
+    @Test
     fun htmlLookaheadSkipsOversizedRootHeaderAndDoesNotLoadDisplayEnvelope() {
         val folderId = remoteDrafts()
         val folder = localStore.getFolder(folderId)

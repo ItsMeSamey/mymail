@@ -124,10 +124,13 @@ class MessageViewContainerFragment : Fragment() {
         val trace = ReaderOpenQaTrace.takeSelection()
         tracedSelection = trace?.let { reference to it }
         val generation = ReaderHtmlCache.shared.currentGeneration()
-        val read = MessageLoaderHelperFactory.createSelectedReaderRead(
+        lateinit var read: InitialRead
+        read = MessageLoaderHelperFactory.createSelectedReaderRead(
             reference, generation, preparation, trace,
         ) {
-            MessagingController.getInstance().loadMessage(reference.accountId, reference.folderId, reference.uid)
+            MessagingController.getInstance().loadSelectedReaderMessage(reference.accountId, reference.folderId, reference.uid) {
+                !read.isCancelled
+            }
         }
         initialRead = reference to read
         selectedPreparationJob = lifecycleScope.launch(Dispatchers.IO) {
@@ -164,6 +167,9 @@ class MessageViewContainerFragment : Fragment() {
     }
 
     private fun retireSelectedPreparation() {
+        // A claimed read belongs to the resident page loader across selection or background changes.
+        initialRead?.second?.cancel(false)
+        initialRead = null
         releasePressedRenderer()
         pressedDocumentJob?.cancel()
         pressedDocumentJob = null
@@ -384,8 +390,6 @@ class MessageViewContainerFragment : Fragment() {
 
     override fun onDestroy() {
         retireSelectedPreparation()
-        initialRead?.second?.cancel(false)
-        initialRead = null
         tracedSelection = null
         super.onDestroy()
     }

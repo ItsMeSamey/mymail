@@ -1393,6 +1393,28 @@ class MessagingController internal constructor(
         return message
     }
 
+    /** Read the selected envelope and inline MIME coherently before the reader binds either one. */
+    @Throws(MessagingException::class)
+    fun loadSelectedReaderMessage(accountId: AccountId, folderId: Long, uid: String, isCurrent: () -> Boolean): LocalMessage {
+        fun checkCurrent() {
+            if (!isCurrent()) throw CancellationException("Selected reader closed")
+        }
+        checkCurrent()
+        val folder = localStoreProvider.getInstance(accountId).getFolder(folderId)
+        folder.open()
+        repeat(2) {
+            checkCurrent()
+            val message = folder.getReaderMessage(uid)
+            if (message == null || message.databaseId == 0L) throw MessagingException("Selected message unavailable")
+            checkCurrent()
+            if (folder.fetchReaderBody(message)) {
+                checkCurrent()
+                return message
+            }
+        }
+        throw MessagingException("Selected message changed during both reads")
+    }
+
     @Throws(MessagingException::class)
     fun loadMessageMetadata(accountId: AccountId, folderId: Long, uid: String?): LocalMessage {
         val localStore = localStoreProvider.getInstance(accountId)

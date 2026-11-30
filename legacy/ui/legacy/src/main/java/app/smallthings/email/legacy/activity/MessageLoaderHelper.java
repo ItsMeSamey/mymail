@@ -139,6 +139,8 @@ public class MessageLoaderHelper {
         try {
             startOrResumeLoadingMessage(reference, null, false, selectedAccount);
         } finally {
+            // Reusing an attached loader can leave the eager read unclaimed by onCreateLoader.
+            if (initialReaderRead != null) initialReaderRead.cancel(false);
             initialReaderRead = null;
         }
     }
@@ -169,6 +171,7 @@ public class MessageLoaderHelper {
     @UiThread
     public void asyncStartOrResumeLoadingMessage(MessageReference messageReference, Parcelable cachedDecryptionResult,
             boolean requireCompleteMessage) {
+        selectedReader = false;
         LegacyAccount freshAccount = accountManager.findById(messageReference.getAccountId());
         startOrResumeLoadingMessage(messageReference, cachedDecryptionResult, requireCompleteMessage, freshAccount);
     }
@@ -200,6 +203,7 @@ public class MessageLoaderHelper {
 
     @UiThread
     public void asyncStartOrResumeLoadingMessageMetadata(MessageReference messageReference) {
+        selectedReader = false;
         onlyLoadMetadata = true;
         requireCompleteMessage = false;
         completeMessageDownloadRequested = false;
@@ -341,7 +345,7 @@ public class MessageLoaderHelper {
     private void startOrResumeLocalMessageLoader() {
         LocalMessageLoader loader =
             (LocalMessageLoader) loaderManager.<LocalMessage>getLoader(LOCAL_MESSAGE_LOADER_ID);
-        boolean isLoaderStale = (loader == null) || !loader.isCreatedFor(messageReference, requireCompleteMessage);
+        boolean isLoaderStale = (loader == null) || !loader.isCreatedFor(messageReference, requireCompleteMessage, selectedReader);
 
         if (isLoaderStale) {
             Log.d(TAG, "Creating new local message loader");
@@ -421,7 +425,7 @@ public class MessageLoaderHelper {
             initialReaderRead = null;
             MessagingController messagingController = MessagingController.getInstance();
             return new LocalMessageLoader(context, messagingController, account.getId(), messageReference,
-                    onlyLoadMetadata, selectedRead, requireCompleteMessage);
+                    onlyLoadMetadata, selectedRead, requireCompleteMessage, selectedReader);
         }
 
         @Override
