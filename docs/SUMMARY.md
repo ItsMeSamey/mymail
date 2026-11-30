@@ -3,7 +3,7 @@
 This file is not intended for direct reading by users, but rather serves as a configuration file for the documentation
 generator, in this case, **mdbook**. It defines the structure and navigation of the documentation.
 
-[About Email for Android](about.md)
+[Source provenance](FORK_PROVENANCE.md)
 
 ---
 
