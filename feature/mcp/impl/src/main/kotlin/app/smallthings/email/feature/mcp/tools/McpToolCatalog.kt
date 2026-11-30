@@ -134,7 +134,7 @@ object McpToolCatalog {
             account, account.keys, Capability.APPLICATION, openWorld = true),
         mail("folders.sync", "Queue synchronization of one remote folder. Acceptance acknowledges queueing. Read the local folder afterward to inspect results.",
             account + mapOf("folder_id" to decimal), account.keys + "folder_id", Capability.APPLICATION, openWorld = true),
-        mail("messages.download_complete", "Use download_version from messages.read to request its complete remote message. accepted acknowledges queueing; already_complete needs no fetch.",
+        mail("messages.download_complete", "Use download_version from messages.read to queue the complete remote message, including attachments. accepted acknowledges queueing. Re-read messages.read before retrieving cached attachments. already_complete queues no fetch.",
             key + mapOf("download_version" to version), key.keys + "download_version", Capability.APPLICATION, openWorld = true),
         mail("messages.search_remote", "Queue a search and cache matches under account limits. With include_matches, " +
             "poll operation status for the IMAP search outcome and cached local IDs among the first 50 distinct matches. " +
@@ -159,10 +159,10 @@ object McpToolCatalog {
                 "attachment_limit" to (integer(1, 25) + mapOf("description" to "Maximum attachment metadata records.")),
             ), key.keys),
         mail("attachments.read",
-            "Read locally available attachment bytes in standard base64 pages. Use the index and version from the message or draft. Continue with next_byte_offset. Attachment limit is 8 MiB.",
+            "Read locally cached attachment bytes as standard base64, up to 4 KiB decoded per page and 8 MiB per attachment. Use the attachment index and version from messages.read or drafts.read. Continue with next_byte_offset until it is null. An uncached part returns attachment_not_downloaded. For an eligible incomplete message, use messages.download_complete first.",
             attachmentKey + attachmentSelection + mapOf(
-                "byte_offset" to integer(0, MailAttachmentLimits.MAX_READ_BYTES),
-                "byte_limit" to integer(1, MailAttachmentLimits.MAX_CHUNK_BYTES),
+                "byte_offset" to (integer(0, MailAttachmentLimits.MAX_READ_BYTES) + mapOf("description" to "Zero-based decoded byte offset; defaults to 0.")),
+                "byte_limit" to (integer(1, MailAttachmentLimits.MAX_CHUNK_BYTES) + mapOf("description" to "Maximum decoded bytes; defaults to 4096.")),
             ), attachmentKey.keys + attachmentSelection.keys),
         mail("drafts.add_attachment", "Append one file of at most 4 KiB decoded to a saved draft at its current version. Read the draft again before further edits.",
             attachmentKey + mapOf(

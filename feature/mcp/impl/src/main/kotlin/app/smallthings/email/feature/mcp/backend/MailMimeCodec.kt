@@ -319,7 +319,9 @@ class MailMimeCodec(
         offset: Int,
         limit: Int,
         locator: AttachmentSnapshotLocator? = null,
+        checkActive: () -> Unit = {},
     ): DecodedAttachmentPage {
+        checkActive()
         val part = attachmentParts(message).getOrNull(index) ?: fail("attachment_not_found")
         val body = part.body ?: fail("attachment_not_downloaded")
         val encoding = (body as? RawDataBody)?.encoding.orEmpty().lowercase(Locale.ROOT)
@@ -329,17 +331,18 @@ class MailMimeCodec(
         val expectedSize = (part as? LocalBodyPart)?.size?.takeIf { it >= 0 }
         val metadata = MailAttachment(attachmentName(part), part.mimeType ?: "application/octet-stream", expectedSize)
         val snapshot = if (locator == null) {
-            decodeAttachment(body, metadata)
+            decodeAttachment(body, metadata, checkActive)
         } else {
             val revision = attachmentPayloadRevision(body)
             val key = AttachmentSnapshotKey(locator, localPart?.partId, metadata, encoding, revision)
             attachmentSnapshots.getOrLoad(key) {
-                val decoded = decodeAttachment(body, metadata)
+                val decoded = decodeAttachment(body, metadata, checkActive)
                 // A disk-backed part can be atomically replaced or removed by the native store.
                 if (body is FileBackedBody && attachmentPayloadRevision(body) != revision) fail("attachment_changed")
                 decoded
             }
         }
+        checkActive()
         return snapshot.page(offset, limit)
     }
 
@@ -373,13 +376,18 @@ class MailMimeCodec(
         else -> fail("unsupported_attachment_storage")
     }
 
-    private fun decodeAttachment(body: Body, metadata: MailAttachment): AttachmentSnapshot {
+    private fun decodeAttachment(
+        body: Body,
+        metadata: MailAttachment,
+        checkActive: () -> Unit,
+    ): AttachmentSnapshot {
         val bytes = ByteArrayOutputStream(8192)
         val digest = MessageDigest.getInstance("SHA-256")
         val buffer = ByteArray(8192)
         val stream = MimeUtility.decodeBody(body)
         try {
             while (true) {
+                checkActive()
                 val count = stream.read(buffer)
                 if (count == -1) break
                 if (count > MailAttachmentLimits.MAX_READ_BYTES - bytes.size()) fail("attachment_too_large")
@@ -389,6 +397,7 @@ class MailMimeCodec(
         } finally {
             MimeUtility.closeInputStreamWithoutDeletingTemporaryFiles(stream)
         }
+        checkActive()
         if (metadata.size != null && metadata.size != bytes.size().toLong()) fail("attachment_not_downloaded")
         return AttachmentSnapshot(metadata.copy(size = bytes.size().toLong(), sha256 = digest.digest().hex()), bytes.toByteArray())
     }

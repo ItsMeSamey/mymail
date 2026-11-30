@@ -32,9 +32,12 @@ import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.Date
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
@@ -207,6 +210,51 @@ class MailMimeCodecTest : RobolectricTest() {
         assertEquals("invalid_attachment_offset", assertThrows(MailBackendException::class.java) {
             codec.attachmentBytes(message, index = 0, offset = 4, limit = 2)
         }.code)
+    }
+
+    @Test fun `cancelled disk decode closes its input and never publishes a partial snapshot`() {
+        val payload = ByteArray(9000) { it.toByte() }
+        val file = Files.createTempFile("mcp-cancelled-attachment", ".bin")
+        try {
+            Files.write(file, payload)
+            val message = full(fixture())
+            val part = (message.body as Multipart).getBodyPart(1)
+            val job = Job()
+            var opened = 0
+            var closed = 0
+            var bytesRead = 0
+            part.body = object : FileBackedBody(file.toFile(), "binary") {
+                override fun getInputStream(): java.io.InputStream {
+                    opened++
+                    return object : java.io.FilterInputStream(super.getInputStream()) {
+                        override fun read(bytes: ByteArray, offset: Int, length: Int): Int {
+                            val count = super.read(bytes, offset, length)
+                            if (count > 0) bytesRead += count
+                            job.cancel()
+                            return count
+                        }
+
+                        override fun close() {
+                            super.close()
+                            closed++
+                        }
+                    }
+                }
+            }
+            val locator = AttachmentSnapshotLocator(MailKey("owner", 1, 2), "a".repeat(64), 0)
+            assertThrows(CancellationException::class.java) {
+                codec.attachmentBytes(message, 0, 0, 4096, locator) { job.ensureActive() }
+            }
+            assertEquals(1, opened)
+            assertEquals(1, closed)
+            assertTrue("Cancelled decode consumed $bytesRead of ${payload.size} bytes", bytesRead in 1 until payload.size)
+            val retry = codec.attachmentBytes(message, 0, 0, 4096, locator)
+            assertEquals(2, opened)
+            assertEquals(2, closed)
+            assertArrayEquals(payload.copyOfRange(0, 4096), retry.bytes)
+        } finally {
+            Files.deleteIfExists(file)
+        }
     }
 
     @Test fun `cached disk attachment decodes once across pages and invalidates on source replacement`() {
