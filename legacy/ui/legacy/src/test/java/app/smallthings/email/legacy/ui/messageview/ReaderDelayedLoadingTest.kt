@@ -2058,6 +2058,38 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun compactFooterActionsMatchTheInflatedWindowRecipe() = exercise {
+        for (theme in listOf(ThemeR.style.Theme2_Main_Light, ThemeR.style.Theme2_Main_Dark)) {
+            for (scale in listOf(1f, 2f)) {
+                val config = Configuration(host.resources.configuration).apply { fontScale = scale }
+                val window = ContextThemeWrapper(host.createConfigurationContext(config), theme)
+                val strip = ReaderActionStrip(window, owner = null, blocked = false, canReply = false) {}
+                val expected = LayoutInflater.from(window).inflate(R.layout.reader_footer_action, null) as NativeXmlButton
+                try {
+                    expected.setText(R.string.reply_action)
+                    expected.label.setTextLayout(maxLines = Int.MAX_VALUE)
+                    expected.joinActionSurface()
+                    expected.isEnabled = false
+                    val actual = strip.reply
+                    assertEquals(expected.label.getText(), actual.label.getText())
+                    assertEquals(expected.minimumTouchTargetDp, actual.minimumTouchTargetDp)
+                    assertEquals(expected.preferredWidth(compact = false), actual.preferredWidth(compact = false))
+                    for (width in listOf(72, 180)) {
+                        assertEquals(expected.intrinsicHeight(width), actual.intrinsicHeight(width))
+                    }
+                    for (field in listOf("palette", "focusOutlinePalette", "focusedLabelPalette")) {
+                        assertEquals(field, ReflectionHelpers.getField<Any?>(expected, field),
+                            ReflectionHelpers.getField<Any?>(actual, field))
+                    }
+                } finally {
+                    strip.retire()
+                    expected.close()
+                }
+            }
+        }
+    }
+
+    @Test
     fun headerAndFooterImageActionsMeasureOneLeadingIcon() = exercise {
         val header = LayoutInflater.from(host).inflate(R.layout.reader_show_pictures, null)
         val strip = ReaderActionStrip(host, owner = null, blocked = true, canReply = false) {}
@@ -5729,7 +5761,9 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         val readable = decodedBody(incomplete = true)
         callbacks.onMessageViewInfoLoadFinished(readable)
         assertSamePartialBody(readable)
-        verify(webView).displayReaderDocument(eq("<p>Body</p>"), isNull(), any())
+        val commit = argumentCaptor<() -> Unit>()
+        verify(webView).displayReaderDocument(eq("<p>Body</p>"), isNull(), isNull(), commit.capture())
+        assertNotNull(commit.singleValue)
         return readable
     }
 
@@ -5753,6 +5787,38 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         assertTrue(error.isShown)
         assertEquals(View.GONE, top.findViewById<View>(R.id.reader_load_failure_retry).visibility)
         return error
+    }
+
+    @Test
+    @Config(sdk = [28, 35])
+    fun remainderFailureLaysOutBelowReadableBodyUntilRetry() = exercise {
+        val readable = openPartialHtml()
+        downloadRemainder()
+        callbacks.onDownloadErrorNetworkError()
+
+        val error = assertInlineRemainderError(R.string.status_network_error)
+        val pane = error.parent as View
+        val slot = top.findViewById<View>(R.id.reader_body_slot)
+        top.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(640, View.MeasureSpec.EXACTLY))
+        top.layout(0, 0, top.measuredWidth, top.measuredHeight)
+        fun bounds(view: View) = Rect(0, 0, view.width, view.height).also {
+            top.offsetDescendantRectToMyCoords(view, it)
+        }
+        val bodyBounds = bounds(slot)
+        val statusBounds = bounds(pane)
+        assertTrue(bodyBounds.height() > 0 && statusBounds.height() > 0)
+        assertTrue("Remainder error $statusBounds overlaps partial body $bodyBounds",
+            statusBounds.top >= bodyBounds.bottom)
+        val column = slot.parent as ViewGroup
+        assertSame(column, pane.parent)
+        assertEquals(column.indexOfChild(slot) + 1, column.indexOfChild(pane))
+        assertSamePartialBody(readable)
+
+        ReflectionHelpers.callInstanceMethod<Unit>(reader, "onDownloadButtonClicked")
+        verifyRetriedRemainderDownload()
+        assertNull(pane.parent)
+        assertSamePartialBody(readable)
     }
 
     @Test
@@ -6081,6 +6147,10 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         fun downloadRemainder() {
             ReflectionHelpers.callInstanceMethod<Unit>(reader, "onDownloadButtonClicked")
             verifySingleRemainderDownload()
+        }
+
+        fun verifyRetriedRemainderDownload() {
+            verify(loader, times(2)).downloadCompleteMessage()
         }
 
         fun verifySingleRemainderDownload() {

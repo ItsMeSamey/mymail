@@ -46,6 +46,10 @@ class NativeXmlButton private constructor(
         defStyleAttr: Int = 0,
     ) : this(context, attrs, defStyleAttr, context.reverbUiEnvironment())
 
+    /** Build sibling XML actions using their owner's current window typography and palette. */
+    constructor(context: Context, attrs: AttributeSet, ui: ReverbUiEnvironment) :
+        this(context, attrs, 0, ui)
+
     private constructor(
         context: Context,
         attrs: AttributeSet?,
