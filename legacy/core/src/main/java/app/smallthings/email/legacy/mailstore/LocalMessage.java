@@ -10,6 +10,7 @@ import java.util.Objects;
 import android.content.ContentValues;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
+import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
 import app.smallthings.email.compat.legacy.message.controller.MessageReference;
 import app.smallthings.email.legacy.core.BuildConfig;
@@ -36,6 +37,8 @@ public class LocalMessage extends MimeMessage {
 
     private long databaseId;
     private String loadedDraftRevision;
+    LocalFolder.ReaderBodyStamp pendingReaderBodyStamp;
+    LocalFolder.ReaderBodyStamp readerBodyStamp;
     private long rootId;
     private long threadId;
     private long messagePartId;
@@ -237,6 +240,11 @@ public class LocalMessage extends MimeMessage {
 
     public void setFlagInternal(Flag flag, boolean set) throws MessagingException {
         super.setFlag(flag, set);
+    }
+
+    @Nullable
+    public LocalFolder.ReaderBodyStamp getReaderBodyStamp() {
+        return readerBodyStamp;
     }
 
     public String getLoadedDraftRevision() {

@@ -165,7 +165,13 @@ import org.robolectric.util.ReflectionHelpers
 @LooperMode(LooperMode.Mode.PAUSED)
 class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     class Host : FragmentActivity(),
-        MessageViewFragment.MessageViewFragmentListener by mock<MessageViewFragment.MessageViewFragmentListener>() {
+        MessageViewFragment.MessageViewFragmentListener by mock<MessageViewFragment.MessageViewFragmentListener>(),
+        MessageViewContainerFragment.MessageViewContainerListener {
+        val selectedPages = mutableListOf<MessageReference>()
+        override fun setActiveMessage(messageReference: MessageReference) {
+            selectedPages += messageReference
+        }
+
         override fun onCreate(savedInstanceState: Bundle?) {
             setTheme(ThemeR.style.Theme2_Main_DayNight)
             super.onCreate(savedInstanceState)
@@ -363,13 +369,138 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         }
     }
 
+    private enum class EagerRoute { RETAINED_PAGE, BACKGROUND, UNCLAIMED }
+
+    @Test @Config(sdk = [28, 35])
+    fun returningToARetainedPageKeepsItsClaimedBlockedRead() = exercise(withRetainedPages = true) {
+        exerciseEagerRead(EagerRoute.RETAINED_PAGE)
+    }
+
+    @Test @Config(sdk = [28, 35])
+    fun backgroundingThePagerKeepsItsClaimedBlockedRead() = exercise(withRetainedPages = true) {
+        exerciseEagerRead(EagerRoute.BACKGROUND)
+    }
+
+    @Test @Config(sdk = [28, 35])
+    fun navigatingBeforeClaimCancelsEagerWorkAndReturningReadsFreshStorage() = exercise(withRetainedPages = true) {
+        exerciseEagerRead(EagerRoute.UNCLAIMED)
+    }
+
+    private fun Session.exerciseEagerRead(route: EagerRoute) {
+        val parent = reader.parentFragment as MessageViewContainerFragment
+        assertTrue(parent.isResumed)
+        assertTrue(ReflectionHelpers.getField<Boolean>(parent, "viewStateRestored"))
+        val neighbor = MessageReference(reference.accountId, reference.folderId, "neighbor")
+        val adapter = ReflectionHelpers.getField<Any>(parent, "mountedAdapter")
+        ReflectionHelpers.getField<MessageReaderPager?>(parent, "pager")?.close()
+        ReflectionHelpers.setField(parent, "pager", null)
+        ReflectionHelpers.setField(adapter, "mailbox", MessageReaderMailbox.EMPTY)
+        parent.isActive = true
+        ReflectionHelpers.setField(adapter, "mailbox", MessageReaderMailbox(listOf(
+            MessageReaderPage(reference, 71001), MessageReaderPage(neighbor, 71002),
+        )))
+        ReflectionHelpers.setField(parent, "activeMessageReference", null)
+        val viewPager = mock<androidx.viewpager2.widget.ViewPager2>()
+        val originalPager = ReflectionHelpers.getField<androidx.viewpager2.widget.ViewPager2>(parent, "mountedPagerView")
+        ReflectionHelpers.setField(parent, "mountedPagerView", viewPager)
+        val pageChanges = ReflectionHelpers.getField<androidx.viewpager2.widget.ViewPager2.OnPageChangeCallback>(parent, "pageChangeCallback")
+        whenever(viewPager.scrollState).thenReturn(androidx.viewpager2.widget.ViewPager2.SCROLL_STATE_IDLE)
+        fun select(index: Int) {
+            whenever(viewPager.currentItem).thenReturn(index)
+            pageChanges.onPageSelected(index)
+        }
+
+        val db = mock<app.smallthings.email.legacy.controller.MessagingController>()
+        loadKoinModules(module { single<app.smallthings.email.legacy.controller.MessagingController> { db } })
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val firstExited = CountDownLatch(1)
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        val firstReadOwned = java.util.concurrent.atomic.AtomicReference<Boolean>()
+        whenever(localMessage.isSet(Flag.X_DOWNLOADED_FULL)).thenReturn(true)
+        whenever(db.loadSelectedReaderMessage(eq(account.id), eq(reference.folderId), eq(reference.uid), any())).thenAnswer {
+            val current = it.getArgument<() -> Boolean>(3)
+            if (calls.incrementAndGet() == 1) {
+                entered.countDown()
+                try {
+                    check(release.await(5, TimeUnit.SECONDS))
+                    firstReadOwned.set(current())
+                    if (!firstReadOwned.get()) throw java.util.concurrent.CancellationException()
+                } finally {
+                    firstExited.countDown()
+                }
+            }
+            localMessage
+        }
+        val managers = mock<androidx.loader.app.LoaderManager>()
+        lateinit var receiver: androidx.loader.app.LoaderManager.LoaderCallbacks<LocalMessage?>
+        lateinit var resident: app.smallthings.email.legacy.ui.message.LocalMessageLoader
+        org.mockito.kotlin.doAnswer { call ->
+            val id = call.getArgument<Int>(0)
+            if (id == 1) {
+                receiver = call.getArgument(2)
+                resident = receiver.onCreateLoader(id, null) as app.smallthings.email.legacy.ui.message.LocalMessageLoader
+                resident.apply { registerListener(id) { _, _ -> } }
+            } else {
+                androidx.loader.content.Loader<Any>(host).apply { registerListener(id) { _, _ -> } }
+            }
+        }.whenever(managers).restartLoader<Any>(any(), isNull<Bundle>(), any())
+        val owned = MessageLoaderHelper(host, managers, host.supportFragmentManager, callbacks, mock(),
+            org.koin.core.context.GlobalContext.get().get<LegacyAccountManager>())
+        val originalHelper = ReflectionHelpers.getField<MessageLoaderHelper>(reader, "messageLoaderHelper")
+        ReflectionHelpers.setField(reader, "messageLoaderHelper", owned)
+        host.selectedPages.clear()
+        top.isSelectedReader = { parent.isActive && parent.messageReference == reference }
+        try {
+            parent.startSelectedMessageLoad(reference)
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            if (route != EagerRoute.UNCLAIMED) {
+                select(0)
+                assertTrue(reader.readerLoadStarted)
+                assertNull(parent.takeInitialRead(reference))
+            }
+            if (route == EagerRoute.BACKGROUND) {
+                activityController.pause().stop()
+                activityController.restart().start().resume()
+            } else {
+                select(1)
+                assertSame(reader, parent.childFragmentManager.findFragmentByTag("f71001"))
+                assertEquals(neighbor, parent.messageReference)
+                assertNull(parent.takeInitialRead(reference))
+                select(0)
+            }
+            assertSame(reader, parent.childFragmentManager.findFragmentByTag("f71001"))
+            assertEquals(reference, parent.messageReference)
+            assertEquals(when (route) {
+                EagerRoute.RETAINED_PAGE -> listOf(reference, neighbor, reference)
+                EagerRoute.BACKGROUND -> listOf(reference)
+                EagerRoute.UNCLAIMED -> listOf(neighbor, reference)
+            }, host.selectedPages)
+            release.countDown()
+            assertTrue(firstExited.await(5, TimeUnit.SECONDS))
+            assertEquals(route != EagerRoute.UNCLAIMED, firstReadOwned.get())
+            val delivered = resident.loadInBackground()
+            receiver.onLoadFinished(resident, delivered)
+            assertSame("The retained native reader receives an authoritative local message", localMessage, delivered)
+            assertSame(localMessage, ReflectionHelpers.getField<LocalMessage>(reader, "message"))
+            assertFalse(ReflectionHelpers.getField<Boolean>(reader, "attachmentMetadataLoadFailed"))
+            assertNull(top.findViewById<View>(R.id.reader_load_failure_retry))
+            assertEquals(if (route == EagerRoute.UNCLAIMED) 2 else 1, calls.get())
+        } finally {
+            release.countDown()
+            ReflectionHelpers.setField(parent, "mountedPagerView", originalPager)
+            owned.onDestroy()
+            ReflectionHelpers.setField(reader, "messageLoaderHelper", originalHelper)
+        }
+    }
+
     private enum class HeldRowCase {
         CLAIM_POLICY_BEFORE_ENVELOPE, CLAIM_POLICY_AFTER_ENVELOPE,
         READING, DISPLAYED, REPEATED, CANCEL, REPLACED, OLD_GENERATION, ENCRYPTED, STALE_POLICY, LATE_CANCEL,
         DIRECT_BIND, UNPROJECTABLE, NEW_GESTURE, IDLE_READ, IDLE_CANCEL, IDLE_CLAIM, IDLE_DIRECT, IDLE_RESIZE, LAYOUT_OFFER, LAYOUT_REFRESH, RESET_GENERATION, RESET_DOWN, LAYOUT_INPUT, FENCE_RESIZE, FOOTER_HEIGHT, FOOTER_FENCE, HELD_HEIGHT, HELD_FENCE, HELD_REVERT_AFTER_REVEAL,
         HELD_RESTORE_SPACE, HELD_RETARGET_WITHOUT_SPACE, HELD_SELECT_WITHOUT_SPACE, HELD_INVALIDATE_WITHOUT_SPACE,
         HELD_RESTORE_VISIBILITY, HELD_RETARGET_WHILE_HIDDEN, HELD_INVALIDATE_WHILE_HIDDEN,
-        SELECTED_HEADER_REPLACED_PART, SELECTED_HEADER_REPLACED_ROW,
+        SELECTED_HEADER_REPLACED_PART, SELECTED_HEADER_REPLACED_ROW, SELECTED_HEADER_REVISED_BODY, SELECTED_HEADER_UNPROVEN_BODY,
     }
 
     @Test
@@ -530,6 +661,18 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     @Config(sdk = [28, 35], qualifiers = "en-rUS-w320dp-h1600dp-notnight-mdpi", shadows = [DelayedViewportFence::class])
     fun invalidatedHeldDocumentDoesNotScheduleAFrameWhenBodySpaceReturns() = exercise {
         checkHeldRow(HeldRowCase.HELD_INVALIDATE_WITHOUT_SPACE)
+    }
+
+    @Test
+    @Config(sdk = [28, 35], qualifiers = "en-rUS-w320dp-h1600dp-notnight-mdpi", shadows = [DelayedViewportFence::class])
+    fun selectedHeaderRetiresChangedInlineRevisionWithIdenticalRowAndPart() = exercise {
+        checkHeldRow(HeldRowCase.SELECTED_HEADER_REVISED_BODY)
+    }
+
+    @Test
+    @Config(sdk = [28, 35], qualifiers = "en-rUS-w320dp-h1600dp-notnight-mdpi", shadows = [DelayedViewportFence::class])
+    fun unstampedSelectedHeaderCannotKeepTheVisibleHeldBody() = exercise {
+        checkHeldRow(HeldRowCase.SELECTED_HEADER_UNPROVEN_BODY)
     }
 
     @Test
@@ -804,7 +947,9 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         val html = if (mode == HeldRowCase.UNPROJECTABLE) paragraph else
             "<html><head></head><body>$paragraph</body></html>"
         var submittedProjection: String? = null
-        var reply = MessageLoaderHelperFactory.NeighborDocument(html, 71L, policy)
+        val storedStamp = mock<app.smallthings.email.legacy.mailstore.LocalFolder.ReaderBodyStamp>()
+        whenever(localMessage.readerBodyStamp).thenReturn(storedStamp)
+        var reply = MessageLoaderHelperFactory.NeighborDocument(html, 71L, policy, bodyStamp = storedStamp)
         val finishRead = CompletableDeferred<Unit>()
         runBlocking {
             whenever(loaderFactory.neighborDocument(eq(reference), eq(317L), eq(generation), any())) doSuspendableAnswer {
@@ -834,7 +979,8 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
             val hideAncestor = mode in setOf(
                 HeldRowCase.HELD_RESTORE_VISIBILITY, HeldRowCase.HELD_RETARGET_WHILE_HIDDEN, HeldRowCase.HELD_INVALIDATE_WHILE_HIDDEN,
             )
-            val headerHandoff = mode == HeldRowCase.SELECTED_HEADER_REPLACED_PART || mode == HeldRowCase.SELECTED_HEADER_REPLACED_ROW
+            val headerHandoff = mode in setOf(HeldRowCase.SELECTED_HEADER_REPLACED_PART, HeldRowCase.SELECTED_HEADER_REPLACED_ROW,
+                HeldRowCase.SELECTED_HEADER_REVISED_BODY, HeldRowCase.SELECTED_HEADER_UNPROVEN_BODY)
             if (exhaustViewport || hideAncestor || headerHandoff || mode in setOf(HeldRowCase.HELD_HEIGHT, HeldRowCase.HELD_FENCE, HeldRowCase.HELD_REVERT_AFTER_REVEAL)) {
                 // Install the native envelope before direction is known. This exercises ordinary held admission.
                 whenever(parent.isSwipeTarget(reference)).thenReturn(false)
@@ -919,12 +1065,18 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
 
                     val changedRow = mode == HeldRowCase.SELECTED_HEADER_REPLACED_ROW
                     val replacementDatabaseId = if (changedRow) 319L else heldDatabaseId
-                    val partId = if (changedRow) reply.messagePartId else 72L
+                    val partId = if (mode == HeldRowCase.SELECTED_HEADER_REPLACED_PART) 72L else reply.messagePartId
+                    val replacementStamp = when (mode) {
+                        HeldRowCase.SELECTED_HEADER_REVISED_BODY -> mock<app.smallthings.email.legacy.mailstore.LocalFolder.ReaderBodyStamp>()
+                        HeldRowCase.SELECTED_HEADER_UNPROVEN_BODY -> null
+                        else -> storedStamp
+                    }
                     val replacement = mock<LocalMessage> {
                         on { subject }.thenReturn("Updated authoritative header")
                         on { makeMessageReference() }.thenReturn(reference)
                         on { databaseId }.thenReturn(replacementDatabaseId)
                         on { messagePartId }.thenReturn(partId)
+                        on { readerBodyStamp }.thenReturn(replacementStamp)
                     }
                     var headerBound = false
                     whenever(top.messageHeaderView.populate(same(replacement), same(account), any(), any(), any())).thenAnswer {
@@ -1320,7 +1472,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                         }
                         val replacement = policy.copy(messagePartId = 72L)
                         reply = MessageLoaderHelperFactory.NeighborDocument(
-                            html.replace(contentMarker, "fresh-root-body"), 72L, replacement,
+                            html.replace(contentMarker, "fresh-root-body"), 72L, replacement, bodyStamp = storedStamp,
                         )
                         whenever(loaderFactory.currentPressedAccount(replacement)).thenReturn(account)
                         spare.webViewClient.onPageCommitVisible(spare, checkNotNull(shadowOf(spare).lastLoadedUrl))
@@ -5638,6 +5790,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
 
     private fun exercise(
         focusWindow: Boolean = false,
+        withRetainedPages: Boolean = false,
         contactRepository: ContactRepository? = null,
         showPictures: ShowPictures = ShowPictures.NEVER,
         isFinishedSetup: Boolean = false,
@@ -5678,11 +5831,21 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
             Robolectric.buildActivity(Host::class.java).setup().visible().use { controller ->
                 val host = controller.get()
                 val reader = MessageViewFragment.newInstance(reference, false)
-                host.supportFragmentManager.beginTransaction()
-                    .add(reader, "reader")
-                    .setMaxLifecycle(reader, Lifecycle.State.CREATED)
-                    .commitNow()
-                val session = Session(host, reader, loader, factory, reference, account, accounts, readerModel)
+                if (withRetainedPages) {
+                    val parent = MessageViewContainerFragment.newInstance(reference, false)
+                    host.supportFragmentManager.beginTransaction().add(parent, "retained-pager").commitNow()
+                    val neighbor = MessageViewFragment.newInstance(MessageReference(reference.accountId, reference.folderId, "neighbor"), false)
+                    parent.childFragmentManager.beginTransaction()
+                        .add(reader, "f71001").setMaxLifecycle(reader, Lifecycle.State.CREATED)
+                        .add(neighbor, "f71002").setMaxLifecycle(neighbor, Lifecycle.State.CREATED)
+                        .commitNow()
+                } else {
+                    host.supportFragmentManager.beginTransaction()
+                        .add(reader, "reader")
+                        .setMaxLifecycle(reader, Lifecycle.State.CREATED)
+                        .commitNow()
+                }
+                val session = Session(controller, reader, loader, factory, reference, account, accounts, readerModel)
                 try {
                     if (focusWindow) {
                         // Session has attached the real reader and advanced the first window traversal.
@@ -5707,7 +5870,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     }
 
     private class Session(
-        val host: Host,
+        val activityController: org.robolectric.android.controller.ActivityController<Host>,
         val reader: MessageViewFragment,
         private val loader: MessageLoaderHelper,
         val loaderFactory: MessageLoaderHelperFactory,
@@ -5716,6 +5879,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         private val accounts: LegacyAccountManager,
         readerModel: MessageReaderViewContract.ViewModel<Part>,
     ) {
+        val host: Host = activityController.get()
         val top = LayoutInflater.from(host).inflate(R.layout.message, null) as MessageTopView
         val animator = top.findViewById<ToolableViewAnimator>(R.id.message_layout_animator)
         val localMessage = mock<LocalMessage> {

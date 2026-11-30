@@ -45,6 +45,8 @@ import org.apache.james.mime4j.util.MimeUtil;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.util.Objects;
+import java.util.Collections;
 import java.util.function.LongConsumer;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -354,12 +356,154 @@ public class LocalFolder {
         });
     }
 
+    /**
+     * Proof of the inline MIME revision sampled by the reader. An empty token represents
+     * an existing, untouched pre-extension root. Missing or unverified reads have no stamp.
+     */
+    public static final class ReaderBodyStamp {
+        private final SQLiteDatabase incarnation;
+        private final AccountId account;
+        private final long folderId;
+        private final String uid;
+        private final long databaseId;
+        private final long root;
+        private final String senderList;
+        private final String revision;
+
+        private ReaderBodyStamp(SQLiteDatabase incarnation, AccountId account, long folderId, String uid,
+                long databaseId, long root, String senderList, String revision) {
+            this.incarnation = incarnation;
+            this.account = account;
+            this.folderId = folderId;
+            this.uid = uid;
+            this.databaseId = databaseId;
+            this.root = root;
+            this.senderList = senderList;
+            this.revision = revision;
+        }
+
+        @Override
+        public boolean equals(Object object) {
+            if (!(object instanceof ReaderBodyStamp)) return false;
+            ReaderBodyStamp other = (ReaderBodyStamp) object;
+            return incarnation == other.incarnation && account.equals(other.account) && folderId == other.folderId &&
+                    uid.equals(other.uid) && databaseId == other.databaseId && root == other.root &&
+                    Objects.equals(senderList, other.senderList) && revision.equals(other.revision);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(System.identityHashCode(incarnation), account, folderId, uid,
+                    databaseId, root, senderList, revision);
+        }
+    }
+
+    // Keep this condition identical in the initial and fresh verification queries. Only
+    // inline rows qualify; file handles opened later cannot be certified by SQLite.
+    private static final String READER_INLINE_PROOF =
+            "message_parts.id > 0 AND message_parts.root = message_parts.id " +
+            "AND messages.deleted = 0 AND messages.empty = 0 " +
+            "AND (messages.account_id IS NULL OR messages.account_id = ?) " +
+            "AND EXISTS (SELECT 1 FROM folders f WHERE f.id = messages.folder_id AND " +
+            "(f.account_id IS NULL OR f.account_id = ?)) " +
+            "AND NOT EXISTS (SELECT 1 FROM messages duplicate WHERE duplicate.folder_id = messages.folder_id " +
+            "AND duplicate.uid = messages.uid AND duplicate.id != messages.id) " +
+            "AND coalesce(messages.attachment_count, 0) = 0 " +
+            "AND length(CAST(messages.flags AS BLOB)) <= 1024 " +
+            "AND instr(',' || messages.flags || ',', ',X_DOWNLOADED_FULL,') > 0 " +
+            "AND (messages.sender_list IS NULL OR length(CAST(messages.sender_list AS BLOB)) <= 4096) " +
+            "AND message_parts.parent = -1 AND message_parts.mime_type = messages.mime_type COLLATE NOCASE " +
+            "AND ((messages.mime_type COLLATE NOCASE IN ('text/html', 'text/plain') " +
+                "AND message_parts.data_location = " + DataLocation.IN_DATABASE + " " +
+                "AND length(CAST(message_parts.header AS BLOB)) BETWEEN 1 AND 32768 " +
+                "AND length(CAST(message_parts.encoding AS BLOB)) BETWEEN 1 AND 64 " +
+                "AND message_parts.decoded_body_size BETWEEN 1 AND 131072 " +
+                "AND typeof(message_parts.data) = 'blob' AND length(message_parts.data) BETWEEN 1 AND 131072 " +
+                "AND NOT EXISTS (SELECT 1 FROM message_parts child WHERE child.root = message_parts.id " +
+                    "AND child.id != message_parts.id)) " +
+            "OR (messages.mime_type = 'multipart/alternative' COLLATE NOCASE " +
+                "AND instr(',' || messages.flags || ',', ',X_DOWNLOADED_PARTIAL,') = 0 " +
+                "AND message_parts.data_location = " + DataLocation.CHILD_PART_CONTAINS_DATA + " " +
+                "AND length(CAST(message_parts.boundary AS BLOB)) BETWEEN 1 AND 70 " +
+                "AND NOT EXISTS (SELECT 1 FROM message_parts child WHERE child.root = message_parts.id LIMIT 1 OFFSET 3) " +
+                "AND EXISTS (SELECT 1 FROM message_parts t JOIN message_parts h ON h.root = t.root " +
+                    "WHERE t.root = message_parts.id AND t.parent = message_parts.id AND h.parent = message_parts.id " +
+                    "AND t.mime_type = 'text/plain' COLLATE NOCASE AND h.mime_type = 'text/html' COLLATE NOCASE " +
+                    "AND message_parts.seq < t.seq AND t.seq < h.seq " +
+                    "AND t.data_location = " + DataLocation.IN_DATABASE + " AND h.data_location = " + DataLocation.IN_DATABASE + " " +
+                    "AND typeof(t.data) = 'blob' AND typeof(h.data) = 'blob' " +
+                    "AND length(t.data) > 0 AND length(h.data) > 0 AND length(t.data) + length(h.data) <= 131072 " +
+                    "AND t.decoded_body_size > 0 AND h.decoded_body_size > 0 " +
+                    "AND t.decoded_body_size + h.decoded_body_size <= 131072 " +
+                    "AND length(CAST(t.encoding AS BLOB)) BETWEEN 1 AND 64 " +
+                    "AND length(CAST(h.encoding AS BLOB)) BETWEEN 1 AND 64 " +
+                    "AND length(message_parts.header) > 0 AND length(t.header) > 0 AND length(h.header) > 0 " +
+                    "AND length(CAST(message_parts.header AS BLOB)) + length(CAST(t.header AS BLOB)) + " +
+                        "length(CAST(h.header AS BLOB)) <= 32768)))";
+
+    private static final String READER_REVISION_JOIN =
+            "LEFT JOIN reader_body_revisions reader_revision ON reader_revision.root = message_parts.id ";
+
+    @Nullable
+    private ReaderBodyStamp readerStamp(SQLiteDatabase db, String uid, long id, long root,
+            String senderList, @Nullable String revision) {
+        if (db.inTransaction() || revision == null || uid == null || id <= 0 || root <= 0) return null;
+        return new ReaderBodyStamp(db, getAccountId(), databaseId, uid, id, root, senderList, revision);
+    }
+
+    /** Sample the initial reader identity and MIME revision in the envelope statement. */
+    public LocalMessage getReaderMessage(String uid) throws MessagingException {
+        return getMessage(uid, null, true);
+    }
+
+    /**
+     * Fetch the ordinary body and check its sampled inline revision after the MIME cursor
+     * has closed. False tells the caller to discard this object and retry under its load owner.
+     * A normal cold or file-backed result remains usable without any renderer reuse proof.
+     */
+    public boolean fetchReaderBody(LocalMessage message) throws MessagingException {
+        ReaderBodyStamp expected = message.pendingReaderBodyStamp;
+        message.pendingReaderBodyStamp = null;
+        message.readerBodyStamp = null;
+        FetchProfile profile = new FetchProfile();
+        profile.add(FetchProfile.Item.BODY);
+        fetch(Collections.singletonList(message), profile, null);
+        if (expected == null) return true;
+        ReaderBodyStamp actual = readCurrentReaderBodyStamp(message);
+        if (!expected.equals(actual)) return false;
+        message.readerBodyStamp = actual;
+        return true;
+    }
+
+    @Nullable
+    private ReaderBodyStamp readCurrentReaderBodyStamp(LocalMessage message) throws MessagingException {
+        return localStore.getDatabase().execute(false, db -> {
+            if (db.inTransaction()) return null;
+            String account = getAccountId().toString();
+            String query = "SELECT messages.sender_list, hex(reader_revision.revision) FROM messages " +
+                    "JOIN message_parts ON message_parts.id = messages.message_part_id " +
+                    READER_REVISION_JOIN + "WHERE " + READER_INLINE_PROOF +
+                    " AND messages.folder_id = ? AND messages.uid = ? AND messages.id = ? AND message_parts.id = ?";
+            String[] args = { account, account, Long.toString(databaseId), message.getUid(),
+                    Long.toString(message.getDatabaseId()), Long.toString(message.getMessagePartId()) };
+            try (Cursor cursor = db.rawQuery(query, args)) {
+                if (!cursor.moveToFirst()) return null;
+                return readerStamp(db, message.getUid(), message.getDatabaseId(), message.getMessagePartId(),
+                        cursor.getString(0), cursor.getString(1));
+            }
+        });
+    }
+
     /** A detached MIME part for advisory rendering. It cannot modify the stored message. */
     public static final class CachedReaderHtml extends MimeMessage {
         public final long databaseId;
         public final long messagePartId;
 
-        private CachedReaderHtml(long databaseId, long messagePartId, String senderList) {
+        @Nullable public final ReaderBodyStamp readerBodyStamp;
+
+        private CachedReaderHtml(long databaseId, long messagePartId, String senderList,
+                @Nullable ReaderBodyStamp readerBodyStamp) {
+            this.readerBodyStamp = readerBodyStamp;
             this.databaseId = databaseId;
             this.messagePartId = messagePartId;
             // Match LocalMessage's envelope sender for the MIME decoder's JIS variant selection.
@@ -389,8 +533,9 @@ public class LocalFolder {
     private CachedReaderHtml getSmallCachedAlternative(String uid) throws MessagingException {
         if (databaseId <= 0 || uid == null || uid.isEmpty() || uid.length() > 1024) return null;
         String query = "SELECT m.id, r.id, m.sender_list, r.header, r.boundary, " +
-                "t.header, t.encoding, t.data, h.header, h.encoding, h.data FROM messages m " +
+                "t.header, t.encoding, t.data, h.header, h.encoding, h.data, hex(rev.revision) FROM messages m " +
                 "JOIN folders f ON f.id = m.folder_id JOIN message_parts r ON r.id = m.message_part_id " +
+                "LEFT JOIN reader_body_revisions rev ON rev.root = r.id " +
                 "CROSS JOIN message_parts t ON t.root = r.id AND t.parent = r.id AND t.mime_type = 'text/plain' COLLATE NOCASE " +
                 "CROSS JOIN message_parts h ON h.root = r.id AND h.parent = r.id AND h.mime_type = 'text/html' COLLATE NOCASE " +
                 "WHERE m.folder_id = ? AND m.uid = ? AND (m.account_id IS NULL OR m.account_id = ?) " +
@@ -420,7 +565,9 @@ public class LocalFolder {
         return localStore.getDatabase().execute(false, db -> {
             try (Cursor cursor = db.rawQuery(query, args)) {
                 if (!cursor.moveToFirst()) return null;
-                CachedReaderHtml message = new CachedReaderHtml(cursor.getLong(0), cursor.getLong(1), cursor.getString(2));
+                ReaderBodyStamp stamp = readerStamp(db, uid, cursor.getLong(0), cursor.getLong(1),
+                        cursor.getString(2), cursor.getString(11));
+                CachedReaderHtml message = new CachedReaderHtml(cursor.getLong(0), cursor.getLong(1), cursor.getString(2), stamp);
                 parseHeaderBytes(message, cursor.getBlob(3));
                 if (!isReaderBodyPart(message, "multipart/alternative")) return null;
                 MimeMultipart body = new MimeMultipart("multipart/alternative", cursor.getString(4));
@@ -453,8 +600,9 @@ public class LocalFolder {
     private CachedReaderHtml getSmallCachedReaderBody(String uid, String firstMimeType, String secondMimeType)
             throws MessagingException {
         if (databaseId <= 0 || uid == null || uid.isEmpty() || uid.length() > 1024) return null;
-        String query = "SELECT m.id, m.sender_list, p.header, p.encoding, p.data, p.id, m.mime_type FROM messages m " +
+        String query = "SELECT m.id, m.sender_list, p.header, p.encoding, p.data, p.id, m.mime_type, hex(rev.revision) FROM messages m " +
                 "JOIN folders f ON f.id = m.folder_id JOIN message_parts p ON p.id = m.message_part_id " +
+                "LEFT JOIN reader_body_revisions rev ON rev.root = p.id " +
                 "WHERE m.folder_id = ? AND m.uid = ? AND (m.account_id IS NULL OR m.account_id = ?) " +
                 "AND (f.account_id IS NULL OR f.account_id = ?) AND coalesce(m.attachment_count, 0) = 0 " +
                 "AND coalesce(m.deleted, 0) = 0 AND coalesce(m.empty, 0) = 0 " +
@@ -474,7 +622,9 @@ public class LocalFolder {
         return localStore.getDatabase().execute(false, db -> {
             try (Cursor cursor = db.rawQuery(query, args)) {
                 if (!cursor.moveToFirst()) return null;
-                CachedReaderHtml part = new CachedReaderHtml(cursor.getLong(0), cursor.getLong(5), cursor.getString(1));
+                ReaderBodyStamp stamp = readerStamp(db, uid, cursor.getLong(0), cursor.getLong(5),
+                        cursor.getString(1), cursor.getString(7));
+                CachedReaderHtml part = new CachedReaderHtml(cursor.getLong(0), cursor.getLong(5), cursor.getString(1), stamp);
                 parseHeaderBytes(part, cursor.getBlob(2));
                 // The parsed header must match this row, not merely either permitted root type.
                 if (!part.isMimeType(cursor.getString(6))) return null;
@@ -622,6 +772,10 @@ public class LocalFolder {
     }
 
     private LocalMessage getMessage(final String uid, final Long expectedId) throws MessagingException {
+        return getMessage(uid, expectedId, false);
+    }
+
+    private LocalMessage getMessage(final String uid, final Long expectedId, boolean readerProof) throws MessagingException {
         return this.localStore.getDatabase().execute(false, new DbCallback<LocalMessage>() {
             @Override
             public LocalMessage doDbWork(final SQLiteDatabase db) throws MessagingException {
@@ -637,8 +791,11 @@ public class LocalFolder {
                     cursor = db.rawQuery(
                             "SELECT " +
                             LocalStore.GET_MESSAGES_COLS +
+                            (readerProof ? ", CASE WHEN " + READER_INLINE_PROOF +
+                                " THEN hex(reader_revision.revision) END AS reader_body_revision " : "") +
                             "FROM messages " +
                             "LEFT JOIN message_parts ON (message_parts.id = messages.message_part_id) " +
+                            (readerProof ? READER_REVISION_JOIN : "") +
                             "LEFT JOIN threads ON (threads.message_id = messages.id) " +
                             "WHERE uid = ? AND folder_id = ?" + (expectedId == null ? "" :
                                 " AND messages.id = ? AND messages.deleted = 0 AND messages.empty = 0" +
@@ -657,6 +814,8 @@ public class LocalFolder {
                                 " AND coalesce(length(CAST(messages.message_id AS BLOB)), 0) <= 4096" +
                                 " AND coalesce(length(CAST(messages.mime_type AS BLOB)), 0) <= 256" +
                                 " AND coalesce(length(CAST(preview_type AS BLOB)), 0) <= 128"),
+                            readerProof ? new String[] { getAccountId().toString(), getAccountId().toString(),
+                                message.getUid(), Long.toString(databaseId) } :
                             expectedId == null ? new String[] { message.getUid(), Long.toString(databaseId) } :
                                 new String[] { uid, Long.toString(databaseId), Long.toString(expectedId),
                                     getAccountId().toString(), getAccountId().toString() });
@@ -665,6 +824,11 @@ public class LocalFolder {
                         return null;
                     }
                     message.populateFromGetMessageCursor(cursor);
+                    if (readerProof) {
+                        String revision = cursor.getString(cursor.getColumnIndexOrThrow("reader_body_revision"));
+                        message.pendingReaderBodyStamp = readerStamp(db, message.getUid(), message.getDatabaseId(),
+                                message.getMessagePartId(), cursor.getString(LocalStore.MSG_INDEX_SENDER_LIST), revision);
+                    }
                 } finally {
                     Utility.closeQuietly(cursor);
                 }

@@ -2,11 +2,13 @@ package app.smallthings.email.legacy.ui.message;
 
 
 import java.util.concurrent.Callable;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 
 import android.content.Context;
 import androidx.loader.content.AsyncTaskLoader;
+import androidx.core.os.OperationCanceledException;
 import androidx.annotation.Nullable;
 
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache;
@@ -27,8 +29,9 @@ public class LocalMessageLoader extends AsyncTaskLoader<LocalMessage> {
     private final MessageReference messageReference;
     private final boolean onlyLoadMetadata;
     private final boolean loadDraftForEditing;
+    private final boolean selectedReader;
     private LocalMessage message;
-    private InitialRead initialRead;
+    private volatile InitialRead initialRead;
     private boolean backgroundLoadRequested;
     @Nullable private final ReaderOpenQaTrace.Trace initialTrace;
     private boolean tracedEnqueue;
@@ -92,7 +95,14 @@ public class LocalMessageLoader extends AsyncTaskLoader<LocalMessage> {
 
     public LocalMessageLoader(Context context, MessagingController controller, AccountId accountId,
             MessageReference messageReference, boolean onlyLoadMetaData, InitialRead initialRead, boolean loadDraftForEditing) {
+        this(context, controller, accountId, messageReference, onlyLoadMetaData, initialRead, loadDraftForEditing, false);
+    }
+
+    public LocalMessageLoader(Context context, MessagingController controller, AccountId accountId,
+            MessageReference messageReference, boolean onlyLoadMetaData, InitialRead initialRead,
+            boolean loadDraftForEditing, boolean selectedReader) {
         super(context);
+        this.selectedReader = selectedReader;
         this.loadDraftForEditing = loadDraftForEditing;
         this.controller = controller;
         this.accountId = accountId;
@@ -150,21 +160,46 @@ public class LocalMessageLoader extends AsyncTaskLoader<LocalMessage> {
     public LocalMessage loadInBackground() {
         try {
             InitialRead selectedRead = initialRead;
-            initialRead = null;
             if (selectedRead != null) {
                 // If IO did not pick it up yet, run here. FutureTask executes its callable only once.
                 if (selectedRead.trace != null) selectedRead.trace.mark("local-loader-claim");
-                selectedRead.run();
-                LocalMessage result = recordRead(selectedRead.get(), selectedRead.generation, selectedRead.trace != null);
-                if (selectedRead.trace != null) selectedRead.trace.mark("local-loader-result");
-                return result;
+                try {
+                    selectedRead.run();
+                    LocalMessage result = recordRead(selectedRead.get(), selectedRead.generation, selectedRead.trace != null);
+                    if (selectedRead.trace != null) selectedRead.trace.mark("local-loader-result");
+                    return result;
+                } finally {
+                    initialRead = null;
+                }
             }
             long generation = ReaderHtmlCache.shared.currentGeneration();
             LocalMessage result = onlyLoadMetadata ? loadMessageMetadataFromDatabase() : loadMessageFromDatabase();
             return recordRead(result, generation, false);
         } catch (Exception e) {
+            Throwable cause = e instanceof ExecutionException ? e.getCause() : e;
+            if (selectedReader && cause instanceof CancellationException) throw new OperationCanceledException();
             Log.e(TAG, e, "Error while loading message from database");
             return null;
+        }
+    }
+
+    @Override
+    public void cancelLoadInBackground() {
+        super.cancelLoadInBackground();
+        cancelSelectedInitialRead();
+    }
+
+    @Override
+    protected void onReset() {
+        super.onReset();
+        cancelSelectedInitialRead();
+    }
+
+    private void cancelSelectedInitialRead() {
+        InitialRead read = initialRead;
+        if (selectedReader && read != null) {
+            read.cancel(false);
+            initialRead = null;
         }
     }
 
@@ -176,10 +211,19 @@ public class LocalMessageLoader extends AsyncTaskLoader<LocalMessage> {
         if (loadDraftForEditing) {
             return controller.loadDraftForEditing(accountId, messageReference.getFolderId(), messageReference.getUid());
         }
+        if (selectedReader) {
+            return controller.loadSelectedReaderMessage(accountId, messageReference.getFolderId(), messageReference.getUid(),
+                    () -> !isLoadInBackgroundCanceled());
+        }
         return controller.loadMessage(accountId, messageReference.getFolderId(), messageReference.getUid());
     }
 
     public boolean isCreatedFor(MessageReference messageReference, boolean draftForEditing) {
-        return this.messageReference.equals(messageReference) && loadDraftForEditing == draftForEditing;
+        return isCreatedFor(messageReference, draftForEditing, false);
+    }
+
+    public boolean isCreatedFor(MessageReference messageReference, boolean draftForEditing, boolean selectedReader) {
+        return this.messageReference.equals(messageReference) && loadDraftForEditing == draftForEditing &&
+                this.selectedReader == selectedReader;
     }
 }

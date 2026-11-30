@@ -220,6 +220,15 @@ class MessageLoaderHelperDraftTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun cancelledSelectedReadExitsAsLoaderCancellation() {
+        val read = InitialRead { throw java.util.concurrent.CancellationException() }
+        val local = LocalMessageLoader(
+            ApplicationProvider.getApplicationContext(), controller, accountId, reference, false, read, false, true,
+        )
+        assertThrows(androidx.core.os.OperationCanceledException::class.java) { local.loadInBackground() }
+    }
+
+    @Test
     fun incompleteReadRemainsOnWorkerPath() {
         val selected = complete()
         val read = InitialRead { selected }
@@ -405,7 +414,7 @@ class MessageLoaderHelperDraftTest : LegacyMailRobolectricTest() {
     @Test
     fun explicitReaderRetryFetchesFreshLocalResultAfterFailure() {
         val recovered = complete()
-        whenever(controller.loadMessage(accountId, reference.folderId, reference.uid))
+        whenever(controller.loadSelectedReaderMessage(eq(accountId), eq(reference.folderId), eq(reference.uid), any()))
             .thenThrow(MessagingException("Fixture local read failure"))
             .thenReturn(recovered)
         helper.startSelectedReader(reference, account, null, null)
@@ -427,7 +436,7 @@ class MessageLoaderHelperDraftTest : LegacyMailRobolectricTest() {
         val result = fresh.loadInBackground()
         assertSame(recovered, result)
         localCallbacks.onLoadFinished(fresh, result)
-        verify(controller, times(2)).loadMessage(accountId, reference.folderId, reference.uid)
+        verify(controller, times(2)).loadSelectedReaderMessage(eq(accountId), eq(reference.folderId), eq(reference.uid), any())
         verify(callbacks).onMessageDataLoadFinished(same(recovered))
         assertEquals(1, decoderStarts)
     }

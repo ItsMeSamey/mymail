@@ -197,6 +197,61 @@ public class MessagingControllerTest extends LegacyMailRobolectricTest {
         configureLocalStore();
     }
 
+    @Test
+    public void selectedInlineReadRetriesOnceAndReturnsOnlyTheVerifiedAttempt() throws Exception {
+        LocalMessage first = mock(LocalMessage.class);
+        LocalMessage next = mock(LocalMessage.class);
+        when(first.getDatabaseId()).thenReturn(12L);
+        when(next.getDatabaseId()).thenReturn(12L);
+        when(localFolder.getReaderMessage("uid")).thenReturn(first, next);
+        when(localFolder.fetchReaderBody(first)).thenReturn(false);
+        when(localFolder.fetchReaderBody(next)).thenReturn(true);
+
+        org.junit.Assert.assertSame(next, controller.loadSelectedReaderMessage(accountId, FOLDER_ID, "uid", () -> true));
+        verify(localFolder, org.mockito.Mockito.times(2)).getReaderMessage("uid");
+    }
+
+    @Test
+    public void selectedInlineReadDoesNotRetryWhenItsOwnerCloses() throws Exception {
+        LocalMessage first = mock(LocalMessage.class);
+        when(first.getDatabaseId()).thenReturn(12L);
+        when(localFolder.getReaderMessage("uid")).thenReturn(first);
+        java.util.concurrent.atomic.AtomicBoolean owner = new java.util.concurrent.atomic.AtomicBoolean(true);
+        when(localFolder.fetchReaderBody(first)).thenAnswer(invocation -> {
+            owner.set(false);
+            return false;
+        });
+
+        org.junit.Assert.assertThrows(java.util.concurrent.CancellationException.class,
+                () -> controller.loadSelectedReaderMessage(accountId, FOLDER_ID, "uid", owner::get));
+        verify(localFolder).getReaderMessage("uid");
+    }
+
+    @Test
+    public void selectedInlineReadFailsAfterTwoChangesWithoutUnverifiedFallback() throws Exception {
+        LocalMessage message = mock(LocalMessage.class);
+        when(message.getDatabaseId()).thenReturn(12L);
+        when(localFolder.getReaderMessage("uid")).thenReturn(message);
+        when(localFolder.fetchReaderBody(message)).thenReturn(false);
+
+        org.junit.Assert.assertThrows(MessagingException.class,
+                () -> controller.loadSelectedReaderMessage(accountId, FOLDER_ID, "uid", () -> true));
+        verify(localFolder, org.mockito.Mockito.times(2)).getReaderMessage("uid");
+        verify(localFolder, never()).getMessage("uid");
+    }
+
+    @Test
+    public void selectedReadErrorsPropagateWithoutRepeatingOrReturningAPartialMessage() throws Exception {
+        LocalMessage message = mock(LocalMessage.class);
+        when(message.getDatabaseId()).thenReturn(12L);
+        when(localFolder.getReaderMessage("uid")).thenReturn(message);
+        when(localFolder.fetchReaderBody(message)).thenThrow(new MessagingException("read failed"));
+
+        org.junit.Assert.assertThrows(MessagingException.class,
+                () -> controller.loadSelectedReaderMessage(accountId, FOLDER_ID, "uid", () -> true));
+        verify(localFolder).getReaderMessage("uid");
+    }
+
     @After
     public void tearDown() throws Exception {
         controller.stop();
