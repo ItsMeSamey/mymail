@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--suppress AndroidElementNotAllowed -->
+<PreferenceScreen
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:key="storage_preferences"
+    android:title="@string/email_storage_preferences"
+    app:settingsSearchIgnore="true"
+    >
+
+    <app.smallthings.email.legacy.ui.settings.general.ReverbDropdownPreference
+        android:key="remoteImageCacheSizeMiB"
+        android:title="@string/remote_image_cache_size_label"
+        android:entries="@array/remote_image_cache_size_entries"
+        android:entryValues="@array/remote_image_cache_size_values"
+        />
+
+</PreferenceScreen>

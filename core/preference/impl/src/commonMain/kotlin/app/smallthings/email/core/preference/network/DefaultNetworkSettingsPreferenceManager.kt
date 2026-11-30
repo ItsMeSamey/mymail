@@ -52,10 +52,15 @@ class DefaultNetworkSettingsPreferenceManager(
         writes.scheduleFlush(scope, ioDispatcher)
     }
 
-    private fun normalize(value: NetworkSettings): NetworkSettings = FixedSettingsPolicy.normalize(value)
+    private fun normalize(value: NetworkSettings): NetworkSettings = FixedSettingsPolicy.normalize(value).copy(
+        remoteImageCacheSizeMiB = value.remoteImageCacheSizeMiB
+            .takeIf { it in NETWORK_SETTINGS_REMOTE_IMAGE_CACHE_SIZES_MIB }
+            ?: NETWORK_SETTINGS_DEFAULT_REMOTE_IMAGE_CACHE_SIZE_MIB,
+    )
 
     private fun encode(storageEditor: StorageEditor, config: NetworkSettings) {
         storageEditor.putEnum(NetworkSettingKey.BackgroundOperations.value, config.backgroundOps)
+        storageEditor.putInt(NetworkSettingKey.RemoteImageCacheSizeMiB.value, config.remoteImageCacheSizeMiB)
     }
 
     private fun loadConfig(storage: Storage = writes.snapshot()): NetworkSettings = NetworkSettings(
@@ -63,7 +68,11 @@ class DefaultNetworkSettingsPreferenceManager(
             NetworkSettingKey.BackgroundOperations.value,
             NETWORK_SETTINGS_DEFAULT_BACKGROUND_OPS,
         ),
-    ).let { FixedSettingsPolicy.normalize(it) }
+        remoteImageCacheSizeMiB = storage.getInt(
+            NetworkSettingKey.RemoteImageCacheSizeMiB.value,
+            NETWORK_SETTINGS_DEFAULT_REMOTE_IMAGE_CACHE_SIZE_MIB,
+        ),
+    ).let(::normalize)
 
     override fun receive(scope: PreferenceScope) {
         if (scope != PreferenceScope.ALL && scope != PreferenceScope.NETWORK) return

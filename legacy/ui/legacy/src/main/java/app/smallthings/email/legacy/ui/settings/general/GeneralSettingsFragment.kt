@@ -34,6 +34,8 @@ import androidx.work.WorkInfo
 import app.smallthings.email.core.featureflag.FeatureFlagProvider
 import app.smallthings.email.core.featureflag.keys.GeneratedFeatureFlagKey
 import app.smallthings.email.core.preference.interaction.InteractionSettingsPreferenceManager
+import app.smallthings.email.core.preference.network.NetworkSettingKey
+import app.smallthings.email.core.preference.network.NetworkSettingsPreferenceManager
 import app.smallthings.email.core.ui.nativeui.NativeNotice
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
@@ -58,6 +60,7 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
     private val viewModel: GeneralSettingsViewModel by viewModel()
     private val dataStore: GeneralSettingsDataStore by inject()
     private val interactionSettings: InteractionSettingsPreferenceManager by inject()
+    private val networkSettings: NetworkSettingsPreferenceManager by inject()
     private val featureFlagProvider: FeatureFlagProvider by inject()
     private val jobManager: LegacyMailJobManager by inject()
 
@@ -323,6 +326,7 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
             }
         }
         if (rootKey == GeneralSettingsSection.Interactions.key) observeInteractionChoices()
+        if (rootKey == GeneralSettingsSection.Storage.key) observeImageCacheLimit()
         if (BuildConfig.DEBUG && rootKey == PREFERENCE_SCREEN_DEBUGGING) setupDebugMenu()
     }
 
@@ -340,20 +344,29 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
                     dataStore.commitInteractionChoice(choice.key, displayed, requested.toString())
                 }
                 // The settings owner has handled the request. Suppress AndroidX's unconditional write.
-                refreshInteractionChoice(choice)
+                refreshListChoice(choice)
                 false
             }
         }
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 interactionSettings.getConfigFlow().collect {
-                    choices.forEach { refreshInteractionChoice(it) }
+                    choices.forEach { refreshListChoice(it) }
                 }
             }
         }
     }
 
-    private fun refreshInteractionChoice(choice: ListPreference) {
+    private fun observeImageCacheLimit() {
+        val choice = findPreference<ListPreference>(NetworkSettingKey.RemoteImageCacheSizeMiB.value) ?: return
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                networkSettings.getConfigFlow().collect { refreshListChoice(choice) }
+            }
+        }
+    }
+
+    private fun refreshListChoice(choice: ListPreference) {
         val current = dataStore.getString(choice.key, choice.value)
         if (choice.value == current) return
         // AndroidX's setter normally persists. This value already belongs to the settings owner.

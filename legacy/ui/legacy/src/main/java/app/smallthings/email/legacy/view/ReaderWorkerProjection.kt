@@ -104,22 +104,24 @@ internal class ReaderWorkerProjection private constructor(
         private var result: Prepared? = null
         private var retired = false
 
-        fun prepare(info: MessageViewInfo, trace: ReaderOpenQaTrace.Trace? = null) {
+        fun prepare(info: MessageViewInfo, trace: ReaderOpenQaTrace.Trace? = null, context: Context? = null) {
             synchronized(this) {
                 if (retired) return
                 result = null
             }
             val source = info.text ?: return
-            if (source.length > ReaderHtmlCache.MAX_INPUT_CHARS ||
-                generation != ReaderHtmlCache.shared.currentGeneration() ||
-                MessageHtmlThemeSlot.isGeneratedReaderDocument(source)
-            ) return
+            if (generation != ReaderHtmlCache.shared.currentGeneration()) return
+            val images = context?.let { ReaderImagePlan.prepare(it, info, generation, owner.recipe.allowRemoteImages) }
+            val canProject = source.length <= ReaderHtmlCache.MAX_INPUT_CHARS &&
+                !MessageHtmlThemeSlot.isGeneratedReaderDocument(source)
+            if (!canProject && images == null && (context == null || !ReaderImagePlan.eligible(info))) return
             val recipe = owner.recipe.copy(allowRemoteImages = info.hasExternalImages && owner.recipe.allowRemoteImages)
             trace?.mark("rich-project-worker-start")
-            val projected = recipe.project(source) ?: return
+            val displaySource = if (!recipe.allowRemoteImages && images != null) images.cacheOnlySource else source
+            val projected = if (canProject) recipe.project(displaySource) else null
             trace?.mark("rich-project-worker-end")
             synchronized(this) {
-                if (!retired) result = Prepared(info, source, generation, recipe, projected)
+                if (!retired) result = Prepared(info, displaySource, generation, recipe, projected, images)
             }
         }
 
@@ -145,7 +147,8 @@ internal class ReaderWorkerProjection private constructor(
         private val source: String,
         private val generation: Long,
         private val recipe: ReaderProjectionRecipe,
-        private val projected: String,
+        private val projected: String?,
+        val images: ReaderImagePlan?,
     ) {
         fun forReader(source: String, recipe: ReaderProjectionRecipe): String? =
             projected.takeIf {

@@ -7,6 +7,7 @@ internal enum class GeneralSettingsSection(val key: String, @XmlRes val preferen
     Display("display_preferences", R.xml.general_settings_display),
     Fonts("font_size", R.xml.general_settings_fonts),
     Interactions("interaction_preferences", R.xml.general_settings_interactions),
+    Storage("storage_preferences", R.xml.general_settings_storage),
     Debugging("debug_preferences", R.xml.general_settings_debugging),
     ;
 
