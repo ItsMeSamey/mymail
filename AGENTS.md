@@ -114,9 +114,10 @@ User instructions take precedence over inherited upstream conventions.
   revision. Reuse the installed toolchain and one dependency cache; preserve source,
   evidence and live jobs when removing obsolete build outputs.
   Check cgroup CPU/memory limits and available disk before each build lane. The
-  current cloud instance has 2 CPUs and 8 GiB RAM; override the repository's 10 GiB
-  JVM defaults. The qualified local builds used a 3 GiB Gradle heap, a 2 GiB Kotlin
-  heap and at most two workers, with APK packaging serialized to one worker.
+  repository defaults to a 3 GiB Gradle heap and two workers for the 2-CPU,
+  8 GiB cloud instance. Kotlin compiles in-process by default. If a build uses
+  the Kotlin daemon, its configured heap is 2 GiB. Serialize APK packaging with
+  `--max-workers=1` on this instance.
   Run Android tests only through a currently authorized physical-device connection,
   using RD/DC only as an ADB testing connection, never for development or builds.
   Respect that shared ADB device's active owner. The latest user also authorizes

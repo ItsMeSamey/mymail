@@ -5,11 +5,12 @@ plugins {
 dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(project(":native-ui"))
-    implementation(projects.core.ui.theme.api)
+    implementation(projects.core.preference.api)
+    implementation(projects.core.ui.legacy.designsystem)
     implementation(projects.legacy.core)
     implementation(projects.legacy.logging)
 
-    api(projects.core.ui.theme.manager)
+    api(projects.core.ui.theme.api)
     api(projects.core.ui.animation.manager)
 
     api(libs.androidx.appcompat)

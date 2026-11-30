@@ -162,7 +162,6 @@ include(
     ":core:logging:api",
     ":core:logging:internal",
     ":core:file",
-    ":core:mail:mailserver",
     ":core:preference:api",
     ":core:preference:impl",
     ":core:testing",
@@ -173,7 +172,6 @@ include(
     ":core:android:account",
     ":core:android:account:fake",
     ":core:android:common",
-    ":core:android:contact",
     ":core:android:network",
     ":core:android:permissions",
     ":core:android:testing",
@@ -188,7 +186,6 @@ include(
 )
 
 include(
-    ":core:ui:account",
     ":core:ui:animation:manager",
     ":core:ui:native:common",
     ":core:ui:legacy:designsystem",
@@ -196,7 +193,6 @@ include(
     ":core:ui:legacy:theme2:email",
     ":core:ui:navigation",
     ":core:ui:theme:api",
-    ":core:ui:theme:manager",
 )
 
 include(
@@ -227,11 +223,6 @@ include(
     ":legacy:ui:base",
     ":legacy:ui:folder",
     ":legacy:ui:legacy",
-)
-
-include(
-    ":ui-utils:item-touch-helper",
-    ":ui-utils:linear-layout-manager",
 )
 
 include(":plugins:openpgp-api-lib:openpgp-api")
