@@ -175,9 +175,17 @@ class PassiveStoredSwipeTest : LegacyMailRobolectricTest() {
                 assertFalse(checkNotNull(folder.getMessage(uid)).isSet(Flag.SEEN))
             }
             assertNull(runBlocking { factory.neighborDocument(reference, selected.databaseId + 1, generation) })
-            val passive = runBlocking { factory.neighborDocument(reference, selected.databaseId, generation) }
+            val palette = app.smallthings.email.legacy.view.PassiveReaderPalette.capture(
+                org.robolectric.RuntimeEnvironment.getApplication(),
+            )
+            val passive = runBlocking { factory.neighborDocument(reference, selected.databaseId, generation, palette) }
             assertNotNull("Expected passive document for $contentType", passive)
             val document = checkNotNull(passive)
+            if (contentType.startsWith("text/plain")) {
+                assertNull(document.projection)
+            } else {
+                assertEquals(palette.recipe().project(document.html), checkNotNull(document.projection).take(document.html, palette.recipe()))
+            }
             assertEquals(selected.messagePartId, document.messagePartId)
             val imagePolicy = checkNotNull(document.imagePolicy)
             assertEquals(externalImage, imagePolicy.hasExternalImages)

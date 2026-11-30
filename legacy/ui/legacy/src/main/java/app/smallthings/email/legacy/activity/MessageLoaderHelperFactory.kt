@@ -1,6 +1,8 @@
 package app.smallthings.email.legacy.activity
 
 import android.content.Context
+import app.smallthings.email.legacy.view.PassiveReaderProjection
+import app.smallthings.email.legacy.view.PassiveReaderPalette
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.legacy.mailstore.LocalMessage
 import app.smallthings.email.legacy.mailstore.LocalStoreProvider
@@ -104,21 +106,26 @@ class MessageLoaderHelperFactory(
         val html: String,
         val messagePartId: Long,
         val imagePolicy: PreparedReaderImagePolicy? = null,
+        val projection: PassiveReaderProjection? = null,
     )
 
     /** Only bounded fully cached text bodies are eligible for offline swipe display. */
-    internal suspend fun neighborDocument(reference: MessageReference, databaseId: Long, generation: Long): NeighborDocument? =
+    internal suspend fun neighborDocument(
+        reference: MessageReference, databaseId: Long, generation: Long, palette: PassiveReaderPalette? = null,
+    ): NeighborDocument? =
         withContext(readerPreparation) {
             if (!canPrepareSelectedReaderHtml(reference.accountId, generation)) return@withContext null
             val folder = localStoreProvider.existingInstance(reference.accountId)?.getFolder(reference.folderId)
                 ?: return@withContext null
             val part = folder.getSmallCachedSwipeBody(reference.uid) ?: return@withContext null
             if (part.databaseId != databaseId) return@withContext null
-            currentCoroutineContext().ensureActive()
+            val job = currentCoroutineContext().job
+            job.ensureActive()
             val policy = messageReaderHtmlSettingsProvider.create()
             val extractor = messageViewInfoExtractorFactory.create(policy)
             val hasExternalImages: Boolean
-            val html = if (part.isMimeType("text/plain")) {
+            val plain = part.isMimeType("text/plain")
+            val html = if (plain) {
                 val result = extractor.forHtmlDisplayOnly().extractMessageForView(part, null, false, null)
                 if (result.cryptoResultAnnotation != null || result.extraText != null ||
                     !result.attachments.isNullOrEmpty() || !result.extraAttachments.isNullOrEmpty()) return@withContext null
@@ -128,7 +135,6 @@ class MessageLoaderHelperFactory(
                 val owner = ReaderHtmlCache.shared.messageAtGeneration(
                     generation, reference.accountId.toString(), reference.folderId, databaseId, reference.uid,
                 ) ?: return@withContext null
-                val job = currentCoroutineContext().job
                 val authored = extractor.passiveReaderDocumentHtml(part, owner) { job.isActive } ?: return@withContext null
                 if (authored.length > 262144) return@withContext null
                 hasExternalImages = Utility.hasExternalImages(authored)
@@ -139,7 +145,11 @@ class MessageLoaderHelperFactory(
             val imagePolicy = PreparedReaderImagePolicy(
                 reference, databaseId, part.messagePartId, generation, policy, showPictures, hasExternalImages,
             )
-            NeighborDocument(html, part.messagePartId, imagePolicy)
+            val projection = if (!plain && palette != null) {
+                PassiveReaderProjection.prepare(html, generation, palette.recipe()) { job.isActive }
+            } else null
+            job.ensureActive()
+            NeighborDocument(html, part.messagePartId, imagePolicy, projection)
         }
 
     /** Returns the issuing generation if the bounded local source populated or matched the reader cache. */

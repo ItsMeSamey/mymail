@@ -227,9 +227,10 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
     internal fun displayPassiveReaderDocument(
         html: String,
         allowSwipePlainPromotion: Boolean = false,
+        projection: PassiveReaderProjection? = null,
         onCommit: () -> Unit,
     ) {
-        dispatchReaderDocument(html, null, true, onCommit, permitSwipePlain = allowSwipePlainPromotion)
+        dispatchReaderDocument(html, null, true, onCommit, permitSwipePlain = allowSwipePlainPromotion, passiveProjection = projection)
     }
 
     internal fun displayPressedPlainDocument(html: String) {
@@ -245,6 +246,7 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
         permitSwipePlain: Boolean = false,
         projection: ReaderWorkerProjection.Prepared? = null,
         projectionTrace: ReaderOpenQaTrace.Trace? = null,
+        passiveProjection: PassiveReaderProjection? = null,
     ) {
         // Both the ordinary passive reader and the row-press probe bypass selected caching.
         if (passive) selectedProjection = null
@@ -305,7 +307,7 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
             previous.html
         } else {
             selectedProjection = null
-            val prepared = projection?.forReader(html, recipe)
+            val prepared = if (passive) passiveProjection?.take(html, recipe) else projection?.forReader(html, recipe)
             if (prepared != null) projectionTrace?.markWebView("rich-projection-transferred", this)
             (prepared ?: recipe.project(html))?.also { projected ->
                 if (!passive) selectedProjection = SelectedProjection(html, generatedDocument, recipe, projected)
