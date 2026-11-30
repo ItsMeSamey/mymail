@@ -98,9 +98,12 @@ object PolicyStateCodec {
     private fun connection(value: ConnectionRecord) = mapOf(
         "id" to value.id, "caller" to caller(value.caller), "label" to value.label, "policy" to policy(value.policy),
         "revision" to value.revision, "tokenHash" to value.tokenHash, "created" to value.createdAt, "revoked" to value.revoked,
-    ) + if (value.sessionCredentials.isEmpty()) emptyMap() else mapOf(
-        "sessions" to value.sessionCredentials.map { mapOf("hash" to it.hash, "expires" to it.expiresAt) },
-    )
+    ) + buildMap {
+        if (value.sessionCredentials.isNotEmpty()) {
+            put("sessions", value.sessionCredentials.map { mapOf("hash" to it.hash, "expires" to it.expiresAt) })
+        }
+        value.sessionSigningKey?.let { put("session_key", it) }
+    }
 
     private fun request(value: ConnectionRequestRecord) = mapOf(
         "id" to value.id, "caller" to caller(value.caller), "label" to value.label, "proofHash" to value.proofHash,
@@ -142,9 +145,9 @@ object PolicyStateCodec {
 
     private fun readConnection(value: Map<String, Any?>): ConnectionRecord {
         val keys = setOf("id", "caller", "label", "policy", "revision", "tokenHash", "created", "revoked")
-        require(value.keys == keys || value.keys == keys + "sessions")
+        require(value.keys.containsAll(keys) && (keys + setOf("sessions", "session_key")).containsAll(value.keys))
         val sessions = if ("sessions" in value) {
-            value.list("sessions", MAX_CONNECTION_SESSIONS).map {
+            value.list("sessions", MAX_LEGACY_CONNECTION_SESSIONS).map {
                 val entry = it.obj()
                 entry.keysExactly("hash", "expires")
                 SessionCredential(entry.secret("hash"), entry.long("expires"))
@@ -154,9 +157,11 @@ object PolicyStateCodec {
             value.secret("id"), readCaller(value.getValue("caller").obj()), value.label(),
             readPolicy(value.getValue("policy").obj()), value.long("revision"), value.secret("tokenHash"),
             value.long("created"), value.bool("revoked"), sessions,
+            if ("session_key" in value) value.secret("session_key") else null,
         )
         require(result.revision >= 0 && result.createdAt >= 0)
         require(sessions.all { it.expiresAt > 0 })
+        require(!result.revoked || result.sessionSigningKey == null)
         return result
     }
 
