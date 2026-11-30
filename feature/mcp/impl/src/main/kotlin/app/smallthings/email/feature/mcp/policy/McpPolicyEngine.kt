@@ -215,6 +215,27 @@ class McpPolicyEngine(
         )
     }
 
+    /** Retire every credential and unclaimed request owned by one revoked Android caller. */
+    internal fun revokeCallerLocally(caller: CallerIdentity) = transaction { state ->
+        val connections = state.connections.mapValues { (_, row) ->
+            if (row.caller == caller && !row.revoked) row.copy(revoked = true, revision = advance(row.revision))
+            else row
+        }
+        val requests = state.connectionRequests.mapValues { (_, row) ->
+            if (row.caller == caller && row.state in openConnectionRequests) {
+                row.copy(state = ConnectionRequestState.DENIED, approvedPolicy = null)
+            } else row
+        }
+        PolicyUpdate(
+            state.copy(
+                connections = connections,
+                connectionRequests = requests,
+                operations = cancelUncommitted(state.operations) { it.caller == caller },
+            ),
+            Unit,
+        )
+    }
+
     /** Deleting revokes the credential too, so removed idempotency keys cannot be replayed. */
     fun deleteConnectionLocally(connectionId: String, expectedRevision: Long) = transaction { state ->
         val connection = state.connections[connectionId] ?: fail(PolicyError.NOT_FOUND)

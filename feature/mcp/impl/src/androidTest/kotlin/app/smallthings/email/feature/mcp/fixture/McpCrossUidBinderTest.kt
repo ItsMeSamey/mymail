@@ -20,6 +20,8 @@ import app.smallthings.email.feature.mcp.policy.ConnectionPolicy
 import app.smallthings.email.feature.mcp.policy.PermissionMode
 import app.smallthings.email.feature.mcp.protocol.McpJson
 import app.smallthings.email.feature.mcp.protocol.McpWire
+import app.smallthings.email.feature.mcp.ui.DefaultMcpUiController
+import app.smallthings.email.feature.mcp.ui.McpUiOutcome
 import app.smallthings.email.mcp.fixture.ITestBroker
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
@@ -155,8 +157,14 @@ class McpCrossUidBinderTest {
                     app.backend.delayAccounts = false
                 }
                 val connection = engine.connectionsForLocalUi().single { it.id == connectionId }
-                engine.revokeConnectionLocally(connection.id, connection.revision)
+                val controller = DefaultMcpUiController(app.runtime)
+                assertEquals(McpUiOutcome.APPLIED, controller.revokeConnection(connection.id, connection.revision))
                 assertEquals("denied", call(first, "accounts.list", mapOf("connection_token" to token)).getString("error"))
+                assertEquals("denied", status(first, token, clientId).getString("error"))
+                val broker = app.runtime.brokers.grantsForLocalUi().single { it.caller.uid == uidA }
+                assertEquals(McpUiOutcome.APPLIED, controller.revokeBroker(broker.id, broker.revision))
+                assertEquals(McpWire.CONSENT_REQUIRED, first.invoke(0).getInt("status"))
+                assertEquals(McpWire.OK, second.invoke(0).getInt("status"))
                 assertEquals(1, app.backend.writes.get())
             }
         }

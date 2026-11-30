@@ -1,9 +1,10 @@
 package app.smallthings.email.feature.mcp.ui
 
 import android.app.Activity
+import android.content.pm.PackageManager
+import android.graphics.drawable.Drawable
 import android.os.Bundle
 import android.text.BidiFormatter
-import android.view.View
 import android.widget.FrameLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.lifecycle.Lifecycle
@@ -12,6 +13,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
+import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.feature.mcp.impl.R
 import app.smallthings.email.legacy.ui.base.BaseActivity
 import app.smallthings.email.legacy.ui.base.ThemeType
@@ -24,12 +26,16 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.inject
+import smallthingz.ui.common.ControlTheme
+import smallthingz.ui.components.NativePermissionAppIdentity
+import smallthingz.ui.components.NativePermissionDialog
+import smallthingz.ui.components.createNativeAppAccessPermissionDialog
 
 /** Private target of the provider's immutable one-shot consent PendingIntent. */
 internal class McpConsentActivity : BaseActivity(ThemeType.DIALOG) {
     private val controller: McpUiController by inject()
     private lateinit var model: McpBrokerConsentViewModel
-    private var sheet: McpBrokerConsentSheet? = null
+    private var dialog: NativePermissionDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -51,9 +57,8 @@ internal class McpConsentActivity : BaseActivity(ThemeType.DIALOG) {
                         if (state.finished) {
                             setResult(if (state.granted) Activity.RESULT_OK else Activity.RESULT_CANCELED)
                             finish()
-                        } else {
-                            val current = sheet ?: McpBrokerConsentSheet(anchor, model).also { sheet = it }
-                            current.bind(state)
+                        } else if (!state.loading) {
+                            bindConsent(state)
                         }
                     }
                 }
@@ -62,11 +67,66 @@ internal class McpConsentActivity : BaseActivity(ThemeType.DIALOG) {
     }
 
     override fun onDestroy() {
-        // Window retirement on configuration change must not deny the retained request.
-        sheet?.close()
-        sheet = null
+        // The shared dialog's programmatic dismissal is silent across window recreation.
+        dialog?.dismiss()
+        dialog = null
         super.onDestroy()
     }
+
+    private fun bindConsent(state: McpBrokerConsentState) {
+        val current = dialog ?: createConsentDialog(state.consent).also {
+            dialog = it
+            renderConsent(it, state)
+            it.show()
+            return
+        }
+        renderConsent(current, state)
+    }
+
+    private fun renderConsent(dialog: NativePermissionDialog, state: McpBrokerConsentState) {
+        dialog.setAllowEnabled(state.consent != null && !state.expired && state.notice == null)
+        dialog.setBusy(state.busy)
+        dialog.setProgress(if (state.busy) getText(R.string.mcp_loading) else null)
+        dialog.setError(state.notice?.let(::getText))
+    }
+
+    private fun createConsentDialog(consent: McpUiBrokerConsent?): NativePermissionDialog {
+        val environment = reverbUiEnvironment()
+        val theme = ControlTheme.resolve(this, environment.darkTheme, environment.appearance)
+            .withColorScheme(environment.colors)
+            .withTypography(environment.textDensity, environment.fontResolver)
+        if (consent == null) {
+            return NativePermissionDialog(
+                this, theme, icon = null, appName = "", summary = getText(R.string.mcp_review_request),
+                denyLabel = getText(R.string.mcp_close), allowLabel = getText(R.string.mcp_connect),
+                onDeny = model::dismiss, onAllow = {}, onCancel = model::dismiss,
+            )
+        }
+        val broker = consent.broker
+        val email = packageManager.getApplicationLabel(applicationInfo).toString()
+        val bidi = BidiFormatter.getInstance()
+        return createNativeAppAccessPermissionDialog(
+            activity = this,
+            theme = theme,
+            requester = NativePermissionAppIdentity(applicationIcon(broker.packageName), broker.label, broker.packageName),
+            recipient = NativePermissionAppIdentity(applicationIcon(packageName), email, packageName),
+            summary = getString(R.string.mcp_connect_broker, bidi.unicodeWrap(broker.label), bidi.unicodeWrap(email)),
+            denyLabel = getText(R.string.mcp_deny),
+            allowLabel = getText(R.string.mcp_connect),
+            onDeny = model::dismiss,
+            onAllow = { model.approve(consent) },
+            onCancel = model::dismiss,
+        )
+    }
+
+    private fun applicationIcon(packageName: String): Drawable? =
+        try {
+            packageManager.getApplicationIcon(packageName)
+        } catch (_: PackageManager.NameNotFoundException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        }
 
     companion object {
         const val EXTRA_BROKER_NONCE = "app.smallthings.email.feature.mcp.BROKER_NONCE"
@@ -152,50 +212,5 @@ internal class McpBrokerConsentViewModel(
             require(modelClass == McpBrokerConsentViewModel::class.java)
             return McpBrokerConsentViewModel(controller, nonce) as T
         }
-    }
-}
-
-private class McpBrokerConsentSheet(anchor: View, private val model: McpBrokerConsentViewModel) : AutoCloseable {
-    private var closed = false
-    private var displayed: McpUiBrokerConsent? = null
-    private val sheet = McpNativeSheet(anchor, anchor.context.getString(R.string.mcp_review_request)) {
-        if (!closed) model.dismiss()
-    }
-    private val context = sheet.context
-    private val packageName = sheet.paragraph(sheet.body)
-    private val scope = sheet.paragraph(sheet.body)
-    private val status = sheet.paragraph(sheet.body)
-    private val cancel = sheet.button(sheet.actions, context.getString(R.string.mcp_cancel)) { model.dismiss() }
-    private val connect = sheet.button(sheet.actions, context.getString(R.string.mcp_connect), filled = true) {
-        displayed?.let(model::approve)
-    }
-    init {
-        sheet.dialog.setDismissalAdmission { !model.state.value.busy }
-        bind(model.state.value)
-        sheet.show()
-    }
-    fun bind(state: McpBrokerConsentState) {
-        if (closed) return
-        displayed = state.consent
-        sheet.rebindAppearance()
-        val consent = state.consent
-        sheet.dialog.bind(if (consent == null) context.getString(R.string.mcp_review_request)
-            else context.getString(R.string.mcp_connect_broker, BidiFormatter.getInstance().unicodeWrap(consent.broker.label))) {
-            if (!closed) model.dismiss()
-        }
-        packageName.visibility = if (consent == null) View.GONE else View.VISIBLE
-        scope.visibility = packageName.visibility
-        packageName.setText(consent?.broker?.packageName.orEmpty())
-        scope.setText(context.getString(R.string.mcp_broker_scope))
-        status.visibility = if (state.loading || state.busy || state.notice != null) View.VISIBLE else View.GONE
-        status.setText(context.getString(state.notice ?: R.string.mcp_loading))
-        cancel.bind(enabled = !state.busy)
-        connect.bind(enabled = consent != null && !state.loading && !state.busy && !state.expired && state.notice == null)
-        sheet.dialog.refreshDismissalAdmission()
-    }
-    override fun close() {
-        if (closed) return
-        closed = true
-        sheet.close()
     }
 }

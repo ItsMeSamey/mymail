@@ -4,11 +4,11 @@ Email provides the SmallThingz Android MCP v1 Binder service used by Control. Ag
 
 ## Connect with Control
 
-1. Select Email in Control's Android MCP providers and approve the broker request in Email.
+1. Select Email in Control's Android MCP providers and approve the broker request in Email's permission dialog. The dialog identifies both installed apps. Broker approval allows connection requests.
 2. Call `connection.request` with a short label and approve the connection in Email.
 3. Call `connection.claim` with the returned `request_id` and `proof`. Keep the one-time `connection_token` private. If it is lost, revoke the connection and pair again.
 
-Email verifies the broker's Android identity and requires the connection token for mail calls. Each approved connection has access to all supported actions across configured accounts. Revoking a connection prevents future admission. Work already accepted by the mail engine follows its normal delivery process.
+Email verifies the broker's Android identity and requires the connection token for mail calls. Each approved connection has access to all supported actions across configured accounts. Choose a connected app and disconnect it to revoke its token. Removing a broker from Agent access revokes all connections and pending connection requests for that installed broker. Revocation cancels queued work and work waiting for final write admission. Work already accepted by the mail engine follows its normal delivery process.
 
 ## Operations
 
