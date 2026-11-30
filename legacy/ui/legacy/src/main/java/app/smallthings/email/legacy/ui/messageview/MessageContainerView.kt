@@ -78,6 +78,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
 
     private var webPool: ReaderWebViewPool? = null
     internal var onDocumentReadyForDraw: (() -> Unit)? = null
+    internal var onDocumentLoadFailed: (() -> Unit)? = null
     internal var onBodyDrawn: (() -> Unit)? = null
     internal var readerQaTrace: ReaderOpenQaTrace.Trace? = null
     private var pendingAttachmentRender: (() -> Unit)? = null
@@ -89,6 +90,13 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     private var released = false
     private var contextRequest = 0L
     private var documentGeneration = 0L
+    private var failedDocumentGeneration: Long? = null
+    private val presentDocumentFailure = Runnable {
+        if (!released && failedDocumentGeneration == documentGeneration && isAttachedToWindow && selectedForPresentation()) {
+            failedDocumentGeneration = null
+            onDocumentLoadFailed?.invoke()
+        }
+    }
     private var currentHtmlText: String? = null
     private var displayedMessage: MessageViewInfo? = null
     private var attachmentReaderViewModel: MessageReaderViewContract.ViewModel<Part>? = null
@@ -594,6 +602,11 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     }
 
     internal fun resumeFrame() {
+        if (failedDocumentGeneration != null) {
+            removeCallbacks(presentDocumentFailure)
+            post(presentDocumentFailure)
+            return
+        }
         if (disarmFrame == null && selectedForPresentation()) armFrame?.invoke()
     }
 
@@ -603,9 +616,18 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         onDocumentInvalidated?.invoke()
         val htmlText = checkNotNull(currentHtmlText)
         val generation = ++documentGeneration
+        failedDocumentGeneration = null
+        removeCallbacks(presentDocumentFailure)
         contextActions?.close()
         contextActions = null
         fun isCurrent() = !released && documentGeneration == generation
+        messageContentView.onReaderDocumentFailure = {
+            if (isCurrent()) {
+                failedDocumentGeneration = generation
+                // Let binding finish before replacing its view. Reselection or reattachment retries delivery.
+                resumeFrame()
+            }
+        }
         val trace = readerQaTrace
         trace?.mark("document-bind-start")
         var dispatchReturned = false
@@ -882,6 +904,9 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     internal fun release() {
         if (released) return
         released = true
+        failedDocumentGeneration = null
+        removeCallbacks(presentDocumentFailure)
+        onDocumentLoadFailed = null
         pauseFrame()
         armFrame = null
         onDocumentInvalidated = null
@@ -890,6 +915,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         selectedWindowVisible = { false }
         onEmptyWindowFrame = null
         if (!::messageContentView.isInitialized) return
+        messageContentView.onReaderDocumentFailure = null
         clearMessageBindings()
         attachmentCallback = null
         messageContentView.setOnLongClickListener(null)

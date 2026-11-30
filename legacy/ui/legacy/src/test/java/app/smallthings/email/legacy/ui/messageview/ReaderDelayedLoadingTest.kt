@@ -2958,6 +2958,143 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         assertFalse(reader.bodyPresented)
     }
 
+    @Test
+    @Config(sdk = [28, 35], shadows = [DelayedViewportFence::class])
+    fun terminalSelectedNavigationOffersRetryAndOnlyTheRecoveredFenceUncoversTheBody() = withRenderedReader {
+        val renderer = top.findViewById<MessageWebView>(R.id.message_content)
+        val client = renderer.webViewClient
+        val url = checkNotNull(shadowOf(renderer).lastLoadDataWithBaseURL.baseUrl)
+        val cover = top.findViewById<View>(R.id.reader_pending_body_cover)
+        val failedBody = renderer.parent as MessageContainerView
+        val header = top.messageHeaderView
+        val subject = header.findViewById<TextView>(R.id.subject)
+        val originalSubject = subject.text.toString()
+        assertTrue(header.isShown && originalSubject.isNotBlank())
+        val other = MessageWebView(host)
+        try {
+            client.onReceivedError(other, requestFor(url), renderError())
+        } finally {
+            other.destroy()
+        }
+        client.onReceivedError(renderer, requestFor(url, mainFrame = false), renderError())
+        client.onReceivedError(renderer, requestFor("$url-other"), renderError())
+        advance(16)
+        assertTrue(cover.isShown)
+        assertNull(top.findViewById<View>(R.id.reader_load_failure_retry))
+
+        client.onReceivedError(renderer, requestFor(url), renderError())
+        // A WebView error page can commit with the same URL. It cannot become selected content.
+        client.onPageCommitVisible(renderer, url)
+        assertNull(renderer.committedReaderDocumentUrl)
+        advance(16)
+        val retry = checkNotNull(top.findViewById<NativeXmlButton>(R.id.reader_load_failure_retry))
+        val error = top.findViewById<NativeXmlTextView>(R.id.reader_load_failure_message)
+        assertTrue(error.isShown)
+        assertEquals(host.getString(R.string.status_loading_error), error.text.toString())
+        assertEquals(View.ACCESSIBILITY_LIVE_REGION_POLITE, error.accessibilityLiveRegion)
+        assertTrue(retry.isShown && retry.isEnabled)
+        assertEquals(host.getString(R.string.message_list_retry), retry.text.toString())
+        assertFalse(loadingIndicator()?.isShown == true)
+        assertNull(failedBody.parent)
+        assertFalse(failedBody.isAttachedToWindow)
+        assertTrue(header.isShown)
+        assertEquals(originalSubject, subject.text.toString())
+        assertFalse(cover.isShown)
+        clickRetry(retry)
+        assertTrue(header.isShown && cover.isShown)
+        assertEquals(originalSubject, subject.text.toString())
+        callbacks.onMessageDataLoadFinished(localMessage)
+        callbacks.onMessageViewInfoLoadFinished(decodedBody(html = "<p>Recovered body</p>"))
+        val fresh = top.findViewById<MessageWebView>(R.id.message_content)
+        val freshUrl = checkNotNull(shadowOf(fresh).lastLoadDataWithBaseURL.baseUrl)
+        // Serial values can repeat on a new WebView; the old client no longer owns either renderer.
+        client.onReceivedError(fresh, requestFor(freshUrl), renderError())
+        client.onPageCommitVisible(fresh, freshUrl)
+        assertNull(fresh.committedReaderDocumentUrl)
+        assertTrue(cover.isShown)
+        fresh.webViewClient.onPageCommitVisible(fresh, freshUrl)
+        fresh.webViewClient.onReceivedError(fresh, requestFor(freshUrl), renderError())
+        advance(16)
+        assertNull(top.findViewById<View>(R.id.reader_load_failure_retry))
+        assertTrue(cover.isShown)
+        val shadow = org.robolectric.shadow.api.Shadow.extract<DelayedViewportFence>(fresh)
+        val fence = shadow.callbacks.entries.single()
+        fence.value.onComplete(fence.key)
+        assertFalse(cover.isShown)
+        assertEquals(freshUrl, fresh.committedReaderDocumentUrl)
+        assertTrue(header.isShown)
+        assertEquals(originalSubject, subject.text.toString())
+    }
+
+    @Test
+    @Config(sdk = [28, 35], shadows = [DelayedViewportFence::class])
+    fun deferredTerminalErrorWaitsForReselectionWithoutACommit() = withRenderedReader {
+        val renderer = top.findViewById<MessageWebView>(R.id.message_content)
+        val url = checkNotNull(shadowOf(renderer).lastLoadDataWithBaseURL.baseUrl)
+        renderer.webViewClient.onReceivedError(renderer, requestFor(url), renderError())
+        deselect()
+        advance(16)
+        assertNull(top.findViewById<View>(R.id.reader_load_failure_retry))
+        reselectReader()
+        advance(16)
+        assertTrue(checkNotNull(top.findViewById<View>(R.id.reader_load_failure_retry)).isShown)
+    }
+
+    @Test
+    @Config(sdk = [28, 35], shadows = [DelayedViewportFence::class])
+    fun rebindingBeforeTerminalDeliveryKeepsTheReplacementDocument() = withRenderedReader {
+        val renderer = top.findViewById<MessageWebView>(R.id.message_content)
+        val url = checkNotNull(shadowOf(renderer).lastLoadDataWithBaseURL.baseUrl)
+        renderer.webViewClient.onReceivedError(renderer, requestFor(url), renderError())
+        val replacement = decodedBody(html = "<p>New selection data</p>")
+        callbacks.onMessageViewInfoLoadFinished(replacement)
+        advance(16)
+        assertSame(replacement, currentDecodedMessage())
+        assertNull(top.findViewById<View>(R.id.reader_load_failure_retry))
+        assertTrue(top.findViewById<View>(R.id.reader_pending_body_cover).isShown)
+    }
+
+    @Test
+    @Config(sdk = [28, 35], shadows = [DelayedViewportFence::class])
+    fun passiveMainFrameErrorCannotReplaceTheSelectedReader() = withRenderedReader {
+        // Keep the selected container's failure hook installed while exercising passive dispatch.
+        val passive = top.findViewById<MessageWebView>(R.id.message_content)
+        var commits = 0
+        passive.displayPassiveReaderDocument("<html><head></head><body>Neighbor</body></html>") { commits++ }
+        val url = checkNotNull(shadowOf(passive).lastLoadDataWithBaseURL.baseUrl)
+        passive.webViewClient.onReceivedError(passive, requestFor(url), renderError())
+        advance(16)
+        assertNull(top.findViewById<View>(R.id.reader_load_failure_retry))
+        assertTrue(top.findViewById<View>(R.id.reader_pending_body_cover).isShown)
+        passive.webViewClient.onPageCommitVisible(passive, url)
+        assertEquals(1, commits)
+    }
+
+    private fun renderError(): android.webkit.WebResourceError = mock {
+        on { errorCode }.thenReturn(android.webkit.WebViewClient.ERROR_IO)
+        on { description }.thenReturn("Synthetic body navigation failed")
+    }
+
+    private fun requestFor(requestUrl: String, mainFrame: Boolean = true): android.webkit.WebResourceRequest = mock {
+        on { url }.thenReturn(android.net.Uri.parse(requestUrl))
+        on { isForMainFrame }.thenReturn(mainFrame)
+    }
+
+    private fun withRenderedReader(check: Session.() -> Unit) = exercise(focusWindow = true) {
+        org.mockito.Mockito.mockStatic(androidx.webkit.WebViewFeature::class.java).use {
+            val config = app.smallthings.email.legacy.view.WebViewConfig(false, false, 100)
+            loadKoinModules(module {
+                single<WebViewConfigProvider> { mock { on { createForMessageView() }.thenReturn(config) } }
+                single<app.smallthings.email.feature.mail.message.reader.api.css.CssVariableNameProvider> { mock() }
+            })
+            ReflectionHelpers.setField(top, "layoutInflater", LayoutInflater.from(host))
+            bindOwnedFailureTestHeader()
+            top.presentPendingBody()
+            callbacks.onMessageViewInfoLoadFinished(decodedBody(html = "<html><head></head><body>Selected body</body></html>"))
+            check()
+        }
+    }
+
     private fun captureVisualFence(renderer: MessageWebView, html: String, url: String):
         Pair<Long, android.webkit.WebView.VisualStateCallback> {
         val commit = argumentCaptor<() -> Unit>()

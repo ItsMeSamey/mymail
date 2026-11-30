@@ -1233,6 +1233,7 @@ class MessageViewFragment :
         messageTopView.retirePendingBody()
         messageTopView.onNativeLoadingFeedback = null
         messageTopView.onDocumentReadyForDraw = null
+        messageTopView.onDocumentLoadFailed = null
         messageTopView.onEmptyWindowFrame = null
         messageTopView.onDocumentInvalidated = null
         messageTopView.onBodyDrawn = null
@@ -1267,6 +1268,11 @@ class MessageViewFragment :
         val trace = parent?.traceFor(messageReference)
         trace?.mark("selected-loader-start")
         messageTopView.onDocumentReadyForDraw = ::retireSwipeDocument
+        messageTopView.onDocumentLoadFailed = { failed ->
+            if (view === ownerView && mMessageViewInfo === failed && messageTopView.isSelectedReader()) {
+                showReaderLoadFailure(R.string.status_loading_error, failed.message as? LocalMessage, coverRetry = true)
+            }
+        }
         messageTopView.onDocumentInvalidated = {
             if (bodyPresented) parent?.interruptIdleNextPreview(keepSubmitted = false)
             bodyPresented = false
@@ -2482,7 +2488,7 @@ class MessageViewFragment :
         }
     }
 
-    private fun showReaderLoadFailure(reason: Int, header: LocalMessage? = null) {
+    private fun showReaderLoadFailure(reason: Int, header: LocalMessage? = null, coverRetry: Boolean = false) {
         val container = parentFragment as? MessageViewContainerFragment
         if (container != null && container.pressedRenderer?.reference == messageReference) container.releasePressedRenderer()
         retireSwipeDocument()
@@ -2507,6 +2513,7 @@ class MessageViewFragment :
             if (view === owner && messageReference == reference) {
                 attachmentMetadataLoadFailed = false
                 messageTopView.setToLoadingState()
+                if (coverRetry) messageTopView.presentPendingBody()
                 if (readerAccountUnavailable) {
                     // A first load never attached its reference to the helper.
                     readerAccountUnavailable = false

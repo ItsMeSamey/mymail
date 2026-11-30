@@ -472,6 +472,7 @@ class MessageTopView(
     var renderPlainFormat = false
 
     internal var onDocumentReadyForDraw: (() -> Unit)? = null
+    internal var onDocumentLoadFailed: ((MessageViewInfo) -> Unit)? = null
     internal var onEmptyWindowFrame: (() -> Unit)? = null
     internal var onDocumentInvalidated: (() -> Unit)? = null
     internal var onBodyDrawn: (() -> Unit)? = null
@@ -698,6 +699,7 @@ class MessageTopView(
         val hideUnsignedTextDivider = account.isOpenPgpHideSignOnly
         fun ownsBody() = viewAnimator.currentView === containerView && containerView.getChildAt(0) === view
         view.selectedForPresentation = { ownsBody() && isSelectedReader() }
+        view.onDocumentLoadFailed = { onDocumentLoadFailed?.invoke(messageViewInfo) }
         val bodySlot = findViewById<ViewGroup>(R.id.reader_body_slot)
         view.exposedForPresentation = {
             (0 until bodySlot.childCount).none { index ->
