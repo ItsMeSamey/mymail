@@ -37,12 +37,14 @@ internal class DeleteMessageOperations(
     private fun SQLiteDatabase.getMessageData(folderId: Long, messageServerId: String): MessageData? {
         return rawQuery(
             """
-SELECT messages.id, messages.message_part_id, COUNT(threads2.id)
+SELECT messages.id, messages.message_part_id, EXISTS (
+  SELECT 1 FROM threads parent JOIN threads child ON child.parent = parent.id
+  WHERE parent.message_id = messages.id
+)
 FROM messages
-LEFT JOIN threads threads1 ON (threads1.message_id = messages.id)
-LEFT JOIN threads threads2 ON (threads2.parent = threads1.id)
 WHERE folder_id = ? AND uid = ?
-GROUP BY messages.id
+ORDER BY messages.id
+LIMIT 1
             """,
             arrayOf(folderId.toString(), messageServerId),
         ).use { cursor ->
@@ -149,14 +151,15 @@ WHERE threads1.message_id = ?
     private fun SQLiteDatabase.hasThreadChildren(messageId: Long): Boolean {
         return rawQuery(
             """
-SELECT COUNT(threads2.id) 
+SELECT 1
 FROM threads threads1 
 JOIN threads threads2 ON (threads2.parent = threads1.id) 
 WHERE threads1.message_id = ?
+LIMIT 1
             """,
             arrayOf(messageId.toString()),
         ).use { cursor ->
-            cursor.moveToFirst() && !cursor.isNull(0) && cursor.getLong(0) > 0L
+            cursor.moveToFirst()
         }
     }
 }

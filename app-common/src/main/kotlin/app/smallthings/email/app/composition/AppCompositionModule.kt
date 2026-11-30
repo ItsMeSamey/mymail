@@ -7,7 +7,7 @@ import app.smallthings.email.feature.notification.impl.inject.featureNotificatio
 import org.koin.core.module.Module
 import org.koin.dsl.module
 
-val appCompositionModule: Module = module {
+internal val appCompositionModule: Module = module {
     includes(
         coreCompositionModule,
         featureAccountCoreModule,

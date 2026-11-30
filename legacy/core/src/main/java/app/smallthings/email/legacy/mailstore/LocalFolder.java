@@ -1401,14 +1401,14 @@ public class LocalFolder {
      */
     private boolean hasThreadChildren(SQLiteDatabase db, long messageId) {
         Cursor cursor = db.rawQuery(
-                "SELECT COUNT(t2.id) " +
+                "SELECT 1 " +
                         "FROM threads t1 " +
                         "JOIN threads t2 ON (t2.parent = t1.id) " +
-                        "WHERE t1.message_id = ?",
+                        "WHERE t1.message_id = ? LIMIT 1",
                 new String[] { Long.toString(messageId) });
 
         try {
-            return (cursor.moveToFirst() && !cursor.isNull(0) && cursor.getLong(0) > 0L);
+            return cursor.moveToFirst();
         } finally {
             cursor.close();
         }
