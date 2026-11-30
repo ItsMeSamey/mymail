@@ -733,19 +733,24 @@ class MessageTopView(
             attachmentCallback,
             messageReaderViewModel,
             projection?.takeIf { it.info === messageViewInfo && !renderPlainFormat && isSelectedReader() },
+            selectedImages = isSelectedReader(),
         )
 
-        if (view.hasHiddenExternalImages && !showPicturesButtonClicked) {
-            val contactBased = account.showPictures == ShowPictures.ONLY_FROM_CONTACTS
-            imageConsent = ImageConsent(view, account)
-            showShowPicturesButton()
-            refreshImageConsentMenu()
-            if (contactBased) {
-                deferContactPictures(account, messageViewInfo.message, view, wasPendingConsent)
+        fun updateImageConsent() {
+            if (view.hasHiddenExternalImages && !showPicturesButtonClicked) {
+                val contactBased = account.showPictures == ShowPictures.ONLY_FROM_CONTACTS
+                imageConsent = ImageConsent(view, account)
+                showShowPicturesButton()
+                refreshImageConsentMenu()
+                if (contactBased) {
+                    deferContactPictures(account, messageViewInfo.message, view, wasPendingConsent)
+                }
+            } else {
+                hideShowPicturesButton()
             }
-        } else {
-            hideShowPicturesButton()
         }
+        view.onImageConsentChanged = { if (ownsBody() && isSelectedReader()) updateImageConsent() }
+        updateImageConsent()
 
         // Give WebView layout and drawing time while the document and its resources are loading.
         showContent()
