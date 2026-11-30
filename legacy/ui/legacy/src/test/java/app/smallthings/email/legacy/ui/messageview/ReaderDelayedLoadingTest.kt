@@ -5822,6 +5822,37 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    @Config(sdk = [28, 35])
+    fun visibleRemainderRetryRoutesKeyboardAndAccessibilityToTheCurrentReader() = exercise(focusWindow = true) {
+        val readable = openPartialHtml()
+        val action = top.findViewById<NativeXmlButton>(R.id.download_remainder)
+        prepareAction(action)
+        assertTrue(action.getGlobalVisibleRect(Rect()))
+        assertTrue(host.window.decorView.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER)))
+        assertTrue(host.window.decorView.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER)))
+        verifySingleRemainderDownload()
+        assertFalse(action.isEnabled)
+
+        callbacks.onDownloadErrorNetworkError()
+        val error = assertInlineRemainderError(R.string.status_network_error)
+        val pane = error.parent as View
+        assertSamePartialBody(readable)
+        prepareAction(action)
+        assertTrue(action.getGlobalVisibleRect(Rect()))
+        val node = checkNotNull(action.createAccessibilityNodeInfo())
+        assertTrue(node.isVisibleToUser)
+        assertTrue(node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK })
+        assertEquals(host.getString(R.string.message_view_download_remainder), node.contentDescription.toString())
+        assertTrue(action.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null))
+        verifyRetriedRemainderDownload()
+        assertNull(pane.parent)
+        assertSamePartialBody(readable)
+        assertFalse(action.isEnabled)
+        assertFalse(action.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null))
+        verifyRetriedRemainderDownload()
+    }
+
+    @Test
     fun remainderProgressKeepsPreviouslyReadableBodyVisible() = exercise {
         startReader()
         callbacks.onMessageDataLoadFinished(localMessage)
