@@ -2,7 +2,11 @@ package app.smallthings.email.feature.mcp.storage
 
 import android.content.Context
 import android.content.ContextWrapper
+import app.smallthings.email.feature.mcp.policy.CallerIdentity
+import app.smallthings.email.feature.mcp.policy.ConnectionPolicy
+import app.smallthings.email.feature.mcp.policy.ConnectionRecord
 import app.smallthings.email.feature.mcp.policy.PolicyState
+import app.smallthings.email.feature.mcp.policy.PolicyStateCodec
 import app.smallthings.email.feature.mcp.policy.PolicyUpdate
 import java.io.File
 import java.nio.file.Files
@@ -78,6 +82,34 @@ class AtomicPolicyRepositoryTest {
         }
         assertFalse(called)
         assertTrue(state(AtomicPolicyRepository(context)).enabled)
+    }
+
+    @Test fun malformedSigningKeyFailsClosedWithoutDisclosingPrivateJournalData() {
+        val marker = "synthetic-private-journal-marker"
+        val row = ConnectionRecord(
+            id = "a".repeat(64),
+            caller = CallerIdentity(12345, "test.broker", 1L, listOf("b".repeat(64))),
+            label = "Synthetic",
+            policy = ConnectionPolicy.proposed(setOf("account")),
+            revision = 0,
+            tokenHash = "c".repeat(64),
+            createdAt = 1,
+            sessionSigningKey = marker,
+        )
+        val invalidState = PolicyState(connections = mapOf(row.id to row))
+        DurableJsonFile(journal, 256 * 1024, 10_000).write(PolicyStateCodec.toMap(invalidState))
+        val original = journal.readBytes()
+        val repository = AtomicPolicyRepository(context)
+
+        repeat(2) {
+            val failure = assertThrows(McpStorageException::class.java) {
+                repository.transact { error("Invalid authority was admitted") }
+            }
+            assertEquals("Agent access storage unavailable", failure.message)
+            assertNull(failure.cause)
+            assertFalse(failure.stackTraceToString().contains(marker))
+        }
+        assertTrue(original.contentEquals(journal.readBytes()))
     }
 
     @Test fun failedCommitDoesNotReturnSuccessAndFutureCallsFailClosed() {
