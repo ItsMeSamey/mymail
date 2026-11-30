@@ -34,8 +34,22 @@ internal object NativeMessageHtmlTheme {
         pre { font-family: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
     """.trimIndent()
 
+    private class Canvas(val colors: NativeColorScheme, val css: String)
+
+    @Volatile private var standardCanvas: Canvas? = null
+    @Volatile private var darkAuthoredCanvas: Canvas? = null
+
     /** The transparent reader canvas lets the actual native backdrop draw its surface and grain. */
-    fun readerCanvas(colors: NativeColorScheme, darkAuthoredDocument: Boolean = false): String = """
+    fun readerCanvas(colors: NativeColorScheme, darkAuthoredDocument: Boolean = false): String {
+        val cached = if (darkAuthoredDocument) darkAuthoredCanvas else standardCanvas
+        if (cached != null && cached.colors == colors) return cached.css
+        val css = formatReaderCanvas(colors, darkAuthoredDocument)
+        val entry = Canvas(colors, css)
+        if (darkAuthoredDocument) darkAuthoredCanvas = entry else standardCanvas = entry
+        return css
+    }
+
+    private fun formatReaderCanvas(colors: NativeColorScheme, darkAuthoredDocument: Boolean): String = """
         :where(html) { background-color: transparent; color: ${colors.onSurface.cssColor()}; }
         :where(body:not([marginwidth]):not([leftmargin]):not([rightmargin])) { margin: 0; }
         :where([data-email-reader-prose]) { --smallthings-email-reader-prose-gutter: $READER_GUTTER; margin-inline: 0; box-sizing: border-box; padding-inline: $READER_GUTTER; overflow-wrap: anywhere; }
@@ -50,16 +64,11 @@ internal object NativeMessageHtmlTheme {
     """.trimIndent()
 
     // Keep known opaque paper opaque, including over sender-painted table layers.
-    @Volatile private var cachedPaper: Pair<NativeColorScheme, String>? = null
-
     private fun whitePaperTreatment(colors: NativeColorScheme): String {
-        cachedPaper?.let { if (it.first == colors) return it.second }
         // MessageTopView attaches this same page recipe. Use its rendered range including
         // the brightest grain, even when the window background differs from the page surface.
         val page = NativeUiAppearance.Default.backdrops.pageBackground(colors).paintedTextSurface
-        val css = paperCss(colors, page)
-        cachedPaper = colors to css
-        return css
+        return paperCss(colors, page)
     }
 
     private fun paperCss(colors: NativeColorScheme, page: Long): String {
