@@ -816,6 +816,50 @@ class McpPolicyEngineTest {
     }
 
     @Test
+    fun `caller revocation retires queued and unclaimed work together and survives reload`() {
+        val f = Fixture()
+        val connected = f.connect(f.policy(send = PermissionMode.ALLOW))
+        val sibling = f.connect(f.policy(send = PermissionMode.ALLOW))
+        val pending = f.engine.requestConnection(f.caller, "Pending")
+        val approved = f.engine.requestConnection(f.caller, "Approved")
+        val row = f.engine.connectionRequestsForLocalUi().single { it.id == approved.requestId }
+        f.engine.approveConnectionLocally(row.id, row.createdAt, "Approved", f.policy())
+        val queued = f.submit(sibling, "queued")
+        val running = f.submit(connected, "before-commit")
+        val runningPermit = f.engine.startOperation(running.id, FINGERPRINT)
+        val committed = f.submit(connected, "committed")
+        val committedPermit = f.engine.startOperation(committed.id, FINGERPRINT)
+        var effects = 0
+        f.engine.withCommitPermit(committedPermit, FINGERPRINT) { effects++ }
+        f.engine.completeOperation(committedPermit, """{"status":"queued"}""")
+        val other = f.caller.copy(uid = 12346, packageName = "test.other")
+        f.currentCallers.add(other)
+        val unaffected = f.engine.requestConnection(other, "Independent")
+
+        f.engine.revokeCallerLocally(f.caller)
+
+        expect(PolicyError.CONFLICT) {
+            f.engine.withCommitPermit(runningPermit, FINGERPRINT) { effects++ }
+        }
+        f.repository.reload()
+        f.engine = f.newEngine()
+        assertEquals(1, effects)
+        assertEquals(OperationState.CANCELLED, f.engine.operationForLocalUi(queued.id).state)
+        assertEquals(OperationState.CANCELLED, f.engine.operationForLocalUi(running.id).state)
+        assertEquals(OperationState.SUCCEEDED, f.engine.operationForLocalUi(committed.id).state)
+        for (connection in listOf(connected, sibling)) {
+            expect(PolicyError.DENIED) { f.grant(connection, Capability.READ) }
+        }
+        for (ticket in listOf(pending, approved)) {
+            assertEquals(ConnectionRequestState.DENIED,
+                f.engine.connectionRequestStatus(f.caller, ticket.requestId, ticket.proof))
+            expect(PolicyError.DENIED) { f.engine.claimConnection(f.caller, ticket.requestId, ticket.proof) }
+        }
+        assertEquals(ConnectionRequestState.PENDING,
+            f.engine.connectionRequestStatus(other, unaffected.requestId, unaffected.proof))
+    }
+
+    @Test
     fun `fixed access migrates paired connections without dispatching legacy pending work`() {
         val f = Fixture()
         val active = f.connect()

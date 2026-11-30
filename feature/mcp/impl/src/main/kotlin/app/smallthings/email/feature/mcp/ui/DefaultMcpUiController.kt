@@ -46,8 +46,10 @@ internal class DefaultMcpUiController(
 
     override suspend fun revokeBroker(id: String, expectedRevision: Long) = mutate { engine ->
         // Durable denial comes first. A crash during cleanup cannot restore old token authority.
-        val grant = engine.withBrokerRevocation { services.brokers.revoke(id, expectedRevision) }
-        revokeCaller(engine, grant.caller)
+        engine.withBrokerRevocation {
+            val grant = services.brokers.revoke(id, expectedRevision)
+            engine.revokeCallerLocally(grant.caller)
+        }
     }
 
     override suspend fun saveConnection(
@@ -89,10 +91,10 @@ internal class DefaultMcpUiController(
         if (services.resolveCaller(ticket.caller) == null) denied()
         val revoked = services.brokers.grantsForLocalUi().filter { !it.allowed }
         // Cleanup runs outside the broker monitor; no broker-to-policy lock inversion.
-        revoked.forEach { revokeCaller(engine, it.caller) }
+        revoked.forEach { engine.revokeCallerLocally(it.caller) }
         if (!services.brokers.allowed(ticket.caller) && revoked.none { it.caller == ticket.caller }) {
             // Regrant never revives a previous token or an approved-but-unclaimed request.
-            revokeCaller(engine, ticket.caller)
+            engine.revokeCallerLocally(ticket.caller)
         }
         if (services.resolveCaller(ticket.caller) == null) denied()
         services.brokers.approve(nonce, revoked.associate { it.id to it.revision })
@@ -104,15 +106,6 @@ internal class DefaultMcpUiController(
     override suspend fun denyBroker(nonce: String) = mutate { _ ->
         if (services.brokers.consent(nonce) == null) stale()
         services.brokers.deny(nonce)
-    }
-
-    private fun revokeCaller(engine: McpPolicyEngine, caller: CallerIdentity) {
-        engine.connectionsForLocalUi().filter { it.caller == caller && !it.revoked }.forEach {
-            engine.revokeConnectionLocally(it.id, it.revision)
-        }
-        engine.connectionRequestsForLocalUi().filter { it.caller == caller }.forEach {
-            engine.denyConnectionLocally(it.id, it.createdAt)
-        }
     }
 
     override suspend fun operationReview(id: String, expectedRevision: Long): McpUiOperationReview? {
