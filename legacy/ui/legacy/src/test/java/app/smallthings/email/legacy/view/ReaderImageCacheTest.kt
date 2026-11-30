@@ -56,6 +56,27 @@ class ReaderImageCacheTest {
         }
     }
 
+    @Test fun failedUnlinkBlocksNewWritesUntilCleanupSucceeds() {
+        val root = temp.newFolder()
+        ReaderImageCache(root, 256).use { cache ->
+            val writer = cache.writer("a", url, "image/png", null)!!
+            assertTrue(writer.append(bytes, 0, bytes.size))
+            val path = File(root, "pending").listFiles()!!.single()
+            // Linux keeps the open descriptor valid. A non-empty replacement makes unlink fail deterministically.
+            assertTrue(path.delete())
+            assertTrue(path.mkdir())
+            val child = File(path, "fixture")
+            assertTrue(child.createNewFile())
+            writer.close()
+            assertNull(cache.writer("b", url, "image/png", null))
+            try { cache.resize(100); fail("Unreclaimed staging must fail shrink") } catch (_: IOException) { }
+            assertTrue(child.delete())
+            assertTrue(cache.put("b"))
+            assertFalse(path.exists())
+            assertArrayEquals(bytes, cache.data("b"))
+        }
+    }
+
     @Test fun sameMessageSurvivesReopenAndRestart() {
         val folder = temp.newFolder()
         ReaderImageCache(folder, 1024).use {
