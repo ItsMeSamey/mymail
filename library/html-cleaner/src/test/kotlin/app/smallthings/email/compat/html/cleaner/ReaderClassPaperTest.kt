@@ -81,11 +81,34 @@ class ReaderClassPaperTest {
     }
 
     @Test
+    fun explicitZeroHorizontalPaddingStillGetsOneLogicalGutter() {
+        fun checkGutter(css: String, headingHasDarkOverride: Boolean) {
+            val result = clean(source(css).replace("<body>", "<body dir='rtl'>"))
+            val note = result.selectFirst("td.note")!!
+            val swatch = result.selectFirst("td.bottom img")!!
+            assertEquals(css, listOf(note.selectFirst("p")), result.select("[data-email-reader-prose]"))
+            assertEquals(if (headingHasDarkOverride) "" else "paper", note.attr("data-email-reader-neutral"))
+            assertEquals(css, result.selectFirst("style")!!.data())
+            assertEquals("cid:swatch@example.invalid", swatch.attr("src"))
+            assertEquals("white-matte", swatch.attr("data-email-reader-neutral"))
+        }
+
+        for (padding in listOf("0", "0px", "8px 0", "8px 0 6px", "8px 00px 6px 0px")) {
+            val reset = first.replace("color:#222", "padding:$padding;color:#222")
+            checkGutter(reset + second, headingHasDarkOverride = false)
+            val darkReset = media.replace("color:#eee", "color:#eee;padding:$padding")
+            checkGutter(reset + second + darkReset, headingHasDarkOverride = true)
+        }
+    }
+
+    @Test
     fun keepsAuthorSpacingMixedArtworkAndAmbiguousTableGrids() {
         fun unchanged(body: String = table, css: String = first + second) {
             assertTrue(body, clean(source(css, body, scheme = "")).select("[data-email-reader-prose]").isEmpty())
         }
         unchanged(css = first.replace("color:#222", "padding:0 12px;color:#222") + second)
+        unchanged(css = first.replace("color:#222", "padding:8px 0 6px 2px;color:#222") + second)
+        unchanged(css = first.replace("color:#222", "padding:2px;padding:0;color:#222") + second)
         unchanged(css = first + second + media.replace("color:#eee", "color:#eee;padding:0 9px"))
         unchanged(css = first + second + media.replace(".note {", ".note {padding:9px} .note {"))
         unchanged(css = first.replace("color:#222", "padding:12px;color:#222") + second + media)

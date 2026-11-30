@@ -180,7 +180,10 @@ internal object ReaderWhitePaper {
         val imageAttributes = setOf("src", "alt", "width", "height")
         private val classRule = Regex("""\.([a-zA-Z][a-zA-Z0-9-]{0,63})\s*\{([^{}]{1,256})\}""")
         private val darkMedia = Regex("""@media\s*\(\s*prefers-color-scheme\s*:\s*dark\s*\)\s*\{""", RegexOption.IGNORE_CASE)
-        private val padding = Regex("""(?:0|[0-9]{1,3}px)(?:\s+(?:0|[0-9]{1,3}px)){0,3}""")
+        private const val PADDING_LENGTH = """(?:0|[0-9]{1,3}px)"""
+        private val padding = Regex(
+            """($PADDING_LENGTH)(?:\s+($PADDING_LENGTH)(?:\s+$PADDING_LENGTH(?:\s+($PADDING_LENGTH))?)?)?""",
+        )
 
         enum class Rule(val neutralPaper: Boolean, val unpadded: Boolean) {
             PAINT_ONLY(true, true), PADDED_PAPER(true, false), SENDER_PAINT(false, true), OTHER(false, false)
@@ -224,7 +227,7 @@ internal object ReaderWhitePaper {
 
         /** Restrict the cascade to explicit solid paint and normal cell padding. */
         private fun cellRule(declarations: String): Rule? {
-            var hasPadding = false
+            var hasHorizontalPadding = false
             var whiteFill: Boolean? = null
             var neutralInk: Boolean? = null
             for (declaration in declarations.trim().removeSuffix(";").split(';')) {
@@ -241,14 +244,17 @@ internal object ReaderWhitePaper {
                         neutralInk = ReaderNeutralPaper.isNeutralStylesheetColor(value, background = false) ?: return null
                     }
                     "padding" -> {
-                        if (!padding.matches(value)) return null
-                        hasPadding = true
+                        val lengths = padding.matchEntire(value)?.groupValues ?: return null
+                        val right = lengths[2].ifEmpty { lengths[1] }
+                        val left = lengths[3].ifEmpty { right }
+                        hasHorizontalPadding = hasHorizontalPadding || right.removeSuffix("px").toInt() != 0 ||
+                            left.removeSuffix("px").toInt() != 0
                     }
                     else -> return null
                 }
             }
-            if (whiteFill != true || neutralInk != true) return if (hasPadding) Rule.OTHER else Rule.SENDER_PAINT
-            return if (hasPadding) Rule.PADDED_PAPER else Rule.PAINT_ONLY
+            if (whiteFill != true || neutralInk != true) return if (hasHorizontalPadding) Rule.OTHER else Rule.SENDER_PAINT
+            return if (hasHorizontalPadding) Rule.PADDED_PAPER else Rule.PAINT_ONLY
         }
     }
 
