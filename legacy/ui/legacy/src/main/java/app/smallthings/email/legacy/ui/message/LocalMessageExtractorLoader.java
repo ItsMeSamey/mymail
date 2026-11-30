@@ -94,7 +94,7 @@ public class LocalMessageExtractorLoader extends AsyncTaskLoader<MessageViewInfo
                     isOpenPgpProviderConfigured, account == null ? null : owner);
             if (projectionSlot != null && result != null) {
                 try {
-                    projectionSlot.prepare(result, readerQaTrace);
+                    projectionSlot.prepare(result, readerQaTrace, getContext());
                 } catch (RuntimeException e) {
                     // Best-effort preparation must not change authoritative decode success.
                 }
