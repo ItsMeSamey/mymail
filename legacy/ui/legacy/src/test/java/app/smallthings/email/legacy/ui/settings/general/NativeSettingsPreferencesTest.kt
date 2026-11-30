@@ -133,6 +133,42 @@ class NativeSettingsPreferencesTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `storage legend exposes actual labels values and shares through native accessibility nodes`() {
+        val context = context()
+        val preference = checkNotNull(PreferenceManager(context)
+            .inflateFromResource(context, R.xml.general_settings_storage, null)
+            .findPreference<StorageUsagePreference>("storage_usage"))
+        val amounts = listOf(50L, 25L, 25L)
+        preference.usage = StorageUsage(amounts[0], amounts[1], amounts[2])
+        val holder = bind(preference)
+        val views = descendants(holder.itemView).toList()
+        val chart = views.filterIsInstance<smallthingz.ui.email.EmailStorageChart>().single()
+        val rows = views.filterIsInstance<NativeSettingsRow>()
+        val titles = listOf(R.string.email_storage_mail_database, R.string.email_storage_attachments,
+            R.string.email_storage_remote_images)
+        val percent = java.text.NumberFormat.getPercentInstance(context.resources.configuration.locales[0])
+
+        assertEquals(View.VISIBLE, chart.visibility)
+        assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, chart.importantForAccessibility)
+        assertEquals(titles.size, rows.size)
+        rows.forEachIndexed { index, row ->
+            val expected = context.getString(R.string.email_storage_size_and_share,
+                android.text.format.Formatter.formatFileSize(context, amounts[index]),
+                percent.format(amounts[index] / 100.0))
+            assertFalse(row.isClickable)
+            assertEquals(context.getString(titles[index]), row.titleView.createAccessibilityNodeInfo().text.toString())
+            assertEquals(expected, row.detailView.createAccessibilityNodeInfo().text.toString())
+        }
+
+        preference.usage = StorageUsage(50, null, 25)
+        preference.onBindViewHolder(holder)
+        assertEquals(View.GONE, chart.visibility)
+        assertEquals(context.getString(R.string.email_storage_unavailable),
+            rows[1].detailView.createAccessibilityNodeInfo().text.toString())
+    }
+
+    @Test
     fun `toggle retains the native track and thumb surface when the window changes theme`() {
         val activity = controller.get()
         activity.setTheme(app.smallthings.email.compat.core.ui.legacy.theme2.common.R.style.Theme2_Main_Light)

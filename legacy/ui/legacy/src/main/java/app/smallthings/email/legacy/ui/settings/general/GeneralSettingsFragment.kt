@@ -31,6 +31,7 @@ import androidx.preference.TwoStatePreference
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
 import androidx.work.WorkInfo
+import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.featureflag.FeatureFlagProvider
 import app.smallthings.email.core.featureflag.keys.GeneratedFeatureFlagKey
 import app.smallthings.email.core.preference.interaction.InteractionSettingsPreferenceManager
@@ -40,19 +41,24 @@ import app.smallthings.email.core.ui.nativeui.NativeNotice
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.job.LegacyMailJobManager
+import app.smallthings.email.legacy.mailstore.StorageFilesProviderFactory
 import app.smallthings.email.legacy.ui.BuildConfig
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.base.extensions.withArguments
 import app.smallthings.email.legacy.ui.observe
 import app.smallthings.email.legacy.ui.settings.notificationactions.NotificationActionsSettingsActivity
 import app.smallthings.email.legacy.ui.settings.remove
+import app.smallthings.email.legacy.view.ReaderImageStore
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
@@ -61,6 +67,8 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
     private val dataStore: GeneralSettingsDataStore by inject()
     private val interactionSettings: InteractionSettingsPreferenceManager by inject()
     private val networkSettings: NetworkSettingsPreferenceManager by inject()
+    private val accountManager: LegacyAccountManager by inject()
+    private val storageFiles: StorageFilesProviderFactory by inject()
     private val featureFlagProvider: FeatureFlagProvider by inject()
     private val jobManager: LegacyMailJobManager by inject()
 
@@ -326,7 +334,10 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
             }
         }
         if (rootKey == GeneralSettingsSection.Interactions.key) observeInteractionChoices()
-        if (rootKey == GeneralSettingsSection.Storage.key) observeImageCacheLimit()
+        if (rootKey == GeneralSettingsSection.Storage.key) {
+            observeImageCacheLimit()
+            showStorageUsage()
+        }
         if (BuildConfig.DEBUG && rootKey == PREFERENCE_SCREEN_DEBUGGING) setupDebugMenu()
     }
 
@@ -352,6 +363,27 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 interactionSettings.getConfigFlow().collect {
                     choices.forEach { refreshListChoice(it) }
+                }
+            }
+        }
+    }
+
+    private fun showStorageUsage() {
+        val preference = findPreference<StorageUsagePreference>("storage_usage") ?: return
+        val appContext = requireContext().applicationContext
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                ReaderImageStore.from(appContext).cacheRevisions.collectLatest {
+                    preference.usage = withContext(Dispatchers.IO) {
+                        val stores = try {
+                            accountManager.findAll().map { storageFiles.createStorageFilesProvider(it.id) }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            null
+                        }
+                        readStorageUsage(stores, ReaderImageStore.cacheDirectory(appContext))
+                    }
                 }
             }
         }
