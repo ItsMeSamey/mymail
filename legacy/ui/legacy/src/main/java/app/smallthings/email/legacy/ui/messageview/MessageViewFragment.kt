@@ -598,23 +598,47 @@ class MessageViewFragment :
 
     private class HeldViewportTraversal(
         private val view: View,
-        private val run: (HeldViewportTraversal) -> Unit,
+        private val ownsBoundsWake: (() -> Boolean)?,
+        private val finish: (registration: HeldViewportTraversal, reachedFrame: Boolean) -> Unit,
     ) : View.OnAttachStateChangeListener {
         private var frame: androidx.core.view.OneShotPreDrawListener? = null
         private var cancelled = false
+        private var layoutViewport: View? = null
+        private val boundsChanged = View.OnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
+            if (!cancelled && layoutViewport != null && (l != oldL || t != oldT || r != oldR || b != oldB)) {
+                stopWatchingBounds()
+                if (view.isAttachedToWindow) onViewAttachedToWindow(view)
+            }
+        }
 
-        fun start() {
+        private fun stopWatchingBounds() {
+            layoutViewport?.removeOnLayoutChangeListener(boundsChanged)
+            view.removeOnLayoutChangeListener(boundsChanged)
+            layoutViewport = null
+        }
+
+        fun start(afterLayoutOf: View?) {
+            if (afterLayoutOf != null) {
+                layoutViewport = afterLayoutOf
+                afterLayoutOf.addOnLayoutChangeListener(boundsChanged)
+                view.addOnLayoutChangeListener(boundsChanged)
+            }
             view.addOnAttachStateChangeListener(this)
             if (view.isAttachedToWindow) onViewAttachedToWindow(view)
         }
 
         override fun onViewAttachedToWindow(v: View) {
-            if (cancelled || frame != null) return
+            if (cancelled || frame != null || layoutViewport != null) return
+            if (ownsBoundsWake?.invoke() == false) {
+                cancel()
+                finish(this, false)
+                return
+            }
             lateinit var registration: androidx.core.view.OneShotPreDrawListener
             registration = androidx.core.view.OneShotPreDrawListener.add(view) {
                 if (!cancelled && frame === registration) {
                     cancel()
-                    run(this)
+                    finish(this, true)
                 }
             }
             frame = registration
@@ -628,22 +652,33 @@ class MessageViewFragment :
 
         fun cancel() {
             cancelled = true
+            stopWatchingBounds()
             view.removeOnAttachStateChangeListener(this)
             frame?.removeListener()
             frame = null
         }
     }
 
-    private fun awaitHeldViewport(view: View, action: () -> Unit) {
+    private fun cancelHeldViewportTraversal() {
+        heldViewportTraversal?.cancel()
+        heldViewportTraversal = null
+    }
+
+    private fun awaitHeldViewport(
+        view: View,
+        afterLayoutOf: View? = null,
+        ownsBoundsWake: (() -> Boolean)? = null,
+        action: () -> Unit,
+    ) {
         if (heldViewportTraversal != null) return
-        val registration = HeldViewportTraversal(view) { fired ->
+        val registration = HeldViewportTraversal(view, ownsBoundsWake) { fired, reachedFrame ->
             if (heldViewportTraversal === fired) {
                 heldViewportTraversal = null
-                action()
+                if (reachedFrame) action()
             }
         }
         heldViewportTraversal = registration
-        registration.start()
+        registration.start(afterLayoutOf)
     }
 
     internal fun cancelClaimedIdlePreview() {
@@ -790,8 +825,15 @@ class MessageViewFragment :
         fun matches(rect: android.graphics.Rect) = slot.left == rect.left && slot.top == rect.top &&
             slot.right == rect.right && viewport.height == rect.bottom
         fun waitForLayout() {
-            if (!ownsHeld() || attempts >= 3) return
-            awaitHeldViewport(slot) {
+            if (!ownsHeld()) return
+            val waitForBounds = attempts >= 3
+            if (waitForBounds && slot.width > 0 && viewport.height > slot.top) return
+            // No space for the body. Resume on a real slot/viewport resize without requesting more frames.
+            awaitHeldViewport(
+                slot, afterLayoutOf = if (waitForBounds) viewport else null,
+                ownsBoundsWake = if (waitForBounds) ::ownsHeld else null,
+            ) {
+                if (waitForBounds) attempts = 0
                 attempts++
                 if (ready()) {
                     if (!matches(bounds)) {
@@ -992,7 +1034,7 @@ class MessageViewFragment :
                 mount()
             } else {
                 // Envelope binding or a footer update may have a traversal outstanding. No lease is checked out yet.
-                awaitHeldViewport(root, ::mount)
+                awaitHeldViewport(root, action = ::mount)
             }
         }
         swipeJob = job
@@ -1050,8 +1092,7 @@ class MessageViewFragment :
     internal fun retireSwipeDocument() {
         cancelIdleNextPreview()
         claimedIdleBody = null
-        heldViewportTraversal?.cancel()
-        heldViewportTraversal = null
+        cancelHeldViewportTraversal()
         clearSwipeReset()
         cancelSwipeMountRetry?.invoke()
         swipeJob?.cancel()
@@ -1263,6 +1304,7 @@ class MessageViewFragment :
         val ownerView = view ?: return
         if (readerStartRequested) return
         cancelSwipeMountRetry?.invoke()
+        cancelHeldViewportTraversal()
         passiveBody?.stopWatchingViewport()
         val parent = parentFragment as? MessageViewContainerFragment
         val trace = parent?.traceFor(messageReference)
