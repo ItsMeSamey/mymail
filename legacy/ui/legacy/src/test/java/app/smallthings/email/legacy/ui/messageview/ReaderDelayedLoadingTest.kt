@@ -5831,6 +5831,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     @Test
     @Config(sdk = [28, 35])
     fun visibleRemainderRetryRoutesKeyboardAndAccessibilityToTheCurrentReader() = exercise(focusWindow = true) {
+        bindActualReaderViewEvents()
         val readable = openPartialHtml()
         val action = top.findViewById<NativeXmlButton>(R.id.download_remainder)
         prepareAction(action)
@@ -6073,6 +6074,14 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
             assertTrue(top.isAttachedToWindow)
             ReflectionHelpers.setField(reader, "messageTopView", top)
             ReflectionHelpers.setField(reader, "mView", top)
+        }
+
+        fun bindActualReaderViewEvents() {
+            // This manually hosted view bypasses the normal onCreateView initializer.
+            val selectedReader = top.isSelectedReader
+            ReflectionHelpers.callInstanceMethod<Unit>(reader, "initializeMessageTopView",
+                ReflectionHelpers.ClassParameter.from(MessageTopView::class.java, top))
+            top.isSelectedReader = selectedReader
         }
 
         fun startReader() {
