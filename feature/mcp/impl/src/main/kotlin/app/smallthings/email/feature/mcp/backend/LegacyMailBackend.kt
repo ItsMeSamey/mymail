@@ -25,6 +25,8 @@ import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /** Uses the same store, composer and command queue as the app. No remote contents are fetched implicitly. */
@@ -155,12 +157,15 @@ class LegacyMailBackend(
         if (!version.matches(VERSION) || index !in 0..MailAttachmentLimits.MAX_INDEX ||
             offset !in 0..MailAttachmentLimits.MAX_READ_BYTES || limit !in 1..MailAttachmentLimits.MAX_CHUNK_BYTES
         ) fail("invalid_attachment_reference")
+        val context = currentCoroutineContext()
         val account = account(access, key.accountId)
         localStores.getInstance(account.id).database.execute(true) {
             val resolved = resolve(account, key)
             val message = controller.loadMessage(account.id, key.folderId, resolved.uid)
             if (message.databaseId != key.messageId || revision(key, message) != version) fail("message_changed")
-            val page = codec.attachmentBytes(message, index, offset, limit, AttachmentSnapshotLocator(key, version, index))
+            val page = codec.attachmentBytes(message, index, offset, limit, AttachmentSnapshotLocator(key, version, index)) {
+                context.ensureActive()
+            }
             MailAttachmentPage(
                 key, version, index, page.attachment, offset, page.nextOffset, page.bytes, resolved.summary.subject,
                 if (access.bindReadSnapshot) readRevision(access, account, key, message, resolved.summary,
