@@ -111,10 +111,12 @@ object McpToolCatalog {
             account + mapOf("key" to identifier), setOf("key")),
         mail("settings.get", "Read the current effective value as a string. Use a key from settings.list in the same scope.",
             account + mapOf("key" to identifier), setOf("key")),
-        mail("settings.set", "Set one supported preference in the scope selected by account_id. Poll for acceptance and the effective value. Application preferences may flush asynchronously.",
+        mail("settings.set", "Set one supported preference in the scope selected by account_id. " +
+            "Poll for acceptance and the effective value. Application preferences may flush asynchronously. " +
+            "Changing subscribed_folders_only can refresh the server folder list. Changing account_check_frequency can reschedule sync.",
             account + mapOf("key" to identifier, "value" to string(2048, "Use settings.describe for accepted values. Send booleans and integers as strings, " +
                 "choices as exact tokens, and multi-choice as comma-separated tokens.")),
-            setOf("key", "value"), Capability.APPLICATION, destructive = true),
+            setOf("key", "value"), Capability.APPLICATION, destructive = true, openWorld = true),
         mail("navigation.open", "Request a screen or editor. Home/settings take no IDs, account_settings takes account_id, and folder/folder_settings also take folder_id. Message, reply, reply_all and draft take all three IDs. Android may require Email in the foreground.",
             key + mapOf("screen" to choice("home", "settings", "account_settings", "folder_settings", "folder", "message", "reply", "reply_all", "draft")),
             setOf("screen"), Capability.APPLICATION),

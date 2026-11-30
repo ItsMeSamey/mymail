@@ -376,6 +376,14 @@ class McpToolCodecTest {
     }
 
     @Test
+    fun settingsWriteAdvertisesPossibleServerSideEffects() {
+        val tool = McpToolCatalog.find("settings.set")!!
+        val annotations = tool.asJson()["annotations"] as Map<*, *>
+        assertEquals(true, annotations["openWorldHint"])
+        assertEquals(false, annotations["readOnlyHint"])
+    }
+
+    @Test
     fun catalogHasStrictSchemasAndNoRemoteApprovalTools() {
         assertEquals(35, McpToolCatalog.entries.size)
         assertEquals(listOf("connection.request", "connection.claim"),
