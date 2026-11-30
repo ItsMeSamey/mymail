@@ -9,6 +9,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import androidx.core.view.descendants
+import androidx.preference.Preference
 import androidx.preference.PreferenceGroup.PreferencePositionCallback
 import androidx.test.core.app.ApplicationProvider
 import app.smallthings.email.core.featureflag.FeatureFlagProvider
@@ -16,6 +17,7 @@ import app.smallthings.email.core.featureflag.FeatureFlagResult
 import app.smallthings.email.core.preference.network.NetworkSettingsPreferenceManager
 import app.smallthings.email.core.ui.theme.manager.ThemeManager
 import app.smallthings.email.legacy.LegacyMailRobolectricTest
+import app.smallthings.email.legacy.ReaderTestApp
 import app.smallthings.email.legacy.controller.push.PushController
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
@@ -134,6 +136,62 @@ class GeneralSettingsSearchRevealTest : LegacyMailRobolectricTest() {
         owner.save(owner.getConfig().copy(remoteImageCacheSizeMiB = 16))
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(64))
         assertEquals("16", choice.value)
+    }
+
+    @Test
+    @Config(application = ReaderTestApp::class)
+    fun nativeStorageRefreshRowDispatchesToTheResumedFragment() = withExpandedSettingsSearch { activity ->
+        val fragmentManager = activity.supportFragmentManager
+        activity.openSettingsSearchResult("remoteImageCacheSizeMiB", "storage_preferences")
+        fragmentManager.executePendingTransactions()
+        val target = fragmentManager.findFragmentById(R.id.generalSettingsContainer) as GeneralSettingsFragment
+        val key = "refresh_storage_usage"
+        val refresh = checkNotNull(target.findPreference<ReverbActionPreference>(key)) {
+            "Storage must expose a native refresh action"
+        }
+        assertTrue(refresh.isSelectable)
+        assertFalse(refresh.isPersistent)
+
+        val list = target.listView
+        val position = (list.adapter as PreferencePositionCallback).getPreferenceAdapterPosition(key)
+        assertTrue(position >= 0)
+        list.scrollToPosition(position)
+        val looper = shadowOf(Looper.getMainLooper())
+        fun visibleRow(): NativeSettingsRow? {
+            val holder = list.findViewHolderForAdapterPosition(position) ?: return null
+            return (holder.itemView as ViewGroup).descendants.filterIsInstance<NativeSettingsRow>()
+                .singleOrNull { it.isShown && it.getGlobalVisibleRect(Rect()) }
+        }
+
+        var row = visibleRow()
+        repeat(25) {
+            if (row == null || refresh.onPreferenceClickListener == null) {
+                looper.idleFor(Duration.ofMillis(16))
+                row = visibleRow()
+            }
+        }
+        val action = checkNotNull(row) { "The refresh action must be visible after scrolling" }
+        assertTrue(action.isEnabled && action.isFocusable)
+        assertEquals(refresh.title.toString(), action.titleView.text.toString())
+        assertTrue(action.contentDescription.toString().contains(refresh.title.toString()))
+
+        val listener = checkNotNull(refresh.onPreferenceClickListener) {
+            "The resumed Storage fragment must own refresh"
+        }
+        var admitted = false
+        refresh.onPreferenceClickListener = Preference.OnPreferenceClickListener { clicked ->
+            admitted = listener.onPreferenceClick(clicked)
+            admitted
+        }
+        try {
+            assertTrue(action.performClick())
+            assertTrue("The native row must dispatch to the Fragment refresh owner", admitted)
+        } finally {
+            refresh.onPreferenceClickListener = listener
+        }
+
+        fragmentManager.beginTransaction().hide(target).commitNow()
+        assertFalse("A hidden Storage fragment must reject a stale refresh action", listener.onPreferenceClick(refresh))
     }
 
     private fun withExpandedSettingsSearch(runTest: (GeneralSettingsActivity) -> Unit) {

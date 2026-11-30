@@ -12,6 +12,13 @@ import java.nio.file.attribute.BasicFileAttributes
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 internal data class StorageUsage(
     val mailDatabases: Long?,
@@ -19,6 +26,65 @@ internal data class StorageUsage(
     val remoteImages: Long?,
 ) {
     val categoryBytes: List<Long?> get() = listOf(mailDatabases, attachments, remoteImages)
+}
+
+internal data class StorageUsageReport(
+    val usage: StorageUsage? = null,
+    val updatedAtMillis: Long? = null,
+    val refreshFailed: Boolean = false,
+) {
+    fun complete(measurement: StorageUsage, completedAtMillis: Long): StorageUsageReport {
+        if (measurement.categoryBytes.all { it != null }) {
+            return StorageUsageReport(measurement, completedAtMillis)
+        }
+        // Prefer a newer partial reading only when it still includes all previously readable categories.
+        // Keeping the readings together prevents the chart from combining different scans.
+        val previous = usage?.takeIf { snapshot ->
+            snapshot.categoryBytes.zip(measurement.categoryBytes).any { (before, after) ->
+                before != null && after == null
+            }
+        }
+        return copy(usage = previous ?: measurement, refreshFailed = true)
+    }
+}
+
+/** One screen's refresh requests and last report. Its resumed view owns collection. */
+internal class StorageUsageRefresh {
+    private val requests = MutableStateFlow(0L)
+    private val hidden = MutableStateFlow(false)
+    private val collection = Mutex()
+    private var report = StorageUsageReport()
+
+    fun setHidden(hidden: Boolean) {
+        this.hidden.value = hidden
+    }
+
+    fun request(): Boolean {
+        if (hidden.value) return false
+        requests.update { it + 1 }
+        return true
+    }
+
+    suspend fun collect(
+        cacheRevisions: StateFlow<Long>,
+        read: suspend () -> StorageUsage,
+        show: (report: StorageUsageReport, calculating: Boolean) -> Unit,
+    ) = collection.withLock {
+        combine(cacheRevisions, requests, hidden) { revision, request, hidden ->
+            if (hidden) null else revision to request
+        }.collectLatest { stamp ->
+            if (stamp == null) return@collectLatest
+            val (revision, request) = stamp
+            show(report, true)
+            val usage = read()
+            coroutineContext.ensureActive()
+            // A newer state can arrive before combine has dispatched it to collectLatest.
+            if (!hidden.value && revision == cacheRevisions.value && request == requests.value) {
+                report = report.complete(usage, System.currentTimeMillis())
+                show(report, false)
+            }
+        }
+    }
 }
 
 internal suspend fun readStorageUsage(stores: List<StorageFilesProvider>?, remoteImages: File): StorageUsage {

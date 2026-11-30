@@ -3,12 +3,14 @@ package app.smallthings.email.legacy.ui.settings.general
 import android.animation.ValueAnimator
 import android.content.ActivityNotFoundException
 import android.content.ContentResolver
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.format.DateFormat
 import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
@@ -51,12 +53,12 @@ import app.smallthings.email.legacy.ui.settings.remove
 import app.smallthings.email.legacy.view.ReaderImageStore
 import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.inject
@@ -76,6 +78,7 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
     private var currentUiState: GeneralSettingsUiState? = null
     private var snackbar: NativeNotice? = null
     private var dropdowns: ReverbDropdownOwner? = null
+    private val storageUsageRefresh = StorageUsageRefresh()
     private var choiceSheet: ReverbPreferenceSheet? = null
     private var choiceKey: String? = null
     private var choiceDraft: Set<String>? = null
@@ -247,7 +250,8 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
                 val current = getItem(position) ?: return
                 fun samePanel(other: Preference?): Boolean =
                     other != null && other.parent === current.parent &&
-                        other.layoutResource == R.layout.preference_reverb && other !is PreferenceCategory
+                        other.layoutResource == R.layout.preference_reverb && other !is PreferenceCategory &&
+                        other !is StorageUsagePreference
                 val previous = if (position > 0) getItem(position - 1) else null
                 val next = if (position + 1 < itemCount) getItem(position + 1) else null
                 bindNativePreferenceEdges(holder, first = !samePanel(previous), last = !samePanel(next))
@@ -297,6 +301,11 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
         outState.putString(CHOICE_KEY, choiceKey)
         choiceDraft?.let { outState.putStringArrayList(CHOICE_DRAFT, ArrayList(it)) }
         super.onSaveInstanceState(outState)
+    }
+
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        storageUsageRefresh.setHidden(hidden)
     }
 
     override fun onPause() {
@@ -370,23 +379,54 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
 
     private fun showStorageUsage() {
         val preference = findPreference<StorageUsagePreference>("storage_usage") ?: return
+        val refresh = findPreference<Preference>("refresh_storage_usage") ?: return
+        val owner = viewLifecycleOwner
         val appContext = requireContext().applicationContext
-        viewLifecycleOwner.lifecycleScope.launch {
-            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                ReaderImageStore.from(appContext).cacheRevisions.collectLatest {
-                    preference.usage = withContext(Dispatchers.IO) {
-                        val stores = try {
-                            accountManager.findAll().map { storageFiles.createStorageFilesProvider(it.id) }
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) {
-                            null
+        storageUsageRefresh.setHidden(isHidden)
+
+        owner.lifecycleScope.launch {
+            owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                val listener = Preference.OnPreferenceClickListener {
+                    owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && storageUsageRefresh.request()
+                }
+                refresh.onPreferenceClickListener = listener
+                try {
+                    storageUsageRefresh.collect(
+                        cacheRevisions = ReaderImageStore.from(appContext).cacheRevisions,
+                        read = { measureStorageUsage(appContext) },
+                    ) { report, calculating ->
+                        preference.usage = report.usage
+                        val updated = report.updatedAtMillis?.let { time ->
+                            val date = Date(time)
+                            getString(
+                                R.string.email_storage_updated,
+                                DateFormat.getMediumDateFormat(appContext).format(date),
+                                DateFormat.getTimeFormat(appContext).format(date),
+                            )
                         }
-                        readStorageUsage(stores, ReaderImageStore.cacheDirectory(appContext))
+                        val status = when {
+                            calculating -> getString(R.string.email_storage_calculating)
+                            report.refreshFailed -> getString(R.string.email_storage_refresh_failed)
+                            else -> null
+                        }
+                        refresh.summary = listOfNotNull(status, updated).joinToString("\n")
                     }
+                } finally {
+                    if (refresh.onPreferenceClickListener === listener) refresh.onPreferenceClickListener = null
                 }
             }
         }
+    }
+
+    private suspend fun measureStorageUsage(appContext: Context) = withContext(Dispatchers.IO) {
+        val stores = try {
+            accountManager.findAll().map { storageFiles.createStorageFilesProvider(it.id) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+        readStorageUsage(stores, ReaderImageStore.cacheDirectory(appContext))
     }
 
     private fun observeImageCacheLimit() {
