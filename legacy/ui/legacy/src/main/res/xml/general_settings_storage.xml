@@ -8,6 +8,15 @@
     app:settingsSearchIgnore="true"
     >
 
+    <app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory
+        android:title="@string/email_storage_usage"
+        >
+        <app.smallthings.email.legacy.ui.settings.general.StorageUsagePreference
+            android:key="storage_usage"
+            android:selectable="false"
+            />
+    </app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory>
+
     <app.smallthings.email.legacy.ui.settings.general.ReverbDropdownPreference
         android:key="remoteImageCacheSizeMiB"
         android:title="@string/remote_image_cache_size_label"

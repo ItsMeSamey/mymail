@@ -14,8 +14,9 @@ import app.smallthings.email.legacy.ui.R
 import smallthingz.ui.common.DropdownContent
 import smallthingz.ui.common.DropdownField
 import smallthingz.ui.components.*
-import smallthingz.ui.text.NativeTypographyRole
-import smallthingz.ui.text.view.ParagraphView
+import smallthingz.ui.common.ToggleState
+import smallthingz.ui.reverb.ReverbDesign
+import smallthingz.ui.reverb.settings.ReverbSettingsToggle
 
 /** Preference continues to own persisted values, dependencies, validation and search identity. */
 open class ReverbListPreference @JvmOverloads constructor(
@@ -174,9 +175,7 @@ private class ReverbPreferenceContent(
     private var edges = NativeGroupEdges(first = true, last = true)
     private var group: NativeGroupLayout? = null
     private var action: NativeSettingsRow? = null
-    private var toggle: NativeToggleRow? = null
-    private var title: ParagraphView? = null
-    private var detail: ParagraphView? = null
+    private var toggle: ReverbSettingsToggle? = null
     private var segments: NativeSegmentedControl? = null
     private var target: ReverbSegmentedTouchTarget? = null
     private var dropdownOwner: ReverbDropdownOwner? = null
@@ -198,7 +197,7 @@ private class ReverbPreferenceContent(
         }?.dropdownContent()
         val kind = when {
             forceAction -> "action"
-            next is TwoStatePreference -> if (next.summary.isNullOrEmpty()) "toggle" else "toggle_detail"
+            next is TwoStatePreference -> "toggle"
             dropdownContent != null -> "dropdown"
             choice != null && !useDropdown -> "segments"
             choice != null -> "read_only"
@@ -235,20 +234,12 @@ private class ReverbPreferenceContent(
         val container = ui.appearance.groupSurfaces.settingsGroup.create(context)
         group = container
         val control: View = when (kind) {
-            "toggle", "toggle_detail" -> {
-                val label = ParagraphView(context, ui.appearance.typography[NativeTypographyRole.BODY_LARGE],
-                    ui.textDensity, ui.fontResolver, ui.colors.ink).also { title = it }
-                val summary = if (kind == "toggle_detail") {
-                    ParagraphView(context, ui.appearance.typography[NativeTypographyRole.BODY_MEDIUM],
-                        ui.textDensity, ui.fontResolver, ui.colors.muted).also { detail = it }
-                } else null
-                NativeToggleRow(context, label, summary, NativeMaterialSwitchView(context, ui.colors),
-                    onChanged = {
-                        // The Preference owns toggle order, change veto and specialized click listeners.
-                        dispatchPreferenceClick()
-                        paint()
-                    }).also { toggle = it }
-            }
+            "toggle" -> ReverbSettingsToggle(context, toggleTheme(),
+                (preference as TwoStatePreference).toggleState()) {
+                // Preference owns persistence, vetoes and specialized click listeners.
+                dispatchPreferenceClick()
+                paint()
+            }.also { toggle = it }.view
             "dropdown" -> {
                 checkNotNull(dropdownOwner).field(context, checkNotNull(dropdownContent), onSelected = ::selectChoice)
                     .also { dropdown = it }.view
@@ -278,6 +269,11 @@ private class ReverbPreferenceContent(
         addView(container, LayoutParams(-1, -2))
     }
 
+    private fun toggleTheme() = ReverbDesign.windowTheme(ui.textDensity, ui.fontResolver, ui.colors)
+
+    private fun TwoStatePreference.toggleState() =
+        ToggleState(title?.toString().orEmpty(), isChecked, isEnabled, summary?.toString()?.takeIf { it.isNotEmpty() })
+
     private fun bindPanel() {
         val layout = ui.appearance.settingsSelectors.retentionSection
         val side = (layout.sideInsetDp * ui.textDensity.density).toInt()
@@ -293,22 +289,10 @@ private class ReverbPreferenceContent(
         if (appearanceChanged) {
             group?.let { ui.appearance.groupSurfaces.settingsGroup.bind(it, ui.colors) }
             bindPanel()
-            title?.setTypography(ui.appearance.typography[NativeTypographyRole.BODY_LARGE], ui.textDensity, ui.fontResolver)
-            title?.animateTextColor(ui.colors.ink)
-            detail?.setTypography(ui.appearance.typography[NativeTypographyRole.BODY_MEDIUM], ui.textDensity, ui.fontResolver)
-            detail?.animateTextColor(ui.colors.muted)
             action?.applyPalette(ui.colors.settingsControls)
         }
         isEnabled = selected.isEnabled
-        title?.apply {
-            setText(selected.title?.toString().orEmpty())
-        }
-        detail?.apply {
-            setText(selected.summary?.toString().orEmpty())
-            visibility = if (selected.summary.isNullOrEmpty()) View.GONE else View.VISIBLE
-        }
-        if (selected is TwoStatePreference) toggle?.bindToggle(selected.isChecked, selected.isEnabled,
-            ui.colors, ui.textDensity.density)
+        if (selected is TwoStatePreference) toggle?.bind(selected.toggleState(), toggleTheme())
         action?.apply {
             when (currentKind) {
                 "segments" -> bind(selected.title ?: "", icon = selected.icon)
@@ -424,7 +408,7 @@ private class ReverbPreferenceContent(
         dropdown?.close()
         toggle?.close()
         target = null; segments = null; dropdown = null; toggle = null
-        title = null; detail = null; action = null; group = null
+        action = null; group = null
         removeAllViews()
     }
 }

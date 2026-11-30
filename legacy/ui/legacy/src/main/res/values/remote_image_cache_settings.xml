@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="email_storage_preferences">Storage</string>
+    <string name="email_storage_usage">Mail storage usage</string>
+    <string name="email_storage_mail_database">Mail databases</string>
+    <string name="email_storage_attachments">Downloaded attachments</string>
+    <string name="email_storage_remote_images">Remote image cache</string>
+    <string name="email_storage_calculating">Calculating…</string>
+    <string name="email_storage_unavailable">Unavailable</string>
+    <string name="email_storage_size_and_share">%1$s · %2$s</string>
     <string name="remote_image_cache_size_label">Remote image cache limit</string>
     <string-array name="remote_image_cache_size_entries">
         <item>16 MiB</item>

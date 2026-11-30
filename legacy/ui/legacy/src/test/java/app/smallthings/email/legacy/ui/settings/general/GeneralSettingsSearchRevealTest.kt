@@ -119,6 +119,9 @@ class GeneralSettingsSearchRevealTest : LegacyMailRobolectricTest() {
         activity.openSettingsSearchResult(key, "storage_preferences")
         activity.supportFragmentManager.executePendingTransactions()
         val target = activity.supportFragmentManager.findFragmentById(R.id.generalSettingsContainer) as GeneralSettingsFragment
+        val usage = checkNotNull(target.findPreference<StorageUsagePreference>("storage_usage"))
+        assertFalse(usage.isSelectable)
+        assertFalse(usage.isPersistent)
         val choice = checkNotNull(target.findPreference<ReverbDropdownPreference>(key))
         assertEquals(activity.getString(R.string.email_storage_preferences), target.preferenceScreen.title)
         assertEquals(listOf("16", "32", "64", "128", "256"), choice.entryValues.map(CharSequence::toString))
