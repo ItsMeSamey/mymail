@@ -3854,6 +3854,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    @Config(sdk = [28, 35])
     fun attachedHeaderOwnsParticipantChromeAndPreservesActionPadding() = exercise {
         val parent = LinearLayout(host)
         host.setContentView(parent)
@@ -5427,6 +5428,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    @Config(sdk = [28, 35])
     fun zeroHeightWindowForProvenPlainTextWaitsForItsBodyBeforePreparingNeighbors() = exercise {
         startReader()
         callbacks.onMessageDataLoadFinished(localMessage)
@@ -5441,6 +5443,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    @Config(sdk = [28, 35])
     fun emptyWindowWithoutProseEvidenceKeepsItsNeighborPreparation() = exercise {
         startReader()
         callbacks.onMessageDataLoadFinished(localMessage)

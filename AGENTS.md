@@ -169,7 +169,8 @@ User instructions take precedence over inherited upstream conventions.
 Email remains 0.1.0, version code 4. The verification documents below record the
 actual installed revision, artifact identity and bounded build/device results.
 Keep each result attached to the revision and variant that produced it.
-GitHub's default and only remote branch is main. Former tips have archive tags.
+GitHub's default and only development branch is main. Historical checkpoint refs
+and source snapshots are retained outside tracked source.
 The historical ART serialization replay requires a producer APK and
 compiled verifier that were absent from the available checkout artifacts.
 
