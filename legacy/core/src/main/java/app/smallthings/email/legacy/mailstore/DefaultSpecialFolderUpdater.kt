@@ -64,11 +64,9 @@ class DefaultSpecialFolderUpdater(
                 account = updateInbox(account, folders)
 
                 if (!account.isPop3()) {
-                    account = updateSpecialFolderSynchronous(account, FolderType.ARCHIVE, folders)
-                    account = updateSpecialFolderSynchronous(account, FolderType.DRAFTS, folders)
-                    account = updateSpecialFolderSynchronous(account, FolderType.SENT, folders)
-                    account = updateSpecialFolderSynchronous(account, FolderType.SPAM, folders)
-                    account = updateSpecialFolderSynchronous(account, FolderType.TRASH, folders)
+                    for (type in SELECTABLE_FOLDER_TYPES) {
+                        account = updateSpecialFolderSynchronous(account, type, folders)
+                    }
                 }
 
                 account = removeImportedSpecialFoldersData(account)
@@ -110,14 +108,15 @@ class DefaultSpecialFolderUpdater(
         type: FolderType,
         folders: List<RemoteFolder>,
     ): LegacyAccount {
-        val selection = getSpecialFolderSelection(account, type)
-        val manualRoles = listOf(FolderType.ARCHIVE, FolderType.DRAFTS, FolderType.SENT, FolderType.SPAM, FolderType.TRASH)
-            .filter { it != type && getSpecialFolderSelection(account, it) == SpecialFolderSelection.MANUAL }
-        val reservedIds = manualRoles.mapNotNull { getSpecialFolderId(account, it) }
-        val reservedServerIds = manualRoles.mapNotNull { getImportedSpecialFolderServerId(account, it) }
+        val assignment = account.specialFolderAssignment(type)
+        val selection = assignment.selection
+        val manualChoices = SELECTABLE_FOLDER_TYPES.filter { it != type }.map(account::specialFolderAssignment)
+            .filter { it.selection == SpecialFolderSelection.MANUAL }
+        val reservedIds = manualChoices.mapNotNull { it.folderId }
+        val reservedServerIds = manualChoices.mapNotNull { it.importedServerId }
         fun availableForAutomatic(folder: RemoteFolder) = folder.id !in reservedIds && folder.serverId !in reservedServerIds
 
-        val importedServerId = getImportedSpecialFolderServerId(account, type)
+        val importedServerId = assignment.importedServerId
         if (importedServerId != null) {
             val folder = folders.firstOrNull { it.serverId == importedServerId }
             if (folder != null && (selection == SpecialFolderSelection.MANUAL || availableForAutomatic(folder))) {
@@ -134,7 +133,7 @@ class DefaultSpecialFolderUpdater(
             }
 
             SpecialFolderSelection.MANUAL -> {
-                val selectedId = getSpecialFolderId(account, type)
+                val selectedId = assignment.folderId
                 if (selectedId != null && folders.none { it.id == selectedId }) {
                     val specialFolder = automaticFolder()
                     setSpecialFolderSynchronous(account, type, specialFolder?.id, SpecialFolderSelection.AUTOMATIC)
@@ -143,33 +142,6 @@ class DefaultSpecialFolderUpdater(
                 }
             }
         }
-    }
-
-    private fun getSpecialFolderSelection(account: LegacyAccount, type: FolderType) = when (type) {
-        FolderType.ARCHIVE -> account.archiveFolderSelection
-        FolderType.DRAFTS -> account.draftsFolderSelection
-        FolderType.SENT -> account.sentFolderSelection
-        FolderType.SPAM -> account.spamFolderSelection
-        FolderType.TRASH -> account.trashFolderSelection
-        else -> throw AssertionError("Unsupported: $type")
-    }
-
-    private fun getSpecialFolderId(account: LegacyAccount, type: FolderType): Long? = when (type) {
-        FolderType.ARCHIVE -> account.archiveFolderId
-        FolderType.DRAFTS -> account.draftsFolderId
-        FolderType.SENT -> account.sentFolderId
-        FolderType.SPAM -> account.spamFolderId
-        FolderType.TRASH -> account.trashFolderId
-        else -> throw AssertionError("Unsupported: $type")
-    }
-
-    private fun getImportedSpecialFolderServerId(account: LegacyAccount, type: FolderType): String? = when (type) {
-        FolderType.ARCHIVE -> account.importedArchiveFolder
-        FolderType.DRAFTS -> account.importedDraftsFolder
-        FolderType.SENT -> account.importedSentFolder
-        FolderType.SPAM -> account.importedSpamFolder
-        FolderType.TRASH -> account.importedTrashFolder
-        else -> throw AssertionError("Unsupported: $type")
     }
 
     override fun setSpecialFolder(type: FolderType, folderId: Long?, selection: SpecialFolderSelection) {
@@ -195,7 +167,7 @@ class DefaultSpecialFolderUpdater(
                 if (visibility is Outcome.Failure) throwFolderSaveFailure(visibility.error)
             }
             accountManager.updateSync(accountId) { latestAccount ->
-                latestAccount.withSpecialFolder(type, folderId, selection)
+                latestAccount.withSpecialFolderAssignment(type, SpecialFolderAssignment(folderId, selection))
             } ?: throw LegacyAccountNotFoundException(accountId)
         }
     }
@@ -206,57 +178,14 @@ class DefaultSpecialFolderUpdater(
         folderId: Long?,
         selection: SpecialFolderSelection,
     ): LegacyAccount {
-        if (getSpecialFolderId(account, type) == folderId && getSpecialFolderSelection(account, type) == selection) {
-            return account
+        val previous = account.specialFolderAssignment(type)
+        val assignment = SpecialFolderAssignment(folderId, selection)
+        if (previous == assignment) return account
+        if (folderId != null && (folderId != previous.folderId || selection != previous.selection)) {
+            makeFolderVisible(folderId)
         }
-        val updatedAccount = account.withSpecialFolder(type, folderId, selection)
-        if (folderId != null) makeFolderVisible(folderId)
-        return updatedAccount
+        return account.withSpecialFolderAssignment(type, assignment)
     }
-
-    private fun LegacyAccount.withSpecialFolder(
-        type: FolderType,
-        folderId: Long?,
-        selection: SpecialFolderSelection,
-    ): LegacyAccount =
-        when (type) {
-            FolderType.ARCHIVE -> {
-                copy(
-                    archiveFolderId = folderId,
-                    archiveFolderSelection = selection,
-                )
-            }
-
-            FolderType.DRAFTS -> {
-                copy(
-                    draftsFolderId = folderId,
-                    draftsFolderSelection = selection,
-                )
-            }
-
-            FolderType.SENT -> {
-                copy(
-                    sentFolderId = folderId,
-                    sentFolderSelection = selection,
-                )
-            }
-
-            FolderType.SPAM -> {
-                copy(
-                    spamFolderId = folderId,
-                    spamFolderSelection = selection,
-                )
-            }
-
-            FolderType.TRASH -> {
-                copy(
-                    trashFolderId = folderId,
-                    trashFolderSelection = selection,
-                )
-            }
-
-            else -> throw AssertionError("Unsupported: $type")
-        }
 
     private suspend fun makeFolderVisible(folderId: Long): Outcome<Unit, FolderError> =
         folderDetailsRepository.update(accountId, PartialUpdatableFolderDetails(folderId = folderId, visible = true))
@@ -343,27 +272,13 @@ private class AccountField<T>(
     }
 }
 
-// A folder ID and its selection mode belong together, so they are copied as one setting
+private val SELECTABLE_FOLDER_TYPES = listOf(
+    FolderType.ARCHIVE, FolderType.DRAFTS, FolderType.SENT, FolderType.SPAM, FolderType.TRASH,
+)
+
+// Compare the imported server ID together with the resolved ID and selection mode when merging a refresh.
 private val SPECIAL_FOLDER_FIELDS: List<AccountField<*>> = listOf(
     AccountField({ it.inboxFolderId }) { copy(inboxFolderId = it) },
-    AccountField({ it.archiveFolderId to it.archiveFolderSelection }) {
-        copy(archiveFolderId = it.first, archiveFolderSelection = it.second)
-    },
-    AccountField({ it.draftsFolderId to it.draftsFolderSelection }) {
-        copy(draftsFolderId = it.first, draftsFolderSelection = it.second)
-    },
-    AccountField({ it.sentFolderId to it.sentFolderSelection }) {
-        copy(sentFolderId = it.first, sentFolderSelection = it.second)
-    },
-    AccountField({ it.spamFolderId to it.spamFolderSelection }) {
-        copy(spamFolderId = it.first, spamFolderSelection = it.second)
-    },
-    AccountField({ it.trashFolderId to it.trashFolderSelection }) {
-        copy(trashFolderId = it.first, trashFolderSelection = it.second)
-    },
-    AccountField({ it.importedArchiveFolder }) { copy(importedArchiveFolder = it) },
-    AccountField({ it.importedDraftsFolder }) { copy(importedDraftsFolder = it) },
-    AccountField({ it.importedSentFolder }) { copy(importedSentFolder = it) },
-    AccountField({ it.importedSpamFolder }) { copy(importedSpamFolder = it) },
-    AccountField({ it.importedTrashFolder }) { copy(importedTrashFolder = it) },
-)
+) + SELECTABLE_FOLDER_TYPES.map { type ->
+    AccountField({ it.specialFolderAssignment(type) }) { withSpecialFolderAssignment(type, it) }
+}

@@ -19,7 +19,11 @@ import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.android.account.MessageFormat
 import app.smallthings.email.core.android.account.QuoteStyle
 import app.smallthings.email.core.android.account.ShowPictures
+import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.feature.mail.folder.api.SpecialFolderSelection
+import app.smallthings.email.legacy.mailstore.SpecialFolderAssignment
+import app.smallthings.email.legacy.mailstore.specialFolderAssignment
+import app.smallthings.email.legacy.mailstore.withSpecialFolderAssignment
 import app.smallthings.email.feature.notification.NotificationLight
 import app.smallthings.email.feature.notification.NotificationSettings
 import app.smallthings.email.feature.notification.NotificationVibration
@@ -191,11 +195,11 @@ class AccountSettingsDataStore(
                 else loadSpecialFolder(account.autoExpandFolderId, SpecialFolderSelection.MANUAL)
             }
 
-            "archive_folder" -> loadSpecialFolder(account.archiveFolderId, account.archiveFolderSelection)
-            "drafts_folder" -> loadSpecialFolder(account.draftsFolderId, account.draftsFolderSelection)
-            "sent_folder" -> loadSpecialFolder(account.sentFolderId, account.sentFolderSelection)
-            "spam_folder" -> loadSpecialFolder(account.spamFolderId, account.spamFolderSelection)
-            "trash_folder" -> loadSpecialFolder(account.trashFolderId, account.trashFolderSelection)
+            "archive_folder" -> loadSpecialFolder(FolderType.ARCHIVE)
+            "drafts_folder" -> loadSpecialFolder(FolderType.DRAFTS)
+            "sent_folder" -> loadSpecialFolder(FolderType.SENT)
+            "spam_folder" -> loadSpecialFolder(FolderType.SPAM)
+            "trash_folder" -> loadSpecialFolder(FolderType.TRASH)
             "account_combined_vibration" -> getCombinedVibrationValue()
             "account_remote_search_num_results" -> account.remoteSearchNumResults.toString()
             "account_ringtone" -> account.notificationSettings.ringtone.takeIf { account.notificationSettings.isRingEnabled }
@@ -232,26 +236,11 @@ class AccountSettingsDataStore(
                 if (value == FolderListPreference.PENDING_IMPORTED_FOLDER_VALUE) return
                 updateValue { it.copy(autoExpandFolderId = extractFolderId(value), importedAutoExpandFolder = null) }
             }
-            "archive_folder" -> saveSpecialFolderSelection(value) { folderId, selection ->
-                updateValue { it.copy(archiveFolderId = folderId, archiveFolderSelection = selection) }
-            }
-
-            "drafts_folder" -> saveSpecialFolderSelection(value) { folderId, selection ->
-                updateValue { it.copy(draftsFolderId = folderId, draftsFolderSelection = selection) }
-            }
-
-            "sent_folder" -> saveSpecialFolderSelection(value) { folderId, selection ->
-                updateValue { it.copy(sentFolderId = folderId, sentFolderSelection = selection) }
-            }
-
-            "spam_folder" -> saveSpecialFolderSelection(value) { folderId, selection ->
-                updateValue { it.copy(spamFolderId = folderId, spamFolderSelection = selection) }
-            }
-
-            "trash_folder" -> saveSpecialFolderSelection(value) { folderId, selection ->
-                updateValue { it.copy(trashFolderId = folderId, trashFolderSelection = selection) }
-            }
-
+            "archive_folder" -> saveSpecialFolderSelection(FolderType.ARCHIVE, value)
+            "drafts_folder" -> saveSpecialFolderSelection(FolderType.DRAFTS, value)
+            "sent_folder" -> saveSpecialFolderSelection(FolderType.SENT, value)
+            "spam_folder" -> saveSpecialFolderSelection(FolderType.SPAM, value)
+            "trash_folder" -> saveSpecialFolderSelection(FolderType.TRASH, value)
             "account_combined_vibration" -> setCombinedVibrationValue(value)
             "account_remote_search_num_results" -> updateValue { it.copy(remoteSearchNumResults = value.toInt()) }
             "account_ringtone" -> setNotificationSound(value)
@@ -408,10 +397,8 @@ class AccountSettingsDataStore(
         return if (folderValue == FolderListPreference.NO_FOLDER_VALUE) null else folderValue.toLongOrNull()
     }
 
-    private fun saveSpecialFolderSelection(
-        preferenceValue: String,
-        specialFolderSetter: (Long?, SpecialFolderSelection) -> Unit,
-    ) {
+    private fun saveSpecialFolderSelection(type: FolderType, preferenceValue: String) {
+        if (preferenceValue == FolderListPreference.PENDING_IMPORTED_FOLDER_VALUE) return
         val specialFolder = extractFolderId(preferenceValue)
 
         val specialFolderSelection = if (preferenceValue.startsWith(FolderListPreference.AUTOMATIC_PREFIX)) {
@@ -420,7 +407,14 @@ class AccountSettingsDataStore(
             SpecialFolderSelection.MANUAL
         }
 
-        specialFolderSetter(specialFolder, specialFolderSelection)
+        val assignment = SpecialFolderAssignment(specialFolder, specialFolderSelection)
+        updateValue { it.withSpecialFolderAssignment(type, assignment) }
+    }
+
+    private fun loadSpecialFolder(type: FolderType): String {
+        val assignment = account.specialFolderAssignment(type)
+        if (assignment.importedServerId != null) return FolderListPreference.PENDING_IMPORTED_FOLDER_VALUE
+        return loadSpecialFolder(assignment.folderId, assignment.selection)
     }
 
     private fun loadSpecialFolder(specialFolderId: Long?, specialFolderSelection: SpecialFolderSelection): String {
