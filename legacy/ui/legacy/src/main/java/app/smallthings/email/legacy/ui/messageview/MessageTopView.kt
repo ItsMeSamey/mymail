@@ -2,6 +2,7 @@ package app.smallthings.email.legacy.ui.messageview
 
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Paint
 import android.graphics.drawable.Drawable
 import android.os.Parcel
 import android.os.Parcelable
@@ -177,6 +178,7 @@ class MessageTopView(
     private var bindingFooterBody = false
     private var compactRequested = false
     private var compactActions = false
+    private val headerFontMetrics = Paint.FontMetricsInt()
     private var measuredFooterWidth = -1
     private var measuredActionsHeight = 0
     private var footer: ReaderActionStrip? = null
@@ -372,8 +374,8 @@ class MessageTopView(
         val date = header.findViewById<TextView>(R.id.date)
         val recipients = header.findViewById<TextView>(R.id.recipient_names)
         fun textHeight(text: TextView, lines: Int): Int {
-            val metrics = text.paint.fontMetricsInt
-            return metrics.bottom - metrics.top + (lines - 1) * text.lineHeight +
+            text.paint.getFontMetricsInt(headerFontMetrics)
+            return headerFontMetrics.bottom - headerFontMetrics.top + (lines - 1) * text.lineHeight +
                 text.compoundPaddingTop + text.compoundPaddingBottom
         }
         // Allow the full collapsed subject and stacked metadata before the index or envelope arrives.
@@ -381,9 +383,11 @@ class MessageTopView(
         val measuredTitle = if (header.visibility == GONE) 0 else (subject.parent as View).measuredHeight
         val titleRow = maxOf(measuredTitle, textHeight(subject, 3))
         val metadata = maxOf(textHeight(from, 1), textHeight(recipients, 1)) + textHeight(date, 2)
-        val badge = header.findViewById<View>(R.id.account_name)
-        val badgeRoom = if (showAccountIndicator) maxOf(badge?.measuredHeight ?: 0, textHeight(recipients, 1)) +
-            (20 * resources.displayMetrics.density).toInt() else 0
+        val badgeRoom = if (showAccountIndicator) {
+            val badge = header.findViewById<View>(R.id.account_name)
+            maxOf(badge?.measuredHeight ?: 0, textHeight(recipients, 1)) +
+                (20 * resources.displayMetrics.density).toInt()
+        } else 0
         val measuredHeader = if (header.visibility == GONE) 0 else header.measuredHeight
         val headerRoom = maxOf(measuredHeader, titleRow + metadata + badgeRoom)
         val line = findViewById<TextView>(R.id.reader_pending_body_cover).lineHeight
@@ -1129,11 +1133,12 @@ class MessageTopView(
         showContent()
         isShowingProgress = false
         clearRemainderError()
-        val column = viewAnimator.parent as ViewGroup
+        val bodySlot = findViewById<View>(R.id.reader_body_slot)
+        val column = bodySlot.parent as ViewGroup
         val pane = LayoutInflater.from(context).inflate(R.layout.reader_load_failure, column, false)
         pane.findViewById<NativeXmlTextView>(R.id.reader_load_failure_message).setText(reason)
         pane.findViewById<View>(R.id.reader_load_failure_retry).visibility = GONE
-        column.addView(pane, column.indexOfChild(viewAnimator) + 1)
+        column.addView(pane, column.indexOfChild(bodySlot) + 1)
         remainderError = pane
         enableDownloadButton()
     }

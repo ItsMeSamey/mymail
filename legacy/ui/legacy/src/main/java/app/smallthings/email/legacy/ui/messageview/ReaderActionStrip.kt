@@ -1,7 +1,7 @@
 package app.smallthings.email.legacy.ui.messageview
 
 import android.content.Context
-import android.view.LayoutInflater
+import android.util.AttributeSet
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -10,6 +10,7 @@ import app.smallthings.email.compat.core.ui.legacy.designsystem.R as DesignSyste
 import app.smallthings.email.core.ui.nativeui.NativeXmlButton
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.ui.R
+import org.xmlpull.v1.XmlPullParser
 import smallthingz.ui.components.NativeMergedActionChild
 import smallthingz.ui.components.NativeMergedActionLayout
 
@@ -21,18 +22,30 @@ internal class ReaderActionStrip(
     val canReply: Boolean,
     activate: (Int) -> Unit,
 ) {
-    private fun action(label: Int): NativeXmlButton {
-        val button = LayoutInflater.from(context).inflate(R.layout.reader_footer_action, null) as NativeXmlButton
-        button.setText(label)
-        button.label.setTextLayout(maxLines = Int.MAX_VALUE)
-        return button
-    }
+    private val ui = context.reverbUiEnvironment()
 
-    val reply = action(R.string.reply_action).apply { id = R.id.reader_footer_reply }
-    val forward = action(R.string.forward_action).apply { id = R.id.reader_footer_forward }
-    val images = action(R.string.message_view_show_remote_images_action).apply {
-        id = R.id.reader_footer_images
-        setLeadingIcon(ContextCompat.getDrawable(context, DesignSystemR.drawable.ic_image)?.mutate())
+    private fun action(attrs: AttributeSet, label: Int, viewId: Int): NativeXmlButton =
+        NativeXmlButton(context, attrs, ui).apply {
+            id = viewId
+            setText(label)
+            this.label.setTextLayout(maxLines = Int.MAX_VALUE)
+        }
+
+    val reply: NativeXmlButton
+    val forward: NativeXmlButton
+    val images: NativeXmlButton
+
+    init {
+        // These three actions share an XML recipe and window, but own independent input and paint.
+        context.resources.getLayout(R.layout.reader_footer_action).use { attrs ->
+            while (attrs.next() != XmlPullParser.START_TAG) {
+                check(attrs.eventType != XmlPullParser.END_DOCUMENT)
+            }
+            reply = action(attrs, R.string.reply_action, R.id.reader_footer_reply)
+            forward = action(attrs, R.string.forward_action, R.id.reader_footer_forward)
+            images = action(attrs, R.string.message_view_show_remote_images_action, R.id.reader_footer_images)
+        }
+        images.setLeadingIcon(ContextCompat.getDrawable(context, DesignSystemR.drawable.ic_image)?.mutate())
     }
     private val alternatives = object : FrameLayout(context), NativeMergedActionChild {
         override val actionMinimumWidthPx get() = maxOf(forward.actionMinimumWidthPx, images.actionMinimumWidthPx)
@@ -46,7 +59,7 @@ internal class ReaderActionStrip(
         addView(images, FrameLayout.LayoutParams(-1, -1))
     }
     val group = NativeMergedActionLayout(context, listOf(reply, alternatives),
-        context.reverbUiEnvironment().colors, 14f, true)
+        ui.colors, 14f, true)
 
     init {
         for (action in listOf(reply, forward, images)) {
