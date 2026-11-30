@@ -367,6 +367,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         DIRECT_BIND, UNPROJECTABLE, NEW_GESTURE, IDLE_READ, IDLE_CANCEL, IDLE_CLAIM, IDLE_DIRECT, IDLE_RESIZE, LAYOUT_OFFER, LAYOUT_REFRESH, RESET_GENERATION, RESET_DOWN, LAYOUT_INPUT, FENCE_RESIZE, FOOTER_HEIGHT, FOOTER_FENCE, HELD_HEIGHT, HELD_FENCE, HELD_REVERT_AFTER_REVEAL,
         HELD_RESTORE_SPACE, HELD_RETARGET_WITHOUT_SPACE, HELD_SELECT_WITHOUT_SPACE, HELD_INVALIDATE_WITHOUT_SPACE,
         HELD_RESTORE_VISIBILITY, HELD_RETARGET_WHILE_HIDDEN, HELD_INVALIDATE_WHILE_HIDDEN,
+        SELECTED_HEADER_REPLACED_PART, SELECTED_HEADER_REPLACED_ROW,
     }
 
     @Test
@@ -526,6 +527,18 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     @Config(sdk = [28, 35], qualifiers = "en-rUS-w320dp-h1600dp-notnight-mdpi", shadows = [DelayedViewportFence::class])
     fun invalidatedHeldDocumentDoesNotScheduleAFrameWhenBodySpaceReturns() = exercise {
         checkHeldRow(HeldRowCase.HELD_INVALIDATE_WITHOUT_SPACE)
+    }
+
+    @Test
+    @Config(sdk = [28, 35], qualifiers = "en-rUS-w320dp-h1600dp-notnight-mdpi", shadows = [DelayedViewportFence::class])
+    fun selectedHeaderRetiresTheVisibleHeldBodyWhenItsPartChanges() = exercise {
+        checkHeldRow(HeldRowCase.SELECTED_HEADER_REPLACED_PART)
+    }
+
+    @Test
+    @Config(sdk = [28, 35], qualifiers = "en-rUS-w320dp-h1600dp-notnight-mdpi", shadows = [DelayedViewportFence::class])
+    fun selectedHeaderRetiresTheVisibleHeldBodyWhenItsDatabaseRowChanges() = exercise {
+        checkHeldRow(HeldRowCase.SELECTED_HEADER_REPLACED_ROW)
     }
 
     @Test
@@ -810,7 +823,8 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
             val hideAncestor = mode in setOf(
                 HeldRowCase.HELD_RESTORE_VISIBILITY, HeldRowCase.HELD_RETARGET_WHILE_HIDDEN, HeldRowCase.HELD_INVALIDATE_WHILE_HIDDEN,
             )
-            if (exhaustViewport || hideAncestor || mode in setOf(HeldRowCase.HELD_HEIGHT, HeldRowCase.HELD_FENCE, HeldRowCase.HELD_REVERT_AFTER_REVEAL)) {
+            val headerHandoff = mode == HeldRowCase.SELECTED_HEADER_REPLACED_PART || mode == HeldRowCase.SELECTED_HEADER_REPLACED_ROW
+            if (exhaustViewport || hideAncestor || headerHandoff || mode in setOf(HeldRowCase.HELD_HEIGHT, HeldRowCase.HELD_FENCE, HeldRowCase.HELD_REVERT_AFTER_REVEAL)) {
                 // Install the native envelope before direction is known. This exercises ordinary held admission.
                 whenever(parent.isSwipeTarget(reference)).thenReturn(false)
                 page.refreshLoadingHeader(info(oldRow))
@@ -859,6 +873,63 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                 val first = checkNotNull(shadowOf(spare).lastLoadDataWithBaseURL)
                 assertTrue(first.data.contains(contentMarker))
                 val frames = org.robolectric.shadow.api.Shadow.extract<DelayedViewportFence>(spare).callbacks
+                if (headerHandoff) {
+                    spare.webViewClient.onPageCommitVisible(spare, first.baseUrl)
+                    val heldFence = checkNotNull(frames.remove(1L))
+                    heldFence.onComplete(1L)
+                    assertTrue(spare.isShown)
+                    assertTrue(slot.indexOfChild(spare) > slot.indexOfChild(cover))
+                    assertTrue(spare.settings.blockNetworkLoads)
+                    assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, spare.importantForAccessibility)
+                    assertFalse(spare.isFocusable)
+                    whenever(parent.messageReference).thenReturn(reference)
+                    top.isSelectedReader = { true }
+                    page.onReaderSelected()
+                    assertTrue(page.readerLoadStarted)
+                    assertSame(slot, spare.parent)
+                    assertTrue(spare.isShown)
+
+                    // Exercise the native header bind used by onMessageDataLoadFinished while decode is pending.
+                    fun bindHeader(local: LocalMessage) {
+                        ReflectionHelpers.setField(page, "message", local)
+                        ReflectionHelpers.callInstanceMethod<Unit>(page, "displayHeaderForLoadingMessage",
+                            ReflectionHelpers.ClassParameter.from(LocalMessage::class.java, local))
+                        top.setToLoadingState()
+                    }
+                    whenever(localMessage.makeMessageReference()).thenReturn(reference)
+                    val heldDatabaseId = oldRow.databaseId
+                    whenever(localMessage.databaseId).thenReturn(heldDatabaseId)
+                    whenever(localMessage.messagePartId).thenReturn(reply.messagePartId)
+                    bindHeader(localMessage)
+                    assertSame("Matching authoritative header keeps its fenced lease", slot, spare.parent)
+                    assertTrue(spare.isShown)
+                    assertSame(first, shadowOf(spare).lastLoadDataWithBaseURL)
+
+                    val changedRow = mode == HeldRowCase.SELECTED_HEADER_REPLACED_ROW
+                    val replacementDatabaseId = if (changedRow) 319L else heldDatabaseId
+                    val partId = if (changedRow) reply.messagePartId else 72L
+                    val replacement = mock<LocalMessage> {
+                        on { subject }.thenReturn("Updated authoritative header")
+                        on { makeMessageReference() }.thenReturn(reference)
+                        on { databaseId }.thenReturn(replacementDatabaseId)
+                        on { messagePartId }.thenReturn(partId)
+                    }
+                    var headerBound = false
+                    whenever(top.messageHeaderView.populate(same(replacement), same(account), any(), any(), any())).thenAnswer {
+                        assertNotSame("Replacement header must never be populated over the old body", slot, spare.parent)
+                        headerBound = true
+                        null
+                    }
+                    bindHeader(replacement)
+                    assertTrue(headerBound)
+                    heldFence.onComplete(1L)
+                    assertNotSame("An old body must leave the selected slot before replacement decode", slot, spare.parent)
+                    assertFalse(page.holdsSwipeRenderer)
+                    assertTrue(cover.isShown)
+                    assertTrue(cover.text.isNullOrEmpty())
+                    assertEquals(0, animator.displayedChild)
+                    return
+                }
                 if (hideAncestor) {
                     val originalViewport = rect(viewport)
                     val originalSlot = rect(slot)

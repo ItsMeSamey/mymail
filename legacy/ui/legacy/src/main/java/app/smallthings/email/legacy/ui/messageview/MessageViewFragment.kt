@@ -1790,6 +1790,14 @@ class MessageViewFragment :
     }
 
     private fun displayHeaderForLoadingMessage(message: LocalMessage) {
+        // A swipe can leave the fenced neighbor visible until the selected body arrives.
+        // Retire it before rebinding the envelope if the local loader resolved a different source.
+        passiveOwner?.let { owner ->
+            if (owner.row.account !== account || owner.row.messageReference != message.makeMessageReference() ||
+                owner.row.databaseId != message.databaseId || owner.messagePartId != message.messagePartId ||
+                owner.generation != ReaderHtmlCache.shared.currentGeneration()
+            ) retireSwipeDocument()
+        }
         val projection = pendingImagePolicy
         if (projection != null && (projection.databaseId != message.databaseId ||
                 projection.messagePartId != message.messagePartId || !ownsSelectedImagePolicy(projection))) {
