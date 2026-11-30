@@ -42,6 +42,7 @@ class LegacyMailWebViewClient(
     @Volatile private var passiveInlineDocument: PassiveInlineDocument? = null
     @Volatile private var passiveMainFrameObservation: ((WebView, Uri, Boolean) -> Unit)? = null
     internal var onReaderCommit: ((String) -> Unit)? = null
+    internal var onReaderMainFrameError: ((WebView, String) -> Unit)? = null
 
     @MainThread
     internal fun expectPassiveInlineDocument(web: WebView, html: String) {
@@ -59,6 +60,7 @@ class LegacyMailWebViewClient(
         passiveMainFrameObservation = null
         resolver = null
         onReaderCommit = null
+        onReaderMainFrameError = null
     }
 
     override fun onPageCommitVisible(view: WebView, url: String) {
@@ -222,6 +224,7 @@ class LegacyMailWebViewClient(
         super.onReceivedError(view, request, error)
         if (request.isForMainFrame) {
             Log.d(TAG, "Message WebView load error: %d", error.errorCode)
+            if (!retired) onReaderMainFrameError?.invoke(view, request.url.toString())
         }
     }
 

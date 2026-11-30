@@ -34,6 +34,7 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
     private val cssVariableNameProvider: CssVariableNameProvider by inject()
 
     private var readerClient: LegacyMailWebViewClient? = null
+    internal var onReaderDocumentFailure: (() -> Unit)? = null
     private var readerRemoteImagesAllowed = false
     private var readerSerial = 0L
     // The selected container exclusively leases this view for one bound body. Clear before re-lease.
@@ -386,9 +387,20 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
                 settings.textZoom, fromSwipePreview = boundedSwipe,
             )
         } else null
+        val failure = onReaderDocumentFailure
+        if (!passive && failure != null) {
+            client.onReaderMainFrameError = { view, url ->
+                if (view === this && readerClient === client && url == documentUrl) {
+                    // An error page may later commit with the same URL. It cannot satisfy the reader fence.
+                    client.retire()
+                    failure()
+                }
+            }
+        }
         client.onReaderCommit = { url ->
             if (readerClient === client && url == documentUrl) {
                 client.onReaderCommit = null
+                client.onReaderMainFrameError = null
                 if (passive) client.retirePassiveInlineDocument()
                 pendingPlain = null
                 committedReaderDocumentUrl = url
@@ -425,6 +437,7 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
     }
 
     internal fun retireReaderDocument() {
+        onReaderDocumentFailure = null
         clearPlainPromotion()
         selectedProjection = null
         visibility = INVISIBLE
