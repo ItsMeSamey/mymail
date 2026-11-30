@@ -12,6 +12,7 @@ import app.smallthings.email.feature.mail.message.reader.api.strategy.ReplyActio
 import org.koin.dsl.module
 
 val viewModule = module {
+    single(createdAtStart = true) { ReaderImageStore(context = get(), settings = { get() }) }
     single { WebViewConfigProvider(themeManager = get(), generalSettingsManager = get()) }
     factory {
         @OptIn(ExperimentalTime::class)
