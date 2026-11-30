@@ -4,11 +4,15 @@ package app.smallthings.email.legacy.helper;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Iterator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import android.database.Cursor;
 import android.text.TextUtils;
+import org.jsoup.nodes.Element;
+import org.jsoup.parser.Parser;
+import org.jsoup.parser.StreamParser;
 
 public class Utility {
 
@@ -149,21 +153,49 @@ public class Utility {
 
     private static final String IMG_SRC_REGEX = "(?is:<img[^>]+src\\s*=\\s*['\"]?([a-z]+)\\:)";
     private static final Pattern IMG_PATTERN = Pattern.compile(IMG_SRC_REGEX);
-    /**
-     * Figure out if this part has images.
-     * TODO: should only return true if we're an html part
-     * @param message Content to evaluate
-     * @return True if it has external images; false otherwise.
-     */
+    private static final Pattern BACKGROUND_HINT = Pattern.compile("\\b(?:background\\s*=|url\\s*\\()", Pattern.CASE_INSENSITIVE);
+    // Match ordinary image declarations. Skip comments and strings before inspecting property boundaries.
+    private static final Pattern CSS_BACKGROUND = Pattern.compile(
+            "/\\*.*?(?:\\*/|\\z)|\"(?:\\\\.|[^\"\\\\])*+(?:\"|\\z)|'(?:\\\\.|[^'\\\\])*+(?:'|\\z)|" +
+            "(?:^|[;{])\\s*background(?:-image)?\\s*:\\s*(?:[-#\\w.%]+\\s+)?" +
+            "(url\\(\\s*['\"]?https?://[^\\s'\"()]+['\"]?\\s*\\))", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+
     public static boolean hasExternalImages(final String message) {
         Matcher imgMatches = IMG_PATTERN.matcher(message);
         while (imgMatches.find()) {
             String uriScheme = imgMatches.group(1);
-            if (uriScheme.equals("http") || uriScheme.equals("https")) {
-                return true;
+            if (uriScheme.equalsIgnoreCase("http") || uriScheme.equalsIgnoreCase("https")) return true;
+        }
+        if (!BACKGROUND_HINT.matcher(message).find()) return false;
+
+        // Reader extraction and neighbor preparation run on workers. The normal img path above avoids parsing.
+        try (StreamParser parser = new StreamParser(Parser.htmlParser())) {
+            parser.parse(message, "");
+            Iterator<Element> elements = parser.iterator();
+            while (elements.hasNext()) {
+                Element element = elements.next();
+                if (hasRemoteBackground(element)) return true;
+                for (Element remaining : element.children()) {
+                    for (Element child : remaining.getAllElements()) {
+                        if (hasRemoteBackground(child)) return true;
+                    }
+                }
+                if (element.parent() != null) element.remove();
             }
         }
+        return false;
+    }
 
+    private static boolean hasRemoteBackground(Element element) {
+        String background = element.attr("background").trim();
+        if (background.regionMatches(true, 0, "https://", 0, 8) ||
+                background.regionMatches(true, 0, "http://", 0, 7)) return true;
+        String css = element.normalName().equals("style") ? element.data() : element.attr("style");
+        if (css.isEmpty()) return false;
+        Matcher tokens = CSS_BACKGROUND.matcher(css);
+        while (tokens.find()) {
+            if (tokens.group(1) != null) return true;
+        }
         return false;
     }
 
