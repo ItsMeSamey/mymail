@@ -546,7 +546,9 @@ internal class BodyCleaner {
             "span", "br", "b", "strong", "i", "em", "u", "s", "del", "ins", "a", "font", "code", "sup", "sub", "small",
         )
         val FLOW_IMAGE_ATTRIBUTES = setOf("src", "alt", "title", "width", "height")
-        val PROSE_TAGS = FLOW_INLINE_TAGS + FLOW_TEXT_BLOCKS + setOf("body", "pre", "blockquote", "ul", "ol", "li")
+        val PROSE_TAGS = FLOW_INLINE_TAGS + FLOW_TEXT_BLOCKS + setOf(
+            "body", "pre", "blockquote", "ul", "ol", "li", "kbd", "samp", "var", "tt",
+        )
         val TEXT_STYLE = Regex(
             """(?:color|font-size|font-style|font-weight|text-align|text-decoration)\s*:\s*[#a-zA-Z0-9.% -]+""",
             RegexOption.IGNORE_CASE,
