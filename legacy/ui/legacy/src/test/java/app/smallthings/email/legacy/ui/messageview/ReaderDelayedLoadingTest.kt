@@ -22,6 +22,7 @@ import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewStub
+import android.view.ViewTreeObserver
 import android.widget.ImageView
 import android.widget.TextView
 import android.view.accessibility.AccessibilityNodeInfo
@@ -122,6 +123,9 @@ import com.bumptech.glide.request.target.Target
 import android.graphics.drawable.Drawable
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import smallthingz.ui.animation.ColorTransition
+import smallthingz.ui.animation.view.ViewColorTransition
+import smallthingz.ui.components.NativeBackdropBinding
 import smallthingz.ui.graphics.NoiseDrawable
 import smallthingz.ui.graphics.NoiseTexture
 import org.junit.Test
@@ -3102,6 +3106,174 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         assertTrue(pending.isShown && pending.isEnabled && pending.isClickable)
         assertTrue(content.hasHiddenExternalImages)
         captureState("selected-blocked")
+    }
+
+    @Test
+    @Config(sdk = [28, 35])
+    fun detachedPendingCoverGetsItsWindowPaletteAtHostPreDraw() = exercise {
+        val holder = FrameLayout(host)
+        host.addContentView(holder, FrameLayout.LayoutParams(320, 480))
+        try {
+            val paletteReadsByTheme = mutableListOf<List<String>>()
+            val resolvedPalettes = mutableListOf<Long>()
+            var retainedInflatedBackgrounds = true
+            for (theme in listOf(ThemeR.style.Theme2_Main_Light, ThemeR.style.Theme2_Main_Dark)) {
+                val paletteReads = mutableListOf<String>()
+                var observePalette = false
+                val context = object : ContextThemeWrapper(host, theme) {
+                    override fun getTheme(): android.content.res.Resources.Theme {
+                        if (observePalette) {
+                            // The real window resolver reads isLightTheme exactly once.
+                            val stack = Thread.currentThread().stackTrace
+                            val themeRead = stack.any {
+                                it.className.endsWith(".NativeThemeKt") && it.methodName == "nativeThemeIsDark"
+                            }
+                            val windowResolve = stack.any {
+                                it.className.endsWith(".ReverbUiEnvironmentKt") && it.methodName == "reverbUiEnvironment"
+                            }
+                            if (themeRead && windowResolve) {
+                                stack.firstOrNull { it.className == MessageTopView::class.java.name }?.let {
+                                    paletteReads.add(it.methodName.substringBefore('$'))
+                                }
+                            }
+                        }
+                        return super.getTheme()
+                    }
+                }
+                val frame = LayoutInflater.from(context).inflate(R.layout.message, holder, false) as MessageTopView
+                val cover = frame.findViewById<TextView>(R.id.reader_pending_body_cover)
+                val inflatedBackground = cover.background
+                observePalette = true
+                frame.presentPendingBody()
+                val detachedBackground = cover.background
+                assertFalse(frame.isAttachedToWindow)
+                assertEquals(View.VISIBLE, cover.visibility)
+                assertTrue(cover.text.isNullOrEmpty())
+
+                holder.addView(frame)
+                observePalette = false
+                assertTrue(frame.isAttachedToWindow)
+                val ui = context.reverbUiEnvironment()
+                val expected = ui.appearance.backdrops.pageBackground(ui.colors).paintedTextSurface
+                resolvedPalettes.add(expected)
+                frame.measure(
+                    View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(480, View.MeasureSpec.EXACTLY),
+                )
+                frame.layout(0, 0, 320, 480)
+                val observer = frame.viewTreeObserver
+                var observedPreDraw = false
+                val checkPaint = ViewTreeObserver.OnPreDrawListener {
+                    val page = frame.background as NoiseDrawable
+                    val pending = cover.background as NoiseDrawable
+                    assertTrue(cover.isShown)
+                    assertEquals(expected, pending.paintedTextSurface)
+                    assertEquals(page.paintedTextSurface, pending.paintedTextSurface)
+                    assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, cover.importantForAccessibility)
+                    assertFalse(cover.isFocusable)
+                    val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
+                    try {
+                        cover.draw(Canvas(bitmap))
+                        assertEquals(255, Color.alpha(bitmap.getPixel(16, 16)))
+                    } finally {
+                        bitmap.recycle()
+                    }
+                    observedPreDraw = true
+                    true
+                }
+                observer.addOnPreDrawListener(checkPaint)
+                try {
+                    observer.dispatchOnPreDraw()
+                    assertTrue(observedPreDraw)
+                    paletteReadsByTheme.add(paletteReads.toList())
+                    retainedInflatedBackgrounds = retainedInflatedBackgrounds && inflatedBackground === detachedBackground
+                } finally {
+                    observer.removeOnPreDrawListener(checkPaint)
+                    holder.removeView(frame)
+                }
+            }
+            assertTrue("The host exercised both real palette modes", resolvedPalettes[0] != resolvedPalettes[1])
+            assertEquals(
+                "Resolve the pending background once in the window's attachment pass",
+                listOf(listOf("bindNativePalette"), listOf("bindNativePalette")),
+                paletteReadsByTheme,
+            )
+            assertTrue(retainedInflatedBackgrounds)
+        } finally {
+            (holder.parent as ViewGroup).removeView(holder)
+        }
+    }
+
+    @Test
+    @Config(sdk = [28, 35])
+    fun attachedPendingCoverRetainsItsBindingAcrossReattachmentAndThemeChange() = exercise {
+        val holder = FrameLayout(host)
+        host.addContentView(holder, FrameLayout.LayoutParams(320, 480))
+        try {
+            val context = ContextThemeWrapper(host, ThemeR.style.Theme2_Main_Light)
+            val frame = LayoutInflater.from(context).inflate(R.layout.message, holder, false) as MessageTopView
+            holder.addView(frame)
+            assertTrue(frame.isAttachedToWindow)
+            frame.presentPendingBody()
+            val cover = frame.findViewById<TextView>(R.id.reader_pending_body_cover)
+            val retained = cover.background as NoiseDrawable
+            val page = frame.background as NoiseDrawable
+            val light = retained.paintedTextSurface
+            assertEquals(page.paintedTextSurface, light)
+            holder.removeView(frame)
+            assertFalse(frame.isAttachedToWindow)
+
+            context.setTheme(ThemeR.style.Theme2_Main_Dark)
+            holder.addView(frame)
+            assertTrue(frame.isAttachedToWindow)
+            assertTrue(cover.isShown)
+            assertSame(retained, cover.background)
+            val ui = context.reverbUiEnvironment()
+            val dark = ui.appearance.backdrops.pageBackground(ui.colors).paintedTextSurface
+            assertTrue(light != dark)
+            assertEquals("The cover can draw in Dark before the attached parent transition finishes",
+                dark, retained.paintedTextSurface)
+            assertSame(page, frame.background)
+
+            // The current range already includes the new grain even when the fill is still changing.
+            val initial = page.paintedTextSurface
+            val pageBinding = ReflectionHelpers.getField<NativeBackdropBinding>(frame, "pageBackdrop")
+            val motion = ReflectionHelpers.getField<ViewColorTransition>(pageBinding, "motion")
+            val state = ReflectionHelpers.getField<ColorTransition>(motion, "state")
+            val epoch = ReflectionHelpers.getField<Long?>(state, "lastFrame")
+            if (state.running) {
+                assertTrue(initial != dark)
+                // As in the toolbar test, drive the retained callback in the System.nanoTime epoch.
+                val start = requireNotNull(epoch) { "An active native transition must have a clock" }
+                val choreographer = Choreographer.getInstance()
+                try {
+                    choreographer.removeFrameCallback(motion)
+                    motion.doFrame(start + ColorTransition.DURATION_NANOS / 2)
+                    assertTrue(motion.isInterpolating)
+                    assertTrue(page.paintedTextSurface != initial && page.paintedTextSurface != dark)
+                    assertEquals(dark, retained.paintedTextSurface)
+                    choreographer.removeFrameCallback(motion)
+                    motion.doFrame(start + 8 * ColorTransition.DURATION_NANOS)
+                } finally {
+                    choreographer.removeFrameCallback(motion)
+                }
+                println("Reattached pending cover: retained page transition interpolated")
+            } else {
+                assertEquals(dark, initial)
+                assertNull(epoch)
+                println("Reattached pending cover: retained page transition already settled")
+            }
+            assertFalse(state.running)
+            assertEquals(dark, page.paintedTextSurface)
+            frame.retirePendingBody()
+            assertEquals(View.GONE, cover.visibility)
+            frame.presentPendingBody()
+            assertSame(retained, cover.background)
+            assertTrue(cover.isShown)
+            assertTrue(cover.text.isNullOrEmpty())
+        } finally {
+            (holder.parent as ViewGroup).removeView(holder)
+        }
     }
 
     @Test

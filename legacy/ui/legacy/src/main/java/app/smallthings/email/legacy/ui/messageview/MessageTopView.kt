@@ -108,10 +108,8 @@ class MessageTopView(
             previousBodyFocusability = viewAnimator.descendantFocusability
             // The surrounding scroll view and pager can still intercept a drag.
             cover.setOnTouchListener { _, _ -> true }
-            val ui = context.reverbUiEnvironment()
-            val retained = pendingBackdrop
-            if (retained == null) pendingBackdrop = ui.appearance.backdrops.attachPage(cover, ui.colors)
-            else ui.appearance.backdrops.bindPage(retained, ui.colors)
+            // An unattached page binds both surfaces from its window palette on attachment.
+            if (isAttachedToWindow) bindPendingBackdrop(context.reverbUiEnvironment())
         }
         val nativeFeedback = viewAnimator.displayedChild == 1 ||
             viewAnimator.displayedChild == 0 && loadingIndicator?.visibility == VISIBLE
@@ -538,12 +536,21 @@ class MessageTopView(
         } else {
             ui.appearance.backdrops.bindPage(retained, ui.colors)
         }
-        pendingBackdrop?.let { ui.appearance.backdrops.bindPage(it, ui.colors) }
+        bindPendingBackdrop(ui)
         if (!::progressSlot.isInitialized) return
         progressEnvironment = ui
         numericProgress?.let { NativeForeground.bindProgress(it, ui.colors.pageControls) }
         bindNumericProgress()
         progressText?.bindNativeTextRole(NativeTextRole.CONTENT)
+    }
+
+    private fun bindPendingBackdrop(ui: ReverbUiEnvironment) {
+        val retained = pendingBackdrop
+        if (retained != null) {
+            ui.appearance.backdrops.bindPage(retained, ui.colors)
+        } else {
+            pendingCover?.let { pendingBackdrop = ui.appearance.backdrops.attachPage(it, ui.colors) }
+        }
     }
 
     fun setShowAccountIndicator(showAccountIndicator: Boolean) {
