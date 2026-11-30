@@ -17,8 +17,6 @@ kotlin {
             implementation(projects.feature.notification.testing)
         }
         androidMain.dependencies {
-            // should split feature.launcher into api/impl?
-            implementation(projects.feature.launcher)
             implementation(libs.androidx.lifecycle.runtime.ktx)
             implementation(libs.androidx.fragment)
         }
