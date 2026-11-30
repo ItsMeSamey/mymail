@@ -473,7 +473,7 @@ class MessageTopView(
 
     internal var onDocumentReadyForDraw: (() -> Unit)? = null
     internal var onDocumentLoadFailed: ((MessageViewInfo) -> Unit)? = null
-    internal var onEmptyWindowFrame: (() -> Unit)? = null
+    internal var onEmptyWindowFrame: ((MessageViewInfo) -> Unit)? = null
     internal var onDocumentInvalidated: (() -> Unit)? = null
     internal var onBodyDrawn: (() -> Unit)? = null
     internal var isSelectedReader: () -> Boolean = { false }
@@ -710,7 +710,7 @@ class MessageTopView(
         val viewport = findViewById<View>(R.id.message_scrollview)
         val viewportBounds = android.graphics.Rect()
         view.selectedWindowVisible = { viewport.isShown && viewport.getGlobalVisibleRect(viewportBounds) }
-        view.onEmptyWindowFrame = { if (ownsBody() && isSelectedReader()) onEmptyWindowFrame?.invoke() }
+        view.onEmptyWindowFrame = { if (ownsBody() && isSelectedReader()) onEmptyWindowFrame?.invoke(messageViewInfo) }
         view.onDocumentInvalidated = { onDocumentInvalidated?.invoke() }
         val trace = readerQaTrace
         view.onDocumentReadyForDraw = {

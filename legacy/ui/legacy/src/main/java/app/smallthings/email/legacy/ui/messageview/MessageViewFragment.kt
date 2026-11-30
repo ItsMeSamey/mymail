@@ -81,6 +81,7 @@ import app.smallthings.email.legacy.mail.Part
 import app.smallthings.email.legacy.mailstore.AttachmentViewInfo
 import app.smallthings.email.legacy.mailstore.LocalFolder.ReaderBodyStamp
 import app.smallthings.email.legacy.mailstore.LocalMessage
+import app.smallthings.email.compat.html.cleaner.ReaderEmptyBody
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
 import app.smallthings.email.legacy.provider.RawMessageProvider
 import app.smallthings.email.legacy.activity.MessageHomeActivity
@@ -1358,9 +1359,11 @@ class MessageViewFragment :
             bodyPresented = false
             emptyWindowPresented = false
         }
-        messageTopView.onEmptyWindowFrame = {
-            if (!emptyWindowPresented && isResumed && isActive) parent?.prepareNextInFolder(messageReference)
-            emptyWindowPresented = true
+        messageTopView.onEmptyWindowFrame = { info ->
+            if (info.emptyBodyEvidence != ReaderEmptyBody.VISIBLE_PLAIN_TEXT) {
+                if (!emptyWindowPresented && isResumed && isActive) parent?.prepareNextInFolder(messageReference)
+                emptyWindowPresented = true
+            }
         }
         messageTopView.onBodyDrawn = {
             emptyWindowPresented = false
