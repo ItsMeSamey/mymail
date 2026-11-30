@@ -3,7 +3,7 @@ package app.smallthings.email.feature.mcp.ui
 import app.smallthings.email.feature.mcp.policy.CallerIdentity
 import app.smallthings.email.feature.mcp.policy.Capability
 import app.smallthings.email.feature.mcp.policy.ConnectionPolicy
-import app.smallthings.email.feature.mcp.policy.ConnectionRecord
+import app.smallthings.email.feature.mcp.policy.ConnectionMetadata
 import app.smallthings.email.feature.mcp.policy.ConnectionRequestState
 import app.smallthings.email.feature.mcp.policy.McpPolicyEngine
 import app.smallthings.email.feature.mcp.policy.McpPolicyException
@@ -304,7 +304,7 @@ internal class DefaultMcpUiController(
         }
     }
 
-    private fun connectionUi(record: ConnectionRecord) = McpUiConnection(
+    private fun connectionUi(record: ConnectionMetadata) = McpUiConnection(
         id = record.id, revision = record.revision, name = record.label, broker = brokerUi(record.caller),
         policy = McpUiPolicy(
             record.policy.accountIds.toSet(),

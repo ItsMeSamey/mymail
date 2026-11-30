@@ -95,15 +95,26 @@ data class ConnectionRecord(
     val createdAt: Long,
     val revoked: Boolean = false,
     val sessionCredentials: List<SessionCredential> = emptyList(),
+    internal val sessionSigningKey: String? = null,
 ) {
     override fun toString(): String = "ConnectionRecord(id=" + id + ", revision=" + revision + ", revoked=" + revoked + ")"
+}
+
+/** Local settings receives authority metadata without credentials or signing keys. */
+internal class ConnectionMetadata(record: ConnectionRecord) {
+    val id = record.id
+    val caller = record.caller
+    val label = record.label
+    val policy = record.policy
+    val revision = record.revision
+    val revoked = record.revoked
 }
 
 data class SessionCredential(val hash: String, val expiresAt: Long) {
     override fun toString(): String = "SessionCredential(<redacted>)"
 }
 
-internal const val MAX_CONNECTION_SESSIONS = 64
+internal const val MAX_LEGACY_CONNECTION_SESSIONS = 64
 
 class ConnectionRequestTicket internal constructor(
     val requestId: String,
@@ -127,7 +138,7 @@ class PreparationGrant internal constructor(
     requestedAccountIds: Set<String>,
     allowedAccountIds: Set<String>,
     val expiresAt: Long,
-    internal val sessionTokenHash: String,
+    internal val preparedAt: Long,
     internal val engineInstance: Any,
     internal val recoveryEpoch: Long,
 ) {
