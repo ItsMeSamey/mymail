@@ -317,6 +317,7 @@ class PressedPlainNavigationTest : RobolectricTest() {
     }
 
     @Test
+    @Config(sdk = [28, 35])
     fun passiveProjectionTransfersOnceOnlyForTheSameSourceWindowAndGeneration() = fixture { home, _, _, renderer ->
         home.setTheme(app.smallthings.email.compat.core.ui.legacy.theme2.common.R.style.Theme2_Main_Light)
         val source = "<html><head></head><body><img src='https://example.invalid/image'/></body></html>"
@@ -358,6 +359,7 @@ class PressedPlainNavigationTest : RobolectricTest() {
     }
 
     @Test
+    @Config(sdk = [28, 35])
     fun passiveWorkerDeclinesGeneratedPermissiveAndCancelledRequests() = fixture { home, _, _, _ ->
         val recipe = PassiveReaderPalette.capture(home).recipe()
         val generation = ReaderHtmlCache.shared.currentGeneration()

@@ -413,6 +413,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    @Config(sdk = [28, 35])
     fun untouchedAdjacentPreviewReadsAtIdleAndKeepsTheExcerptUntilGesture() = exercise {
         checkHeldRow(HeldRowCase.IDLE_READ)
     }
@@ -490,7 +491,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     }
 
     @Test
-    @org.robolectric.annotation.Config(qualifiers = "en-rUS-w320dp-h1600dp-notnight-mdpi", shadows = [DelayedViewportFence::class])
+    @Config(sdk = [28, 35], qualifiers = "en-rUS-w320dp-h1600dp-notnight-mdpi", shadows = [DelayedViewportFence::class])
     fun unpredictedSwipeMeasuresCurrentFooterViewportAfterMimeRead() = exercise {
         checkHeldRow(HeldRowCase.HELD_HEIGHT)
     }
