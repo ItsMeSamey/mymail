@@ -17,6 +17,7 @@ import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.core.android.account.fake.FakeLegacyAccountManager
 import app.smallthings.email.feature.account.AccountId
+import app.smallthings.email.feature.mail.folder.api.SpecialFolderSelection
 import app.smallthings.email.feature.notification.NotificationLight
 import app.smallthings.email.feature.notification.NotificationVibration
 import app.smallthings.email.feature.notification.VibratePattern
@@ -84,6 +85,28 @@ class AccountSettingsDataStoreTest {
         assertThat(accountManager.findById(account.id)).isNotNull().all {
             prop(LegacyAccount::autoExpandFolderId).isNull()
             prop(LegacyAccount::importedAutoExpandFolder).isNull()
+        }
+    }
+
+    @Test
+    fun `pending trash import survives display and can be replaced by explicit no folder`() {
+        val imported = checkNotNull(accountManager.updateSync(account.id) {
+            it.copy(importedTrashFolder = "Deleted Items", trashFolderSelection = SpecialFolderSelection.MANUAL,
+                importedDraftsFolder = "Entwürfe")
+        })
+        testSubject.bindOverview(imported)
+        val pending = testSubject.getString("trash_folder", null)
+        assertThat(pending).isEqualTo(FolderListPreference.PENDING_IMPORTED_FOLDER_VALUE)
+        testSubject.putString("trash_folder", pending)
+        assertThat(accountManager.findById(account.id)?.importedTrashFolder).isEqualTo("Deleted Items")
+
+        testSubject.putString("trash_folder", FolderListPreference.MANUAL_PREFIX + FolderListPreference.NO_FOLDER_VALUE)
+
+        assertThat(accountManager.findById(account.id)).isNotNull().all {
+            prop(LegacyAccount::importedTrashFolder).isNull()
+            prop(LegacyAccount::trashFolderId).isNull()
+            prop(LegacyAccount::trashFolderSelection).isEqualTo(SpecialFolderSelection.MANUAL)
+            prop(LegacyAccount::importedDraftsFolder).isEqualTo("Entwürfe")
         }
     }
 

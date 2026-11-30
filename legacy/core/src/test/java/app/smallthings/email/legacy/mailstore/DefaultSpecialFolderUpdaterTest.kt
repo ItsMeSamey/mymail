@@ -246,6 +246,46 @@ class DefaultSpecialFolderUpdaterTest {
     }
 
     @Test
+    fun `choosing a replacement archive before refresh supersedes its imported server ID`() = runTest {
+        val imported = createRemoteFolder(id = 5, type = FolderType.ARCHIVE, serverId = "Archive")
+        val chosen = createRemoteFolder(id = 6, type = FolderType.REGULAR, serverId = "Records")
+        remoteFolderQueryRepository.remoteFolders = listOf(imported, chosen)
+        accountManager.updateSync(accountId) {
+            it.copy(importedArchiveFolder = imported.serverId, archiveFolderSelection = SpecialFolderSelection.MANUAL)
+        }
+
+        subject.setSpecialFolderAndAwait(FolderType.ARCHIVE, chosen.id, SpecialFolderSelection.MANUAL)
+        subject.updateSpecialFoldersSync()
+
+        val saved = checkNotNull(accountManager.findById(accountId))
+        assertThat(saved.archiveFolderId).isEqualTo(chosen.id)
+        assertThat(saved.archiveFolderSelection).isEqualTo(SpecialFolderSelection.MANUAL)
+        assertThat(saved.importedArchiveFolder).isNull()
+    }
+
+    @Test
+    fun `explicit no trash during refresh supersedes a pending manual import even when local ID is already null`() =
+        runTest {
+            val trash = createRemoteFolder(id = 2, type = FolderType.TRASH, serverId = "Deleted Items")
+            val sent = createRemoteFolder(id = 3, type = FolderType.SENT, serverId = "Sent Items")
+            remoteFolderQueryRepository.remoteFolders = listOf(trash, sent)
+            accountManager.updateSync(accountId) {
+                it.copy(importedTrashFolder = trash.serverId, trashFolderSelection = SpecialFolderSelection.MANUAL)
+            }
+            remoteFolderQueryRepository.onGetAll = {
+                subject.setSpecialFolderAndAwait(FolderType.TRASH, null, SpecialFolderSelection.MANUAL)
+            }
+
+            subject.updateSpecialFoldersSync()
+
+            val saved = checkNotNull(accountManager.findById(accountId))
+            assertThat(saved.trashFolderId).isNull()
+            assertThat(saved.trashFolderSelection).isEqualTo(SpecialFolderSelection.MANUAL)
+            assertThat(saved.importedTrashFolder).isNull()
+            assertThat(saved.sentFolderId).isEqualTo(sent.id)
+        }
+
+    @Test
     fun `explicit none and an existing custom trash folder survive refresh with a provider default`() = runTest {
         val providerTrash = createRemoteFolder(id = 2, type = FolderType.TRASH, serverId = "Deleted Items")
         val custom = createRemoteFolder(id = 3, type = FolderType.REGULAR, serverId = "Recovery")
@@ -521,7 +561,7 @@ class DefaultSpecialFolderUpdaterTest {
 
     private class FakeRemoteFolderQueryRepository : RemoteFolderQueryRepository {
         var remoteFolders: List<RemoteFolder> = emptyList()
-        var onGetAll: () -> Unit = {}
+        var onGetAll: suspend () -> Unit = {}
 
         override suspend fun getAllByAccountId(accountId: AccountId): Outcome<List<RemoteFolder>, FolderError> {
             onGetAll()
