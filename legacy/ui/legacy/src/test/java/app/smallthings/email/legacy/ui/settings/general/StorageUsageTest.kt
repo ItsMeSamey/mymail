@@ -4,12 +4,24 @@ import app.smallthings.email.legacy.mailstore.StorageFilesProvider
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class StorageUsageTest {
     @get:Rule val temp = TemporaryFolder()
 
@@ -73,6 +85,120 @@ class StorageUsageTest {
         val usage = runBlocking { readStorageUsage(listOf(store), remoteImages) }
 
         assertEquals(StorageUsage(mailDatabases = 19, attachments = null, remoteImages = 17), usage)
+    }
+
+    @Test
+    fun failedRefreshKeepsTheLastCompleteSnapshotAndTimestampUntilRetrySucceeds() {
+        val original = StorageUsage(19, 31, 17)
+        val first = StorageUsageReport().complete(original, completedAtMillis = 100)
+        val failed = first.complete(StorageUsage(20, null, 23), completedAtMillis = 200)
+        assertEquals(original, failed.usage)
+        assertEquals(100L, checkNotNull(failed.updatedAtMillis))
+        assertTrue(failed.refreshFailed)
+
+        val retry = StorageUsage(20, 32, 23)
+        assertEquals(StorageUsageReport(retry, 300), failed.complete(retry, completedAtMillis = 300))
+    }
+
+    @Test
+    fun initialPartialScanShowsReadableCategoriesWithoutASuccessTimestamp() {
+        val partial = StorageUsage(null, null, 17)
+        val first = StorageUsageReport().complete(partial, completedAtMillis = 100)
+        assertEquals(partial, first.usage)
+        assertNull(first.updatedAtMillis)
+        assertTrue(first.refreshFailed)
+
+        val improved = StorageUsage(19, null, 20)
+        val second = first.complete(improved, completedAtMillis = 200)
+        assertEquals(StorageUsageReport(improved, refreshFailed = true), second)
+
+        val failed = second.complete(StorageUsage(21, 32, null), completedAtMillis = 300)
+        assertEquals(second, failed)
+    }
+
+    @Test
+    fun rapidRefreshAndQuotaChangeSupersedeAnInFlightScan() = runTest {
+        val refresh = StorageUsageRefresh()
+        val revisions = MutableStateFlow(0L)
+        val scans = mutableListOf<CompletableDeferred<StorageUsage>>()
+        val completed = mutableListOf<StorageUsageReport>()
+        var active = 0
+        backgroundScope.launch {
+            refresh.collect(revisions, read = {
+                assertEquals(0, active)
+                active++
+                val scan = CompletableDeferred<StorageUsage>().also { scans.add(it) }
+                try {
+                    scan.await()
+                } finally {
+                    active--
+                }
+            }) { report, calculating -> if (!calculating) completed += report }
+        }
+
+        runCurrent()
+        assertEquals(1, scans.size)
+        repeat(3) { assertTrue(refresh.request()) }
+        runCurrent()
+        assertEquals(2, scans.size)
+        revisions.value++
+        runCurrent()
+        assertEquals(3, scans.size)
+
+        val superseded = StorageUsage(1, 2, 3)
+        scans[0].complete(superseded)
+        scans[1].complete(superseded)
+        runCurrent()
+        assertTrue(completed.isEmpty())
+
+        val latest = StorageUsage(10, 20, 30)
+        scans.last().complete(latest)
+        runCurrent()
+        assertEquals(latest, completed.single().usage)
+        assertNotNull(completed.single().updatedAtMillis)
+    }
+
+    @Test
+    fun hiddenAndRetiredCollectorsStopReadingAndResumeWithAFreshScan() = runTest {
+        val refresh = StorageUsageRefresh()
+        val revisions = MutableStateFlow(0L)
+        val scans = mutableListOf<CompletableDeferred<StorageUsage>>()
+        val completed = mutableListOf<StorageUsageReport>()
+        fun collect() = backgroundScope.launch {
+            refresh.collect(revisions, read = {
+                CompletableDeferred<StorageUsage>().also { scans.add(it) }.await()
+            }) { report, calculating -> if (!calculating) completed += report }
+        }
+
+        val first = collect()
+        runCurrent()
+        assertEquals(1, scans.size)
+        refresh.setHidden(true)
+        assertFalse(refresh.request())
+        revisions.value++
+        runCurrent()
+        scans[0].complete(StorageUsage(1, 2, 3))
+        runCurrent()
+        assertEquals(1, scans.size)
+        assertTrue(completed.isEmpty())
+
+        refresh.setHidden(false)
+        runCurrent()
+        assertEquals(2, scans.size)
+        first.cancelAndJoin()
+        revisions.value++
+        scans[1].complete(StorageUsage(4, 5, 6))
+        runCurrent()
+        assertEquals(2, scans.size)
+        assertTrue(completed.isEmpty())
+
+        collect()
+        runCurrent()
+        assertEquals(3, scans.size)
+        val fresh = StorageUsage(7, 8, 9)
+        scans[2].complete(fresh)
+        runCurrent()
+        assertEquals(fresh, completed.single().usage)
     }
 
     private fun newStore(name: String): StorageFilesProvider = object : StorageFilesProvider {

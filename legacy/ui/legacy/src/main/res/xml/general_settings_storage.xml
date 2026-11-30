@@ -15,6 +15,12 @@
             android:key="storage_usage"
             android:selectable="false"
             />
+        <app.smallthings.email.legacy.ui.settings.general.ReverbActionPreference
+            android:key="refresh_storage_usage"
+            android:persistent="false"
+            android:title="@string/email_storage_refresh"
+            app:settingsSearchIgnore="true"
+            />
     </app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory>
 
     <app.smallthings.email.legacy.ui.settings.general.ReverbDropdownPreference
