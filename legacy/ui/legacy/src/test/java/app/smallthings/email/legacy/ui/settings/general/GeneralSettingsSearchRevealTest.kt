@@ -13,6 +13,7 @@ import androidx.preference.PreferenceGroup.PreferencePositionCallback
 import androidx.test.core.app.ApplicationProvider
 import app.smallthings.email.core.featureflag.FeatureFlagProvider
 import app.smallthings.email.core.featureflag.FeatureFlagResult
+import app.smallthings.email.core.preference.network.NetworkSettingsPreferenceManager
 import app.smallthings.email.core.ui.theme.manager.ThemeManager
 import app.smallthings.email.legacy.LegacyMailRobolectricTest
 import app.smallthings.email.legacy.controller.push.PushController
@@ -27,6 +28,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.koin.core.context.GlobalContext
 import org.koin.core.context.loadKoinModules
 import org.koin.dsl.module
 import org.mockito.kotlin.doReturn
@@ -109,6 +111,26 @@ class GeneralSettingsSearchRevealTest : LegacyMailRobolectricTest() {
         if (!result.isInTouchMode || result.isFocusableInTouchMode) {
             assertTrue("The exact result must receive keyboard focus", result.isFocused)
         }
+    }
+
+    @Test
+    fun storageSearchOpensNativeCacheLimitAndRebindsOwnerChanges() = withExpandedSettingsSearch { activity ->
+        val key = "remoteImageCacheSizeMiB"
+        activity.openSettingsSearchResult(key, "storage_preferences")
+        activity.supportFragmentManager.executePendingTransactions()
+        val target = activity.supportFragmentManager.findFragmentById(R.id.generalSettingsContainer) as GeneralSettingsFragment
+        val choice = checkNotNull(target.findPreference<ReverbDropdownPreference>(key))
+        assertEquals(activity.getString(R.string.email_storage_preferences), target.preferenceScreen.title)
+        assertEquals(listOf("16", "32", "64", "128", "256"), choice.entryValues.map(CharSequence::toString))
+        assertEquals("64", choice.value)
+
+        val owner = GlobalContext.get().get<NetworkSettingsPreferenceManager>()
+        choice.value = "128"
+        assertEquals(128, owner.getConfig().remoteImageCacheSizeMiB)
+
+        owner.save(owner.getConfig().copy(remoteImageCacheSizeMiB = 16))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(64))
+        assertEquals("16", choice.value)
     }
 
     private fun withExpandedSettingsSearch(runTest: (GeneralSettingsActivity) -> Unit) {

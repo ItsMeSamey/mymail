@@ -171,6 +171,25 @@ class PendingPreferenceWritesTest {
         }
     }
 
+    @Test
+    fun remoteImageCacheLimitPublishesTheChoiceAndReloadsFromStorage() = runTest {
+        val storage = TestStorage(mapOf("remoteImageCacheSizeMiB" to "900"))
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        fun manager() = DefaultNetworkSettingsPreferenceManager(
+            TestLogger(), storage, dispatcher, this, DefaultPreferenceChangeBroker(),
+        )
+
+        val network = manager()
+        assertEquals(64, network.getConfig().remoteImageCacheSizeMiB)
+        network.save(network.getConfig().copy(remoteImageCacheSizeMiB = 16))
+        assertEquals(16, network.getConfig().remoteImageCacheSizeMiB)
+        assertEquals("900", storage.values["remoteImageCacheSizeMiB"])
+
+        testScheduler.runCurrent()
+        assertEquals("16", storage.values["remoteImageCacheSizeMiB"])
+        assertEquals(16, manager().getConfig().remoteImageCacheSizeMiB)
+    }
+
     private fun PendingPreferenceWrites.edit(key: String, value: String?) {
         admit("original", value, { editor, raw -> editor.putString(key, raw) }, emptySet())
     }

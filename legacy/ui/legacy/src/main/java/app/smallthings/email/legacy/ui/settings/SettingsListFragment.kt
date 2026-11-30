@@ -145,6 +145,7 @@ class SettingsListFragment : Fragment(), ItemTouchCallback {
             }
             addSettingsScreen("display_preferences", R.string.display_preferences, Icons.Outlined.Monitor)
             addSettingsScreen("interaction_preferences", R.string.interaction_preferences, Icons.Outlined.TouchApp)
+            addSettingsScreen("storage_preferences", R.string.email_storage_preferences, Icons.Outlined.Save)
             if (BuildConfig.DEBUG) {
                 addSettingsScreen("debug_preferences", R.string.debug_preferences, Icons.Outlined.BugReport)
             }
