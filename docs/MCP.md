@@ -14,13 +14,25 @@ Email verifies the broker's Android identity and requires the connection token f
 
 Use `tools/list` and its cursor to discover the current schemas. Supply a stable caller-created `operation_id` for every mutation. Reconcile a lost reply with the same ID and identical arguments. Poll `operations.status` with the same token and ID. Its outer `status` describes the operation journal. Inspect `result.status` for the mail outcome when a result is present. An interruption between admission and recording a receipt can leave an unknown outcome. The worker resumes READY operations. On recovery, STARTED operations become UNKNOWN and are never automatically replayed.
 
-- `settings.list`, `settings.get`, and `settings.set` expose supported application and account preferences. A setting write reports acceptance by its owner.
+- Call `settings.list` for keys, `settings.describe` for type, writability and any choices or limits (text length counts UTF-16 code units), and `settings.get` for the effective value. Omit `account_id` for application preferences. Supply the same `account_id` to select account preferences. For `settings.set`, send booleans and integers as strings, choices as exact tokens, and unique comma-separated tokens for multiple choices. An empty string clears multiple choices. Fixed settings accept their current value as a no-op. Validation can return `unsupported_setting`, `invalid_setting_value` or `fixed_setting`. Application preference owners may flush after admission. The application remote-image cache quota accepts 16, 32, 64, 128 and 256 MiB.
+- `messages.search` searches cached subject, sender, To recipients and preview in one account. Omit `folder_id` to search all its local folders. For multiple accounts, enumerate `accounts.list` and reuse each `next_before_id` in its original account and folder scope.
 - `folders.get_settings` returns `settings` and an opaque `version`. All folders support `visible` and `in_top_group`. Remote folders also support `sync_enabled`, `push_enabled`, and `notifications_enabled`. Pass one returned key, a boolean value, and the version as `expected_version` to `folders.set_setting`. The receipt returns `saved` or `unchanged` and the committed version. Read again after `folder_settings_changed`.
 - `messages.read` reads stored mail without marking it read. Where available, its `download_version` can be passed to `messages.download_complete`. The receipt distinguishes `already_complete` from `accepted` for background download. Read the message again to check completion.
 - `messages.search_remote` queues the native search and cache operation by default. Set `include_matches` to `true` for a read-only IMAP search. The receipt maps up to the first 50 distinct server matches to cached local message IDs. Inspect `matched_count`, `unresolved_in_slice`, and `truncated` alongside `searched` or `partial`. The remote result slice has no continuation cursor. A provider failure returns `search_failed`. A confirmed folder or configuration change during mapping returns the reason, such as `folder_changed` or `configuration_changed`, without message IDs.
 - `drafts.create_from_message` creates a reply, reply-all or forward draft from a fully downloaded message. `drafts.send` queues the exact draft version in the Outbox. The receipt confirms local queueing. Remote delivery proceeds through the normal mail engine, and revocation cannot recall an already queued message.
 - `navigation.open` requests a foreground destination, including a specific message or reply editor. Use `navigation.open` with `screen="folder_settings"`, `account_id`, and `folder_id` to open settings for one folder. A successful dispatch reports `launch_requested`. Android can require the app to be in the foreground before dispatch.
 - `messages.set_reader_format` selects `plain` or `html` for the specified account, folder and message in an already open, idle foreground reader. It changes that reader session only. Check `result.delivery` for `format_requested` or `unchanged`. A request can require local format preparation before the body changes.
+
+## Feature coverage
+
+| Area | Available over MCP | Current limits |
+| --- | --- | --- |
+| Browse | Account and folder discovery, cached search, message and attachment reads | Search uses account-local IDs and cursors. Server search targets one IMAP folder. |
+| Message actions | Read/unread, star/unstar, move, copy, spam, archive, trash and permanent delete | One message per call. Move and copy stay within an account. Permanent delete requires Trash. Outbox message actions require Email. |
+| Authoring | Create, read and edit drafts, create replies and forwards, edit attachments and queue sending | Authored text uses plain text input. SMTP delivery receipts and OpenPGP authoring are unavailable. |
+| Settings | Discover, read and write supported application, account and folder preferences | Account setup, server and identity editing, removal, and backup/import/export remain in Email. |
+| Folder management | Create regular IMAP folders, refresh and sync remote folders | Remote rename and delete are unavailable. |
+| Foreground | Open supported screens and editors and select the active reader format | Android activity-launch rules apply. Format selection requires the matching open reader. |
 
 ## Bounds and content handling
 

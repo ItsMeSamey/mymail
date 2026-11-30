@@ -4,7 +4,13 @@ import android.content.res.Resources
 import androidx.preference.PreferenceDataStore
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.feature.account.AccountIdFactory
+import app.smallthings.email.core.preference.network.NETWORK_SETTINGS_REMOTE_IMAGE_CACHE_SIZES_MIB
+import app.smallthings.email.core.preference.network.NetworkSettingKey
 import app.smallthings.email.feature.mcp.api.McpAppSettings
+import app.smallthings.email.feature.mcp.api.McpSettingDefinition
+import app.smallthings.email.feature.mcp.api.McpSettingDefinition.Kind
+import app.smallthings.email.feature.mcp.api.McpSettingException
+import app.smallthings.email.feature.mcp.api.McpSettingException.Reason
 import app.smallthings.email.legacy.core.R
 import app.smallthings.email.legacy.ui.R as UiR
 import app.smallthings.email.legacy.ui.settings.account.AccountSettingsDataStoreFactory
@@ -21,31 +27,51 @@ internal class LegacyMcpAppSettings(
         return schema(accountId).keys.sorted()
     }
 
+    override fun describe(accountId: String?, key: String): McpSettingDefinition {
+        if (accountId != null) account(accountId)
+        return when (val field = field(accountId, key)) {
+            Setting.FixedOn -> McpSettingDefinition(Kind.BOOLEAN, writable = false, choices = listOf("true"))
+            Setting.Toggle -> McpSettingDefinition(Kind.BOOLEAN, writable = true)
+            is Setting.Choice -> McpSettingDefinition(Kind.CHOICE, writable = true, choices = choices(field))
+            is Setting.Integer -> McpSettingDefinition(Kind.INTEGER, writable = true, range = field.range)
+            is Setting.Text -> McpSettingDefinition(Kind.TEXT, writable = true, maxLength = field.maxLength)
+            is Setting.MultiChoice -> McpSettingDefinition(
+                Kind.MULTI_CHOICE, writable = true, choices = resources.getStringArray(field.array).toList(),
+            )
+        }
+    }
+
     override fun read(accountId: String?, key: String): String {
         val field = field(accountId, key)
-        val store = store(accountId)
-        return when (field) {
-            Setting.FixedOn, Setting.Toggle -> store.getBoolean(key, false).toString()
+        return readValue(store(accountId), key, field)
+    }
+
+    private fun readValue(store: PreferenceDataStore, key: String, field: Setting): String =
+        when (field) {
+            Setting.FixedOn -> "true"
+            Setting.Toggle -> store.getBoolean(key, false).toString()
             is Setting.Integer -> store.getInt(key, 0).toString()
             is Setting.MultiChoice -> store.getStringSet(key, emptySet()).orEmpty().sorted().joinToString(",")
             else -> checkNotNull(store.getString(key, null))
         }
-    }
 
     override fun write(accountId: String?, key: String, value: String, commit: (() -> String) -> String): String {
         val field = field(accountId, key)
-        when (field) {
-            Setting.FixedOn -> require(value == "true")
-            Setting.Toggle -> require(value == "true" || value == "false")
-            is Setting.Choice -> require(value in resources.getStringArray(field.array))
-            is Setting.Integer -> require(value.toIntOrNull()?.let { it in field.range } == true)
+        if (field == Setting.FixedOn && value != "true") throw McpSettingException(Reason.FIXED_SETTING)
+        val valid = when (field) {
+            Setting.FixedOn -> true
+            Setting.Toggle -> value == "true" || value == "false"
+            is Setting.Choice -> value in choices(field)
+            is Setting.Integer -> value.toIntOrNull()?.let { it in field.range } == true
             is Setting.MultiChoice -> {
                 val choices = resources.getStringArray(field.array)
                 val selected = parseSelection(value)
-                require(selected.distinct().size == selected.size && selected.all { it in choices })
+                selected.distinct().size == selected.size && selected.all { it in choices }
             }
-            is Setting.Text -> require(value.length <= field.maxLength && value.none { it.isISOControl() })
+            is Setting.Text -> value.length <= field.maxLength && value.none { it.isISOControl() }
         }
+        if (!valid) throw McpSettingException(Reason.INVALID_VALUE)
+        if (accountId != null) account(accountId)
         return commit {
             val store = store(accountId)
             when (field) {
@@ -55,18 +81,25 @@ internal class LegacyMcpAppSettings(
                 is Setting.MultiChoice -> store.putStringSet(key, parseSelection(value).toMutableSet())
                 else -> store.putString(key, value)
             }
-            read(accountId, key)
+            readValue(store, key, field)
         }
     }
+
+    private fun choices(field: Setting.Choice): List<String> =
+        when (field) {
+            is Setting.Choice.Resource -> resources.getStringArray(field.array).toList()
+            is Setting.Choice.Values -> field.values
+        }
 
     private fun parseSelection(value: String) = if (value.isEmpty()) emptyList() else value.split(',')
 
     private fun field(accountId: String?, key: String) =
-        requireNotNull(schema(accountId)[key]) { "Unsupported setting" }
+        schema(accountId)[key] ?: throw McpSettingException(Reason.UNSUPPORTED_SETTING)
 
     private fun schema(accountId: String?) = if (accountId == null) generalSettings else accountSettings
 
-    private fun account(id: String) = requireNotNull(accounts.findById(AccountIdFactory.of(id))) { "Unknown account" }
+    private fun account(id: String) =
+        accounts.findById(AccountIdFactory.of(id)) ?: throw McpSettingException(Reason.UNKNOWN_ACCOUNT)
 
     private fun store(accountId: String?): PreferenceDataStore =
         if (accountId == null) general() else factory.create(account(accountId), saveImmediately = true)
@@ -75,13 +108,19 @@ internal class LegacyMcpAppSettings(
 private sealed interface Setting {
     data object FixedOn : Setting
     data object Toggle : Setting
-    data class Choice(val array: Int) : Setting
+    sealed interface Choice : Setting {
+        data class Resource(val array: Int) : Choice
+        data class Values(val values: List<String>) : Choice
+    }
     data class Text(val maxLength: Int) : Setting
     data class Integer(val range: IntRange) : Setting
     data class MultiChoice(val array: Int) : Setting
 }
 
 private val generalSettings = mapOf(
+    NetworkSettingKey.RemoteImageCacheSizeMiB.value to Setting.Choice.Values(
+        NETWORK_SETTINGS_REMOTE_IMAGE_CACHE_SIZES_MIB.sorted().map(Int::toString),
+    ),
     "show_unified_inbox" to Setting.Toggle,
     "messagelist_show_correspondent_names" to Setting.Toggle,
     "messagelist_sender_above_subject" to Setting.Toggle,
@@ -93,28 +132,28 @@ private val generalSettings = mapOf(
     "messageview_autofit_width" to Setting.Toggle,
     "drawerExpandAllFolder" to Setting.Toggle,
     "privacy_incognito_keyboard" to Setting.Toggle,
-    "language" to Setting.Choice(R.array.language_values),
-    "message_list_subject_font" to Setting.Choice(UiR.array.font_values),
-    "message_list_sender_font" to Setting.Choice(UiR.array.font_values),
-    "message_list_date_font" to Setting.Choice(UiR.array.font_values),
-    "message_list_preview_font" to Setting.Choice(UiR.array.font_values),
-    "message_view_account_name_font" to Setting.Choice(UiR.array.font_values),
-    "message_view_sender_font" to Setting.Choice(UiR.array.font_values),
-    "message_view_recipients_font" to Setting.Choice(UiR.array.font_values),
-    "message_view_subject_font" to Setting.Choice(UiR.array.font_values),
-    "message_view_date_font" to Setting.Choice(UiR.array.font_values),
-    "message_compose_input_font" to Setting.Choice(UiR.array.font_values),
+    "language" to Setting.Choice.Resource(R.array.language_values),
+    "message_list_subject_font" to Setting.Choice.Resource(UiR.array.font_values),
+    "message_list_sender_font" to Setting.Choice.Resource(UiR.array.font_values),
+    "message_list_date_font" to Setting.Choice.Resource(UiR.array.font_values),
+    "message_list_preview_font" to Setting.Choice.Resource(UiR.array.font_values),
+    "message_view_account_name_font" to Setting.Choice.Resource(UiR.array.font_values),
+    "message_view_sender_font" to Setting.Choice.Resource(UiR.array.font_values),
+    "message_view_recipients_font" to Setting.Choice.Resource(UiR.array.font_values),
+    "message_view_subject_font" to Setting.Choice.Resource(UiR.array.font_values),
+    "message_view_date_font" to Setting.Choice.Resource(UiR.array.font_values),
+    "message_compose_input_font" to Setting.Choice.Resource(UiR.array.font_values),
     "message_view_content_font_slider" to Setting.Integer(40..250),
     "confirm_actions" to Setting.MultiChoice(R.array.confirm_action_values),
     "messageview_visible_refile_actions" to Setting.MultiChoice(R.array.messageview_visible_refile_actions_values),
-    "message_list_date_time_format" to Setting.Choice(UiR.array.message_list_date_time_format_values),
-    "theme" to Setting.Choice(R.array.theme_values),
-    "splitview_mode" to Setting.Choice(R.array.splitview_mode_values),
-    "messagelist_preview_lines" to Setting.Choice(R.array.preview_lines_values),
-    "swipe_action_left" to Setting.Choice(R.array.swipe_action_values),
-    "swipe_action_right" to Setting.Choice(R.array.swipe_action_values),
-    "post_remove_navigation" to Setting.Choice(R.array.post_remove_navigation_values),
-    "post_mark_as_unread_navigation" to Setting.Choice(R.array.post_mark_as_unread_navigation_values),
+    "message_list_date_time_format" to Setting.Choice.Resource(UiR.array.message_list_date_time_format_values),
+    "theme" to Setting.Choice.Resource(R.array.theme_values),
+    "splitview_mode" to Setting.Choice.Resource(R.array.splitview_mode_values),
+    "messagelist_preview_lines" to Setting.Choice.Resource(R.array.preview_lines_values),
+    "swipe_action_left" to Setting.Choice.Resource(R.array.swipe_action_values),
+    "swipe_action_right" to Setting.Choice.Resource(R.array.swipe_action_values),
+    "post_remove_navigation" to Setting.Choice.Resource(R.array.post_remove_navigation_values),
+    "post_mark_as_unread_navigation" to Setting.Choice.Resource(R.array.post_mark_as_unread_navigation_values),
 )
 
 private val accountSettings = mapOf(
@@ -138,18 +177,18 @@ private val accountSettings = mapOf(
     "subscribed_folders_only" to Setting.Toggle,
     "account_hide_mail_client" to Setting.Toggle,
     "account_hide_timezone" to Setting.Toggle,
-    "show_pictures_enum" to Setting.Choice(R.array.show_pictures_values),
-    "account_display_count" to Setting.Choice(R.array.display_count_values),
-    "account_message_age" to Setting.Choice(R.array.message_age_values),
-    "account_autodownload_size" to Setting.Choice(R.array.autodownload_message_size_values),
-    "account_check_frequency" to Setting.Choice(R.array.check_frequency_values),
-    "delete_policy" to Setting.Choice(R.array.delete_policy_values),
-    "expunge_policy" to Setting.Choice(R.array.expunge_policy_values),
-    "max_push_folders" to Setting.Choice(R.array.push_limit_values),
-    "idle_refresh_period" to Setting.Choice(R.array.idle_refresh_period_values),
-    "message_format" to Setting.Choice(R.array.message_format_values),
-    "quote_style" to Setting.Choice(R.array.quote_style_values),
-    "account_remote_search_num_results" to Setting.Choice(R.array.remote_search_num_results_values),
+    "show_pictures_enum" to Setting.Choice.Resource(R.array.show_pictures_values),
+    "account_display_count" to Setting.Choice.Resource(R.array.display_count_values),
+    "account_message_age" to Setting.Choice.Resource(R.array.message_age_values),
+    "account_autodownload_size" to Setting.Choice.Resource(R.array.autodownload_message_size_values),
+    "account_check_frequency" to Setting.Choice.Resource(R.array.check_frequency_values),
+    "delete_policy" to Setting.Choice.Resource(R.array.delete_policy_values),
+    "expunge_policy" to Setting.Choice.Resource(R.array.expunge_policy_values),
+    "max_push_folders" to Setting.Choice.Resource(R.array.push_limit_values),
+    "idle_refresh_period" to Setting.Choice.Resource(R.array.idle_refresh_period_values),
+    "message_format" to Setting.Choice.Resource(R.array.message_format_values),
+    "quote_style" to Setting.Choice.Resource(R.array.quote_style_values),
+    "account_remote_search_num_results" to Setting.Choice.Resource(R.array.remote_search_num_results_values),
     "chip_color" to Setting.Integer(Int.MIN_VALUE..Int.MAX_VALUE),
     "account_description" to Setting.Text(256),
     "account_quote_prefix" to Setting.Text(128),

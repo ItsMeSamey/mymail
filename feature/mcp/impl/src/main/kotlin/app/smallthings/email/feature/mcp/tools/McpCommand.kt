@@ -27,6 +27,7 @@ sealed class MailCommand(
 
     sealed interface AppAction {
         class Keys(val offset: Int, val limit: Int) : AppAction
+        class Describe(val key: String) : AppAction
         class Get(val key: String) : AppAction
         class Set(val key: String, val value: String) : AppAction
         class Open(val screen: String, val folderId: Long?, val messageId: Long?) : AppAction

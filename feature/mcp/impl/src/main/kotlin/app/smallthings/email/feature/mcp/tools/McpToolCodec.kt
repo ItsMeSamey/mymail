@@ -64,12 +64,13 @@ object McpToolCodec {
         val a = Arguments(arguments)
         fun canonical(): String = McpJson.encode(mapOf("name" to name, "arguments" to a.normalized), canonical = true)
         when (name) {
-            "settings.list", "settings.get", "settings.set", "navigation.open" -> {
+            "settings.list", "settings.describe", "settings.get", "settings.set", "navigation.open" -> {
                 val accountId = if ("account_id" in arguments) a.id("account_id") else null
                 val action = when (name) {
                     "settings.list" -> MailCommand.AppAction.Keys(
                         a.integer("offset", 0, Int.MAX_VALUE, default = 0), a.integer("limit", 1, 25, default = 25),
                     )
+                    "settings.describe" -> MailCommand.AppAction.Describe(a.id("key"))
                     "settings.get" -> MailCommand.AppAction.Get(a.id("key"))
                     "settings.set" -> MailCommand.AppAction.Set(a.id("key"), a.header("value", 2048))
                     else -> {
