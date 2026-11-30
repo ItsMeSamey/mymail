@@ -57,12 +57,19 @@ class HtmlProcessor(
         }
     }
 
-    fun passiveReaderHtmlForDisplay(html: String, owner: ReaderHtmlCache.Message, isStillEligible: () -> Boolean): String? {
-        if (html.length > ReaderHtmlCache.MAX_INPUT_CHARS || !isStillEligible()) return null
+    fun passiveReaderDocumentForDisplay(
+        html: String,
+        generated: Boolean,
+        owner: ReaderHtmlCache.Message,
+        isStillEligible: () -> Boolean,
+    ): String? {
+        fun current() = isStillEligible() && owner.generation == owner.cache.currentGeneration()
+        if (html.length > ReaderHtmlCache.MAX_INPUT_CHARS || !current()) return null
         val policy = displayPolicy()
-        val cached = owner.cache.peekAuthored(owner, html, policy)
-        if (!isStillEligible()) return null
-        return cached ?: sanitizeForDisplay(html, false, policy)
+        val cached = owner.cache.peekDocument(owner, html, policy, generated)
+        if (!current()) return null
+        val result = cached ?: sanitizeForDisplay(html, generated, policy)
+        return result.takeIf { current() }
     }
 
     private fun displayPolicy(): HtmlDisplayPolicy = HtmlDisplayPolicy(
@@ -72,7 +79,11 @@ class HtmlProcessor(
     )
 
     private fun sanitizeForDisplay(html: String, generatedContent: Boolean, policy: HtmlDisplayPolicy): String =
-        htmlSanitizer.sanitize(html, identifyReaderProse = !generatedContent && policy.generatedPrefix != null).apply {
+        htmlSanitizer.sanitize(
+            html,
+            identifyReaderProse = !generatedContent && policy.generatedPrefix != null,
+            displayBodyClasses = policy.classes,
+        ).apply {
             if (generatedContent) policy.generatedPrefix?.let { head().prepend(it) }
             head().append(policy.head)
             policy.classes.forEach(body()::addClass)

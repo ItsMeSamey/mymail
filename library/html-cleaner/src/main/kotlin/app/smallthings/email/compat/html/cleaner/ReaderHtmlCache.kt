@@ -59,12 +59,15 @@ class ReaderHtmlCache internal constructor(
     }
 
     /** Passive hits leave selected retention order intact and do not join an in-flight render. */
-    internal fun peekAuthored(owner: Message, input: String, display: HtmlDisplayPolicy): String? {
+    internal fun peekDocument(owner: Message, input: String, display: HtmlDisplayPolicy, generated: Boolean): String? {
         if (input.length > MAX_INPUT_CHARS) return null
+        val identity = Identity(owner.account, owner.folder, owner.id, owner.uid)
         synchronized(this) {
-            if (owner.generation != generation || policy != display || entries.isEmpty()) return null
+            if (owner.cache !== this || owner.generation != generation || policy != display ||
+                entries.keys.none { it.identity == identity && it.generated == generated }
+            ) return null
         }
-        val key = contentKey(owner, input, generated = false)
+        val key = Key(identity, contentDigest(input), generated)
         return synchronized(this) {
             if (owner.generation != generation || policy != display) null
             else entries.entries.firstOrNull { it.key == key }?.value?.html

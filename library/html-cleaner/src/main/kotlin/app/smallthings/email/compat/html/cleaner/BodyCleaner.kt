@@ -76,7 +76,7 @@ internal class BodyCleaner {
         cleaner = Cleaner(allowList)
     }
 
-    fun clean(dirtyDocument: Document, identifyReaderProse: Boolean = false): Document {
+    fun clean(dirtyDocument: Document, identifyReaderProse: Boolean, displayBodyClasses: List<String>): Document {
         val cleanedDocument = cleaner.clean(dirtyDocument)
         copyDocumentType(dirtyDocument, cleanedDocument)
         val rootClass = dirtyDocument.head().parent()?.attr("class").orEmpty()
@@ -159,6 +159,11 @@ internal class BodyCleaner {
         ) {
             ReaderNeutralPaper.markSimpleProse(body, simplePaperCss) { surface, declarations ->
                 markSimplePaperProseGutter(surface, declarations, paintComesFromStylesheet = surface !== body)
+            }
+        }
+        if (identifyReaderProse && !layoutOnly && plainHeadStyles && paintStyle == null) {
+            ReaderInlineCard.mark(dirtyDocument, body, sources, displayBodyClasses) { label ->
+                if (canUseProseGutter) markBoundedProse(label, pairedCanvas = false)
             }
         }
         if ((hasBodyResetStylesheet || paintStyle?.resetsPadding == true) && body.hasAttr("data-email-reader-prose")) {

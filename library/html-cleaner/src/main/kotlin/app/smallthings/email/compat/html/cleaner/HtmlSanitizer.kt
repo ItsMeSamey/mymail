@@ -7,9 +7,13 @@ internal class HtmlSanitizer {
     private val headCleaner = HeadCleaner()
     private val bodyCleaner = BodyCleaner()
 
-    fun sanitize(html: String, identifyReaderProse: Boolean = false): Document {
+    fun sanitize(
+        html: String,
+        identifyReaderProse: Boolean = false,
+        displayBodyClasses: List<String> = emptyList(),
+    ): Document {
         val dirtyDocument = Jsoup.parse(html)
-        val cleanedDocument = bodyCleaner.clean(dirtyDocument, identifyReaderProse)
+        val cleanedDocument = bodyCleaner.clean(dirtyDocument, identifyReaderProse, displayBodyClasses)
         headCleaner.clean(dirtyDocument, cleanedDocument)
         return cleanedDocument
     }
