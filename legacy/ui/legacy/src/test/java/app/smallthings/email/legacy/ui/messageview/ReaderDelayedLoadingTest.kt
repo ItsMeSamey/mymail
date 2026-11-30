@@ -4091,6 +4091,51 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    @Config(sdk = [28, 35])
+    fun fullscreenHeaderBindsPaneFeedbackWhenActionsBecomeAvailable() = exercise {
+        val parent = FrameLayout(host)
+        host.setContentView(parent)
+        val themed = ContextThemeWrapper(host, ThemeR.style.Theme2_Main_Dark)
+        val header = LayoutInflater.from(themed).inflate(R.layout.message_view_header, parent, false) as MessageHeader
+        val participants = header.findViewById<View>(R.id.participants_container)
+        val reply = header.findViewById<ImageView>(R.id.menu_primary_action)
+        val overflow = header.findViewById<ImageView>(R.id.menu_overflow)
+        header.setSenderInToolbar(true)
+        parent.addView(header)
+        assertTrue(header.isAttachedToWindow)
+        assertTrue(header.findViewById<View>(R.id.subject).background?.isStateful == true)
+        assertTrue(header.findViewById<View>(R.id.flagged).background?.isStateful == true)
+        assertNull(participants.foreground)
+        assertNull(reply.background)
+        assertNull(overflow.background)
+
+        fun assertPaneFeedback() {
+            assertTrue(participants.isClickable && participants.isFocusable)
+            assertTrue(participants.foreground?.isStateful == true)
+            assertTrue(reply.background?.isStateful == true)
+            assertTrue(overflow.isShown && overflow.background?.isStateful == true)
+            val ink = header.context.reverbUiEnvironment().colors.ink
+            assertEquals(PorterDuffColorFilter(ink, PorterDuff.Mode.SRC_ATOP), overflow.colorFilter)
+        }
+        header.setSenderInToolbar(false)
+        assertPaneFeedback()
+        val darkInk = header.context.reverbUiEnvironment().colors.ink
+        val dark = overflow.background
+        header.setSenderInToolbar(true)
+        header.setSenderInToolbar(false)
+        assertSame(dark, overflow.background)
+
+        header.setSenderInToolbar(true)
+        header.context.setTheme(ThemeR.style.Theme2_Main_Light)
+        header.dispatchConfigurationChanged(header.resources.configuration)
+        assertTrue(darkInk != header.context.reverbUiEnvironment().colors.ink)
+        assertSame(dark, overflow.background)
+        header.setSenderInToolbar(false)
+        assertNotSame(dark, overflow.background)
+        assertPaneFeedback()
+    }
+
+    @Test
     fun retainedFullscreenPagesShowActualRecipientsBeforeAndAfterToolbarOwnership() = exercise {
         val first = top.findViewById<MessageHeader>(R.id.header_container)
         val content = LinearLayout(host).apply { orientation = LinearLayout.VERTICAL }
