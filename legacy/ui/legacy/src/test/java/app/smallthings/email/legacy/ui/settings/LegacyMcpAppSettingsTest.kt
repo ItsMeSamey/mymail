@@ -30,6 +30,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doAnswer
+import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
@@ -136,6 +137,32 @@ class LegacyMcpAppSettingsTest {
         }
         assertFalse(settings.keys(id).contains("password"))
         assertFalse(settings.keys(null).contains("debug_logging"))
+    }
+
+    @Test
+    fun `language choices match picker order and include the system default`() {
+        whenever(resources.getStringArray(R.array.language_values)).thenReturn(arrayOf("", "af", "en_GB", "de"))
+        whenever(resources.getStringArray(R.array.supported_languages)).thenReturn(arrayOf("", "de", "en_GB", "ta_IN"))
+        var selected = "af"
+        val store = mock<GeneralSettingsDataStore> {
+            on { getString("language", null) } doAnswer { selected }
+        }
+        doAnswer {
+            selected = it.getArgument<String>(1)
+            null
+        }.whenever(store).putString(eq("language"), any())
+        val owner = LegacyMcpAppSettings({ store }, accounts, mock(), resources)
+
+        val choices = listOf("", "en_GB", "de")
+        assertEquals("af", owner.read(null, "language"))
+        assertEquals(choices, owner.describe(null, "language").choices)
+        for (value in choices) {
+            assertEquals(value, owner.write(null, "language", value) { it() })
+        }
+        for (value in listOf("af", "ta_IN")) {
+            val error = runCatching { owner.write(null, "language", value) { error("Unexpected commit") } }
+            assertEquals(Reason.INVALID_VALUE, (error.exceptionOrNull() as McpSettingException).reason)
+        }
     }
 
     @Test
