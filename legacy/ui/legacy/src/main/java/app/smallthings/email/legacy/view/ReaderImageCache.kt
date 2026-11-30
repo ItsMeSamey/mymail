@@ -80,6 +80,7 @@ internal class ReaderImageCache(private val directory: File, initialLimit: Long)
                 val stream = object : InputStream() {
                     private var delivered = 0L
                     private var verified = false
+                    @Volatile private var closedByReader = false
                     private val single = ByteArray(1)
                     override fun read(): Int = if (read(single, 0, 1) == -1) -1 else single[0].toInt() and 255
                     override fun read(buffer: ByteArray, offset: Int, count: Int): Int {
@@ -98,11 +99,15 @@ internal class ReaderImageCache(private val directory: File, initialLimit: Long)
                             }
                             return received
                         } catch (error: IOException) {
-                            invalidate()
+                            // Retiring a response can close its descriptor during a read.
+                            if (!closedByReader) invalidate()
                             throw error
                         }
                     }
-                    override fun close() = file.close()
+                    override fun close() {
+                        closedByReader = true
+                        file.close()
+                    }
                 }
                 Image(TYPES[kind], stream)
             } catch (_: IOException) {

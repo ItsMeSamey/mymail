@@ -93,6 +93,27 @@ class ReaderImageCacheTest {
         }
     }
 
+    @Test fun closingOneResponsePreservesTheImageForOtherReadersAndRestart() {
+        val folder = temp.newFolder()
+        ReaderImageCache(folder, 1024).use { cache ->
+            assertTrue(cache.put("a"))
+            var invalidations = 0
+            val retired = cache.read("a", url) { invalidations++ }!!.stream
+            cache.read("a", url)!!.stream.use { selected ->
+                assertEquals(0, retired.read())
+                retired.close()
+                try {
+                    retired.read()
+                    fail("The closed response should reject a late read")
+                } catch (_: IOException) { }
+                assertEquals(0, invalidations)
+                assertArrayEquals(bytes, selected.readBytes())
+            }
+            assertArrayEquals(bytes, cache.data("a"))
+        }
+        ReaderImageCache(folder, 1024).use { assertArrayEquals(bytes, it.data("a")) }
+    }
+
     @Test fun byteEvictionHonorsAccessAndSmallerRestartBudget() {
         val folder = temp.newFolder()
         ReaderImageCache(folder, 135).use {
