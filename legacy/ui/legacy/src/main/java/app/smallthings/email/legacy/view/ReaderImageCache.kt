@@ -18,6 +18,7 @@ internal class ReaderImageCache(private val directory: File, initialLimit: Long)
     private var limit = initialLimit.also { require(it > HEADER) }
     private var reserved = 0L
     private val writes = mutableMapOf<String, Writer>()
+    private val incomplete = mutableMapOf<File, Long>()
     private var closed = false
     private var initialized = false
     private var disk: DiskLruCache? = null
@@ -26,7 +27,8 @@ internal class ReaderImageCache(private val directory: File, initialLimit: Long)
         if (closed) throw IOException("Image cache closed")
         if (!initialized) {
             if (!pending.isDirectory && !pending.mkdirs()) throw IOException("Image cache unavailable")
-            pending.listFiles()?.forEach { if (!it.delete()) throw IOException("Incomplete image cleanup") }
+            val stale = pending.listFiles() ?: throw IOException("Image staging unavailable")
+            stale.forEach { if (!it.delete() && it.exists()) throw IOException("Incomplete image cleanup") }
             initialized = true
         }
         return disk ?: DiskLruCache.open(entries, 1, limit).also { store ->
@@ -128,12 +130,34 @@ internal class ReaderImageCache(private val directory: File, initialLimit: Long)
             output.write(ByteArray(32))
             Writer(key, length, file, output).also { writes[key] = it; reserved += HEADER }
         } catch (_: IOException) {
-            try { output?.close() } finally { file?.delete() }
+            try { output?.close() } catch (_: IOException) { }
+            file?.let { discardStage(it, 0) }
             null
         }
     }
 
+    private fun discardStage(file: File, charge: Long) {
+        if (file.delete() || !file.exists()) {
+            reserved -= charge
+        } else {
+            val retained = maxOf(file.length(), charge)
+            incomplete[file] = retained
+            reserved += retained - charge
+        }
+    }
+
+    private fun reapIncomplete() {
+        val remaining = incomplete.iterator()
+        while (remaining.hasNext()) {
+            val (file, charge) = remaining.next()
+            if (!file.delete() && file.exists()) throw IOException("Incomplete image cleanup")
+            reserved -= charge
+            remaining.remove()
+        }
+    }
+
     private fun makeRoom(bytes: Long): Boolean {
+        if (incomplete.isNotEmpty()) reapIncomplete()
         val store = open()
         val remaining = limit - reserved - bytes
         if (remaining < 0) return false
@@ -200,8 +224,7 @@ internal class ReaderImageCache(private val directory: File, initialLimit: Long)
             if (writes[key] === this) {
                 writes.remove(key)
                 try { output.close() } catch (_: IOException) { /* The incomplete entry is discarded. */ }
-                file.delete()
-                reserved -= received + HEADER
+                discardStage(file, received + HEADER)
                 val available = (limit - reserved).coerceAtLeast(1)
                 disk?.let { if (!it.isClosed && it.maxSize != available) it.maxSize = available }
             }
@@ -211,19 +234,21 @@ internal class ReaderImageCache(private val directory: File, initialLimit: Long)
     @Synchronized
     fun resize(bytes: Long) {
         require(bytes > HEADER)
-        if (bytes == limit && disk != null) return
+        if (bytes == limit && disk != null && incomplete.isEmpty()) return
         writes.values.toList().forEach { it.close() }
         val store = open()
         limit = bytes
-        store.maxSize = bytes
+        store.maxSize = (bytes - reserved).coerceAtLeast(1)
         store.flush()
+        reapIncomplete()
+        store.maxSize = bytes
     }
 
     @Synchronized
     fun clear() {
         writes.values.toList().forEach { it.close() }
-        open().delete()
-        disk = null
+        try { open().delete() } finally { disk = null }
+        reapIncomplete()
     }
 
     @Synchronized
