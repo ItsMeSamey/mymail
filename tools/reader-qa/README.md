@@ -1,0 +1,7 @@
+# Synthetic reader validation
+
+From this checkout, run `python3 tools/reader-qa/prepare.py /path/to/new-reader-validation`. The command creates a detached worktree at the current commit and installs the reader measurement hooks there. It leaves the ordinary reader and build configuration in this checkout untouched. If a source change prevents the instrumentation patch from applying, inspect and reconcile the reported hunk in the separate worktree. Build and sign only the intended validation variant there.
+
+The Android build entry in the prepared worktree is `./gradlew -PreaderUiQa=true -PreaderUiQaValidation832e=true :app-email:assembleFossReaderUiQa`. It selects the synthetic validation package, app-owned demo backend and cache fixture. The QA manifest removes INTERNET and the external MCP service. Inspect the actual merged manifest and package before installation. The 18 EML assets include authored HTML, plain text, RTL, CID isolation, inline cards and one cache-only layout. The latter uses the same reserved example URL in an image and CSS background. The seed command accepts only its bundled PNG and fixed synthetic row.
+
+Use the validation launcher's existing capture and timing commands for handler entry, document submission, commit and visual fence. On a disposable profile test the seeded row, an uncached row with the same URL, and an app process restart. Timing and device behavior require a real run. This source recipe carries no APK or runtime qualification.

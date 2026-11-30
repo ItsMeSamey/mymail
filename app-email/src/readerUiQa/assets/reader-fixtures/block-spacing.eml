@@ -1,0 +1,15 @@
+From: Offline Samples <samples@example.invalid>
+To: reader@example.invalid
+Subject: Block spacing sample
+Date: Tue, 1 Jan 2030 09:00:00 +0000
+Message-ID: <block-spacing@example.invalid>
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+
+<!DOCTYPE html>
+<html><head><title>Block spacing sample</title></head><body>
+<div>The first authored block has a long line that wraps when the reader is narrow.</div>
+<div>The second authored block should have a readable gap above it.</div>
+<p>A standard paragraph follows the adjacent blocks.</p>
+<div><p style="margin:12px 0 6px; padding-block:2px 3px">The sender set vertical spacing on this paragraph.</p></div>
+</body></html>

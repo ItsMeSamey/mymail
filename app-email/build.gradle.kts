@@ -409,6 +409,10 @@ require(if (releaseReaderCohort) readerPerfArm in setOf("c194baseline", "c194can
 val readerPerfSuffix = ".visual.perf.$readerPerfArm"
 val fixtureBuildType = if (releaseReaderCohort) "benchmarkDelivery" else "visual"
 
+if (providers.gradleProperty("readerUiQaValidation832e").orNull == "true") {
+    error("Prepare validation sources first: python3 tools/reader-qa/prepare.py /path/to/new-reader-validation")
+}
+
 // Ordinary launcher QA is a separately opted-in local APK, independent of instrumentation.
 val readerUiQa = providers.gradleProperty("readerUiQa").map(String::toBooleanStrict).orElse(false).get()
 require(!readerUiQa || !(releaseReaderCohort || buildOptimizedDelivery || optimizeVisual || optimizeDebug ||
