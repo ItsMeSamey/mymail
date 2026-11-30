@@ -365,6 +365,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         CLAIM_POLICY_BEFORE_ENVELOPE, CLAIM_POLICY_AFTER_ENVELOPE,
         READING, DISPLAYED, REPEATED, CANCEL, REPLACED, OLD_GENERATION, ENCRYPTED, STALE_POLICY, LATE_CANCEL,
         DIRECT_BIND, UNPROJECTABLE, NEW_GESTURE, IDLE_READ, IDLE_CANCEL, IDLE_CLAIM, IDLE_DIRECT, IDLE_RESIZE, LAYOUT_OFFER, LAYOUT_REFRESH, RESET_GENERATION, RESET_DOWN, LAYOUT_INPUT, FENCE_RESIZE, FOOTER_HEIGHT, FOOTER_FENCE, HELD_HEIGHT, HELD_FENCE, HELD_REVERT_AFTER_REVEAL,
+        HELD_RESTORE_SPACE, HELD_RETARGET_WITHOUT_SPACE, HELD_SELECT_WITHOUT_SPACE, HELD_INVALIDATE_WITHOUT_SPACE,
     }
 
     @Test
@@ -500,6 +501,30 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     @org.robolectric.annotation.Config(qualifiers = "en-rUS-w320dp-h1600dp-notnight-mdpi", shadows = [DelayedViewportFence::class])
     fun directHeldRevealRecoversIfFooterReturnsToOriginalHeightBeforePreDraw() = exercise {
         checkHeldRow(HeldRowCase.HELD_REVERT_AFTER_REVEAL)
+    }
+
+    @Test
+    @Config(sdk = [28, 35], qualifiers = "en-rUS-w320dp-h1600dp-notnight-mdpi", shadows = [DelayedViewportFence::class])
+    fun heldBodyWaitsForAUsableViewportAfterTheTraversalBudget() = exercise {
+        checkHeldRow(HeldRowCase.HELD_RESTORE_SPACE)
+    }
+
+    @Test
+    @Config(sdk = [28, 35], qualifiers = "en-rUS-w320dp-h1600dp-notnight-mdpi", shadows = [DelayedViewportFence::class])
+    fun retargetingWhileTheHeldViewportHasNoSpaceRetiresTheWait() = exercise {
+        checkHeldRow(HeldRowCase.HELD_RETARGET_WITHOUT_SPACE)
+    }
+
+    @Test
+    @Config(sdk = [28, 35], qualifiers = "en-rUS-w320dp-h1600dp-notnight-mdpi", shadows = [DelayedViewportFence::class])
+    fun selectingWhileTheHeldViewportHasNoSpaceRetiresOnlyItsWait() = exercise {
+        checkHeldRow(HeldRowCase.HELD_SELECT_WITHOUT_SPACE)
+    }
+
+    @Test
+    @Config(sdk = [28, 35], qualifiers = "en-rUS-w320dp-h1600dp-notnight-mdpi", shadows = [DelayedViewportFence::class])
+    fun invalidatedHeldDocumentDoesNotScheduleAFrameWhenBodySpaceReturns() = exercise {
+        checkHeldRow(HeldRowCase.HELD_INVALIDATE_WITHOUT_SPACE)
     }
 
     @Test
@@ -759,7 +784,11 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
         val slot = root.findViewById<FrameLayout>(R.id.reader_body_slot)
         var finalRow = newRow
         try {
-            if (mode in setOf(HeldRowCase.HELD_HEIGHT, HeldRowCase.HELD_FENCE, HeldRowCase.HELD_REVERT_AFTER_REVEAL)) {
+            val exhaustViewport = mode in setOf(
+                HeldRowCase.HELD_RESTORE_SPACE, HeldRowCase.HELD_RETARGET_WITHOUT_SPACE,
+                HeldRowCase.HELD_SELECT_WITHOUT_SPACE, HeldRowCase.HELD_INVALIDATE_WITHOUT_SPACE,
+            )
+            if (exhaustViewport || mode in setOf(HeldRowCase.HELD_HEIGHT, HeldRowCase.HELD_FENCE, HeldRowCase.HELD_REVERT_AFTER_REVEAL)) {
                 // Install the native envelope before direction is known. This exercises ordinary held admission.
                 whenever(parent.isSwipeTarget(reference)).thenReturn(false)
                 page.refreshLoadingHeader(info(oldRow))
@@ -808,7 +837,7 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                 val first = checkNotNull(shadowOf(spare).lastLoadDataWithBaseURL)
                 assertTrue(first.data.contains(contentMarker))
                 val frames = org.robolectric.shadow.api.Shadow.extract<DelayedViewportFence>(spare).callbacks
-                if (mode == HeldRowCase.HELD_REVERT_AFTER_REVEAL) {
+                if (exhaustViewport || mode == HeldRowCase.HELD_REVERT_AFTER_REVEAL) {
                     spare.webViewClient.onPageCommitVisible(spare, first.baseUrl)
                     checkNotNull(frames.remove(1L)).onComplete(1L)
                     assertEquals(View.VISIBLE, spare.visibility)
@@ -819,10 +848,42 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
                         root.layout(0, 0, 320, 1600)
                     }
                     val initialHeight = footer.height
-                    relayoutFooter(initialHeight - 48)
+                    relayoutFooter(if (exhaustViewport) root.height else initialHeight - 48)
                     assertEquals(View.INVISIBLE, spare.visibility)
                     assertTrue(cover.isShown)
+                    if (exhaustViewport) {
+                        assertTrue(viewport.height <= slot.top)
+                        repeat(5) { slot.viewTreeObserver.dispatchOnPreDraw() }
+                        assertFalse(frames.containsKey(2L))
+                        val pending = ReflectionHelpers.getField<Any?>(page, "heldViewportTraversal")
+                        assertNull("No self-scheduled pre-draw while the viewport has no room",
+                            pending?.let { ReflectionHelpers.getField<Any?>(it, "frame") })
+                    }
+                    when (mode) {
+                        HeldRowCase.HELD_INVALIDATE_WITHOUT_SPACE ->
+                            app.smallthings.email.compat.html.cleaner.ReaderHtmlCache.shared.clear()
+                        HeldRowCase.HELD_RETARGET_WITHOUT_SPACE -> {
+                            whenever(parent.isSwipeTarget(reference)).thenReturn(false)
+                            page.retireSwipeDocument()
+                        }
+                        HeldRowCase.HELD_SELECT_WITHOUT_SPACE -> {
+                            whenever(parent.messageReference).thenReturn(reference)
+                            top.isSelectedReader = { true }
+                            page.onReaderSelected()
+                            assertTrue(page.readerLoadStarted)
+                            assertSame("The selected loader can still adopt this renderer", slot, spare.parent)
+                        }
+                        else -> Unit
+                    }
                     relayoutFooter(initialHeight)
+                    if (exhaustViewport && mode != HeldRowCase.HELD_RESTORE_SPACE) {
+                        // Selection/retirement cancel immediately. Invalidation cancels at this actual bounds change.
+                        assertNull(ReflectionHelpers.getField<Any?>(page, "heldViewportTraversal"))
+                        slot.viewTreeObserver.dispatchOnPreDraw()
+                        assertNull(ReflectionHelpers.getField<Any?>(page, "heldViewportTraversal"))
+                        assertFalse(frames.containsKey(2L))
+                        return
+                    }
                     slot.viewTreeObserver.dispatchOnPreDraw()
                     assertSame(first, shadowOf(spare).lastLoadDataWithBaseURL)
                     val restoredFence = checkNotNull(frames.remove(2L))
