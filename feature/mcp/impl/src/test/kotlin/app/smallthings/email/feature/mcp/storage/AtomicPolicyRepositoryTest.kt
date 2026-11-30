@@ -3,8 +3,13 @@ package app.smallthings.email.feature.mcp.storage
 import android.content.Context
 import android.content.ContextWrapper
 import app.smallthings.email.feature.mcp.policy.CallerIdentity
+import app.smallthings.email.feature.mcp.policy.Capability
+import app.smallthings.email.feature.mcp.policy.ClaimedConnection
 import app.smallthings.email.feature.mcp.policy.ConnectionPolicy
 import app.smallthings.email.feature.mcp.policy.ConnectionRecord
+import app.smallthings.email.feature.mcp.policy.McpPolicyEngine
+import app.smallthings.email.feature.mcp.policy.McpPolicyException
+import app.smallthings.email.feature.mcp.policy.PolicyError
 import app.smallthings.email.feature.mcp.policy.PolicyState
 import app.smallthings.email.feature.mcp.policy.PolicyStateCodec
 import app.smallthings.email.feature.mcp.policy.PolicyUpdate
@@ -110,6 +115,75 @@ class AtomicPolicyRepositoryTest {
             assertFalse(failure.stackTraceToString().contains(marker))
         }
         assertTrue(original.contentEquals(journal.readBytes()))
+    }
+
+    @Test fun oneApprovalReconnectsThroughRealJournalsUntilDurableRevocation() {
+        val caller = CallerIdentity(12345, "test.synthetic.broker", 1L, listOf("b".repeat(64)))
+        val clock = { 1_234_000L }
+
+        fun freshAuthority(): Pair<BrokerAccessStore, McpPolicyEngine> {
+            val brokers = BrokerAccessStore(context, clock)
+            val engine = McpPolicyEngine(
+                AtomicPolicyRepository(context),
+                isPrincipalCurrent = { it == caller && brokers.allowed(it) },
+                clock = clock,
+                connectedAccountIds = { setOf("account") },
+                hasCachedBrokerGrant = brokers::hasCachedGrant,
+                hasFullBrokerApproval = brokers::hasFullAccess,
+            )
+            engine.refreshConnectedAccounts()
+            return brokers to engine
+        }
+
+        fun claim(engine: McpPolicyEngine): ClaimedConnection {
+            val ticket = engine.requestConnection(caller, "Synthetic runner")
+            assertTrue(ticket.approved)
+            return engine.claimConnection(caller, ticket.requestId, ticket.proof)
+        }
+
+        fun read(engine: McpPolicyEngine, session: ClaimedConnection) {
+            val grant = engine.authorizePrepare(caller, session.token, Capability.READ, setOf("account"))
+            assertEquals("synthetic", engine.withReadPermit(grant) { "synthetic" })
+        }
+
+        val first = run {
+            val (brokers, engine) = freshAuthority()
+            val consent = brokers.request(caller, "Synthetic installed broker")
+            brokers.approve(consent.nonce)
+            claim(engine)
+        }
+
+        val second = run {
+            val (brokers, engine) = freshAuthority()
+            assertTrue(brokers.hasFullAccess(caller))
+            assertTrue(brokers.pendingForLocalUi().isEmpty())
+            read(engine, first)
+            val next = claim(engine)
+            assertEquals(first.connectionId, next.connectionId)
+            assertTrue(first.token != next.token)
+            read(engine, next)
+            read(engine, first)
+            val persistedGrant = brokers.grantsForLocalUi().single()
+            engine.withBrokerRevocation {
+                brokers.revoke(persistedGrant.id, persistedGrant.revision)
+                engine.revokeCallerLocally(caller)
+            }
+            next
+        }
+
+        val (brokers, restarted) = freshAuthority()
+        assertFalse(brokers.allowed(caller))
+        assertFalse(restarted.hasSessionApproval(caller))
+        assertTrue(restarted.connectionsForLocalUi().single().revoked)
+        for (session in listOf(first, second)) {
+            val denied = assertThrows(McpPolicyException::class.java) { read(restarted, session) }
+            assertEquals(PolicyError.DENIED, denied.code)
+        }
+        val denied = assertThrows(McpPolicyException::class.java) {
+            restarted.requestConnection(caller, "Revoked runner")
+        }
+        assertEquals(PolicyError.DENIED, denied.code)
+        assertTrue(brokers.pendingForLocalUi().isEmpty())
     }
 
     @Test fun failedCommitDoesNotReturnSuccessAndFutureCallsFailClosed() {
