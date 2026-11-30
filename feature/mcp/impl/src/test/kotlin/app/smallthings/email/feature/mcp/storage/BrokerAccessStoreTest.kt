@@ -228,6 +228,49 @@ class BrokerAccessStoreTest {
         engine.authorizePrepare(caller, renewed.token, Capability.READ, setOf("account"))
     }
 
+    @Test
+    fun `legacy receipt scope survives journal reload and a backward clock correction`() {
+        val f = Fixture()
+        f.now += 3 * 24 * 60 * 60_000L
+        val caller = f.approve(1).caller
+        val journal = RestartablePolicy()
+        val legacy = McpPolicyEngine(journal, { f.store.allowed(it) }, { f.now })
+        legacy.setEnabledLocally(true, 0)
+        fun legacySession(): ClaimedConnection {
+            val ticket = legacy.requestConnection(caller, "Legacy")
+            val row = legacy.connectionRequestsForLocalUi().single()
+            legacy.approveConnectionLocally(row.id, row.createdAt, "Legacy",
+                ConnectionPolicy(setOf("account"), Capability.entries.associateWith { PermissionMode.ALLOW }))
+            return legacy.claimConnection(caller, ticket.requestId, ticket.proof)
+        }
+        val first = legacySession()
+        f.now++
+        val second = legacySession()
+        val prepared = legacy.authorizePrepare(caller, second.token, Capability.DRAFT_WRITE, setOf("account"))
+        val spec = OperationSpec("{}", "d".repeat(64), "Synthetic legacy receipt")
+        val oldReceipt = legacy.submit(prepared, "legacy-id", spec)
+
+        f.now -= 2 * 24 * 60 * 60_000L
+        journal.restart()
+        fun rebuilt() = McpPolicyEngine(
+            journal, { f.store.allowed(it) }, { f.now },
+            connectedAccountIds = { setOf("account") }, hasFullBrokerApproval = { false },
+        ).also { it.refreshConnectedAccounts() }
+        var engine = rebuilt()
+        assertTrue(engine.hasSessionApproval(caller))
+        val ticket = engine.requestConnection(caller, "New session")
+        val current = engine.claimConnection(caller, ticket.requestId, ticket.proof)
+        assertEquals(first.connectionId, current.connectionId)
+        journal.restart()
+        engine = rebuilt()
+        assertEquals(oldReceipt.id, engine.operationStatusByClientId(caller, second.token, "legacy-id")?.id)
+        expect(PolicyError.CONFLICT) {
+            engine.findOperation(caller, current.token, "legacy-id", spec.canonicalCommand)
+        }
+        val newPreparation = engine.authorizePrepare(caller, current.token, Capability.DRAFT_WRITE, setOf("account"))
+        expect(PolicyError.CONFLICT) { engine.submit(newPreparation, "legacy-id", spec) }
+    }
+
     private class RestartablePolicy : PolicyRepository {
         private var state = PolicyState()
         override fun <T> transact(change: (PolicyState) -> PolicyUpdate<T>): T {
