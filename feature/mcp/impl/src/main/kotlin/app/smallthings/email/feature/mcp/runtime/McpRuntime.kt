@@ -105,6 +105,7 @@ internal class McpRuntime(
                 isAccountAvailable = ::isAccountAvailable,
                 connectedAccountIds = connectedAccountIds,
                 hasCachedBrokerGrant = brokers::hasCachedGrant,
+                hasFullBrokerApproval = brokers::hasFullAccess,
             ).also { policy = it }
         }
         current.refreshConnectedAccounts()
@@ -150,7 +151,7 @@ internal class McpRuntime(
 
     override suspend fun hasAccess(caller: AndroidCallerIdentity): Boolean = withContext(Dispatchers.IO) {
         if (!resolver.isCurrent(caller)) return@withContext false
-        if (brokers.allowed(caller.principal())) return@withContext true
+        if (hasDurableMailApproval(caller.principal())) return@withContext true
         // Android <31 brokers can direct users to Agent access instead of launching a consent PI.
         brokers.request(caller.principal(), caller.label)
         publishUiChange()
@@ -158,7 +159,7 @@ internal class McpRuntime(
     }
 
     override suspend fun requestConsent(caller: AndroidCallerIdentity): PendingIntent? = withContext(Dispatchers.IO) {
-        if (!resolver.isCurrent(caller)) return@withContext null
+        if (!resolver.isCurrent(caller) || hasDurableMailApproval(caller.principal())) return@withContext null
         val ticket = brokers.request(caller.principal(), caller.label)
         val intent = Intent(context, McpConsentActivity::class.java)
             .setData(Uri.Builder().scheme("email-mcp-consent").authority(context.packageName).appendPath(ticket.nonce).build())
@@ -169,6 +170,10 @@ internal class McpRuntime(
         publishUiChange()
         pending
     }
+
+    private suspend fun hasDurableMailApproval(caller: CallerIdentity): Boolean =
+        brokers.hasFullAccess(caller) ||
+            (brokers.allowed(caller) && engine().hasSessionApproval(caller))
 
     override suspend fun localAccounts(): List<MailAccount> = withContext(Dispatchers.IO) {
         mailSlots.withPermit {
@@ -217,10 +222,13 @@ internal class McpRuntime(
             is McpCommand.RequestConnection -> {
                 val ticket = engine.requestConnection(caller, command.label)
                 publishUiChange()
-                mapOf("status" to "pending", "request_id" to ticket.requestId, "proof" to ticket.proof)
+                mapOf("status" to (if (ticket.approved) "approved" else "pending"),
+                    "request_id" to ticket.requestId, "proof" to ticket.proof)
             }
             is McpCommand.ClaimConnection -> {
-                if (engine.connectionRequestStatus(caller, command.requestId, command.proof) == ConnectionRequestState.PENDING) {
+                if (!engine.usesBrokerSessionApproval &&
+                    engine.connectionRequestStatus(caller, command.requestId, command.proof) == ConnectionRequestState.PENDING
+                ) {
                     mapOf("status" to "pending", "request_id" to command.requestId)
                 } else {
                     val connection = engine.claimConnection(caller, command.requestId, command.proof)

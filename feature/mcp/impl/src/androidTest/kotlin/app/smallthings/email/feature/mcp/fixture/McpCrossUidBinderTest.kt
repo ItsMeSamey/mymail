@@ -14,10 +14,7 @@ import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.smallthings.email.feature.mcp.android.AndroidCallerIdentityResolver
-import app.smallthings.email.feature.mcp.policy.Capability
 import app.smallthings.email.feature.mcp.policy.CallerIdentity
-import app.smallthings.email.feature.mcp.policy.ConnectionPolicy
-import app.smallthings.email.feature.mcp.policy.PermissionMode
 import app.smallthings.email.feature.mcp.protocol.McpJson
 import app.smallthings.email.feature.mcp.protocol.McpWire
 import app.smallthings.email.feature.mcp.ui.DefaultMcpUiController
@@ -96,9 +93,9 @@ class McpCrossUidBinderTest {
                 val requested = call(first, "connection.request", mapOf("label" to "Binder fixture"))
                 val requestId = requested.getString("request_id")
                 val proof = requested.getString("proof")
-                val pending = engine.connectionRequestsForLocalUi().single { it.id == requestId }
-                assertEquals(uidA, pending.caller.uid)
-                engine.approveConnectionLocally(requestId, pending.createdAt, "Binder fixture", policy(PermissionMode.DENY))
+                assertEquals("approved", requested.getString("status"))
+                val approved = engine.connectionRequestsForLocalUi().single { it.id == requestId }
+                assertEquals(uidA, approved.caller.uid)
                 val claim = call(first, "connection.claim", mapOf("request_id" to requestId, "proof" to proof))
                 val token = claim.getString("connection_token")
                 val connectionId = claim.getString("connection_id")
@@ -156,13 +153,24 @@ class McpCrossUidBinderTest {
                 } finally {
                     app.backend.delayAccounts = false
                 }
+                val next = call(first, "connection.request", mapOf("label" to "Binder reconnect"))
+                assertEquals("approved", next.getString("status"))
+                val reconnect = call(first, "connection.claim", mapOf(
+                    "request_id" to next.getString("request_id"), "proof" to next.getString("proof"),
+                ))
+                val nextToken = reconnect.getString("connection_token")
+                assertEquals(connectionId, reconnect.getString("connection_id"))
+                assertNotEquals(token, nextToken)
+                assertEquals("succeeded", status(first, nextToken, clientId).getString("status"))
+                assertEquals(1, call(first, "accounts.list", mapOf("connection_token" to token))
+                    .getJSONArray("accounts").length())
                 val connection = engine.connectionsForLocalUi().single { it.id == connectionId }
                 val controller = DefaultMcpUiController(app.runtime)
                 assertEquals(McpUiOutcome.APPLIED, controller.revokeConnection(connection.id, connection.revision))
-                assertEquals("denied", call(first, "accounts.list", mapOf("connection_token" to token)).getString("error"))
-                assertEquals("denied", status(first, token, clientId).getString("error"))
-                val broker = app.runtime.brokers.grantsForLocalUi().single { it.caller.uid == uidA }
-                assertEquals(McpUiOutcome.APPLIED, controller.revokeBroker(broker.id, broker.revision))
+                rpc(first, "tools/call", mapOf("name" to "accounts.list",
+                    "arguments" to mapOf("connection_token" to nextToken)), expectedStatus = McpWire.DENIED)
+                rpc(first, "tools/call", mapOf("name" to "connection.request",
+                    "arguments" to mapOf("label" to "Revoked")), expectedStatus = McpWire.DENIED)
                 assertEquals(McpWire.CONSENT_REQUIRED, first.invoke(0).getInt("status"))
                 assertEquals(McpWire.OK, second.invoke(0).getInt("status"))
                 assertEquals(1, app.backend.writes.get())
@@ -177,17 +185,6 @@ class McpCrossUidBinderTest {
         app.runtime.brokers.approve(ticket.nonce)
     }
 
-    private fun policy(send: PermissionMode, read: PermissionMode = PermissionMode.ALLOW) = ConnectionPolicy(
-        setOf(SyntheticMailBackend.ACCOUNT_ID),
-        Capability.entries.associateWith {
-            when (it) {
-                Capability.READ -> read
-                Capability.SEND -> send
-                else -> PermissionMode.DENY
-            }
-        },
-    )
-
     private fun keyArguments(token: String): Map<String, Any?> = mapOf(
         "connection_token" to token, "account_id" to SyntheticMailBackend.ACCOUNT_ID,
         "folder_id" to "1", "message_id" to "1",
@@ -200,7 +197,9 @@ class McpCrossUidBinderTest {
         rpc(broker, "tools/call", mapOf("name" to name, "arguments" to arguments))
             .getJSONObject("result").getJSONObject("structuredContent")
 
-    private fun rpc(broker: Broker, method: String, params: Map<String, Any?>): JSONObject {
+    private fun rpc(
+        broker: Broker, method: String, params: Map<String, Any?>, expectedStatus: Int = McpWire.OK,
+    ): JSONObject {
         val id = "fixture_" + sequence.incrementAndGet()
         val meta = mapOf(
             "io.modelcontextprotocol/protocolVersion" to McpWire.VERSION,
@@ -210,7 +209,8 @@ class McpCrossUidBinderTest {
             "jsonrpc" to "2.0", "id" to id, "method" to method, "params" to (params + ("_meta" to meta)),
         ))
         val response = broker.invoke(2, request)
-        assertEquals(McpWire.OK, response.getInt("status"))
+        assertEquals(expectedStatus, response.getInt("status"))
+        if (expectedStatus != McpWire.OK) return JSONObject()
         val message = response.getString("message")
         assertTrue(message.toByteArray(Charsets.UTF_8).size <= 12 * 1024)
         return JSONObject(message).also { assertEquals(id, it.getString("id")) }

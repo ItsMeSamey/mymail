@@ -38,6 +38,12 @@ internal class BrokerAccessStore(
         it.allowed && it.caller == caller
     } == true
 
+    /** Older bootstrap grants allowed connection requests only. */
+    @Synchronized
+    fun hasFullAccess(caller: CallerIdentity): Boolean = records()[key(caller)]?.let {
+        it.allowed && it.fullAccess && it.caller == caller
+    } == true
+
     /** No loading, hashing or storage lock on the main-thread navigation gate. */
     fun hasCachedGrant(caller: CallerIdentity): Boolean =
         !unavailable && grants?.values?.any { it.allowed && it.caller == caller } == true
@@ -90,7 +96,7 @@ internal class BrokerAccessStore(
         val id = key(ticket.caller)
         if (id !in retained && retained.size >= 64) fail(PolicyError.LIMIT_REACHED)
         val revision = nextGeneration()
-        val grant = BrokerGrant(id, ticket.caller, ticket.label, revision, true)
+        val grant = BrokerGrant(id, ticket.caller, ticket.label, revision, allowed = true, fullAccess = true)
         save(retained + (id to grant), revision)
         val reclaimedCallers = certified.keys.mapNotNull { old[it]?.caller }.toSet()
         pending.entries.removeAll { it.key == nonce || it.value.caller in reclaimedCallers }
@@ -138,15 +144,19 @@ internal class BrokerAccessStore(
                 val result = linkedMapOf<String, BrokerGrant>()
                 for (item in rows) {
                     val row = objectMap(item)
-                    require(row.keys == setOf("caller", "label", "revision", "allowed"))
+                    val fields = setOf("caller", "label", "revision", "allowed")
+                    require(row.keys == fields || row.keys == fields + "full_access")
                     val who = decodeCaller(objectMap(row["caller"]))
                     val label = row["label"] as? String ?: error("Invalid label")
                     require(label.length <= 256)
                     val revision = longValue(row["revision"]).also { require(it > 0) }
                     val allowed = row["allowed"] as? Boolean ?: error("Invalid grant")
+                    val fullAccess = if ("full_access" in row) {
+                        row["full_access"] as? Boolean ?: error("Invalid scope")
+                    } else false
                     val id = key(who)
                     require(id !in result)
-                    result[id] = BrokerGrant(id, who, label, revision, allowed)
+                    result[id] = BrokerGrant(id, who, label, revision, allowed, fullAccess)
                     loadedGeneration = maxOf(loadedGeneration, revision)
                 }
                 if ("revision" in root) {
@@ -170,7 +180,7 @@ internal class BrokerAccessStore(
                 "revision" to nextGeneration,
                 "grants" to next.values.map {
                     mapOf("caller" to encodeCaller(it.caller), "label" to it.label,
-                        "revision" to it.revision, "allowed" to it.allowed)
+                        "revision" to it.revision, "allowed" to it.allowed, "full_access" to it.fullAccess)
                 },
             ))
             generation = nextGeneration

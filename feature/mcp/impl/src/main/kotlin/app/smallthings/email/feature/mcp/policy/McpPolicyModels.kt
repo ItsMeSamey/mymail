@@ -94,11 +94,22 @@ data class ConnectionRecord(
     val tokenHash: String,
     val createdAt: Long,
     val revoked: Boolean = false,
+    val sessionCredentials: List<SessionCredential> = emptyList(),
 ) {
     override fun toString(): String = "ConnectionRecord(id=" + id + ", revision=" + revision + ", revoked=" + revoked + ")"
 }
 
-class ConnectionRequestTicket internal constructor(val requestId: String, val proof: String) {
+data class SessionCredential(val hash: String, val expiresAt: Long) {
+    override fun toString(): String = "SessionCredential(<redacted>)"
+}
+
+internal const val MAX_CONNECTION_SESSIONS = 64
+
+class ConnectionRequestTicket internal constructor(
+    val requestId: String,
+    val proof: String,
+    val approved: Boolean,
+) {
     override fun toString(): String = "ConnectionRequestTicket(<redacted>)"
 }
 
@@ -116,6 +127,7 @@ class PreparationGrant internal constructor(
     requestedAccountIds: Set<String>,
     allowedAccountIds: Set<String>,
     val expiresAt: Long,
+    internal val sessionTokenHash: String,
     internal val engineInstance: Any,
     internal val recoveryEpoch: Long,
 ) {
