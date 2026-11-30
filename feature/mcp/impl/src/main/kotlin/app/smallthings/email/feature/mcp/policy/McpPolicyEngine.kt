@@ -187,7 +187,8 @@ class McpPolicyEngine(
             if (request.state == ConnectionRequestState.CLAIMED) fail(PolicyError.ALREADY_CLAIMED)
             val reusable = if (usesBrokerSessionApproval) {
                 if (!sessionApproved(state, caller)) fail(PolicyError.DENIED)
-                state.connections.values.firstOrNull { it.caller == caller && !it.revoked }
+                state.connections.values.filter { it.caller == caller && !it.revoked }
+                    .minWithOrNull(compareBy<ConnectionRecord> { it.createdAt }.thenBy { it.id })
             } else null
             if (request.state != ConnectionRequestState.APPROVED &&
                 !(usesBrokerSessionApproval && request.state == ConnectionRequestState.PENDING)
@@ -361,9 +362,7 @@ class McpPolicyEngine(
         validateOperationId(clientOperationId)
         validateCommand(canonicalCommand)
         val connection = authenticate(state, caller, token)
-        val operation = state.operations.values.firstOrNull {
-            it.connectionId == connection.id && it.clientOperationId == clientOperationId
-        }
+        val operation = operationForSession(state, connection, clientOperationId)
         if (operation != null) {
             if (!constantEquals(operation.commandHash, hash(canonicalCommand))) fail(PolicyError.CONFLICT)
             requireCapability(connection, operation.capability, operation.requestedAccountIds)
@@ -377,9 +376,7 @@ class McpPolicyEngine(
             validateOperationId(clientOperationId)
             validateSpec(spec)
             val commandHash = hash(spec.canonicalCommand)
-            val existing = state.operations.values.firstOrNull {
-                it.connectionId == connection.id && it.clientOperationId == clientOperationId
-            }
+            val existing = operationForSession(state, connection, clientOperationId)
             if (existing != null) {
                 if (existing.capability != grant.capability ||
                     existing.requestedAccountIds != grant.requestedAccountIds ||
@@ -453,12 +450,24 @@ class McpPolicyEngine(
         transaction { state ->
             validateOperationId(clientOperationId)
             val connection = authenticate(state, caller, token)
-            val operation = state.operations.values.firstOrNull {
-                it.connectionId == connection.id && it.clientOperationId == clientOperationId
-            }
+            val operation = operationForSession(state, connection, clientOperationId)
             if (operation != null) requireCapability(connection, operation.capability, operation.requestedAccountIds)
             PolicyUpdate(state, operation?.viewForCurrentAuthority(state))
         }
+
+    private fun operationForSession(
+        state: PolicyState, connection: ConnectionRecord, clientOperationId: String,
+    ): OperationRecord? {
+        val operation = state.operations.values.firstOrNull {
+            it.connectionId == connection.id && it.clientOperationId == clientOperationId
+        }
+        // Legacy same-app records keep separate receipts, but their accepted IDs must not replay.
+        if (operation == null && usesBrokerSessionApproval && state.operations.values.any {
+                it.caller == connection.caller && it.clientOperationId == clientOperationId
+            }
+        ) fail(PolicyError.CONFLICT)
+        return operation
+    }
 
     fun operationsForLocalUi(limit: Int = 100): List<OperationRecord> = transaction { state ->
         if (limit !in 1..200) fail(PolicyError.INVALID_REQUEST)

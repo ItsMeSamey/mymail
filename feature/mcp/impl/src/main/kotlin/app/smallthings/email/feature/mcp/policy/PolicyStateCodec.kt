@@ -156,7 +156,7 @@ object PolicyStateCodec {
             value.long("created"), value.bool("revoked"), sessions,
         )
         require(result.revision >= 0 && result.createdAt >= 0)
-        require(sessions.all { it.expiresAt > result.createdAt })
+        require(sessions.all { it.expiresAt > 0 })
         return result
     }
 
