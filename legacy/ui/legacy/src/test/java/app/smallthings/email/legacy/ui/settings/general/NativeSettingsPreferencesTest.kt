@@ -11,6 +11,7 @@ import android.graphics.Rect
 import android.os.Bundle
 import android.os.Looper
 import android.view.ContextThemeWrapper
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -466,11 +467,15 @@ class NativeSettingsPreferencesTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun adaptiveThemeDropdownCommitsOnlyAcceptedChoicesAndRetiresOnResizeAndDetach() {
-        val state = MutableStateFlow(DisplayCoreSettings(appTheme = AppTheme.DARK))
+        var committed = DisplayCoreSettings(appTheme = AppTheme.DARK)
+        val state = MutableStateFlow(committed)
         val settings = object : DisplayCoreSettingsPreferenceManager {
-            override fun getConfig() = state.value
+            override fun getConfig() = committed
             override fun getConfigFlow() = state
-            override fun save(config: DisplayCoreSettings) { state.value = config }
+            override fun save(config: DisplayCoreSettings) {
+                committed = config
+                state.value = config
+            }
             override fun reloadImported(keys: Set<DisplayCoreSettingKey>) = Unit
         }
         val writes = mutableListOf<String>()
@@ -487,10 +492,14 @@ class NativeSettingsPreferencesTest {
                     override fun putString(key: String, value: String?) {
                         check(key == "theme" && value == "light")
                         writes += value
-                        settings.save(state.value.copy(appTheme = AppTheme.LIGHT))
+                        settings.save(committed.copy(appTheme = AppTheme.LIGHT))
                     }
                     override fun getString(key: String, defValue: String?) =
-                        if (state.value.appTheme == AppTheme.DARK) "dark" else "light"
+                        when (committed.appTheme) {
+                            AppTheme.DARK -> "dark"
+                            AppTheme.LIGHT -> "light"
+                            AppTheme.FOLLOW_SYSTEM -> "follow_system"
+                        }
                 }
                 onPreferenceChangeListener = Preference.OnPreferenceChangeListener { _, value ->
                     requests += value as String
@@ -557,9 +566,25 @@ class NativeSettingsPreferencesTest {
             await("vetoed choice dismissed") { !owner.isExpanded }
             assertEquals(listOf("light"), requests)
             assertTrue(writes.isEmpty())
-            val next = options()
-            assertEquals("Dark", next.single { it.isSelected }.createAccessibilityNodeInfo().contentDescription)
+            val opened = options()
+            assertEquals("Dark", opened.single { it.isSelected }.createAccessibilityNodeInfo().contentDescription)
             accept = true
+            val popup = window.getChildAt(window.childCount - 1) as ViewGroup
+            for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+                assertTrue(popup.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_DPAD_UP)))
+            }
+            // A different writer commits Auto before the row's flow collector receives the change.
+            committed = committed.copy(appTheme = AppTheme.FOLLOW_SYSTEM)
+            val scrim = (0 until popup.childCount).map(popup::getChildAt).single {
+                it.isClickable && it.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            assertTrue(scrim.performClick())
+            await("stale theme choice dismissed") { !owner.isExpanded }
+            assertEquals(AppTheme.FOLLOW_SYSTEM, committed.appTheme)
+            assertEquals(listOf("light"), requests)
+            assertTrue(writes.isEmpty())
+            val next = options()
+            assertEquals("Auto", next.single { it.isSelected }.createAccessibilityNodeInfo().contentDescription)
             assertTrue(light(next).performClick())
             await("committed Light") { !owner.isExpanded && settings.getConfig().appTheme == AppTheme.LIGHT }
             assertTrue(trigger().requestFocusFromTouch())
