@@ -33,7 +33,7 @@ class HtmlHeadPrefixProviderTest {
     @Test
     fun semanticInlineTextKeepsOneReaderGutterAndPreservesSenderLayout() {
         val marker = "[data-email-reader-prose]"
-        for (tag in listOf("kbd", "samp", "var", "tt")) {
+        for (tag in listOf("kbd", "samp", "var", "tt", "cite", "q", "strike")) {
             val content = "<p>Read <$tag>sample</$tag> here.</p>"
             val body = mixedResetBody("", content)
             assertEquals(tag, listOf(body), body.select(marker))
