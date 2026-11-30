@@ -581,7 +581,6 @@ dependencies {
     androidTestImplementation(project(":core:ui:contract"))
     androidTestImplementation(project(":core:ui:navigation"))
     androidTestImplementation(project(":core:ui:theme:api"))
-    androidTestImplementation(project(":core:ui:theme:manager"))
     androidTestImplementation(project(":feature:account:api"))
     androidTestImplementation(project(":feature:account:common"))
     androidTestImplementation(project(":feature:account:setup"))
