@@ -185,7 +185,7 @@ class AccountSettingsDataStore(
             "idle_refresh_period" -> account.idleRefreshMinutes.toString()
             "message_format" -> account.messageFormat.name
             "quote_style" -> account.quoteStyle.name
-            "account_quote_prefix" -> account.quotePrefix
+            "account_quote_prefix" -> account.quotePrefix.orEmpty()
             "auto_select_folder" -> {
                 if (account.importedAutoExpandFolder != null) FolderListPreference.PENDING_IMPORTED_FOLDER_VALUE
                 else loadSpecialFolder(account.autoExpandFolderId, SpecialFolderSelection.MANUAL)
