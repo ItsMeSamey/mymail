@@ -31,6 +31,29 @@ class HtmlHeadPrefixProviderTest {
         ))
 
     @Test
+    fun semanticInlineTextKeepsOneReaderGutterAndPreservesSenderLayout() {
+        val marker = "[data-email-reader-prose]"
+        for (tag in listOf("kbd", "samp", "var", "tt")) {
+            val content = "<p>Read <$tag>sample</$tag> here.</p>"
+            val body = mixedResetBody("", content)
+            assertEquals(tag, listOf(body), body.select(marker))
+            assertEquals("sample", body.selectFirst(tag)!!.text())
+
+            val padded = mixedResetBody("", "<div style='padding:0 24px'>$content</div>")
+            assertTrue(tag, padded.select(marker).isEmpty())
+            assertEquals("padding:0 24px", padded.selectFirst("div")!!.attr("style"))
+
+            val table = mixedResetBody("", "<table width='100%'><tr><td>$content</td></tr></table>")
+            assertTrue(tag, table.select(marker).isEmpty())
+            assertEquals("100%", table.selectFirst("table")!!.attr("width"))
+
+            val mixed = mixedResetBody("", "<img src='cid:logo'>$content")
+            assertTrue(tag, mixed.select(marker).isEmpty())
+            assertEquals("cid:logo", mixed.selectFirst("img")!!.attr("src"))
+        }
+    }
+
+    @Test
     fun paragraphBlockSpacingKeepsOneReaderGutterAndPreservesAuthoredInsets() {
         val processor = HtmlProcessor(emptySet(), withPrefix)
         fun render(sheet: String, paragraph: String, inner: String = "שלום mixed text") =
