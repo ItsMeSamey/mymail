@@ -3854,6 +3854,37 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun attachedHeaderOwnsParticipantChromeAndPreservesActionPadding() = exercise {
+        val parent = LinearLayout(host)
+        host.setContentView(parent)
+        for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+            val header = LayoutInflater.from(top.context).inflate(R.layout.message_view_header, parent, false) as MessageHeader
+            header.layoutDirection = direction
+            val participants = header.findViewById<View>(R.id.participants_container)
+            val reply = header.findViewById<View>(R.id.menu_primary_action)
+            val overflow = header.findViewById<View>(R.id.menu_overflow)
+            assertNull(participants.foreground)
+            assertNull(reply.background)
+            assertNull(overflow.background)
+            parent.addView(header)
+            advance(32)
+            fun dp(value: Int) = (value * header.resources.displayMetrics.density).roundToInt()
+            for (fullscreen in listOf(false, true, false)) {
+                header.setSenderInToolbar(fullscreen)
+                assertTrue(participants.foreground?.isStateful == true)
+                assertTrue(reply.background?.isStateful == true)
+                assertTrue(overflow.background?.isStateful == true)
+                assertEquals(dp(12), reply.paddingStart)
+                assertEquals(dp(12), reply.paddingEnd)
+                assertEquals(dp(14), overflow.paddingStart)
+                assertEquals(dp(10), overflow.paddingEnd)
+                assertEquals(if (fullscreen) View.GONE else View.VISIBLE, overflow.visibility)
+            }
+            parent.removeView(header)
+        }
+    }
+
+    @Test
     fun retainedFullscreenPagesShowActualRecipientsBeforeAndAfterToolbarOwnership() = exercise {
         val first = top.findViewById<MessageHeader>(R.id.header_container)
         val content = LinearLayout(host).apply { orientation = LinearLayout.VERTICAL }
