@@ -25,10 +25,7 @@ internal actual val platformFeatureNotificationModule: Module = module {
                 context = androidApplication(),
                 logger = get(),
             ),
-            UpdateServerSettingsNotificationActionIntentCreator(
-                context = androidApplication(),
-                logger = get(),
-            ),
+            get<UpdateServerSettingsNotificationActionIntentCreator>(),
             // The Default implementation must always be the last.
             DefaultNotificationActionIntentCreator(
                 logger = get(),
