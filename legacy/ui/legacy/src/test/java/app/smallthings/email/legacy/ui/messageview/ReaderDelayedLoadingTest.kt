@@ -9,6 +9,7 @@ import android.graphics.Color
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.Rect
+import android.os.Build
 import android.os.Bundle
 import android.os.Looper
 import android.os.SystemClock
@@ -5583,7 +5584,13 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     }
 
     private fun Session.prepareAction(button: NativeXmlButton) {
-        val bounds = host.windowManager.currentWindowMetrics.bounds
+        val windowManager = host.windowManager
+        val bounds = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            windowManager.currentWindowMetrics.bounds
+        } else {
+            @Suppress("DEPRECATION")
+            Rect().also(windowManager.defaultDisplay::getRectSize)
+        }
         assertTrue("The host window needs nonempty bounds", bounds.width() > 0 && bounds.height() > 0)
         host.window.decorView.apply {
             measure(View.MeasureSpec.makeMeasureSpec(bounds.width(), View.MeasureSpec.EXACTLY),
