@@ -119,9 +119,10 @@ public class MessageViewInfoExtractor {
             Function0<Boolean> isStillEligible) throws MessagingException {
         if (!isStillEligible.invoke()) return null;
         Textual part = boundedReaderPart(message);
-        if (!(part instanceof Html)) return null;
-        String source = getTextFromPart(part.getPart());
-        return source == null ? null : htmlProcessor.passiveReaderHtmlForDisplay(source, owner, isStillEligible);
+        if (part == null || !isStillEligible.invoke()) return null;
+        String decoded = getTextFromPart(part.getPart());
+        if (decoded == null || !isStillEligible.invoke()) return null;
+        return htmlProcessor.passiveReaderDocumentForDisplay(asHtml(part, decoded), part instanceof Text, owner, isStillEligible);
     }
 
     @Nullable

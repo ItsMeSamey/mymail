@@ -12,6 +12,7 @@ internal object ReaderNeutralPaper {
     private val surfaces = setOf("body", "center", "div", "table", "thead", "tbody", "tfoot", "tr", "td", "th", "p", "blockquote")
     private val normalFlowTags = surfaces + setOf("a", "span", "b", "strong", "i", "em", "u", "s", "small", "br")
     private const val POSITIVE_LENGTH = """(?:0|(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:px|em|rem|%))"""
+    private const val MAX_INLINE_STYLE_CHARS = 512
     // Only CSS whitespace is accepted. The caller checks ASCII before case folding.
     private const val CSS_SPACE = """[ \t\r\n\f]*"""
     private val transparentWrapperStyle =
@@ -30,6 +31,17 @@ internal object ReaderNeutralPaper {
     fun isNeutralStylesheetColor(value: String, background: Boolean): Boolean? {
         val solid = color(value) ?: return null
         return if (background) isPaper(solid) else isInk(solid)
+    }
+
+    /** The caller has proved that the cell contains only text and has no competing sender paint. */
+    fun markInlineTextCell(cell: Element) {
+        val inline = cell.attr("style")
+        // Kotlin's trim accepts characters such as NBSP that CSS treats as part of a token.
+        if (inline.length > MAX_INLINE_STYLE_CHARS || inline.any { it !in ' '..'~' && it !in "\t\r\n\u000c" }) return
+        val paper = paint(cell, checkNormalFlow = true, inline = inline) ?: return
+        if (paper.normalFlow && paper.background?.let(::isPaper) == true && paper.foreground?.let(::isInk) == true) {
+            cell.attr("data-email-reader-neutral", "paper")
+        }
     }
 
     fun mark(body: Element, allowBackdrop: Boolean, neutralStylesheetCanvas: Boolean = false) {
@@ -223,7 +235,7 @@ internal object ReaderNeutralPaper {
         var background = if (node.hasAttr("bgcolor")) color(node.attr("bgcolor")) ?: return null else null
         val ink = if (node.normalName() == "body") "text" else "color"
         var foreground = if (node.hasAttr(ink)) color(node.attr(ink)) ?: return null else null
-        if (inline.length > 512) return null
+        if (inline.length > MAX_INLINE_STYLE_CHARS) return null
         if (inline.isEmpty()) return Paint(background, foreground, normalFlow = true)
         // A lone transparent fill on an otherwise unpainted wrapper adds no layer.
         if (checkNormalFlow && node.normalName() == "div" && inline.all { it.code < 128 } && transparentWrapperStyle.matches(inline) &&

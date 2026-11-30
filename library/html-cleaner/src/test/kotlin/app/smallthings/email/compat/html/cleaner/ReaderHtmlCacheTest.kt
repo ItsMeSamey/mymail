@@ -41,15 +41,37 @@ class ReaderHtmlCacheTest {
         val other = checkNotNull(cache.message("B", 1, 2, "target"))
         val first = cache.render(owner, "first", policy, false) { "first HTML" }
         val second = cache.render(owner, "second", policy, false) { "second HTML" }
-        assertSame(first, cache.peekAuthored(owner, "first", policy))
-        assertNull(cache.peekAuthored(other, "first", policy))
-        assertNull(cache.peekAuthored(owner, "first", policy.copy(classes = listOf("changed"))))
-        assertNull(cache.peekAuthored(owner, "fresh", policy))
+        assertSame(first, cache.peekDocument(owner, "first", policy, generated = false))
+        assertNull(cache.peekDocument(other, "first", policy, generated = false))
+        assertNull(cache.peekDocument(owner, "first", policy.copy(classes = listOf("changed")), generated = false))
+        assertNull(cache.peekDocument(owner, "fresh", policy, generated = false))
         cache.render(owner, "fresh", policy, false) { "fresh HTML" }
-        assertNull(cache.peekAuthored(owner, "first", policy))
-        assertSame(second, cache.peekAuthored(owner, "second", policy))
+        assertNull(cache.peekDocument(owner, "first", policy, generated = false))
+        assertSame(second, cache.peekDocument(owner, "second", policy, generated = false))
         cache.clear()
-        assertNull(cache.peekAuthored(owner, "second", policy))
+        assertNull(cache.peekDocument(owner, "second", policy, generated = false))
+    }
+
+    @Test fun passiveGeneratedBodyReusesTouchPreparationWithoutAdmittingColdDocuments() {
+        val cache = ReaderHtmlCache()
+        val owner = checkNotNull(cache.message("A", 1, 2, "meeting"))
+        val processor = HtmlProcessor(setOf("reader"), object : HtmlHeadPrefixProvider {
+            override val headHtml = "<style>p { margin: 0 }</style>"
+            override val headPrefixHtml = "<style>.generated { margin: 0 }</style>"
+        })
+        val html = "<p>Meeting notes and next steps</p>"
+        val plain = checkNotNull(processor.prepareReaderDocumentForDisplay(html, true, owner) { true })
+        assertSame(plain, processor.passiveReaderDocumentForDisplay(html, true, owner) { true })
+        assertFalse(plain === processor.passiveReaderDocumentForDisplay(html, false, owner) { true })
+        val cold = checkNotNull(cache.message("A", 1, 3, "summary"))
+        val preview = checkNotNull(processor.passiveReaderDocumentForDisplay(html, true, cold) { true })
+        val selected = processor.processForDisplay(html, true, cold)
+        assertEquals(selected, preview)
+        assertFalse(selected === preview)
+        cache.removeAccount("A")
+        assertNull(processor.passiveReaderDocumentForDisplay(html, true, owner) { true })
+        val replaced = checkNotNull(cache.message("A", 1, 2, "meeting"))
+        assertFalse(plain === processor.passiveReaderDocumentForDisplay(html, true, replaced) { true })
     }
 
     @Test fun entryAndByteLimitsEvictAndOversizedInputsBypass() {

@@ -57,7 +57,7 @@ class PassiveStoredSwipeTest : LegacyMailRobolectricTest() {
         assertStoredSwipe("multipart/alternative; boundary=alt", body, "HTML target", true)
     }
 
-    @Test fun plainTouchPreparationFeedsSelectedGeneratedCacheWithoutOpeningMail() {
+    @Test fun plainTouchPreparationFeedsPassiveAndSelectedGeneratedCacheWithoutOpeningMail() {
         val cache = ReaderHtmlCache.shared
         cache.clear()
         try {
@@ -197,6 +197,7 @@ class PassiveStoredSwipeTest : LegacyMailRobolectricTest() {
             assertTrue(document.html.contains(marker))
             assertEquals(authoritative.text, document.html)
             if (checkTouchPreparation) {
+                assertSame("Passive swipe reuses the touch-prepared immutable document", stagedPlain, document.html)
                 val phases = mutableListOf<String>()
                 val owner = checkNotNull(cache.messageAtGeneration(generation, id.toString(), folderId, selected.databaseId, uid))
                 val cached = extractors.create(options).forHtmlDisplayOnly()

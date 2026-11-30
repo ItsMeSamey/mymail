@@ -126,24 +126,13 @@ class MessageLoaderHelperFactory(
             job.ensureActive()
             val policy = messageReaderHtmlSettingsProvider.create()
             val extractor = messageViewInfoExtractorFactory.create(policy)
-            val hasExternalImages: Boolean
             val plain = part.isMimeType("text/plain")
-            val html = if (plain) {
-                val result = extractor.forHtmlDisplayOnly().extractMessageForView(part, null, false, null)
-                if (result.cryptoResultAnnotation != null || result.extraText != null ||
-                    !result.attachments.isNullOrEmpty() || !result.extraAttachments.isNullOrEmpty()) return@withContext null
-                hasExternalImages = result.hasExternalImages
-                result.text
-            } else {
-                val owner = ReaderHtmlCache.shared.messageAtGeneration(
-                    generation, reference.accountId.toString(), reference.folderId, databaseId, reference.uid,
-                ) ?: return@withContext null
-                val authored = extractor.passiveReaderDocumentHtml(part, owner) { job.isActive } ?: return@withContext null
-                if (authored.length > 262144) return@withContext null
-                hasExternalImages = Utility.hasExternalImages(authored)
-                authored
-            } ?: return@withContext null
+            val owner = ReaderHtmlCache.shared.messageAtGeneration(
+                generation, reference.accountId.toString(), reference.folderId, databaseId, reference.uid,
+            ) ?: return@withContext null
+            val html = extractor.passiveReaderDocumentHtml(part, owner) { job.isActive } ?: return@withContext null
             if (html.length > 262144 || !canPrepareSelectedReaderHtml(reference.accountId, generation)) return@withContext null
+            val hasExternalImages = Utility.hasExternalImages(html)
             val showPictures = accountManager.findById(reference.accountId)?.showPictures ?: return@withContext null
             val imagePolicy = PreparedReaderImagePolicy(
                 reference, databaseId, part.messagePartId, generation, policy, showPictures, hasExternalImages,
