@@ -145,14 +145,14 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        if (reverbChrome != null) reverbChrome.bind();
+        if (reverbChrome != null) reverbChrome.bind(senderInToolbar);
     }
 
     @Override
     protected void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         closeOverflowMenu();
-        if (reverbChrome != null) reverbChrome.bind();
+        if (reverbChrome != null) reverbChrome.bind(senderInToolbar);
         if (contactPictureView != null) bindSenderAvatar();
     }
 
@@ -384,6 +384,7 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
         this.<NativeReaderParticipantsLayout>findViewById(R.id.participants_container).setFullscreenMetadata(enabled);
         fromView.setVisibility(enabled ? View.GONE : View.VISIBLE);
         View participants = findViewById(R.id.participants_container);
+        if (!enabled && isAttachedToWindow()) reverbChrome.showPaneControls();
         participants.setClickable(!enabled);
         participants.setFocusable(!enabled);
         menuOverflowView.setVisibility(enabled ? View.GONE : View.VISIBLE);

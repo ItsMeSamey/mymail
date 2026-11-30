@@ -27,7 +27,9 @@ import kotlin.math.roundToInt
  * account/crypto status, subject expansion and callback ownership stay with MessageHeader.
  */
 class MessageHeaderChrome(private val header: MessageHeader, private val fonts: FontSizes) {
-    fun bind() {
+    private var paneControlsBound = false
+
+    fun bind(senderInToolbar: Boolean) {
         val ui = header.context.reverbUiEnvironment()
         header.findViewById<NativeReaderAccountBadge>(R.id.account_name)?.let { bindAccountBadge(it, ui) }
         ui.text(header, R.id.subject, NativeTypographyRole.TITLE_LARGE, fonts.messageViewSubject)
@@ -36,9 +38,6 @@ class MessageHeaderChrome(private val header: MessageHeader, private val fonts: 
         ui.text(header, R.id.recipient_names, NativeTypographyRole.BODY_MEDIUM, fonts.messageViewRecipients)
         ui.text(header, R.id.recipient_count, NativeTypographyRole.BODY_MEDIUM, fonts.messageViewRecipients)
         NativeXmlTextView.bindNativeTextRoles(header, ui, headerTextRoles)
-        listOf(R.id.menu_primary_action, R.id.menu_overflow).forEach { id ->
-            header.findViewById<ImageView>(id).setColorFilter(ui.colors.ink)
-        }
         val controls = ControlStyle(header.context, ui.colors.pageControls)
         val subject = header.findViewById<View>(R.id.subject)
         ViewCompat.setAccessibilityHeading(subject, true)
@@ -47,12 +46,26 @@ class MessageHeaderChrome(private val header: MessageHeader, private val fonts: 
         val starControls = ControlStyle(header.context, ui.colors.pageControls.copy(selection = Color.TRANSPARENT))
         star.imageTintList = starControls.foregroundStates(normal = ui.colors.ink, selected = ui.colors.primary)
         bindControl(star, starControls)
-        listOf(R.id.menu_primary_action, R.id.menu_overflow).forEach { id ->
-            bindControl(header.findViewById(id), controls)
-        }
-        header.findViewById<View>(R.id.participants_container).foreground = controls.background(radius = 0)
+        paneControlsBound = false
+        if (!senderInToolbar) bindPaneControls(ui, controls)
         header.findViewById<ViewGroup>(R.id.attachment_summary_container)?.let { bindAttachmentSummary(it, ui) }
         // Account chip and crypto icon retain their existing semantic colors.
+    }
+
+    fun showPaneControls() {
+        if (paneControlsBound) return
+        val ui = header.context.reverbUiEnvironment()
+        bindPaneControls(ui, ControlStyle(header.context, ui.colors.pageControls))
+    }
+
+    private fun bindPaneControls(ui: ReverbUiEnvironment, controls: ControlStyle) {
+        for (id in intArrayOf(R.id.menu_primary_action, R.id.menu_overflow)) {
+            val action = header.findViewById<ImageView>(id)
+            action.setColorFilter(ui.colors.ink)
+            bindControl(action, controls)
+        }
+        header.findViewById<View>(R.id.participants_container).foreground = controls.background(radius = 0)
+        paneControlsBound = true
     }
 
     @JvmOverloads
