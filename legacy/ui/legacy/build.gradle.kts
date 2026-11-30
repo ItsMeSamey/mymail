@@ -72,6 +72,7 @@ dependencies {
     implementation(libs.kotlinx.datetime)
     implementation(libs.uri)
 
+    implementation(libs.okhttp)
     implementation(libs.glide)
     annotationProcessor(libs.glide.compiler)
 

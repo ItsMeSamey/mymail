@@ -35,6 +35,7 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
 
     private var readerClient: LegacyMailWebViewClient? = null
     internal var onReaderDocumentFailure: (() -> Unit)? = null
+    internal var onReaderImageMissing: (() -> Unit)? = null
     private var readerRemoteImagesAllowed = false
     private var readerSerial = 0L
     // The selected container exclusively leases this view for one bound body. Clear before re-lease.
@@ -214,14 +215,19 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
         dispatchReaderDocument(html, resolver, false, onCommit)
     }
 
+    internal fun displayReaderDocument(html: String, resolver: AttachmentResolver?, images: ReaderImageDocument?, onCommit: () -> Unit) {
+        dispatchReaderDocument(html, resolver, false, onCommit, images = images)
+    }
+
     internal fun displayPreparedReaderDocument(
         html: String,
         resolver: AttachmentResolver?,
         projection: ReaderWorkerProjection.Prepared,
         trace: ReaderOpenQaTrace.Trace?,
+        images: ReaderImageDocument? = null,
         onCommit: () -> Unit,
     ) {
-        dispatchReaderDocument(html, resolver, false, onCommit, projection = projection, projectionTrace = trace)
+        dispatchReaderDocument(html, resolver, false, onCommit, projection = projection, projectionTrace = trace, images = images)
     }
 
     internal fun displayPassiveReaderDocument(
@@ -247,6 +253,7 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
         projection: ReaderWorkerProjection.Prepared? = null,
         projectionTrace: ReaderOpenQaTrace.Trace? = null,
         passiveProjection: PassiveReaderProjection? = null,
+        images: ReaderImageDocument? = null,
     ) {
         // Both the ordinary passive reader and the row-press probe bypass selected caching.
         if (passive) selectedProjection = null
@@ -314,6 +321,13 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
             }
         }
         val recognizedDocument = readerHtml != null
+        if (recognizedDocument && !passive && images != null) {
+            client.readerImages = ReaderImageResolver(context, images, allowRemoteImages) {
+                post {
+                    if (readerClient === client && committedReaderDocumentUrl == documentUrl) onReaderImageMissing?.invoke()
+                }
+            }
+        }
         if (owner != null && committedPlain != null && committedPlain.projected == readerHtml) {
             blockNetworkData(true)
             settings.blockNetworkImage = true
@@ -412,6 +426,7 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
                     passivePlain = plainAtDispatch
                 }
                 if (recognizedDocument) {
+                    client.readerImages?.activate()
                     blockNetworkData(!allowRemoteImages)
                     // Android's image gate defers CID too. This document now has its own CSP
                     // when remote images are blocked, including for renderer cache hits.
@@ -439,6 +454,7 @@ class MessageWebView : WebView, KoinComponent, EmailWebViewSettings {
     }
 
     internal fun retireReaderDocument() {
+        onReaderImageMissing = null
         onReaderDocumentFailure = null
         clearPlainPromotion()
         selectedProjection = null

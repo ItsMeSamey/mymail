@@ -1,6 +1,7 @@
 package app.smallthings.email.legacy.ui.messageview
 
 import app.smallthings.email.compat.html.cleaner.ReaderEmptyBody
+import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
 import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.content.ActivityNotFoundException
@@ -32,7 +33,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -48,6 +51,7 @@ import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.legacy.ui.R
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailMenu
 import app.smallthings.email.legacy.view.MessageWebView
+import app.smallthings.email.legacy.view.ReaderImagePlan
 import app.smallthings.email.legacy.view.ReaderWorkerProjection
 import app.smallthings.email.legacy.view.WebViewConfigProvider
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
@@ -97,6 +101,11 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             onDocumentLoadFailed?.invoke()
         }
     }
+    internal var onImageConsentChanged: (() -> Unit)? = null
+    private var cachePlanEnabled = false
+    private var imagePlan: ReaderImagePlan? = null
+    private var imagePreparation: Job? = null
+    private var pendingImageDelivery: (() -> Unit)? = null
     private var currentHtmlText: String? = null
     private var displayedMessage: MessageViewInfo? = null
     private var attachmentReaderViewModel: MessageReaderViewContract.ViewModel<Part>? = null
@@ -298,7 +307,11 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     private fun createImageMenu(menu: ContentActionMenu, imageUrl: String?) {
         if (imageUrl == null) return
 
-        val imageUri = Uri.parse(imageUrl)
+        val hit = Uri.parse(imageUrl)
+        val original = if (hit.scheme == "cid") {
+            imagePlan?.takeIf { it.currentFor(displayedMessage) }?.document?.cachedAliases?.get(hit.schemeSpecificPart)
+        } else null
+        val imageUri = original?.let(Uri::parse) ?: hit
         val attachmentViewInfo = if (imageUri.scheme.equals("cid", ignoreCase = true)) {
             resolveCidImage(imageUri) ?: return
         } else {
@@ -340,7 +353,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         if (inlineImage || imageUri.scheme.equals("data", ignoreCase = true)) {
             menu.setHeading(context.getString(R.string.webview_contextmenu_image_title))
         } else {
-            menu.setHeading(imageUrl)
+            menu.setHeading(original ?: imageUrl)
         }
 
         menu.add(
@@ -518,7 +531,49 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     fun showPictures() {
         if (released) return
         setLoadPictures(true)
+        if (pendingImageDelivery != null) {
+            resumeFrame()
+            return
+        }
+        if (imagePreparation != null) return
+        val info = displayedMessage
+        if (info != null && imagePlan?.currentFor(info) != true && prepareImagePlan(info)) return
         refreshDisplayedContent()
+    }
+
+    private fun updateHiddenImages(hidden: Boolean) {
+        if (hasHiddenExternalImages == hidden) return
+        hasHiddenExternalImages = hidden
+        onImageConsentChanged?.invoke()
+    }
+
+    private fun prepareImagePlan(info: MessageViewInfo): Boolean {
+        if (!cachePlanEnabled || !ReaderImagePlan.eligible(info)) return false
+        val owner = findViewTreeLifecycleOwner() ?: return false
+        val app = context.applicationContext
+        val generation = ReaderHtmlCache.shared.currentGeneration()
+        val approved = allowSelectedRemoteImages
+        imagePreparation = owner.lifecycleScope.launch {
+            val prepared = withContext(Dispatchers.IO) {
+                try {
+                    ReaderImagePlan.prepare(app, info, generation, approved)
+                } catch (_: RuntimeException) {
+                    null
+                }
+            }
+            imagePreparation = null
+            if (released || displayedMessage !== info) return@launch
+            fun deliver() {
+                if (released || displayedMessage !== info || !selectedForPresentation()) return
+                imagePlan = prepared?.takeIf { it.currentFor(info) }
+                // Permission may have changed while the worker was checking an empty cache.
+                if (!approved && allowSelectedRemoteImages && imagePlan == null && prepareImagePlan(info)) return
+                updateHiddenImages(!allowSelectedRemoteImages && imagePlan?.allExternalImagesCached != true)
+                refreshDisplayedContent()
+            }
+            if (selectedForPresentation()) deliver() else pendingImageDelivery = ::deliver
+        }
+        return true
     }
 
     internal fun displayMessageViewContainer(
@@ -529,6 +584,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         attachmentCallback: AttachmentViewCallback?,
         messageReaderViewModel: MessageReaderViewContract.ViewModel<Part>,
         projection: ReaderWorkerProjection.Prepared? = null,
+        selectedImages: Boolean = false,
     ) {
         // Only this container may use its renderer until release completes.
         check(!released && currentHtmlText == null)
@@ -569,6 +625,13 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             section.findViewById<NativeXmlTextView>(R.id.message_unsigned_text).text = extraText
             bindUnsignedDividerPalette()
         }
+        cachePlanEnabled = selectedImages && !renderPlainFormat
+        imagePlan = projection?.images?.takeIf { it.currentFor(messageViewInfo) }
+        if (imagePlan?.allExternalImagesCached == true) updateHiddenImages(false)
+        messageContentView.onReaderImageMissing = {
+            if (!released && !allowSelectedRemoteImages && selectedForPresentation()) updateHiddenImages(true)
+        }
+        if ((projection == null || allowSelectedRemoteImages && imagePlan == null) && prepareImagePlan(messageViewInfo)) return
         refreshDisplayedContent(projection)
     }
 
@@ -602,6 +665,12 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     }
 
     internal fun resumeFrame() {
+        if (pendingImageDelivery != null && selectedForPresentation()) {
+            val deliver = pendingImageDelivery
+            pendingImageDelivery = null
+            deliver?.invoke()
+        }
+        recoverStaleImageConsent()
         if (failedDocumentGeneration != null) {
             removeCallbacks(presentDocumentFailure)
             post(presentDocumentFailure)
@@ -610,11 +679,26 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         if (disarmFrame == null && selectedForPresentation()) armFrame?.invoke()
     }
 
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (hasWindowFocus) recoverStaleImageConsent()
+    }
+
+    private fun recoverStaleImageConsent() {
+        val plan = imagePlan ?: return
+        if (!released && !allowSelectedRemoteImages && !plan.currentFor(displayedMessage)) {
+            imagePlan = null
+            updateHiddenImages(true)
+        }
+    }
+
     private fun refreshDisplayedContent(projection: ReaderWorkerProjection.Prepared? = null) {
+        if (imagePreparation != null || pendingImageDelivery != null) return
         pauseFrame()
         armFrame = null
         onDocumentInvalidated?.invoke()
-        val htmlText = checkNotNull(currentHtmlText)
+        val plan = imagePlan?.takeIf { it.currentFor(displayedMessage) }
+        val htmlText = if (plan != null && !allowSelectedRemoteImages) plan.cacheOnlySource else checkNotNull(currentHtmlText)
         val generation = ++documentGeneration
         failedDocumentGeneration = null
         removeCallbacks(presentDocumentFailure)
@@ -791,9 +875,11 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             })
         }
         if (projection == null) {
-            messageContentView.displayReaderDocument(htmlText, currentAttachmentResolver, onCommit)
+            messageContentView.displayReaderDocument(htmlText, currentAttachmentResolver, plan?.document, onCommit)
         } else {
-            messageContentView.displayPreparedReaderDocument(htmlText, currentAttachmentResolver, projection, trace, onCommit)
+            messageContentView.displayPreparedReaderDocument(
+                htmlText, currentAttachmentResolver, projection, trace, plan?.document, onCommit,
+            )
         }
         dispatchReturned = true
         if (!promotedDuringBind) {
@@ -904,6 +990,11 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     internal fun release() {
         if (released) return
         released = true
+        imagePreparation?.cancel()
+        imagePreparation = null
+        pendingImageDelivery = null
+        imagePlan = null
+        onImageConsentChanged = null
         failedDocumentGeneration = null
         removeCallbacks(presentDocumentFailure)
         onDocumentLoadFailed = null

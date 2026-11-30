@@ -36,6 +36,7 @@ class LegacyMailWebViewClient(
     private val onPageFinishedListener: OnPageFinishedListener?,
 ) : WebViewClient() {
 
+    @Volatile internal var readerImages: ReaderImageResolver? = null
     @Volatile private var resolver = attachmentResolver
     @Volatile private var retired = false
     @Volatile internal var passive = false
@@ -57,6 +58,8 @@ class LegacyMailWebViewClient(
     internal fun retire() {
         retirePassiveInlineDocument()
         retired = true
+        readerImages?.retire()
+        readerImages = null
         passiveMainFrameObservation = null
         resolver = null
         onReaderCommit = null
@@ -160,6 +163,8 @@ class LegacyMailWebViewClient(
         }
         val uri = request.url
 
+        readerImages?.intercept(request)?.let { return it }
+        if (retired) return RESULT_DUMMY_RESPONSE
         return if (uri.scheme == CID_SCHEME) {
             handleCidUri(uri, webView)
         } else {
