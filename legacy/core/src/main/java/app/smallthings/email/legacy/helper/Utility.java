@@ -8,6 +8,7 @@ import java.util.Iterator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import app.smallthings.email.compat.html.cleaner.ReaderCssBackgrounds;
 import android.database.Cursor;
 import android.text.TextUtils;
 import org.jsoup.nodes.Element;
@@ -154,12 +155,6 @@ public class Utility {
     private static final String IMG_SRC_REGEX = "(?is:<img[^>]+src\\s*=\\s*['\"]?([a-z]+)\\:)";
     private static final Pattern IMG_PATTERN = Pattern.compile(IMG_SRC_REGEX);
     private static final Pattern BACKGROUND_HINT = Pattern.compile("\\b(?:background\\s*=|url\\s*\\()", Pattern.CASE_INSENSITIVE);
-    // Match ordinary image declarations. Skip comments and strings before inspecting property boundaries.
-    private static final Pattern CSS_BACKGROUND = Pattern.compile(
-            "/\\*.*?(?:\\*/|\\z)|\"(?:\\\\.|[^\"\\\\])*+(?:\"|\\z)|'(?:\\\\.|[^'\\\\])*+(?:'|\\z)|" +
-            "(?:^|[;{])\\s*background(?:-image)?\\s*:\\s*(?:[-#\\w.%]+\\s+)?" +
-            "(url\\(\\s*['\"]?https?://[^\\s'\"()]+['\"]?\\s*\\))", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
-
     public static boolean hasExternalImages(final String message) {
         Matcher imgMatches = IMG_PATTERN.matcher(message);
         while (imgMatches.find()) {
@@ -191,12 +186,7 @@ public class Utility {
         if (background.regionMatches(true, 0, "https://", 0, 8) ||
                 background.regionMatches(true, 0, "http://", 0, 7)) return true;
         String css = element.normalName().equals("style") ? element.data() : element.attr("style");
-        if (css.isEmpty()) return false;
-        Matcher tokens = CSS_BACKGROUND.matcher(css);
-        while (tokens.find()) {
-            if (tokens.group(1) != null) return true;
-        }
-        return false;
+        return ReaderCssBackgrounds.hasRemoteUrl(css);
     }
 
     /**
