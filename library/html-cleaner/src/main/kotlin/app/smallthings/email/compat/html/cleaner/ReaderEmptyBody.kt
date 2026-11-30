@@ -8,9 +8,9 @@ import org.jsoup.nodes.Element
 import org.jsoup.nodes.Node
 import org.jsoup.nodes.TextNode
 
-/** Conservative evidence for a reader with a visible native attachment and a zero-height WebView. */
+/** Worker evidence about the selected MIME body when its WebView still has zero height. */
 enum class ReaderEmptyBody {
-    UNKNOWN, EMPTY_PLAIN, EMPTY_HTML, REMOTE_IMAGES_ONLY;
+    UNKNOWN, EMPTY_PLAIN, EMPTY_HTML, REMOTE_IMAGES_ONLY, VISIBLE_PLAIN_TEXT;
 
     companion object {
         private fun whitespace(text: String): Boolean = text.all { it in " \t\r\n\u000c" }

@@ -5396,6 +5396,30 @@ class ReaderDelayedLoadingTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun zeroHeightWindowForProvenPlainTextWaitsForItsBodyBeforePreparingNeighbors() = exercise {
+        startReader()
+        callbacks.onMessageDataLoadFinished(localMessage)
+        val prose = decodedBody(plain = "<pre>Readable prose</pre>")
+        ReflectionHelpers.setField(prose, "emptyBodyEvidence", app.smallthings.email.compat.html.cleaner.ReaderEmptyBody.VISIBLE_PLAIN_TEXT)
+        callbacks.onMessageViewInfoLoadFinished(prose)
+        checkNotNull(content.onEmptyWindowFrame).invoke()
+        assertFalse(ReflectionHelpers.getField<Boolean>(reader, "emptyWindowPresented"))
+        assertFalse(reader.bodyPresented)
+        checkNotNull(content.onBodyDrawn).invoke()
+        assertTrue(reader.bodyPresented)
+    }
+
+    @Test
+    fun emptyWindowWithoutProseEvidenceKeepsItsNeighborPreparation() = exercise {
+        startReader()
+        callbacks.onMessageDataLoadFinished(localMessage)
+        callbacks.onMessageViewInfoLoadFinished(decodedBody(html = "<img src='https://fixture.invalid/image'>"))
+        checkNotNull(content.onEmptyWindowFrame).invoke()
+        assertTrue(ReflectionHelpers.getField<Boolean>(reader, "emptyWindowPresented"))
+        assertFalse(reader.bodyPresented)
+    }
+
+    @Test
     fun fullBodyLeavesConditionalReaderActionsUninflated() = exercise {
         startReader()
         callbacks.onMessageDataLoadFinished(localMessage)
