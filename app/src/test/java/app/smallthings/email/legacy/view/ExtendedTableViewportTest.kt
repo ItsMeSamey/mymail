@@ -44,7 +44,7 @@ class ContentExtentWebView : ShadowWebView() {
     }
 
     @Implementation override fun scrollTo(x: Int, y: Int) {
-        Shadow.directlyOn<Unit>(browser, View::class.java, "scrollTo",
+        Shadow.directlyOn<Unit, View>(browser, View::class.java, "scrollTo",
             ClassParameter.from(Int::class.javaPrimitiveType, x), ClassParameter.from(Int::class.javaPrimitiveType, y))
     }
 }
