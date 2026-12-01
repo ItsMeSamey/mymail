@@ -469,7 +469,7 @@ class LegacyMailBackendTest {
     }
 
     @Test
-    fun copyQueuesOnlyTheAdmittedDestination() = runBlocking {
+    fun copyQueuesOnlyTheAdmittedDestination() = runBlocking<Unit> {
         whenever(controller.isCopyCapable(accountId)).thenReturn(true)
         val operation = subject.prepare(access, MailMutation.Copy(key, ARCHIVE))
         whenever(controller.applyLocalMessageAction(
@@ -703,7 +703,7 @@ class LegacyMailBackendTest {
     }
 
     @Test
-    fun moveObservesActualFolderTypeAndPreviouslyGrantedModes() = runBlocking {
+    fun moveObservesActualFolderTypeAndPreviouslyGrantedModes() = runBlocking<Unit> {
         for (mode in listOf(PermissionMode.ASK, PermissionMode.DENY)) {
             val restricted = ConnectionPolicy(setOf(id), mapOf(
                 Capability.MESSAGE_MODIFY to PermissionMode.ALLOW, Capability.TRASH to mode, Capability.DRAFT_WRITE to mode,
@@ -750,7 +750,7 @@ class LegacyMailBackendTest {
     }
 
     @Test
-    fun syncedDraftCanTransferOnlyWithExistingDraftWriteAndProviderSupport() = runBlocking {
+    fun syncedDraftCanTransferOnlyWithExistingDraftWriteAndProviderSupport() = runBlocking<Unit> {
         currentFolder = DRAFTS
         val move = MailMutation.Move(key, ARCHIVE)
         failure("use_draft_action") { subject.prepare(access, move) }
@@ -840,7 +840,7 @@ class LegacyMailBackendTest {
     }
 
     @Test
-    fun queueFailurePreservesOriginalDraftAndDoesNotSchedule() = runBlocking {
+    fun queueFailurePreservesOriginalDraftAndDoesNotSchedule() = runBlocking<Unit> {
         currentFolder = DRAFTS
         val prepared = subject.prepare(access, MailMutation.SendDraft(key, subject.read(access, key).version))
         whenever(controller.queueMessageForSending(any(), any(), anyOrNull())).thenThrow(IllegalStateException("synthetic"))
