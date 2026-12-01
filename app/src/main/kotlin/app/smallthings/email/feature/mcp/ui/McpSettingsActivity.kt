@@ -179,7 +179,7 @@ internal class McpSettingsActivity : BaseActivity() {
             root.requestFocus()
             (page as? AutoCloseable)?.close()
             page?.let(body::removeView)
-            val next = if (form == null) McpConnectionsView(this, env, vm, ::openBrokerConsent)
+            val next = if (form == null) McpConnectionsView(this, env, vm, ::openAvailableBroker, ::openBrokerConsent)
                 else McpConnectionFormView(this, env, form, vm)
             page = next
             pageKey = key
@@ -222,6 +222,13 @@ internal class McpSettingsActivity : BaseActivity() {
         }
     }
 
+    private fun openAvailableBroker(choice: McpUiAvailableBroker) {
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !root.hasWindowFocus()) return
+        if (choice.expiresAtMillis <= System.currentTimeMillis()) return
+        startActivity(Intent(this, McpConsentActivity::class.java)
+            .putExtra(McpConsentActivity.EXTRA_AVAILABLE_BROKER, choice.selector))
+    }
+
     private fun openBrokerConsent(request: McpUiBrokerConsent) {
         if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !root.hasWindowFocus()) return
         if (request.expiresAtMillis <= System.currentTimeMillis()) return
@@ -232,7 +239,8 @@ internal class McpSettingsActivity : BaseActivity() {
     private fun scheduleExpiry(snapshot: McpUiSnapshot) {
         expiry?.cancel()
         val now = System.currentTimeMillis()
-        val next = (snapshot.pendingBrokers.map { it.expiresAtMillis } +
+        val next = (snapshot.availableBrokers.map { it.expiresAtMillis } + snapshot.savedPairings.mapNotNull { it.available?.expiresAtMillis } +
+            snapshot.pendingBrokers.map { it.expiresAtMillis } +
             snapshot.connectionRequests.map { it.expiresAtMillis } +
             snapshot.operationRequests.map { it.expiresAtMillis }).filter { it > now }.minOrNull() ?: return
         expiry = lifecycleScope.launch {

@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.SystemClock
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
@@ -45,6 +46,8 @@ import app.smallthings.email.feature.mcp.tools.McpToolInputException
 import app.smallthings.email.feature.mcp.ui.McpConsentActivity
 import app.smallthings.email.feature.mcp.ui.McpLocalPreview
 import app.smallthings.email.feature.mcp.ui.McpLocalServices
+import app.smallthings.email.feature.mcp.storage.legacyAwareHistory
+import app.smallthings.email.feature.mcp.storage.retireBrokerSessions
 import app.smallthings.email.feature.mcp.ui.McpUiOperationKind
 import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
@@ -97,17 +100,19 @@ internal class McpRuntime(
 
     private fun publishUiChange() { uiChanges.trySend(Unit) }
 
+    private suspend fun policyEngine(): McpPolicyEngine = policy ?: initialize.withLock {
+        policy ?: McpPolicyEngine(
+            AtomicPolicyRepository(context),
+            ::principalCurrent,
+            isAccountAvailable = ::isAccountAvailable,
+            connectedAccountIds = connectedAccountIds,
+            hasCachedBrokerGrant = brokers::hasCachedGrant,
+            hasFullBrokerApproval = brokers::hasFullAccess,
+        ).also { policy = it }
+    }
+
     override suspend fun engine(): McpPolicyEngine = withContext(Dispatchers.IO) {
-        val current = policy ?: initialize.withLock {
-            policy ?: McpPolicyEngine(
-                AtomicPolicyRepository(context),
-                ::principalCurrent,
-                isAccountAvailable = ::isAccountAvailable,
-                connectedAccountIds = connectedAccountIds,
-                hasCachedBrokerGrant = brokers::hasCachedGrant,
-                hasFullBrokerApproval = brokers::hasFullAccess,
-            ).also { policy = it }
-        }
+        val current = policyEngine()
         current.refreshConnectedAccounts()
         reconcileReady(current)
         current
@@ -149,18 +154,40 @@ internal class McpRuntime(
     private fun principalCurrent(caller: CallerIdentity): Boolean =
         resolveCaller(caller) != null && brokers.allowed(caller)
 
+    override suspend fun accessState(caller: AndroidCallerIdentity, revokeThrough: Long?): String = withContext(Dispatchers.IO) {
+        if (!resolver.isCurrent(caller)) throw McpPolicyException(PolicyError.DENIED)
+        val who = caller.principal()
+        val engine = policyEngine()
+        engine.withBrokerRevocation {
+            if (!resolver.isCurrent(caller)) throw McpPolicyException(PolicyError.DENIED)
+            val previous = engine.legacyAwareHistory(brokers, who)
+            val state = if (revokeThrough == null) previous else brokers.revokeThrough(who, revokeThrough)
+            if (state.cleanupPendingFor != 0L) {
+                engine.retireBrokerSessions(brokers, who)
+            }
+            if (state != previous || state.cleanupPendingFor != 0L) publishUiChange()
+            val granted = state.approved != 0L && engine.hasSessionApproval(who)
+            McpJson.encode(mapOf(
+                "revision" to state.issued.toString(),
+                "revoked_through" to state.revokedThrough.toString(),
+                "granted" to granted,
+            ))
+        }
+    }
+
     override suspend fun hasAccess(caller: AndroidCallerIdentity): Boolean = withContext(Dispatchers.IO) {
         if (!resolver.isCurrent(caller)) return@withContext false
         if (hasDurableMailApproval(caller.principal())) return@withContext true
-        // Android <31 brokers can direct users to Agent access instead of launching a consent PI.
-        brokers.request(caller.principal(), caller.label)
-        publishUiChange()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            // Older Control clients send the user to Agent access without requesting a PendingIntent.
+            if (brokers.observe(caller.principal())) publishUiChange()
+        }
         false
     }
 
     override suspend fun requestConsent(caller: AndroidCallerIdentity): PendingIntent? = withContext(Dispatchers.IO) {
         if (!resolver.isCurrent(caller) || hasDurableMailApproval(caller.principal())) return@withContext null
-        val ticket = brokers.request(caller.principal(), caller.label)
+        val ticket = brokers.issueConsent(caller.principal(), caller.label)
         val intent = Intent(context, McpConsentActivity::class.java)
             .setData(Uri.Builder().scheme("email-mcp-consent").authority(context.packageName).appendPath(ticket.nonce).build())
             .putExtra("app.smallthings.email.feature.mcp.BROKER_NONCE", ticket.nonce)

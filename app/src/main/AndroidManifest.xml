@@ -477,6 +477,10 @@
             android:name="app.smallthings.email.feature.mcp.android.McpProviderService"
             android:exported="true"
             >
+            <meta-data
+                android:name="app.smallthingz.mcp.android.v1.ACCESS_CONTROL_VERSION"
+                android:value="2"
+                />
             <intent-filter>
                 <action android:name="app.smallthingz.mcp.android.BIND_PROVIDER_V1" />
             </intent-filter>

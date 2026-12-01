@@ -10,7 +10,9 @@ internal enum class McpUiOperationKind { READ, EDIT_FOLDER_SETTINGS, CREATE_FOLD
 
 internal data class McpUiAccount(val id: String, val title: String, val detail: String?)
 internal data class McpUiBroker(val label: String, val packageName: String)
+internal data class McpUiAvailableBroker(val selector: String, val broker: McpUiBroker, val expiresAtMillis: Long)
 internal data class McpUiBrokerGrant(val id: String, val revision: Long, val broker: McpUiBroker)
+internal data class McpUiSavedPairing(val grant: McpUiBrokerGrant, val available: McpUiAvailableBroker?)
 internal data class McpUiPolicy(
     val accountIds: Set<String>,
     val permissions: Map<McpUiCapability, McpUiDecision>,
@@ -64,6 +66,8 @@ internal data class McpUiSnapshot(
     val brokers: List<McpUiBrokerGrant> = emptyList(),
     val pendingBrokers: List<McpUiBrokerConsent> = emptyList(),
     val recoveryRequests: List<McpUiRecoveryRequest> = emptyList(),
+    val availableBrokers: List<McpUiAvailableBroker> = emptyList(),
+    val savedPairings: List<McpUiSavedPairing> = emptyList(),
 )
 internal data class McpUiAttachment(val name: String, val sizeBytes: Long, val digest: String?)
 internal data class McpUiBodyPage(
@@ -106,6 +110,7 @@ internal interface McpUiController {
     suspend fun operationBodyPage(id: String, expectedRevision: Long, fingerprint: String, cursor: String): McpUiBodyPage?
     suspend fun approveOperation(id: String, expectedRevision: Long, fingerprint: String): McpUiOutcome
     suspend fun denyOperation(id: String, expectedRevision: Long): McpUiOutcome
+    suspend fun beginBrokerReview(selector: String): McpUiBrokerConsent? = null
     suspend fun brokerConsent(nonce: String): McpUiBrokerConsent?
     suspend fun approveBroker(nonce: String): McpUiOutcome
     suspend fun denyBroker(nonce: String): McpUiOutcome

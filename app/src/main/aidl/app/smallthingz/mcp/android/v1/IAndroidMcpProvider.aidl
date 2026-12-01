@@ -6,4 +6,6 @@ oneway interface IAndroidMcpProvider {
     void getAccess(IAndroidMcpCallback callback);
     void requestConsent(IAndroidMcpCallback callback);
     void rpc(String message, IAndroidMcpCallback callback);
+    void getAccessState(IAndroidMcpCallback callback);
+    void revokeAccess(String throughRevision, IAndroidMcpCallback callback);
 }

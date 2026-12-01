@@ -632,6 +632,8 @@ class MessageTopView(
         clearLoadFailure()
         contactImageGate.clear()
         clearImageConsentMenuOwner()
+        // Even an empty removeAllViews() requests a new layout before swipe renderer adoption.
+        if (containerView.childCount == 0) return
         val content = containerView.getChildAt(0) as? MessageContainerView
         if (content == null || content !== keep) {
             containerView.removeAllViews()

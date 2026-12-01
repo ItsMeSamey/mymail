@@ -23,6 +23,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.inject
@@ -40,10 +41,11 @@ internal class McpConsentActivity : BaseActivity(ThemeType.DIALOG) {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setResult(Activity.RESULT_CANCELED)
-        // This opaque nonce selects a server-owned pending request; Intent metadata grants nothing.
-        val nonce = intent.getStringExtra(EXTRA_BROKER_NONCE)?.takeIf { it.isNotBlank() && it.length <= 512 }
-        if (nonce == null) { finish(); return }
-        model = ViewModelProvider(this, McpBrokerConsentViewModel.Factory(controller, nonce))[McpBrokerConsentViewModel::class.java]
+        val selector = intent.getStringExtra(EXTRA_AVAILABLE_BROKER)
+        val nonce = intent.getStringExtra(EXTRA_BROKER_NONCE)
+        val handle = selector ?: nonce
+        if ((selector != null && nonce != null) || handle.isNullOrBlank() || handle.length > 512) { finish(); return }
+        model = ViewModelProvider(this, McpBrokerConsentViewModel.Factory(controller, handle, selector != null))[McpBrokerConsentViewModel::class.java]
         val anchor = FrameLayout(this)
         setContentView(anchor)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -129,6 +131,7 @@ internal class McpConsentActivity : BaseActivity(ThemeType.DIALOG) {
         }
 
     companion object {
+        const val EXTRA_AVAILABLE_BROKER = "app.smallthings.email.feature.mcp.AVAILABLE_BROKER"
         const val EXTRA_BROKER_NONCE = "app.smallthings.email.feature.mcp.BROKER_NONCE"
     }
 }
@@ -146,19 +149,23 @@ internal data class McpBrokerConsentState(
 /** Retains only pending local consent state; process recreation resolves the nonce again. */
 internal class McpBrokerConsentViewModel(
     private val controller: McpUiController,
-    private val nonce: String,
+    handle: String,
+    localReview: Boolean = false,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(McpBrokerConsentState())
     val state = mutable.asStateFlow()
 
+    private val request = viewModelScope.async(Dispatchers.IO) {
+        try {
+            if (localReview) controller.beginBrokerReview(handle) else controller.brokerConsent(handle)?.takeIf { it.nonce == handle }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { null }
+    }
+
     init {
         viewModelScope.launch {
-            val consent = try {
-                withContext(Dispatchers.IO) { controller.brokerConsent(nonce) }
-            } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { null }
+            val valid = request.await()
             if (mutable.value.finished || mutable.value.busy) return@launch
-            val valid = consent?.takeIf { it.nonce == nonce }
             val expired = valid != null && valid.expiresAtMillis <= System.currentTimeMillis()
             mutable.update { it.copy(consent = valid, loading = false, expired = expired,
                 notice = if (valid == null) R.string.mcp_stale else if (expired) R.string.mcp_request_expired else null) }
@@ -172,7 +179,7 @@ internal class McpBrokerConsentViewModel(
     fun approve(displayed: McpUiBrokerConsent) {
         val current = mutable.value
         if (current.busy || current.finished || current.expired || current.notice != null ||
-            current.consent != displayed || displayed.nonce != nonce) return
+            current.consent != displayed) return
         if (displayed.expiresAtMillis <= System.currentTimeMillis()) {
             mutable.update { it.copy(expired = true, notice = R.string.mcp_request_expired) }
             return
@@ -190,7 +197,8 @@ internal class McpBrokerConsentViewModel(
         viewModelScope.launch {
             val outcome = try {
                 withContext(Dispatchers.IO) {
-                    if (allow) controller.approveBroker(nonce) else controller.denyBroker(nonce)
+                    val consent = request.await() ?: return@withContext McpUiOutcome.STALE
+                    if (allow) controller.approveBroker(consent.nonce) else controller.denyBroker(consent.nonce)
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { McpUiOutcome.UNAVAILABLE }
@@ -206,11 +214,11 @@ internal class McpBrokerConsentViewModel(
         }
     }
 
-    class Factory(private val controller: McpUiController, private val nonce: String) : ViewModelProvider.Factory {
+    class Factory(private val controller: McpUiController, private val handle: String, private val localReview: Boolean) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             require(modelClass == McpBrokerConsentViewModel::class.java)
-            return McpBrokerConsentViewModel(controller, nonce) as T
+            return McpBrokerConsentViewModel(controller, handle, localReview) as T
         }
     }
 }

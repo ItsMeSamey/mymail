@@ -13,10 +13,17 @@ internal class McpConnectionsView(
     context: Context,
     environment: ReverbUiEnvironment,
     private val vm: McpUiViewModel,
+    private val onAvailableBroker: (McpUiAvailableBroker) -> Unit = {},
     private val onBrokerConsent: (McpUiBrokerConsent) -> Unit,
 ) : LinearLayout(context), AutoCloseable {
     private val style = McpNativeStyle(context, environment)
     private var snapshot = McpUiSnapshot()
+    private val availableTitle = style.text(context.getString(R.string.mcp_available_apps), heading = true)
+    private val availableGroup = style.group()
+    private val availableRows = linkedMapOf<String, NativeSettingsRow>()
+    private val savedTitle = style.text(context.getString(R.string.mcp_saved_pairings), heading = true)
+    private val savedGroup = style.group()
+    private val savedRows = linkedMapOf<String, NativeSettingsRow>()
     private val requestTitle = style.text(context.getString(R.string.mcp_requests), heading = true)
     private val requestGroup = style.group()
     private val recoveryTitle = style.text(context.getString(R.string.mcp_uncertain_results), heading = true)
@@ -33,6 +40,8 @@ internal class McpConnectionsView(
 
     init {
         orientation = VERTICAL
+        addSection(availableTitle, availableGroup)
+        addSection(savedTitle, savedGroup)
         addSection(requestTitle, requestGroup)
         addSection(recoveryTitle, recoveryGroup)
         addSection(connectionTitle, connectionGroup)
@@ -52,6 +61,21 @@ internal class McpConnectionsView(
         snapshot = next
         style.bind(environment)
         val now = System.currentTimeMillis()
+        val choices = next.availableBrokers.filter { it.expiresAtMillis > now }
+        syncRows(availableGroup, availableRows, choices.map { it.selector })
+        for (choice in choices) {
+            val row = availableRows.getValue(choice.selector)
+            row.isEnabled = next.available && !state.loading
+            row.bindMcpAction(choice.broker.label, detail = choice.broker.packageName,
+                value = context.getString(R.string.mcp_review_available_app)) {
+                snapshot.availableBrokers.firstOrNull {
+                    it.selector == choice.selector && it.expiresAtMillis > System.currentTimeMillis()
+                }?.let(onAvailableBroker)
+            }
+        }
+        availableTitle.visibility = if (choices.isNotEmpty() && next.available) VISIBLE else GONE
+        availableGroup.visibility = availableTitle.visibility
+        bindSavedPairings(next, state, now)
         val brokers = next.pendingBrokers.filter { it.expiresAtMillis > now }
         val connections = next.connectionRequests.filter { it.expiresAtMillis > now }
         val operations = next.operationRequests.filter { it.expiresAtMillis > now }
@@ -147,6 +171,38 @@ internal class McpConnectionsView(
         brokerGroup.requestLayout()
     }
 
+    private fun bindSavedPairings(next: McpUiSnapshot, state: McpUiViewState, now: Long) {
+        val keys = buildList {
+            for ((grant, choice) in next.savedPairings) {
+                if (choice != null && choice.expiresAtMillis > now) add(grant.id)
+                add("remove:" + grant.id)
+            }
+        }
+        syncRows(savedGroup, savedRows, keys)
+        for ((grant, choice) in next.savedPairings) {
+            val review = savedRows[grant.id]
+            val enabled = next.available && !state.loading && grant.id !in state.busy
+            if (review != null && choice != null) {
+                review.isEnabled = enabled
+                review.bindMcpAction(grant.broker.label, detail = grant.broker.packageName,
+                    value = context.getString(R.string.mcp_review_available_app)) {
+                    snapshot.savedPairings.firstOrNull { it.grant.id == grant.id }?.available
+                        ?.takeIf { it.selector == choice.selector && it.expiresAtMillis > System.currentTimeMillis() }
+                        ?.let(onAvailableBroker)
+                }
+            }
+            val remove = savedRows.getValue("remove:" + grant.id)
+            val label = context.getString(R.string.mcp_remove_pairing)
+            remove.isEnabled = enabled
+            remove.bindMcpAction(if (review == null) grant.broker.label else label, detail = grant.broker.packageName,
+                value = if (review == null) label else null) {
+                snapshot.savedPairings.firstOrNull { it.grant == grant }?.let { vm.revokeBroker(it.grant) }
+            }
+        }
+        savedTitle.visibility = if (keys.isNotEmpty() && next.available && !state.loading) VISIBLE else GONE
+        savedGroup.visibility = savedTitle.visibility
+    }
+
     private fun syncRows(
         group: NativeGroupLayout,
         rows: MutableMap<String, NativeSettingsRow>,
@@ -169,10 +225,14 @@ internal class McpConnectionsView(
     fun cancelInput() = style.cancelInput()
 
     override fun close() {
+        savedRows.values.forEach { it.bind("", onClick = null) }
+        availableRows.values.forEach { it.bind("", onClick = null) }
         requestRows.values.forEach { it.bind("", onClick = null) }
         recoveryRows.values.forEach { it.bind("", onClick = null) }
         connectionRows.values.forEach { it.bind("", onClick = null) }
         style.close()
+        savedRows.clear()
+        availableRows.clear()
         requestRows.clear()
         recoveryRows.clear()
         connectionRows.clear()

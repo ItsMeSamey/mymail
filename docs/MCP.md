@@ -1,16 +1,16 @@
 # Agent access
 
-Email provides the SmallThingz Android MCP v1 Binder service used by Control. Agent access is always enabled. Manage connected applications in Settings → Agent access.
+Email provides the SmallThingz Android MCP v1 Binder service with access-control version 2. Agent access is always enabled. Manage connected applications in Settings → Agent access.
 
 ## Connect with Control
 
-1. Select Email in Control's Android MCP providers. Approve access for the verified app in Email's permission dialog once.
+1. Select Email in Control's Android MCP providers. On Android 12 or later, check the app identity in Email's permission dialog and choose **Connect** to approve. On Android 9–11, Control directs you to Email. Open **Settings → Agent access**, choose **Review** beside the app, and decide whether to connect it. Then return to Control and select Email again. Choosing **Deny** or pressing Back leaves access off.
 2. Call `connection.request` with a short session label. When it reports `approved`, call `connection.claim` with its `request_id` and `proof`.
 3. Keep the returned `connection_token` private. If a runner loses its token, request and claim another session. Unclaimed handshakes expire after ten minutes. The app's approval survives restart and other live sessions remain usable.
 
 Email binds approval and session credentials to the verified Android installation and signer set. Each new session lasts up to 24 hours. New sessions leave earlier live sessions usable. Lost tokens do not consume session slots. Its connection ID and operation receipts remain available to its active sessions. Older versions could create multiple connection records for one app. Use the corresponding older token to check those receipts. Reusing their operation IDs from a new session returns a conflict. Unbinding from the service does not revoke access. Old broker consent that permitted connection requests only requires one mail-access approval unless the app already has an approved active connection.
 
-Choose **Revoke access** in Agent access to remove the installed app's approval and invalidate its sessions. Revocation cancels queued operations and work waiting for final write admission. Work already accepted by the mail engine follows its normal delivery process.
+In Agent access, turn off the app under **Connected apps** to withdraw approval and invalidate its sessions. **Saved pairings** lists older transport pairings that still need mail-access approval. You can remove a saved pairing there. Revocation cancels queued operations and work waiting for final write admission. Work already accepted by the mail engine follows its normal delivery process.
 
 ## Operations
 
