@@ -16,12 +16,9 @@ import app.smallthings.email.feature.notification.impl.intent.action.UpdateServe
 import app.smallthings.email.legacy.job.MailSyncWorker
 import app.smallthings.email.legacy.job.SyncDebugWorker
 import app.smallthings.email.legacy.mail.Part
-import app.smallthings.email.legacy.mailstore.AttachmentResolver
 import app.smallthings.email.legacy.message.html.DisplayHtml
 import app.smallthings.email.legacy.message.html.DisplayHtmlFactory
 import app.smallthings.email.legacy.ui.helper.DisplayHtmlUiFactory
-import app.smallthings.email.legacy.view.LegacyMailWebViewClient
-import app.smallthings.email.legacy.view.MessageWebView
 import kotlin.test.Test
 import net.openid.appauth.AppAuthConfiguration
 import app.smallthings.email.app.common.feature.account.AccountRemoverWorker
@@ -70,7 +67,6 @@ class DependencyInjectionTest {
                 definition<DisplayHtmlFactory>(List::class),
                 definition<DisplayHtmlUiFactory>(List::class),
                 definition<FoldableStateObserver>(Activity::class),
-                definition<LegacyMailWebViewClient>(AttachmentResolver::class, MessageWebView.OnPageFinishedListener::class),
                 definition<MailSyncWorker>(WorkerParameters::class),
                 definition<SyncDebugWorker>(WorkerParameters::class),
                 definition<OpenPgpApiManager>(LifecycleOwner::class),

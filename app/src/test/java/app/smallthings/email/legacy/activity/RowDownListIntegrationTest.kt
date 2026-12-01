@@ -56,7 +56,7 @@ import app.smallthings.email.legacy.ui.messagelist.MessageListItem
 import app.smallthings.email.legacy.ui.messagelist.MessageListItemMapper
 import app.smallthings.email.legacy.ui.messagelist.MessageListViewItem
 import app.smallthings.email.legacy.ui.messageview.MessageViewContainerFragment
-import app.smallthings.email.legacy.ui.messageview.ReaderWebViewPool
+import app.smallthings.email.legacy.ui.messageview.ReaderBodyPool
 import app.smallthings.email.legacy.view.LegacyMailWebViewClient
 import app.smallthings.email.legacy.view.MessageWebView
 import app.smallthings.email.legacy.view.WebViewClientFactory
@@ -98,8 +98,8 @@ import org.robolectric.util.ReflectionHelpers
 @ConscryptMode(ConscryptMode.Mode.OFF)
 @LooperMode(LooperMode.Mode.PAUSED)
 class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
-    class Window : FragmentActivity(), ReaderWebViewPool.Owner {
-        override val readerWebViewPool by lazy { ReaderWebViewPool(this) }
+    class Window : FragmentActivity(), ReaderBodyPool.Owner {
+        override val readerBodyPool by lazy { ReaderBodyPool(this) }
     }
 
     // The real full-list admission checks run on this activity. Navigation ends at its callback.
@@ -302,7 +302,7 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
             }
             val down = SystemClock.uptimeMillis()
             fun touch(action: Int) = touch(action, 0, down)
-            val pool = window.readerWebViewPool
+            val pool = window.readerBodyPool
             var pending: Deferred<Long?>? = null
             var otherWork: Deferred<Long?>? = null
             var selectedLease: MessageWebView? = null

@@ -3,7 +3,7 @@ package app.smallthings.email.legacy.activity.account.identity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import app.smallthings.email.legacy.ui.helper.DisplayHtmlUiFactory
-import app.smallthings.email.legacy.view.MessageWebView
+import app.smallthings.email.legacy.view.NativeMessageBodyView
 import app.smallthings.email.legacy.view.WebViewConfigProvider
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
@@ -14,7 +14,6 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import app.smallthings.email.core.android.webkit.WebViewConfig
 import app.smallthings.email.feature.mail.message.composer.signature.HtmlSignatureSanitizer
-import app.smallthings.email.feature.mail.message.composer.signature.configureForSignaturePreview
 
 internal class LegacyIdentitySignatureWebViewConfigurator(
     private val webViewConfigProvider: WebViewConfigProvider,
@@ -36,10 +35,10 @@ internal class LegacyIdentitySignatureWebViewConfigurator(
     fun configureWebView(
         scope: CoroutineScope,
         lifecycle: Lifecycle,
-        webview: MessageWebView,
+        webview: NativeMessageBodyView,
         webViewConfig: WebViewConfig = buildWebConfig(),
     ): (String?) -> Unit {
-        webview.configureForSignaturePreview(webViewConfig)
+        webview.configure(webViewConfig)
         val signatureHtml = MutableStateFlow<String?>(null)
 
         scope.launch {
@@ -48,11 +47,7 @@ internal class LegacyIdentitySignatureWebViewConfigurator(
                     .debounce(PREVIEW_DEBOUNCE)
                     .filterNotNull()
                     .collect { signature ->
-                        webview.displayHtmlContentWithInlineAttachments(
-                            htmlText = buildSignatureHtmlPreviewText(signature).orEmpty(),
-                            attachmentResolver = null,
-                            onPageFinishedListener = {},
-                        )
+                        webview.displaySignature(buildSignatureHtmlPreviewText(signature).orEmpty())
                     }
             }
         }

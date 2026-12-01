@@ -304,9 +304,9 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
             override val lifecycle: Lifecycle get() = registry
         }
         owner.registry.currentState = Lifecycle.State.CREATED
-        val pool = mock<ReaderWebViewPool> { on { hasReady }.thenReturn(true) }
-        val context = object : android.content.ContextWrapper(host), ReaderWebViewPool.Owner {
-            override val readerWebViewPool = pool
+        val pool = mock<ReaderBodyPool> { on { hasReady }.thenReturn(true) }
+        val context = object : android.content.ContextWrapper(host), ReaderBodyPool.Owner {
+            override val readerBodyPool = pool
         }
         val mountedTop = top
         (mountedTop.parent as android.view.ViewGroup).removeView(mountedTop)
@@ -914,9 +914,9 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         // Resolve the real configuration before launching a coroutine so fixture DI failures are direct.
         val readerConfig = org.koin.core.context.GlobalContext.get().get<WebViewConfigProvider>()
         readerConfig.createForMessageView()
-        val pool = ReaderWebViewPool(host)
-        val context = object : android.content.ContextWrapper(host), ReaderWebViewPool.Owner {
-            override val readerWebViewPool = pool
+        val pool = ReaderBodyPool(host)
+        val context = object : android.content.ContextWrapper(host), ReaderBodyPool.Owner {
+            override val readerBodyPool = pool
         }
         val root = FrameLayout(context)
         (top.parent as android.view.ViewGroup).removeView(top)
@@ -1663,7 +1663,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
                         val decoded = decodedBody()
                         fun adopt(): MessageWebView? = ReflectionHelpers.callInstanceMethod(page, "takeSelectedRenderer",
                             ReflectionHelpers.ClassParameter.from(app.smallthings.email.legacy.mailstore.MessageViewInfo::class.java, decoded),
-                            ReflectionHelpers.ClassParameter.from(ReaderWebViewPool::class.java, pool),
+                            ReflectionHelpers.ClassParameter.from(ReaderBodyPool::class.java, pool),
                             ReflectionHelpers.ClassParameter.from(android.content.Context::class.java, context))
                         val accounts = org.koin.core.context.GlobalContext.get().get<LegacyAccountManager>()
                         if (checkAdoptionContention) {
@@ -2678,9 +2678,9 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
 
     private fun Session.checkPressedHeaderLayout(change: HeaderLayoutChange, commit: PassiveCommit = PassiveCommit.BEFORE_HEADER) {
         org.mockito.Mockito.mockStatic(androidx.webkit.WebViewFeature::class.java).use {
-            val pool = ReaderWebViewPool(host)
-            val context = object : android.content.ContextWrapper(host), ReaderWebViewPool.Owner {
-                override val readerWebViewPool = pool
+            val pool = ReaderBodyPool(host)
+            val context = object : android.content.ContextWrapper(host), ReaderBodyPool.Owner {
+                override val readerBodyPool = pool
             }
             val inflater = LayoutInflater.from(host).cloneInContext(context)
             ReflectionHelpers.setField(top, "layoutInflater", inflater)

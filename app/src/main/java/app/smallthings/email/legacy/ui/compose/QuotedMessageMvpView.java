@@ -5,8 +5,6 @@ import android.text.TextWatcher;
 import android.view.View;
 import android.view.View.OnClickListener;
 import android.view.inputmethod.EditorInfo;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
 import android.widget.EditText;
 import android.graphics.Typeface;
 import android.os.Build;
@@ -21,7 +19,7 @@ import app.smallthings.email.legacy.message.SimpleMessageFormat;
 import app.smallthings.email.legacy.message.html.DisplayHtml;
 import app.smallthings.email.android.R;
 import app.smallthings.email.legacy.ui.helper.DisplayHtmlUiFactory;
-import app.smallthings.email.legacy.view.MessageWebView;
+import app.smallthings.email.legacy.view.NativeMessageBodyView;
 import app.smallthings.email.legacy.view.WebViewConfigProvider;
 import app.smallthings.email.core.preference.GeneralSettingsManager;
 
@@ -35,7 +33,7 @@ public class QuotedMessageMvpView {
     private final View mQuotedTextBar;
     private final View mQuotedTextEdit;
     private final EditText mQuotedText;
-    private final MessageWebView mQuotedHTML;
+    private final NativeMessageBodyView mQuotedHTML;
     private final EditText mMessageContentView;
     private final View mQuotedTextDelete;
 
@@ -56,15 +54,6 @@ public class QuotedMessageMvpView {
 
         mQuotedHTML = messageCompose.findViewById(R.id.quoted_html);
         mQuotedHTML.configure(webViewConfigProvider.createForMessageCompose());
-        // Disable the ability to click links in the quoted HTML page. I think this is a nice feature, but if someone
-        // feels this should be a preference (or should go away all together), I'm ok with that too. -achen 20101130
-        mQuotedHTML.setWebViewClient(new WebViewClient() {
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                return true;
-            }
-        });
-
         mMessageContentView = messageCompose.findViewById(R.id.message_content);
     }
 
@@ -133,9 +122,9 @@ public class QuotedMessageMvpView {
     }
 
     public void setQuotedHtml(String quotedContent, AttachmentResolver attachmentResolver) {
-        mQuotedHTML.displayHtmlContentWithInlineAttachments(
+        mQuotedHTML.displayQuote(
                 displayHtml.wrapMessageContent(quotedContent),
-                attachmentResolver, null);
+                attachmentResolver);
     }
 
     public void setQuotedText(String quotedText) {

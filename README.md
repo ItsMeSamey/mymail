@@ -31,14 +31,11 @@ ID; do not clear or replace personal account data.
 
 ## Local native message reader candidate
 
-Use `-PnativeMessageReader=true` with the unsigned debug build to select
-the arm64 native message body in this branch. The regular reader remains
-the default. The native candidate uses Mail's attachment and approved
-image resolver and the existing selected-body frame checks. The bundled
-AAR was built from local Blitz fork commit `feeac22`. It uses Mail’s existing jsoup dependency for HTML parsing.
-Tap **Show pictures** to load remote HTTPS images for the current message.
-The reader reuses the prepared text and resolves inline attachments locally.
-The upstream licenses and modified Stylo source are retained in that fork.
+The message reader uses the native Android mail renderer on Android 9 and newer.
+Embedded CSS is resolved by Stylo. Android views handle layout, fonts and raster images.
+Tap **Show pictures** to allow remote images for the selected message.
+The packaged library, corresponding source, and rebuild instructions are in
+[the mail renderer directory](third_party/mail-renderer/README.md).
 
 ## Development references
 

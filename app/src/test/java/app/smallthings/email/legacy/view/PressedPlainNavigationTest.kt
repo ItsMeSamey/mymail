@@ -32,8 +32,8 @@ import app.smallthings.email.feature.mail.message.reader.api.css.CssVariableName
 import app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.messageview.MessageContainerView
-import app.smallthings.email.legacy.ui.messageview.ReaderWebViewPool
-import app.smallthings.email.legacy.ui.messageview.ReaderWebViewPoolTest.Home
+import app.smallthings.email.legacy.ui.messageview.ReaderBodyPool
+import app.smallthings.email.legacy.ui.messageview.ReaderBodyPoolTest.Home
 import app.smallthings.email.legacy.ui.messageview.SwipeDocumentPresentation
 import org.junit.Assert.*
 import org.junit.Test
@@ -85,7 +85,7 @@ class PressedPlainNavigationTest : RobolectricTest() {
         "</head><body><pre>First local message</pre></body></html>"
     private val config = WebViewConfig(false, false, 100)
 
-    private fun fixture(run: (Home, ReaderWebViewPool, FrameLayout, MessageWebView) -> Unit) =
+    private fun fixture(run: (Home, ReaderBodyPool, FrameLayout, MessageWebView) -> Unit) =
         withPool { home, pool, slot ->
             pool.warm()
             val renderer = requireNotNull(pool.acquireReady(home))
@@ -101,7 +101,7 @@ class PressedPlainNavigationTest : RobolectricTest() {
             }
         }
 
-    private fun withPool(run: (Home, ReaderWebViewPool, FrameLayout) -> Unit) {
+    private fun withPool(run: (Home, ReaderBodyPool, FrameLayout) -> Unit) {
         val variables = object : CssVariableNameProvider {
             override val blockquoteDefaultBorderLeftColor = "--quote-border"
         }
@@ -123,7 +123,7 @@ class PressedPlainNavigationTest : RobolectricTest() {
                     home.layoutInflater.inflate(R.layout.reader_reset_host, home.findViewById<FrameLayout>(android.R.id.content))
                     activity.resume().visible().topActivityResumed(true)
                     activity.windowFocusChanged(true)
-                    home.readerWebViewPool.use { pool ->
+                    home.readerBodyPool.use { pool ->
                         run(home, pool, slot)
                     }
                 }
@@ -1086,7 +1086,7 @@ class PressedPlainNavigationTest : RobolectricTest() {
         val press: PressedReaderDocument,
     )
 
-    private fun stagePlain(pool: ReaderWebViewPool, slot: FrameLayout): StagedRow {
+    private fun stagePlain(pool: ReaderBodyPool, slot: FrameLayout): StagedRow {
         val account = mock<LegacyAccount>()
         val id = AccountIdFactory.create()
         val reference = MessageReference(id, 5L, "pressed")

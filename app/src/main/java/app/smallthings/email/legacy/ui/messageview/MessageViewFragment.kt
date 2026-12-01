@@ -35,8 +35,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import android.widget.FrameLayout
-import app.smallthings.email.legacy.view.PassiveReaderPalette
-import app.smallthings.email.legacy.view.ReaderWorkerProjection
 import app.smallthings.email.legacy.view.WebViewConfigProvider
 import app.smallthings.email.legacy.ui.helper.RelativeDateTimeFormatter
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListDateTimeFormat
@@ -476,7 +474,7 @@ class MessageViewFragment :
         val row = list.messageListItems[list.readerMailbox.positionOf(messageReference)]
         val previous = pendingRow
         if (row === previous) return
-        val waiting = swipeMountSource ?: swipeResetSource
+        val waiting = swipeMountSource
         val retryHeld = previous != null && previous.messageReference == row.messageReference &&
             previous.account === row.account && previous.databaseId == row.databaseId &&
             (swipeRequest?.let { !it.declined && it.matches(previous, ReaderHtmlCache.shared.currentGeneration()) } == true ||
@@ -762,7 +760,7 @@ class MessageViewFragment :
         val row = pendingRow ?: return false
         if (idleNext != null || swipeRequest != null || passiveBody != null || !row.isEligibleForReaderSwipeSpare()) return false
         val slot = root.findViewById<FrameLayout>(R.id.reader_body_slot)
-        val pool = ReaderWebViewPool.from(root.context) ?: return false
+        val pool = ReaderBodyPool.from(root.context) ?: return false
         // The scroll viewport ends above compact actions and the download remainder.
         // Its unpadded content column places the body slot directly below the header.
         val viewport = root.findViewById<View>(R.id.message_scrollview)
@@ -785,8 +783,7 @@ class MessageViewFragment :
         idle {
             work.job = viewLifecycleOwner.lifecycleScope.launch {
                 val doc = loadCurrentSwipeDocument(::current) {
-                    val palette = PassiveReaderPalette.capture(slot.context)
-                    neighborFactory.neighborDocument(messageReference, row.databaseId, work.generation, palette)
+                    neighborFactory.neighborDocument(messageReference, row.databaseId, work.generation)
                 }
                 val policy = doc?.imagePolicy
                 if (doc == null || policy == null || !current()) {
@@ -808,7 +805,7 @@ class MessageViewFragment :
                         body.bindPredicted(doc.html, readerConfig, work.height, {
                             (idleNext === work && work.ownsPage()) || (claimedIdleBody === body && passiveBody === body && work.ownsPage() &&
                                 (parentFragment as? MessageViewContainerFragment)?.isSwipeTarget(messageReference) == true)
-                        }, projection = doc.projection) {}
+                        }) {}
                     } catch (_: RuntimeException) {
                         decline()
                     }
@@ -884,7 +881,7 @@ class MessageViewFragment :
                     if (!matches(bounds)) {
                         // Reuse the held renderer without a pool reset. The resized document stays hidden
                         // until a new visual fence confirms this exact layout and source.
-                        val pool = ReaderWebViewPool.from(root.context)
+                        val pool = ReaderBodyPool.from(root.context)
                         val renderer = pool?.let(staged::takeForSelected)
                         if (pool != null && renderer != null) {
                             bounds = android.graphics.Rect(slot.left, slot.top, slot.right, viewport.height)
@@ -943,15 +940,6 @@ class MessageViewFragment :
 
     private var cancelSwipeMountRetry: (() -> Unit)? = null
     private var swipeMountSource: ReaderPagePreparation.Source? = null
-    private var swipeResetSource: ReaderPagePreparation.Source? = null
-    private var cancelSwipeReset: (() -> Unit)? = null
-
-    private fun clearSwipeReset() {
-        cancelSwipeReset?.invoke()
-        cancelSwipeReset = null
-        swipeResetSource = null
-    }
-
     private fun awaitSwipeMount(root: View, source: ReaderPagePreparation.Source, retry: () -> Unit) {
         if (swipeMountSource == source) return
         cancelSwipeMountRetry?.invoke()
@@ -996,7 +984,7 @@ class MessageViewFragment :
             retireSwipeDocument()
         }
         if (row.isInOutbox || row.folderId == row.account.draftsFolderId) return false
-        val pool = ReaderWebViewPool.from(root.context) ?: return false
+        val pool = ReaderBodyPool.from(root.context) ?: return false
         fun rowIsCurrent() = !readerStartRequested && view === root && pendingRow === row && container.isSwipeTarget(reference) &&
             viewLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
             !attachmentMetadataLoadFailed && ReaderHtmlCache.shared.currentGeneration() == generation
@@ -1010,18 +998,7 @@ class MessageViewFragment :
         cancelSwipeMountRetry?.invoke()
         val slot = root.findViewById<FrameLayout>(R.id.reader_body_slot)
         if (!rowIsCurrent() || root.height <= 0) return false
-        if (!pool.hasReady) {
-            if (swipeResetSource != source) {
-                clearSwipeReset()
-                cancelSwipeReset = pool.afterPendingReset {
-                    clearSwipeReset()
-                    if (rowIsCurrent() && messageReference == reference && parentFragment === container) prepareSwipeDocument()
-                }
-                if (cancelSwipeReset != null) swipeResetSource = source
-            }
-            return false
-        }
-        clearSwipeReset()
+        if (!pool.hasReady) return false
 
         val request = SwipeDocumentRequest(row, generation)
         swipeRequest = request
@@ -1039,8 +1016,7 @@ class MessageViewFragment :
 
         val job = viewLifecycleOwner.lifecycleScope.launch(start = CoroutineStart.LAZY) {
             val document = loadCurrentSwipeDocument(::current) {
-                val palette = PassiveReaderPalette.capture(slot.context)
-                neighborFactory.neighborDocument(reference, row.databaseId, generation, palette)
+                neighborFactory.neighborDocument(reference, row.databaseId, generation)
             }
             fun validPolicy(policy: PreparedReaderImagePolicy) = neighborFactory.currentPressedAccount(policy) === row.account
             if (document == null || document.imagePolicy?.let(::validPolicy) == false) {
@@ -1072,7 +1048,7 @@ class MessageViewFragment :
                     body.bindHeld(document.html, readerConfig, bounds.height(), ::ownsSource, {
                         layoutReady() && root.isShown && slot.isShown && slot.left == bounds.left &&
                             slot.top == bounds.top && slot.right == bounds.right && viewport.height == bounds.bottom
-                    }, ::recover, projection = document.projection)
+                    }, ::recover)
                 } catch (_: RuntimeException) {
                     decline()
                 }
@@ -1091,8 +1067,8 @@ class MessageViewFragment :
     }
 
     private fun takeSelectedRenderer(
-        info: MessageViewInfo, pool: ReaderWebViewPool, context: Context,
-    ): app.smallthings.email.legacy.view.MessageWebView? {
+        info: MessageViewInfo, pool: ReaderBodyPool, context: Context,
+    ): app.smallthings.email.legacy.view.NativeMessageBodyView? {
         val owner = passiveOwner ?: return null
         val local = info.message as? LocalMessage ?: return null
         val reference = messageReference
@@ -1141,7 +1117,6 @@ class MessageViewFragment :
         cancelIdleNextPreview()
         claimedIdleBody = null
         cancelHeldViewportTraversal()
-        clearSwipeReset()
         cancelSwipeMountRetry?.invoke()
         swipeJob?.cancel()
         swipeJob = null
@@ -1332,7 +1307,6 @@ class MessageViewFragment :
         pendingPlainTextBody = null
         bindDecodedMessageInfo(null)
         attachmentMetadataLoadFailed = false
-        if (::messageLoaderHelper.isInitialized) messageLoaderHelper.setReaderProjection(null)
         super.onDestroyView()
     }
 
@@ -1419,9 +1393,6 @@ class MessageViewFragment :
         readerQaTrace = trace
         messageTopView.readerQaTrace = readerQaTrace
         messageTopView.beginLoadingFeedback()
-        trace?.mark("selected-projection-start")
-        messageLoaderHelper.setReaderProjection(messageTopView.captureReaderProjection(account))
-        trace?.mark("selected-projection-complete")
         trace?.mark("selected-loader-attachment-start")
         messageLoaderHelper.startSelectedReader(
             messageReference, account, parent?.takeInitialRead(messageReference), readerQaTrace,
@@ -1740,7 +1711,6 @@ class MessageViewFragment :
 
     private fun showMessage(
         messageViewInfo: MessageViewInfo,
-        projection: ReaderWorkerProjection.Prepared? = null,
     ) {
         readerQaTrace?.mark("reader-hide-ime-start")
         hideKeyboard()
@@ -1763,7 +1733,7 @@ class MessageViewFragment :
             val press = selectedContainer?.pressedRenderer
             if (press != null) {
                 try {
-                    messageTopView.showMessage(account, messageViewInfo, projection, earlyOwner = press) { pool, context ->
+                    messageTopView.showMessage(account, messageViewInfo, earlyOwner = press) { pool, context ->
                         press.takeSelected(
                             pool,
                             context,
@@ -1779,9 +1749,9 @@ class MessageViewFragment :
                     selectedContainer.releasePressedRenderer(press)
                 }
             } else if (passiveBody == null) {
-                messageTopView.showMessage(account, messageViewInfo, projection, selectedRenderer = null)
+                messageTopView.showMessage(account, messageViewInfo, selectedRenderer = null)
             } else {
-                messageTopView.showMessage(account, messageViewInfo, projection) { pool, context ->
+                messageTopView.showMessage(account, messageViewInfo) { pool, context ->
                     takeSelectedRenderer(messageViewInfo, pool, context).also {
                         if (it == null) retireSwipeDocument()
                     }
@@ -2686,7 +2656,6 @@ class MessageViewFragment :
         }
 
         override fun onMessageViewInfoLoadFinished(messageViewInfo: MessageViewInfo) {
-            val projection = messageLoaderHelper.takeReaderProjection(messageViewInfo)
             if (remainderDownloadPending) {
                 val replacement = replacementHeader
                 if (replacement != null && messageViewInfo.message === replacement) {
@@ -2706,7 +2675,7 @@ class MessageViewFragment :
             pendingPlainTextBody = null
             bindDecodedMessageInfo(messageViewInfo)
             attachmentMetadataLoadFailed = false
-            showMessage(messageViewInfo, projection)
+            showMessage(messageViewInfo)
             preferredUnsubscribeUri = messageViewInfo.preferredUnsubscribeUri
             completePendingDocument()
         }

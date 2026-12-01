@@ -9,14 +9,13 @@ import android.os.Looper
 import android.os.Message
 import android.view.Menu
 import android.view.MenuItem
-import android.webkit.WebView
 import app.smallthings.email.core.android.testing.RobolectricTest
 import app.smallthings.email.legacy.helper.ClipboardManager
 import app.smallthings.email.legacy.mailstore.AttachmentResolver
 import app.smallthings.email.legacy.mailstore.AttachmentViewInfo
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
 import app.smallthings.email.android.R
-import app.smallthings.email.legacy.view.MessageWebView
+import app.smallthings.email.legacy.view.NativeMessageBodyView
 import java.util.zip.GZIPInputStream
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -60,7 +59,12 @@ class MessageContainerViewContextMenuTest : RobolectricTest() {
         activityController = Robolectric.buildActivity(Activity::class.java).setup()
         activity = activityController.get()
         startKoin {
-            modules(module { single { ClipboardManager(activity) } })
+            modules(module {
+                single { ClipboardManager(activity) }
+                single { mock<app.smallthings.email.legacy.view.WebViewConfigProvider>().also {
+                    whenever(it.createForMessageView()).thenReturn(app.smallthings.email.legacy.view.WebViewConfig(false, true, 100))
+                } }
+            })
         }
         container = MessageContainerView(activity, null)
         ReflectionHelpers.setField(container, "attachmentCallback", mock<AttachmentViewCallback>())
@@ -109,15 +113,7 @@ class MessageContainerViewContextMenuTest : RobolectricTest() {
     @Test
     fun unresolvedInlineImageHasNoExternalViewOrSaveMenu() {
         ReflectionHelpers.setField(container, "currentAttachmentResolver", mock<AttachmentResolver>())
-        val hitResult = mock<WebView.HitTestResult>()
-        whenever(hitResult.type).thenReturn(WebView.HitTestResult.IMAGE_TYPE)
-        whenever(hitResult.extra).thenReturn("cid:unavailable-image")
-        val webView = mock<WebView>()
-        whenever(webView.hitTestResult).thenReturn(hitResult)
-
-        var delivered = false
-        assertFalse(container.contentActionsFor(webView) { delivered = true })
-        assertFalse(delivered)
+        assertEquals(null, container.contentActionsFor(null, null, "cid:unavailable-image"))
     }
 
     @Test
@@ -184,13 +180,7 @@ class MessageContainerViewContextMenuTest : RobolectricTest() {
         val attachment = AttachmentViewInfo("image/png", "img.png", 3, Uri.EMPTY, true, null, true)
         val callback = mock<AttachmentViewCallback>()
         bindInlineMessage(resolver, callback, listOf(attachment))
-        val hitResult = mock<WebView.HitTestResult>()
-        whenever(hitResult.type).thenReturn(WebView.HitTestResult.IMAGE_TYPE)
-        whenever(hitResult.extra).thenReturn("cid:available-image")
-        val webView = mock<WebView>()
-        whenever(webView.hitTestResult).thenReturn(hitResult)
-
-        assertFalse(container.contentActionsFor(webView) { error("An empty URI cannot offer attachment actions") })
+        assertEquals(null, container.contentActionsFor(null, null, "cid:available-image"))
     }
 
     @Test
@@ -209,13 +199,8 @@ class MessageContainerViewContextMenuTest : RobolectricTest() {
     }
 
     @Test
-    fun plainDocumentContentLeavesNativeWebViewSelectionAvailable() {
-        val hitResult = mock<WebView.HitTestResult>()
-        whenever(hitResult.type).thenReturn(WebView.HitTestResult.UNKNOWN_TYPE)
-        val webView = mock<WebView>()
-        whenever(webView.hitTestResult).thenReturn(hitResult)
-
-        assertFalse(container.contentActionsFor(webView) { error("Unexpected menu") })
+    fun plainDocumentContentLeavesNativeTextSelectionAvailable() {
+        assertEquals(null, container.contentActionsFor(null, null, null))
     }
 
     private fun bindInlineMessage(
@@ -228,8 +213,8 @@ class MessageContainerViewContextMenuTest : RobolectricTest() {
         val info = MessageViewInfo(
             mock(), false, null, null, false, html, null, attachments, null, resolver, null, extraAttachments, null,
         )
-        val webView = mock<MessageWebView>()
-        ReflectionHelpers.setField(container, "messageContentView", webView)
+        val webView = mock<NativeMessageBodyView>()
+        ReflectionHelpers.setField(container, "nativeBody", webView)
         container.displayMessageViewContainer(
             messageViewInfo = info,
             renderPlainFormat = false,
@@ -238,34 +223,11 @@ class MessageContainerViewContextMenuTest : RobolectricTest() {
             attachmentCallback = callback,
             messageReaderViewModel = mock(),
         )
-        verify(webView).displayReaderDocument(eq(html), same(resolver), isNull(), any())
+        verify(webView).display(eq(html), same(resolver), any(), eq(false), any())
     }
 
-    private fun openMenu(imageUrl: String, linkUrl: String? = null): Menu {
-        val hitResult = mock<WebView.HitTestResult>()
-        whenever(hitResult.type).thenReturn(
-            if (linkUrl == null) WebView.HitTestResult.IMAGE_TYPE else WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE,
-        )
-        whenever(hitResult.extra).thenReturn(imageUrl)
-        val webView = mock<WebView>()
-        whenever(webView.hitTestResult).thenReturn(hitResult)
-        var pending: Message? = null
-        doAnswer {
-            pending = it.getArgument<Message>(0)
-            null
-        }.whenever(webView).requestFocusNodeHref(any())
-        var menu: Menu? = null
-        assertTrue(container.contentActionsFor(webView) { menu = it })
-        if (linkUrl != null) {
-            assertEquals(null, menu)
-            checkNotNull(pending).apply {
-                data.putString("url", linkUrl)
-                sendToTarget()
-            }
-            shadowOf(Looper.getMainLooper()).idle()
-        }
-        return checkNotNull(menu)
-    }
+    private fun openMenu(imageUrl: String, linkUrl: String? = null): Menu =
+        checkNotNull(container.contentActionsFor(linkUrl, null, imageUrl))
 
     private fun reportedImageUrl(): String {
         val resource = checkNotNull(javaClass.getResourceAsStream("/issue8532/crashme.eml.gz"))

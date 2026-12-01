@@ -32,7 +32,6 @@ import androidx.viewpager2.widget.MarginPageTransformer
 import androidx.viewpager2.widget.ViewPager2
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
-import app.smallthings.email.core.android.common.view.prepareWebViewProvider
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.base.extensions.withArguments
 import app.smallthings.email.legacy.ui.messagelist.MessageListInfo
@@ -276,11 +275,8 @@ class MessageViewContainerFragment : Fragment() {
     }
 
     private var previewOffer: PreviewOffer? = null
-    private var cancelPreviewReset: (() -> Unit)? = null
 
     private fun forgetPreviewOffer() {
-        cancelPreviewReset?.invoke()
-        cancelPreviewReset = null
         previewOffer = null
     }
 
@@ -460,20 +456,12 @@ class MessageViewContainerFragment : Fragment() {
 
     private fun renewPreviewOffer(previous: PreviewOffer) {
         val root = view ?: return
-        val pool = ReaderWebViewPool.from(root.context) ?: return
+        val pool = ReaderBodyPool.from(root.context) ?: return
         fun stillOwnsOffer() = view === root && previous.generation == ReaderHtmlCache.shared.currentGeneration() &&
             readyForIdleNext(requireLayout = false) &&
             adapter.getPage(messageReference) == previous.selected && idleNeighbor() == previous.next
         if (!stillOwnsOffer()) return
-        if (pool.hasReady) {
-            requestIdleNextPreview()
-        } else {
-            cancelPreviewReset = pool.afterPendingReset {
-                forgetPreviewOffer()
-                if (pool.hasReady && stillOwnsOffer()) requestIdleNextPreview()
-            }
-            if (cancelPreviewReset != null) previewOffer = previous
-        }
+        if (pool.hasReady) requestIdleNextPreview()
     }
 
     internal val currentMessageList: MessageListInfo?
@@ -522,7 +510,6 @@ class MessageViewContainerFragment : Fragment() {
 
     override fun onAttach(context: Context) {
         super.onAttach(context)
-        prepareWebViewProvider(context)
 
         fragmentListener = try {
             context as MessageViewContainerListener

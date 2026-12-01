@@ -23,7 +23,7 @@ import app.smallthings.email.legacy.ui.base.BaseActivity
 import app.smallthings.email.legacy.ui.base.AppLanguageManager
 import app.smallthings.email.legacy.ui.messagelist.MessageListFragment
 import app.smallthings.email.legacy.ui.messageview.MessageViewContainerFragment
-import app.smallthings.email.legacy.ui.messageview.ReaderWebViewPool
+import app.smallthings.email.legacy.ui.messageview.ReaderBodyPool
 import org.junit.Assert.*
 import org.junit.Test
 import org.koin.core.context.loadKoinModules
@@ -48,7 +48,7 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
         fun enterCreate() = super.onCreate(null)
     }
 
-    @Test fun homeRequestsBackgroundTasksBeforeBaseWindowSetup() {
+    @Test fun homeDoesNotStartABrowserBeforeBaseWindowSetup() {
         // Stop at the actual BaseActivity theme read, before a mailbox or account can be opened.
         val reachedWindowSetup = IllegalStateException("Reached base window setup")
         val theme: ThemeManager = mock()
@@ -72,10 +72,10 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
                 val home = Robolectric.buildActivity(Home::class.java).get()
                 requests.verifyNoInteractions()
                 assertSame(reachedWindowSetup, runCatching { home.onCreate(savedState) }.exceptionOrNull())
-                assertEquals("Home must request background provider work before base window setup", 1, backgroundRequests)
-                requests.verify { prepareReaderWebViewBackgroundTasks(home.applicationContext) }
+                assertEquals(0, backgroundRequests)
+                requests.verifyNoInteractions()
                 requests.verifyNoMoreInteractions()
-                assertNull(ReflectionHelpers.getField<ReaderWebViewPool?>(home, "ownedReaderPool"))
+                assertNull(ReflectionHelpers.getField<ReaderBodyPool?>(home, "ownedReaderPool"))
                 requests.clearInvocations()
                 backgroundRequests = 0
             }
@@ -286,7 +286,7 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
         }
     }
 
-    private fun fixture(check: (Home, ReaderWebViewPool) -> Unit) {
+    private fun fixture(check: (Home, ReaderBodyPool) -> Unit) {
         loadKoinModules(module { single<AppLanguageManager> { mock() } })
         Robolectric.buildActivity(FragmentActivity::class.java).setup().visible().use { controller ->
             val owner = controller.get()
@@ -313,8 +313,8 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
             ReflectionHelpers.setField(home, "warmupResumed", true)
             // The async provider has already completed. Exercise the activity's queued SPARE stage.
             val state = MessageHomeActivity::class.java.getDeclaredField("readerWarmup").type
-            ReflectionHelpers.setField(home, "readerWarmup", state.enumConstants!!.single { (it as Enum<*>).name == "SPARE" })
-            val pool = home.readerWebViewPool
+            ReflectionHelpers.setField(home, "readerWarmup", state.enumConstants!!.single { (it as Enum<*>).name == "PENDING" })
+            val pool = home.readerBodyPool
             try {
                 check(home, pool)
             } finally {
@@ -328,7 +328,7 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
     private fun Home.reader(fragment: MessageViewContainerFragment?) {
         ReflectionHelpers.setField(this, "messageViewContainerFragment", fragment)
     }
-    private fun Home.spare(pool: ReaderWebViewPool): View? = ReflectionHelpers.getField(pool, "spare")
+    private fun Home.spare(pool: ReaderBodyPool): View? = ReflectionHelpers.getField(pool, "spare")
 
     private fun Home.queueIfIdle(): Boolean {
         ReflectionHelpers.callInstanceMethod<Unit>(this, "queueReaderWarmupIfIdle")

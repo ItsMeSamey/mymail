@@ -12,18 +12,18 @@ import app.smallthings.email.legacy.activity.MessageLoaderHelperFactory.Prepared
 import app.smallthings.email.legacy.mailstore.LocalMessage
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
 import app.smallthings.email.legacy.ui.messagelist.MessageListItem
-import app.smallthings.email.legacy.view.MessageWebView
+import app.smallthings.email.legacy.view.NativeMessageBodyView
 import app.smallthings.email.legacy.view.WebViewConfigProvider
 
 /** Main-thread lease. A list press can transfer it once to the exact selected page. */
 internal class PressedReaderDocument(
-    private val pool: ReaderWebViewPool,
+    private val pool: ReaderBodyPool,
     private val row: MessageListItem,
     private val generation: Long,
 ) : AutoCloseable {
     val reference = row.messageReference
     private val poolEpoch = pool.pressEpoch
-    private var renderer: MessageWebView? = null
+    private var renderer: NativeMessageBodyView? = null
     private var policy: PreparedReaderImagePolicy? = null
     private var closed = false
     private var earlyBody: MessageContainerView? = null
@@ -42,14 +42,13 @@ internal class PressedReaderDocument(
         policy = source
         try {
             view.configure(config.createForMessageView())
-            view.setReaderNetworkAllowed(false)
             view.isFocusable = false
             view.isLongClickable = false
             view.isSaveEnabled = false
             view.visibility = View.INVISIBLE
             view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             host.addView(view, FrameLayout.LayoutParams(width, height))
-            view.displayPressedPlainDocument(html)
+            view.displayPreview(html) {}
         } catch (_: RuntimeException) {
             close()
         }
@@ -62,9 +61,9 @@ internal class PressedReaderDocument(
     ): Boolean {
         val source = policy ?: return false
         val view = renderer ?: return false
-        if (ReaderWebViewPool.from(destination) !== pool || window == null || view.windowToken !== window ||
+        if (ReaderBodyPool.from(destination) !== pool || window == null || view.windowToken !== window ||
             closed || earlyBody != null || pool.pressedDocument !== this || pool.pressEpoch != poolEpoch ||
-            !view.hasSubmittedPressedPlain || !view.isAttachedToWindow || !view.isLaidOut || view.isLayoutRequested ||
+            !view.hasPreview || !view.isAttachedToWindow || !view.isLaidOut || view.isLayoutRequested ||
             view.width <= 0 || !sameRoute(message) || message.databaseId != row.databaseId ||
             message.messagePartId != source.messagePartId || !message.isMimeType("text/plain") ||
             !message.isSet(Flag.X_DOWNLOADED_FULL) || message.hasAttachments() ||
@@ -72,14 +71,14 @@ internal class PressedReaderDocument(
             ReaderHtmlCache.shared.currentGeneration() != generation) return false
 
         val previous = view.parent as? ViewGroup ?: return false
-        val body = build(view.pendingPressedCommit)
+        val body = build(view.committedPreview == null)
         listWidth = view.width
         earlyBody = body
         onEarlyRetired = { retired(body) }
         return try {
             previous.removeView(view)
             body.addView(view, 0, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            view.observePressedParentLayout(body, laidOut)
+            view.afterPreviewLayout { if (view.parent === body && !closed) laidOut() }
             true
         } catch (_: RuntimeException) {
             close()
@@ -91,26 +90,26 @@ internal class PressedReaderDocument(
         message.folder.databaseId == reference.folderId && message.uid == reference.uid
 
     fun takeSelected(
-        target: ReaderWebViewPool,
+        target: ReaderBodyPool,
         context: Context,
         info: MessageViewInfo,
         currentAccount: (PreparedReaderImagePolicy) -> LegacyAccount?,
         selected: () -> Boolean,
         usesReaderHtml: () -> Boolean,
-    ): MessageWebView? = takeSelected(target, context, info, currentAccount, selected, usesReaderHtml, null)
+    ): NativeMessageBodyView? = takeSelected(target, context, info, currentAccount, selected, usesReaderHtml, null)
 
     fun takeSelected(
-        target: ReaderWebViewPool,
+        target: ReaderBodyPool,
         context: Context,
         info: MessageViewInfo,
         currentAccount: (PreparedReaderImagePolicy) -> LegacyAccount?,
         selected: () -> Boolean,
         usesReaderHtml: () -> Boolean,
         finalParent: MessageContainerView?,
-    ): MessageWebView? {
+    ): NativeMessageBodyView? {
         val source = policy ?: return null
         val message = info.message as? LocalMessage ?: return null
-        if (target !== pool || ReaderWebViewPool.from(context) !== pool || pool.pressedDocument !== this ||
+        if (target !== pool || ReaderBodyPool.from(context) !== pool || pool.pressedDocument !== this ||
             pool.pressEpoch != poolEpoch || !selected() || !sameRoute(message)) return null
 
         // The exact selected route can reuse its renderer for a fresh navigation even when the
@@ -141,7 +140,7 @@ internal class PressedReaderDocument(
         return adopted
     }
 
-    private fun detach(): MessageWebView? {
+    private fun detach(): NativeMessageBodyView? {
         if (closed) return null
         closed = true
         if (pool.pressedDocument === this) pool.pressedDocument = null

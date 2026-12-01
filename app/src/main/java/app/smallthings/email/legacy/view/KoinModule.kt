@@ -3,10 +3,8 @@ package app.smallthings.email.legacy.view
 import android.app.Application
 import app.smallthings.email.legacy.helper.ReplyToParser
 import app.smallthings.email.legacy.mail.Message
-import app.smallthings.email.legacy.mailstore.AttachmentResolver
 import app.smallthings.email.legacy.message.LegacyReplyActionStrategy
 import app.smallthings.email.legacy.ui.helper.RelativeDateTimeFormatter
-import app.smallthings.email.legacy.view.MessageWebView.OnPageFinishedListener
 import kotlin.time.ExperimentalTime
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.feature.mail.message.reader.api.strategy.ReplyActionStrategy
@@ -30,9 +28,5 @@ val viewModule = module {
             replyRoParser = get(),
         )
     }
-    factory { (attachmentResolver: AttachmentResolver?, onPageFinishedListener: OnPageFinishedListener?) ->
-        LegacyMailWebViewClient(clipboardManager = get(), attachmentResolver, onPageFinishedListener)
-    }
-    factory { WebViewClientFactory() }
     factory { UserInputEmailAddressParser() }
 }
