@@ -2374,7 +2374,7 @@ open class LegacyMessageListFragment :
             if (!isActive || !list.isShown || list.isInTouchMode) return@doOnPreDraw
             val current = adapter.getPosition(origin) ?: return@doOnPreDraw
             val holder = list.findViewHolderForAdapterPosition(current) as? NativeMessageViewHolder
-            if (holder?.actionableItem?.messageReference == origin) holder.focusMessageRow()
+            holder?.restoreKeyboardFocus(origin)
         }
     }
 

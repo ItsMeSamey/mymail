@@ -3,6 +3,7 @@ package app.smallthings.email.legacy.ui.messagelist.item
 import android.content.Context
 import smallthingz.ui.components.NativeColorScheme
 import app.smallthings.email.core.ui.theme.api.nativeColorScheme
+import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.ViewGroup
@@ -103,9 +104,8 @@ class NativeMessageViewHolder(
         }
     }
 
-    internal fun focusMessageRow() {
-        row?.requestFocus()
-    }
+    internal fun restoreKeyboardFocus(reference: MessageReference): Boolean =
+        actionableItem?.messageReference == reference && row?.requestFocus() == true
 
     fun recycle() {
         retirePress()

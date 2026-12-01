@@ -1507,6 +1507,28 @@ class MessageListAdapterTest : RobolectricTest() {
 
     @Test
     @LooperMode(LooperMode.Mode.PAUSED)
+    fun keyboardReturnFocusRequiresTheSameMessageAfterRowRebind() {
+        val adapter = createAdapter(showContactPicture = false, stars = false)
+        val origin = createMessageListItem(uniqueId = 1, messageUid = "origin")
+        val root = adapter.createAndBindView(origin) as ViewGroup
+        val holder = root.tag as NativeMessageViewHolder
+        val row = root.getChildAt(0)
+        val fallback = View(context).apply { isFocusableInTouchMode = true }
+        root.addView(fallback, 1, 1)
+        withAttachedRow(root) {
+            assertTrue(fallback.requestFocus())
+            holder.bind(origin.copy(messageUid = "replacement"), false, false)
+            assertFalse(holder.restoreKeyboardFocus(origin.messageReference))
+            assertTrue(fallback.hasFocus())
+
+            holder.bind(origin.copy(uniqueId = 2, isRead = true), false, false)
+            assertTrue(holder.restoreKeyboardFocus(origin.messageReference))
+            assertTrue(row.hasFocus())
+        }
+    }
+
+    @Test
+    @LooperMode(LooperMode.Mode.PAUSED)
     fun recycledRow_shouldStayEmptyAcrossPaletteRefreshAndReattachUntilRebound() {
         val adapter = createAdapter(showContactPicture = false, stars = false)
         val first = createMessageListItem()
