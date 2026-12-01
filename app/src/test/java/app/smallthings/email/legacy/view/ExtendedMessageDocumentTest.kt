@@ -86,7 +86,7 @@ class ExtendedMessageDocumentTest : RobolectricTest() {
             assertThat(client.shouldInterceptRequest(view, mainRequest(document.origin))).isNull()
             assertThat(client.shouldInterceptRequest(view, mainRequest("https://other.invalid/"))).isNotNull()
             client.onReceivedError(view, mainRequest(internalUrl), mock())
-            assertThat(failure).isInstanceOf<java.io.IOException>()
+            assertThat(failure).isNotNull().isInstanceOf<java.io.IOException>()
             view.retireDocument()
             assertThat(client.shouldInterceptRequest(view, mainRequest(internalUrl))).isNotNull()
         }
