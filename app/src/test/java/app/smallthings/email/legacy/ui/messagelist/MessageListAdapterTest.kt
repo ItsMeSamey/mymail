@@ -879,7 +879,7 @@ class MessageListAdapterTest : RobolectricTest() {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun largeMultilinePreview_shouldGrowRowWithoutOverlappingHeaderOrActions() {
-        for (fontScale in listOf(1f, 1.4f)) {
+        for (fontScale in listOf(1f, 1.4f, 2f)) {
             val scaledContext = ContextThemeWrapper(activity, R.style.Theme_Legacy_Test).apply {
                 applyOverrideConfiguration(Configuration(context.resources.configuration).apply { this.fontScale = fontScale })
             }
@@ -894,6 +894,10 @@ class MessageListAdapterTest : RobolectricTest() {
                 root.measureRow(widthDp = 280, direction = direction)
                 val header = root.firstLineView.boundsIn(root)
                 val preview = root.secondLineView.boundsIn(root)
+                val text = root.secondLineView
+                val lastLine = minOf(text.layout.lineCount, text.maxLines) - 1
+                val inkBottom = preview.top + text.totalPaddingTop - text.scrollY + text.layout.getLineBottom(lastLine)
+                assertThat(inkBottom <= preview.bottom && inkBottom <= root.height).isTrue()
                 val starGraphic = root.findViewById<View>(MessageListR.id.message_list_star_image).boundsIn(root)
 
                 assertThat(root.secondLineView.maxLines).isEqualTo(3)

@@ -49,23 +49,7 @@ internal fun MessageItemContent(
         else -> Avatar.ImageRequest(contactsPictureLoader.contactImageModel(item.displayAddress), NativeContactAvatarRequestStyle)
     }
     val state = item.toMessageItemUi(context, appearance, isSelected, isActive, avatar)
-    val preferences = MessageListPreferences(
-        density = appearance.density,
-        groupConversations = appearance.showingThreadedList,
-        showCorrespondentNames = false,
-        showMessageAvatar = appearance.showContactPicture,
-        showFavouriteButton = appearance.stars,
-        senderAboveSubject = appearance.senderAboveSubject,
-        excerptLines = appearance.previewLines,
-        dateTimeFormat = appearance.dateTimeFormat,
-        colorizeBackgroundWhenRead = appearance.backGroundAsReadIndicator,
-        typography = MessageListTypography(
-            senderSizeSp = appearance.fontSizes.messageListSender.messageListSizeSp(),
-            subjectSizeSp = appearance.fontSizes.messageListSubject.messageListSizeSp(),
-            previewSizeSp = appearance.fontSizes.messageListPreview.messageListSizeSp(),
-            dateSizeSp = appearance.fontSizes.messageListDate.messageListSizeSp(),
-        ),
-    )
+    val preferences = appearance.rowPreferences()
     val accountIndicator = if (appearance.showAccountIndicator) {
         MessageItemAccountIndicator(color = item.account.profile.color)
     } else null
@@ -131,5 +115,23 @@ internal fun MessageListItem.buildSenderStyles(): ImmutableList<ComposedAddressS
         else -> add(ComposedAddressStyle.Regular(start = 0))
     }
 }.toPersistentList()
+
+internal fun MessageListAppearance.rowPreferences() = MessageListPreferences(
+    density = density,
+    groupConversations = showingThreadedList,
+    showCorrespondentNames = false,
+    showMessageAvatar = showContactPicture,
+    showFavouriteButton = stars,
+    senderAboveSubject = senderAboveSubject,
+    excerptLines = previewLines,
+    dateTimeFormat = dateTimeFormat,
+    colorizeBackgroundWhenRead = backGroundAsReadIndicator,
+    typography = MessageListTypography(
+        senderSizeSp = fontSizes.messageListSender.messageListSizeSp(),
+        subjectSizeSp = fontSizes.messageListSubject.messageListSizeSp(),
+        previewSizeSp = fontSizes.messageListPreview.messageListSizeSp(),
+        dateSizeSp = fontSizes.messageListDate.messageListSizeSp(),
+    ),
+)
 
 private fun Int.messageListSizeSp(): Float? = takeIf { it != FontSizes.FONT_DEFAULT && it > 0 }?.toFloat()

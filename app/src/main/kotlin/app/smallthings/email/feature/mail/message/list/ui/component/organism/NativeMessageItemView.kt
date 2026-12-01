@@ -18,6 +18,8 @@ import android.text.style.AbsoluteSizeSpan
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
 import android.os.SystemClock
+import smallthingz.ui.unit.Density
+import smallthingz.ui.unit.sp
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Gravity
@@ -479,7 +481,8 @@ class NativeMessageItemView(
         val prefixSize = if (preferences.senderAboveSubject) preferences.typography.subjectSizeSp else preferences.typography.senderSizeSp
         return SpannableStringBuilder(boldWhenUnread(beforePreview)).apply {
             if (prefixSize != null) {
-                setSpan(AbsoluteSizeSpan(prefixSize.roundToInt(), true), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                val pixels = with(Density(context)) { prefixSize.sp.toPx() }
+                setSpan(AbsoluteSizeSpan(pixels.roundToInt()), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
             val prefixLength = length
             if (preferences.excerptLines > 0 && state.excerpt.isNotEmpty()) append(" – ").append(state.excerpt)

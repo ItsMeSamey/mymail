@@ -49,6 +49,12 @@
         android:title="@string/messagelist_preferences"
         >
 
+        <app.smallthings.email.legacy.ui.settings.general.MessageListPreviewPreference
+            android:key="message_list_sample"
+            android:selectable="false"
+            app:settingsSearchIgnore="true"
+            />
+
         <app.smallthings.email.legacy.ui.settings.general.ReverbListPreference
             android:dialogTitle="@string/global_settings_preview_lines_label"
             android:entries="@array/preview_lines_entries"

@@ -14,6 +14,9 @@ import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
+import app.smallthings.email.core.preference.display.DisplaySettingsPreferenceManager
+import app.smallthings.email.legacy.LegacyMail
+import kotlinx.coroutines.flow.combine
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.core.view.MenuProvider
 import androidx.lifecycle.Lifecycle
@@ -63,6 +66,7 @@ import org.koin.androidx.viewmodel.ext.android.viewModel
 class GeneralSettingsFragment : PreferenceFragmentCompat() {
     private val viewModel: GeneralSettingsViewModel by viewModel()
     private val dataStore: GeneralSettingsDataStore by inject()
+    private val displaySettings: DisplaySettingsPreferenceManager by inject()
     private val interactionSettings: InteractionSettingsPreferenceManager by inject()
     private val networkSettings: NetworkSettingsPreferenceManager by inject()
     private val localStorage: LocalStorageManager by inject()
@@ -246,7 +250,7 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
                 fun samePanel(other: Preference?): Boolean =
                     other != null && other.parent === current.parent &&
                         other.layoutResource == R.layout.preference_reverb && other !is PreferenceCategory &&
-                        other !is StorageUsagePreference
+                        other !is StorageUsagePreference && other !is MessageListPreviewPreference
                 val previous = if (position > 0) getItem(position - 1) else null
                 val next = if (position + 1 < itemCount) getItem(position + 1) else null
                 bindNativePreferenceEdges(holder, first = !samePanel(previous), last = !samePanel(next))
@@ -334,6 +338,16 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
             view.post {
                 if (view.isAttachedToWindow && choiceSheet == null) {
                     findPreference<Preference>(key)?.let(::showChoiceSheet)
+                }
+            }
+        }
+        findPreference<MessageListPreviewPreference>("message_list_sample")?.let { preview ->
+            val fonts = LegacyMail.fontSizes
+            preview.update(displaySettings.getConfig(), fonts)
+            owner.lifecycleScope.launch {
+                owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    displaySettings.getConfigFlow().combine(fonts.messageListChanges) { display, _ -> display }
+                        .collect { display -> preview.update(display, fonts) }
                 }
             }
         }

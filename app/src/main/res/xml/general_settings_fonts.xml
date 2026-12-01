@@ -13,6 +13,12 @@
         android:key="message_list_fonts"
         >
 
+        <app.smallthings.email.legacy.ui.settings.general.MessageListPreviewPreference
+            android:key="message_list_sample"
+            android:selectable="false"
+            app:settingsSearchIgnore="true"
+            />
+
         <app.smallthings.email.legacy.ui.settings.general.ReverbListPreference
             android:key="message_list_subject_font"
             android:title="@string/font_size_message_list_subject"

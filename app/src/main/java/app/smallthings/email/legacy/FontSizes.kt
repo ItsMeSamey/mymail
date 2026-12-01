@@ -1,5 +1,9 @@
 package app.smallthings.email.legacy
 
+import kotlin.properties.Delegates
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import android.util.TypedValue
 import android.widget.TextView
 import app.smallthings.email.core.preference.storage.Storage
@@ -9,10 +13,17 @@ import app.smallthings.email.core.preference.storage.StorageEditor
  * Manage font size of the information displayed in the message list and in the message view.
  */
 class FontSizes {
-    var messageListSubject: Int
-    var messageListSender: Int
-    var messageListDate: Int
-    var messageListPreview: Int
+    private val rowChanges = MutableStateFlow(0L)
+    internal val messageListChanges = rowChanges.asStateFlow()
+
+    private fun rowSize() = Delegates.observable(FONT_DEFAULT) { _, old, new ->
+        if (old != new) rowChanges.update { it + 1 }
+    }
+
+    var messageListSubject: Int by rowSize()
+    var messageListSender: Int by rowSize()
+    var messageListDate: Int by rowSize()
+    var messageListPreview: Int by rowSize()
     var messageViewAccountName: Int
     var messageViewSender: Int
     var messageViewRecipients: Int
@@ -22,10 +33,6 @@ class FontSizes {
     var messageComposeInput: Int
 
     init {
-        messageListSubject = FONT_DEFAULT
-        messageListSender = FONT_DEFAULT
-        messageListDate = FONT_DEFAULT
-        messageListPreview = FONT_DEFAULT
         messageViewAccountName = FONT_DEFAULT
         messageViewSender = FONT_DEFAULT
         messageViewRecipients = FONT_DEFAULT
