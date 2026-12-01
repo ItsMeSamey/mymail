@@ -4182,7 +4182,8 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
             assertEquals(retainedSecondGeometry, pageGeometry(second))
             assertTrue(active.isAttachedToWindow)
             assertFalse(inactive.isAttachedToWindow)
-            assertEquals(sender, active.contentDescription.toString())
+            assertEquals(sender, (active as ReaderSenderHeading).address.text.toString())
+            assertEquals("${host.getString(R.string.message_details_from_section_title)}, $sender", active.contentDescription.toString())
             for ((page, address) in listOf(first to firstTo, second to secondTo)) {
                 val participants = page.findViewById<View>(R.id.participants_container)
                 val recipients = page.findViewById<TextView>(R.id.recipient_names)
