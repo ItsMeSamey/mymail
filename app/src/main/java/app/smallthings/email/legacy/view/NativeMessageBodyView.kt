@@ -19,6 +19,8 @@ import org.smallthingz.blitz.MessageBodyView
 import org.smallthingz.blitz.UnsupportedDocumentException
 
 class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: android.util.AttributeSet? = null) : MessageBodyView(context, attrs) {
+    override fun hasExtendedTableFallback() = true
+
     private var imageResolver: ReaderImageResolver? = null
     private var extendedJob: Job? = null
     private var extendedView: ExtendedMessageView? = null
