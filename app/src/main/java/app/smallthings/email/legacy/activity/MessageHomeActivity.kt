@@ -227,13 +227,17 @@ open class MessageHomeActivity :
         false
     }
     // This shell has never had a Fragment owner, a message, or a parent.
-    private data class IdleReaderShell(val themeId: Int, val view: MessageTopView)
+    private data class IdleReaderShell(
+        val themeId: Int, val view: MessageTopView, val token: android.os.IBinder, val width: Int, val height: Int,
+    )
     private var idleReaderShell: IdleReaderShell? = null
 
-    internal fun takeIdleReaderShell(themeId: Int): MessageTopView? {
+    internal fun takeIdleReaderShell(pageContext: Context, themeId: Int): MessageTopView? {
         val shell = idleReaderShell ?: return null
         idleReaderShell = null
-        if (displayMode == DisplayMode.SPLIT_VIEW) return null
+        val root = currentWarmupList()?.rootView ?: return null
+        if (pageContext !== this || displayMode == DisplayMode.SPLIT_VIEW || root.windowToken !== shell.token ||
+            root.width != shell.width || root.height != shell.height) return null
         return shell.takeIf { it.themeId == themeId }?.view?.apply {
             refreshBodyFormatPreference()
         }
@@ -913,12 +917,14 @@ open class MessageHomeActivity :
         val inbox = current.unifiedFolderRole == FolderRole.INBOX || (singleFolderMode &&
             account?.inboxFolderId?.let { it == current.getFolderIdAtIndexOrNull(0) } == true)
         if (inbox && displayMode == DisplayMode.MESSAGE_LIST && !current.isManualSearch && isSearchViewCollapsed()) {
+            val root = currentWarmupList()?.rootView ?: return
+            val token = root.windowToken ?: return
             ReaderOpenQaTrace.markContext("idle-reader-shell-inflate-start")
             val themeId = themeManager.messageViewThemeResourceId
             val context = ContextThemeWrapper(this, themeId)
             val shell = LayoutInflater.from(context)
                 .inflateWithNativeTextColors(R.layout.message, FrameLayout(this), false) as MessageTopView
-            idleReaderShell = IdleReaderShell(themeId, shell)
+            idleReaderShell = IdleReaderShell(themeId, shell, token, root.width, root.height)
             ReaderOpenQaTrace.markContext("idle-reader-shell-inflate-complete")
         }
     }
