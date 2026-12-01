@@ -3,6 +3,7 @@ package app.smallthings.email.legacy.view
 import java.util.IdentityHashMap
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
+import org.jsoup.nodes.TextNode
 import org.jsoup.select.Selector
 import org.smallthingz.blitz.ReaderTextContrast
 import kotlin.math.roundToInt
@@ -92,6 +93,13 @@ internal object AuthoredTextContrast {
         }
         // Reuse declarations within this document. Apply stylesheet priority separately per element.
         val inlineStyles = HashMap<String, Map<String, Decl>>()
+        val parsedColors = HashMap<String, Int>()
+        fun parsedColor(value: String?): Int? {
+            if (value.isNullOrEmpty()) return null
+            return parsedColors[value] ?: argb(value)?.also { color ->
+                if (parsedColors.size < 128 && value.length <= 128) parsedColors[value] = color
+            }
+        }
         val contexts = IdentityHashMap<Element, Context>()
         // A transparent page can show the native backdrop or Chromium's ordinary system canvas.
         // The latter was sampled on a fully transparent selected document in both color schemes.
@@ -138,7 +146,7 @@ internal object AuthoredTextContrast {
             val zeroOpacity = prop("opacity")?.removeSuffix("%")?.trim()?.toDoubleOrNull()?.let { it <= 0.0 } == true
             val owner = parent.invisibleOwner ?: el.takeIf { zeroOpacity && prop("display") != "contents" }
             if (owner != null) {
-                val drawsText = prop("font-size") !in zeroTextSizes && el.textNodes().any { !it.isBlank }
+                val drawsText = prop("font-size") !in zeroTextSizes && el.hasDirectText()
                 val drawsImage = name == "img" && el.hasAttr("src") && el.attr("width") != "0" && el.attr("height") != "0"
                 if (readable || drawsText || drawsImage) invisible.add(owner)
                 contexts[el] = parent.copy(vars = vars, invisibleOwner = owner)
@@ -154,10 +162,11 @@ internal object AuthoredTextContrast {
                 "body" -> el.attr("text")
                 else -> null
             }
-            val raw = argb(explicit) ?: if (name == "a" && el.hasAttr("href")) link else parent.sourceInk
+            val raw = parsedColor(explicit) ?: if (name == "a" && el.hasAttr("href")) link else parent.sourceInk
+            val visible = el.hasDirectText()
             val button = parent.button || name in buttonTags ||
-                name == "td" && el.childrenSize() == 1 && el.child(0).normalName() == "a" && el.textNodes().all { it.isBlank }
-            val fill = argb(prop("background-color") ?: el.attr("bgcolor"))
+                name == "td" && el.childrenSize() == 1 && el.child(0).normalName() == "a" && !visible
+            val fill = parsedColor(prop("background-color") ?: el.attr("bgcolor"))
             val image = prop("background-image")?.takeUnless { it == "none" } ?: el.attr("background").takeIf { it.isNotBlank() }
             val activeImage = image ?: if (fill?.ushr(24) == 255) null else parent.image
             val paper = !button && image == null && fill != null && fill ushr 24 == 255 && neutral(fill) &&
@@ -173,7 +182,6 @@ internal object AuthoredTextContrast {
                 val tone = if (if (dark) level(raw) < 64 else level(raw) > 195) ink else muted
                 (raw and -0x1000000) or (tone and 0xffffff)
             } else raw
-            val visible = el.textNodes().any { !it.isBlank }
             val gradientReadable = visible && activeImage != null && safeGradient(activeImage, target)
             val guarded = if (!visible || gradientReadable) target else ReaderTextContrast.foreground(target, bg)
             val matte = name == "img" && adapted && fill == null && (el.attr("src").startsWith("cid:", true) ||
@@ -209,6 +217,14 @@ internal object AuthoredTextContrast {
             edits += Edit(owner, needsInvisibleLayout = true, hideFromAccessibility = !animatedOpacity && !inlineAnimated)
         }
         return edits
+    }
+
+    private fun Element.hasDirectText(): Boolean {
+        for (index in 0 until childNodeSize()) {
+            val node = childNode(index)
+            if (node is TextNode && !node.isBlank) return true
+        }
+        return false
     }
 
     private fun safeGradient(image: String, ink: Int): Boolean {
