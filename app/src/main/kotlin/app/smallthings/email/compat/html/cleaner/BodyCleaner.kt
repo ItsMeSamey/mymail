@@ -1,5 +1,6 @@
 package app.smallthings.email.compat.html.cleaner
 
+import java.util.regex.PatternSyntaxException
 import kotlin.math.pow
 import org.jsoup.nodes.Attribute
 import org.jsoup.nodes.DataNode
@@ -11,6 +12,7 @@ import org.jsoup.select.NodeFilter
 import org.jsoup.select.NodeFilter.FilterResult
 import org.jsoup.select.NodeTraversor
 import org.jsoup.select.NodeVisitor
+import org.jsoup.select.Selector
 import org.jsoup.safety.Cleaner
 import org.jsoup.safety.Safelist
 
@@ -77,6 +79,30 @@ internal class BodyCleaner {
     }
 
     fun clean(dirtyDocument: Document, identifyReaderProse: Boolean, displayBodyClasses: List<String>): Document {
+        val stylesheets = dirtyDocument.getElementsByTag("style")
+        return cleanWithReaderFormatting(dirtyDocument, stylesheets.isNotEmpty()) { cleaned ->
+            annotateReaderBody(dirtyDocument, cleaned, stylesheets, identifyReaderProse, displayBodyClasses)
+        }
+    }
+
+    internal inline fun cleanWithReaderFormatting(
+        dirtyDocument: Document,
+        hasStylesheets: Boolean,
+        annotate: (Document) -> Unit,
+    ): Document {
+        val safe = sanitizeBody(dirtyDocument, hasStylesheets)
+        // A rejected optional CSS rule can leave partial annotations. Reapply the same safelist on failure.
+        try {
+            annotate(safe)
+        } catch (_: PatternSyntaxException) {
+            return sanitizeBody(dirtyDocument, hasStylesheets)
+        } catch (_: Selector.SelectorParseException) {
+            return sanitizeBody(dirtyDocument, hasStylesheets)
+        }
+        return safe
+    }
+
+    private fun sanitizeBody(dirtyDocument: Document, hasStylesheets: Boolean): Document {
         val cleanedDocument = cleaner.clean(dirtyDocument)
         copyDocumentType(dirtyDocument, cleanedDocument)
         val rootClass = dirtyDocument.head().parent()?.attr("class").orEmpty()
@@ -86,11 +112,20 @@ internal class BodyCleaner {
             cleanedDocument.head().parent()?.attr("class", rootClass)
         }
         copyBodyAttributes(dirtyDocument, cleanedDocument)
-        val stylesheets = dirtyDocument.getElementsByTag("style")
-        if (stylesheets.isNotEmpty()) {
+        if (hasStylesheets) {
             moveStyleTagsOutOfAnchors(cleanedDocument)
         }
-        val sources = boundedStylesheets(stylesheets) ?: return cleanedDocument
+        return cleanedDocument
+    }
+
+    private fun annotateReaderBody(
+        dirtyDocument: Document,
+        cleanedDocument: Document,
+        stylesheets: List<Element>,
+        identifyReaderProse: Boolean,
+        displayBodyClasses: List<String>,
+    ) {
+        val sources = boundedStylesheets(stylesheets) ?: return
         // The implicit contrast treatment needs a stronger guarantee than prose layout.
         val layoutOnly = sources.all(::isLayoutOnlyStylesheet)
         // Empty editor-generated styles can also accompany a body reset.
@@ -172,7 +207,6 @@ internal class BodyCleaner {
             body.attr("style", if (existing.isEmpty()) "padding-inline: $READER_GUTTER"
                 else "$existing; padding-inline: $READER_GUTTER")
         }
-        return cleanedDocument
     }
 
     private fun boundedStylesheets(stylesheets: List<Element>): List<String>? {
@@ -629,7 +663,7 @@ internal class BodyCleaner {
     private fun copyDocumentType(dirtyDocument: Document, cleanedDocument: Document) {
         val type = dirtyDocument.documentType()
         if (type != null) {
-            cleanedDocument.insertChildren(0, type)
+            cleanedDocument.insertChildren(0, type.clone())
         }
     }
 
