@@ -48,9 +48,11 @@ import app.smallthings.email.legacy.mailstore.AttachmentViewInfo
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
 import app.smallthings.email.legacy.message.html.DisplayHtml
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
+import app.smallthings.email.android.BuildConfig
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailMenu
 import app.smallthings.email.legacy.view.MessageWebView
+import app.smallthings.email.legacy.view.NativeMessageBodyView
 import app.smallthings.email.legacy.view.ReaderImagePlan
 import app.smallthings.email.legacy.view.ReaderWorkerProjection
 import app.smallthings.email.legacy.view.WebViewConfigProvider
@@ -60,6 +62,7 @@ import app.smallthings.email.core.android.contact.ContactIntentHelper
 import app.smallthings.email.feature.mail.message.reader.api.ui.MessageReaderViewContract
 import app.smallthings.email.feature.mail.message.reader.api.ui.attachment.AttachmentUiItem
 import app.smallthings.email.feature.mail.message.reader.api.ui.component.organism.AttachmentCard
+import org.smallthingz.blitz.EmailHtmlView
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import org.koin.core.qualifier.named
@@ -87,6 +90,8 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     internal var readerQaTrace: ReaderOpenQaTrace.Trace? = null
     private var pendingAttachmentRender: (() -> Unit)? = null
     private lateinit var messageContentView: MessageWebView
+    private var nativeBody: NativeMessageBodyView? = null
+    private var nativeDocumentGeneration: Long? = null
     private var waitingForSelectedFrame = false
     private lateinit var attachmentsContainer: ViewGroup
     private var unsignedTextDivider: View? = null
@@ -134,7 +139,26 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     }
 
     internal fun mountRenderer(selectedRenderer: ((ReaderWebViewPool, Context) -> MessageWebView?)? = null) {
-        if (::messageContentView.isInitialized) return
+        if (::messageContentView.isInitialized || nativeBody != null) return
+        if (BuildConfig.NATIVE_MESSAGE_READER && android.os.Process.is64Bit() &&
+            Build.SUPPORTED_64_BIT_ABIS.firstOrNull() == "arm64-v8a"
+        ) {
+            val body = NativeMessageBodyView(context).apply {
+                id = R.id.message_content
+                isSaveEnabled = false
+                setLinkListener { url ->
+                    if (ownsNativeDocument(this)) {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
+                        startActivityIfAvailable(context, intent)
+                    }
+                }
+                setContentTargetListener { target -> showNativeContextActions(this, target) }
+            }
+            nativeBody = body
+            body.addOnAttachStateChangeListener(frameAttachment)
+            addView(body, 0, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            return
+        }
         val pool = ReaderWebViewPool.from(context)
         webPool = pool
         val adopted = pool?.let { selectedRenderer?.invoke(it, context) }
@@ -161,6 +185,33 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         if (messageContentView.parent !== this) {
             addView(messageContentView, 0, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
+    }
+
+    private fun ownsNativeDocument(body: NativeMessageBodyView): Boolean =
+        !released && nativeBody === body && nativeDocumentGeneration == documentGeneration &&
+            body.isAttachedToWindow && body.isShown && body.hasWindowFocus() &&
+            selectedForPresentation() &&
+            findViewTreeLifecycleOwner()?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true
+
+    private fun showNativeContextActions(body: NativeMessageBodyView, target: EmailHtmlView.ContentTarget): Boolean {
+        if (!ownsNativeDocument(body)) return false
+        val menu = ContentActionMenu(context)
+        val image = target.imageSource?.takeUnless { it.startsWith("data:", ignoreCase = true) }
+        val uri = target.link?.let(Uri::parse)
+        if (image != null) {
+            createImageMenu(menu, image)
+            createLinkMenu(menu, null, target.link, showCopyLinkTextItem = false)
+        } else {
+            when (uri?.scheme?.lowercase()) {
+                "tel" -> createPhoneNumberMenu(menu, uri.schemeSpecificPart)
+                "mailto" -> createEmailMenu(menu, uri.schemeSpecificPart?.substringBefore('?'))
+                else -> createLinkMenu(menu, null, target.link, nativeLinkText = target.linkText)
+            }
+        }
+        if (menu.size() == 0) return false
+        contextActions?.close()
+        contextActions = NativeMailMenu(body, menu).also { it.show() }
+        return true
     }
 
     private fun showContextActions(webView: MessageWebView): Boolean {
@@ -228,9 +279,10 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
 
     private fun createLinkMenu(
         menu: ContentActionMenu,
-        webView: WebView,
+        webView: WebView?,
         linkUrl: String?,
         showCopyLinkTextItem: Boolean = true,
+        nativeLinkText: String? = null,
     ) {
         if (linkUrl == null) return
 
@@ -256,14 +308,19 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
                 }
 
                 MENU_ITEM_LINK_TEXT_COPY -> {
-                    val request = contextRequest
-                    val handler = Handler(Looper.getMainLooper()) { reply ->
-                        if (request == contextRequest && generation == documentGeneration && ownsContextAction(webView)) {
-                            linkTextHandler.handleMessage(reply)
+                    if (webView == null) {
+                        val label = context.getString(R.string.webview_contextmenu_link_clipboard_label)
+                        nativeLinkText?.let { clipboardManager.setText(label, it) }
+                    } else {
+                        val request = contextRequest
+                        val handler = Handler(Looper.getMainLooper()) { reply ->
+                            if (request == contextRequest && generation == documentGeneration && ownsContextAction(webView)) {
+                                linkTextHandler.handleMessage(reply)
+                            }
+                            true
                         }
-                        true
+                        webView.requestFocusNodeHref(handler.obtainMessage())
                     }
-                    webView.requestFocusNodeHref(handler.obtainMessage())
                 }
             }
             true
@@ -294,7 +351,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             context.getString(R.string.webview_contextmenu_link_copy_action),
         ).setIcon(Icons.Outlined.ContentCopy).setOnMenuItemClickListener(listener)
 
-        if (showCopyLinkTextItem) {
+        if (showCopyLinkTextItem && (webView != null || !nativeLinkText.isNullOrEmpty())) {
             menu.add(
                 Menu.NONE,
                 MENU_ITEM_LINK_TEXT_COPY,
@@ -516,21 +573,29 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         }
     }
 
-    internal fun allowsRemoteImagesForPrint(message: MessageViewInfo): Boolean =
-        !released && displayedMessage === message && messageContentView.committedReaderDocumentUrl != null &&
+    internal fun allowsRemoteImagesForPrint(message: MessageViewInfo): Boolean {
+        if (released || displayedMessage !== message) return false
+        if (nativeBody != null) return nativeDocumentGeneration == documentGeneration && allowSelectedRemoteImages
+        return messageContentView.committedReaderDocumentUrl != null &&
             !messageContentView.settings.blockNetworkLoads && !messageContentView.settings.blockNetworkImage
+    }
 
     private var allowSelectedRemoteImages = false
     private var usesHtmlPresentation = false
 
     private fun setLoadPictures(enable: Boolean) {
         allowSelectedRemoteImages = enable
-        messageContentView.setReaderNetworkAllowed(enable)
+        if (nativeBody == null) messageContentView.setReaderNetworkAllowed(enable)
     }
 
     fun showPictures() {
         if (released) return
         setLoadPictures(true)
+        nativeBody?.let { body ->
+            body.showPictures()
+            updateHiddenImages(false)
+            return
+        }
         if (pendingImageDelivery != null) {
             resumeFrame()
             return
@@ -625,11 +690,13 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             section.findViewById<NativeXmlTextView>(R.id.message_unsigned_text).text = extraText
             bindUnsignedDividerPalette()
         }
-        cachePlanEnabled = selectedImages && !renderPlainFormat
-        imagePlan = projection?.images?.takeIf { it.currentFor(messageViewInfo) }
+        cachePlanEnabled = selectedImages && nativeBody == null && !renderPlainFormat
+        imagePlan = projection?.images?.takeIf { cachePlanEnabled && it.currentFor(messageViewInfo) }
         if (imagePlan?.allExternalImagesCached == true) updateHiddenImages(false)
-        messageContentView.onReaderImageMissing = {
-            if (!released && !allowSelectedRemoteImages && selectedForPresentation()) updateHiddenImages(true)
+        if (nativeBody == null) {
+            messageContentView.onReaderImageMissing = {
+                if (!released && !allowSelectedRemoteImages && selectedForPresentation()) updateHiddenImages(true)
+            }
         }
         if ((projection == null || allowSelectedRemoteImages && imagePlan == null) && prepareImagePlan(messageViewInfo)) return
         refreshDisplayedContent(projection)
@@ -705,6 +772,28 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         contextActions?.close()
         contextActions = null
         fun isCurrent() = !released && documentGeneration == generation
+        nativeBody?.let { body ->
+            nativeDocumentGeneration = null
+            val config = webViewConfigProvider.createForMessageView()
+            body.retire()
+            body.configure(config.useDarkMode, config.textZoom)
+            body.picturesBlocked = {
+                if (isCurrent() && !allowSelectedRemoteImages) updateHiddenImages(true)
+            }
+            val info = checkNotNull(displayedMessage)
+            body.display(htmlText, currentAttachmentResolver, { ReaderImagePlan.cacheKey(info) }, allowSelectedRemoteImages) { error ->
+                if (!isCurrent()) return@display
+                if (error != null) {
+                    failedDocumentGeneration = generation
+                    resumeFrame()
+                    return@display
+                }
+                nativeDocumentGeneration = generation
+                onDocumentReadyForDraw?.invoke()
+                armSelectedFrame(body, { isCurrent() && nativeDocumentGeneration == generation }, readerQaTrace)
+            }
+            return
+        }
         messageContentView.onReaderDocumentFailure = {
             if (isCurrent()) {
                 failedDocumentGeneration = generation
@@ -743,134 +832,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
                     }
                     onDocumentReadyForDraw?.invoke()
                     trace?.documentFence(messageContentView, ::ownsDocument)
-                    armFrame = {
-                        val renderer = messageContentView
-                        val observer = renderer.viewTreeObserver
-                        val window = renderer.windowToken
-                        if (renderer.isAttachedToWindow && observer.isAlive && window != null) {
-                            val bounds = android.graphics.Rect()
-                            var active = true
-                            var armed: Runnable? = null
-                            val hardware = Build.VERSION.SDK_INT >= 29 && renderer.isHardwareAccelerated
-                            val main = Handler(Looper.getMainLooper())
-                            val hasCards = readerAttachments.any { !it.inlineAttachment }
-                            fun nativeOnly() = hasCards && renderer.isLaidOut && !renderer.isLayoutRequested &&
-                                renderer.width > 0 && renderer.height == 0
-                            fun eligible() = active && ownsDocument() && selectedForPresentation() && exposedForPresentation() &&
-                                renderer.windowToken === window && renderer.viewTreeObserver === observer &&
-                                renderer.windowVisibility == VISIBLE && renderer.isShown && renderer.hasWindowFocus()
-                            var emptyWindowReported = false
-                            fun surface(): FrameSurface? {
-                                if (!eligible()) return null
-                                if (renderer.getGlobalVisibleRect(bounds)) return FrameSurface.BODY
-                                if (!renderer.isLaidOut || renderer.isLayoutRequested || renderer.width <= 0 ||
-                                    renderer.height != 0) return null
-                                if (!hasCards) {
-                                    return if (!emptyWindowReported && selectedWindowVisible()) FrameSurface.EMPTY_WINDOW else null
-                                }
-                                if (pendingAttachmentRender != null || attachmentsContainer.childCount == 0 ||
-                                    !attachmentsContainer.isShown || !attachmentsContainer.getGlobalVisibleRect(bounds)) return null
-                                val info = displayedMessage ?: return null
-                                if (info.hasNoViewableBodyParts) return FrameSurface.ATTACHMENTS
-                                if (emptyWindowReported || !selectedWindowVisible()) return null
-                                val empty = when (info.emptyBodyEvidence) {
-                                    ReaderEmptyBody.EMPTY_PLAIN -> true
-                                    ReaderEmptyBody.EMPTY_HTML -> usesHtmlPresentation
-                                    ReaderEmptyBody.REMOTE_IMAGES_ONLY ->
-                                        usesHtmlPresentation && hasHiddenExternalImages && !allowSelectedRemoteImages
-                                    else -> false
-                                }
-                                return if (empty) FrameSurface.EMPTY_WINDOW else null
-                            }
-                            var seedPosted = false
-                            fun seedNativeCards() {
-                                // No drawable WebView area. Mount the native rows, then fence their actual viewport.
-                                if (seedPosted || pendingAttachmentRender == null || !eligible() || !nativeOnly()) return
-                                seedPosted = true
-                                main.post {
-                                    seedPosted = false
-                                    if (eligible() && nativeOnly()) {
-                                        val render = pendingAttachmentRender
-                                        pendingAttachmentRender = null
-                                        render?.invoke()
-                                        renderer.invalidate()
-                                    }
-                                }
-                            }
-                            fun complete(ticket: Runnable, expected: FrameSurface) {
-                                if (!active || armed !== ticket) return
-                                armed = null
-                                if (surface() != expected) {
-                                    renderer.invalidate()
-                                    return
-                                }
-                                if (expected == FrameSurface.EMPTY_WINDOW) {
-                                    emptyWindowReported = true
-                                    if (!hasCards) {
-                                        val render = pendingAttachmentRender
-                                        pendingAttachmentRender = null
-                                        render?.invoke()
-                                    }
-                                    trace?.mark(if (hardware) "selected-empty-window-commit" else "selected-empty-window-draw-traversal")
-                                    onEmptyWindowFrame?.invoke()
-                                    return
-                                }
-                                pauseFrame()
-                                armFrame = null
-                                if (expected == FrameSurface.ATTACHMENTS) {
-                                    trace?.mark(if (hardware) "selected-attachment-frame-commit" else "selected-attachment-draw-traversal")
-                                } else {
-                                    trace?.mark(if (hardware) "selected-frame-commit-validated" else "selected-draw-traversal-validated")
-                                }
-                                trace?.mark("selected-body-followup-start")
-                                val render = pendingAttachmentRender
-                                pendingAttachmentRender = null
-                                render?.invoke()
-                                if (ownsDocument() && selectedForPresentation()) onBodyDrawn?.invoke()
-                                trace?.mark("selected-body-followup-complete")
-                            }
-                            var armedSurface: FrameSurface? = null
-                            val beforeDraw = android.view.ViewTreeObserver.OnPreDrawListener {
-                                seedNativeCards()
-                                if (Build.VERSION.SDK_INT >= 29 && hardware) {
-                                    val current = surface()
-                                    if (current != armedSurface || current == null) {
-                                        armed?.let(observer::unregisterFrameCommitCallback)
-                                        armed = null
-                                    }
-                                    if (current != null && armed == null) {
-                                        armedSurface = current
-                                        lateinit var commit: Runnable
-                                        commit = Runnable { main.post { complete(commit, current) } }
-                                        armed = commit
-                                        observer.registerFrameCommitCallback(commit)
-                                    }
-                                }
-                                true
-                            }
-                            val draw = android.view.ViewTreeObserver.OnDrawListener {
-                                seedNativeCards()
-                                val current = surface()
-                                if (!hardware && armed == null && current != null) {
-                                    lateinit var afterDraw: Runnable
-                                    afterDraw = Runnable { complete(afterDraw, current) }
-                                    armed = afterDraw
-                                    main.post(afterDraw)
-                                }
-                            }
-                            if (hardware) observer.addOnPreDrawListener(beforeDraw) else observer.addOnDrawListener(draw)
-                            disarmFrame = {
-                                active = false
-                                if (observer.isAlive) {
-                                    if (hardware) observer.removeOnPreDrawListener(beforeDraw) else observer.removeOnDrawListener(draw)
-                                    if (Build.VERSION.SDK_INT >= 29 && hardware) armed?.let(observer::unregisterFrameCommitCallback)
-                                }
-                                armed?.let(main::removeCallbacks)
-                            }
-                            renderer.invalidate()
-                        }
-                    }
-                    resumeFrame()
+                    armSelectedFrame(messageContentView, ::ownsDocument, trace)
                 }
             })
         }
@@ -885,6 +847,140 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         if (!promotedDuringBind) {
             trace?.mark(if (messageContentView.schedulingPlainPromotion) "selected-existing-document-scheduled" else "document-load-dispatched")
         }
+    }
+
+    private fun armSelectedFrame(
+        renderer: View,
+        ownsDocument: () -> Boolean,
+        trace: ReaderOpenQaTrace.Trace?,
+    ) {
+        armFrame = {
+            val observer = renderer.viewTreeObserver
+            val window = renderer.windowToken
+            if (renderer.isAttachedToWindow && observer.isAlive && window != null) {
+                val bounds = android.graphics.Rect()
+                var active = true
+                var armed: Runnable? = null
+                val hardware = Build.VERSION.SDK_INT >= 29 && renderer.isHardwareAccelerated
+                val main = Handler(Looper.getMainLooper())
+                val hasCards = readerAttachments.any { !it.inlineAttachment }
+                fun nativeOnly() = hasCards && renderer.isLaidOut && !renderer.isLayoutRequested &&
+                    renderer.width > 0 && renderer.height == 0
+                fun eligible() = active && ownsDocument() && selectedForPresentation() && exposedForPresentation() &&
+                    renderer.windowToken === window && renderer.viewTreeObserver === observer &&
+                    renderer.windowVisibility == VISIBLE && renderer.isShown && renderer.hasWindowFocus()
+                var emptyWindowReported = false
+                fun surface(): FrameSurface? {
+                    if (!eligible()) return null
+                    if (renderer.getGlobalVisibleRect(bounds)) return FrameSurface.BODY
+                    if (!renderer.isLaidOut || renderer.isLayoutRequested || renderer.width <= 0 ||
+                        renderer.height != 0) return null
+                    if (!hasCards) {
+                        return if (!emptyWindowReported && selectedWindowVisible()) FrameSurface.EMPTY_WINDOW else null
+                    }
+                    if (pendingAttachmentRender != null || attachmentsContainer.childCount == 0 ||
+                        !attachmentsContainer.isShown || !attachmentsContainer.getGlobalVisibleRect(bounds)) return null
+                    val info = displayedMessage ?: return null
+                    if (info.hasNoViewableBodyParts) return FrameSurface.ATTACHMENTS
+                    if (emptyWindowReported || !selectedWindowVisible()) return null
+                    val empty = when (info.emptyBodyEvidence) {
+                        ReaderEmptyBody.EMPTY_PLAIN -> true
+                        ReaderEmptyBody.EMPTY_HTML -> usesHtmlPresentation
+                        ReaderEmptyBody.REMOTE_IMAGES_ONLY ->
+                            usesHtmlPresentation && hasHiddenExternalImages && !allowSelectedRemoteImages
+                        else -> false
+                    }
+                    return if (empty) FrameSurface.EMPTY_WINDOW else null
+                }
+                var seedPosted = false
+                fun seedNativeCards() {
+                    // No drawable WebView area. Mount the native rows, then fence their actual viewport.
+                    if (seedPosted || pendingAttachmentRender == null || !eligible() || !nativeOnly()) return
+                    seedPosted = true
+                    main.post {
+                        seedPosted = false
+                        if (eligible() && nativeOnly()) {
+                            val render = pendingAttachmentRender
+                            pendingAttachmentRender = null
+                            render?.invoke()
+                            renderer.invalidate()
+                        }
+                    }
+                }
+                fun complete(ticket: Runnable, expected: FrameSurface) {
+                    if (!active || armed !== ticket) return
+                    armed = null
+                    if (surface() != expected) {
+                        renderer.invalidate()
+                        return
+                    }
+                    if (expected == FrameSurface.EMPTY_WINDOW) {
+                        emptyWindowReported = true
+                        if (!hasCards) {
+                            val render = pendingAttachmentRender
+                            pendingAttachmentRender = null
+                            render?.invoke()
+                        }
+                        trace?.mark(if (hardware) "selected-empty-window-commit" else "selected-empty-window-draw-traversal")
+                        onEmptyWindowFrame?.invoke()
+                        return
+                    }
+                    pauseFrame()
+                    armFrame = null
+                    if (expected == FrameSurface.ATTACHMENTS) {
+                        trace?.mark(if (hardware) "selected-attachment-frame-commit" else "selected-attachment-draw-traversal")
+                    } else {
+                        trace?.mark(if (hardware) "selected-frame-commit-validated" else "selected-draw-traversal-validated")
+                    }
+                    trace?.mark("selected-body-followup-start")
+                    val render = pendingAttachmentRender
+                    pendingAttachmentRender = null
+                    render?.invoke()
+                    if (ownsDocument() && selectedForPresentation()) onBodyDrawn?.invoke()
+                    trace?.mark("selected-body-followup-complete")
+                }
+                var armedSurface: FrameSurface? = null
+                val beforeDraw = android.view.ViewTreeObserver.OnPreDrawListener {
+                    seedNativeCards()
+                    if (Build.VERSION.SDK_INT >= 29 && hardware) {
+                        val current = surface()
+                        if (current != armedSurface || current == null) {
+                            armed?.let(observer::unregisterFrameCommitCallback)
+                            armed = null
+                        }
+                        if (current != null && armed == null) {
+                            armedSurface = current
+                            lateinit var commit: Runnable
+                            commit = Runnable { main.post { complete(commit, current) } }
+                            armed = commit
+                            observer.registerFrameCommitCallback(commit)
+                        }
+                    }
+                    true
+                }
+                val draw = android.view.ViewTreeObserver.OnDrawListener {
+                    seedNativeCards()
+                    val current = surface()
+                    if (!hardware && armed == null && current != null) {
+                        lateinit var afterDraw: Runnable
+                        afterDraw = Runnable { complete(afterDraw, current) }
+                        armed = afterDraw
+                        main.post(afterDraw)
+                    }
+                }
+                if (hardware) observer.addOnPreDrawListener(beforeDraw) else observer.addOnDrawListener(draw)
+                disarmFrame = {
+                    active = false
+                    if (observer.isAlive) {
+                        if (hardware) observer.removeOnPreDrawListener(beforeDraw) else observer.removeOnDrawListener(draw)
+                        if (Build.VERSION.SDK_INT >= 29 && hardware) armed?.let(observer::unregisterFrameCommitCallback)
+                    }
+                    armed?.let(main::removeCallbacks)
+                }
+                renderer.invalidate()
+            }
+        }
+        resumeFrame()
     }
 
     private fun renderAttachments(
@@ -1005,6 +1101,21 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         exposedForPresentation = { false }
         selectedWindowVisible = { false }
         onEmptyWindowFrame = null
+        nativeBody?.let { body ->
+            nativeDocumentGeneration = null
+            body.setLinkListener(null)
+            body.setContentTargetListener(null)
+            body.removeOnAttachStateChangeListener(frameAttachment)
+            body.retire()
+            removeView(body)
+            nativeBody = null
+            clearMessageBindings()
+            attachmentCallback = null
+            pendingAttachmentRender = null
+            onDocumentReadyForDraw = null
+            onBodyDrawn = null
+            return
+        }
         if (!::messageContentView.isInitialized) return
         messageContentView.onReaderDocumentFailure = null
         clearMessageBindings()

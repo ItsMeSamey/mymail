@@ -22,6 +22,9 @@ kotlin {
     }
 }
 
+val nativeMessageReader = providers.gradleProperty("nativeMessageReader")
+    .map(String::toBooleanStrict).orElse(false).get()
+
 val generatedFlags = layout.buildDirectory.dir("generated/featureflags")
 val featureFlagTools = configurations.create("featureFlagTools") { isCanBeConsumed = false }
 val flagGenerator = isolated.rootProject.projectDirectory.file("scripts/GenerateFeatureFlags.java").asFile
@@ -80,6 +83,7 @@ android {
     defaultConfig {
         applicationId = "app.smallthings.email"
         buildConfigField("boolean", "FEATURE_DEBUG", "false")
+        buildConfigField("boolean", "NATIVE_MESSAGE_READER", nativeMessageReader.toString())
         buildConfigField("String", "OAUTH_REDIRECT_SCHEME", "\"net.thunderbird.android\"")
         manifestPlaceholders["oauthRedirectScheme"] = "net.thunderbird.android"
 
@@ -242,6 +246,7 @@ android {
     packaging {
         jniLibs {
             excludes += listOf("kotlin/**")
+            if (!nativeMessageReader) excludes += "**/libblitz_android_host.so"
         }
 
         resources {
@@ -277,6 +282,7 @@ androidComponents {
 }
 
 dependencies {
+    implementation(files("libs/blitz-android-host-arm64-v8a.aar"))
     add(featureFlagTools.name, libs.networknt.jsonSchemaValidator)
 
     implementation("androidx.lifecycle:lifecycle-viewmodel-savedstate:2.10.0")
