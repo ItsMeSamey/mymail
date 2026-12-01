@@ -1,4 +1,4 @@
-"""Resource regression for upstream issue 11893; no Android runtime required."""
+"""Check the archive locale regressions from upstream issue 11893 against current Mail resources."""
 import json
 from pathlib import Path
 import unittest
@@ -33,7 +33,7 @@ class ArchiveLocaleResourcesTest(unittest.TestCase):
                 self.assertIn(case["name"], defaults)
                 self.assertTrue(defaults[case["name"]].strip())
 
-    def test_correct_and_default_identical_values_are_preserved(self):
+    def test_current_mail_archive_and_message_list_labels_are_preserved(self):
         for case in DATA["preserved_values"]:
             with self.subTest(path=case["path"], name=case["name"]):
                 self.assertEqual(current_strings(case).get(case["name"]), case["value"])
