@@ -1,0 +1,77 @@
+package app.smallthings.email.feature.navigation.drawer.dropdown.ui
+
+import android.view.Menu
+import android.view.View
+import androidx.appcompat.widget.PopupMenu
+import app.smallthings.email.android.R
+import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayAccount
+import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayAccount
+import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.UnifiedDisplayAccount
+import app.smallthings.email.legacy.ui.base.toolbar.NativeMailMenu
+
+internal class HomeAccountMenu(
+    private val anchor: View,
+    private val send: (DrawerContract.Event) -> Unit,
+) {
+    private var popup: NativeMailMenu? = null
+    private var model: Menu? = null
+    private var selection: DrawerContract.State? = null
+    val isShowing: Boolean get() = popup?.isShowing == true
+
+    fun show(state: DrawerContract.State) {
+        close()
+        val menu = PopupMenu(anchor.context, anchor).menu
+        model = menu
+        populate(menu, state)
+        popup = NativeMailMenu(anchor, menu).also { it.show() }
+    }
+
+    fun bind(state: DrawerContract.State) {
+        val previous = selection ?: return
+        if (!isShowing) return
+        if (previous.accounts == state.accounts && previous.selectedAccountId == state.selectedAccountId) return
+        model?.let {
+            it.clear()
+            populate(it, state)
+            popup?.rebind()
+        }
+    }
+
+    internal fun populate(menu: Menu, state: DrawerContract.State) {
+        selection = state
+        for ((index, account) in state.accounts.withIndex()) {
+            val label = when (account) {
+                is UnifiedDisplayAccount -> anchor.context.getString(R.string.integrated_inbox_title)
+                is MailDisplayAccount -> accountLabel(account, state.accounts)
+            }
+            menu.add(R.id.native_menu_single_choice, index + 1, Menu.NONE, label).apply {
+                isCheckable = true
+                isChecked = state.selectedAccountId == account.id
+                setOnMenuItemClickListener {
+                    selection?.accounts?.find { it.id == account.id }?.let {
+                        send(DrawerContract.Event.OnAccountClick(it))
+                    }
+                    true
+                }
+            }
+        }
+        menu.add(Menu.NONE, state.accounts.size + 1, Menu.NONE, R.string.add_account_action)
+            .setOnMenuItemClickListener {
+                send(DrawerContract.Event.OnAddAccountClick)
+                true
+            }
+    }
+
+    private fun accountLabel(account: MailDisplayAccount, accounts: List<DisplayAccount>): String {
+        if (account.name.isBlank()) return account.email
+        val duplicate = accounts.any { it is MailDisplayAccount && it.id != account.id && it.name == account.name }
+        return if (duplicate && account.email != account.name) "${account.name} (${account.email})" else account.name
+    }
+
+    fun close() {
+        popup?.close()
+        popup = null
+        model = null
+        selection = null
+    }
+}

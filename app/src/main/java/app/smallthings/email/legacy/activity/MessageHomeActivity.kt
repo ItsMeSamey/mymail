@@ -25,12 +25,8 @@ import androidx.annotation.VisibleForTesting
 import androidx.appcompat.app.ActionBar
 import androidx.appcompat.view.ActionMode
 import androidx.core.view.isGone
-import androidx.core.view.GravityCompat
-import androidx.drawerlayout.widget.DrawerLayout
-import androidx.drawerlayout.widget.DrawerLayout.DrawerListener
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
-import androidx.fragment.app.FragmentTransaction
 import androidx.fragment.app.commit
 import androidx.fragment.app.commitNow
 import androidx.lifecycle.lifecycleScope
@@ -82,7 +78,6 @@ import app.smallthings.email.feature.account.usecase.GetDefaultAccountId
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.mail.folder.FolderRole
 import app.smallthings.email.feature.mail.folder.FolderType
-import app.smallthings.email.feature.navigation.drawer.api.NavigationDrawer
 import app.smallthings.email.feature.navigation.drawer.dropdown.DropDownDrawer
 import app.smallthings.email.feature.search.legacy.LocalMessageSearch
 import app.smallthings.email.feature.search.legacy.LocalMessageSearchType
@@ -137,8 +132,7 @@ open class MessageHomeActivity :
 
     private lateinit var actionBar: ActionBar
 
-    private var navigationDrawer: NavigationDrawer? = null
-    private var openFolderTransaction: FragmentTransaction? = null
+    private var navigationDrawer: DropDownDrawer? = null
     private var progressBar: ProgressBar? = null
     private var messageViewPlaceHolder: PlaceholderFragment? = null
     private val messageListFragmentFactory: MessageListFragmentBridgeContract.Factory by inject()
@@ -171,7 +165,6 @@ open class MessageHomeActivity :
     private var readerWarmup = ReaderWarmup.PENDING
     private var warmupResumed = false
     private var touchingWindow = false
-    private var drawerMotionState = DrawerLayout.STATE_IDLE
     private var warmupObserver: ViewTreeObserver? = null
     private var swipeSpareOwner: MessageViewContainerFragment? = null
     private var previewInputOwner: WeakReference<MessageViewContainerFragment>? = null
@@ -327,6 +320,7 @@ open class MessageHomeActivity :
     @Suppress("ReturnCount")
     public override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        navigationDrawer?.close()
 
         if (isFinishing) {
             return
@@ -742,7 +736,7 @@ open class MessageHomeActivity :
             !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !hasWindowFocus() ||
             routeMotion.isRunning || touchingWindow
         ) return null
-        if (isDrawerEnabled && findViewById<DrawerLayout>(R.id.navigation_drawer_layout).isDrawerVisible(GravityCompat.START)) {
+        if (navigationDrawer?.isOpen == true) {
             return null
         }
         return messageViewContainerFragment?.readerForMcpFormat()
@@ -817,9 +811,7 @@ open class MessageHomeActivity :
         !list.hasWindowFocus() -> blockedWarmup("provider-block-focus")
         !list.isLaidOut || list.isLayoutRequested || list.isComputingLayout -> blockedWarmup("provider-block-layout")
         list.scrollState != RecyclerView.SCROLL_STATE_IDLE -> blockedWarmup("provider-block-scroll")
-        drawerMotionState != DrawerLayout.STATE_IDLE -> blockedWarmup("provider-block-drawer-motion")
-        isDrawerEnabled && findViewById<DrawerLayout>(R.id.navigation_drawer_layout).isDrawerVisible(GravityCompat.START) ->
-            blockedWarmup("provider-block-drawer-open")
+        navigationDrawer?.isOpen == true -> blockedWarmup("provider-block-home-menu")
         !itemAnimationsIdle(list) -> blockedWarmup("provider-block-item-animation")
         else -> true
     }
@@ -940,6 +932,7 @@ open class MessageHomeActivity :
     }
 
     override fun onDestroy() {
+        navigationDrawer?.close()
         stopObservingReaderWarmup()
         super.onDestroy()
         ownedReaderPool?.close()
@@ -967,16 +960,7 @@ open class MessageHomeActivity :
     }
 
     private fun initializeDrawer() {
-        if (!isDrawerEnabled) {
-            val drawerLayout = findViewById<DrawerLayout>(R.id.navigation_drawer_layout)
-            drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED)
-            return
-        }
-
-        initializeFolderDrawer()
-    }
-
-    private fun initializeFolderDrawer() {
+        if (!isDrawerEnabled) return
         navigationDrawer = DropDownDrawer(
             parent = this,
             openAccount = { accountId -> openRealAccount(accountId) },
@@ -985,30 +969,8 @@ open class MessageHomeActivity :
             openUnifiedFolder = { role -> openUnifiedFolder(role) },
             openManageFolders = { accountId -> ManageFoldersActivity.launch(this, accountId) },
             openSettings = { SettingsActivity.launch(this) },
-            createDrawerListener = { createDrawerListener() },
+            toolbar = findViewById(R.id.toolbar),
         )
-    }
-
-    private fun createDrawerListener(): DrawerListener {
-        return object : DrawerListener {
-            override fun onDrawerClosed(drawerView: View) {
-                if (openFolderTransaction != null) {
-                    commitOpenFolderTransaction()
-                }
-            }
-
-            override fun onDrawerStateChanged(newState: Int) {
-                drawerMotionState = newState
-                if (newState == DrawerLayout.STATE_IDLE) queueReaderWarmupIfIdle()
-            }
-
-            override fun onDrawerOpened(drawerView: View) {
-                collapseSearchView()
-                messageListFragment?.finishActionMode()
-            }
-
-            override fun onDrawerSlide(drawerView: View, slideOffset: Float) = Unit
-        }
     }
 
     private fun openFolder(accountId: AccountId, folderId: Long) {
@@ -1022,20 +984,6 @@ open class MessageHomeActivity :
         search.addAllowedFolder(folderId)
 
         performSearch(search)
-    }
-
-    private fun openFolderImmediately(accountId: AccountId, folderId: Long) {
-        openFolder(accountId, folderId)
-        commitOpenFolderTransaction()
-    }
-
-    private fun commitOpenFolderTransaction() {
-        openFolderTransaction!!.commit()
-        openFolderTransaction = null
-
-        messageListFragment!!.setFullyActive()
-
-        onMessageListDisplayed()
     }
 
     private fun openUnifiedFolder(role: FolderRole) {
@@ -1091,7 +1039,9 @@ open class MessageHomeActivity :
         openFolderTransaction.replace(R.id.message_list_container, messageListFragment as Fragment)
 
         this.messageListFragment = messageListFragment
-        this.openFolderTransaction = openFolderTransaction
+        openFolderTransaction.commit()
+        messageListFragment.setFullyActive()
+        onMessageListDisplayed()
     }
 
     protected open val isDrawerEnabled: Boolean = true
@@ -1316,6 +1266,8 @@ open class MessageHomeActivity :
                     if (navigationDrawer!!.isOpen) {
                         navigationDrawer!!.close()
                     } else {
+                        collapseSearchView()
+                        messageListFragment?.finishActionMode()
                         navigationDrawer!!.open()
                     }
                 } else {
@@ -1358,8 +1310,7 @@ open class MessageHomeActivity :
 
     override fun canStageRowDocument(): Boolean = displayMode == DisplayMode.MESSAGE_LIST &&
         messageViewContainerFragment == null && warmupResumed && !routeMotion.isRunning &&
-        drawerMotionState == DrawerLayout.STATE_IDLE && (!isDrawerEnabled ||
-            !findViewById<DrawerLayout>(R.id.navigation_drawer_layout).isDrawerVisible(GravityCompat.START))
+        navigationDrawer?.isOpen != true
 
     override fun readerOwnsDocument(reference: MessageReference): Boolean =
         messageViewContainerFragment?.ownsReaderDocument(reference) == true
@@ -1441,8 +1392,8 @@ open class MessageHomeActivity :
         findFragments()
         messageListFragment?.setFullyActive()
 
-        if (isDrawerEnabled && !isAdditionalMessageListDisplayed) {
-            unlockDrawer()
+        if (isDrawerEnabled && displayMode != DisplayMode.MESSAGE_VIEW) {
+            setDrawerLockState()
         }
 
         if (displayMode == DisplayMode.SPLIT_VIEW) {
@@ -1698,6 +1649,7 @@ open class MessageHomeActivity :
     }
 
     override fun onPause() {
+        navigationDrawer?.close()
         messageListFragment?.retirePressedRenderer()
         messageViewContainerFragment?.releasePressedRenderer()
         messageViewContainerFragment?.retireIdlePreviewOnOwnerLoss()
@@ -1723,11 +1675,13 @@ open class MessageHomeActivity :
     private fun lockDrawer() {
         navigationDrawer!!.lock()
         actionBar.setHomeAsUpIndicator(Icons.Outlined.ArrowBack)
+        actionBar.setHomeActionContentDescription(androidx.appcompat.R.string.abc_action_bar_up_description)
     }
 
     private fun unlockDrawer() {
         navigationDrawer!!.unlock()
-        actionBar.setHomeAsUpIndicator(Icons.Outlined.Menu)
+        actionBar.setHomeAsUpIndicator(Icons.Outlined.AccountCircle)
+        actionBar.setHomeActionContentDescription(R.string.mcp_select_account)
     }
 
     private fun initializeFromLocalSearch(search: LocalMessageSearch) {
@@ -1765,23 +1719,16 @@ open class MessageHomeActivity :
 
     private fun configureDrawer() {
         val drawer = navigationDrawer ?: return
-        val accountId = account?.id ?: return Unit.also {
-            logger.warn(TAG) { "The account property is null. Skipping drawer configuration. " }
-        }
-        drawer.selectAccount(accountId)
-
-        search?.let { search ->
-            when {
-                singleFolderMode -> search.getFolderIdAtIndexOrNull(0)?.let { folderId ->
-                    drawer.selectFolder(
-                        accountId = search.getFirstAccountId(),
-                        folderId = folderId,
-                    )
-                }
-
-                else -> search.unifiedFolderRole?.let { drawer.selectUnifiedFolder(it) }
+        val current = search ?: return
+        val role = current.unifiedFolderRole
+        when {
+            role != null -> drawer.selectUnifiedFolder(role)
+            current.isUnified -> drawer.selectAccount(UnifiedAccountId)
+            singleFolderMode -> current.getFolderIdAtIndexOrNull(0)?.let { folderId ->
+                drawer.selectFolder(current.getFirstAccountId(), folderId)
             }
-        } ?: logger.warn(TAG) { "Couldn't select folder for $accountId as LocalSearch is null." }
+            else -> account?.id?.let(drawer::selectAccount)
+        }
     }
 
     private fun createSearchAccount(): SearchAccount {

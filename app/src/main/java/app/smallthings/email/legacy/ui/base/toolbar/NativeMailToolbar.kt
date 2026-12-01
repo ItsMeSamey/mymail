@@ -88,8 +88,33 @@ class NativeMailToolbar @JvmOverloads constructor(
         addView(subtitleLabel)
     }
     private val headingHost = FrameLayout(context).apply { addView(heading) }
+    internal val navigationAnchor: View get() = navigation
+    internal val folderAnchor: View get() = headingHost
+    private var folderClick: (() -> Unit)? = null
+
+    internal fun setFolderClickListener(listener: (() -> Unit)?) {
+        folderClick = listener
+        bindHeading()
+    }
+
     private val navigation = action()
     private val navigationHost = FrameLayout(context).apply { addView(navigation) }
+    private var navigationAvatar: View? = null
+
+    internal fun setNavigationAvatar(avatar: View?) {
+        if (avatar === navigationAvatar) return
+        navigationAvatar?.let(navigationHost::removeView)
+        navigationAvatar = avatar
+        avatar?.let {
+            it.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            it.scaleX = 0.67f
+            it.scaleY = 0.67f
+            navigationHost.addView(it, FrameLayout.LayoutParams(it.layoutParams.width, it.layoutParams.height,
+                android.view.Gravity.CENTER))
+        }
+        bindNavigation()
+    }
+
     private val overflow = action()
     private val actions = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
     private val actionsHost = FrameLayout(context).apply { addView(actions) }
@@ -465,7 +490,18 @@ class NativeMailToolbar @JvmOverloads constructor(
         if (content == null) return
         val titleText = if (hasCustomHeading) customTitle else title
         val subtitleText = if (hasCustomHeading) customSubtitle else subtitle
-        titleLabel.setText(titleText?.toString().orEmpty())
+        val folderSelector = folderClick != null && callerHeading == null && activeSearch == null
+        val titleString = titleText?.toString().orEmpty()
+        titleLabel.setText(if (folderSelector && titleString.isNotEmpty()) "$titleString ▾" else titleString)
+        headingHost.setOnClickListener(if (folderSelector) OnClickListener { if (admitted()) folderClick?.invoke() } else null)
+        headingHost.isClickable = folderSelector
+        headingHost.isFocusable = folderSelector
+        headingHost.importantForAccessibility = if (folderSelector) View.IMPORTANT_FOR_ACCESSIBILITY_YES else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        heading.importantForAccessibility = if (folderSelector) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        headingHost.contentDescription = if (folderSelector) {
+            listOfNotNull(titleText, subtitleText, context.getString(app.smallthings.email.android.R.string.choose_folder_title))
+                .filter { it.isNotBlank() }.joinToString(", ")
+        } else null
         subtitleLabel.setText(subtitleText?.toString().orEmpty())
         subtitleLabel.visibility = if (subtitleText.isNullOrEmpty()) View.GONE else View.VISIBLE
         heading.visibility = if (callerHeading == null && activeSearch == null) View.VISIBLE else View.GONE
@@ -477,7 +513,7 @@ class NativeMailToolbar @JvmOverloads constructor(
         if (content == null) return
         navigation.bindStyle(ui.appearance.toolbars.action)
         navigation.visibility = if (navigationIcon == null) View.GONE else View.VISIBLE
-        glyph(navigation, navigationIcon)
+        glyph(navigation, navigationIcon.takeIf { navigationAvatar == null })
         describe(navigation, navigationContentDescription)
         navigation.bindAction(ui.textDensity.density, navigationIcon != null && navigationListener != null,
             ui.colors.ink, ui.colors.ink) {

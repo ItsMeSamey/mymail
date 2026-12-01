@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<app.smallthings.email.legacy.activity.MessageNavigationDrawerLayout
+<FrameLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
-    android:id="@+id/navigation_drawer_layout"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     tools:context="app.smallthings.email.legacy.activity.MessageHomeActivity"
@@ -104,6 +103,5 @@
 
     </RelativeLayout>
 
-    <include layout="@layout/navigation_drawer_content" />
 
-</app.smallthings.email.legacy.activity.MessageNavigationDrawerLayout>
+</FrameLayout>
