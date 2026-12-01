@@ -128,6 +128,40 @@ internal object ReaderTextEdges {
         }
     }
 
+    /** JSoup inserts row groups. Only outer columns touch the viewport, including across row spans. */
+    private fun exteriorCells(table: Element, rtl: Boolean): Map<Element, Int>? {
+        val cells = mutableMapOf<Element, IntRange>()
+        var columns = 0
+        var inspected = 0
+        for (group in table.children()) {
+            if (group.normalName() !in setOf("tbody", "thead", "tfoot")) return null
+            val occupiedUntil = IntArray(32)
+            for ((rowIndex, row) in group.children().withIndex()) {
+                if (row.normalName() != "tr" || ++inspected > 192) return null
+                var column = 0
+                for (cell in row.children()) {
+                    if (++inspected > 192 || cell.normalName() !in setOf("td", "th")) return null
+                    while (column < occupiedUntil.size && occupiedUntil[column] > rowIndex) column++
+                    val span = if (cell.hasAttr("colspan")) cell.attr("colspan").toIntOrNull() ?: return null else 1
+                    val rows = if (cell.hasAttr("rowspan")) cell.attr("rowspan").toIntOrNull() ?: return null else 1
+                    if (span !in 1..(occupiedUntil.size - column) || rows !in 0..65534) return null
+                    val range = column until column + span
+                    for (slot in range) {
+                        if (occupiedUntil[slot] > rowIndex) return null
+                        occupiedUntil[slot] = if (rows == 0) Int.MAX_VALUE else rowIndex + rows
+                    }
+                    cells[cell] = range
+                    column += span
+                    columns = maxOf(columns, column)
+                }
+            }
+        }
+        val first = if (rtl) RIGHT else LEFT
+        return cells.mapValues { (_, range) ->
+            (if (range.first == 0) first else 0) or (if (range.last == columns - 1) BOTH xor first else 0)
+        }
+    }
+
     fun mark(body: Element, sources: List<String>, displayClasses: List<String>) {
         if (body.hasAttr("data-email-reader-prose")) return
         val rules = rules(sources) ?: return
@@ -155,7 +189,7 @@ internal object ReaderTextEdges {
             }
             return text
         }
-        fun visit(el: Element, edges: Int, rtl: Boolean, depth: Int, cellPadding: Boolean) {
+        fun visit(el: Element, edges: Int, rtl: Boolean, depth: Int, cellEdges: Map<Element, Int>) {
             if (edges == 0 || depth > 24 || --budget < 0 || el.hasAttr("data-email-reader-prose")) return
             val name = el.normalName()
             if (name !in blocks && name !in containers) return
@@ -173,28 +207,24 @@ internal object ReaderTextEdges {
             if (name == "blockquote") box.edges = box.edges and box.authoredMargins
             if (box.edges == 0 || name == "table" && (!box.fullWidth ||
                     listOf("cellspacing", "border").any { el.hasAttr(it) && !zero.matches(el.attr(it)) })) return
-            if (cellPadding && name in setOf("td", "th")) return
+            if (name == "td" || name == "th") box.edges = box.edges and (cellEdges[el] ?: 0)
+            if (box.edges == 0) return
             val children = el.children()
             if (children.size > budget) { budget = -1; return }
             if (name in blocks && children.all { it.normalName() in inline } && isTextRun(el, depth)) {
                 marks.add(el to box.edges)
                 return
             }
-            val padding = if (name == "table") el.hasAttr("cellpadding") && !zero.matches(el.attr("cellpadding")) else cellPadding
-            for ((index, child) in children.withIndex()) {
-                var childEdges = box.edges
-                if (name == "tr" && children.size > 1) {
-                    val first = if (box.rtl) RIGHT else LEFT
-                    if (index != 0) childEdges = childEdges and first.inv()
-                    if (index != children.lastIndex) childEdges = childEdges and first
-                }
-                visit(child, childEdges, box.rtl, depth + 1, padding)
-            }
+            val nextCells = if (name == "table") {
+                if (el.hasAttr("cellpadding") && !zero.matches(el.attr("cellpadding"))) return
+                exteriorCells(el, box.rtl) ?: return
+            } else cellEdges
+            for (child in children) visit(child, box.edges, box.rtl, depth + 1, nextCells)
         }
         val root = body.parent() ?: return
         val rootBox = Box(BOTH, root.attr("dir").equals("rtl", true))
         for (rule in rules) if (root.`is`(rule.selector)) rootBox.apply(rule)
-        visit(body, rootBox.edges, rootBox.rtl, 0, false)
+        visit(body, rootBox.edges, rootBox.rtl, 0, emptyMap())
         if (budget >= 0) for ((el, edges) in marks) el.attr("data-email-reader-text-edge",
             when (edges) { LEFT -> "left"; RIGHT -> "right"; else -> "both" })
     }

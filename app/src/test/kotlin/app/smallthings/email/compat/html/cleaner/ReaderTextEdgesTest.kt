@@ -40,6 +40,13 @@ class ReaderTextEdgesTest {
         }
     }
 
+    @Test fun rowSpansAndShortRowsDoNotExposeInteriorCellEdges() {
+        val html = """<table width="100%" cellspacing="0" cellpadding="0"><tr><td rowspan="2" id="a">A</td>
+            <td colspan="2" id="b">B</td></tr><tr><td id="middle">C</td><td id="d">D</td></tr>
+            <tr><td id="short">E</td></tr></table>"""
+        assertThat(edges(html)).isEqualTo(mapOf("a" to "left", "b" to "right", "d" to "right", "short" to "left"))
+    }
+
     @Test fun authoredQuoteAndNarrowCardsKeepTheirOwnInsets() {
         val html = """<p id="start">Intro</p><blockquote style="margin:0 24px">Reply</blockquote>
             <table width="280"><tr><td>Card</td></tr></table><p id="end">End</p>"""
