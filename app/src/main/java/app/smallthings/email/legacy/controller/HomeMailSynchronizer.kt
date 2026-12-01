@@ -35,7 +35,7 @@ class HomeMailSynchronizer(
         val allSucceeded = AtomicBoolean(true)
         for (account in accounts) {
             controller.sendPendingMessages(account.id, listener)
-            controller.synchronizeAccountInbound(account.id, remoteFolders[account.id], listener) { success ->
+            controller.synchronizeAccountForManualRefresh(account.id, remoteFolders[account.id], listener) { success ->
                 if (!success) allSucceeded.set(false)
                 if (remaining.decrementAndGet() == 0) onFinished(allSucceeded.get())
             }

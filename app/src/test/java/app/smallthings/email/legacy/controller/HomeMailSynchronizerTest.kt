@@ -34,10 +34,10 @@ class HomeMailSynchronizerTest {
         fun pull() = mail.synchronize(setOf(first.id), null, mapOf(first.id to 12L), null) { results += it }
 
         pull()
-        verify(controller).synchronizeAccountInbound(eq(first.id), eq(12L), isNull(), finished.capture())
+        verify(controller).synchronizeAccountForManualRefresh(eq(first.id), eq(12L), isNull(), finished.capture())
         finished.lastValue(false)
         pull()
-        verify(controller, times(2)).synchronizeAccountInbound(eq(first.id), eq(12L), isNull(), finished.capture())
+        verify(controller, times(2)).synchronizeAccountForManualRefresh(eq(first.id), eq(12L), isNull(), finished.capture())
         finished.lastValue(true)
         verify(controller, times(2)).sendPendingMessages(first.id, null)
         verifyNoMoreInteractions(controller)
@@ -52,8 +52,8 @@ class HomeMailSynchronizerTest {
             results += it
         }
 
-        verify(controller).synchronizeAccountInbound(eq(first.id), eq(10L), isNull(), finished.capture())
-        verify(controller).synchronizeAccountInbound(eq(second.id), eq(20L), isNull(), finished.capture())
+        verify(controller).synchronizeAccountForManualRefresh(eq(first.id), eq(10L), isNull(), finished.capture())
+        verify(controller).synchronizeAccountForManualRefresh(eq(second.id), eq(20L), isNull(), finished.capture())
         verify(controller).sendPendingMessages(first.id, null)
         verify(controller).sendPendingMessages(second.id, null)
         verifyNoMoreInteractions(controller)
@@ -76,7 +76,7 @@ class HomeMailSynchronizerTest {
     @Test
     fun accountMailboxWithoutAnExplicitFolderUsesOnlyConfiguredPolicy() {
         mail.synchronize(setOf(second.id), null, emptyMap(), null) {}
-        verify(controller).synchronizeAccountInbound(eq(second.id), isNull(), isNull(), any())
+        verify(controller).synchronizeAccountForManualRefresh(eq(second.id), isNull(), isNull(), any())
         verify(controller).sendPendingMessages(second.id, null)
         verifyNoMoreInteractions(controller)
     }
