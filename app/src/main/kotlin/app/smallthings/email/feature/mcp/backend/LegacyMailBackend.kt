@@ -502,7 +502,7 @@ class LegacyMailBackend(
 
     private data class Resolved(val summary: MailSummary, val uid: String)
     private data class Captured(val message: Message, val version: String, val digest: String?)
-    private data class Folder(val id: Long, val type: FolderType)
+    private data class Folder(val id: Long, val type: FolderType, val localOnly: Boolean)
 
     private fun account(access: MailAccess, id: String): LegacyAccount {
         if (id !in access.accountIds) fail("account_not_allowed")
@@ -574,7 +574,7 @@ class LegacyMailBackend(
 
     private fun requireFolder(store: MessageStore, id: Long): Folder {
         if (id <= 0) fail("invalid_folder")
-        return store.getFolder(id) { Folder(it.id, it.type) } ?: fail("folder_unavailable")
+        return store.getFolder(id) { Folder(it.id, it.type, it.isLocalOnly) } ?: fail("folder_unavailable")
     }
 
     private fun requireDraftKey(account: LegacyAccount, key: MailKey) {
@@ -660,14 +660,14 @@ class LegacyMailBackend(
             }
             is MailMutation.Trash -> {
                 val id = account.trashFolderId ?: fail("trash_unavailable")
-                if (isSpamTransfer(account, mutation) && !controller.isMoveCapable(account.id)) fail("move_not_supported")
+                if (requiresRemoteTrashMove(account, mutation) && !controller.isMoveCapable(account.id)) fail("move_not_supported")
                 val folder = requireFolder(store, id)
                 if (folder.type == FolderType.OUTBOX || folder.type == FolderType.DRAFTS || id == account.draftsFolderId) {
                     fail("trash_folder_invalid")
                 }
             }
             is MailMutation.PermanentDelete -> {
-                if (mutation.key.folderId != account.trashFolderId) fail("permanent_delete_requires_trash")
+                if (!account.deletesImmediatelyFrom(mutation.key.folderId)) fail("permanent_delete_not_available")
             }
             is MailMutation.CreateFromMessage -> {
                 requirePlainComposer(account)
@@ -766,10 +766,11 @@ class LegacyMailBackend(
     private fun folderSettingVersion(accountId: String, folderId: Long, revision: String) =
         digest("folder-settings-v1", accountId, folderId.toString(), revision)
 
-    private fun isSpamTransfer(account: LegacyAccount, mutation: MailMutation.Trash): Boolean {
+    private fun requiresRemoteTrashMove(account: LegacyAccount, mutation: MailMutation.Trash): Boolean {
         val source = mutation.key.folderId
-        return source != account.trashFolderId && (source == account.spamFolderId ||
-            requireFolder(stores.getMessageStore(account.id), source).type == FolderType.SPAM)
+        if (source == account.trashFolderId) return false
+        val folder = requireFolder(stores.getMessageStore(account.id), source)
+        return controller.requiresRemoteTrashMove(account, source, folder.type, folder.localOnly, resolve(account, mutation.key).uid)
     }
 
     private fun targetVersion(account: LegacyAccount, mutation: MailMutation): String? {
@@ -793,7 +794,7 @@ class LegacyMailBackend(
             )
             is MailMutation.Move -> listOf(mutation.key.folderId, requireNotNull(destination(account, mutation)))
             is MailMutation.Archive -> listOf(mutation.key.folderId, account.archiveFolderId ?: fail("archive_unavailable"))
-            is MailMutation.Trash -> if (isSpamTransfer(account, mutation)) {
+            is MailMutation.Trash -> if (requiresRemoteTrashMove(account, mutation)) {
                 listOf(mutation.key.folderId, account.trashFolderId ?: fail("trash_unavailable"))
             } else return null
             is MailMutation.Copy -> listOf(mutation.key.folderId, mutation.destinationFolderId)

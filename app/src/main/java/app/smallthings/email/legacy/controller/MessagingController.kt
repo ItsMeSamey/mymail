@@ -104,6 +104,7 @@ import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.mail.folder.api.OutboxFolderManager
 import app.smallthings.email.feature.mail.folder.api.hasPendingMessagesSync
 import app.smallthings.email.feature.mail.message.list.LocalDeleteOperationDecider
+import app.smallthings.email.feature.mail.message.list.deletesImmediatelyFrom
 import app.smallthings.email.feature.mail.message.list.LocalMessageUidPrefixProvider
 import app.smallthings.email.feature.notification.api.NotificationManager
 import app.smallthings.email.feature.notification.api.content.AuthenticationErrorNotification
@@ -1798,7 +1799,7 @@ class MessagingController internal constructor(
     ): Long? {
         val account = accountManager.findById(accountId) ?: error("Account unavailable")
         val messageStore = messageStoreManager.getMessageStore(accountId)
-        val sourceType = messageStore.getFolder(folderId) { it.type } ?: error("Folder unavailable")
+        val (sourceType, sourceLocalOnly) = messageStore.getFolder(folderId) { it.type to it.isLocalOnly } ?: error("Folder unavailable")
         check(sourceType != app.smallthings.email.legacy.mail.FolderType.OUTBOX) { "Outbox action not supported" }
         val message = loadMessageMetadata(accountId, folderId, uid)
         val reference = message.makeMessageReference()
@@ -1858,25 +1859,37 @@ class MessagingController internal constructor(
                     app.smallthings.email.legacy.mail.FolderType.DRAFTS) && trash != account.draftsFolderId) {
                     "Trash folder is not suitable"
                 }
-                if (folderId != trash && (folderId == account.spamFolderId || sourceType == FolderType.SPAM)) {
+                if (requiresRemoteTrashMove(account, folderId, sourceType, sourceLocalOnly, uid)) {
                     check(isMoveCapable(accountId) && isMoveCapable(reference)) { "Message cannot be moved" }
                     requireRemoteTransferFolder(messageStore, folderId)
                     requireRemoteTransferFolder(messageStore, trash)
-                    moveOrCopyMessageSynchronous(accountId, folderId, listOf(message), trash, MoveOrCopyFlavor.MOVE)
+                    val flavor = if (sourceType != FolderType.SPAM && folderId != account.spamFolderId && account.isMarkMessageAsReadOnDelete) {
+                        MoveOrCopyFlavor.MOVE_AND_MARK_AS_READ
+                    } else MoveOrCopyFlavor.MOVE
+                    moveOrCopyMessageSynchronous(accountId, folderId, listOf(message), trash, flavor)
                 } else if (folderId != trash) {
                     check(!localDeleteOperationDecider.isDeleteImmediately(accountId, folderId)) {
                         "Trash would permanently delete this message"
                     }
-                    deleteMessagesSynchronous(accountId, folderId, listOf(message), false)
+                    deleteMessagesSynchronous(accountId, folderId, listOf(message), false, account)
                 } else return message.databaseId
             }
             LocalMessageAction.PERMANENT_DELETE -> {
-                check(folderId == account.trashFolderId) { "Permanent deletion requires a message in Trash" }
-                deleteMessagesSynchronous(accountId, folderId, listOf(message), true)
+                check(account.deletesImmediatelyFrom(folderId)) { "Folder requires a recoverable Trash move" }
+                deleteMessagesSynchronous(accountId, folderId, listOf(message), true, account)
                 return null
             }
         }
         return destinationIds.getValue(message.databaseId)
+    }
+
+    internal fun requiresRemoteTrashMove(
+        account: LegacyAccount, folderId: Long, type: FolderType, localOnly: Boolean, uid: String,
+    ): Boolean {
+        if (folderId == account.trashFolderId) return false
+        if (folderId == account.spamFolderId || type == FolderType.SPAM) return true
+        return account.deletePolicy == DeletePolicy.ON_DELETE && !localOnly &&
+            isMoveCapable(MessageReference(account.id, folderId, uid)) && getBackendOrNull(account.id)?.supportsTrashFolder != true
     }
 
     private fun requireRemoteTransferFolder(
@@ -2778,14 +2791,14 @@ class MessagingController internal constructor(
 
     private fun deleteMessagesSynchronous(
         accountId: AccountId, folderId: Long, messages: List<LocalMessage>,
-        skipTrashFolder: Boolean,
+        skipTrashFolder: Boolean, explicitFolderAction: LegacyAccount? = null,
     ) = withOutboxMutation(accountId, messages) {
-        deleteReservedMessages(accountId, folderId, messages, skipTrashFolder)
+        deleteReservedMessages(accountId, folderId, messages, skipTrashFolder, explicitFolderAction)
     }
 
     private fun deleteReservedMessages(
         accountId: AccountId, folderId: Long, messages: List<LocalMessage>,
-        skipTrashFolder: Boolean,
+        skipTrashFolder: Boolean, explicitFolderAction: LegacyAccount?,
     ): Map<Long, Long> {
         try {
             val localOnlyMessages = ArrayList<LocalMessage>()
@@ -2822,6 +2835,18 @@ class MessagingController internal constructor(
             val trashFolderId = account.trashFolderId
             val doNotMoveToTrashFolder = skipTrashFolder ||
                 localDeleteOperationDecider.isDeleteImmediately(accountId, folderId)
+
+            explicitFolderAction?.let { expected ->
+                check(account.trashFolderId == expected.trashFolderId && account.spamFolderId == expected.spamFolderId &&
+                    account.deletePolicy == expected.deletePolicy && account.expungePolicy == expected.expungePolicy) { "Delete policy changed" }
+                if (skipTrashFolder) {
+                    check(account.deletesImmediatelyFrom(folderId)) { "Folder requires a recoverable Trash move" }
+                } else {
+                    check(!doNotMoveToTrashFolder) { "Trash would permanently delete this message" }
+                    check(localFolder.isLocalOnly || syncedMessageUids.isEmpty() ||
+                        account.deletePolicy != DeletePolicy.ON_DELETE || backend.supportsTrashFolder) { "Remote Trash move unavailable" }
+                }
+            }
 
             var localTrashFolder: LocalFolder? = null
             if (doNotMoveToTrashFolder) {

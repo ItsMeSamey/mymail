@@ -20,3 +20,8 @@ interface LocalDeleteOperationDecider {
      */
     fun isDeleteImmediately(accountId: AccountId, folderId: Long): Boolean
 }
+
+
+/** Native local deletion rule. Provider delete policy is evaluated separately. */
+internal fun LegacyAccount.deletesImmediatelyFrom(folderId: Long): Boolean =
+    !hasTrashFolder() || folderId == trashFolderId || folderId == spamFolderId
