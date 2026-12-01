@@ -91,7 +91,7 @@ and `independent-data-review.json` in the same directory.
 
 ## Current retention rules
 
-`app-email/proguard-rules.pro` retains the compatibility surface used by saved
+`app/proguard-rules.pro` retains the compatibility surface used by saved
 recipient state:
 
 - The private `Recipient` serialization hooks and the complete serialized
