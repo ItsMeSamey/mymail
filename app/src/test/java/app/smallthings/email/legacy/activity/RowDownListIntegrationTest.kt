@@ -211,6 +211,12 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
                 val other = otherMime.byteInputStream().use { MimeMessage.parseMimeMessage(it, false) }
                 db.saveRemoteMessage(folderId, otherUid, messages.createSaveMessageData(other, MessageDownloadState.FULL))
             }
+            if (authored == AuthoredInput.IDLE) {
+                for (index in 2..3) {
+                    val sibling = MimeMessage.parseMimeMessage(mime.replace(marker, "Sibling $index").byteInputStream(), false)
+                    db.saveRemoteMessage(folderId, "visible-$index", messages.createSaveMessageData(sibling, MessageDownloadState.FULL))
+                }
+            }
             val preferences = mock<MessageListPreferencesManager> {
                 on { getConfig() }.thenReturn(DisplayMessageListSettings())
             }
@@ -266,7 +272,7 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
                     ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
                     mockStatic(WebViewFeature::class.java).use { exerciseWindow(gesture, row, other, gate, marker, authored, ::authoritative,
                         sourceFactory::currentPressedAccount, { whenever(settings.create()).thenReturn(HtmlSettings(true, false)) },
-                        onPreparedSpareNavigation, sourceFactory) {
+                        onPreparedSpareNavigation, sourceFactory, rows.filter { it.messageUid.startsWith("visible-") }.sortedBy { it.messageUid }) {
                         val partId = checkNotNull(folder.getReaderMessage(uid)).messagePartId
                         store.database.execute(true) { db ->
                             db.execSQL("UPDATE message_parts SET data = CAST(REPLACE(CAST(data AS TEXT), ?, ?) AS BLOB) WHERE id = ?",
@@ -296,6 +302,7 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
         changePolicy: () -> Unit,
         onPreparedSpareNavigation: (Boolean) -> Unit,
         factory: MessageLoaderHelperFactory,
+        idleSiblings: List<MessageListItem>,
         changeStoredBody: () -> Unit,
     ) {
         Robolectric.buildActivity(Window::class.java).use { controller ->
@@ -318,7 +325,7 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
             val adapter = MessageListAdapter(LayoutInflater.from(window), fragment, { appearance },
                 mock(), FeatureFlagProvider { FeatureFlagResult.Disabled }, mock()) { "12:34" }
             runBlocking {
-                adapter.submitMessages(listOfNotNull(row, other).map { MessageListViewItem.Message(it) }, Dispatchers.Unconfined, false)
+                adapter.submitMessages((listOfNotNull(row, other) + idleSiblings).map { MessageListViewItem.Message(it) }, Dispatchers.Unconfined, false)
             }
             val list = RecyclerView(window).apply {
                 id = R.id.message_list
@@ -362,8 +369,12 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
                         val work = ReflectionHelpers.getField<kotlinx.coroutines.Job?>(idle, "job")
                         work?.isCompleted == true
                     }
+                    val admitted = ReflectionHelpers.getField<Map<MessageReference, *>>(idle, "ready")
+                    assertEquals(setOf(row.messageReference, idleSiblings.first().messageReference), admitted.keys)
+                    assertFalse(admitted.containsKey(idleSiblings.last().messageReference))
                     assertFalse(contentViews(window).any { it is NativeMessageBodyView })
                     touch(MotionEvent.ACTION_DOWN)
+                    assertEquals(setOf(row.messageReference), admitted.keys)
                     val direct = checkNotNull(idle.take(row.messageReference))
                     assertNull(idle.take(row.messageReference.copy(uid = "absent")))
                     val info = authoritative()
