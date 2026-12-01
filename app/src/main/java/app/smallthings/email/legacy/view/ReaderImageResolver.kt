@@ -2,8 +2,6 @@ package app.smallthings.email.legacy.view
 
 import android.content.Context
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
 import java.io.BufferedInputStream
 import java.io.FilterInputStream
 import java.io.IOException
@@ -16,33 +14,21 @@ import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
-/** One selected document. Passive and disposed WebViews never delegate into this resolver. */
-internal class ReaderImageResolver private constructor(
+/** Provides image streams to the owning message after it grants access. */
+internal class ReaderImageResolver(
     private val store: () -> ReaderImageCache,
-    private val document: ReaderImageDocument?,
     cacheKey: () -> String?,
-    private val allowNetwork: Boolean,
-    private val onAliasMiss: () -> Unit,
     private val calls: () -> Call.Factory,
 ) {
-    constructor(store: () -> ReaderImageCache, document: ReaderImageDocument, allowNetwork: Boolean,
-        onAliasMiss: () -> Unit = {}, calls: () -> Call.Factory) :
-        this(store, document, { document.messageKey }, allowNetwork, onAliasMiss, calls)
-
-    /** Called only for img sources delivered by the native view after message consent. */
     constructor(context: Context, cacheKey: () -> String?) :
-        this({ ReaderImageStore.from(context.applicationContext).cache }, null, cacheKey, true, {}, { http })
+        this({ ReaderImageStore.from(context.applicationContext).cache }, cacheKey, { http })
 
     private val messageKey by lazy(cacheKey)
-    private val generation = document?.generation ?: ReaderHtmlCache.shared.currentGeneration()
-
-    constructor(context: Context, document: ReaderImageDocument, allowNetwork: Boolean, onAliasMiss: () -> Unit = {}) :
-        this({ ReaderImageStore.from(context.applicationContext).cache }, document, allowNetwork, onAliasMiss, { http })
+    private val generation = ReaderHtmlCache.shared.currentGeneration()
 
     @Volatile private var activated = false
     private val active get() = activated && generation == ReaderHtmlCache.shared.currentGeneration()
     private var retired = false
-    private val reportedMiss = java.util.concurrent.atomic.AtomicBoolean()
     private val outstanding = mutableSetOf<Call>()
 
     private val openStreams = mutableSetOf<InputStream>()
@@ -61,53 +47,21 @@ internal class ReaderImageResolver private constructor(
         }
     }
 
-    fun intercept(request: WebResourceRequest): WebResourceResponse? {
-        val document = document ?: return denied()
-        val uri = request.url
-        if (uri.scheme == "cid") {
-            val url = document.cachedAliases[uri.schemeSpecificPart] ?: return null
-            if (request.isForMainFrame) return denied()
-            if (!active) {
-                reportAliasMiss()
-                return denied()
-            }
-            cached(url)?.let { return it }
-            reportAliasMiss()
-            return denied()
-        }
-        if (uri.scheme != "https" && uri.scheme != "http") return null
-        if (!active || !allowNetwork) return denied()
-        if (request.isForMainFrame || request.method != "GET" || request.isRedirect) return null
-        val url = ReaderImageDocument.url(uri.toString()) ?: return null
-        if (url !in document.imageUrls) return null
-        val headers = request.requestHeaders
-        val dest = headers.entries.firstOrNull { it.key.equals("Sec-Fetch-Dest", true) }?.value
-        val accept = headers.entries.firstOrNull { it.key.equals("Accept", true) }?.value.orEmpty()
-        if (dest != "image" && (dest != null || !accept.startsWith("image/", ignoreCase = true))) return null
-        if (headers.keys.any { header -> PRIVATE_HEADERS.any { it.equals(header, true) } }) return null
-        return remoteImage(url)
-    }
-
     fun openNativePicture(source: String): InputStream? {
-        if (document != null || !active) return null
+        if (!active) return null
         val url = ReaderImageDocument.url(source) ?: return null
-        return remoteImage(url)?.data
-    }
-
-    private fun remoteImage(url: String): WebResourceResponse? {
         cached(url)?.let { return it }
-        if (!active) return denied()
+        if (!active) return null
         val call = calls().newCall(Request.Builder().url(url).header("Accept", "image/*").build())
         synchronized(this) {
-            if (!active) return denied()
+            if (!active) return null
             outstanding.add(call)
         }
         var handedOff = false
         try {
             val response = call.execute()
             try {
-                if (!active) return denied()
-                // Chromium retains its original redirect, auth and response policy behavior.
+                if (!active) return null
                 if (response.code != 200 || response.headers["Set-Cookie"] != null ||
                     response.headers["Content-Security-Policy"] != null || response.headers["Cross-Origin-Resource-Policy"] != null) return null
                 val body = response.body
@@ -147,29 +101,25 @@ internal class ReaderImageResolver private constructor(
                         }
                     }
                 }
-                val result = content(mime, stream)
+                val result = guardedStream(stream)
                 handedOff = true
                 return result
             } finally {
                 if (!handedOff) response.close()
             }
         } catch (_: IOException) {
-            return if (active) null else denied()
+            return null
         } finally {
             if (!handedOff) synchronized(this) { outstanding.remove(call) }
         }
     }
 
-    private fun reportAliasMiss() {
-        if (!allowNetwork && activated && reportedMiss.compareAndSet(false, true)) onAliasMiss()
-    }
-
-    private fun cached(url: String): WebResourceResponse? {
+    private fun cached(url: String): InputStream? {
         val key = messageKey ?: return null
-        val image = store().read(key, url, ::reportAliasMiss) ?: return null
+        val image = store().read(key, url) ?: return null
         val input = BufferedInputStream(image.stream)
         return try {
-            if (active && isRaster(input, image.mimeType) && active) content(image.mimeType, input)
+            if (active && isRaster(input, image.mimeType) && active) guardedStream(input)
             else { input.close(); null }
         } catch (_: IOException) {
             input.close()
@@ -177,7 +127,7 @@ internal class ReaderImageResolver private constructor(
         }
     }
 
-    private fun content(type: String, input: InputStream): WebResourceResponse {
+    private fun guardedStream(input: InputStream): InputStream? {
         val guarded = object : FilterInputStream(input) {
             override fun read(): Int = if (active) super.read() else throw IOException("Reader retired")
             override fun read(b: ByteArray, off: Int, len: Int): Int =
@@ -190,18 +140,13 @@ internal class ReaderImageResolver private constructor(
         synchronized(this) {
             if (active) openStreams.add(guarded) else {
                 guarded.close()
-                return denied()
+                return null
             }
         }
-        return WebResourceResponse(type, null, guarded).apply {
-            responseHeaders = mapOf("Cache-Control" to "no-store", "X-Content-Type-Options" to "nosniff")
-        }
+        return guarded
     }
 
-    private fun denied() = WebResourceResponse(null, null, null)
-
     companion object {
-        private val PRIVATE_HEADERS = setOf("Cookie", "Authorization", "Proxy-Authorization", "Range", "Origin")
         private val http by lazy {
             OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
                 .callTimeout(30, TimeUnit.SECONDS).build()

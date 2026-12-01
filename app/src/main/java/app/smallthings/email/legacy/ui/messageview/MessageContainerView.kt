@@ -46,7 +46,7 @@ import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailMenu
 import app.smallthings.email.legacy.view.NativeMessageBodyView
-import app.smallthings.email.legacy.view.ReaderImagePlan
+import app.smallthings.email.legacy.view.ReaderImageDocument
 import app.smallthings.email.legacy.view.WebViewConfigProvider
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
 import app.smallthings.email.core.ui.theme.api.nativeColorScheme
@@ -585,7 +585,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             if (isCurrent() && !allowSelectedRemoteImages) updateHiddenImages(true)
         }
         val info = checkNotNull(displayedMessage)
-        body.display(htmlText, currentAttachmentResolver, { ReaderImagePlan.cacheKey(info) }, allowSelectedRemoteImages) { error ->
+        body.display(htmlText, currentAttachmentResolver, { ReaderImageDocument.cacheKey(info) }, allowSelectedRemoteImages) { error ->
             if (!isCurrent()) return@display
             if (error != null) {
                 failedDocumentGeneration = generation
