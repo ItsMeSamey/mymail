@@ -301,7 +301,6 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel)
     implementation(libs.androidx.lifecycle.viewmodel.ktx)
-    implementation(libs.androidx.localbroadcastmanager)
     implementation(libs.androidx.navigation.fragment)
     implementation(libs.androidx.preference)
     implementation(libs.androidx.recyclerview)
