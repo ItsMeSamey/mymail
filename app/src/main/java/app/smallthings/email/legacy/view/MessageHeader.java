@@ -426,8 +426,11 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
     private void bindSenderText(CharSequence sender) {
         String mailbox = boundSender == null ? "" : boundSender.getAddress();
         if (mailbox == null) mailbox = "";
-        if (android.text.TextUtils.isEmpty(sender)) sender = mailbox;
-        String subtitle = mailbox.equalsIgnoreCase(sender.toString().trim()) ? "" : mailbox;
+        if (!mailbox.isEmpty() && (android.text.TextUtils.isEmpty(sender) ||
+                mailbox.equalsIgnoreCase(sender.toString().trim()))) {
+            sender = getResources().getText(R.string.message_details_from_section_title);
+        }
+        String subtitle = mailbox;
         fromAddressView.setText(subtitle);
         fromAddressView.setVisibility(!senderInToolbar && !subtitle.isEmpty() ? View.VISIBLE : View.GONE);
         if (!android.text.TextUtils.equals(fromView.getText(), sender)) fromView.setText(sender);

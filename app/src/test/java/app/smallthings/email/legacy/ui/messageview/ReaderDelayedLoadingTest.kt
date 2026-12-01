@@ -4397,7 +4397,9 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
             }
             ReflectionHelpers.setField(page, "pendingEnvelopePartId", 41L)
             page.refreshLoadingHeader(MessageListInfo(listOf(row), false, false, false, false))
-            assertEquals(sender.address, header.findViewById<TextView>(R.id.from).text.toString())
+            val fromLabel = host.getString(R.string.message_details_from_section_title)
+            assertEquals(fromLabel, header.findViewById<TextView>(R.id.from).text.toString())
+            assertEquals(sender.address, header.findViewById<TextView>(R.id.reader_sender_address).text.toString())
             assertTrue("Prior sender Glide request must be cleared", previousRequest.isCleared)
             assertNull("Offscreen reader must have no photo request", target.request)
             assertTrue(avatar.imageView.drawable is app.smallthings.email.legacy.contacts.NativeContactAvatarDrawable)
@@ -4414,7 +4416,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
                 assertTrue(heading.isAttachedToWindow)
                 assertTrue(avatar.isAttachedToWindow)
                 assertFalse(heading.isClickable)
-                assertEquals(sender.address, heading.contentDescription.toString())
+                assertEquals("$fromLabel, ${sender.address}", heading.contentDescription.toString())
             }
             assertNotNull("Selection must start photo resolution on the visible presentation target", target.request)
             verify(pictures).setReaderContactPicture(avatar, sender)
@@ -4424,7 +4426,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
             assertTrue(active.isCleared)
             assertNull(target.request)
             assertTrue(avatar.imageView.drawable is app.smallthings.email.legacy.contacts.NativeContactAvatarDrawable)
-            assertEquals(sender.address, header.senderHeading().contentDescription.toString())
+            assertEquals("$fromLabel, ${sender.address}", header.senderHeading().contentDescription.toString())
         } finally {
             preferences.save(saved)
         }
@@ -4439,10 +4441,11 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         val original = preferences.getConfig()
         try {
             preferences.save(original.copy(isShowContactName = true, isShowCorrespondentNames = true))
-            val previous = listOf("From: previous@example.invalid", "To: previous-owner@example.invalid",
+            val previous = listOf("From: First Author <previous@example.invalid>, Second Author <second@example.invalid>", "To: previous-owner@example.invalid",
                 "Subject: Previous indexed header", "", "Fixture body").joinToString("\r\n")
             top.setHeaders(MimeMessage.parseMimeMessage(previous.byteInputStream(), false), account, false)
             assertNotNull(ReflectionHelpers.getField<Any?>(top, "pendingHeaderNames"))
+            assertEquals("previous@example.invalid", header.findViewById<TextView>(R.id.reader_sender_address).text.toString())
             val recipient = header.findViewById<TextView>(R.id.recipient_names)
             fun measureHeader() {
                 header.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
@@ -4473,6 +4476,9 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
 
             val sender = header.findViewById<TextView>(R.id.from)
             assertEquals("Current correspondent", sender.text.toString())
+            val address = header.findViewById<TextView>(R.id.reader_sender_address)
+            assertTrue(address.text.isEmpty())
+            assertEquals(View.GONE, address.visibility)
             assertEquals(if (fullscreen) View.GONE else View.VISIBLE, sender.visibility)
             assertEquals("An indexed row must clear the previous envelope's recipients", "", recipient.text.toString())
             if (!fullscreen) {
