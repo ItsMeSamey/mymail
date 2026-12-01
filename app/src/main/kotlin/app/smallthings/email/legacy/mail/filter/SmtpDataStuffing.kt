@@ -23,6 +23,27 @@ class SmtpDataStuffing(out: OutputStream?) : FilterOutputStream(out) {
         super.write(oneByte)
     }
 
+    @Throws(IOException::class)
+    override fun write(buffer: ByteArray, offset: Int, length: Int) {
+        if (offset < 0 || length < 0 || offset > buffer.size - length) throw IndexOutOfBoundsException()
+        val end = offset + length
+        var first = offset
+        while (first < end) {
+            val byte = buffer[first].toInt()
+            if (byte == '\r'.code || byte == '\n'.code || (state == STATE_CRLF && byte == '.'.code)) {
+                write(byte)
+                first++
+            } else {
+                // Within a line, periods are ordinary bytes. Only CR or LF can change the framing state.
+                var next = first + 1
+                while (next < end && buffer[next] != '\r'.code.toByte() && buffer[next] != '\n'.code.toByte()) next++
+                state = STATE_NORMAL
+                out.write(buffer, first, next - first)
+                first = next
+            }
+        }
+    }
+
     companion object {
         private const val STATE_NORMAL = 0
         private const val STATE_CR = 1

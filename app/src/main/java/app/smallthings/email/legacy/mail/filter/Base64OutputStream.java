@@ -141,14 +141,7 @@ public class Base64OutputStream extends FilterOutputStream {
      * @throws IOException if an I/O error occurs.
      */
     private void flush(boolean propagate) throws IOException {
-        int avail = base64.avail();
-        if (avail > 0) {
-            byte[] buf = new byte[avail];
-            int c = base64.readResults(buf, 0, avail);
-            if (c > 0) {
-                out.write(buf, 0, c);
-            }
-        }
+        base64.drainTo(out);
         if (propagate) {
             out.flush();
         }

@@ -17,6 +17,8 @@
 
 package app.smallthings.email.legacy.mail.filter;
 
+import java.io.IOException;
+import java.io.OutputStream;
 import java.math.BigInteger;
 import java.nio.charset.Charset;
 
@@ -263,6 +265,31 @@ public class Base64 {
      */
     int avail() {
         return buf != null ? pos - readPos : 0;
+    }
+
+    /**
+     * Drain the current output directly to a synchronous stream. Detach before calling the sink so
+     * a failed write is never replayed and a reentrant write cannot overwrite the in-flight data.
+     */
+    void drainTo(OutputStream sink) throws IOException {
+        int available = avail();
+        if (available == 0) {
+            if (eof) buf = null;
+            return;
+        }
+
+        byte[] output = buf;
+        int offset = readPos;
+        buf = null;
+        pos = 0;
+        readPos = 0;
+        try {
+            sink.write(output, offset, available);
+        } finally {
+            // An ordinary 8 KiB attachment copy can produce up to 16 KiB of rounded codec storage.
+            // Leave larger, one-off writes and completed streams eligible for collection.
+            if (!eof && buf == null && output.length <= 16 * 1024) buf = output;
+        }
     }
 
     /** Doubles our buffer. */
