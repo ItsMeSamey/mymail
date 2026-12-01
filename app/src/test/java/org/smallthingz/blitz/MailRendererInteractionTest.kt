@@ -56,27 +56,38 @@ class MailRendererInteractionTest {
         val wire = checkNotNull(javaClass.getResourceAsStream("/reader/full-width-columns.bin")).use { it.readBytes() }
         val ctor = EmailHtmlView.Document::class.java.getDeclaredConstructor(ViewTree::class.java, Integer.TYPE)
         Robolectric.buildActivity(Activity::class.java).setup().use { owner ->
-            for (width in listOf(320, 480)) {
-                val view = EmailHtmlView(owner.get())
-                owner.get().setContentView(view)
-                val doc = ctor.apply { isAccessible = true }.newInstance(ViewTree.read(wire), width)
-                view.setDocument(doc, emptyMap())
-                view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
-                view.layout(0, 0, width, view.measuredHeight)
-                val tables = view.descendants.filterIsInstance<TableLayout>().toList()
-                assertThat(tables.size).isEqualTo(5)
-                val wrapper = tables[0].getChildAt(0) as TableRow
-                assertThat(wrapper.getChildAt(0).width).isEqualTo(width)
-                val row = tables[1].getChildAt(0) as TableRow
-                assertThat(row.getChildAt(0).width).isEqualTo(40)
-                assertThat(row.getChildAt(1).right).isEqualTo(width)
-                val spanning = tables[1].getChildAt(1) as TableRow
-                assertThat(spanning.getChildAt(0).width).isEqualTo(width)
-                assertThat(tables[2].isColumnStretchable(0)).isEqualTo(false)
-                assertThat(tables[3].width).isEqualTo(160)
-                assertThat(tables[3].isColumnStretchable(0)).isEqualTo(false)
-                assertThat(tables[4].isColumnStretchable(0)).isEqualTo(false)
-                assertThat(tables[4].isColumnStretchable(1)).isEqualTo(true)
+            val appInfo = owner.get().applicationInfo
+            val flags = appInfo.flags
+            try {
+                appInfo.flags = flags or android.content.pm.ApplicationInfo.FLAG_SUPPORTS_RTL
+                for (width in listOf(320, 480)) {
+                    val view = EmailHtmlView(owner.get())
+                    owner.get().setContentView(view)
+                    view.layoutDirection = View.LAYOUT_DIRECTION_LTR
+                    val doc = ctor.apply { isAccessible = true }.newInstance(ViewTree.read(wire), width)
+                    view.setDocument(doc, emptyMap())
+                    view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
+                    view.layout(0, 0, width, view.measuredHeight)
+                    val tables = view.descendants.filterIsInstance<TableLayout>().toList()
+                    assertThat(tables.size).isEqualTo(6)
+                    val wrapper = tables[0].getChildAt(0) as TableRow
+                    assertThat(wrapper.getChildAt(0).width).isEqualTo(width)
+                    val row = tables[1].getChildAt(0) as TableRow
+                    assertThat(row.getChildAt(0).width).isEqualTo(40)
+                    assertThat(row.getChildAt(1).right).isEqualTo(width)
+                    val spanning = tables[1].getChildAt(1) as TableRow
+                    assertThat(spanning.getChildAt(0).width).isEqualTo(width)
+                    assertThat(tables[2].isColumnStretchable(0)).isEqualTo(false)
+                    assertThat(tables[3].width).isEqualTo(160)
+                    assertThat(tables[3].isColumnStretchable(0)).isEqualTo(false)
+                    assertThat(tables[4].isColumnStretchable(0)).isEqualTo(false)
+                    assertThat(tables[4].isColumnStretchable(1)).isEqualTo(true)
+                    val rtl = tables[5].getChildAt(0) as TableRow
+                    assertThat(rtl.getChildAt(0).left).isEqualTo(width - 40)
+                    assertThat(rtl.getChildAt(1).left).isEqualTo(0)
+                }
+            } finally {
+                appInfo.flags = flags
             }
         }
     }
