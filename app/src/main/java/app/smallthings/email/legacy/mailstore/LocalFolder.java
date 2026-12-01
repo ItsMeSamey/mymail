@@ -632,7 +632,10 @@ public class LocalFolder {
                         "AND instr(',' || m.flags || ',', ',DRAFT,') = 0 " : "") +
                 "AND NOT EXISTS (SELECT 1 FROM messages other WHERE other.folder_id = m.folder_id " +
                 "AND other.uid = m.uid AND other.id != m.id) " +
-                "AND NOT EXISTS (SELECT 1 FROM message_parts child WHERE child.parent = p.id) LIMIT 1";
+                // A certified single root has no other member. Also reject a row owned by another
+                // root that names this part as its parent. Both lookups use child-only or root indexes.
+                "AND p.id > 0 AND NOT EXISTS (SELECT 1 FROM message_parts member WHERE member.root = p.id AND member.id != p.id) " +
+                "AND NOT EXISTS (SELECT 1 FROM message_parts child WHERE child.parent > 0 AND child.parent = p.id) LIMIT 1";
         String account = getAccountId().toString();
         String[] args = { Long.toString(databaseId), uid, account, account, firstMimeType, secondMimeType, Integer.toString(DataLocation.IN_DATABASE) };
         return localStore.getDatabase().execute(false, db -> {

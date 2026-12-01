@@ -544,6 +544,30 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun isolatedRootRejectsCrossRootParentAndDisconnectedRootMember() {
+        val folderId = remoteDrafts()
+        val folder = localStore.getFolder(folderId)
+        for (crossRoot in listOf(true, false)) {
+            val uid = "malformed-root-$crossRoot"
+            val original = mail("Bounded body").apply { setHeader("Content-Type", "text/html; charset=utf-8") }
+            store.saveRemoteMessage(folderId, uid, saveData.createSaveMessageData(original, MessageDownloadState.FULL, uid))
+            val root = kotlin.requireNotNull(folder.getSmallCachedReaderBody(uid, "text/html")).messagePartId
+            localStore.database.execute(true) { db ->
+                val other = root + 100_000
+                db.execSQL(
+                    "INSERT INTO message_parts (root, parent, type, seq, data_location) VALUES (?, ?, 0, 1, 0)",
+                    if (crossRoot) arrayOf<Any>(other, root) else arrayOf<Any>(root, other),
+                )
+            }
+            assertNull(folder.getSmallCachedHtmlForReader(uid))
+            assertNull(folder.getSmallCachedSwipeBody(uid))
+            assertNull(folder.getIdleInboxHtml(uid))
+            assertFalse(kotlin.requireNotNull(folder.getMessage(uid)).isSet(Flag.SEEN))
+        }
+        assertNoTransport()
+    }
+
+    @Test
     fun swipeSingleRootRejectsHeaderMismatchAndBoundViolationsBeforeFallback() {
         val folderId = remoteDrafts()
         val folder = localStore.getFolder(folderId)
