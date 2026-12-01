@@ -41,6 +41,7 @@ internal class ExtendedMessageDocument private constructor(
         private val dataImage = Regex("^data:image/(?:png|jpeg|gif|webp|avif);base64,", RegexOption.IGNORE_CASE)
 
         private const val MAX_IMAGE_HANDLES = 4096
+        private val canvasInk = Regex("#[0-9a-f]{8}")
         private const val POLICY = "default-src 'none'; img-src cid:; style-src 'unsafe-inline'; " +
             "base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'"
 
@@ -50,6 +51,7 @@ internal class ExtendedMessageDocument private constructor(
             val sources = mutableMapOf<String, String>()
             val handles = mutableMapOf<String, String>()
             val edits = java.util.TreeMap<Int, Pair<Int, String>>()
+            var imageEdits = 0
             var headStart = 0
             var rootTagEnd = -1
             val paper = ExtendedPaperCoverage()
@@ -70,7 +72,20 @@ internal class ExtendedMessageDocument private constructor(
                     if (element.normalName() == "head" && !element.sourceRange().isImplicit) {
                         headStart = element.sourceRange().endPos().coerceAtLeast(0)
                     }
-                    if (element.normalName() == "img" && edits.size < MAX_IMAGE_HANDLES) {
+                    if (element.hasAttr("data-email-reader-canvas-ink")) {
+                        val ink = element.attr("data-email-reader-canvas-ink")
+                        if (canvasInk.matches(ink)) {
+                            val declaration = "color:$ink !important"
+                            if (element.hasAttr("style")) {
+                                val value = element.attributes().sourceRange("style").valueRange()
+                                if (value.isTracked) edits[value.endPos()] = value.endPos() to ";$declaration"
+                            } else {
+                                val end = element.sourceRange().endPos() - 1
+                                if (end in html.indices && html[end] == '>') edits[end] = end to " style=\"$declaration\""
+                            }
+                        }
+                    }
+                    if (element.normalName() == "img" && imageEdits < MAX_IMAGE_HANDLES) {
                         val range = element.attributes().sourceRange("src").valueRange()
                         if (range.isTracked && range.endPos() > range.startPos()) {
                             val source = element.attr("src")
@@ -82,6 +97,7 @@ internal class ExtendedMessageDocument private constructor(
                                     "cid:$id-${sources.size}".also { sources[it] = source }
                                 }
                                 edits[range.startPos()] = range.endPos() to handle
+                                imageEdits++
                             }
                         }
                     }
@@ -91,9 +107,7 @@ internal class ExtendedMessageDocument private constructor(
             if (paper.ownsCanvas && rootTagEnd in html.indices && html[rootTagEnd] == '>') {
                 edits[rootTagEnd] = rootTagEnd to " data-email-extended-paper"
             }
-            val canvasInk = if (html.contains("data-email-reader-canvas-ink"))
-                "[data-email-reader-canvas-ink]{--smallthings-email-selected-canvas-ink:var(--smallthings-email-canvas-ink)}" else ""
-            val headers = "<meta http-equiv=\"Content-Security-Policy\" content=\"$POLICY\"><style>$canvasInk$readerCss</style>"
+            val headers = "<meta http-equiv=\"Content-Security-Policy\" content=\"$POLICY\"><style>$readerCss</style>"
             edits[headStart] = headStart to headers
             val projected = buildString(html.length + headers.length) {
                 var offset = 0

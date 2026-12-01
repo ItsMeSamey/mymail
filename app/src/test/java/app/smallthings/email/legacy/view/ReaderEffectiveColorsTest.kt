@@ -99,7 +99,9 @@ class ReaderEffectiveColorsTest {
             val projected = NativeReaderProjection(html, scheme, true, "--quote").layoutSource()
             val rich = ExtendedMessageDocument.prepare(projected).html
             assertThat(Jsoup.parse(rich).selectFirst("td")!!.hasAttr("data-email-reader-canvas-ink")).isTrue()
-            assertThat(rich.contains("--smallthings-email-selected-canvas-ink:var(")).isTrue()
+            val selectedInk = lastColor(Jsoup.parse(rich).selectFirst("td")!!, "color")
+            assertThat(ColorUtils.calculateContrast(selectedInk, 0xff121212.toInt()) >= 4.5).isTrue()
+            assertThat(lastColor(Jsoup.parse(projected).selectFirst("td")!!, "color") == selectedInk).isFalse()
             val original = NativeReaderProjection(html, scheme, true, "--quote", true).layoutSource()
             assertThat(ExtendedMessageDocument.prepare(original).html.contains("data-email-reader-canvas-ink")).isFalse()
             val opaque = html.replace("<table>", "<table style='background:#121212'>")

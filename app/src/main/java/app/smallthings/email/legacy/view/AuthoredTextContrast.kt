@@ -26,12 +26,9 @@ internal object AuthoredTextContrast {
             if (hideFromAccessibility) el.attr("aria-hidden", "true").attr("inert", "")
             val paint = buildString {
                 if (bg != null) append(";background-color:").append(css(bg)).append(" !important")
-                if (extendedInk != null && fg != null) {
-                    el.attr("data-email-reader-canvas-ink", "")
-                    append(";--smallthings-email-canvas-ink:").append(css(extendedInk))
-                    append(";color:var(--smallthings-email-selected-canvas-ink,").append(css(fg)).append(") !important")
-                } else if (fg != null) append(";color:").append(css(fg)).append(" !important")
+                if (fg != null) append(";color:").append(css(fg)).append(" !important")
             }
+            if (extendedInk != null) el.attr("data-email-reader-canvas-ink", css(extendedInk))
             if (paint.isNotEmpty()) el.attr("style", el.attr("style") + paint)
             if (textBacking != null) for (text in el.textNodes().filterNot { it.isBlank }) {
                 val span = Element("span").attr("style", "background-color:" + css(textBacking) + " !important;color:inherit")
@@ -201,7 +198,7 @@ internal object AuthoredTextContrast {
             } else null
             val fillEdit = when { paper -> surface; matte -> if (dark) 0xffffffff.toInt() else 0xff171717.toInt(); else -> null }
             if (fillEdit != null || needsInk || backing != null || extendedInk != null) {
-                val applied = if (needsInk || backing != null || extendedInk != null) effective else null
+                val applied = if (needsInk || backing != null) effective else null
                 edits += Edit(el, fillEdit, applied, backing, extendedInk)
             }
             contexts[el] = Context(bg, raw, if (needsInk || backing != null) effective else old, vars,
