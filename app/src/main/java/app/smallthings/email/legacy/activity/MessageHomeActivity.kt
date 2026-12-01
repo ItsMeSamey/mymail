@@ -908,10 +908,15 @@ open class MessageHomeActivity :
         readerWarmup = ReaderWarmup.DONE
         stopObservingReaderWarmup()
         readerBodyPool.warm()
-        if (displayMode == DisplayMode.MESSAGE_LIST) {
+        val current = search ?: return
+        val inbox = current.unifiedFolderRole == FolderRole.INBOX || (singleFolderMode &&
+            account?.inboxFolderId?.let { it == current.getFolderIdAtIndexOrNull(0) } == true)
+        if (inbox && displayMode == DisplayMode.MESSAGE_LIST && !current.isManualSearch && isSearchViewCollapsed()) {
+            ReaderOpenQaTrace.markContext("idle-reader-shell-inflate-start")
             val context = ContextThemeWrapper(this, themeManager.messageViewThemeResourceId)
             idleReaderShell = LayoutInflater.from(context)
                 .inflateWithNativeTextColors(R.layout.message, FrameLayout(this), false) as MessageTopView
+            ReaderOpenQaTrace.markContext("idle-reader-shell-inflate-complete")
         }
     }
 

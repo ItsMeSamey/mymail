@@ -8,6 +8,10 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewTreeObserver
+import androidx.core.view.descendants
+import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
+import app.smallthings.email.feature.search.legacy.LocalMessageSearch
+import app.smallthings.email.feature.mail.folder.FolderRole
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -114,10 +118,21 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
 
     @Test fun firstSelectedReaderMayClaimOneUnboundIdleShell() = fixture { home, _ ->
         home.setMode(DisplayMode.MESSAGE_LIST)
-        assertTrue(home.queueIfIdle())
-        home.drainQueuedWarmup()
+        ReflectionHelpers.setField(home, "search", LocalMessageSearch.createUnifiedSearch(FolderRole.INBOX))
+        val inbox = ReflectionHelpers.getField<MessageListFragment>(home, "messageListFragment")
+        whenever(inbox.isSearchViewCollapsed()).thenReturn(true)
+        val events = mutableMapOf<String, Long>()
+        ReaderOpenQaTrace.observeForQa { _, phase, _, _, time -> events[phase] = time }
+        try {
+            assertTrue(home.queueIfIdle())
+            home.drainQueuedWarmup()
+        } finally {
+            ReaderOpenQaTrace.observeForQa(null)
+        }
         val theme = org.koin.core.context.GlobalContext.get().get<ThemeManager>()
         val shell = checkNotNull(home.takeIdleReaderShell(theme.messageViewThemeResourceId))
+        val elapsedNs = events.getValue("idle-reader-shell-inflate-complete") - events.getValue("idle-reader-shell-inflate-start")
+        println("Idle shell retained ${shell.descendants.count() + 1} views, host inflation ${elapsedNs / 1_000_000.0} ms")
         assertNull(shell.parent)
         assertFalse(shell.isAttachedToWindow)
         assertEquals(View.GONE, shell.findViewById<View>(R.id.header_container).visibility)
