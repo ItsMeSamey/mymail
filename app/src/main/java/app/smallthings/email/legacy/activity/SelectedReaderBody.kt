@@ -42,7 +42,8 @@ internal class SelectedReaderBody(private val reference: MessageReference, priva
         val owner = extractor.beginReaderDocument(message, generation) ?: return false
         val policy = extractor.readerDisplayPolicy()
         val info = extractor.extractMessageForView(message, null, false, owner)
-        if (!isCurrent() || info.message !== message || info.text == null || info.cryptoResultAnnotation != null ||
+        if (!isCurrent() || info.message !== message || (info.text?.length ?: return false) > 65_536 ||
+            info.cryptoResultAnnotation != null ||
             !info.attachments.isNullOrEmpty() || policy != extractor.readerDisplayPolicy()) return false
         ready = Ready(account, checkNotNull(message.readerBodyStamp), body, policy, info)
         return true

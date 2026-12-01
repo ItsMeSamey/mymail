@@ -121,6 +121,27 @@ class SelectedReaderBodyTest : LegacyUiRobolectricTest() {
             val changedSettings = ready()
             whenever(factories.create(settings)).thenReturn(processor("<meta name=fixture content=changed>"))
             assertThat(changedSettings.first.take(changedSettings.second, account, extractors.create(settings), false)).isNull()
+            fun rejectPart(uid: String, part: String, state: MessageDownloadState) {
+                val other = MessageReference(id, folderId, uid)
+                val mime = MimeMessage.parseMimeMessage(("From: Fixture <sender@example.invalid>\r\n" +
+                    "Subject: Offline fixture\r\nMIME-Version: 1.0\r\n" + part).byteInputStream(), false)
+                storage.getMessageStore(id).saveRemoteMessage(folderId, uid, data.createSaveMessageData(mime, state))
+                val before = phases.count { it == "selected-decode-prepared" }
+                val ticket = factory.selectedReaderRead(other, cache.currentGeneration(), SelectedReaderPreparation(), trace) {
+                    checkNotNull(folder.getReaderMessage(uid)).also { check(folder.fetchReaderBody(it)) }
+                }
+                worker.submit(ticket).get(5, TimeUnit.SECONDS)
+                assertThat(phases.count { it == "selected-decode-prepared" } == before).isTrue()
+                assertThat(checkNotNull(ticket.selectedBody).take(ticket.get(), account, extractors.create(settings), false)).isNull()
+            }
+            val plainHeader = "Content-Type: text/plain; charset=utf-8\r\n\r\n"
+            rejectPart("2", plainHeader + "Only partial", MessageDownloadState.PARTIAL)
+            rejectPart("3", plainHeader + "x".repeat(16_385), MessageDownloadState.FULL)
+            rejectPart("4", plainHeader + "-----BEGIN PGP MESSAGE-----\r\n\r\nZm9v\r\n-----END PGP MESSAGE-----",
+                MessageDownloadState.FULL)
+            rejectPart("5", "Content-Type: multipart/mixed; boundary=pair\r\n\r\n" +
+                "--pair\r\n" + plainHeader + "Body\r\n--pair\r\nContent-Type: application/octet-stream\r\n" +
+                "Content-Disposition: attachment; filename=fixture.bin\r\n\r\nabc\r\n--pair--", MessageDownloadState.FULL)
             val retired = ready()
             cache.clear()
             assertThat(retired.first.take(retired.second, account, extractors.create(settings), false)).isNull()
