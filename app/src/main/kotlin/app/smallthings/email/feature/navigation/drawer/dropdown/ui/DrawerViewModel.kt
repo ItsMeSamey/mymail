@@ -6,11 +6,9 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -63,15 +61,8 @@ internal class DrawerViewModel(
         }
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun loadAccounts() {
-        state.map { it.config.showUnifiedFolders }
-            .distinctUntilChanged()
-            .flatMapLatest { showUnifiedFolders ->
-                getDisplayAccounts(showUnifiedFolders)
-            }.collectLatest { accounts ->
-                updateAccounts(accounts)
-            }
+        getDisplayAccounts().collectLatest(::updateAccounts)
     }
 
     private fun updateAccounts(accounts: List<DisplayAccount>) {

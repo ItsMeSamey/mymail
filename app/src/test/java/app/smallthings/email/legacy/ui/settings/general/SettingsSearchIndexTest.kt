@@ -58,6 +58,7 @@ class SettingsSearchIndexTest {
         assertTrue(theme.breadcrumbs.isNotEmpty())
         assertFalse(index.entries.any { it.key == "display_preferences" })
         assertFalse(index.entries.any { it.key == "global_preferences" })
+        assertFalse(index.entries.any { it.key == "show_unified_inbox" || it.key == "accountlist_preferences" })
         assertFalse(index.entries.any { it.key == "quiet_time_starts" || it.key == "quiet_time_ends" })
         assertFalse(index.entries.any {
             it.key in setOf("show_starred_count", "messagelist_stars", "messageview_fixedwidth_font", "messageview_body_content_type")

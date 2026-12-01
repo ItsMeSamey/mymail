@@ -38,7 +38,6 @@ internal val appCommonFeatureAccountModule = module {
             localKeyStoreManager = get(),
             accountManager = get(),
             accountRepository = get(),
-            unifiedInboxConfigurator = get(),
             avatarImageRepository = get(),
             messageStoreManager = get(),
             mailSyncWorkerManager = get(),

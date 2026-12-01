@@ -17,7 +17,6 @@ import org.mockito.kotlin.whenever
 class SettingsImporterPrivacyInitializationTest : LegacyMailRobolectricTest() {
     private val accountManager = mock<LegacyAccountManager>()
     private val generalSettingsWriter = mock<GeneralSettingsWriter>()
-    private val unifiedInboxConfigurator = mock<UnifiedInboxConfigurator>()
     private val accountSettingsWriter = AccountSettingsWriter(
         accountManager = accountManager,
         importedAccountPublisher = mock(),
@@ -51,7 +50,6 @@ class SettingsImporterPrivacyInitializationTest : LegacyMailRobolectricTest() {
         }.isInstanceOf<SettingsImportExportException>()
 
         verify(generalSettingsWriter, never()).write(any())
-        verify(unifiedInboxConfigurator, never()).configureUnifiedInbox()
     }
 
     private fun importer() = SettingsImporter(
@@ -62,7 +60,6 @@ class SettingsImporterPrivacyInitializationTest : LegacyMailRobolectricTest() {
         accountSettingsUpgrader = get(),
         generalSettingsWriter = generalSettingsWriter,
         accountSettingsWriter = accountSettingsWriter,
-        unifiedInboxConfigurator = unifiedInboxConfigurator,
     )
 
     private fun globalSettingsInput() = """

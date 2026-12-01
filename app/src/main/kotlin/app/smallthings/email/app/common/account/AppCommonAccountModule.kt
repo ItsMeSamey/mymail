@@ -124,7 +124,6 @@ internal val appCommonAccountModule = module {
             backendManager = get(),
             deletePolicyProvider = get(),
             avatarMonogramCreator = get(),
-            unifiedInboxConfigurator = get(),
             accountDefaultsProvider = get(),
             featureFlagProvider = get(),
             getFolderIdsForTypeUseCase = get(),

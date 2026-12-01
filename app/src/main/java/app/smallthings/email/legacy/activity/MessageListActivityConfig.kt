@@ -10,7 +10,6 @@ import app.smallthings.email.core.preference.display.visualSettings.message.list
 
 data class MessageListActivityConfig(
     val appTheme: AppTheme,
-    val isShowUnifiedInbox: Boolean,
     val isShowMessageListStars: Boolean,
     val isShowCorrespondentNames: Boolean,
     val isMessageListSenderAboveSubject: Boolean,
@@ -48,7 +47,6 @@ data class MessageListActivityConfig(
             val messageListPreferences = settings.display.visualSettings.messageListSettings
             return MessageListActivityConfig(
                 appTheme = settings.display.coreSettings.appTheme,
-                isShowUnifiedInbox = settings.display.inboxSettings.isShowUnifiedInbox,
                 isShowMessageListStars = settings.display.inboxSettings.isShowMessageListStars,
                 isShowCorrespondentNames = messageListPreferences.isShowCorrespondentNames,
                 isMessageListSenderAboveSubject = settings.display.inboxSettings.isMessageListSenderAboveSubject,

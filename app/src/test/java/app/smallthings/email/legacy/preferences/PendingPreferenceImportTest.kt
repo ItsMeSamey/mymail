@@ -21,20 +21,28 @@ import org.junit.Test
 
 class PendingPreferenceImportTest : LegacyMailRobolectricTest() {
     @Test
+    fun oldBackupCannotDisableUnifiedInbox() = runTest {
+        val fixture = admissionFixture()
+        fixture.storage.createStorageEditor().putBoolean("showUnifiedInbox", false).commit()
+        assertTrue(fixture.importer().write(mapOf("showUnifiedInbox" to false)))
+        assertEquals("true", fixture.storage.values["showUnifiedInbox"])
+    }
+
+    @Test
     fun sameKeyImportSupersedesOlderEditAndKeepsDisjointEditInSameSection() = runTest {
         val fixture = admissionFixture()
         val initial = fixture.inbox.getConfig()
         fixture.inbox.update {
-            it.copy(isShowUnifiedInbox = !it.isShowUnifiedInbox, isThreadedViewEnabled = !it.isThreadedViewEnabled)
+            it.copy(isMessageListSenderAboveSubject = !it.isMessageListSenderAboveSubject, isThreadedViewEnabled = !it.isThreadedViewEnabled)
         }
 
-        assertTrue(fixture.importer().write(mapOf("showUnifiedInbox" to initial.isShowUnifiedInbox)))
+        assertTrue(fixture.importer().write(mapOf("messageListSenderAboveSubject" to initial.isMessageListSenderAboveSubject)))
         val expected = initial.copy(isThreadedViewEnabled = !initial.isThreadedViewEnabled)
         assertEquals(expected, fixture.inbox.getConfig())
 
         testScheduler.runCurrent()
         assertEquals(expected, fixture.persistedInbox())
-        assertEquals(initial.isShowUnifiedInbox.toString(), fixture.storage.values["showUnifiedInbox"])
+        assertEquals(initial.isMessageListSenderAboveSubject.toString(), fixture.storage.values["messageListSenderAboveSubject"])
     }
 
     @Test
@@ -81,12 +89,12 @@ class PendingPreferenceImportTest : LegacyMailRobolectricTest() {
         fixture.manager.update { snapshot ->
             assertTrue(fixture.importer().write(mapOf("threadedView" to !initial.isThreadedViewEnabled)))
             snapshot.copy(display = snapshot.display.copy(inboxSettings = snapshot.display.inboxSettings.copy(
-                isShowUnifiedInbox = !initial.isShowUnifiedInbox,
+                isMessageListSenderAboveSubject = !initial.isMessageListSenderAboveSubject,
             )))
         }
 
         val expected = initial.copy(
-            isShowUnifiedInbox = !initial.isShowUnifiedInbox,
+            isMessageListSenderAboveSubject = !initial.isMessageListSenderAboveSubject,
             isThreadedViewEnabled = !initial.isThreadedViewEnabled,
         )
         assertEquals(expected, fixture.manager.getConfig().display.inboxSettings)
@@ -101,11 +109,11 @@ class PendingPreferenceImportTest : LegacyMailRobolectricTest() {
 
         fixture.inbox.update { snapshot ->
             assertTrue(fixture.importer().write(mapOf("threadedView" to !initial.isThreadedViewEnabled)))
-            snapshot.copy(isShowUnifiedInbox = !snapshot.isShowUnifiedInbox)
+            snapshot.copy(isMessageListSenderAboveSubject = !snapshot.isMessageListSenderAboveSubject)
         }
 
         val expected = initial.copy(
-            isShowUnifiedInbox = !initial.isShowUnifiedInbox,
+            isMessageListSenderAboveSubject = !initial.isMessageListSenderAboveSubject,
             isThreadedViewEnabled = !initial.isThreadedViewEnabled,
         )
         assertEquals(expected, fixture.inbox.getConfig())
@@ -116,28 +124,28 @@ class PendingPreferenceImportTest : LegacyMailRobolectricTest() {
     @Test
     fun repeatingTheSameAggregateEditRetriesAfterAFailedCommit() = runTest {
         val fixture = admissionFixture()
-        val desired = !fixture.inbox.getConfig().isShowUnifiedInbox
+        val desired = !fixture.inbox.getConfig().isMessageListSenderAboveSubject
 
         fixture.storage.commitSucceeds = false
         fixture.manager.update { snapshot ->
             snapshot.copy(display = snapshot.display.copy(inboxSettings = snapshot.display.inboxSettings.copy(
-                isShowUnifiedInbox = desired,
+                isMessageListSenderAboveSubject = desired,
             )))
         }
         testScheduler.runCurrent()
-        assertEquals(desired, fixture.inbox.getConfig().isShowUnifiedInbox)
-        assertEquals(null, fixture.storage.values["showUnifiedInbox"])
+        assertEquals(desired, fixture.inbox.getConfig().isMessageListSenderAboveSubject)
+        assertEquals(null, fixture.storage.values["messageListSenderAboveSubject"])
 
         fixture.storage.commitSucceeds = true
         fixture.manager.update { snapshot ->
             snapshot.copy(display = snapshot.display.copy(inboxSettings = snapshot.display.inboxSettings.copy(
-                isShowUnifiedInbox = desired,
+                isMessageListSenderAboveSubject = desired,
             )))
         }
-        assertEquals(null, fixture.storage.values["showUnifiedInbox"])
+        assertEquals(null, fixture.storage.values["messageListSenderAboveSubject"])
         testScheduler.runCurrent()
-        assertEquals(desired, fixture.persistedInbox().isShowUnifiedInbox)
-        assertEquals(desired.toString(), fixture.storage.values["showUnifiedInbox"])
+        assertEquals(desired, fixture.persistedInbox().isMessageListSenderAboveSubject)
+        assertEquals(desired.toString(), fixture.storage.values["messageListSenderAboveSubject"])
     }
 
     @Test

@@ -57,9 +57,17 @@ class DefaultGetDefaultAccountIdTest {
         assertThat(result).isEqualTo(firstAccountId)
     }
 
+    @Test
+    fun `default skips an unfinished first account and is absent during onboarding`() {
+        val pending = createLegacyAccount(AccountIdFactory.create()).copy(isFinishedSetup = false)
+        val ready = createLegacyAccount(AccountIdFactory.create())
+        assertThat(DefaultGetDefaultAccountId(FakeLegacyAccountManager(listOf(pending)))()).isNull()
+        assertThat(DefaultGetDefaultAccountId(FakeLegacyAccountManager(listOf(pending, ready)))()).isEqualTo(ready.id)
+    }
+
     private companion object {
         fun createLegacyAccount(id: AccountId): LegacyAccount {
-            return FakeData.legacyAccount.copy(id = id)
+            return FakeData.legacyAccount.copy(id = id, isFinishedSetup = true)
         }
     }
 }

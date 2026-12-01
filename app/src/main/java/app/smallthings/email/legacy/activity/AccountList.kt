@@ -19,7 +19,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
-import app.smallthings.email.core.preference.GeneralSettingsManager
 import app.smallthings.email.feature.search.legacy.SearchAccount
 import org.koin.android.ext.android.inject
 
@@ -32,8 +31,6 @@ import org.koin.android.ext.android.inject
 abstract class AccountList : BaseListActivity(), OnItemClickListener {
 
     private val coreResourceProvider: CoreResourceProvider by inject()
-
-    private val generalSettingsManager: GeneralSettingsManager by inject()
 
     private val accountManager: LegacyAccountManager by inject()
 
@@ -64,7 +61,7 @@ abstract class AccountList : BaseListActivity(), OnItemClickListener {
      */
     private suspend fun loadAccounts() {
         val accounts = withContext(Dispatchers.IO) {
-            accountManager.findAll()
+            accountManager.findAll().filter { it.isFinishedSetup }
         }
 
         populateListView(accounts)
@@ -79,7 +76,7 @@ abstract class AccountList : BaseListActivity(), OnItemClickListener {
     private fun populateListView(realAccounts: List<LegacyAccount>) {
         val accounts: MutableList<Any> = ArrayList()
 
-        if (generalSettingsManager.getConfig().display.inboxSettings.isShowUnifiedInbox) {
+        if (realAccounts.isNotEmpty()) {
             val unifiedInboxAccount = SearchAccount.createUnifiedInboxSearch(
                 title = coreResourceProvider.unifiedInboxTitle(),
                 detail = coreResourceProvider.unifiedInboxDetail(),

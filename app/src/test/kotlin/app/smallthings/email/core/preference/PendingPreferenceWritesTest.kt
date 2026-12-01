@@ -150,8 +150,8 @@ class PendingPreferenceWritesTest {
         verify(debug, "enableDebugLogging", (!debug.getConfig().isDebugLoggingEnabled).toString()) {
             it.copy(isDebugLoggingEnabled = !it.isDebugLoggingEnabled)
         }
-        verify(inbox, "showUnifiedInbox", (!inbox.getConfig().isShowUnifiedInbox).toString()) {
-            it.copy(isShowUnifiedInbox = !it.isShowUnifiedInbox)
+        verify(inbox, "messageListSenderAboveSubject", (!inbox.getConfig().isMessageListSenderAboveSubject).toString()) {
+            it.copy(isMessageListSenderAboveSubject = !it.isMessageListSenderAboveSubject)
         }
         verify(misc, "showRecentChanges", (!misc.getConfig().showRecentChanges).toString()) {
             it.copy(showRecentChanges = !it.showRecentChanges)

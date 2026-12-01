@@ -7,7 +7,6 @@ import app.smallthings.email.legacy.backend.BackendManager
 import app.smallthings.email.legacy.controller.MessagingController
 import app.smallthings.email.legacy.job.MailSyncWorkerManager
 import app.smallthings.email.legacy.mailstore.LocalStoreProvider
-import app.smallthings.email.legacy.preferences.UnifiedInboxConfigurator
 import java.util.UUID
 import java.util.concurrent.ExecutionException
 import kotlinx.coroutines.runBlocking
@@ -31,7 +30,6 @@ class AccountRemover(
     private val localKeyStoreManager: LocalKeyStoreManager,
     private val accountManager: LegacyAccountManager,
     private val accountRepository: AccountRepository,
-    private val unifiedInboxConfigurator: UnifiedInboxConfigurator,
     private val avatarImageRepository: AvatarImageRepository,
     private val messageStoreManager: MessageStoreManager,
     private val mailSyncWorkerManager: MailSyncWorkerManager,
@@ -106,7 +104,6 @@ class AccountRemover(
         removeCertificates(account)
         accountRepository.delete(accountId)
         Core.reconcileComponentsAfterRemoval()
-        unifiedInboxConfigurator.configureUnifiedInbox()
 
         logger.verbose(TAG) { "Finished removing account '$accountId'." }
     }

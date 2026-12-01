@@ -90,12 +90,12 @@ class GeneralSettingsThemeOrderingTest : RobolectricTest() {
     fun globalUpdatesPreserveDistinctChangesAndLastValueBeforeDiskRuns() = runTest {
         val fixture = admissionFixture()
         val initial = fixture.manager.getConfig().display.inboxSettings
-        val showUnified = !initial.isShowUnifiedInbox
+        val senderAbove = !initial.isMessageListSenderAboveSubject
         val threadedView = !initial.isThreadedViewEnabled
 
         fixture.manager.update { current ->
             current.copy(display = current.display.copy(inboxSettings = current.display.inboxSettings.copy(
-                isShowUnifiedInbox = showUnified,
+                isMessageListSenderAboveSubject = senderAbove,
             )))
         }
         fixture.manager.update { current ->
@@ -103,19 +103,19 @@ class GeneralSettingsThemeOrderingTest : RobolectricTest() {
                 isThreadedViewEnabled = threadedView,
             )))
         }
-        assertEquals(initial.copy(isShowUnifiedInbox = showUnified, isThreadedViewEnabled = threadedView),
+        assertEquals(initial.copy(isMessageListSenderAboveSubject = senderAbove, isThreadedViewEnabled = threadedView),
             fixture.manager.getConfig().display.inboxSettings)
 
         fixture.manager.update { current ->
             current.copy(display = current.display.copy(inboxSettings = current.display.inboxSettings.copy(
-                isShowUnifiedInbox = initial.isShowUnifiedInbox,
+                isMessageListSenderAboveSubject = initial.isMessageListSenderAboveSubject,
             )))
         }
         assertTrue(fixture.storage.values.isEmpty())
 
         testScheduler.runCurrent()
 
-        assertEquals(initial.isShowUnifiedInbox.toString(), fixture.storage.values["showUnifiedInbox"])
+        assertEquals(initial.isMessageListSenderAboveSubject.toString(), fixture.storage.values["messageListSenderAboveSubject"])
         assertEquals(threadedView.toString(), fixture.storage.values["isThreadedViewEnabled"])
         assertEquals(initial.copy(isThreadedViewEnabled = threadedView),
             fixture.manager.getConfigFlow().first().display.inboxSettings)
@@ -162,11 +162,11 @@ class GeneralSettingsThemeOrderingTest : RobolectricTest() {
     fun queuedGlobalUpdateLeavesKeyedImportInAnotherScopeIntact() = runTest {
         val fixture = admissionFixture()
         val initial = fixture.manager.getConfig()
-        val showUnified = !initial.display.inboxSettings.isShowUnifiedInbox
+        val senderAbove = !initial.display.inboxSettings.isMessageListSenderAboveSubject
         val confirmDelete = !initial.interaction.isConfirmDelete
         fixture.manager.update { current ->
             current.copy(display = current.display.copy(inboxSettings = current.display.inboxSettings.copy(
-                isShowUnifiedInbox = showUnified,
+                isMessageListSenderAboveSubject = senderAbove,
             )))
         }
         // An independent editor can announce a keyed change while a typed write is pending.
@@ -177,11 +177,11 @@ class GeneralSettingsThemeOrderingTest : RobolectricTest() {
         assertTrue(editor.commit())
         changes.keys.map(::getPreferenceScope).distinct().forEach(fixture.broker::publish)
 
-        assertEquals(showUnified, fixture.manager.getConfig().display.inboxSettings.isShowUnifiedInbox)
+        assertEquals(senderAbove, fixture.manager.getConfig().display.inboxSettings.isMessageListSenderAboveSubject)
         assertEquals(confirmDelete, fixture.manager.getConfig().interaction.isConfirmDelete)
         testScheduler.runCurrent()
 
-        assertEquals(showUnified.toString(), fixture.storage.values["showUnifiedInbox"])
+        assertEquals(senderAbove.toString(), fixture.storage.values["messageListSenderAboveSubject"])
         assertEquals(confirmDelete.toString(), fixture.storage.values["confirmDelete"])
         assertEquals(confirmDelete, fixture.manager.getConfigFlow().first().interaction.isConfirmDelete)
     }
@@ -190,19 +190,19 @@ class GeneralSettingsThemeOrderingTest : RobolectricTest() {
     fun brokerRefreshReadsIndependentEditsAndOverlaysPendingKeysFromSameSection() = runTest {
         val fixture = admissionFixture()
         val initial = fixture.inbox.getConfig()
-        val showUnified = !initial.isShowUnifiedInbox
+        val senderAbove = !initial.isMessageListSenderAboveSubject
         val threadedView = !initial.isThreadedViewEnabled
-        fixture.inbox.save(initial.copy(isShowUnifiedInbox = showUnified))
+        fixture.inbox.save(initial.copy(isMessageListSenderAboveSubject = senderAbove))
 
         assertTrue(fixture.storage.createStorageEditor().putBoolean("isThreadedViewEnabled", threadedView).commit())
         fixture.broker.publish(getPreferenceScope("isThreadedViewEnabled"))
         assertEquals(
-            initial.copy(isShowUnifiedInbox = showUnified, isThreadedViewEnabled = threadedView),
+            initial.copy(isMessageListSenderAboveSubject = senderAbove, isThreadedViewEnabled = threadedView),
             fixture.inbox.getConfig(),
         )
 
         testScheduler.runCurrent()
-        assertEquals(showUnified.toString(), fixture.storage.values["showUnifiedInbox"])
+        assertEquals(senderAbove.toString(), fixture.storage.values["messageListSenderAboveSubject"])
         assertEquals(threadedView.toString(), fixture.storage.values["isThreadedViewEnabled"])
     }
 

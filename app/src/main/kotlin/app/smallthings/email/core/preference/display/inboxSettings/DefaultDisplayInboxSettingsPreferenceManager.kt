@@ -69,15 +69,10 @@ class DefaultDisplayInboxSettingsPreferenceManager(
             DisplayInboxSettingKey.ThreadViewEnabled.value,
             config.isThreadedViewEnabled,
         )
-        storageEditor.putBoolean(DisplayInboxSettingKey.ShowUnifiedInbox.value, config.isShowUnifiedInbox)
         storageEditor.putBoolean(DisplayInboxSettingKey.ShowStarCount.value, config.isShowStarredCount)
     }
 
     private fun loadConfig(storage: Storage = writes.snapshot()): DisplayInboxSettings = DisplayInboxSettings(
-        isShowUnifiedInbox = storage.getBoolean(
-            DisplayInboxSettingKey.ShowUnifiedInbox.value,
-            DISPLAY_SETTINGS_DEFAULT_IS_SHOW_UNIFIED_INBOX,
-        ),
         isShowComposeButtonOnMessageList = storage.getBoolean(
             DisplayInboxSettingKey.ShowComposeButtonOnMessageList.value,
             DISPLAY_SETTINGS_DEFAULT_IS_SHOW_COMPOSE_BUTTON_ON_MESSAGE_LIST,

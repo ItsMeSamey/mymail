@@ -19,7 +19,6 @@ class DefaultDrawerConfigManagerTest {
     fun activeDrawerTracksPreferencesAndReopenedDrawerReadsCurrentValues() = runTest {
         val inbox = MutableStateFlow(DisplayInboxSettings(
             isShowStarredCount = true,
-            isShowUnifiedInbox = false,
             isMessageListSenderAboveSubject = false,
         ))
         val visual = MutableStateFlow(DisplayVisualSettings(drawerExpandAllFolder = false))
@@ -36,24 +35,21 @@ class DefaultDrawerConfigManagerTest {
                 override fun saveVisualSettings(config: DisplayVisualSettings) = save(config)
             },
         )
-        val initial = DrawerConfig(showStarredCount = false, showUnifiedFolders = false, expandAllFolder = false)
+        val initial = DrawerConfig(showStarredCount = false, expandAllFolder = false)
         val starred = initial.copy(showStarredCount = true)
         assertEquals(starred, manager.getConfig())
         inbox.value = inbox.value.copy(isShowStarredCount = false)
         val observed = mutableListOf<DrawerConfig>()
         val collection = backgroundScope.launch { manager.getConfigFlow().toList(observed) }
         testScheduler.runCurrent()
-        val unified = starred.copy(showUnifiedFolders = true)
-        val expanded = unified.copy(expandAllFolder = true)
+        val expanded = starred.copy(expandAllFolder = true)
         inbox.value = inbox.value.copy(isShowStarredCount = true)
-        testScheduler.runCurrent()
-        inbox.value = inbox.value.copy(isShowUnifiedInbox = true)
         testScheduler.runCurrent()
         visual.value = visual.value.copy(drawerExpandAllFolder = true)
         testScheduler.runCurrent()
         inbox.value = inbox.value.copy(isMessageListSenderAboveSubject = true)
         testScheduler.runCurrent()
-        assertEquals(listOf(initial, starred, unified, expanded), observed)
+        assertEquals(listOf(initial, starred, expanded), observed)
 
         collection.cancelAndJoin()
         assertEquals(0, inbox.subscriptionCount.value)

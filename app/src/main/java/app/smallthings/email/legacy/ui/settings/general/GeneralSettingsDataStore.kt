@@ -37,7 +37,6 @@ class GeneralSettingsDataStore(
         val visualSettings = config.display.visualSettings
         val messageListSettings = visualSettings.messageListSettings
         return when (key) {
-            "show_unified_inbox" -> inboxSettings.isShowUnifiedInbox
             "messagelist_show_correspondent_names" -> messageListSettings.isShowCorrespondentNames
             "messagelist_sender_above_subject" -> inboxSettings.isMessageListSenderAboveSubject
             "messagelist_show_contact_name" -> messageListSettings.isShowContactName
@@ -57,7 +56,6 @@ class GeneralSettingsDataStore(
     override fun putBoolean(key: String, value: Boolean) {
         when (key) {
             "drawerExpandAllFolder" -> setDrawerExpandAllFolder(drawerExpandAllFolder = value)
-            "show_unified_inbox" -> setIsShowUnifiedInbox(value)
             "messagelist_show_correspondent_names" -> setIsShowCorrespondentNames(isShowCorrespondentNames = value)
             "messagelist_sender_above_subject" -> setIsMessageListSenderAboveSubject(
                 isMessageListSenderAboveSubject = value,
@@ -287,19 +285,6 @@ class GeneralSettingsDataStore(
                 display = settings.display.copy(
                     coreSettings = settings.display.coreSettings.copy(
                         splitViewMode = mode,
-                    ),
-                ),
-            )
-        }
-    }
-
-    private fun setIsShowUnifiedInbox(isShowUnifiedInbox: Boolean) {
-        skipSaveSettings = true
-        generalSettingsManager.update { settings ->
-            settings.copy(
-                display = settings.display.copy(
-                    inboxSettings = settings.display.inboxSettings.copy(
-                        isShowUnifiedInbox = isShowUnifiedInbox,
                     ),
                 ),
             )

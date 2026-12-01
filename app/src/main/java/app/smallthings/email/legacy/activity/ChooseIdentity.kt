@@ -75,12 +75,10 @@ open class ChooseIdentity : BaseListActivity() {
         rowAdapter.setNotifyOnChange(false)
         rowAdapter.clear()
         rowAdapter.addAll(identities.mapIndexed { index, identity ->
-            val label = identityFormatter.getDisplayName(identity)
-            val email = identity.email?.takeIf(String::isNotBlank)
-            val title = identity.description?.takeIf(String::isNotBlank)
-                ?: identity.name?.takeIf { email != null && it.isNotBlank() }
-                ?: label
-            IdentityItem(index, identity, label, title, email?.takeUnless { it == title })
+            val address = identityFormatter.getDisplayName(identity).ifEmpty {
+                getString(R.string.account_setup_auto_discovery_validation_error_email_address_required)
+            }
+            IdentityItem(index, identity, address)
         })
         rowAdapter.filter.filter(filter)
     }
@@ -107,11 +105,9 @@ open class ChooseIdentity : BaseListActivity() {
     private data class IdentityItem(
         val index: Int,
         val identity: Identity,
-        val filterLabel: String,
-        val title: String,
-        val detail: String?,
+        val address: String,
     ) {
-        override fun toString(): String = filterLabel
+        override fun toString(): String = address
     }
 
     private inner class IdentityRows : ArrayAdapter<IdentityItem>(this@ChooseIdentity, 0) {
@@ -119,7 +115,7 @@ open class ChooseIdentity : BaseListActivity() {
             val container = convertView as? IdentityRow ?: IdentityRow(parent)
             val item = requireNotNull(getItem(position))
             bindNativeSettingsPanel(container, first = position == 0, last = position == count - 1)
-            container.row.bind(title = item.title, detail = item.detail, onClick = {
+            container.row.bind(title = item.address, detail = null, onClick = {
                 if (!isFinishing && identities.getOrNull(item.index) == item.identity) {
                     onIdentityClick(item.index, item.identity)
                 }

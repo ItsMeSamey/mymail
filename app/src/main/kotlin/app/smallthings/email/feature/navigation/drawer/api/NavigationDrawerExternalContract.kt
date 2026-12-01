@@ -5,7 +5,6 @@ import kotlinx.coroutines.flow.Flow
 interface NavigationDrawerExternalContract {
 
     data class DrawerConfig(
-        val showUnifiedFolders: Boolean,
         val showStarredCount: Boolean,
         val expandAllFolder: Boolean,
     )

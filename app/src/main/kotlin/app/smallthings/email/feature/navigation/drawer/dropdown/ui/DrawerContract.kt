@@ -16,7 +16,6 @@ internal interface DrawerContract {
 
     data class State(
         val config: DrawerConfig = DrawerConfig(
-            showUnifiedFolders = false,
             showStarredCount = true,
             expandAllFolder = false,
         ),

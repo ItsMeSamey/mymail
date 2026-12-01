@@ -4,6 +4,15 @@ import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.feature.navigation.drawer.dropdown.ui.FakeFeatureFlagProvider
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import app.smallthings.email.compat.legacy.message.controller.MessageCounts
+import app.smallthings.email.compat.legacy.message.controller.MessageCountsProvider
+import app.smallthings.email.core.android.account.fake.FakeLegacyAccountManager
+import app.smallthings.email.feature.account.AccountIdFactory
+import app.smallthings.email.feature.account.storage.legacy.mapper.DefaultAvatarDataMapper
+import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayAccount
+import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.UnifiedDisplayAccount
+import app.smallthings.email.legacy.UiFakeLegacyAccount
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.single
 import kotlinx.coroutines.test.runTest
@@ -12,7 +21,7 @@ import org.mockito.kotlin.whenever
 
 internal class GetDisplayAccountsTest {
     @Test
-    fun `an empty account list emits an empty drawer with either unified folder setting`() = runTest {
+    fun `an empty account list emits an empty drawer`() = runTest {
         val accounts = mock<LegacyAccountManager>()
         whenever(accounts.observeAll()).thenReturn(flowOf(emptyList()))
         val getAccounts = GetDisplayAccounts(
@@ -24,8 +33,39 @@ internal class GetDisplayAccountsTest {
             avatarMapper = mock(),
         )
 
-        for (showUnified in listOf(false, true)) {
-            assertEquals(emptyList(), getAccounts(showUnified).single())
-        }
+        assertEquals(emptyList(), getAccounts().single())
     }
+
+    @Test
+    fun unifiedInboxTracksCompletedAccountsThroughAddRemoveAndReopen() = runTest {
+        val first = UiFakeLegacyAccount.create().copy(isFinishedSetup = true)
+        val second = UiFakeLegacyAccount.create(id = AccountIdFactory.create()).copy(isFinishedSetup = true)
+        val incomplete = UiFakeLegacyAccount.create(id = AccountIdFactory.create())
+        val accounts = FakeLegacyAccountManager(listOf(incomplete))
+        val counts = mock<MessageCountsProvider>()
+        whenever(counts.getMessageCounts(first.id)).thenReturn(MessageCounts(2, 1))
+        whenever(counts.getMessageCounts(second.id)).thenReturn(MessageCounts(3, 2))
+        val getAccounts = GetDisplayAccounts(
+            accountManager = accounts,
+            messageCountsProvider = counts,
+            messageListRepository = mock(),
+            notificationStream = mock(),
+            featureFlagProvider = FakeFeatureFlagProvider(),
+            avatarMapper = DefaultAvatarDataMapper(),
+            coroutineContext = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler),
+        )
+
+        assertEquals(emptyList(), getAccounts().first())
+        accounts.replace(first)
+        assertEquals(listOf(UnifiedDisplayAccount::class, MailDisplayAccount::class), getAccounts().first().map { it::class })
+        accounts.replace(second)
+        val combined = getAccounts().first()
+        assertEquals(3, combined.size)
+        assertEquals(5, combined.first().unreadMessageCount)
+        accounts.remove(first.id)
+        assertEquals(2, getAccounts().first().size)
+        accounts.remove(second.id)
+        assertEquals(emptyList(), getAccounts().first())
+    }
+
 }

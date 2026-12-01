@@ -41,9 +41,7 @@ internal class LegacyMailNotificationActionCreator(
     private val interactionSettings get() = generalSettingsManager.getConfig().interaction
 
     override fun createViewMessagePendingIntent(messageReference: MessageReference): PendingIntent {
-        val openInUnifiedInbox =
-            generalSettingsManager.getConfig().display.inboxSettings.isShowUnifiedInbox &&
-                isInInbox(messageReference.accountId, listOf(messageReference.folderId))
+        val openInUnifiedInbox = isInInbox(messageReference.accountId, listOf(messageReference.folderId))
         val intent = createMessageViewIntent(messageReference, openInUnifiedInbox)
 
         return createActivityPendingIntent(intent)
@@ -60,12 +58,7 @@ internal class LegacyMailNotificationActionCreator(
     ): PendingIntent {
         val folderIds = extractFolderIds(messageReferences)
 
-        val intent = if (generalSettingsManager.getConfig()
-                .display
-                .inboxSettings
-                .isShowUnifiedInbox &&
-            isInInbox(accountId, folderIds)
-        ) {
+        val intent = if (isInInbox(accountId, folderIds)) {
             createUnifiedInboxIntent(accountId)
         } else if (folderIds.size == 1) {
             createMessageListIntent(accountId, folderIds.first())

@@ -21,7 +21,7 @@ internal interface DomainContract {
         }
 
         fun interface GetDisplayAccounts {
-            operator fun invoke(showUnifiedAccount: Boolean): Flow<List<DisplayAccount>>
+            operator fun invoke(): Flow<List<DisplayAccount>>
         }
 
         fun interface GetDisplayFoldersForAccount {

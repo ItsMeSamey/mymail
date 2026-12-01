@@ -7,6 +7,7 @@ import app.smallthings.email.core.android.account.Identity
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
+import app.smallthings.email.android.R
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.legacy.ui.identity.IdentityFormatter
 import java.util.function.BiConsumer
@@ -35,17 +36,13 @@ class NativeComposerIdentityDropdown(
     private fun bind(selected: Sender) {
         current = selected
         val available = accounts.findAll().takeIf { choices -> choices.any { it.id == selected.accountId } }.orEmpty()
-        val labels = buildMap {
-            for (source in available) for (candidate in source.identities) {
-                val address = formatter.getEmailDisplayName(candidate)
-                val description = candidate.description?.takeIf { it.isNotBlank() && it != address }
-                val accountName = source.profile.name.takeIf { available.size > 1 }
-                put(Sender(source.id, candidate), listOfNotNull(description, address, accountName).distinct().joinToString(" \u00b7 "))
-            }
+        val choices = available.flatMap { source ->
+            source.identities.filterNot { it.email.isNullOrBlank() }.map { Sender(source.id, it) }
         }
+        val missingAddress = host.resources.getString(R.string.account_setup_auto_discovery_validation_error_email_address_required)
         val content = DropdownContent(
-            staticLabel.text.toString(), selected, labels.keys.toList(),
-            optionLabel = { sender -> labels[sender] ?: formatter.getEmailDisplayName(sender.identity) },
+            staticLabel.text.toString(), selected, choices,
+            optionLabel = { sender -> formatter.getDisplayName(sender.identity).ifEmpty { missingAddress } },
         )
         group.bindTheme()
         val control = field?.also { it.bind(content) } ?: group.field(host.context, content, onSelected = ::choose)
@@ -54,7 +51,7 @@ class NativeComposerIdentityDropdown(
                 host.addView(it.view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
                     FrameLayout.LayoutParams.WRAP_CONTENT))
             }
-        staticValue.text = selected.identity.email
+        staticValue.text = formatter.getDisplayName(selected.identity).ifEmpty { missingAddress }
         val fallback = if (control.view.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         staticLabel.visibility = fallback
         staticValue.visibility = fallback

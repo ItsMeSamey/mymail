@@ -45,18 +45,6 @@
     </app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory>
 
     <app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory
-        android:key="accountlist_preferences"
-        android:title="@string/accountlist_preferences"
-        >
-
-        <app.smallthings.email.legacy.ui.settings.general.ReverbCheckBoxPreference
-            android:key="show_unified_inbox"
-            android:title="@string/show_unified_inbox_title"
-            />
-
-    </app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory>
-
-    <app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory
         android:key="messagelist_preferences"
         android:title="@string/messagelist_preferences"
         >

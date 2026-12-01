@@ -16,7 +16,6 @@ internal class DefaultDrawerConfigManager(
 ) : DrawerConfigManager {
     private fun drawerConfig(inbox: DisplayInboxSettings, visual: DisplayVisualSettings) = DrawerConfig(
         showStarredCount = inbox.isShowStarredCount,
-        showUnifiedFolders = inbox.isShowUnifiedInbox,
         expandAllFolder = visual.drawerExpandAllFolder,
     )
 
@@ -24,7 +23,6 @@ internal class DefaultDrawerConfigManager(
         displayInboxSettingsPreferenceManager.update {
             it.copy(
                 isShowStarredCount = config.showStarredCount,
-                isShowUnifiedInbox = config.showUnifiedFolders,
             )
         }
         displayVisualSettingsPreferenceManager.update {

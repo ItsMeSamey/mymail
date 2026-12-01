@@ -63,6 +63,7 @@ object FixedSettingsPolicy {
         put("messageComposeTheme", SubTheme.USE_GLOBAL.name)
         put("animations", AnimationPreference.FOLLOW_SYSTEM.name)
         put("messageListDensity", UiDensity.Compact.name)
+        put("showUnifiedInbox", "true")
         put("showComposeButtonOnMessageList", "true")
         put("showStarredCount", "true")
         put("messageListStars", "true")

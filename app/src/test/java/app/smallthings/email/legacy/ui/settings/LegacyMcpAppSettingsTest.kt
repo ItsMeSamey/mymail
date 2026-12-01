@@ -131,6 +131,16 @@ class LegacyMcpAppSettingsTest {
     }
 
     @Test
+    fun unifiedInboxIsReadableButCannotBeSwitchedOff() {
+        val key = "show_unified_inbox"
+        assertTrue(key in settings.keys(null))
+        assertFalse(settings.describe(null, key).writable)
+        assertEquals("true", settings.read(null, key))
+        val error = runCatching { settings.write(null, key, "false") { error("Unexpected commit") } }
+        assertEquals(Reason.FIXED_SETTING, (error.exceptionOrNull() as McpSettingException).reason)
+    }
+
+    @Test
     fun `input validation rejects unknown keys and invalid values before commit`() {
         whenever(resources.getStringArray(R.array.check_frequency_values)).thenReturn(arrayOf("-1", "15", "30"))
         for ((key, value) in listOf("password" to "secret", "account_check_frequency" to "-5", "account_notify" to "1")) {

@@ -134,7 +134,7 @@ private val generalSettings = StorageLimitKey.entries.associate { key ->
     NetworkSettingKey.RemoteImageCacheSizeMiB.value to Setting.Choice.Values(
         NETWORK_SETTINGS_REMOTE_IMAGE_CACHE_SIZES_MIB.sorted().map(Int::toString),
     ),
-    "show_unified_inbox" to Setting.Toggle,
+    "show_unified_inbox" to Setting.FixedOn,
     "messagelist_show_correspondent_names" to Setting.Toggle,
     "messagelist_sender_above_subject" to Setting.Toggle,
     "messagelist_show_contact_name" to Setting.Toggle,

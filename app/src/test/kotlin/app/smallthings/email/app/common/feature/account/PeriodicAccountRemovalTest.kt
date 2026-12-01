@@ -43,7 +43,6 @@ import app.smallthings.email.legacy.mail.ConnectionSecurity
 import app.smallthings.email.legacy.mail.ServerSettings
 import app.smallthings.email.legacy.mailstore.LocalStore
 import app.smallthings.email.legacy.mailstore.LocalStoreProvider
-import app.smallthings.email.legacy.preferences.UnifiedInboxConfigurator
 import app.smallthings.email.legacy.notification.NotificationController
 import com.google.common.util.concurrent.ListenableFuture
 import java.util.UUID
@@ -133,7 +132,6 @@ class PeriodicAccountRemovalTest {
                 single<MessagingController> { controller }
                 single<BackendManager> { mock() }
                 single<LocalKeyStoreManager> { mock() }
-                single<UnifiedInboxConfigurator> { mock() }
                 single<AvatarImageRepository> { mock() }
                 single<MessageStoreManager> { mock() }
             })

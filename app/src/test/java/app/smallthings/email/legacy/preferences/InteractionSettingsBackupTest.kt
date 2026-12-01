@@ -285,7 +285,6 @@ class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
         accountSettingsWriter = get(),
         accountSettingsUpgrader = get(),
         generalSettingsWriter = get(),
-        unifiedInboxConfigurator = mock(),
     )
 
     private fun backup(version: Int, extra: String = "") = """

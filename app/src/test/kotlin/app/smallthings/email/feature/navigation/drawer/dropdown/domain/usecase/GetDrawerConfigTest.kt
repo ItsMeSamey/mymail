@@ -17,7 +17,6 @@ internal class GetDrawerConfigTest {
     fun `should get drawer config`() = runTest {
         val configLoader: DrawerConfigLoader = mock()
         val drawerConfig = DrawerConfig(
-            showUnifiedFolders = true,
             showStarredCount = true,
             expandAllFolder = false,
         )

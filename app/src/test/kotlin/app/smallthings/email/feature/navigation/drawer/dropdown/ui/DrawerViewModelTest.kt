@@ -69,7 +69,7 @@ internal class DrawerViewModelTest {
 
         assertThat(testSubject.state.value.config).isEqualTo(drawerConfig)
 
-        val newDrawerConfig = createDrawerConfig(showUnifiedInbox = true)
+        val newDrawerConfig = createDrawerConfig(expandAllFolder = true)
 
         getDrawerConfigFlow.emit(newDrawerConfig)
 
@@ -565,12 +565,10 @@ internal class DrawerViewModelTest {
     }
 
     private fun createDrawerConfig(
-        showUnifiedInbox: Boolean = false,
         showStarredCount: Boolean = false,
         expandAllFolder: Boolean = false,
     ): DrawerConfig {
         return DrawerConfig(
-            showUnifiedFolders = showUnifiedInbox,
             showStarredCount = showStarredCount,
             expandAllFolder = expandAllFolder,
         )

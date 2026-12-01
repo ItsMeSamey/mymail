@@ -41,10 +41,10 @@ internal class GetDisplayAccounts(
 ) : UseCase.GetDisplayAccounts {
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    override fun invoke(showUnifiedAccount: Boolean): Flow<List<DisplayAccount>> {
+    override fun invoke(): Flow<List<DisplayAccount>> {
         return accountManager
             .observeAll()
-            .flatMapLatest { accounts -> accounts.associateWithAuthErrorIndication() }
+            .flatMapLatest { accounts -> accounts.filter { it.isFinishedSetup }.associateWithAuthErrorIndication() }
             .flatMapLatest { accountsMap ->
                 if (accountsMap.isEmpty()) return@flatMapLatest flowOf(emptyList())
                 val accounts = accountsMap.keys.toList()
@@ -68,11 +68,7 @@ internal class GetDisplayAccounts(
                         )
                     }
 
-                    if (showUnifiedAccount) {
-                        withUnifiedAccount(displayAccounts)
-                    } else {
-                        displayAccounts
-                    }
+                    withUnifiedAccount(displayAccounts)
                 }
             }
     }

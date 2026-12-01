@@ -217,7 +217,6 @@ val preferencesModule = module {
         )
     }
 
-    factory { UnifiedInboxConfigurator(accountManager = get(), generalSettingsManager = get()) }
 
     factory {
         SettingsImporter(
@@ -228,7 +227,6 @@ val preferencesModule = module {
             accountSettingsUpgrader = get(),
             generalSettingsWriter = get(),
             accountSettingsWriter = get(),
-            unifiedInboxConfigurator = get(),
         )
     }
 

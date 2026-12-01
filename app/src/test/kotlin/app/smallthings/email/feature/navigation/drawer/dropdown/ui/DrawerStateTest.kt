@@ -17,7 +17,6 @@ internal class DrawerStateTest {
         assertThat(state).isEqualTo(
             State(
                 config = DrawerConfig(
-                    showUnifiedFolders = false,
                     showStarredCount = true,
                     expandAllFolder = false,
                 ),

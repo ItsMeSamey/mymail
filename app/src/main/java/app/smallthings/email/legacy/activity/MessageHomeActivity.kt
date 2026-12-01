@@ -482,14 +482,7 @@ open class MessageHomeActivity :
         }
 
         val launchData = decodeExtrasToLaunchData(intent)
-        // If Unified Folders was disabled show default account instead
-        val search = if (launchData.search.isUnified &&
-            !generalSettingsManager.getConfig().display.inboxSettings.isShowUnifiedInbox
-        ) {
-            createDefaultLocalSearch()
-        } else {
-            launchData.search
-        }
+        val search = launchData.search
 
         // If no account has been specified, keep the currently active account when opening the Unified Folders
         val account = launchData.account
@@ -649,14 +642,7 @@ open class MessageHomeActivity :
             }
         }
 
-        // Default action
-        val search = if (generalSettingsManager.getConfig().display.inboxSettings.isShowUnifiedInbox) {
-            createSearchAccount().relatedSearch
-        } else {
-            createDefaultLocalSearch()
-        }
-
-        return LaunchData(search)
+        return LaunchData(createSearchAccount().relatedSearch)
     }
 
     private fun createDefaultLocalSearch(accountId: AccountId? = null): LocalMessageSearch {
@@ -1149,20 +1135,10 @@ open class MessageHomeActivity :
         } else if (!isSearchViewCollapsed()) {
             collapseSearchView()
         } else if (isDrawerEnabled && currentAccount != null && supportFragmentManager.backStackEntryCount == 0) {
-            if (generalSettingsManager.getConfig().display.inboxSettings.isShowUnifiedInbox) {
-                if (currentSearch?.unifiedFolderRole != FolderRole.INBOX) {
-                    openUnifiedFolder(FolderRole.INBOX)
-                } else {
-                    dispatchOnBackPressed(callback)
-                }
+            if (currentSearch?.unifiedFolderRole != FolderRole.INBOX) {
+                openUnifiedFolder(FolderRole.INBOX)
             } else {
-                val defaultFolderId = defaultFolderProvider.getDefaultFolder(currentAccount.id)
-                val currentFolder = if (singleFolderMode) currentSearch?.folderIds?.firstOrNull() else null
-                if (currentFolder == null || defaultFolderId != currentFolder) {
-                    openFolderImmediately(currentAccount.id, defaultFolderId)
-                } else {
-                    dispatchOnBackPressed(callback)
-                }
+                dispatchOnBackPressed(callback)
             }
         } else {
             dispatchOnBackPressed(callback)
@@ -1793,11 +1769,6 @@ open class MessageHomeActivity :
                         folderId = folderId,
                     )
                 }
-
-                // Don't select any item in the drawer because the unified folder is displayed,
-                // but not listed in the drawer
-                search.isUnified &&
-                    !generalSettingsManager.getConfig().display.inboxSettings.isShowUnifiedInbox -> drawer.deselect()
 
                 else -> search.unifiedFolderRole?.let { drawer.selectUnifiedFolder(it) }
             }

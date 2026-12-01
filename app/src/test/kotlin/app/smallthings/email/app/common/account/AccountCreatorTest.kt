@@ -18,7 +18,6 @@ import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.ConnectionSecurity
 import app.smallthings.email.legacy.mail.ServerSettings
 import app.smallthings.email.legacy.mailstore.SpecialLocalFoldersCreator
-import app.smallthings.email.legacy.preferences.UnifiedInboxConfigurator
 import kotlin.test.Test
 import kotlin.test.assertIs
 import app.smallthings.email.legacy.logging.Log
@@ -69,7 +68,6 @@ class AccountCreatorTest {
             on { getDeletePolicy(any()) } doReturn DeletePolicy.NEVER
         },
         avatarMonogramCreator = { _, _ -> "AB" },
-        unifiedInboxConfigurator = mock<UnifiedInboxConfigurator>(),
         accountDefaultsProvider = accountDefaultsProvider,
         featureFlagProvider = { FeatureFlagResult.Disabled },
         getFolderIdsForTypeUseCase = mock(),

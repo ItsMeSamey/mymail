@@ -41,13 +41,9 @@ import org.koin.core.context.loadKoinModules
 import org.mockito.Mockito.mockingDetails
 import org.mockito.kotlin.any
 import org.mockito.kotlin.mock
-import org.mockito.kotlin.never
-import org.mockito.kotlin.times
-import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 
 class SettingsImporterTest : LegacyMailRobolectricTest() {
-    private val unifiedInboxConfigurator = mock<UnifiedInboxConfigurator>()
     private lateinit var settingsImporter: SettingsImporter
 
     @Before
@@ -61,7 +57,6 @@ class SettingsImporterTest : LegacyMailRobolectricTest() {
             accountSettingsWriter = get(),
             accountSettingsUpgrader = get(),
             generalSettingsWriter = get(),
-            unifiedInboxConfigurator = unifiedInboxConfigurator,
         )
     }
 
@@ -367,7 +362,7 @@ class SettingsImporterTest : LegacyMailRobolectricTest() {
     }
 
     @Test
-    fun `importSettings()  configures unifiedInbox when globalSettingsImported is false`() = runTest {
+    fun `import skips global settings when only accounts were requested`() = runTest {
         val accountUuid = UUID.randomUUID().toString()
         val inputStream =
             """
@@ -404,11 +399,10 @@ class SettingsImporterTest : LegacyMailRobolectricTest() {
         val results = settingsImporter.importSettings(inputStream, globalSettings = false, accountUuids)
 
         assertThat(results.globalSettings).isFalse()
-        verify(unifiedInboxConfigurator, times(1)).configureUnifiedInbox()
     }
 
     @Test
-    fun `importSettings()  does not not configure unifiedInbox when globalSettingsImported is true`() = runTest {
+    fun `import reports restored global settings when selected`() = runTest {
         val accountUuid = UUID.randomUUID().toString()
         val inputStream =
             """
@@ -450,7 +444,6 @@ class SettingsImporterTest : LegacyMailRobolectricTest() {
         val results = settingsImporter.importSettings(inputStream, globalSettings = true, accountUuids)
 
         assertThat(results.globalSettings).isTrue()
-        verify(unifiedInboxConfigurator, never()).configureUnifiedInbox()
     }
 
     @Test

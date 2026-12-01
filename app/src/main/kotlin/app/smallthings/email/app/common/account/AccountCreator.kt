@@ -26,7 +26,6 @@ import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.isSendClie
 import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.isUseCompression
 import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.pathPrefix
 import app.smallthings.email.legacy.mailstore.SpecialLocalFoldersCreator
-import app.smallthings.email.legacy.preferences.UnifiedInboxConfigurator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -58,7 +57,6 @@ internal class AccountCreator(
     private val backendManager: BackendManager,
     private val deletePolicyProvider: DeletePolicyProvider,
     private val avatarMonogramCreator: AvatarMonogramCreator,
-    private val unifiedInboxConfigurator: UnifiedInboxConfigurator,
     private val accountDefaultsProvider: AccountDefaultsProvider,
     private val featureFlagProvider: FeatureFlagProvider,
     private val getFolderIdsForTypeUseCase: GetFolderIdsForTypeUseCase,
@@ -136,7 +134,6 @@ internal class AccountCreator(
         accountManager.createSync(configuredAccount.copy(isFinishedSetup = true))
 
         // The account is already durable. Startup tasks may fail without making setup retry creation.
-        runPostCreateTask("configure the unified inbox") { unifiedInboxConfigurator.configureUnifiedInbox() }
         runPostCreateTask("enable services") { enableServices(context) }
         runPostCreateTask("refresh initial folders") { refreshInitialFolderList(account.id) }
         runPostCreateTask("configure Inbox push") {
