@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.view
 
+import android.content.Context
 import app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot
 import org.smallthingz.blitz.MailDom
 import org.smallthingz.blitz.UnsupportedDocumentException
@@ -13,6 +14,13 @@ internal class NativeReaderProjection(
     private val quoteVariable: String,
     val originalColors: Boolean = false,
 ) {
+    companion object {
+        fun capture(context: Context, source: String, colors: NativeColorScheme, dark: Boolean, original: Boolean): NativeReaderProjection {
+            val quote = "--${context.packageName.replace('.', '-')}__blockquote-default-border-color"
+            return NativeReaderProjection(source, colors, dark, quote, original)
+        }
+    }
+
     private var requiresExtendedTable = false
     private var resolved: String? = null
 

@@ -38,14 +38,15 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
         if (reusable != null && reusable.source === html && reusable.colors == colors && reusable.dark == dark && reusable.originalColors == originalColors) {
             return reusable
         }
-        val quote = "--${context.packageName.replace('.', '-')}__blockquote-default-border-color"
-        return NativeReaderProjection(html, colors, dark, quote, originalColors).also { readerProjection = it }
+        return NativeReaderProjection.capture(context, html, colors, dark, originalColors).also { readerProjection = it }
     }
 
     private class PressedLayout(val projection: NativeReaderProjection, val config: WebViewConfig) {
         val transfer = PlainLayoutTransfer<Document>()
     }
     private var pressedLayout: PressedLayout? = null
+
+    internal fun seedPressedProjection(projection: NativeReaderProjection) { readerProjection = projection }
 
     internal fun discardPressedLayout() { pressedLayout = null }
 

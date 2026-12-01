@@ -27,6 +27,8 @@ import app.smallthings.email.legacy.helper.Utility
 import app.smallthings.email.feature.mail.message.composer.html.MessageComposerHtmlSettingsProvider
 import app.smallthings.email.feature.mail.message.reader.api.html.MessageReaderHtmlSettingsProvider
 
+import app.smallthings.email.legacy.view.NativeReaderProjection
+
 class MessageLoaderHelperFactory(
     private val messageViewInfoExtractorFactory: MessageViewInfoExtractorFactory,
     private val messageReaderHtmlSettingsProvider: MessageReaderHtmlSettingsProvider,
@@ -142,12 +144,19 @@ class MessageLoaderHelperFactory(
     suspend fun prepareLocalReaderDocument(reference: MessageReference, sourceGeneration: Long): Long? =
         prepareLocalReaderDocument(reference, sourceGeneration, includePlainText = true, onImagePolicy = null)
 
+    internal suspend fun resolvePressedProjection(projection: NativeReaderProjection): Boolean =
+        withContext(readerPreparation) {
+            currentCoroutineContext().ensureActive()
+            projection.layoutSource().length <= 48 * 1024
+        }
+
     internal suspend fun prepareLocalReaderDocument(
         reference: MessageReference,
         sourceGeneration: Long,
         expectedDatabaseId: Long? = null,
         includePlainText: Boolean = false,
         onPressedPlain: ((String, PreparedReaderImagePolicy) -> Unit)? = null,
+        onPressedHtml: ((String, PreparedReaderImagePolicy) -> Unit)? = null,
         onImagePolicy: ((PreparedReaderImagePolicy) -> Unit)?,
     ): Long? {
         return withContext(readerPreparation) {
@@ -171,7 +180,9 @@ class MessageLoaderHelperFactory(
                 if (!canPrepareSelectedReaderHtml(reference.accountId, sourceGeneration)) return@withContext null
                 val html = extractor.prepareReaderDocumentHtml(message, owner) { job.isActive } ?: return@withContext null
                 val offerPlain = onPressedPlain != null && message.isMimeType("text/plain") && html.length <= 16384
-                if (onImagePolicy != null || offerPlain) {
+                val offerHtml = onPressedHtml != null && message.isMimeType("text/html") &&
+                    html.length <= 16384 && resourceFreePressedHtml(html)
+                if (onImagePolicy != null || offerPlain || offerHtml) {
                     job.ensureActive()
                     val showPictures = accountManager.findById(reference.accountId)?.showPictures
                     if (showPictures != null) {
@@ -181,7 +192,10 @@ class MessageLoaderHelperFactory(
                         )
                         if (isCurrentReaderImagePolicy(imagePolicy)) {
                             onImagePolicy?.invoke(imagePolicy)
-                            if (offerPlain && !imagePolicy.hasExternalImages) onPressedPlain?.invoke(html, imagePolicy)
+                            if (!imagePolicy.hasExternalImages) {
+                                if (offerPlain) onPressedPlain?.invoke(html, imagePolicy)
+                                if (offerHtml) onPressedHtml?.invoke(html, imagePolicy)
+                            }
                         }
                     }
                 }
@@ -257,3 +271,7 @@ class MessageLoaderHelperFactory(
         }
     }
 }
+
+// The input is already sanitized. A doubtful resource reference leaves the normal selected load in charge.
+private val pressedHtmlResources = Regex("""<\s*(?:img|picture|svg|image|video|audio|source|object|embed|canvas|link)\b|(?:src(?:set)?|background)\s*=|url\s*\(|image(?:-set)?\s*\(|gradient\s*\(|@import|data:image/|\\""", RegexOption.IGNORE_CASE)
+private fun resourceFreePressedHtml(html: String) = !pressedHtmlResources.containsMatchIn(html)

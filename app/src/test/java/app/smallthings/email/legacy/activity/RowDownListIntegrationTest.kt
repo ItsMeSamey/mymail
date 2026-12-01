@@ -109,10 +109,28 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
         override fun openMessage(messageReference: MessageReference) = opened(messageReference)
     }
 
+    private enum class AuthoredInput { SELECT, DRAG, REMOTE, CID, STALE, POLICY, EARLY, NO_SPARE }
     private enum class Gesture {
         UNAVAILABLE_ACCOUNT, COMPLETE_THEN_CANCEL, CANCEL_BEFORE_SOURCE, CLICK_BEFORE_SOURCE, NO_SPARE, CANCEL_THEN_DIFFERENT_ROW,
         SECOND_ROW_HELD_THROUGH_RESET, SECOND_ROW_CANCEL_BEFORE_RESET, SECOND_ROW_UP_BEFORE_RESET, RETIRE_IN_LAYOUT,
     }
+
+    @Test fun earlyAuthoredClickDoesNotWaitForPreparationOrPublishItAfterSelection() =
+        exercise(Gesture.CLICK_BEFORE_SOURCE, AuthoredInput.EARLY)
+    @Test fun coldListAuthoredPressNeverConstructsARendererForPreparation() =
+        exercise(Gesture.NO_SPARE, AuthoredInput.NO_SPARE)
+    @Test fun smallLocalHtmlPrecomputesTheSelectedSourceWithoutMountingOrGrantingImages() =
+        exercise(Gesture.COMPLETE_THEN_CANCEL, AuthoredInput.SELECT)
+    @Test fun draggingAnAuthoredRowRetiresItsCompletedRecipeAndRetainsTheSpare() =
+        exercise(Gesture.COMPLETE_THEN_CANCEL, AuthoredInput.DRAG)
+    @Test fun remoteImageHtmlSkipsPressedAppearancePreparation() =
+        exercise(Gesture.COMPLETE_THEN_CANCEL, AuthoredInput.REMOTE)
+    @Test fun cidImageHtmlSkipsPressedAppearancePreparation() =
+        exercise(Gesture.COMPLETE_THEN_CANCEL, AuthoredInput.CID)
+    @Test fun changingTheSourceEpochAfterDownPreventsAuthoredAdoption() =
+        exercise(Gesture.COMPLETE_THEN_CANCEL, AuthoredInput.STALE)
+    @Test fun changingTheAccountPolicyAfterDownRejectsTheCompletedAppearance() =
+        exercise(Gesture.COMPLETE_THEN_CANCEL, AuthoredInput.POLICY)
 
     @Test fun unavailableAccountLeavesReadySparePristineAfterLocalPreparation() = exercise(Gesture.UNAVAILABLE_ACCOUNT)
     @Test fun retiringPressedHolderDuringContentLayoutPreservesAncestorChildren() = exercise(Gesture.RETIRE_IN_LAYOUT)
@@ -152,7 +170,7 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
         }
     }
 
-    private fun exercise(gesture: Gesture, onPreparedSpareNavigation: (Boolean) -> Unit = {}) {
+    private fun exercise(gesture: Gesture, authored: AuthoredInput? = null, onPreparedSpareNavigation: (Boolean) -> Unit = {}) {
         val id = AccountIdFactory.create()
         val accounts: LegacyAccountManager by inject()
         val account = UiFakeLegacyAccount.create(id).copy(isFinishedSetup = true, showPictures = ShowPictures.NEVER)
@@ -170,7 +188,14 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
             val folderId = store.createLocalFolder("Touch fixture", FolderType.REGULAR)
             val uid = "row-7541"
             val mime = "From: sender@example.invalid\r\nSubject: Fixture row\r\nMIME-Version: 1.0\r\n" +
-                "Content-Type: text/plain; charset=utf-8\r\n\r\n$marker and literal <b>markup</b>"
+                if (authored == null) "Content-Type: text/plain; charset=utf-8\r\n\r\n$marker and literal <b>markup</b>"
+                else "Content-Type: text/html; charset=utf-8\r\n\r\n<html><body style='background:#fff'>" +
+                    "<p>$marker <strong>Rich source</strong></p><a href='https://example.invalid/schedule'>Schedule</a>" +
+                    when (authored) {
+                        AuthoredInput.REMOTE -> "<img src='https://example.invalid/map.png'>"
+                        AuthoredInput.CID -> "<img src='cid:unavailable-map'>"
+                        else -> ""
+                    } + "</body></html>"
             val message = mime.byteInputStream().use { MimeMessage.parseMimeMessage(it, false) }
             val db = storage.getMessageStore(id)
             db.saveRemoteMessage(folderId, uid, messages.createSaveMessageData(message, MessageDownloadState.FULL))
@@ -204,8 +229,17 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
                 override val headPrefixHtml = MessageHtmlThemeSlot.HEAD_PREFIX_HTML
             })
             val processors = mock<HtmlProcessorFactory> { on { create(options) }.thenReturn(processor) }
+            val extractors = MessageViewInfoExtractorFactory(attachments, processors, UiTestCoreResourceProvider())
+            fun authoritative(): app.smallthings.email.legacy.mailstore.MessageViewInfo {
+                val selected = checkNotNull(folder.getMessage(uid))
+                val profile = app.smallthings.email.legacy.mail.FetchProfile().apply { add(app.smallthings.email.legacy.mail.FetchProfile.Item.BODY) }
+                folder.fetch(listOf(selected), profile, null)
+                val generation = ReaderHtmlCache.shared.currentGeneration()
+                val owner = checkNotNull(ReaderHtmlCache.shared.messageAtGeneration(generation, id.toString(), folderId, row.databaseId, uid))
+                return extractors.create(options).forHtmlDisplayOnly().extractMessageForView(selected, null, false, owner)
+            }
             val sourceFactory = MessageLoaderHelperFactory(
-                MessageViewInfoExtractorFactory(attachments, processors, UiTestCoreResourceProvider()),
+                extractors,
                 settings, mock(), accounts, stores,
             )
             val gate = SourceGate()
@@ -225,7 +259,9 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
                 try {
                     ShadowChoreographer.setPaused(true)
                     ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
-                    mockStatic(WebViewFeature::class.java).use { exerciseWindow(gesture, row, other, gate, marker, onPreparedSpareNavigation) }
+                    mockStatic(WebViewFeature::class.java).use { exerciseWindow(gesture, row, other, gate, marker, authored, ::authoritative,
+                        sourceFactory::currentPressedAccount, { whenever(settings.create()).thenReturn(HtmlSettings(true, false)) },
+                        onPreparedSpareNavigation) }
                 } finally {
                     try { ShadowChoreographer.setFrameDelay(delay) }
                     finally { ShadowChoreographer.setPaused(paused) }
@@ -243,6 +279,9 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
 
     private fun exerciseWindow(
         gesture: Gesture, row: MessageListItem, other: MessageListItem?, gate: SourceGate, marker: String,
+        authored: AuthoredInput?, authoritative: () -> app.smallthings.email.legacy.mailstore.MessageViewInfo,
+        currentAccount: (MessageLoaderHelperFactory.PreparedReaderImagePolicy) -> app.smallthings.email.core.android.account.LegacyAccount?,
+        changePolicy: () -> Unit,
         onPreparedSpareNavigation: (Boolean) -> Unit,
     ) {
         Robolectric.buildActivity(Window::class.java).use { controller ->
@@ -286,14 +325,14 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
             val height = View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY)
             decor.measure(width, height)
             decor.layout(0, 0, 600, 800)
-            fun touch(action: Int, position: Int, down: Long) {
+            fun touch(action: Int, position: Int, down: Long, drag: Int = 0) {
                 val target = rowTouchTarget(list, decor, position)
                 val visible = Rect()
                 assertTrue(target.getLocalVisibleRect(visible))
                 val targetPoint = IntArray(2).also(target::getLocationOnScreen)
                 val decorPoint = IntArray(2).also(decor::getLocationOnScreen)
                 val x = (targetPoint[0] - decorPoint[0] + visible.centerX()).toFloat()
-                val y = (targetPoint[1] - decorPoint[1] + visible.centerY()).toFloat()
+                val y = (targetPoint[1] - decorPoint[1] + visible.centerY() + drag).toFloat()
                 val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0)
                 try { assertTrue("Decor rejected input $action", decor.dispatchTouchEvent(event)) }
                 finally { event.recycle() }
@@ -335,7 +374,76 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
                 pumpUntil("DOWN did not reach the bounded local worker") { gate.entered.count == 0L }
                 assertEquals("The pending read has not reserved or created a spare", expectsSpare, pool.hasReady)
                 assertEquals(0, selections)
-                if (gesture == Gesture.UNAVAILABLE_ACCOUNT) {
+                if (authored != null && authored != AuthoredInput.EARLY && authored != AuthoredInput.NO_SPARE) {
+                    val press = checkNotNull(ReflectionHelpers.getField<app.smallthings.email.legacy.ui.messageview.PressedReaderDocument?>(
+                        fragment, "pressedRenderer"))
+                    fun prepared(): app.smallthings.email.legacy.view.NativeReaderProjection? {
+                        val field = press.javaClass.declaredFields.singleOrNull { it.name == "authoredProjection" } ?: return null
+                        field.isAccessible = true
+                        return field.get(press) as? app.smallthings.email.legacy.view.NativeReaderProjection
+                    }
+                    gate.release()
+                    pumpUntil("Held real row preparation did not finish") { work.isCompleted }
+                    assertEquals(issuedGeneration, runBlocking { work.await() })
+                    assertTrue(pool.hasReady)
+                    assertSame(original, ReflectionHelpers.getField<NativeMessageBodyView?>(pool, "spare"))
+                    assertFalse(contentViews(window).any { it is NativeMessageBodyView })
+                    assertNull(checkNotNull(original).submission())
+                    assertFalse(original.allowsPictures)
+                    assertEquals(0, selections)
+                    if (authored == AuthoredInput.REMOTE || authored == AuthoredInput.CID) {
+                        assertNull(prepared())
+                        assertFalse(press.hasLease)
+                        touch(MotionEvent.ACTION_CANCEL)
+                    } else {
+                        val projected = checkNotNull(prepared()) { "A small fully cached, image-free HTML row had no prepared appearance on DOWN" }
+                        val paintedSource = ReflectionHelpers.getField<String?>(projected, "resolved")
+                        assertTrue("The worker finished resolving real selected source", paintedSource?.contains(marker) == true)
+                        assertTrue(projected.source.contains("Rich source"))
+                        assertTrue(projected.source.length <= 16 * 1024 && checkNotNull(paintedSource).length <= 48 * 1024)
+                        assertTrue(press.hasLease)
+                        if (authored == AuthoredInput.DRAG) {
+                            touch(MotionEvent.ACTION_MOVE, 0, down, 96)
+                            touch(MotionEvent.ACTION_CANCEL)
+                            assertNull(prepared())
+                            assertFalse(press.hasLease)
+                            assertEquals(0, selections)
+                            assertTrue(pool.hasReady)
+                        } else {
+                            val info = authoritative()
+                            assertSame(projected.source, info.text)
+                            if (authored == AuthoredInput.STALE) ReaderHtmlCache.shared.clear()
+                            if (authored == AuthoredInput.POLICY) changePolicy()
+                            route.opened = { ref ->
+                                selections++
+                                assertEquals(row.messageReference, ref)
+                                val target = MessageViewContainerFragment.newInstance(ref, false)
+                                fragment.transferPressedRenderer(ref, target)
+                                val offered = target.pressedRenderer?.takeSelected(pool, window, info, { true }, currentAccount = currentAccount)
+                                target.releasePressedRenderer()
+                                if (authored == AuthoredInput.STALE || authored == AuthoredInput.POLICY) {
+                                    assertNull(offered)
+                                    assertTrue(pool.hasReady)
+                                } else {
+                                    assertSame(original, offered)
+                                    val selected = checkNotNull(offered)
+                                    selectedLease = selected
+                                    selected.retireForSelected()
+                                    selected.configure(WebViewConfig(false, false, 100))
+                                    selected.display(checkNotNull(info.text), null, { null }, false) {}
+                                    assertSame(projected, ReflectionHelpers.getField<Any?>(selected, "readerProjection"))
+                                    assertSame(paintedSource, projected.layoutSource())
+                                    assertFalse(selected.allowsPictures)
+                                }
+                            }
+                            touch(MotionEvent.ACTION_UP)
+                            advanceOneFrame()
+                            assertEquals(1, selections)
+                            assertNull(prepared())
+                        }
+                    }
+                    held = false
+                } else if (gesture == Gesture.UNAVAILABLE_ACCOUNT) {
                     gate.release()
                     pumpUntil("The ordinary cache read did not finish") { work.isCompleted }
                     assertEquals(issuedGeneration, runBlocking { work.await() })

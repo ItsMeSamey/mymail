@@ -2,6 +2,11 @@ package app.smallthings.email.legacy.ui.messageview
 
 import app.smallthings.email.core.android.account.LegacyAccount
 import android.content.Context
+import android.content.res.Configuration
+import android.os.IBinder
+import app.smallthings.email.core.ui.theme.api.nativeColorScheme
+import app.smallthings.email.legacy.view.NativeReaderProjection
+import app.smallthings.email.core.android.webkit.WebViewConfig
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -28,7 +33,35 @@ internal class PressedReaderDocument(
     private var closed = false
     private var earlyBody: MessageContainerView? = null
     private var onEarlyRetired: (() -> Unit)? = null
-    val hasLease: Boolean get() = renderer != null
+    private var authoredProjection: NativeReaderProjection? = null
+    private var authoredWindow: PressWindow? = null
+    val hasLease: Boolean get() = renderer != null || authoredProjection != null
+
+    private class PressWindow(val root: View, val settings: WebViewConfigProvider, val config: WebViewConfig) {
+        private val token: IBinder? = root.windowToken
+        private val width = root.width
+        private val height = root.height
+        private val configuration = Configuration(root.resources.configuration)
+        fun current() = token != null && root.isAttachedToWindow && root.windowToken === token &&
+            width > 0 && height > 0 && width == root.width && height == root.height &&
+            configuration == root.resources.configuration && config == settings.createForMessageView()
+    }
+
+    suspend fun stageAuthored(host: FrameLayout, html: String, source: PreparedReaderImagePolicy,
+                              config: WebViewConfigProvider, original: Boolean,
+                              resolve: suspend (NativeReaderProjection) -> Boolean, eligible: () -> Boolean) {
+        if (closed || !pool.hasReady || !eligible() || pool.pressEpoch != poolEpoch || !host.isAttachedToWindow ||
+            html.length > 16384 || source.reference != reference || source.databaseId != row.databaseId ||
+            source.generation != generation || source.hasExternalImages) return
+        val window = PressWindow(host.rootView, config, config.createForMessageView())
+        val prepared = NativeReaderProjection.capture(host.context, html, host.context.nativeColorScheme(), window.config.useDarkMode, original)
+        if (!resolve(prepared) || closed || !pool.hasReady || !eligible() || pool.pressEpoch != poolEpoch ||
+            !window.current() || ReaderHtmlCache.shared.currentGeneration() != generation) return
+        policy = source
+        authoredProjection = prepared
+        authoredWindow = window
+        pool.pressedDocument = this
+    }
 
     fun stage(host: FrameLayout, width: Int, height: Int, html: String, source: PreparedReaderImagePolicy,
               config: WebViewConfigProvider, originalColors: Boolean = false) {
@@ -94,12 +127,27 @@ internal class PressedReaderDocument(
         info: MessageViewInfo,
         selected: () -> Boolean,
         finalParent: MessageContainerView? = null,
+        currentAccount: ((PreparedReaderImagePolicy) -> LegacyAccount?)? = null,
     ): NativeMessageBodyView? {
         val message = info.message as? LocalMessage ?: return null
         if (target !== pool || ReaderBodyPool.from(context) !== pool || pool.pressedDocument !== this ||
             pool.pressEpoch != poolEpoch || !selected() || !sameRoute(message)) return null
 
         val source = policy
+        val authored = authoredProjection
+        if (authored != null) {
+            if (source == null || currentAccount?.invoke(source) !== row.account || authoredWindow?.current() != true ||
+                message.databaseId != source.databaseId || message.messagePartId != source.messagePartId ||
+                !message.isMimeType("text/html") || !message.isSet(Flag.X_DOWNLOADED_FULL) ||
+                message.isSet(Flag.DELETED) || message.hasAttachments() || info.isMessageIncomplete ||
+                info.hasExternalImages || info.cryptoResultAnnotation != null || info.text !== authored.source ||
+                ReaderHtmlCache.shared.currentGeneration() != generation) return null
+            val spare = pool.acquireReady(context) ?: return null
+            val body = pool.adoptReady(context, spare)
+            if (body == null) pool.release(spare) else body.seedPressedProjection(authored)
+            close()
+            return body
+        }
         if (source == null || message.databaseId != source.databaseId || message.messagePartId != source.messagePartId ||
             !message.isMimeType("text/plain") || !message.isSet(Flag.X_DOWNLOADED_FULL) || message.isSet(Flag.DELETED) ||
             message.hasAttachments() || info.hasExternalImages || ReaderHtmlCache.shared.currentGeneration() != generation) {
@@ -127,6 +175,8 @@ internal class PressedReaderDocument(
     private fun detach(): NativeMessageBodyView? {
         if (closed) return null
         closed = true
+        authoredProjection = null
+        authoredWindow = null
         if (pool.pressedDocument === this) pool.pressedDocument = null
         val view = renderer ?: return null
         renderer = null

@@ -1758,6 +1758,7 @@ class MessageViewFragment :
                             selected = { view != null && message === messageViewInfo.message &&
                                 messageReference == press.reference && messageTopView.isSelectedReader() },
                             finalParent = messageTopView.preparedParent(press),
+                            currentAccount = neighborFactory::currentPressedAccount,
                         ).also { if (it == null) selectedContainer.releasePressedRenderer(press) }
                     }
                 } finally {

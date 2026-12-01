@@ -889,28 +889,33 @@ open class LegacyMessageListFragment :
             }
         } else viewLifecycleOwner.lifecycleScope.async {
             var prepared: String? = null
+            var authored = false
             var policy: MessageLoaderHelperFactory.PreparedReaderImagePolicy? = null
             val result = readerLoaderFactory.prepareLocalReaderDocument(
                 reference, generation, item.databaseId, includePlainText = true,
-                onPressedPlain = { html, imagePolicy -> prepared = html; policy = imagePolicy }, onImagePolicy = null,
+                onPressedPlain = { html, imagePolicy -> prepared = html; policy = imagePolicy },
+                onPressedHtml = { html, imagePolicy -> prepared = html; policy = imagePolicy; authored = true },
+                onImagePolicy = null,
             )
             val html = prepared
             val imagePolicy = policy
             if (html != null && imagePolicy != null && pressedRenderer === press) {
-                fun stageIfCurrent() {
-                    val stage = activity?.findViewById<FrameLayout>(R.id.reader_pressed_document_stage)
-                    if (pressedRenderer === press && isActive && recyclerView === list && stage != null &&
-                        list.isShown && list.hasWindowFocus() && list.scrollState == RecyclerView.SCROLL_STATE_IDLE &&
-                        fragmentListener.canStageRowDocument() &&
-                        readerLoaderFactory.currentPressedAccount(imagePolicy) === item.account
-                    ) {
-                        val original = activity?.let {
-                            androidx.lifecycle.ViewModelProvider(it)[ReaderColorChoices::class.java].usesOriginal(item.messageReference)
-                        } == true
+                val stage = activity?.findViewById<FrameLayout>(R.id.reader_pressed_document_stage)
+                fun eligible() = pressedRenderer === press && isActive && recyclerView === list &&
+                    list.isShown && list.hasWindowFocus() && list.width > 0 && list.height > 0 &&
+                    list.scrollState == RecyclerView.SCROLL_STATE_IDLE && fragmentListener.canStageRowDocument() &&
+                    readerLoaderFactory.currentPressedAccount(imagePolicy) === item.account
+                if (stage != null && pool.hasReady && eligible()) {
+                    val original = activity?.let {
+                        androidx.lifecycle.ViewModelProvider(it)[ReaderColorChoices::class.java].usesOriginal(item.messageReference)
+                    } == true
+                    if (authored) {
+                        press.stageAuthored(stage, html, imagePolicy, pressedConfig, original,
+                            readerLoaderFactory::resolvePressedProjection, ::eligible)
+                    } else {
                         press.stage(stage, list.width, list.height, html, imagePolicy, pressedConfig, original)
                     }
                 }
-                if (pool.hasReady) stageIfCurrent()
             }
             result
         }
