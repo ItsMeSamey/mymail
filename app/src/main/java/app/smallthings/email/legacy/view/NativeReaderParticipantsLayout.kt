@@ -139,7 +139,8 @@ class NativeReaderParticipantsLayout @JvmOverloads constructor(
                 bindFullscreenMetadata(
                     date.visibility != GONE && contentWidth >= measuredDate + preferredInlineMetadataWidth(),
                 )
-                recipients.minimumHeight = maxOf(inlineRecipientMinimumHeight, sender.lineHeight)
+                val recipientHeight = maxOf(inlineRecipientMinimumHeight, sender.lineHeight)
+                if (recipients.minimumHeight != recipientHeight) recipients.minimumHeight = recipientHeight
             }
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)

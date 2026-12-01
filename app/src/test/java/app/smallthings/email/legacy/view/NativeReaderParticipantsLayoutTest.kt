@@ -40,6 +40,42 @@ class NativeReaderParticipantsLayoutTest : RobolectricTest() {
     }
 
     @Test
+    fun stableFullscreenMeasuresKeepTheRecipientLayoutCleanAndChangedTypeUpdatesIt() {
+        val row = participants()
+        val recipients = row.findViewById<RecipientNamesView>(R.id.recipients)
+        val sender = row.findViewById<TextView>(R.id.from)
+        val inlineMinimum = recipients.minimumHeight
+        row.setFullscreenMetadata(true)
+        recipients.setRecipients(listOf("Avery"), 1)
+        row.findViewById<TextView>(R.id.date).text = "12:30"
+        row.render(480)
+        val measuredMinimum = maxOf(inlineMinimum, sender.lineHeight)
+        assertEquals(measuredMinimum, recipients.minimumHeight)
+
+        val probe = org.robolectric.Shadows.shadowOf(recipients)
+        val requests = List(4) {
+            row.forceLayout()
+            probe.setDidRequestLayout(false)
+            row.render(480)
+            probe.didRequestLayout()
+        }
+
+        sender.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, sender.textSize * 2 + 16)
+        // Header typography also supplies explicit leading. Resizing text alone preserves that value.
+        sender.setLineHeight(measuredMinimum * 2 + 16)
+        row.forceLayout()
+        probe.setDidRequestLayout(false)
+        row.render(480)
+        assertTrue("Changed sender leading must schedule the new recipient minimum", probe.didRequestLayout())
+        assertTrue(sender.lineHeight > measuredMinimum)
+        assertEquals(sender.lineHeight, recipients.minimumHeight)
+        row.setFullscreenMetadata(false)
+        row.render(224)
+        assertEquals(inlineMinimum, recipients.minimumHeight)
+        assertEquals(listOf(false, false, false, false), requests)
+    }
+
+    @Test
     fun fullscreenMetadataDoesNotMoveDateWhenTheRecipientEnvelopeArrives() {
         val layout = participants()
         val sender = layout.findViewById<TextView>(R.id.from)
