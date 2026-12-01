@@ -21,6 +21,28 @@ class AuthoredNewsletterThemeTest {
     )
 
     @Test
+    fun onlyFullWidthWhiteNewsletterPaperSharesThePageBacking() {
+        val table = """<table class="edition" bgcolor="white"><tr><td style="padding:16px">
+            <table class="inside" bgcolor="#fff"><tr><td>Bulletin</td></tr>
+            <tr><td bgcolor="navy"><table width="100%" bgcolor="white"><tr><td>Card</td></tr></table></td></tr>
+            </table></td></tr></table>"""
+        val css = ".edition,.inside{width:100%;background-color:white}"
+        val clear = "background-color:transparent!important"
+        for (dark in listOf(false, true)) {
+            val doc = project(table, dark, css)
+            assertThat(doc.select("table").map { clear in it.attr("style") } == listOf(true, true, false)).isTrue()
+            for (protected in listOf(".edition{width:80%}", ".edition{max-width:512px}",
+                "body{background:navy}", "body{background-image:linear-gradient(white,navy)}",
+                ".edition{background-image:url(cid:wall)}", "@media(max-width:480px){.edition{width:50%}}")) {
+                assertThat(project(table, dark, css + protected).select("table").none { clear in it.attr("style") }).isTrue()
+            }
+            val original = AuthoredNewsletterTheme.project("<html><head><style>$css</style></head><body>$table</body></html>",
+                dark, -0x1000000, -1, -1, -1, true)
+            assertThat(original.contains(clear)).isFalse()
+        }
+    }
+
+    @Test
     fun authoredPaperUsesTheSelectedPaletteAndKeepsImageAndNavigationIdentities() {
         val body = """<table bgcolor="#ffffff"><tr><td style="color:#333333">Offer</td></tr>
             <tr><td style="background:#142857;color:white"><a href="https://example.org/">Visit</a></td></tr>

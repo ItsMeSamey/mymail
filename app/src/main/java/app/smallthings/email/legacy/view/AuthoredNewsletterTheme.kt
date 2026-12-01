@@ -58,6 +58,7 @@ internal object AuthoredNewsletterTheme {
         val legacyCss = if (legacyPossible) legacyHints(doc) else ""
         val guard = if (originalColors && !opacityPossible) emptyList() else
             AuthoredTextContrast.plan(doc, elements, dark, surface, ink, mutedInk, link, visibilityOnly = originalColors)
+        val pagePaper = if (!originalColors && surface ushr 24 == 255) NewsletterPagePaper.find(doc) else emptyList()
         val theme = Paint(surface, ink, mutedInk, link)
         val hints = linkedMapOf<String, String>()
         var addedPaint = 0
@@ -169,7 +170,7 @@ internal object AuthoredNewsletterTheme {
         val hasGradient = gradientPossible && selected(true, possibleGradient)
         val adapt = !originalColors && dark && addedPaint <= MAX_ADDED_PAINT && surface ushr 24 == 255 && ink ushr 24 == 255 &&
             selected(false, possiblePaper)
-        if (!adapt && !hasGradient && guard.isEmpty() && legacyCss.isEmpty()) return html
+        if (!adapt && !hasGradient && guard.isEmpty() && legacyCss.isEmpty() && pagePaper.isEmpty()) return html
         if (adapt) {
             changes.forEach { it() }
             body.attr(PAPER, "")
@@ -181,6 +182,9 @@ internal object AuthoredNewsletterTheme {
         }
         if (legacyCss.isNotEmpty()) doc.head().prependElement("style").appendChild(DataNode(legacyCss))
         guard.forEach { it.apply() }
+        for (wrapper in pagePaper) {
+            wrapper.attr("style", wrapper.attr("style") + ";background-color:transparent!important")
+        }
         if (hasGradient) body.attr(GRADIENT, "")
         if (guard.any { it.needsInvisibleLayout }) body.attr("data-email-reader-invisible-layout", "")
         return doc.outerHtml()
