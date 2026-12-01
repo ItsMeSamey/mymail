@@ -58,6 +58,34 @@ class NotificationLayoutAdmissionTest {
         }
     }
 
+    @Test fun directDocumentReplacementRetiresAQueuedFirstFrame() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { owner ->
+            val posted = CountDownLatch(1)
+            val view = object : MessageBodyView(owner.get()) {
+                override fun post(action: Runnable): Boolean {
+                    val accepted = super.post(action)
+                    if (accepted && Looper.myLooper() !== Looper.getMainLooper()) posted.countDown()
+                    return accepted
+                }
+            }
+            owner.get().setContentView(view)
+            view.layout(0, 0, 320, 160)
+            val replacement = EmailHtmlView.prepare(owner.get(), "<p>Direct replacement</p>", 320, 160, false)
+            var oldCallbacks = 0
+            view.displayHtmlContent("<p>Previous message</p>", true, null, null) { oldCallbacks++ }
+            try {
+                // The prior worker has already handed its first frame to the UI queue.
+                check(posted.await(5, TimeUnit.SECONDS))
+                view.setDocument(replacement, emptyMap())
+                shadowOf(Looper.getMainLooper()).idle()
+                assertThat(view.descendants.filterIsInstance<TextView>().any { "Direct replacement" in it.text.toString() }).isTrue()
+                assertThat(oldCallbacks == 0).isTrue()
+            } finally {
+                view.clearMessage()
+            }
+        }
+    }
+
     @Test fun uncontendedOpeningAndRebindingDoNotNeedPictureWork() {
         Robolectric.buildActivity(Activity::class.java).setup().use { owner ->
             val view = MessageBodyView(owner.get())
