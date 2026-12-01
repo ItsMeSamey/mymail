@@ -109,11 +109,14 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
         override fun openMessage(messageReference: MessageReference) = opened(messageReference)
     }
 
-    private enum class AuthoredInput { SELECT, DRAG, REMOTE, CID, STALE, POLICY, EARLY, NO_SPARE }
+    private enum class AuthoredInput { IDLE, SELECT, DRAG, REMOTE, CID, STALE, POLICY, EARLY, NO_SPARE }
     private enum class Gesture {
         UNAVAILABLE_ACCOUNT, COMPLETE_THEN_CANCEL, CANCEL_BEFORE_SOURCE, CLICK_BEFORE_SOURCE, NO_SPARE, CANCEL_THEN_DIFFERENT_ROW,
         SECOND_ROW_HELD_THROUGH_RESET, SECOND_ROW_CANCEL_BEFORE_RESET, SECOND_ROW_UP_BEFORE_RESET, RETIRE_IN_LAYOUT,
     }
+
+    @Test fun idleInboxWarmsOnlyExistingLocalBytesAndMatchesTheSelectedRealRowAfterDown() =
+        exercise(Gesture.CLICK_BEFORE_SOURCE, AuthoredInput.IDLE)
 
     @Test fun earlyAuthoredClickDoesNotWaitForPreparationOrPublishItAfterSelection() =
         exercise(Gesture.CLICK_BEFORE_SOURCE, AuthoredInput.EARLY)
@@ -231,9 +234,11 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
             val processors = mock<HtmlProcessorFactory> { on { create(options) }.thenReturn(processor) }
             val extractors = MessageViewInfoExtractorFactory(attachments, processors, UiTestCoreResourceProvider())
             fun authoritative(): app.smallthings.email.legacy.mailstore.MessageViewInfo {
-                val selected = checkNotNull(folder.getMessage(uid))
+                val selected = if (authored == AuthoredInput.IDLE) checkNotNull(folder.getReaderMessage(uid))
+                    else checkNotNull(folder.getMessage(uid))
                 val profile = app.smallthings.email.legacy.mail.FetchProfile().apply { add(app.smallthings.email.legacy.mail.FetchProfile.Item.BODY) }
-                folder.fetch(listOf(selected), profile, null)
+                if (authored == AuthoredInput.IDLE) check(folder.fetchReaderBody(selected))
+                else folder.fetch(listOf(selected), profile, null)
                 val generation = ReaderHtmlCache.shared.currentGeneration()
                 val owner = checkNotNull(ReaderHtmlCache.shared.messageAtGeneration(generation, id.toString(), folderId, row.databaseId, uid))
                 return extractors.create(options).forHtmlDisplayOnly().extractMessageForView(selected, null, false, owner)
@@ -261,7 +266,14 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
                     ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
                     mockStatic(WebViewFeature::class.java).use { exerciseWindow(gesture, row, other, gate, marker, authored, ::authoritative,
                         sourceFactory::currentPressedAccount, { whenever(settings.create()).thenReturn(HtmlSettings(true, false)) },
-                        onPreparedSpareNavigation) }
+                        onPreparedSpareNavigation, sourceFactory) {
+                        val partId = checkNotNull(folder.getReaderMessage(uid)).messagePartId
+                        store.database.execute(true) { db ->
+                            db.execSQL("UPDATE message_parts SET data = CAST(REPLACE(CAST(data AS TEXT), ?, ?) AS BLOB) WHERE id = ?",
+                                arrayOf<Any>(marker, "Edited deployment receipt", partId))
+                            null
+                        }
+                    } }
                 } finally {
                     try { ShadowChoreographer.setFrameDelay(delay) }
                     finally { ShadowChoreographer.setPaused(paused) }
@@ -283,6 +295,8 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
         currentAccount: (MessageLoaderHelperFactory.PreparedReaderImagePolicy) -> app.smallthings.email.core.android.account.LegacyAccount?,
         changePolicy: () -> Unit,
         onPreparedSpareNavigation: (Boolean) -> Unit,
+        factory: MessageLoaderHelperFactory,
+        changeStoredBody: () -> Unit,
     ) {
         Robolectric.buildActivity(Window::class.java).use { controller ->
             val window = controller.get()
@@ -340,6 +354,36 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
             val down = SystemClock.uptimeMillis()
             fun touch(action: Int) = touch(action, 0, down)
             val pool = window.readerBodyPool
+            if (authored == AuthoredInput.IDLE) {
+                val idle = app.smallthings.email.legacy.ui.messageview.InboxThemePreparation()
+                try {
+                    idle.start(window, list) { factory }
+                    pumpUntil("Visible authored Inbox row was not prepared before input") {
+                        val work = ReflectionHelpers.getField<kotlinx.coroutines.Job?>(idle, "job")
+                        work?.isCompleted == true
+                    }
+                    assertFalse(contentViews(window).any { it is NativeMessageBodyView })
+                    touch(MotionEvent.ACTION_DOWN)
+                    val direct = checkNotNull(idle.take(row.messageReference))
+                    assertNull(idle.take(row.messageReference.copy(uid = "absent")))
+                    val info = authoritative()
+                    val token = checkNotNull(window.window.decorView.windowToken)
+                    val projected = checkNotNull(direct.take(info, row.account, token))
+                    assertSame(info.text, projected.source)
+                    assertTrue(projected.compactSource().contains(marker))
+                    assertNull(direct.take(info, row.account.copy(showPictures = ShowPictures.ALWAYS), token))
+                    assertNull(direct.take(info, row.account, android.os.Binder()))
+                    changeStoredBody()
+                    val updated = authoritative()
+                    assertTrue(updated.text.contains("Edited deployment receipt"))
+                    assertNull(direct.take(updated, row.account, token))
+                    touch(MotionEvent.ACTION_CANCEL)
+                    gate.release()
+                } finally {
+                    idle.clear()
+                }
+                return
+            }
             var pending: Deferred<Long?>? = null
             var otherWork: Deferred<Long?>? = null
             var selectedLease: NativeMessageBodyView? = null

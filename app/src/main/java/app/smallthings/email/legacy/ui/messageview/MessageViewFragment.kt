@@ -361,7 +361,7 @@ class MessageViewFragment :
 
     private fun initializeMessageTopView(messageTopView: MessageTopView) {
         messageTopView.takeSelectedTheme = { info ->
-            (parentFragment as? MessageViewContainerFragment)?.takeSelectedTheme(info, activity?.window?.decorView?.windowToken)
+            (parentFragment as? MessageViewContainerFragment)?.takeSelectedTheme(info, activity?.window?.decorView?.windowToken, account)
         }
         messageTopView.onImageConsentMenuChanged = ::invalidateMenu
         messageTopView.onFooterNavigation = ::onFooterNavigation

@@ -100,6 +100,7 @@ class MessageViewContainerFragment : Fragment() {
     private var selectedPreparation: Pair<MessageReference, SelectedReaderPreparation>? = null
     private var selectedPreparationJob: Job? = null
     private var selectedTheme: SelectedReaderTheme? = null
+    private var inboxTheme: InboxReaderTheme? = null
     private var pressedDocumentJob: Job? = null
     internal var pressedRenderer: PressedReaderDocument? = null
         private set
@@ -116,8 +117,12 @@ class MessageViewContainerFragment : Fragment() {
     }
 
     /** Start the selected disk read in parallel with mounting the pager. Flag changes stay in the active page. */
-    fun startSelectedMessageLoad(reference: MessageReference, pressedDocument: Deferred<Long?>? = null) {
+    fun startSelectedMessageLoad(reference: MessageReference, pressedDocument: Deferred<Long?>? = null) =
+        startSelectedMessageLoad(reference, pressedDocument, null)
+
+    internal fun startSelectedMessageLoad(reference: MessageReference, pressedDocument: Deferred<Long?>?, inbox: InboxReaderTheme?) {
         retireSelectedPreparation()
+        inboxTheme = inbox
         pressedDocumentJob = pressedDocument
         val preparation = SelectedReaderPreparation()
         selectedPreparation = reference to preparation
@@ -150,7 +155,7 @@ class MessageViewContainerFragment : Fragment() {
                 return@launch
             }
             ensureActive()
-            read.selectedBody?.authoredInfoForProjection()?.let(theme::prepare)
+            if (inbox == null) read.selectedBody?.authoredInfoForProjection()?.let(theme::prepare)
             try {
                 // Only the optional worker joins the gesture's bounded source. The authoritative
                 // InitialRead is already published to the page and never waits on this job.
@@ -169,10 +174,22 @@ class MessageViewContainerFragment : Fragment() {
         }.also { it.invokeOnCompletion { preparation.close() } }
     }
 
-    internal fun takeSelectedTheme(info: app.smallthings.email.legacy.mailstore.MessageViewInfo, window: android.os.IBinder?) =
-        selectedTheme?.take(info, window)
+    internal fun takeSelectedTheme(
+        info: app.smallthings.email.legacy.mailstore.MessageViewInfo, window: android.os.IBinder?,
+        account: app.smallthings.email.core.android.account.LegacyAccount,
+    ): app.smallthings.email.legacy.view.NativeReaderProjection? {
+        val candidate = inboxTheme
+        inboxTheme = null
+        candidate?.take(info, account, window)?.let {
+            selectedTheme?.close()
+            traceFor(candidate.reference)?.mark("selected-inbox-theme-hit")
+            return it
+        }
+        return selectedTheme?.take(info, window)
+    }
 
     private fun retireSelectedPreparation() {
+        inboxTheme = null
         selectedTheme?.close()
         selectedTheme = null
         // A claimed read belongs to the resident page loader across selection or background changes.

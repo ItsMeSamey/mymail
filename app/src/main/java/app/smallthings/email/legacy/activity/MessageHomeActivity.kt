@@ -162,6 +162,8 @@ open class MessageHomeActivity :
     private enum class ReaderWarmup { PENDING, DONE, TRIMMED }
     private enum class SwipeSpareReadiness { RETIRE, WAIT_FOR_DRAW, READY }
     private var readerWarmup = ReaderWarmup.PENDING
+    private val inboxThemes = app.smallthings.email.legacy.ui.messageview.InboxThemePreparation()
+    private val inboxLoaderFactory: MessageLoaderHelperFactory by inject()
     private var warmupResumed = false
     private var touchingWindow = false
     private var warmupObserver: ViewTreeObserver? = null
@@ -890,6 +892,12 @@ open class MessageHomeActivity :
         readerWarmup = ReaderWarmup.DONE
         stopObservingReaderWarmup()
         readerBodyPool.warm()
+        val current = search ?: return
+        val inbox = current.unifiedFolderRole == FolderRole.INBOX || (singleFolderMode &&
+            account?.inboxFolderId?.let { it == current.getFolderIdAtIndexOrNull(0) } == true)
+        if (inbox && displayMode == DisplayMode.MESSAGE_LIST && !current.isManualSearch && isSearchViewCollapsed()) {
+            currentWarmupList()?.let { list -> inboxThemes.start(this, list) { inboxLoaderFactory } }
+        }
     }
 
     private fun stopObservingReaderWarmup() {
@@ -911,6 +919,7 @@ open class MessageHomeActivity :
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            inboxThemes.clear()
             // An already queued idle callback must not recreate a discarded spare.
             stopObservingReaderWarmup()
             readerWarmup = ReaderWarmup.TRIMMED
@@ -1337,7 +1346,8 @@ open class MessageHomeActivity :
             if (readableOnly) {
                 messageListFragment?.retirePressedRenderer()
             } else {
-                fragment.startSelectedMessageLoad(messageReference, messageListFragment?.takePressedDocument(messageReference))
+                fragment.startSelectedMessageLoad(messageReference, messageListFragment?.takePressedDocument(messageReference),
+                    inboxThemes.take(messageReference))
                 messageListFragment?.transferPressedRenderer(messageReference, fragment)
             }
             // Supply the current mailbox before the pager installs its initial adapter.
@@ -1400,6 +1410,7 @@ open class MessageHomeActivity :
     }
 
     private fun addMessageListFragment(fragment: MessageListFragmentBridgeContract) {
+        inboxThemes.clear()
         messageListFragment?.isActive = false
 
         supportFragmentManager.commit {
@@ -1647,6 +1658,7 @@ open class MessageHomeActivity :
     }
 
     override fun onPause() {
+        inboxThemes.clear()
         navigationDrawer?.close()
         messageListFragment?.retirePressedRenderer()
         messageViewContainerFragment?.releasePressedRenderer()

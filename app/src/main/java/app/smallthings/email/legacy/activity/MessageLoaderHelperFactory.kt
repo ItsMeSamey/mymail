@@ -76,6 +76,25 @@ class MessageLoaderHelperFactory(
         return account.isFinishedSetup && !account.isOpenPgpProviderConfigured()
     }
 
+    internal data class IdleInboxHtml(val stamp: ReaderBodyStamp, val source: String)
+
+    internal fun idleInboxHtml(
+        reference: MessageReference, databaseId: Long, account: LegacyAccount, generation: Long, active: () -> Boolean,
+    ): IdleInboxHtml? {
+        fun current() = active() && ReaderHtmlCache.shared.currentGeneration() == generation
+        if (!current() || !account.isFinishedSetup || account.isOpenPgpProviderConfigured() ||
+            accountManager.tryGetLoadedAccount(reference.accountId) !== account) return null
+        val folder = localStoreProvider.existingInstance(reference.accountId)?.getFolder(reference.folderId) ?: return null
+        val part = folder.getIdleInboxHtml(reference.uid) ?: return null
+        val stamp = part.readerBodyStamp ?: return null
+        if (part.databaseId != databaseId || !current()) return null
+        val cacheOwner = ReaderHtmlCache.shared.messageAtGeneration(generation, reference.accountId.toString(),
+            reference.folderId, databaseId, reference.uid) ?: return null
+        val extractor = messageViewInfoExtractorFactory.create(messageReaderHtmlSettingsProvider.create())
+        val html = extractor.prepareReaderDocumentHtml(part, cacheOwner, ::current) ?: return null
+        return if (current() && html.length <= 16_384) IdleInboxHtml(stamp, html) else null
+    }
+
     internal data class PreparedReaderImagePolicy(
         val reference: MessageReference,
         val databaseId: Long,
