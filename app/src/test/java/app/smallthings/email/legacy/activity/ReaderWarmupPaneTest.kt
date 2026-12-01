@@ -12,6 +12,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
 import app.smallthings.email.core.ui.navigation.NativeRouteMotion
 import app.smallthings.email.core.ui.theme.manager.ThemeManager
 import app.smallthings.email.legacy.view.NativeMessageBodyView
@@ -24,6 +25,9 @@ import app.smallthings.email.legacy.ui.base.AppLanguageManager
 import app.smallthings.email.legacy.ui.messagelist.MessageListFragment
 import app.smallthings.email.legacy.ui.messageview.MessageViewContainerFragment
 import app.smallthings.email.legacy.ui.messageview.ReaderBodyPool
+import assertk.assertThat
+import assertk.assertions.containsExactly
+import assertk.assertions.isFalse
 import org.junit.Assert.*
 import org.junit.Test
 import org.koin.core.context.loadKoinModules
@@ -129,6 +133,22 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
         assertTrue(home.queueIfIdle())
         home.drainQueuedWarmup()
         assertNotNull(home.spare(pool))
+    }
+
+    @Test fun readerObstructionIsReportedOnceWhenTheProbeIsInstalledAfterTheBlock() = fixture { home, _ ->
+        home.setMode(DisplayMode.SPLIT_VIEW)
+        home.reader(MessageViewContainerFragment())
+        assertThat(home.queueIfIdle()).isFalse()
+
+        val phases = mutableListOf<String>()
+        ReaderOpenQaTrace.observeForQa { _, phase, _, _, _ -> phases += phase }
+        try {
+            assertThat(home.queueIfIdle()).isFalse()
+            assertThat(home.queueIfIdle()).isFalse()
+            assertThat(phases).containsExactly("provider-block-reader")
+        } finally {
+            ReaderOpenQaTrace.observeForQa(null)
+        }
     }
 
     @Test fun returningListDefersConstructionUntilRouteMotionFinishes() = fixture { home, pool ->
