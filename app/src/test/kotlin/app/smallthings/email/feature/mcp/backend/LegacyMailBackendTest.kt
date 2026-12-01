@@ -442,7 +442,17 @@ class LegacyMailBackendTest {
     fun copyQueuesOnlyTheAdmittedDestination() = runBlocking {
         whenever(controller.isCopyCapable(accountId)).thenReturn(true)
         val operation = subject.prepare(access, MailMutation.Copy(key, ARCHIVE))
-        assertEquals("queued", subject.execute(access, operation, allow).status)
+        whenever(controller.applyLocalMessageAction(
+            accountId, INBOX, currentUid, MessagingController.LocalMessageAction.COPY, ARCHIVE,
+        )).thenAnswer {
+            currentFolder = ARCHIVE
+            MESSAGE
+        }
+        val receipt = subject.execute(access, operation, allow)
+        assertEquals("queued", receipt.status)
+        assertEquals(MailKey(id, ARCHIVE, MESSAGE), receipt.message)
+        assertNotNull(receipt.version)
+        currentFolder = INBOX
         verify(controller).applyLocalMessageAction(
             accountId, INBOX, currentUid, MessagingController.LocalMessageAction.COPY, ARCHIVE,
         )

@@ -80,13 +80,13 @@ internal class ArchiveOperations(
         sourceFolderId: Long,
         messages: List<LocalMessage>,
         archiveFolderId: Long,
-    ) {
+    ): Map<Long, Long> {
         val operation = featureFlagProvider.provide(GeneratedFeatureFlagKey.ARCHIVE_MARKS_AS_READ)
             .whenEnabledOrNot(
                 onEnabled = { MoveOrCopyFlavor.MOVE_AND_MARK_AS_READ },
                 onDisabledOrUnavailable = { MoveOrCopyFlavor.MOVE },
             )
-        messagingController.moveOrCopyMessageSynchronous(
+        return messagingController.moveOrCopyMessageSynchronous(
             accountId,
             sourceFolderId,
             messages,

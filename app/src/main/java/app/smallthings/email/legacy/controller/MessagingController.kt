@@ -1795,14 +1795,14 @@ class MessagingController internal constructor(
         uid: String,
         action: LocalMessageAction,
         destinationFolderId: Long? = null,
-    ) {
+    ): Long? {
         val account = accountManager.findById(accountId) ?: error("Account unavailable")
         val messageStore = messageStoreManager.getMessageStore(accountId)
         val sourceType = messageStore.getFolder(folderId) { it.type } ?: error("Folder unavailable")
         check(sourceType != app.smallthings.email.legacy.mail.FolderType.OUTBOX) { "Outbox action not supported" }
         val message = loadMessageMetadata(accountId, folderId, uid)
         val reference = message.makeMessageReference()
-        when (action) {
+        val destinationIds = when (action) {
             LocalMessageAction.MOVE -> {
                 val destination = kotlin.requireNotNull(destinationFolderId)
                 check(isMoveCapable(accountId) && isMoveCapable(reference)) { "Message cannot be moved" }
@@ -1810,7 +1810,7 @@ class MessagingController internal constructor(
                 requireRemoteTransferFolder(messageStore, destination)
                 if (destination != folderId) {
                     moveOrCopyMessageSynchronous(accountId, folderId, listOf(message), destination, MoveOrCopyFlavor.MOVE)
-                }
+                } else return message.databaseId
             }
             LocalMessageAction.COPY, LocalMessageAction.SPAM -> {
                 val isCopy = action == LocalMessageAction.COPY
@@ -1837,7 +1837,7 @@ class MessagingController internal constructor(
                         MoveOrCopyFlavor.MOVE
                     }
                     moveOrCopyMessageSynchronous(accountId, folderId, listOf(message), destination, operation)
-                }
+                } else return message.databaseId
             }
             LocalMessageAction.ARCHIVE -> {
                 val destination = account.archiveFolderId ?: error("Archive folder unavailable")
@@ -1849,7 +1849,7 @@ class MessagingController internal constructor(
                 check(isMoveCapable(reference)) { "Message cannot be archived" }
                 if (destination != folderId) {
                     archiveOperations.archiveMessagesSynchronous(accountId, folderId, listOf(message), destination)
-                }
+                } else return message.databaseId
             }
             LocalMessageAction.TRASH -> {
                 val trash = account.trashFolderId ?: error("Trash folder unavailable")
@@ -1868,13 +1868,15 @@ class MessagingController internal constructor(
                         "Trash would permanently delete this message"
                     }
                     deleteMessagesSynchronous(accountId, folderId, listOf(message), false)
-                }
+                } else return message.databaseId
             }
             LocalMessageAction.PERMANENT_DELETE -> {
                 check(folderId == account.trashFolderId) { "Permanent deletion requires a message in Trash" }
                 deleteMessagesSynchronous(accountId, folderId, listOf(message), true)
+                return null
             }
         }
+        return destinationIds.getValue(message.databaseId)
     }
 
     private fun requireRemoteTransferFolder(
@@ -2236,11 +2238,11 @@ class MessagingController internal constructor(
         synchronized(outboxRowOwners) { outboxRowOwners.removeAll(owners.toSet()) }
     }
 
-    private fun withOutboxMutation(
+    private fun <T> withOutboxMutation(
         accountId: AccountId,
         messages: List<LocalMessage>,
-        action: () -> Unit,
-    ) {
+        action: () -> T,
+    ): T {
         val outboxMessages = messages.filter { it.folder?.type == FolderType.OUTBOX }
         val owners = outboxMessages.map { accountId to it.databaseId }
         if (!reserveOutboxRows(owners)) {
@@ -2257,7 +2259,7 @@ class MessagingController internal constructor(
                     "The Outbox message changed. Open it again to retry."
                 }
             }
-            action()
+            return action()
         } finally {
             releaseOutboxRows(owners)
         }
@@ -2447,14 +2449,14 @@ class MessagingController internal constructor(
     private fun moveOrCopyReservedMessages(
         accountId: AccountId, srcFolderId: Long, inMessages: List<LocalMessage>,
         destFolderId: Long, operation: MoveOrCopyFlavor,
-    ) {
+    ): Map<Long, Long> {
         try {
             val localStore = localStoreProvider.getInstance(accountId)
             if (operation == MoveOrCopyFlavor.MOVE && !isMoveCapable(accountId)) {
-                return
+                return emptyMap()
             }
             if (operation == MoveOrCopyFlavor.COPY && !isCopyCapable(accountId)) {
-                return
+                return emptyMap()
             }
 
             val localSrcFolder = localStore.getFolder(srcFolderId)
@@ -2484,12 +2486,13 @@ class MessagingController internal constructor(
             }
 
             val messages = localSrcFolder.getMessagesByUids(uids)
-            if (messages.size > 0) {
+            return if (messages.isNotEmpty()) {
                 moveOrCopyLocalMessages(
                     accountId, srcFolderId, destFolderId, messages, operation, unreadCountAffected, localStore,
                 )
             } else {
                 processPendingCommands(accountId)
+                emptyMap()
             }
         } catch (me: MessagingException) {
             throw IllegalStateException("Error moving message", me)
@@ -2500,7 +2503,7 @@ class MessagingController internal constructor(
     private fun moveOrCopyLocalMessages(
         accountId: AccountId, srcFolderId: Long, destFolderId: Long, messages: List<LocalMessage>,
         operation: MoveOrCopyFlavor, unreadCountAffected: Boolean, localStore: LocalStore,
-    ) {
+    ): Map<Long, Long> {
         logger.info(TAG) {
             "moveOrCopyMessageSynchronous: source folder = $srcFolderId, ${messages.size} messages, " +
                 "destination folder = $destFolderId, operation = ${operation.name}"
@@ -2554,6 +2557,7 @@ class MessagingController internal constructor(
         transfer.exceptionOrNull()?.let(::rethrowWithPublication)
         runCatching { processPendingCommands(accountId) }.exceptionOrNull()?.let(::rethrowWithPublication)
         publication.getOrThrow()
+        return resultIdMapping
     }
 
     private fun publishLocalTransferChanges(accountId: AccountId, localStore: LocalStore, folderIds: LongArray) {
@@ -2782,7 +2786,7 @@ class MessagingController internal constructor(
     private fun deleteReservedMessages(
         accountId: AccountId, folderId: Long, messages: List<LocalMessage>,
         skipTrashFolder: Boolean,
-    ) {
+    ): Map<Long, Long> {
         try {
             val localOnlyMessages = ArrayList<LocalMessage>()
             val syncedMessages = ArrayList<LocalMessage>()
@@ -2808,11 +2812,12 @@ class MessagingController internal constructor(
             val localFolder = localStore.getFolder(folderId)
             localFolder.open()
 
+            var destinationIds = emptyMap<Long, Long>()
             var uidMap: HashMap<String?, String?>? = null
             val account = accountManager.findById(accountId)
             if (account == null) {
                 logger.warn(TAG) { "Account not found $accountId" }
-                return
+                return emptyMap()
             }
             val trashFolderId = account.trashFolderId
             val doNotMoveToTrashFolder = skipTrashFolder ||
@@ -2832,7 +2837,9 @@ class MessagingController internal constructor(
                 logger.debug(TAG) { "Deleting messages in normal folder, moving" }
                 localTrashFolder = localStore.getFolder(trashFolderId!!)
 
-                uidMap = moveMessagesToTrash(accountId, account, messages, trashFolderId)
+                val moved = moveMessagesToTrash(accountId, account, messages, trashFolderId)
+                destinationIds = moved.destinationIds
+                uidMap = moved.uidMap
             }
 
             if (localTrashFolder != null) {
@@ -2849,15 +2856,18 @@ class MessagingController internal constructor(
             )
 
             unsuppressMessages(accountId, messages)
+            return destinationIds
         } catch (me: MessagingException) {
             throw IllegalStateException("Error deleting message from local store.", me)
         }
     }
 
+    private data class TrashMove(val destinationIds: Map<Long, Long>, val uidMap: HashMap<String?, String?>)
+
     @Throws(MessagingException::class)
     private fun moveMessagesToTrash(
         accountId: AccountId, account: LegacyAccount, messages: List<LocalMessage>, trashFolderId: Long,
-    ): HashMap<String?, String?> {
+    ): TrashMove {
         val messageStore = messageStoreManager.getMessageStore(accountId)
 
         val messageIds = ArrayList<Long>()
@@ -2885,7 +2895,7 @@ class MessagingController internal constructor(
             messageStore.setFlag(destinationMessageIds, Flag.SEEN, true)
         }
 
-        return uidMap
+        return TrashMove(moveMessageIdMapping, uidMap)
     }
 
     @Throws(MessagingException::class)

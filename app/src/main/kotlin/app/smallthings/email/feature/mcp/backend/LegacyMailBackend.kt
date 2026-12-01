@@ -364,8 +364,16 @@ class LegacyMailBackend(
                                 is MailMutation.PermanentDelete -> MessagingController.LocalMessageAction.PERMANENT_DELETE
                                 else -> fail("invalid_action")
                             }
-                            controller.applyLocalMessageAction(commitAccount.id, sourceFolder, message.uid, action, target)
-                            MailMutationReceipt("queued")
+                            val destinationId = controller.applyLocalMessageAction(
+                                commitAccount.id, sourceFolder, message.uid, action, target,
+                            )
+                            if (mutation is MailMutation.PermanentDelete) {
+                                MailMutationReceipt("queued")
+                            } else {
+                                val resultKey = MailKey(key.accountId, requireNotNull(target), requireNotNull(destinationId))
+                                val resultMessage = loadCurrent(commitAccount, resultKey, body = false)
+                                MailMutationReceipt("queued", resultKey, revision(resultKey, resultMessage))
+                            }
                         }
                     }
                 }
