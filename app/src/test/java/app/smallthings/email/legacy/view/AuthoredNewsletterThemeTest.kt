@@ -43,6 +43,27 @@ class AuthoredNewsletterThemeTest {
     }
 
     @Test
+    fun responsiveTypePreservesThePageBackingAndTheAuthoredCard() {
+        val body = """<table width="100%" bgcolor="white"><tr><td><h2>Release is live</h2>
+            <table class="details" bgcolor="white" style="max-width:320px;border:1px solid gray">
+            <tr><td><a href="https://example.invalid/status">Review</a></td></tr></table></td></tr></table>"""
+        val css = "@media(max-width:480px){.details{font-size:15px;line-height:1.5}a{font-weight:bold}}"
+        val clear = "background-color:transparent!important"
+        for (dark in listOf(false, true)) {
+            val doc = project(body, dark, css)
+            assertThat(doc.select("table").map { clear in it.attr("style") } == listOf(true, false)).isTrue()
+            assertThat(doc.select("style").any { "font-size:15px" in it.data() }).isTrue()
+            assertThat(doc.select("a").single().attr("href") == "https://example.invalid/status").isTrue()
+            for (paintOrBox in listOf("background:red", "background-image:url(cid:art)", "border:1px solid", "width:90%")) {
+                val guarded = project(body, dark, "@media(max-width:480px){table{font-size:15px;$paintOrBox}}")
+                assertThat(guarded.selectFirst("table")!!.attr("style").contains(clear)).isFalse()
+            }
+            val theme = project(body, dark, "@media(prefers-color-scheme:dark){table{background:#222}}")
+            assertThat(theme.selectFirst("table")!!.attr("style").contains(clear)).isFalse()
+        }
+    }
+
+    @Test
     fun authoredPaperUsesTheSelectedPaletteAndKeepsImageAndNavigationIdentities() {
         val body = """<table bgcolor="#ffffff"><tr><td style="color:#333333">Offer</td></tr>
             <tr><td style="background:#142857;color:white"><a href="https://example.org/">Visit</a></td></tr>
