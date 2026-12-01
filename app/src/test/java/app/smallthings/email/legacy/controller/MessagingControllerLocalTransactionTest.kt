@@ -185,7 +185,10 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
     @Test fun consumerMovesSpamToNamedProviderFolderAndRestoresIt() =
         checkConsumerFolderMove(ConsumerDestination.PROVIDER_NAME)
 
-    private enum class ConsumerDestination { CONFIGURED_ID, CONFIGURED_ROLE, PROVIDER_NAME }
+    @Test fun consumerTrashesSpamWithDedicatedToolAndRestoresIt() =
+        checkConsumerFolderMove(ConsumerDestination.TRASH_TOOL)
+
+    private enum class ConsumerDestination { CONFIGURED_ID, CONFIGURED_ROLE, PROVIDER_NAME, TRASH_TOOL }
 
     // Exercise the public arguments and receipts with already-scoped access and real SQLite.
     // Only the provider is a test double; it assigns a different server UID at each hop.
@@ -253,7 +256,7 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         val listedInbox = folders.single { it["type"] == "inbox" }.getValue("folder_id") as String
         val selected = when (destination) {
             ConsumerDestination.CONFIGURED_ID -> folders.single { "trash" in (it["configured_roles"] as? List<*> ?: emptyList<Any>()) }
-            ConsumerDestination.CONFIGURED_ROLE -> folders.single { it["name"] == "Papierkorb" }
+            ConsumerDestination.CONFIGURED_ROLE, ConsumerDestination.TRASH_TOOL -> folders.single { it["name"] == "Papierkorb" }
             ConsumerDestination.PROVIDER_NAME -> folders.single { it["name"] == "Projects/2026" }
         }.getValue("folder_id") as String
         assertEquals((if (namedTarget) named else trash).toString(), selected)
@@ -262,7 +265,11 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         val original = locator(search(listedSpam).single())
         val to = if (destination == ConsumerDestination.CONFIGURED_ROLE) mapOf("destination_role" to "trash")
             else mapOf("destination_folder_id" to selected)
-        val first = move(original, to)
+        val first = if (destination == ConsumerDestination.TRASH_TOOL) {
+            call("messages.trash", original + ("operation_id" to "fixture-trash"))
+        } else {
+            move(original, to)
+        }
         assertEquals("queued", first["status"])
         val moved = McpWire.objectValue(first["message"])
         assertEquals(id, moved["account_id"])
