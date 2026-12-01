@@ -4,6 +4,7 @@ import android.view.Menu
 import android.view.View
 import androidx.appcompat.widget.PopupMenu
 import app.smallthings.email.android.R
+import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayAccount
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayAccount
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.UnifiedDisplayAccount
@@ -60,6 +61,7 @@ internal class HomeAccountMenu(
             }
         }
         menu.add(Menu.NONE, state.accounts.size + 1, Menu.NONE, R.string.add_account_action)
+            .setIcon(Icons.Outlined.PersonAdd)
             .setOnMenuItemClickListener {
                 send(DrawerContract.Event.OnAddAccountClick)
                 true

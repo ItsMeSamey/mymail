@@ -12,6 +12,7 @@ import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.Un
 import kotlinx.collections.immutable.persistentListOf
 import assertk.assertThat
 import assertk.assertions.isEqualTo
+import assertk.assertions.isNotNull
 import assertk.assertions.isTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -59,6 +60,7 @@ class HomeAccountMenuTest {
         state = DrawerContract.State()
         chooser.populate(menu, state)
         assertThat(menu.size()).isEqualTo(1)
+        assertThat(menu.getItem(0).icon).isNotNull()
         assertThat(menu.performIdentifierAction(menu.getItem(0).itemId, 0)).isTrue()
         assertThat(events.toList()).isEqualTo(listOf(DrawerContract.Event.OnAddAccountClick))
     }
