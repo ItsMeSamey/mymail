@@ -12,6 +12,8 @@ import app.smallthings.email.legacy.mailstore.LocalMessage
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
 import app.smallthings.email.legacy.mailstore.MessageViewInfoExtractor
 
+import java.lang.ref.WeakReference
+
 /** One visible selection. The coherent read's worker owns the message until its future publishes. */
 internal class SelectedReaderBody(
     private val reference: MessageReference,
@@ -29,7 +31,18 @@ internal class SelectedReaderBody(
 
     @Volatile private var ready: Ready? = null
 
-    fun authoredInfoForProjection(): MessageViewInfo? = ready?.takeIf { it.authored }?.info
+    private class Authored(val account: LegacyAccount, val stamp: ReaderBodyStamp, info: MessageViewInfo) {
+        val info = WeakReference(info)
+    }
+    @Volatile private var authored: Authored? = null
+    private var delivered: WeakReference<MessageViewInfo>? = null
+
+    fun authoredInfoForProjection(): MessageViewInfo? = authored?.info?.get()
+
+    fun matchesAuthored(account: LegacyAccount, stamp: ReaderBodyStamp, source: String): Boolean =
+        authored?.let { it.account === account && it.stamp == stamp && it.info.get()?.text === source } == true
+
+    fun deliveredToPage(info: MessageViewInfo): Boolean = delivered?.get() === info
 
     private fun eligible(message: LocalMessage, account: LegacyAccount): Boolean =
         generation == ReaderHtmlCache.shared.currentGeneration() && message.readerBodyStamp != null &&
@@ -54,7 +67,9 @@ internal class SelectedReaderBody(
         if (!isCurrent() || info.message !== message || (info.text?.length ?: return false) > 65_536 ||
             info.cryptoResultAnnotation != null ||
             !info.attachments.isNullOrEmpty() || policy != extractor.readerDisplayPolicy()) return false
-        ready = Ready(account, checkNotNull(message.readerBodyStamp), body, policy, info, message.isMimeType("text/html"))
+        val stamp = checkNotNull(message.readerBodyStamp)
+        if (message.isMimeType("text/html")) authored = Authored(account, stamp, info)
+        ready = Ready(account, stamp, body, policy, info, message.isMimeType("text/html"))
         return true
     }
 
@@ -63,6 +78,7 @@ internal class SelectedReaderBody(
         ready = null
         if (found == null || includesPlain || account !== found.account || found.info.message !== message ||
             found.stamp != message.readerBodyStamp || found.body !== message.body || !eligible(message, account) || found.policy != extractor.readerDisplayPolicy()) return null
+        if (found.authored) delivered = WeakReference(found.info)
         return found.info
     }
 }

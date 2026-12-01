@@ -100,6 +100,7 @@ class MessageViewContainerFragment : Fragment() {
     private var selectedPreparation: Pair<MessageReference, SelectedReaderPreparation>? = null
     private var selectedPreparationJob: Job? = null
     private var selectedTheme: SelectedReaderTheme? = null
+    private var selectedDecodeOwner: app.smallthings.email.legacy.activity.SelectedReaderBody? = null
     private var inboxTheme: InboxReaderTheme? = null
     private var pressedDocumentJob: Job? = null
     internal var pressedRenderer: PressedReaderDocument? = null
@@ -127,6 +128,7 @@ class MessageViewContainerFragment : Fragment() {
         val preparation = SelectedReaderPreparation()
         selectedPreparation = reference to preparation
         val trace = ReaderOpenQaTrace.takeSelection()
+        trace?.mark(if (inbox == null) "selected-inbox-unlisted" else "selected-inbox-ticket")
         tracedSelection = trace?.let { reference to it }
         val generation = ReaderHtmlCache.shared.currentGeneration()
         val theme = SelectedReaderTheme(reference, generation, trace)
@@ -139,6 +141,7 @@ class MessageViewContainerFragment : Fragment() {
                 !read.isCancelled
             }
         }
+        selectedDecodeOwner = read.selectedBody
         initialRead = reference to read
         selectedPreparationJob = lifecycleScope.launch(Dispatchers.IO) {
             read.run()
@@ -155,7 +158,9 @@ class MessageViewContainerFragment : Fragment() {
                 return@launch
             }
             ensureActive()
-            if (inbox == null) read.selectedBody?.authoredInfoForProjection()?.let(theme::prepare)
+            read.selectedBody?.let { body ->
+                if (inbox?.matchesSelected(body, theme) != true) body.authoredInfoForProjection()?.let(theme::prepare)
+            }
             try {
                 // Only the optional worker joins the gesture's bounded source. The authoritative
                 // InitialRead is already published to the page and never waits on this job.
@@ -175,12 +180,25 @@ class MessageViewContainerFragment : Fragment() {
     }
 
     internal fun takeSelectedTheme(
-        info: app.smallthings.email.legacy.mailstore.MessageViewInfo, window: android.os.IBinder?,
+        page: MessageViewFragment, info: app.smallthings.email.legacy.mailstore.MessageViewInfo, window: android.os.IBinder?,
         account: app.smallthings.email.core.android.account.LegacyAccount,
     ): app.smallthings.email.legacy.view.NativeReaderProjection? {
+        val reference = selectedPreparation?.first ?: return null
+        if (page.messageReference != reference || messageReference != reference || page.parentFragment !== this) return null
+        val trace = traceFor(reference)
+        val pager = mountedPagerView ?: return null
+        val entries = mountedAdapter ?: return null
+        val itemId = entries.getPage(reference)?.itemId ?: return null
+        if (!isActive || !viewStateRestored || replacingPages || entries.getMessageReference(pager.currentItem) != reference ||
+            childFragmentManager.findFragmentByTag("f$itemId") !== page || window == null ||
+            activity?.window?.decorView?.windowToken !== window || selectedDecodeOwner?.deliveredToPage(info) != true) {
+            trace?.mark("selected-theme-owner-miss")
+            return null
+        }
+        if (!page.isResumed) trace?.mark("selected-theme-before-resume")
         val candidate = inboxTheme
         inboxTheme = null
-        candidate?.take(info, account, window)?.let {
+        candidate?.take(info, account, window, trace?.let { it::mark })?.let {
             selectedTheme?.close()
             traceFor(candidate.reference)?.mark("selected-inbox-theme-hit")
             return it
@@ -190,6 +208,7 @@ class MessageViewContainerFragment : Fragment() {
 
     private fun retireSelectedPreparation() {
         inboxTheme = null
+        selectedDecodeOwner = null
         selectedTheme?.close()
         selectedTheme = null
         // A claimed read belongs to the resident page loader across selection or background changes.
@@ -551,7 +570,7 @@ class MessageViewContainerFragment : Fragment() {
         selectedTheme?.let { theme ->
             val activity = requireActivity()
             val window = activity.window.decorView.windowToken
-            if (window != null && pressedRenderer?.hasLease != true) {
+            if (window != null && (inboxTheme != null || pressedRenderer?.hasLease != true)) {
                 val choices = androidx.lifecycle.ViewModelProvider(activity)[ReaderColorChoices::class.java]
                 theme.capture(context, window, choices.usesOriginal(theme.reference))
             }

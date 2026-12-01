@@ -3511,6 +3511,20 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
     }
 
     @Test
+    fun bindingBeforeResumeOffersOnlyItsDecodedInfoForPureProjection() = exercise {
+        startReader()
+        callbacks.onMessageDataLoadFinished(localMessage)
+        val info = decodedBody(html = "<p>Selected offline body</p>")
+        var offered: MessageViewInfo? = null
+        top.isSelectedReader = { false }
+        top.takeSelectedTheme = { supplied -> offered = supplied; null }
+        callbacks.onMessageViewInfoLoadFinished(info)
+        assertSame(info, offered)
+        assertFalse(reader.bodyPresented)
+        verify(currentBodyRenderer(), never()).showPictures()
+    }
+
+    @Test
     fun replacedContainerAndChangedUrlCannotUncoverRetainedReader() = exercise {
         startReader()
         callbacks.onMessageDataLoadFinished(localMessage)

@@ -37,15 +37,21 @@ internal class InboxReaderTheme(
     private val window: IBinder,
     private val projection: NativeReaderProjection,
 ) {
-    fun take(info: MessageViewInfo, current: LegacyAccount, token: IBinder?): NativeReaderProjection? {
+    fun matchesSelected(body: app.smallthings.email.legacy.activity.SelectedReaderBody, theme: SelectedReaderTheme): Boolean =
+        body.matchesAuthored(account, stamp, projection.source) && theme.matches(window, projection)
+
+    fun take(info: MessageViewInfo, current: LegacyAccount, token: IBinder?,
+        mark: ((String) -> Unit)? = null): NativeReaderProjection? {
         val message = info.message as? LocalMessage ?: return null
+        if (token !== window) { mark?.invoke("selected-inbox-window-miss"); return null }
+        if (stamp != message.readerBodyStamp) { mark?.invoke("selected-inbox-stamp-miss"); return null }
+        if (info.text !== projection.source) { mark?.invoke("selected-inbox-source-miss"); return null }
         return projection.takeIf {
             current === account && current.isFinishedSetup && !current.isOpenPgpProviderConfigured() &&
-                reference == message.makeMessageReference() && stamp == message.readerBodyStamp &&
-                token === window && ReaderHtmlCache.shared.currentGeneration() == generation &&
+                reference == message.makeMessageReference() &&
+                ReaderHtmlCache.shared.currentGeneration() == generation &&
                 !info.isMessageIncomplete && info.cryptoResultAnnotation == null && info.attachments.isNullOrEmpty() &&
-                message.isSet(Flag.X_DOWNLOADED_FULL) && !message.isSet(Flag.DELETED) && !message.isSet(Flag.DRAFT) &&
-                info.text === projection.source
+                message.isSet(Flag.X_DOWNLOADED_FULL) && !message.isSet(Flag.DELETED) && !message.isSet(Flag.DRAFT)
         }
     }
 }

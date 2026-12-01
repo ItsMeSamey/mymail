@@ -748,7 +748,7 @@ class MessageTopView(
         view.readerQaTrace = trace
         view.originalColors = originalColors
         view.readableOnly = readableOnly
-        if (!renderPlainFormat && !readableOnly && isSelectedReader()) {
+        if (!renderPlainFormat && !readableOnly) {
             takeSelectedTheme?.invoke(messageViewInfo)?.let(view::seedSelectedTheme)
         }
         view.displayMessageViewContainer(

@@ -32,6 +32,10 @@ internal class SelectedReaderTheme(
         appearance = Appearance(window, context.nativeColorScheme(), context.nativeThemeIsDark(), quote, original)
     }
 
+    fun matches(window: IBinder, projection: NativeReaderProjection): Boolean = appearance?.let {
+        it.window === window && it.colors == projection.colors && it.dark == projection.dark && it.original == projection.originalColors
+    } == true && generation == ReaderHtmlCache.shared.currentGeneration()
+
     fun prepare(info: MessageViewInfo) {
         val settings = appearance ?: return
         val source = info.text ?: return
