@@ -307,7 +307,6 @@ dependencies {
     implementation(libs.androidx.recyclerview)
     implementation(libs.androidx.swiperefreshlayout)
     implementation(libs.androidx.viewpager2)
-    implementation(libs.androidx.webkit)
     implementation(libs.androidx.window)
     implementation(libs.androidx.work.runtime)
     implementation(libs.apache.httpclient5)
@@ -345,6 +344,7 @@ dependencies {
     implementation(libs.uri)
     implementation(libs.zxing)
 
+    testImplementation(libs.androidx.webkit)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.assertk)
     testImplementation(libs.bundles.shared.android.test)
