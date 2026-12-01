@@ -316,6 +316,36 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
     @Test fun consumerExplicitDeleteInSpamHonorsServerDeletePolicy() = checkConsumerExplicitDelete(DeletePolicy.ON_DELETE)
     @Test fun consumerExplicitDeleteInSpamHonorsLocalOnlyDeletePolicy() = checkConsumerExplicitDelete(DeletePolicy.NEVER)
 
+    @Test
+    fun consumerSoftTrashUsesProviderMoveWhenNativeTrashIsUnavailable(): Unit = runBlocking {
+        val source = remoteEmptyTarget("provider-projects")
+        val trash = remoteEmptyTarget("provider-wastebasket")
+        account = account.copy(trashFolderId = trash, deletePolicy = DeletePolicy.ON_DELETE, isMarkMessageAsReadOnDelete = true)
+        whenever(backend.supportsMove).thenReturn(true)
+        whenever(backend.supportsTrashFolder).thenReturn(false)
+        whenever(backend.moveMessagesAndMarkAsRead("provider-projects", "provider-wastebasket", listOf("22")))
+            .thenReturn(mapOf("22" to "48"))
+        val msg = mail("Synthetic alternate Trash provider").apply { uid = "22" }
+        store.saveRemoteMessage(source, "22", saveData.createSaveMessageData(msg, MessageDownloadState.FULL))
+        val client = ConsumerTools(canTrash = true)
+        val original = client.search(source.toString()).single()
+        assertEquals(false, original.getValue("read"))
+        val receipt = client.call("messages.trash", mapOf("folder_id" to original.getValue("folder_id"),
+            "message_id" to original.getValue("message_id"), "operation_id" to "provider-fallback"))
+        assertEquals("queued", receipt["status"])
+        val destination = McpWire.objectValue(receipt.getValue("message"))
+        awaitConsumerReplay()
+        assertTrue(client.search(source.toString()).isEmpty())
+        val kept = client.search(trash.toString()).single()
+        assertEquals(trash.toString(), destination["folder_id"])
+        assertEquals(kept["message_id"], destination["message_id"])
+        assertEquals(true, kept["read"])
+        assertEquals("Synthetic alternate Trash provider", client.call("messages.read", destination)["subject"])
+        verify(backend).moveMessagesAndMarkAsRead("provider-projects", "provider-wastebasket", listOf("22"))
+        verify(backend, never()).deleteMessages(any(), any())
+        assertNoTransport()
+    }
+
     private fun checkConsumerExplicitDelete(policy: DeletePolicy): Unit = runBlocking {
         val spam = remoteEmptyTarget("provider-junk")
         val trash = remoteEmptyTarget("provider-wastebasket")
@@ -345,7 +375,7 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
             whenever(backend.supportsTrashFolder).thenReturn(false)
             whenever(backend.supportsMove).thenReturn(false)
             val error = runCatching { action("messages.trash", regular, "unsupported-trash") }.exceptionOrNull()
-            assertTrue("Unsupported soft trash must fail before touching the message", error is MailBackendException)
+            assertEquals("move_not_supported", (error as? MailBackendException)?.code)
         }
         assertEquals(listOf(keep), client.search(regular.toString()))
         assertTrue(localStore.pendingCommands.isEmpty())
