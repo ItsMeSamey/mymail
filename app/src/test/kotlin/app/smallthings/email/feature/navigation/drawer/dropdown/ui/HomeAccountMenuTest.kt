@@ -10,8 +10,9 @@ import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayAccount
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.UnifiedDisplayAccount
 import kotlinx.collections.immutable.persistentListOf
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import assertk.assertThat
+import assertk.assertions.isEqualTo
+import assertk.assertions.isTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -24,19 +25,27 @@ class HomeAccountMenuTest {
         val anchor = View(context)
         val menu = PopupMenu(context, anchor).menu
         val events = mutableListOf<DrawerContract.Event>()
-        val chooser = HomeAccountMenu(anchor) { events.add(it) }
+        var state = DrawerContract.State()
+        val chooser = HomeAccountMenu(anchor, { state }) { events.add(it) }
         val unified = UnifiedDisplayAccount(0, 0, false)
         val first = MailDisplayAccount(AccountIdFactory.create(), "Work", "first@example.invalid",
             0, hasAutoExpandFolder = false, unreadMessageCount = 0, starredMessageCount = 0, hasError = false)
         val second = first.copy(id = AccountIdFactory.create(), email = "second@example.invalid")
-        chooser.populate(menu, DrawerContract.State(accounts = persistentListOf(unified, first, second),
-            selectedAccountId = second.id))
-        assertEquals(listOf(context.getString(R.string.integrated_inbox_title),
-            "Work (first@example.invalid)", "Work (second@example.invalid)", context.getString(R.string.add_account_action)),
-            (0 until menu.size()).map { menu.getItem(it).title.toString() })
-        assertTrue(menu.getItem(2).isChecked)
-        for (i in 0 until menu.size()) assertTrue(menu.performIdentifierAction(menu.getItem(i).itemId, 0))
-        assertEquals(listOf(DrawerContract.Event.OnAccountClick(unified), DrawerContract.Event.OnAccountClick(first),
-            DrawerContract.Event.OnAccountClick(second), DrawerContract.Event.OnAddAccountClick), events)
+        state = DrawerContract.State(accounts = persistentListOf(unified, first, second), selectedAccountId = second.id)
+        chooser.populate(menu, state)
+        assertThat(chooser.sameAccountChoices(state, state.copy(accounts = persistentListOf(
+            unified.copy(unreadMessageCount = 1), first.copy(starredMessageCount = 2), second)))).isTrue()
+        assertThat((0 until menu.size()).map { menu.getItem(it).title.toString() }).isEqualTo(listOf(
+            context.getString(R.string.integrated_inbox_title), "Work (first@example.invalid)",
+            "Work (second@example.invalid)", context.getString(R.string.add_account_action)))
+        assertThat(menu.getItem(2).isChecked).isTrue()
+        for (i in 0 until menu.size()) assertThat(menu.performIdentifierAction(menu.getItem(i).itemId, 0)).isTrue()
+        assertThat(events.toList()).isEqualTo(listOf(DrawerContract.Event.OnAccountClick(unified),
+            DrawerContract.Event.OnAccountClick(first), DrawerContract.Event.OnAccountClick(second),
+            DrawerContract.Event.OnAddAccountClick))
+        state = state.copy(accounts = persistentListOf(unified, second))
+        events.clear()
+        menu.performIdentifierAction(menu.getItem(1).itemId, 0)
+        assertThat(events.isEmpty()).isTrue()
     }
 }

@@ -46,7 +46,7 @@ class DropDownDrawer(
 ) : NavigationDrawer, KoinComponent {
 
     private val viewModel: DrawerViewModel = parent.getViewModel()
-    private val accountMenu = HomeAccountMenu(toolbar.navigationAnchor, viewModel::event)
+    private val accountMenu = HomeAccountMenu(toolbar.navigationAnchor, { viewModel.state.value }, viewModel::event)
     private val folderMenu = HomeFolderMenu(toolbar.folderAnchor, viewModel)
     private var homeActive = false
     private var presentedAccount: MailDisplayAccount? = null

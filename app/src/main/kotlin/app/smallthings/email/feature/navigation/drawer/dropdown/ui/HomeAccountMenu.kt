@@ -11,6 +11,7 @@ import app.smallthings.email.legacy.ui.base.toolbar.NativeMailMenu
 
 internal class HomeAccountMenu(
     private val anchor: View,
+    private val currentState: () -> DrawerContract.State,
     private val send: (DrawerContract.Event) -> Unit,
 ) {
     private var popup: NativeMailMenu? = null
@@ -29,7 +30,10 @@ internal class HomeAccountMenu(
     fun bind(state: DrawerContract.State) {
         val previous = selection ?: return
         if (!isShowing) return
-        if (previous.accounts == state.accounts && previous.selectedAccountId == state.selectedAccountId) return
+        if (sameAccountChoices(previous, state)) {
+            selection = state
+            return
+        }
         model?.let {
             it.clear()
             populate(it, state)
@@ -48,7 +52,7 @@ internal class HomeAccountMenu(
                 isCheckable = true
                 isChecked = state.selectedAccountId == account.id
                 setOnMenuItemClickListener {
-                    selection?.accounts?.find { it.id == account.id }?.let {
+                    currentState().accounts.find { it.id == account.id }?.let {
                         send(DrawerContract.Event.OnAccountClick(it))
                     }
                     true
@@ -60,6 +64,16 @@ internal class HomeAccountMenu(
                 send(DrawerContract.Event.OnAddAccountClick)
                 true
             }
+    }
+
+    internal fun sameAccountChoices(previous: DrawerContract.State, next: DrawerContract.State): Boolean {
+        if (previous.selectedAccountId != next.selectedAccountId || previous.accounts.size != next.accounts.size) return false
+        return previous.accounts.indices.all { index ->
+            val old = previous.accounts[index]
+            val new = next.accounts[index]
+            old.id == new.id && (old !is MailDisplayAccount || new is MailDisplayAccount &&
+                old.name == new.name && old.email == new.email)
+        }
     }
 
     private fun accountLabel(account: MailDisplayAccount, accounts: List<DisplayAccount>): String {
