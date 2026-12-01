@@ -21,6 +21,7 @@ internal fun McpUiDecision.labelResource(): Int = when (this) {
 internal fun McpUiOperationKind.labelResource(): Int = when (this) {
     McpUiOperationKind.READ -> R.string.mcp_read
     McpUiOperationKind.EDIT_FOLDER_SETTINGS -> R.string.mcp_edit_folder_settings
+    McpUiOperationKind.SYNC_ACCOUNT -> R.string.navigation_drawer_dropdown_action_sync_account
     McpUiOperationKind.CREATE_FOLDER -> R.string.mcp_create_folder
     McpUiOperationKind.CREATE_DRAFT -> R.string.mcp_create_draft
     McpUiOperationKind.UPDATE_DRAFT -> R.string.mcp_update_draft

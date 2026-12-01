@@ -107,6 +107,7 @@ internal object MailLocalPreview {
                 add(destinationFolder)
             }
             val mutation = command.mutation
+            if (mutation is MailMutation.SyncAccount) add(labels.account(mutation.accountId))
             if (mutation is MailMutation.CreateFolder) add(mutation.name)
             if (mutation is MailMutation.EditDraftAttachment) {
                 val changed = summary.changedAttachment ?: invalid()
@@ -132,6 +133,7 @@ internal object MailLocalPreview {
                 is MailMutation.SetFlag -> McpUiOperationKind.EDIT_MESSAGES
                 is MailMutation.Move, is MailMutation.Spam -> McpUiOperationKind.MOVE
                 is MailMutation.SetFolderSetting -> McpUiOperationKind.EDIT_FOLDER_SETTINGS
+                is MailMutation.SyncAccount -> McpUiOperationKind.SYNC_ACCOUNT
                 is MailMutation.CreateFolder -> McpUiOperationKind.CREATE_FOLDER
                 is MailMutation.Copy, is MailMutation.ControllerRequest -> McpUiOperationKind.EDIT_MESSAGES
                 is MailMutation.Archive -> McpUiOperationKind.ARCHIVE

@@ -182,6 +182,7 @@ private fun isolated(text: String): String = BidiFormatter.getInstance().unicode
 internal fun McpUiOperationKind.actionLabel(): Int = when (this) {
     McpUiOperationKind.READ -> R.string.mcp_read_once
     McpUiOperationKind.EDIT_FOLDER_SETTINGS -> R.string.mcp_edit_folder_settings
+    McpUiOperationKind.SYNC_ACCOUNT -> R.string.navigation_drawer_dropdown_action_sync_account
     McpUiOperationKind.CREATE_FOLDER -> R.string.mcp_create_folder
     McpUiOperationKind.CREATE_DRAFT -> R.string.mcp_create_draft
     McpUiOperationKind.UPDATE_DRAFT -> R.string.mcp_update_draft

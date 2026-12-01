@@ -225,6 +225,7 @@ class McpConsentLifecycleTest {
             assertEquals("ready", tool(runtime, "accounts.sync", request).getString("status"))
             assertEquals("ready", tool(runtime, "accounts.sync", request).getString("status"))
             val first = engine.readyOperationsForLocalWorker().single()
+            assertEquals(app.smallthings.email.feature.mcp.ui.McpUiOperationKind.SYNC_ACCOUNT, runtime.operationKind(first))
             runtime.runOperation(first.id)
             runtime.runOperation(first.id)
             runtime = newRuntime(accounts, backend = backend)

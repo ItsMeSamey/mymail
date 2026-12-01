@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.StateFlow
 internal enum class McpUiCapability { READ, DRAFT_WRITE, MESSAGE_MODIFY, TRASH, PERMANENT_DELETE, SEND, APPLICATION }
 internal enum class McpUiDecision { ALLOW, ASK, DENY }
 internal enum class McpUiOutcome { APPLIED, STALE, DENIED, UNAVAILABLE }
-internal enum class McpUiOperationKind { READ, EDIT_FOLDER_SETTINGS, CREATE_FOLDER, CREATE_DRAFT, UPDATE_DRAFT, EDIT_MESSAGES, MOVE, ARCHIVE, TRASH, PERMANENT_DELETE, SEND }
+internal enum class McpUiOperationKind { SYNC_ACCOUNT, READ, EDIT_FOLDER_SETTINGS, CREATE_FOLDER, CREATE_DRAFT, UPDATE_DRAFT, EDIT_MESSAGES, MOVE, ARCHIVE, TRASH, PERMANENT_DELETE, SEND }
 
 internal data class McpUiAccount(val id: String, val title: String, val detail: String?)
 internal data class McpUiBroker(val label: String, val packageName: String)
