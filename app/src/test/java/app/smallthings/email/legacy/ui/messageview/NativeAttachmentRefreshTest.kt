@@ -415,8 +415,8 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         paused.run()
         frame.idle()
         frame.assertCounts(0, 0)
-        // Same physical renderer now starts another authoritative document generation.
-        container.showPictures()
+        // Configuration changes rebind the same renderer to a new document generation.
+        container.dispatchConfigurationChanged(Configuration(container.resources.configuration))
         frame.fence()
         frame.preDraw()
         val rebound = frame.commits.last()
@@ -515,7 +515,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         first.preDraw()
         val stale = first.commits.single()
         val pool = mock<ReaderBodyPool>()
-        ReflectionHelpers.setField(container, "webPool", pool)
+        ReflectionHelpers.setField(container, "bodyPool", pool)
         container.release()
         verify(pool).release(first.renderer)
         container = bodyContainer()
