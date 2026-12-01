@@ -277,7 +277,12 @@ class MessageViewFragment :
         val adjacentTrace = if (trace == null) pager?.traceForAdjacentInflation(messageReference) else null
         trace?.mark("selected-view-inflate-start")
         adjacentTrace?.mark("adjacent-view-inflate-start")
-        val view = layoutInflater.inflateWithNativeTextColors(R.layout.message, container, false)
+        val shell = if (container is FrameLayout && pager?.messageReference == messageReference &&
+            inflater.context === activity) {
+            (activity as? MessageHomeActivity)?.takeIdleReaderShell(messageViewThemeResourceId)
+        } else null
+        if (shell != null) trace?.mark("selected-idle-shell-acquired")
+        val view = shell ?: layoutInflater.inflateWithNativeTextColors(R.layout.message, container, false)
         trace?.mark("selected-view-inflate-complete")
         adjacentTrace?.mark("adjacent-view-inflate-complete")
         readToggleIcons = ReaderToggleIcons(requireContext())

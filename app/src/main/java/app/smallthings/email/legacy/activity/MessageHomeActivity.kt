@@ -16,7 +16,10 @@ import android.view.KeyEvent
 import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
+import android.view.ContextThemeWrapper
+import android.view.LayoutInflater
 import android.view.ViewTreeObserver
+import android.widget.FrameLayout
 import android.widget.ViewAnimator
 import android.widget.ProgressBar
 import android.widget.Toast
@@ -33,6 +36,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.Lifecycle
 import androidx.recyclerview.widget.RecyclerView
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
+import app.smallthings.email.core.ui.nativeui.inflateWithNativeTextColors
 import app.smallthings.email.core.ui.navigation.NativeRouteMotion
 import app.smallthings.email.legacy.ui.base.extensions.withRouteMotion
 import app.smallthings.email.compat.core.android.common.compat.BundleCompat
@@ -57,6 +61,7 @@ import app.smallthings.email.legacy.ui.messagelist.MessageListFragmentBridgeCont
 import app.smallthings.email.legacy.ui.messagelist.MessageListFragmentBridgeContract.MessageListFragmentListener
 import app.smallthings.email.legacy.ui.messageview.MessageViewContainerFragment
 import app.smallthings.email.legacy.ui.messageview.MessageViewFragment
+import app.smallthings.email.legacy.ui.messageview.MessageTopView
 import app.smallthings.email.legacy.ui.messageview.ReaderBodyPool
 import app.smallthings.email.legacy.ui.messageview.MessageViewContainerFragment.MessageViewContainerListener
 import app.smallthings.email.legacy.ui.messageview.MessageViewFragment.MessageViewFragmentListener
@@ -221,6 +226,18 @@ open class MessageHomeActivity :
         }
         false
     }
+    // This shell has never had a Fragment owner, a message, or a parent.
+    private var idleReaderShell: MessageTopView? = null
+
+    internal fun takeIdleReaderShell(themeId: Int): MessageTopView? {
+        val shell = idleReaderShell ?: return null
+        idleReaderShell = null
+        if (displayMode == DisplayMode.SPLIT_VIEW) return null
+        return shell.takeIf { (it.context as ContextThemeWrapper).themeResId == themeId }?.apply {
+            refreshBodyFormatPreference()
+        }
+    }
+
     private var ownedReaderPool: ReaderBodyPool? = null
     override val readerBodyPool: ReaderBodyPool
         get() = ownedReaderPool ?: ReaderBodyPool(this).also { ownedReaderPool = it }
@@ -662,6 +679,7 @@ open class MessageHomeActivity :
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
+        idleReaderShell = null
         super.onConfigurationChanged(newConfig)
         bindNativeHomeHostPalette()
     }
@@ -890,6 +908,11 @@ open class MessageHomeActivity :
         readerWarmup = ReaderWarmup.DONE
         stopObservingReaderWarmup()
         readerBodyPool.warm()
+        if (displayMode == DisplayMode.MESSAGE_LIST) {
+            val context = ContextThemeWrapper(this, themeManager.messageViewThemeResourceId)
+            idleReaderShell = LayoutInflater.from(context)
+                .inflateWithNativeTextColors(R.layout.message, FrameLayout(this), false) as MessageTopView
+        }
     }
 
     private fun stopObservingReaderWarmup() {
@@ -911,6 +934,7 @@ open class MessageHomeActivity :
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            idleReaderShell = null
             // An already queued idle callback must not recreate a discarded spare.
             stopObservingReaderWarmup()
             readerWarmup = ReaderWarmup.TRIMMED
@@ -921,6 +945,7 @@ open class MessageHomeActivity :
     }
 
     override fun onStop() {
+        idleReaderShell = null
         super.onStop()
         // A retained reader has a one-shot swipe warmup. Keep its working set on an in-app return.
         // System memory pressure still trims every pane, and an old configuration cannot reuse it.

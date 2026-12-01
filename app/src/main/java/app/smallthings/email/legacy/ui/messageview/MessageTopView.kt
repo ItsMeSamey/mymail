@@ -507,9 +507,12 @@ class MessageTopView(
 
         containerView = findViewById(R.id.message_container)
 
-        renderPlainFormat = visualSettingsPrefManager.getConfig().bodyContentType == BodyContentType.TEXT_PLAIN
-
+        refreshBodyFormatPreference()
         hideHeaderView()
+    }
+
+    internal fun refreshBodyFormatPreference() {
+        renderPlainFormat = visualSettingsPrefManager.getConfig().bodyContentType == BodyContentType.TEXT_PLAIN
     }
 
     override fun onAttachedToWindow() {

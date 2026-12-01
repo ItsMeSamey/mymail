@@ -112,6 +112,19 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
         }
     }
 
+    @Test fun firstSelectedReaderMayClaimOneUnboundIdleShell() = fixture { home, _ ->
+        home.setMode(DisplayMode.MESSAGE_LIST)
+        assertTrue(home.queueIfIdle())
+        home.drainQueuedWarmup()
+        val theme = org.koin.core.context.GlobalContext.get().get<ThemeManager>()
+        val shell = checkNotNull(home.takeIdleReaderShell(theme.messageViewThemeResourceId))
+        assertNull(shell.parent)
+        assertFalse(shell.isAttachedToWindow)
+        assertEquals(View.GONE, shell.findViewById<View>(R.id.header_container).visibility)
+        assertEquals(0, shell.findViewById<android.view.ViewGroup>(R.id.message_container).childCount)
+        assertNull(home.takeIdleReaderShell(theme.messageViewThemeResourceId))
+    }
+
     @Test fun idleQueuedBeforeDownDefersConstructionThroughCancel() = fixture { home, pool ->
         home.setMode(DisplayMode.MESSAGE_LIST)
         assertTrue(home.queueIfIdle())
