@@ -40,6 +40,27 @@ class ExtendedMessageDocumentTest : RobolectricTest() {
     }
 
     @Test
+    fun extendedDeploymentDigestPreservesEveryDestinationAndBothImagePolicies() {
+        val targets = (1..250).map { "https://example.invalid/build/check-$it" }
+        val source = buildString {
+            append("<html><head><style>td{padding:8px}.result{color:#268145}</style></head><body>")
+            append("<table><tr><td><table>")
+            targets.forEachIndexed { index, url ->
+                append("<tr><td>Check ${index + 1}</td><td><a class='result' href='$url'>Passed</a></td></tr>")
+            }
+            append("</table></td></tr></table><img src='cid:inline-log'><img src='$remoteUrl'></body></html>")
+        }
+        val doc = ExtendedMessageDocument.prepare(source)
+        val html = Jsoup.parse(doc.html)
+        assertThat(html.select("tr").size).isEqualTo(251)
+        assertThat(html.select("a").map { it.attr("href") }).isEqualTo(targets)
+        assertThat(html.select("tr").last()!!.text()).isEqualTo("Check 250 Passed")
+        assertThat(html.select("style").any { it.data().contains(".result{color:#268145}") }).isTrue()
+        assertThat(html.select("img").map { doc.image(it.attr("src")) }).isEqualTo(listOf("cid:inline-log", remoteUrl))
+        assertThat(html.head().child(0).attr("content")).contains("default-src 'none'")
+    }
+
+    @Test
     fun dominantUnclaimedWhiteTableUsesTheAuthorPaperDefaults() {
         val text = "Meeting schedule ".repeat(48)
         fun marked(style: String, other: String = "", css: String = "", attributes: String = ""): Boolean {

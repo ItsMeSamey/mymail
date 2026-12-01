@@ -326,7 +326,9 @@ class MailRendererInteractionTest {
 
     /** Two common presentation tables around a real two-column itinerary with a spanning detail row.
      * The inner body uses the same link, mixed-script text and asynchronous CID as the selected reader. */
-    private fun nestedItinerary(document: ByteArray, ink: Int, paper: Int): ByteArray {
+    private fun nestedItinerary(
+        document: ByteArray, ink: Int, paper: Int, extraRows: Int = 0, lastRowCells: Int = 2,
+    ): ByteArray {
         val trailer = java.nio.ByteBuffer.wrap(document, 1, 4).int
         val nodes = ByteArrayOutputStream()
         DataOutputStream(nodes).use { out ->
@@ -358,11 +360,16 @@ class MailRendererInteractionTest {
             node(ViewTree.TABLE, 1, root = true)
             node(ViewTree.TABLE_ROW, 1); node(ViewTree.TABLE_CELL, 1)
             node(ViewTree.TABLE, 1); node(ViewTree.TABLE_ROW, 1); node(ViewTree.TABLE_CELL, 1)
-            node(ViewTree.TABLE, 2); node(ViewTree.TABLE_ROW, 2)
+            node(ViewTree.TABLE, 2 + extraRows); node(ViewTree.TABLE_ROW, 2)
             node(ViewTree.TABLE_CELL, 1, width = 145f); label("Date")
             node(ViewTree.TABLE_CELL, 1, width = 175f); label("Time")
             node(ViewTree.TABLE_ROW, 1); node(ViewTree.TABLE_CELL, 1, span = 2)
             out.write(document, 5, trailer - 5)
+            repeat(extraRows) { row ->
+                val cells = if (row + 1 == extraRows) lastRowCells else 2
+                node(ViewTree.TABLE_ROW, cells)
+                repeat(cells) { node(ViewTree.TABLE_CELL, 1); label("Deployment check") }
+            }
         }
         return ByteArrayOutputStream().also { bytes ->
             DataOutputStream(bytes).use {
@@ -370,6 +377,23 @@ class MailRendererInteractionTest {
                 it.write(document, trailer, document.size - trailer)
             }
         }.toByteArray()
+    }
+
+    @Test fun interactiveBudgetCountsOnlyResolvedRowsAndCellsAcrossNestedTables() {
+        // Outer table and nested itinerary already contribute nine row/cell views.
+        val regular = projectedFixture(Color.BLACK, Color.WHITE, title = "Long paragraph ".repeat(5000))
+        fun document(wire: ByteArray) = EmailHtmlView.Document(ViewTree.read(wire), 360, "")
+        document(regular).requireInteractiveTableBudget()
+        for (lastRowCells in 1..3) {
+            val tree = ViewTree.read(nestedItinerary(regular, Color.BLACK, Color.WHITE, extraRows = 197, lastRowCells = lastRowCells))
+            assertThat(tree.interactiveTableParts).isEqualTo(598 + lastRowCells)
+            val result = EmailHtmlView.Document(tree, 360, "")
+            if (lastRowCells <= 2) {
+                result.requireInteractiveTableBudget()
+            } else {
+                org.junit.Assert.assertThrows(UnsupportedDocumentException::class.java) { result.requireInteractiveTableBudget() }
+            }
+        }
     }
 
     private fun layoutItinerary(view: EmailHtmlView, width: Int): android.graphics.Rect {
