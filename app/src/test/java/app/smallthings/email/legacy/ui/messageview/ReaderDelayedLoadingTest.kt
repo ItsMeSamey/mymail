@@ -6121,6 +6121,21 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
     }
 
     @Test
+    @Config(sdk = [28, 35])
+    fun releasingEmptyContentPreservesTheLaidOutFrameBeforeRendererAdoption() = exercise {
+        val frame = top.findViewById<FrameLayout>(R.id.message_container)
+        assertEquals(0, frame.childCount)
+        val exact = View.MeasureSpec.makeMeasureSpec(160, View.MeasureSpec.EXACTLY)
+        frame.measure(exact, exact)
+        frame.layout(0, 0, 160, 160)
+        assertFalse(frame.isLayoutRequested)
+
+        top.releaseMessageContent()
+
+        assertFalse(frame.isLayoutRequested)
+    }
+
+    @Test
     fun detachedOrReleasedLoadingViewDoesNotCreateIndicatorAfterDeadline() = exercise {
         startReader()
         advance(250)

@@ -9,6 +9,8 @@ import app.smallthingz.mcp.android.v1.IAndroidMcpCallback
 import app.smallthingz.mcp.android.v1.IAndroidMcpProvider
 import app.smallthings.email.feature.mcp.protocol.McpProtocolException
 import app.smallthings.email.feature.mcp.protocol.McpWire
+import app.smallthings.email.feature.mcp.policy.McpPolicyException
+import app.smallthings.email.feature.mcp.policy.PolicyError
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -44,6 +46,19 @@ class McpProviderService : Service() {
             }
         }
 
+        override fun getAccessState(callback: IAndroidMcpCallback?) {
+            replyWithAccessState(callback, null)
+        }
+
+        override fun revokeAccess(throughRevision: String?, callback: IAndroidMcpCallback?) {
+            val cutoff = throughRevision?.takeIf { it.length in 1..19 }?.toLongOrNull()
+            if (cutoff == null || cutoff < 0 || cutoff.toString() != throughRevision) {
+                runCatching { callback?.complete(McpWire.DENIED, null, null) }
+                return
+            }
+            replyWithAccessState(callback, cutoff)
+        }
+
         override fun rpc(message: String?, callback: IAndroidMcpCallback?) {
             if (message == null) {
                 runCatching { callback?.complete(McpWire.DENIED, null, null) }
@@ -52,6 +67,16 @@ class McpProviderService : Service() {
             dispatch(callback, { unknownReply(message) }) { endpoint, caller ->
                 if (!endpoint.hasAccess(caller)) Reply(McpWire.DENIED)
                 else Reply(McpWire.OK, message = endpoint.rpc(caller, message))
+            }
+        }
+    }
+
+    private fun replyWithAccessState(callback: IAndroidMcpCallback?, cutoff: Long?) {
+        dispatch(callback, { Reply(McpWire.UNAVAILABLE) }) { endpoint, caller ->
+            try {
+                Reply(McpWire.OK, endpoint.accessState(caller, cutoff))
+            } catch (failure: McpPolicyException) {
+                Reply(if (failure.code == PolicyError.DENIED) McpWire.DENIED else McpWire.UNAVAILABLE)
             }
         }
     }

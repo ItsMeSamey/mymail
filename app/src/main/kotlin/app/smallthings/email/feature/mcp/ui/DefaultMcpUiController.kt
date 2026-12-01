@@ -1,5 +1,7 @@
 package app.smallthings.email.feature.mcp.ui
 
+import app.smallthings.email.feature.mcp.storage.legacyAwareHistory
+import app.smallthings.email.feature.mcp.storage.retireBrokerSessions
 import app.smallthings.email.feature.mcp.policy.CallerIdentity
 import app.smallthings.email.feature.mcp.policy.Capability
 import app.smallthings.email.feature.mcp.policy.ConnectionPolicy
@@ -47,8 +49,11 @@ internal class DefaultMcpUiController(
     override suspend fun revokeBroker(id: String, expectedRevision: Long) = mutate { engine ->
         // Durable denial comes first. A crash during cleanup cannot restore old token authority.
         engine.withBrokerRevocation {
+            services.brokers.grantsForLocalUi().firstOrNull { it.id == id && it.revision == expectedRevision }?.let {
+                engine.legacyAwareHistory(services.brokers, it.caller)
+            }
             val grant = services.brokers.revoke(id, expectedRevision)
-            engine.revokeCallerLocally(grant.caller)
+            engine.retireBrokerSessions(services.brokers, grant.caller)
         }
     }
 
@@ -65,10 +70,11 @@ internal class DefaultMcpUiController(
             engine.withBrokerRevocation {
                 val connection = engine.connectionsForLocalUi().firstOrNull { it.id == id } ?: stale()
                 if (connection.revision != expectedRevision || connection.revoked) stale()
+                engine.legacyAwareHistory(services.brokers, connection.caller)
                 services.brokers.grantsForLocalUi().firstOrNull {
                     it.allowed && it.caller == connection.caller
                 }?.let { services.brokers.revoke(it.id, it.revision) }
-                engine.revokeCallerLocally(connection.caller)
+                engine.retireBrokerSessions(services.brokers, connection.caller)
             }
         }
     }
@@ -91,6 +97,18 @@ internal class DefaultMcpUiController(
         engine.denyConnectionLocally(id, expectedRevision)
     }
 
+    override suspend fun beginBrokerReview(selector: String): McpUiBrokerConsent? = readLocal {
+        val engine = services.engine()
+        engine.withBrokerRevocation {
+            val choice = services.brokers.availableForLocalUi().find { it.selector == selector }
+                ?: return@withBrokerRevocation null
+            val identity = services.resolveCaller(choice.caller) ?: return@withBrokerRevocation null
+            if (engine.hasSessionApproval(choice.caller)) return@withBrokerRevocation null
+            val ticket = services.brokers.reviewAvailable(choice, identity.label)
+            McpUiBrokerConsent(ticket.nonce, McpUiBroker(identity.label, identity.packageName), ticket.expiresAt)
+        }
+    }
+
     override suspend fun brokerConsent(nonce: String): McpUiBrokerConsent? = readLocal {
         val ticket = services.brokers.consent(nonce) ?: return@readLocal null
         val identity = services.resolveCaller(ticket.caller) ?: return@readLocal null
@@ -98,20 +116,22 @@ internal class DefaultMcpUiController(
     }
 
     override suspend fun approveBroker(nonce: String) = mutate { engine ->
-        val ticket = services.brokers.consent(nonce) ?: stale()
-        if (services.resolveCaller(ticket.caller) == null) denied()
-        val revoked = services.brokers.grantsForLocalUi().filter { !it.allowed }
-        // Cleanup runs outside the broker monitor; no broker-to-policy lock inversion.
-        revoked.forEach { engine.revokeCallerLocally(it.caller) }
-        if (!services.brokers.allowed(ticket.caller) && revoked.none { it.caller == ticket.caller }) {
-            // Regrant never revives a previous token or an approved-but-unclaimed request.
-            engine.revokeCallerLocally(ticket.caller)
+        engine.withBrokerRevocation {
+            val ticket = services.brokers.consent(nonce) ?: stale()
+            if (services.resolveCaller(ticket.caller) == null) denied()
+            val revoked = services.brokers.grantsForLocalUi().filter { !it.allowed }
+            // Cleanup runs outside the broker monitor; no broker-to-policy lock inversion.
+            revoked.forEach { engine.revokeCallerLocally(it.caller) }
+            if (!services.brokers.allowed(ticket.caller) && revoked.none { it.caller == ticket.caller }) {
+                // Regrant never revives a previous token or an approved-but-unclaimed request.
+                engine.revokeCallerLocally(ticket.caller)
+            }
+            if (services.resolveCaller(ticket.caller) == null) denied()
+            services.brokers.approve(nonce, revoked.associate { it.id to it.revision })
+            val global = engine.globalPolicyForLocalUi()
+            // Only first-time setup may enable access; a later user disable must remain in force.
+            if (!global.enabled && global.revision == 0L) engine.setEnabledLocally(true, global.revision)
         }
-        if (services.resolveCaller(ticket.caller) == null) denied()
-        services.brokers.approve(nonce, revoked.associate { it.id to it.revision })
-        val global = engine.globalPolicyForLocalUi()
-        // Only first-time setup may enable access; a later user disable must remain in force.
-        if (!global.enabled && global.revision == 0L) engine.setEnabledLocally(true, global.revision)
     }
 
     override suspend fun denyBroker(nonce: String) = mutate { _ ->
@@ -236,6 +256,21 @@ internal class DefaultMcpUiController(
                     }
                 ) cached = null
             }
+            val (approved, saved) = services.brokers.grantsForLocalUi().filter { it.allowed }.partition {
+                !engine.usesBrokerSessionApproval || engine.hasSessionApproval(it.caller)
+            }
+            val choices = services.brokers.availableForLocalUi().mapNotNull { choice ->
+                val identity = services.resolveCaller(choice.caller) ?: return@mapNotNull null
+                if (engine.hasSessionApproval(choice.caller)) return@mapNotNull null
+                choice.caller to McpUiAvailableBroker(choice.selector,
+                    McpUiBroker(identity.label, identity.packageName), choice.expiresAt)
+            }.toMap()
+            val pending = services.brokers.pendingForLocalUi().filter {
+                it.expiresAt > now() && services.resolveCaller(it.caller) != null &&
+                    if (engine.usesBrokerSessionApproval) !engine.hasSessionApproval(it.caller)
+                    else !services.brokers.allowed(it.caller)
+            }
+            val reviewing = pending.map { it.caller }.toSet()
             mutableSnapshots.value = McpUiSnapshot(
                 accounts = accounts,
                 connections = connections.map { connectionUi(it) },
@@ -258,12 +293,12 @@ internal class DefaultMcpUiController(
                     )
                 },
                 available = true, enabled = global.enabled, revision = global.revision,
-                pendingBrokers = services.brokers.pendingForLocalUi().filter {
-                    it.expiresAt > now() && services.resolveCaller(it.caller) != null &&
-                        if (engine.usesBrokerSessionApproval) !engine.hasSessionApproval(it.caller)
-                        else !services.brokers.allowed(it.caller)
-                }.map { McpUiBrokerConsent(it.nonce, brokerUi(it.caller), it.expiresAt) },
-                brokers = services.brokers.grantsForLocalUi().filter { it.allowed }.map {
+                availableBrokers = (choices - saved.map { it.caller }.toSet()).values.toList(),
+                savedPairings = saved.filterNot { it.caller in reviewing }.map {
+                    McpUiSavedPairing(McpUiBrokerGrant(it.id, it.revision, brokerUi(it.caller)), choices[it.caller])
+                },
+                pendingBrokers = pending.map { McpUiBrokerConsent(it.nonce, brokerUi(it.caller), it.expiresAt) },
+                brokers = approved.map {
                     McpUiBrokerGrant(it.id, it.revision, brokerUi(it.caller))
                 },
             )

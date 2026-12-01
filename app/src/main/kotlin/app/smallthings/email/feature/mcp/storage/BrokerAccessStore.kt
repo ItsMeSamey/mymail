@@ -20,7 +20,7 @@ internal class BrokerAccessStore(
         object : BrokerGrantPersistence {
             private val application = context.applicationContext
             private val file by lazy {
-                DurableJsonFile(File(application.noBackupFilesDir, "email-mcp/brokers.json"), 256 * 1024, 10_000)
+                DurableJsonFile(File(application.noBackupFilesDir, "email-mcp/brokers.json"), 512 * 1024, 20_000)
             }
             override fun read(): Map<String, Any?>? = file.read()
             override fun write(value: Map<String, Any?>) = file.write(value)
@@ -30,6 +30,8 @@ internal class BrokerAccessStore(
 
     @Volatile private var grants: Map<String, BrokerGrant>? = null
     private var generation = 0L
+    private var wire = emptyMap<String, BrokerWireHistory>()
+    private val available = linkedMapOf<String, AvailableBroker>()
     private val pending = linkedMapOf<String, BrokerConsentTicket>()
     @Volatile private var unavailable = false
 
@@ -51,18 +53,68 @@ internal class BrokerAccessStore(
     @Synchronized
     fun grantsForLocalUi(): List<BrokerGrant> = records().values.toList()
 
+    /** On older Android, Control directs the user to Mail. An observed caller is only a UI choice. */
+    @Synchronized
+    fun observe(caller: CallerIdentity): Boolean {
+        expire()
+        if (available.values.any { it.caller == caller } || pending.values.any { it.caller == caller }) return false
+        val selector = newNonce()
+        if (selector in available || selector in pending) return false
+        if (available.size == 16) available.remove(available.keys.first())
+        available[selector] = AvailableBroker(selector, caller.copy(signerDigests = caller.signerDigests.toList()), now() + 10 * 60_000L)
+        return true
+    }
+
+    @Synchronized
+    fun availableForLocalUi(): List<AvailableBroker> {
+        expire()
+        return available.values.toList()
+    }
+
+    @Synchronized
+    fun reviewAvailable(selected: AvailableBroker, label: String): BrokerConsentTicket {
+        expire()
+        if (available[selected.selector] !== selected) fail(PolicyError.EXPIRED)
+        return request(selected.caller, label)
+    }
+
+    /** An explicit review reuses only a still-live ticket for this exact installation. */
     @Synchronized
     fun request(caller: CallerIdentity, label: String): BrokerConsentTicket {
-        records()
         expire()
-        pending.values.firstOrNull { it.caller == caller }?.let { return it }
-        if (pending.size >= 16) fail(PolicyError.LIMIT_REACHED)
+        return pending.values.firstOrNull { it.caller == caller } ?: issueConsent(caller, label)
+    }
+
+    @Synchronized
+    fun issueConsent(caller: CallerIdentity, label: String): BrokerConsentTicket {
+        expire()
+        val id = key(caller)
+        val previous = history(caller)
+        val next = nextIssuance(id, previous)
+        val ticket = newTicket(caller, label, next)
+        save(records(), generation, wire + (id to previous.copy(issued = next)))
+        pending.entries.removeAll { it.value.caller == caller }
+        available.entries.removeAll { it.value.caller == caller }
+        pending[ticket.nonce] = ticket
+        return ticket
+    }
+
+    private fun nextIssuance(id: String, previous: BrokerWireHistory): Long {
+        val rows = records()
+        if (previous.issued == Long.MAX_VALUE ||
+            (id !in wire && id !in rows && (wire.keys + rows.keys).size >= MAX_HISTORIES)
+        ) fail(PolicyError.LIMIT_REACHED)
+        return previous.issued + 1
+    }
+
+    private fun newTicket(caller: CallerIdentity, label: String, revision: Long): BrokerConsentTicket {
+        if (pending.size >= 16 && pending.values.none { it.caller == caller }) fail(PolicyError.LIMIT_REACHED)
         val nonce = newNonce()
         require(nonce.length == 64 && nonce.all { it in '0'..'9' || it in 'a'..'f' })
-        if (nonce in pending) fail(PolicyError.CONFLICT)
+        if (nonce in pending || nonce in available) fail(PolicyError.CONFLICT)
         val copied = caller.copy(signerDigests = caller.signerDigests.toList())
         val safeLabel = label.take(256).let { if (it.lastOrNull()?.isHighSurrogate() == true) it.dropLast(1) else it }
-        return BrokerConsentTicket(nonce, copied, safeLabel, now() + 10 * 60_000L).also { pending[nonce] = it }
+        return BrokerConsentTicket(nonce, copied, safeLabel, now() + 10 * 60_000L, revision)
     }
 
     @Synchronized
@@ -97,9 +149,22 @@ internal class BrokerAccessStore(
         if (id !in retained && retained.size >= 64) fail(PolicyError.LIMIT_REACHED)
         val revision = nextGeneration()
         val grant = BrokerGrant(id, ticket.caller, ticket.label, revision, allowed = true, fullAccess = true)
-        save(retained + (id to grant), revision)
-        val reclaimedCallers = certified.keys.mapNotNull { old[it]?.caller }.toSet()
-        pending.entries.removeAll { it.key == nonce || it.value.caller in reclaimedCallers }
+        val history = history(ticket.caller)
+        val approval = ticket.revision
+        if (ticket.revision != history.issued || approval <= history.revokedThrough ||
+            (history.cleanupPendingFor != 0L && id !in certified)
+        ) {
+            fail(PolicyError.CONFLICT)
+        }
+        val cleaned = wire.toMutableMap()
+        for (retired in certified.keys) {
+            cleaned[retired]?.let { cleaned[retired] = it.copy(cleanupPendingFor = 0) }
+        }
+        cleaned[id] = history.copy(issued = approval, approved = approval, cleanupPendingFor = 0)
+        val next = retained + (id to grant)
+        checkAdmissionBudget(next)
+        save(next, revision, cleaned)
+        pending.remove(nonce)
         return grant
     }
 
@@ -113,11 +178,66 @@ internal class BrokerAccessStore(
         val old = records()
         val grant = old[id] ?: fail(PolicyError.NOT_FOUND)
         if (grant.revision != expectedRevision) fail(PolicyError.CONFLICT)
-        val revision = nextGeneration()
-        val revoked = grant.copy(revision = revision, allowed = false)
-        save(old + (id to revoked), revision)
+        val state = history(grant.caller)
+        revokeThrough(grant.caller, state.issued)
+        // A bootstrap-only legacy row can be locally disabled even though it never granted mail access.
+        val current = records().getValue(id)
+        if (!current.allowed) return current
+        val retired = current.copy(revision = nextGeneration(), allowed = false)
+        save(records() + (id to retired), retired.revision, wire)
         pending.entries.removeAll { it.value.caller == grant.caller }
-        return revoked
+        return retired
+    }
+
+    @Synchronized
+    fun history(caller: CallerIdentity): BrokerWireHistory {
+        records()
+        return wire[key(caller)] ?: BrokerWireHistory()
+    }
+
+    /** Called under the policy lock after verifying effective approval in the legacy session journal. */
+    @Synchronized
+    fun adoptLegacyApproval(caller: CallerIdentity): BrokerWireHistory {
+        val rows = records()
+        val id = key(caller)
+        val row = rows[id] ?: fail(PolicyError.DENIED)
+        if (!row.allowed || row.caller != caller || id in wire) fail(PolicyError.CONFLICT)
+        val adopted = BrokerWireHistory(issued = 1, approved = 1)
+        save(rows, generation, wire + (id to adopted))
+        return adopted
+    }
+
+    @Synchronized
+    fun revokeThrough(caller: CallerIdentity, cutoff: Long): BrokerWireHistory {
+        val old = records()
+        val id = key(caller)
+        val before = wire[id] ?: BrokerWireHistory()
+        if (cutoff !in 0..before.issued) fail(PolicyError.DENIED)
+        if (cutoff == before.issued) available.entries.removeAll { it.value.caller == caller }
+        if (cutoff <= before.revokedThrough) return before
+        val retire = before.approved != 0L && before.approved <= cutoff
+        val revision = if (retire) nextGeneration() else generation
+        val rows = if (retire) old + (id to old.getValue(id).copy(revision = revision, allowed = false)) else old
+        val after = before.copy(
+            revokedThrough = cutoff,
+            approved = if (retire) 0 else before.approved,
+            cleanupPendingFor = if (retire) before.approved else before.cleanupPendingFor,
+        )
+        save(rows, revision, wire + (id to after))
+        pending.entries.removeAll { it.value.caller == caller && it.value.revision <= cutoff }
+        return after
+    }
+
+    /** Called under the policy fence after the matching principal's old authority is durably retired. */
+    @Synchronized
+    fun finishCleanup(caller: CallerIdentity, expected: Long) {
+        val rows = records()
+        val id = key(caller)
+        val before = wire[id] ?: fail(PolicyError.NOT_FOUND)
+        if (expected == 0L || before.cleanupPendingFor != expected || rows[id]?.allowed != false) {
+            fail(PolicyError.CONFLICT)
+        }
+        save(rows, generation, wire + (id to before.copy(cleanupPendingFor = 0)))
     }
 
     private fun nextGeneration(): Long {
@@ -127,6 +247,7 @@ internal class BrokerAccessStore(
 
     private fun expire() {
         val time = now()
+        available.entries.removeAll { it.value.expiresAt <= time }
         pending.entries.removeAll { it.value.expiresAt <= time }
     }
 
@@ -138,7 +259,8 @@ internal class BrokerAccessStore(
             var loadedGeneration = 0L
             val decoded = if (root == null) emptyMap() else {
                 // The original staged format never pruned rows, so its maximum safely seeds generation.
-                require(root.keys == setOf("grants") || root.keys == setOf("grants", "revision"))
+                require(root.keys == setOf("grants") || root.keys == setOf("grants", "revision") ||
+                    root.keys == setOf("grants", "revision", "wire"))
                 val rows = root["grants"] as? List<*> ?: error("Invalid broker store")
                 require(rows.size <= 64)
                 val result = linkedMapOf<String, BrokerGrant>()
@@ -166,6 +288,26 @@ internal class BrokerAccessStore(
                 }
                 result
             }
+            wire = if (root != null && "wire" in root) {
+                val entries = objectMap(root["wire"])
+                require((entries.keys + decoded.keys).size <= MAX_HISTORIES && entries.keys.containsAll(decoded.filterValues { it.allowed && it.fullAccess }.keys))
+                entries.mapValues { (id, raw) ->
+                    require(id.matches(Regex("[0-9a-f]{64}")))
+                    val fields = objectMap(raw)
+                    require(fields.keys == setOf("issued", "revoked_through", "approved", "cleanup_pending_for"))
+                    BrokerWireHistory(
+                        longValue(fields["issued"]), longValue(fields["revoked_through"]),
+                        longValue(fields["approved"]), longValue(fields["cleanup_pending_for"]),
+                    ).also {
+                        require(it.issued > 0)
+                        require(it.approved == 0L || decoded[id]?.allowed == true)
+                        require(it.approved > 0L || decoded[id]?.let { row -> row.allowed && row.fullAccess } != true)
+                        require(it.cleanupPendingFor == 0L || decoded[id]?.allowed == false)
+                    }
+                }
+            } else decoded.filterValues { it.allowed && it.fullAccess }.mapValues {
+                BrokerWireHistory(issued = 1, approved = 1)
+            }
             generation = loadedGeneration
             decoded.also { grants = it }
         } catch (_: Exception) {
@@ -174,15 +316,31 @@ internal class BrokerAccessStore(
         }
     }
 
-    private fun save(next: Map<String, BrokerGrant>, nextGeneration: Long) {
+    private fun encodeRows(rows: Collection<BrokerGrant>, reserve: Boolean = false) = rows.map {
+        mapOf("caller" to encodeCaller(it.caller), "label" to it.label,
+            "revision" to if (reserve) Long.MAX_VALUE else it.revision,
+            "allowed" to (!reserve && it.allowed), "full_access" to (!reserve && it.fullAccess))
+    }
+
+    /** Reserve maximum-width counters and the longer denial boolean for every retained row. */
+    private fun checkAdmissionBudget(next: Map<String, BrokerGrant>) {
+        val projected = mapOf("revision" to Long.MAX_VALUE, "grants" to encodeRows(next.values, reserve = true))
+        val fits = try {
+            McpJson.parseObject(McpJson.encode(projected), 256 * 1024, 10_000)
+            true
+        } catch (_: IllegalArgumentException) {
+            false
+        }
+        if (!fits) fail(PolicyError.LIMIT_REACHED)
+    }
+
+    private fun save(next: Map<String, BrokerGrant>, nextGeneration: Long, history: Map<String, BrokerWireHistory>) {
         try {
             persistence.write(mapOf(
-                "revision" to nextGeneration,
-                "grants" to next.values.map {
-                    mapOf("caller" to encodeCaller(it.caller), "label" to it.label,
-                        "revision" to it.revision, "allowed" to it.allowed, "full_access" to it.fullAccess)
-                },
+                "revision" to nextGeneration, "grants" to encodeRows(next.values),
+                "wire" to history.mapValues { it.value.encode() },
             ))
+            wire = history
             generation = nextGeneration
             grants = next
         } catch (_: Exception) {
@@ -192,6 +350,8 @@ internal class BrokerAccessStore(
     }
 
     companion object {
+        private const val MAX_HISTORIES = 512
+
         fun key(caller: CallerIdentity): String =
             MessageDigest.getInstance("SHA-256").digest(McpJson.encode(encodeCaller(caller), true).toByteArray()).hex()
 

@@ -163,7 +163,7 @@ class BrokerAccessStoreTest {
 
         engine.withBrokerRevocation {
             f.store.revoke(approval.id, approval.revision)
-            engine.revokeCallerLocally(caller)
+            engine.retireBrokerSessions(f.store, caller)
         }
         f.restart()
         journal.restart()
@@ -248,7 +248,7 @@ class BrokerAccessStoreTest {
 
         engine.withBrokerRevocation {
             f.store.revoke(approval.id, approval.revision)
-            engine.revokeCallerLocally(caller)
+            engine.retireBrokerSessions(f.store, caller)
         }
         f.restart()
         journal.restart()

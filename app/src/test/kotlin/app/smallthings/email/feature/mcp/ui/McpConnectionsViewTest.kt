@@ -48,6 +48,51 @@ class McpConnectionsViewTest {
     @get:Rule val visibleWindow = RobolectricVisibleWindowRule()
 
     @Test
+    fun savedPairingShowsReviewAndRemoveWithoutAnotherApprovedToggle() = exercise {
+        val app = McpUiBroker("Previously paired", "example.test.saved")
+        val grant = McpUiBrokerGrant("paired", 7, app)
+        val choice = McpUiAvailableBroker("hint", app, Long.MAX_VALUE)
+        snapshots.value = snapshots.value.copy(savedPairings = listOf(McpUiSavedPairing(grant, choice)))
+        rebind()
+        assertEquals(1, list.descendants.filterIsInstance<NativeToggleRow>().count { it.isShown })
+        val review = rows(app.label).single()
+        assertTrue(host.getString(R.string.mcp_review_available_app) in review.accessibleLabel())
+        activate(review)
+        assertEquals(listOf(choice), selectedApps)
+        runBlocking { whenever(controller.revokeBroker(grant.id, grant.revision)).thenReturn(McpUiOutcome.APPLIED) }
+        activate(rows(host.getString(R.string.mcp_remove_pairing)).single())
+        runBlocking { verify(controller).revokeBroker(grant.id, grant.revision) }
+        snapshots.value = snapshots.value.copy(savedPairings = listOf(McpUiSavedPairing(grant, null)))
+        rebind()
+        assertTrue(host.getString(R.string.mcp_remove_pairing) in rows(app.label).single().accessibleLabel())
+        assertTrue(rows(host.getString(R.string.mcp_remove_pairing)).isEmpty())
+    }
+
+    @Test
+    fun availableAppHasASeparateReviewAndKeepsExistingConnectionRows() = exercise {
+        val existing = connection("prior-1234ABCD", "Already connected")
+        update(existing)
+        val prior = rows(existing.name).single()
+        val choice = McpUiAvailableBroker("hint", McpUiBroker("New app", "example.test.available"), Long.MAX_VALUE)
+        snapshots.value = snapshots.value.copy(availableBrokers = listOf(choice))
+        rebind()
+        assertTrue(list.descendants.filterIsInstance<ParagraphView>().any {
+            it.isShown && it.getText().toString() == host.getString(R.string.mcp_available_apps)
+        })
+        assertFalse(list.descendants.filterIsInstance<ParagraphView>().any {
+            it.isShown && it.getText().toString() == host.getString(R.string.mcp_requests)
+        })
+        activate(rows(choice.broker.label).single())
+        assertEquals(listOf(choice), selectedApps)
+        assertSame(prior, rows(existing.name).single())
+        snapshots.value = snapshots.value.copy(availableBrokers = emptyList())
+        rebind()
+        assertTrue(rows(choice.broker.label).isEmpty())
+        assertSame(prior, rows(existing.name).single())
+        assertEquals(1, list.descendants.filterIsInstance<NativeToggleRow>().count { it.isShown })
+    }
+
+    @Test
     fun equalNamesBehindOneBrokerOpenTheirOwnLatestConnectionAndKeepTheNativeRows() = exercise {
         val first = connection("first-A1234WXYZ", "Assistant")
         val second = connection("second-B1234WXYZ", "Assistant")
@@ -215,7 +260,8 @@ class McpConnectionsViewTest {
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
                 McpUiViewModel(controller, Dispatchers.Main.immediate) as T
         })[McpUiViewModel::class.java]
-        val list = McpConnectionsView(host, environment, vm) { error("No broker requests in this fixture") }
+        val selectedApps = mutableListOf<McpUiAvailableBroker>()
+        val list = McpConnectionsView(host, environment, vm, { selectedApps += it }) { error("No broker requests in this fixture") }
 
         init {
             mount(list)
