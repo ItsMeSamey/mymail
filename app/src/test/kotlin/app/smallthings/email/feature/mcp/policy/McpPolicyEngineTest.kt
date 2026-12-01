@@ -343,6 +343,25 @@ class McpPolicyEngineTest {
     }
 
     @Test
+    fun `account sync requires application permission and one approved account`() {
+        val fixture = Fixture()
+        val readOnly = ConnectionPolicy(setOf("account-a"), mapOf(Capability.READ to PermissionMode.ALLOW))
+        val session = fixture.connect(readOnly)
+        val sync = app.smallthings.email.feature.mcp.tools.McpToolCodec.parse("accounts.sync",
+            mapOf("account_id" to "account-a", "operation_id" to "pull", "connection_token" to session.token))
+            as app.smallthings.email.feature.mcp.tools.MailCommand.Mutate
+        assertEquals(Capability.APPLICATION, sync.capability)
+        fixture.grant(session, Capability.READ)
+        expect(PolicyError.DENIED) { fixture.engine.authorizePrepare(fixture.caller, session.token, sync.capability, sync.accountIds) }
+        fixture.engine.updateConnectionLocally(session.connectionId, 0, "Agent",
+            readOnly.copy(permissions = readOnly.permissions + (Capability.APPLICATION to PermissionMode.ALLOW)))
+        fixture.engine.authorizePrepare(fixture.caller, session.token, sync.capability, sync.accountIds)
+        expect(PolicyError.DENIED) {
+            fixture.engine.authorizePrepare(fixture.caller, session.token, sync.capability, setOf("account-b"))
+        }
+    }
+
+    @Test
     fun `immutable policy and preparation do not retain mutable UI collections`() {
         val fixture = Fixture()
         val accounts = mutableSetOf("account-a")

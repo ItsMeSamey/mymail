@@ -53,6 +53,11 @@ import app.smallthings.email.feature.mcp.backend.MailAccess
 import app.smallthings.email.feature.mcp.backend.MailAttachment
 import app.smallthings.email.feature.mcp.backend.MailAttachmentPage
 import app.smallthings.email.feature.mcp.backend.MailBackend
+import app.smallthings.email.feature.mcp.backend.MailCommitGate
+import app.smallthings.email.feature.mcp.backend.MailMutation
+import app.smallthings.email.feature.mcp.backend.MailMutationReceipt
+import app.smallthings.email.feature.mcp.backend.MailOperationSummary
+import app.smallthings.email.feature.mcp.backend.PreparedMailOperation
 import app.smallthings.email.feature.mcp.backend.MailKey
 import app.smallthings.email.feature.mcp.protocol.McpJson
 import app.smallthings.email.feature.mcp.protocol.McpWire
@@ -176,6 +181,72 @@ class McpConsentLifecycleTest {
 
     private suspend fun read(runtime: McpRuntime, session: JSONObject) = tool(runtime, "settings.get",
         mapOf("connection_token" to session.getString("connection_token"), "key" to "theme"))
+
+    @Suppress("DEPRECATION")
+    @Test @Config(sdk = [35])
+    fun accountSyncReusesExistingSessionAndReceiptsAcrossRestartAndCancelsOnRevoke() = runBlocking {
+        val previous = WorkManagerImpl.getInstance()
+        val scheduler = mock<WorkManagerImpl>()
+        val future = mock<ListenableFuture<Operation.State.SUCCESS>>()
+        whenever(future.get()).thenReturn(Operation.SUCCESS)
+        val enqueued = mock<Operation>()
+        whenever(enqueued.result).thenReturn(future)
+        whenever(scheduler.enqueueUniqueWork(any(), eq(ExistingWorkPolicy.KEEP), any<OneTimeWorkRequest>())).thenReturn(enqueued)
+        WorkManagerImpl.setDelegate(scheduler)
+        try {
+            val account = UiFakeLegacyAccount.create().copy(isFinishedSetup = true)
+            val id = account.id.toString()
+            val accounts = FakeLegacyAccountManager(listOf(account))
+            val backend = mock<MailBackend>()
+            var dispatches = 0
+            whenever(backend.prepare(any(), any())).thenAnswer {
+                val mutation = it.getArgument<MailMutation.SyncAccount>(1)
+                assertEquals(id, mutation.accountId)
+                PreparedMailOperation(mutation, "c".repeat(64), MailOperationSummary("sync_account", id, null),
+                    null, null, "fixture", null)
+            }
+            whenever(backend.execute(any(), any(), any())).thenAnswer {
+                val prepared = it.getArgument<PreparedMailOperation>(1)
+                it.getArgument<MailCommitGate>(2).commit(prepared.fingerprint) {
+                    dispatches++
+                    MailMutationReceipt("accepted")
+                }
+            }
+            var runtime = newRuntime(accounts, backend = backend)
+            assertEquals(McpUiOutcome.APPLIED, DefaultMcpUiController(runtime).approveBroker(request(runtime)))
+            val token = mapOf("connection_token" to session(runtime).getString("connection_token"))
+            runtime = newRuntime(accounts, backend = backend)
+            val engine = runtime.engine()
+            engine.setEnabledLocally(false, engine.globalPolicyForLocalUi().revision)
+            assertTrue(engine.isEnabled())
+            assertEquals("dark", tool(runtime, "settings.get", token + ("key" to "theme")).getString("value"))
+            val request = token + mapOf("operation_id" to "sync-1", "account_id" to id)
+            assertEquals("denied", tool(runtime, "accounts.sync", request + ("account_id" to "unrelated")).getString("error"))
+            assertEquals("ready", tool(runtime, "accounts.sync", request).getString("status"))
+            assertEquals("ready", tool(runtime, "accounts.sync", request).getString("status"))
+            val first = engine.readyOperationsForLocalWorker().single()
+            runtime.runOperation(first.id)
+            runtime.runOperation(first.id)
+            runtime = newRuntime(accounts, backend = backend)
+            val receipt = tool(runtime, "accounts.sync", request)
+            assertEquals("succeeded", receipt.getString("status"))
+            assertEquals("accepted", receipt.getJSONObject("result").getString("status"))
+            assertEquals("accepted", tool(runtime, "operations.status", token + ("operation_id" to "sync-1"))
+                .getJSONObject("result").getString("status"))
+            assertEquals(1, dispatches)
+            assertEquals("ready", tool(runtime, "accounts.sync", request + ("operation_id" to "sync-2")).getString("status"))
+            val pending = runtime.engine().readyOperationsForLocalWorker().single()
+            val grant = runtime.brokers.grantsForLocalUi().single()
+            assertEquals(McpUiOutcome.APPLIED, DefaultMcpUiController(runtime).revokeBroker(grant.id, grant.revision))
+            runtime = newRuntime(accounts, backend = backend)
+            runtime.runOperation(pending.id)
+            assertEquals("CANCELLED", runtime.engine().operationForLocalUi(pending.id).state.name)
+            assertEquals("denied", tool(runtime, "accounts.sync", request).getString("error"))
+            assertEquals(1, dispatches)
+        } finally {
+            WorkManagerImpl.setDelegate(previous)
+        }
+    }
 
     @Suppress("DEPRECATION")
     @Test @Config(sdk = [35], application = ReaderTestApp::class)
