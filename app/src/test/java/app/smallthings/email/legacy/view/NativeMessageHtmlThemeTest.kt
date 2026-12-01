@@ -134,13 +134,23 @@ class NativeMessageHtmlThemeTest {
         }
     }
 
+    private fun withoutTextEdgeOverrides(css: String): String {
+        var remaining = css
+        for (side in listOf("left", "right")) {
+            val rule = "[data-email-reader-text-edge=$side],[data-email-reader-text-edge=both]{padding-$side:16px!important}"
+            assertTrue(css.contains(rule))
+            remaining = remaining.replace(rule, "")
+        }
+        return remaining
+    }
+
     @Test
     fun lightSimplePaperExposesOnlyTheBackdropAndPreservesAuthoredInk() {
         val colors = NativeColorScheme.fallback(false)
         val css = NativeMessageHtmlTheme.readerCanvas(colors)
         val rule = "[data-email-reader-light-paper] { background-color: transparent !important; }"
         assertTrue(css.contains(rule))
-        assertFalse(css.replace(rule, "").contains("!important"))
+        assertFalse(withoutTextEdgeOverrides(css).replace(rule, "").contains("!important"))
         assertFalse(css.contains("data-email-reader-neutral"))
         assertFalse(css.contains("data-email-reader-white-paper"))
     }
@@ -160,7 +170,7 @@ class NativeMessageHtmlThemeTest {
         assertFalse(paper.contains("#654321ff"))
         assertTrue(dark.indexOf("data-email-reader-ink") < dark.indexOf("data-email-reader-white-paper"))
         assertFalse(default.contains("data-email-reader-white-paper"))
-        assertFalse(default.replace("[data-email-reader-light-paper] { background-color: transparent !important; }", "").contains("!important"))
+        assertFalse(withoutTextEdgeOverrides(default).replace("[data-email-reader-light-paper] { background-color: transparent !important; }", "").contains("!important"))
         assertTrue(dark.contains("""body[data-email-reader-neutral="canvas"]"""))
         val backdrop = dark.substringAfter("""[data-email-reader-neutral="backdrop"] {""").substringBefore('}')
         assertTrue(backdrop.contains("background-color: transparent !important;"))
