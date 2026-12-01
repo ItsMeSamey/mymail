@@ -277,12 +277,7 @@ class MessageViewFragment :
         val adjacentTrace = if (trace == null) pager?.traceForAdjacentInflation(messageReference) else null
         trace?.mark("selected-view-inflate-start")
         adjacentTrace?.mark("adjacent-view-inflate-start")
-        // FragmentStateAdapter can attach the page to its holder after creating it without a container.
-        val shell = if ((container == null || container is FrameLayout) && pager?.messageReference == messageReference) {
-            (activity as? MessageHomeActivity)?.takeIdleReaderShell(inflater.context, messageViewThemeResourceId)
-        } else null
-        if (shell != null) trace?.mark("selected-idle-shell-acquired")
-        val view = shell ?: layoutInflater.inflateWithNativeTextColors(R.layout.message, container, false)
+        val view = layoutInflater.inflateWithNativeTextColors(R.layout.message, container, false)
         trace?.mark("selected-view-inflate-complete")
         adjacentTrace?.mark("adjacent-view-inflate-complete")
         readToggleIcons = ReaderToggleIcons(requireContext())

@@ -8,10 +8,6 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewTreeObserver
-import androidx.core.view.descendants
-import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
-import app.smallthings.email.feature.search.legacy.LocalMessageSearch
-import app.smallthings.email.feature.mail.folder.FolderRole
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -36,7 +32,6 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
 
@@ -117,80 +112,7 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
         }
     }
 
-    private fun Home.configureShellInbox(): ThemeManager {
-        val theme = mock<ThemeManager>()
-        whenever(theme.messageViewThemeResourceId).thenReturn(R.style.Theme2_Main_Light)
-        loadKoinModules(module { single<ThemeManager> { theme } })
-        ReflectionHelpers.setField(this, "search", LocalMessageSearch.createUnifiedSearch(FolderRole.INBOX))
-        val inbox = ReflectionHelpers.getField<MessageListFragment>(this, "messageListFragment")
-        whenever(inbox.isSearchViewCollapsed()).thenReturn(true)
-        return theme
-    }
-
-    @Config(sdk = [35])
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    @Test fun firstSelectedReaderMayClaimOneUnboundIdleShell() = fixture { home, _ ->
-        home.setMode(DisplayMode.MESSAGE_LIST)
-        val theme = home.configureShellInbox()
-        val events = mutableMapOf<String, Long>()
-        ReaderOpenQaTrace.observeForQa { _, phase, _, _, time -> events[phase] = time }
-        try {
-            assertTrue(home.queueIfIdle())
-            home.drainQueuedWarmup()
-        } finally {
-            ReaderOpenQaTrace.observeForQa(null)
-        }
-        val shell = checkNotNull(home.takeIdleReaderShell(home, theme.messageViewThemeResourceId))
-        val elapsedNs = events.getValue("idle-reader-shell-inflate-complete") - events.getValue("idle-reader-shell-inflate-start")
-        println("Idle shell retained ${shell.descendants.count() + 1} views, host inflation ${elapsedNs / 1_000_000.0} ms")
-        assertNull(shell.parent)
-        assertFalse(shell.isAttachedToWindow)
-        assertTrue(shell.layoutParams is android.widget.FrameLayout.LayoutParams)
-        assertEquals(android.view.ViewGroup.LayoutParams.MATCH_PARENT, shell.layoutParams.width)
-        assertEquals(android.view.ViewGroup.LayoutParams.MATCH_PARENT, shell.layoutParams.height)
-        assertEquals(View.GONE, shell.findViewById<View>(R.id.header_container).visibility)
-        assertEquals(0, shell.findViewById<android.view.ViewGroup>(R.id.message_container).childCount)
-        assertNull(home.takeIdleReaderShell(home, theme.messageViewThemeResourceId))
-    }
-
-    @Config(sdk = [35])
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    @Test fun foreignActivityCannotClaimTheInboxShell() = fixture { home, _ ->
-        val theme = home.configureShellInbox()
-        home.setMode(DisplayMode.MESSAGE_LIST)
-        assertTrue(home.queueIfIdle())
-        home.drainQueuedWarmup()
-        val other = Robolectric.buildActivity(FragmentActivity::class.java).get()
-        assertNull(home.takeIdleReaderShell(other, theme.messageViewThemeResourceId))
-    }
-
-    @Config(sdk = [35])
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    @Test fun switchingToSplitViewDiscardsTheSinglePaneShell() = fixture { home, _ ->
-        val theme = home.configureShellInbox()
-        home.setMode(DisplayMode.MESSAGE_LIST)
-        assertTrue(home.queueIfIdle())
-        home.drainQueuedWarmup()
-        home.setMode(DisplayMode.SPLIT_VIEW)
-        assertNull(home.takeIdleReaderShell(home, theme.messageViewThemeResourceId))
-    }
-
-    @Config(sdk = [35])
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    @Test fun aResizedWindowCannotClaimTheOriginalViewportShell() = fixture { home, _ ->
-        val theme = home.configureShellInbox()
-        home.setMode(DisplayMode.MESSAGE_LIST)
-        val root = ReflectionHelpers.getField<RecyclerView>(home, "drawnWarmupList").rootView
-        assertTrue(home.queueIfIdle())
-        home.drainQueuedWarmup()
-        root.layout(0, 0, root.width + 100, root.height)
-        assertNull(home.takeIdleReaderShell(home, theme.messageViewThemeResourceId))
-    }
-
-    @Config(sdk = [35])
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test fun idleQueuedBeforeDownDefersConstructionThroughCancel() = fixture { home, pool ->
-        val theme = home.configureShellInbox()
         home.setMode(DisplayMode.MESSAGE_LIST)
         assertTrue(home.queueIfIdle())
         home.window.decorView // Install the real PhoneWindow dispatch target in this unstarted host.
@@ -203,12 +125,10 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
         home.drainQueuedWarmup()
         assertNull(home.spare(pool))
         assertFalse(home.queueIfIdle())
-        assertNull(home.takeIdleReaderShell(home, theme.messageViewThemeResourceId))
         dispatch(MotionEvent.ACTION_CANCEL)
         assertTrue(home.queueIfIdle())
         home.drainQueuedWarmup()
         assertNotNull(home.spare(pool))
-        assertNotNull(home.takeIdleReaderShell(home, theme.messageViewThemeResourceId))
     }
 
     @Test fun returningListDefersConstructionUntilRouteMotionFinishes() = fixture { home, pool ->

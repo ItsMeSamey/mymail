@@ -16,10 +16,7 @@ import android.view.KeyEvent
 import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
-import android.view.ContextThemeWrapper
-import android.view.LayoutInflater
 import android.view.ViewTreeObserver
-import android.widget.FrameLayout
 import android.widget.ViewAnimator
 import android.widget.ProgressBar
 import android.widget.Toast
@@ -36,7 +33,6 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.Lifecycle
 import androidx.recyclerview.widget.RecyclerView
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
-import app.smallthings.email.core.ui.nativeui.inflateWithNativeTextColors
 import app.smallthings.email.core.ui.navigation.NativeRouteMotion
 import app.smallthings.email.legacy.ui.base.extensions.withRouteMotion
 import app.smallthings.email.compat.core.android.common.compat.BundleCompat
@@ -61,7 +57,6 @@ import app.smallthings.email.legacy.ui.messagelist.MessageListFragmentBridgeCont
 import app.smallthings.email.legacy.ui.messagelist.MessageListFragmentBridgeContract.MessageListFragmentListener
 import app.smallthings.email.legacy.ui.messageview.MessageViewContainerFragment
 import app.smallthings.email.legacy.ui.messageview.MessageViewFragment
-import app.smallthings.email.legacy.ui.messageview.MessageTopView
 import app.smallthings.email.legacy.ui.messageview.ReaderBodyPool
 import app.smallthings.email.legacy.ui.messageview.MessageViewContainerFragment.MessageViewContainerListener
 import app.smallthings.email.legacy.ui.messageview.MessageViewFragment.MessageViewFragmentListener
@@ -226,23 +221,6 @@ open class MessageHomeActivity :
         }
         false
     }
-    // This shell has never had a Fragment owner, a message, or a parent.
-    private data class IdleReaderShell(
-        val themeId: Int, val view: MessageTopView, val token: android.os.IBinder, val width: Int, val height: Int,
-    )
-    private var idleReaderShell: IdleReaderShell? = null
-
-    internal fun takeIdleReaderShell(pageContext: Context, themeId: Int): MessageTopView? {
-        val shell = idleReaderShell ?: return null
-        idleReaderShell = null
-        val root = currentWarmupList()?.rootView ?: return null
-        if (pageContext !== this || displayMode == DisplayMode.SPLIT_VIEW || root.windowToken !== shell.token ||
-            root.width != shell.width || root.height != shell.height) return null
-        return shell.takeIf { it.themeId == themeId }?.view?.apply {
-            refreshBodyFormatPreference()
-        }
-    }
-
     private var ownedReaderPool: ReaderBodyPool? = null
     override val readerBodyPool: ReaderBodyPool
         get() = ownedReaderPool ?: ReaderBodyPool(this).also { ownedReaderPool = it }
@@ -684,7 +662,6 @@ open class MessageHomeActivity :
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
-        idleReaderShell = null
         super.onConfigurationChanged(newConfig)
         bindNativeHomeHostPalette()
     }
@@ -913,20 +890,6 @@ open class MessageHomeActivity :
         readerWarmup = ReaderWarmup.DONE
         stopObservingReaderWarmup()
         readerBodyPool.warm()
-        val current = search ?: return
-        val inbox = current.unifiedFolderRole == FolderRole.INBOX || (singleFolderMode &&
-            account?.inboxFolderId?.let { it == current.getFolderIdAtIndexOrNull(0) } == true)
-        if (inbox && displayMode == DisplayMode.MESSAGE_LIST && !current.isManualSearch && isSearchViewCollapsed()) {
-            val root = currentWarmupList()?.rootView ?: return
-            val token = root.windowToken ?: return
-            ReaderOpenQaTrace.markContext("idle-reader-shell-inflate-start")
-            val themeId = themeManager.messageViewThemeResourceId
-            val context = ContextThemeWrapper(this, themeId)
-            val shell = LayoutInflater.from(context)
-                .inflateWithNativeTextColors(R.layout.message, FrameLayout(this), false) as MessageTopView
-            idleReaderShell = IdleReaderShell(themeId, shell, token, root.width, root.height)
-            ReaderOpenQaTrace.markContext("idle-reader-shell-inflate-complete")
-        }
     }
 
     private fun stopObservingReaderWarmup() {
@@ -948,7 +911,6 @@ open class MessageHomeActivity :
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
-            idleReaderShell = null
             // An already queued idle callback must not recreate a discarded spare.
             stopObservingReaderWarmup()
             readerWarmup = ReaderWarmup.TRIMMED
@@ -959,7 +921,6 @@ open class MessageHomeActivity :
     }
 
     override fun onStop() {
-        idleReaderShell = null
         super.onStop()
         // A retained reader has a one-shot swipe warmup. Keep its working set on an in-app return.
         // System memory pressure still trims every pane, and an old configuration cannot reuse it.
