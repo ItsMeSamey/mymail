@@ -2,6 +2,7 @@ package app.smallthings.email.core.ui.nativeui
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.content.res.TypedArray
 import android.content.res.XmlResourceParser
 import android.graphics.Color
 import android.util.SparseArray
@@ -198,50 +199,56 @@ internal enum class OwnedTextSelector(val darkTheme: Boolean?) {
     LINK(null), LINK_INVERSE(null), PRIMARY_FIXED_HIGHLIGHT(null),
 }
 
-/** Records XML/style provenance without retaining the inflater's AttributeSet/parser. */
-internal class NativeXmlColorSource(
-    context: Context,
-    attrs: android.util.AttributeSet?,
-    private val defStyleAttr: Int,
-    private val attribute: Int,
-) {
-    @StyleableRes
-    private val valueIndex = when (attribute) {
-        android.R.attr.textColor -> R.styleable.core_ui_common_NativeXmlTextColors_android_textColor
-        android.R.attr.textColorHint -> R.styleable.core_ui_common_NativeXmlTextColors_android_textColorHint
-        android.R.attr.textColorLink -> R.styleable.core_ui_common_NativeXmlTextColors_android_textColorLink
-        android.R.attr.textColorHighlight -> R.styleable.core_ui_common_NativeXmlTextColors_android_textColorHighlight
-        else -> error("Unsupported XML text color attribute")
-    }
-    private val styleResource = attrs?.styleAttribute ?: 0
-    private val appearance: Int
-    private val directAttribute: Int
-    private val directResource: Int
-    private val literal: ColorStateList?
+/** Captures the four text color channels before the inflater advances to the next element. */
+internal class NativeXmlColorSources(context: Context, attrs: android.util.AttributeSet?, defStyleAttr: Int) {
+    val ink: NativeXmlColorSource
+    val hint: NativeXmlColorSource
+    val link: NativeXmlColorSource
+    val highlight: NativeXmlColorSource
 
     init {
-        val values = context.obtainStyledAttributes(attrs, R.styleable.core_ui_common_NativeXmlTextColors, defStyleAttr, 0)
-        val raw = attrs?.let { context.resources.obtainAttributes(it, intArrayOf(attribute)) }
+        val attributes = R.styleable.core_ui_common_NativeXmlTextColors
+        val values = context.obtainStyledAttributes(attrs, attributes, defStyleAttr, 0)
+        var raw: TypedArray? = null
         try {
-            appearance = values.getResourceId(R.styleable.core_ui_common_NativeXmlTextColors_android_textAppearance, 0)
-            // XmlBlock.getAttributeResourceValue excludes TYPE_ATTRIBUTE. Read without a theme
-            // so ?attr identity survives instead of freezing its currently resolved RGB value.
-            val value = raw?.peekValue(0)
-            directAttribute = if (value?.type == TypedValue.TYPE_ATTRIBUTE) value.data else 0
-            directResource = when {
-                directAttribute != 0 -> 0
-                value == null -> 0
-                value.resourceId != 0 -> value.resourceId
-                value.type == TypedValue.TYPE_REFERENCE -> value.data
-                else -> 0
+            raw = attrs?.let { context.resources.obtainAttributes(it, attributes) }
+            val appearance = values.getResourceId(R.styleable.core_ui_common_NativeXmlTextColors_android_textAppearance, 0)
+            val style = attrs?.styleAttribute ?: 0
+
+            fun capture(attribute: Int, @StyleableRes index: Int): NativeXmlColorSource {
+                // Reading without a theme preserves the identity of a direct ?attr across later binds.
+                val value = raw?.peekValue(index)
+                val directAttribute = if (value?.type == TypedValue.TYPE_ATTRIBUTE) value.data else 0
+                val directResource = when {
+                    directAttribute != 0 || value == null -> 0
+                    value.resourceId != 0 -> value.resourceId
+                    value.type == TypedValue.TYPE_REFERENCE -> value.data
+                    else -> 0
+                }
+                val literal = if (value != null && directAttribute == 0 && directResource == 0) values.getColorStateList(index) else null
+                return NativeXmlColorSource(defStyleAttr, attribute, style, appearance, directAttribute, directResource, literal)
             }
-            literal = if (value != null && directAttribute == 0 && directResource == 0) values.getColorStateList(valueIndex) else null
+            ink = capture(android.R.attr.textColor, R.styleable.core_ui_common_NativeXmlTextColors_android_textColor)
+            hint = capture(android.R.attr.textColorHint, R.styleable.core_ui_common_NativeXmlTextColors_android_textColorHint)
+            link = capture(android.R.attr.textColorLink, R.styleable.core_ui_common_NativeXmlTextColors_android_textColorLink)
+            highlight = capture(android.R.attr.textColorHighlight, R.styleable.core_ui_common_NativeXmlTextColors_android_textColorHighlight)
         } finally {
             raw?.recycle()
             values.recycle()
         }
     }
+}
 
+/** XML/style provenance for one channel. Only stable values survive inflation. */
+internal class NativeXmlColorSource(
+    private val defStyleAttr: Int,
+    private val attribute: Int,
+    private val styleResource: Int,
+    private val appearance: Int,
+    private val directAttribute: Int,
+    private val directResource: Int,
+    private val literal: ColorStateList?,
+) {
     fun resolve(colors: NativeXmlTextColors): ColorStateList {
         val context = colors.context
         if (directAttribute != 0) colors.attribute(directAttribute)?.let { return it }

@@ -10,6 +10,9 @@ import app.smallthings.email.core.ui.theme.api.nativeColorScheme
 import app.smallthings.email.core.ui.theme.api.nativeSemanticThemeColor
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.res.TypedArray
+import assertk.assertThat
+import assertk.assertions.isEqualTo
 import android.content.res.Resources
 import app.smallthings.email.core.android.testing.shadows.WeightAwareTypefaceShadow
 import android.graphics.Color
@@ -52,6 +55,37 @@ class NativeXmlTextViewTest {
     private class InkProbeContext(base: Context) : ContextWrapper(base) {
         var additions = 0
         var removals = 0
+    }
+
+    @Suppress("DEPRECATION")
+    @Test
+    fun allXmlInkChannelsShareOneRawAttributeRead() {
+        val base = context()
+        val input = Robolectric.buildAttributeSet()
+            .addAttribute(android.R.attr.textColor, "#ff123456")
+            .addAttribute(android.R.attr.textColorHint, "#ff234567")
+            .addAttribute(android.R.attr.textColorLink, "#ff345678")
+            .addAttribute(android.R.attr.textColorHighlight, "#ff456789")
+            .build()
+        val channels = setOf(android.R.attr.textColor, android.R.attr.textColorHint,
+            android.R.attr.textColorLink, android.R.attr.textColorHighlight)
+        var rawReads = 0
+        val underlying = base.resources
+        val counted = object : Resources(underlying.assets, underlying.displayMetrics, underlying.configuration) {
+            override fun obtainAttributes(set: AttributeSet, attrs: IntArray): TypedArray {
+                if (set === input && attrs.any { it in channels }) rawReads++
+                return underlying.obtainAttributes(set, attrs)
+            }
+        }
+        val window = object : ContextWrapper(base) {
+            override fun getResources(): Resources = counted
+        }
+        val label = NativeXmlTextView(window, input)
+        assertThat(rawReads).isEqualTo(1)
+        assertThat(label.currentTextColor).isEqualTo(0xff123456.toInt())
+        assertThat(label.currentHintTextColor).isEqualTo(0xff234567.toInt())
+        assertThat(label.linkTextColors.defaultColor).isEqualTo(0xff345678.toInt())
+        assertThat(label.highlightColor).isEqualTo(0xff456789.toInt())
     }
 
     @Test

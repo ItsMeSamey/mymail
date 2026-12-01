@@ -153,11 +153,11 @@ open class NativeXmlTextView private constructor(
         refreshing { applyPalette(palette) }
         val colors = explicitColors ?: boundNativeRole?.let {
             sources.role(palette, it)
-        } ?: xml.inkColors.resolve(sources)
+        } ?: xml.colors.ink.resolve(sources)
         super.setTextColor(colors)
-        super.setHintTextColor(if (hasExplicitHintColors) explicitHintColors else xml.hintColors.resolve(sources))
-        super.setLinkTextColor(if (hasExplicitLinkColors) explicitLinkColors else xml.linkColors.resolve(sources))
-        super.setHighlightColor(explicitHighlightColor ?: xml.highlightColors.resolve(sources).defaultColor)
+        super.setHintTextColor(if (hasExplicitHintColors) explicitHintColors else xml.colors.hint.resolve(sources))
+        super.setLinkTextColor(if (hasExplicitLinkColors) explicitLinkColors else xml.colors.link.resolve(sources))
+        super.setHighlightColor(explicitHighlightColor ?: xml.colors.highlight.resolve(sources).defaultColor)
         appliedHintColors = hintTextColors
         appliedLinkColors = linkTextColors
         channelSnapshotReady = true
@@ -404,10 +404,7 @@ private class XmlText(context: Context, attrs: AttributeSet?, private val defSty
     private var parsed: TextView? = TextView(context, attrs, defStyleAttr)
     val source: TextView get() = checkNotNull(parsed)
     private val appearance: Int
-    val inkColors = NativeXmlColorSource(context, attrs, defStyleAttr, android.R.attr.textColor)
-    val hintColors = NativeXmlColorSource(context, attrs, defStyleAttr, android.R.attr.textColorHint)
-    val linkColors = NativeXmlColorSource(context, attrs, defStyleAttr, android.R.attr.textColorLink)
-    val highlightColors = NativeXmlColorSource(context, attrs, defStyleAttr, android.R.attr.textColorHighlight)
+    val colors = NativeXmlColorSources(context, attrs, defStyleAttr)
     val layoutDirection: Int
     val textDirection: Int
     val textAlignment: Int
