@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.view.MotionEvent
 import androidx.core.view.OneShotPreDrawListener
+import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
 import app.smallthings.email.legacy.mailstore.AttachmentResolver
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
