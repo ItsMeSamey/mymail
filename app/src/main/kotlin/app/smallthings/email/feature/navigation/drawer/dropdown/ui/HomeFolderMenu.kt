@@ -2,11 +2,13 @@ package app.smallthings.email.feature.navigation.drawer.dropdown.ui
 
 import android.annotation.SuppressLint
 import android.view.Menu
+import android.view.MenuItem
 import android.view.View
 import androidx.appcompat.view.menu.MenuBuilder
 import app.smallthings.email.android.R
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.compat.legacy.ui.folder.FolderNameFormatter
+import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayFolder
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayAccount
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayFolder
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.UnifiedDisplayAccount
@@ -20,6 +22,18 @@ internal fun DrawerContract.State.manageableAccounts(): List<MailDisplayAccount>
         null -> emptyList()
     }
 
+internal fun DrawerContract.State.hasSameFolderMenuTargets(next: DrawerContract.State): Boolean {
+    if (selectedAccountId != next.selectedAccountId || folders.size != next.folders.size) return false
+    if (folders.indices.any { folders[it].folderId != next.folders[it].folderId }) return false
+    val oldAccounts = manageableAccounts()
+    val newAccounts = next.manageableAccounts()
+    return oldAccounts.size == newAccounts.size && oldAccounts.indices.all {
+        val old = oldAccounts[it]
+        val new = newAccounts[it]
+        old.id == new.id && old.name == new.name && old.email == new.email
+    }
+}
+
 @SuppressLint("RestrictedApi") // AppCompat supplies the menu model for the shared native panel.
 internal class HomeFolderMenu(
     private val anchor: View,
@@ -27,13 +41,42 @@ internal class HomeFolderMenu(
 ) : AutoCloseable {
     private var popup: NativeMailMenu? = null
     private var snapshot: DrawerContract.State? = null
+    private val rows = mutableMapOf<String, MenuItem>()
+    private val names = FolderNameFormatter(anchor.resources)
     val isShowing: Boolean get() = popup?.isShowing == true
 
     fun bind(state: DrawerContract.State) {
         val old = snapshot ?: return
-        if (state.selectedAccountId != old.selectedAccountId || state.selectedFolderId != old.selectedFolderId ||
-            state.accounts != old.accounts || state.folders != old.folders
-        ) close()
+        if (!isShowing || !old.hasSameFolderMenuTargets(state)) {
+            close()
+            return
+        }
+        if (old.folders != state.folders || old.selectedFolderId != state.selectedFolderId) {
+            state.folders.forEachIndexed { index, folder ->
+                val item = rows[folder.folderId] ?: return@forEachIndexed
+                if (old.folders[index] != folder) {
+                    item.title = folderLabel(folder)
+                    if (folderIcon(old.folders[index]) != folderIcon(folder)) item.setIcon(folderIcon(folder))
+                }
+                item.isChecked = folder.folderId == state.selectedFolderId
+            }
+            // The shared panel rebinds equal-length rows in place, including its focused row.
+            popup?.rebind()
+        }
+        snapshot = state
+    }
+
+    private fun folderLabel(folder: DisplayFolder): String = buildString {
+        when (folder) {
+            is MailDisplayFolder -> append(names.displayName(folder.folder))
+            is UnifiedDisplayFolder -> append(anchor.context.getString(unifiedName(folder.role)))
+        }
+        if (folder.unreadMessageCount > 0) {
+            append(anchor.context.getString(R.string.home_folder_unread_count, folder.unreadMessageCount))
+        }
+        if (folder.starredMessageCount > 0) {
+            append(anchor.context.getString(R.string.home_folder_starred_count, folder.starredMessageCount))
+        }
     }
 
     fun show() {
@@ -42,22 +85,12 @@ internal class HomeFolderMenu(
         val source = state.selectedAccountId ?: return
         val targets = state.manageableAccounts()
         val context = anchor.context
-        val names = FolderNameFormatter(context.resources)
         val menu = MenuBuilder(context)
         var nextId = 1
         for (folder in state.folders) {
             if (folder.accountId != source) continue
-            val name = when (folder) {
-                is MailDisplayFolder -> if (folder.isPlaceholder) continue else names.displayName(folder.folder)
-                is UnifiedDisplayFolder -> context.getString(unifiedName(folder.role))
-                else -> continue
-            }
-            val label = buildString {
-                append(name)
-                if (folder.unreadMessageCount > 0) append(context.getString(R.string.home_folder_unread_count, folder.unreadMessageCount))
-                if (folder.starredMessageCount > 0) append(context.getString(R.string.home_folder_starred_count, folder.starredMessageCount))
-            }
-            menu.add(R.id.native_menu_single_choice, nextId++, Menu.NONE, label).apply {
+            if (folder !is UnifiedDisplayFolder && (folder !is MailDisplayFolder || folder.isPlaceholder)) continue
+            rows[folder.folderId] = menu.add(R.id.native_menu_single_choice, nextId++, Menu.NONE, folderLabel(folder)).apply {
                 setIcon(folderIcon(folder))
                 isCheckable = true
                 isChecked = folder.folderId == state.selectedFolderId
@@ -96,6 +129,7 @@ internal class HomeFolderMenu(
     override fun close() {
         popup?.close()
         popup = null
+        rows.clear()
         snapshot = null
     }
 }

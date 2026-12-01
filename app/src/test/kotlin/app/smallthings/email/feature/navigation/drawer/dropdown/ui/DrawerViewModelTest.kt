@@ -558,6 +558,26 @@ internal class DrawerViewModelTest {
         assertThat(subject.state.value.manageableAccounts()).isEqualTo(listOf(first))
     }
 
+    @Test
+    fun `open folder menu retains folder rows and manage submenu across count changes`() {
+        val account = createDisplayAccount()
+        val unified = UnifiedDisplayAccount(0, 0, false)
+        val folder = createDisplayUnifiedFolder(FolderRole.INBOX)
+        val state = State(
+            accounts = persistentListOf(unified, account),
+            selectedAccountId = unified.id,
+            folders = persistentListOf(folder),
+        )
+        val refreshed = state.copy(
+            accounts = persistentListOf(unified.copy(unreadMessageCount = 7), account.copy(starredMessageCount = 2)),
+            folders = persistentListOf(folder.copy(unreadMessageCount = 7, starredMessageCount = 2)),
+        )
+        assertThat(state.hasSameFolderMenuTargets(refreshed)).isEqualTo(true)
+        assertThat(state.hasSameFolderMenuTargets(refreshed.copy(selectedAccountId = account.id))).isEqualTo(false)
+        assertThat(state.hasSameFolderMenuTargets(refreshed.copy(folders = persistentListOf()))).isEqualTo(false)
+        assertThat(state.hasSameFolderMenuTargets(refreshed.copy(accounts = persistentListOf(unified)))).isEqualTo(false)
+    }
+
     private fun createTestSubject(
         initialState: State = State(),
         folderTreeDispatcher: CoroutineDispatcher = mainDispatcher.testDispatcher,
