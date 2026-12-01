@@ -1,6 +1,7 @@
 package app.smallthings.email.legacy.ui.settings.general
 
 import androidx.annotation.XmlRes
+import app.smallthings.email.android.BuildConfig
 import app.smallthings.email.android.R
 
 internal enum class GeneralSettingsSection(val key: String, @XmlRes val preferences: Int) {
@@ -8,7 +9,10 @@ internal enum class GeneralSettingsSection(val key: String, @XmlRes val preferen
     Fonts("font_size", R.xml.general_settings_fonts),
     Interactions("interaction_preferences", R.xml.general_settings_interactions),
     Storage("storage_preferences", R.xml.general_settings_storage),
-    Debugging("debug_preferences", R.xml.general_settings_debugging),
+    Debugging(
+        "debug_preferences",
+        if (BuildConfig.FEATURE_DEBUG) R.xml.general_settings_debugging else R.xml.empty_preferences,
+    ),
     ;
 
     companion object {

@@ -135,6 +135,7 @@ import app.smallthings.email.feature.notification.api.ui.host.visual.SnackbarVis
 import app.smallthings.email.feature.notification.api.ui.style.SnackbarDuration
 import app.smallthings.email.feature.search.legacy.LocalMessageSearch
 import app.smallthings.email.feature.search.legacy.serialization.LocalMessageSearchSerializer
+import org.koin.android.ext.android.get
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import org.koin.core.parameter.parametersOf
@@ -191,7 +192,7 @@ open class LegacyMessageListFragment :
     private val pressedConfig: WebViewConfigProvider by inject()
     private var pressedRenderer: PressedReaderDocument? = null
     private var pressedDocument: Pair<MessageReference, Deferred<Long?>>? = null
-    private val authDebugActions: AuthDebugActions by inject()
+    private val authDebugActions: AuthDebugActions get() = get()
     private val errorNotificationsDialogFragmentFactory: ErrorNotificationsDialogFragmentFactory by inject()
 
     private val handler = MessageListHandler(this)
@@ -487,13 +488,14 @@ open class LegacyMessageListFragment :
                 override fun onCreateMenu(menu: Menu, menuInflater: MenuInflater) {
                     if (!isActive) return
                     menuInflater.inflate(R.menu.message_list_option_menu, menu)
+                    if (BuildConfig.FEATURE_DEBUG) menuInflater.inflate(R.menu.message_list_debug_actions, menu)
                 }
 
                 override fun onPrepareMenu(menu: Menu) {
                     if (!isActive) return
                     prepareSearchMenu(menu)
                     prepareMenu(menu)
-                    prepareDebugMenu(menu)
+                    if (BuildConfig.FEATURE_DEBUG) prepareDebugMenu(menu)
                 }
 
                 override fun onMenuItemSelected(menuItem: MenuItem): Boolean {
@@ -1376,13 +1378,10 @@ open class LegacyMessageListFragment :
 
     private fun prepareDebugMenu(menu: Menu) {
         val isOAuthAccount = account?.incomingServerSettings?.authenticationType == AuthType.XOAUTH2
-        val isDebug = BuildConfig.FEATURE_DEBUG
-        val showOAuthDebug = isDebug && isOAuthAccount
-
-        menu.findItem(R.id.debug_invalidate_access_token_local).isVisible = showOAuthDebug
-        menu.findItem(R.id.debug_invalidate_access_token_server).isVisible = showOAuthDebug
-        menu.findItem(R.id.debug_force_auth_failure).isVisible = showOAuthDebug
-        menu.findItem(R.id.debug_feature_flags).isVisible = isDebug
+        menu.findItem(R.id.debug_invalidate_access_token_local).isVisible = isOAuthAccount
+        menu.findItem(R.id.debug_invalidate_access_token_server).isVisible = isOAuthAccount
+        menu.findItem(R.id.debug_force_auth_failure).isVisible = isOAuthAccount
+        menu.findItem(R.id.debug_feature_flags).isVisible = true
     }
 
     override fun collapseSearchView() {
@@ -1411,6 +1410,13 @@ open class LegacyMessageListFragment :
             R.id.empty_trash -> onEmptyTrash()
             R.id.expunge -> onExpunge()
             R.id.search_everywhere -> onSearchEverywhere()
+            else -> return (BuildConfig.FEATURE_DEBUG && selectDebugMenuItem(item)) || super.onOptionsItemSelected(item)
+        }
+        return true
+    }
+
+    private fun selectDebugMenuItem(item: MenuItem): Boolean {
+        when (item.itemId) {
             R.id.debug_invalidate_access_token_local -> onDebugInvalidateAccessTokenLocal()
             R.id.debug_invalidate_access_token_server -> onDebugInvalidateAccessTokenServer()
             R.id.debug_force_auth_failure -> onDebugForceAuthFailure()
@@ -1419,9 +1425,8 @@ open class LegacyMessageListFragment :
                 target = FeatureLauncherTarget.SecretDebugSettingsFeatureFlag,
             )
 
-            else -> return super.onOptionsItemSelected(item)
+            else -> return false
         }
-
         return true
     }
 
