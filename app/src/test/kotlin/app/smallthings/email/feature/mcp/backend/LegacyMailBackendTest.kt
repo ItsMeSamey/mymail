@@ -67,6 +67,7 @@ class LegacyMailBackendTest {
     private lateinit var subject: LegacyMailBackend
     private val folderTypes = mutableMapOf<Long, FolderType>()
     private val serverIds = mutableMapOf<Long, String>()
+    private var currentMessageId = MESSAGE
     private var currentFolder = INBOX
     private var currentUid = "local-source"
     private var messagePart = 31L
@@ -110,9 +111,9 @@ class LegacyMailBackendTest {
         }
         whenever(store.getMessages(any(), any(), any(), any<MessageMapper<Any>>())).thenAnswer {
             val args = it.getArgument<Array<String>>(1)
-            assertArrayEquals(arrayOf(MESSAGE.toString(), currentFolder.toString()), args)
+            assertArrayEquals(arrayOf(currentMessageId.toString(), currentFolder.toString()), args)
             val row = mock<MessageDetailsAccessor>()
-            whenever(row.id).thenReturn(MESSAGE)
+            whenever(row.id).thenReturn(currentMessageId)
             whenever(row.folderId).thenReturn(currentFolder)
             whenever(row.messageServerId).thenReturn(currentUid)
             whenever(row.fromAddresses).thenReturn(emptyList())
@@ -123,7 +124,7 @@ class LegacyMailBackendTest {
         whenever(controller.loadMessage(any(), any(), any())).thenReturn(message)
         whenever(controller.loadMessageMetadata(any(), any(), any())).thenReturn(message)
         whenever(controller.isMoveCapable(accountId)).thenReturn(true)
-        whenever(message.databaseId).thenReturn(MESSAGE)
+        whenever(message.databaseId).thenAnswer { currentMessageId }
         whenever(message.messagePartId).thenAnswer { messagePart }
         whenever(message.uid).thenAnswer { currentUid }
         whenever(message.headers).thenReturn(emptyList())
@@ -446,13 +447,15 @@ class LegacyMailBackendTest {
             accountId, INBOX, currentUid, MessagingController.LocalMessageAction.COPY, ARCHIVE,
         )).thenAnswer {
             currentFolder = ARCHIVE
-            MESSAGE
+            currentMessageId = MESSAGE + 1
+            currentMessageId
         }
         val receipt = subject.execute(access, operation, allow)
         assertEquals("queued", receipt.status)
-        assertEquals(MailKey(id, ARCHIVE, MESSAGE), receipt.message)
+        assertEquals(MailKey(id, ARCHIVE, MESSAGE + 1), receipt.message)
         assertNotNull(receipt.version)
         currentFolder = INBOX
+        currentMessageId = MESSAGE
         verify(controller).applyLocalMessageAction(
             accountId, INBOX, currentUid, MessagingController.LocalMessageAction.COPY, ARCHIVE,
         )
