@@ -15,6 +15,8 @@ import android.text.style.ImageSpan
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.TableLayout
+import android.widget.TableRow
 import android.widget.TextView
 import androidx.core.view.descendants
 import assertk.assertThat
@@ -48,6 +50,36 @@ import org.robolectric.annotation.GraphicsMode
 class MailRendererInteractionTest {
     @Test fun lightNativeRunCanSelectCopyAndStillActivateTheInlineLink() = exercise(false, 1f)
     @Test fun darkNativeRunKeepsLoadedImageAltAndWrapsAtDoubleTextSize() = exercise(true, 2f)
+
+    @Test fun explicitFullWidthTablesFillTheirTextColumnsAndKeepArtworkAndIntrinsicCards() {
+        // The adjacent HTML fixture was projected by MailDom and render_dom at 320 CSS pixels.
+        val wire = checkNotNull(javaClass.getResourceAsStream("/reader/full-width-columns.bin")).use { it.readBytes() }
+        val ctor = EmailHtmlView.Document::class.java.getDeclaredConstructor(ViewTree::class.java, Integer.TYPE)
+        Robolectric.buildActivity(Activity::class.java).setup().use { owner ->
+            for (width in listOf(320, 480)) {
+                val view = EmailHtmlView(owner.get())
+                owner.get().setContentView(view)
+                val doc = ctor.apply { isAccessible = true }.newInstance(ViewTree.read(wire), width)
+                view.setDocument(doc, emptyMap())
+                view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
+                view.layout(0, 0, width, view.measuredHeight)
+                val tables = view.descendants.filterIsInstance<TableLayout>().toList()
+                assertThat(tables.size).isEqualTo(5)
+                val wrapper = tables[0].getChildAt(0) as TableRow
+                assertThat(wrapper.getChildAt(0).width).isEqualTo(width)
+                val row = tables[1].getChildAt(0) as TableRow
+                assertThat(row.getChildAt(0).width).isEqualTo(40)
+                assertThat(row.getChildAt(1).right).isEqualTo(width)
+                val spanning = tables[1].getChildAt(1) as TableRow
+                assertThat(spanning.getChildAt(0).width).isEqualTo(width)
+                assertThat(tables[2].isColumnStretchable(0)).isEqualTo(false)
+                assertThat(tables[3].width).isEqualTo(160)
+                assertThat(tables[3].isColumnStretchable(0)).isEqualTo(false)
+                assertThat(tables[4].isColumnStretchable(0)).isEqualTo(false)
+                assertThat(tables[4].isColumnStretchable(1)).isEqualTo(true)
+            }
+        }
+    }
 
     @Test fun nestedItineraryKeepsItsLiveTextLinksAndImageThroughRemeasure() {
         exercise(false, 1f, nested = true)
