@@ -103,6 +103,7 @@ class NativeMailToolbar @JvmOverloads constructor(
     internal fun setFolderClickListener(listener: (() -> Unit)?) {
         folderClick = listener
         bindHeading()
+        bindNavigation()
     }
 
     private val navigation = action()
@@ -331,11 +332,17 @@ class NativeMailToolbar @JvmOverloads constructor(
         }
     }
 
-    private fun glyph(button: NativeTopBarAction, drawable: Drawable?) {
+    private fun glyph(button: NativeTopBarAction, drawable: Drawable?, activeAccountIcon: Boolean = false) {
         val glyph = drawable?.let { it.constantState?.newDrawable()?.mutate() ?: it.mutate() }
         var appliedTint = ui.colors.ink
         glyph?.setTint(appliedTint)
-        button.iconPainter = if (glyph == null) null else { canvas, bounds, tint ->
+        button.iconPainter = if (glyph == null) null else { canvas, bounds, sampledTint ->
+            // Home selects an account immediately. Its icon should paint at full toolbar contrast
+            // even when navigation was initially bound before AppCompat supplied its listener.
+            val tint = if (activeAccountIcon) {
+                val surface = (background as? NoiseDrawable)?.paintedTextSurface ?: 0L
+                textSurfaceForeground(surface, ui.appearance.toolbars.contentColor(ui.colors))
+            } else sampledTint
             // DrawerArrowDrawable expects a local origin; the native action supplies an inset glyph rectangle.
             glyph.layoutDirection = button.visual.layoutDirection
             glyph.setBounds(0, 0, bounds.width(), bounds.height())
@@ -521,9 +528,12 @@ class NativeMailToolbar @JvmOverloads constructor(
 
     private fun bindNavigation() {
         if (content == null) return
-        navigation.bindStyle(ui.appearance.toolbars.action)
+        val activeAccountIcon = folderClick != null && navigationAvatar == null &&
+            navigationIcon != null && navigationListener != null
+        val actionStyle = ui.appearance.toolbars.action
+        navigation.bindStyle(if (activeAccountIcon) actionStyle.copy(glyphDp = 32f) else actionStyle)
         navigation.visibility = if (navigationIcon == null) View.GONE else View.VISIBLE
-        glyph(navigation, navigationIcon.takeIf { navigationAvatar == null })
+        glyph(navigation, navigationIcon.takeIf { navigationAvatar == null }, activeAccountIcon)
         describe(navigation, navigationContentDescription)
         navigation.bindAction(ui.textDensity.density, navigationIcon != null && navigationListener != null,
             ui.colors.ink, ui.colors.ink) {
