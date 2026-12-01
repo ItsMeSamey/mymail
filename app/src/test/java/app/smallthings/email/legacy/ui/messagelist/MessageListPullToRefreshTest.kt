@@ -6,9 +6,10 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import app.smallthings.email.android.R
 import app.smallthings.email.core.android.testing.RobolectricTest
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import assertk.assertThat
+import assertk.assertions.isEqualTo
+import assertk.assertions.isFalse
+import assertk.assertions.isTrue
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
 
@@ -24,17 +25,17 @@ class MessageListPullToRefreshTest : RobolectricTest() {
         val actionId = R.id.message_list_pull_to_refresh
 
         surface.isEnabled = false
-        assertFalse(surface.createAccessibilityNodeInfo().actionList.any { it.id == actionId })
-        assertFalse(surface.performAccessibilityAction(actionId, null))
+        assertThat(surface.createAccessibilityNodeInfo().actionList.any { it.id == actionId }).isFalse()
+        assertThat(surface.performAccessibilityAction(actionId, null)).isFalse()
         surface.isEnabled = true
-        assertTrue(surface.createAccessibilityNodeInfo().actionList.any { it.id == actionId && it.label == "Sync account" })
-        assertTrue(surface.performAccessibilityAction(actionId, null))
-        assertTrue(surface.isRefreshing)
-        assertFalse(surface.performAccessibilityAction(actionId, null))
-        assertEquals(1, calls)
+        assertThat(surface.createAccessibilityNodeInfo().actionList.any { it.id == actionId && it.label == "Sync account" }).isTrue()
+        assertThat(surface.performAccessibilityAction(actionId, null)).isTrue()
+        assertThat(surface.isRefreshing).isTrue()
+        assertThat(surface.performAccessibilityAction(actionId, null)).isFalse()
+        assertThat(calls).isEqualTo(1)
 
         surface.isRefreshing = false
-        assertTrue(surface.performAccessibilityAction(actionId, null))
-        assertEquals(2, calls)
+        assertThat(surface.performAccessibilityAction(actionId, null)).isTrue()
+        assertThat(calls).isEqualTo(2)
     }
 }
