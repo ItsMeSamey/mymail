@@ -17,53 +17,83 @@ internal object ReaderTextEdges {
     private val inline = setOf("a", "b", "br", "cite", "code", "em", "font", "i", "kbd", "q", "s", "small", "span", "strong", "sub", "sup", "u")
     private val containers = setOf("body", "table", "tbody", "thead", "tfoot", "tr", "section", "article")
     private val geometry = Regex("""(?:^|;)\s*(?:padding|margin|border|width|inline-size|max-|min-|inset|float|display|position|direction|writing-mode|transform|text-indent|all\s*:|align-|justify-|grid|column|flex|gap|box-shadow)""", RegexOption.IGNORE_CASE)
-    private data class Rule(val selector: Evaluator, val css: String)
+    private data class Property(val key: String, val value: String)
+    private data class Rule(val selector: Evaluator, val properties: List<Property>, val conditional: Boolean)
+
+    private fun properties(css: String): List<Property> {
+        if (css.isBlank() || !geometry.containsMatchIn(css)) return emptyList()
+        return css.split(';').mapNotNull { part ->
+            val key = part.substringBefore(':').trim().lowercase()
+            if (key.isEmpty() || !geometry.containsMatchIn("$key:")) return@mapNotNull null
+            Property(key, part.substringAfter(':', "").substringBefore('!').trim().lowercase())
+        }
+    }
 
     private fun rules(sources: List<String>): List<Rule>? {
         val rules = mutableListOf<Rule>()
-        for (source in sources) {
-            if ("/*" in source || '\\' in source) return null
+        fun read(source: String, conditional: Boolean): Boolean {
+            if ("/*" in source || '\\' in source) return false
             var offset = 0
             while (offset < source.length) {
                 val open = source.indexOf('{', offset)
-                if (open < 0) {
-                    if (source.substring(offset).isNotBlank()) return null
-                    break
-                }
-                val close = source.indexOf('}', open + 1)
-                if (close < 0) return null
-                val css = source.substring(open + 1, close)
-                if ('{' in css) return null
-                if (geometry.containsMatchIn(css)) {
-                    for (raw in source.substring(offset, open).split(',')) {
-                        val name = raw.trim()
-                        if (name.isEmpty() || name.length > 96 || !selector.matches(name) || rules.size >= 32) return null
-                        rules += Rule(Selector.evaluatorOf(name), css)
+                if (open < 0) return source.substring(offset).isBlank()
+                val header = source.substring(offset, open).trim()
+                var close = source.indexOf('}', open + 1)
+                if (close < 0) return false
+                if (header.startsWith("@media ", true) || header.startsWith("@media(", true)) {
+                    if (conditional) return false
+                    var inner = source.indexOf('{', open + 1)
+                    while (inner in (open + 1)..close) {
+                        inner = source.indexOf('{', inner + 1)
+                        close = source.indexOf('}', close + 1)
+                        if (close < 0) return false
+                    }
+                    if (!read(source.substring(open + 1, close), true)) return false
+                } else {
+                    val css = source.substring(open + 1, close)
+                    if ('{' in css || '}' in header || header.startsWith('@')) return false
+                    val properties = properties(css)
+                    if (properties.isNotEmpty()) {
+                        for (raw in header.split(',')) {
+                            val name = raw.trim()
+                            if (name.isEmpty() || name.length > 96 || !selector.matches(name) || rules.size >= 32) return false
+                            rules += Rule(Selector.evaluatorOf(name), properties, conditional)
+                        }
                     }
                 }
                 offset = close + 1
             }
+            return true
         }
+        if (!sources.all { read(it, false) }) return null
         return rules
     }
 
     private class Box(var edges: Int, var rtl: Boolean) {
         var fullWidth = false
         var authoredMargins = 0
-        fun apply(css: String) {
-            if (!geometry.containsMatchIn(css)) return
-            for (part in css.split(';')) {
-                val key = part.substringBefore(':').trim().lowercase()
-                val value = part.substringAfter(':', "").substringBefore('!').trim().lowercase()
+        fun apply(rule: Rule) {
+            val knownWidth = fullWidth
+            val knownMargins = authoredMargins
+            val knownDirection = rtl
+            apply(rule.properties)
+            if (rule.conditional) {
+                fullWidth = knownWidth
+                authoredMargins = knownMargins
+                if (rtl != knownDirection) edges = 0
+                rtl = knownDirection
+            }
+        }
+
+        fun apply(properties: List<Property>) {
+            for ((key, value) in properties) {
                 if (key == "width" || key == "inline-size") {
                     if (value == "100%") fullWidth = true else edges = 0
                 } else if (key == "direction") {
                     if (value == "ltr" || value == "rtl") rtl = value == "rtl" else edges = 0
                 }
             }
-            for (part in css.split(';')) {
-                val key = part.substringBefore(':').trim().lowercase()
-                val value = part.substringAfter(':', "").substringBefore('!').trim().lowercase()
+            for ((key, value) in properties) {
                 authoredMargins = authoredMargins or when (key) {
                     "margin", "margin-inline" -> BOTH
                     "margin-left" -> LEFT
@@ -91,7 +121,7 @@ internal object ReaderTextEdges {
                     "width", "inline-size", "border-collapse", "direction" -> 0
                     "display" -> if (value in setOf("block", "table", "table-cell", "table-row", "table-row-group")) 0 else BOTH
                     else -> if (key.endsWith("-top") || key.endsWith("-bottom") || key.contains("-block") ||
-                        !geometry.containsMatchIn("$key:")) 0 else BOTH
+                        key == "border-spacing" && value == "0px 0px") 0 else BOTH
                 }
                 edges = edges and mask.inv()
             }
@@ -138,8 +168,8 @@ internal object ReaderTextEdges {
             if (el.hasAttr("leftmargin") && !zero.matches(el.attr("leftmargin"))) box.edges = box.edges and LEFT.inv()
             if (el.hasAttr("rightmargin") && !zero.matches(el.attr("rightmargin"))) box.edges = box.edges and RIGHT.inv()
             val selectorTarget = if (el === body) renderedBody else el
-            for (rule in rules) if (selectorTarget.`is`(rule.selector)) box.apply(rule.css)
-            box.apply(el.attr("style"))
+            for (rule in rules) if (selectorTarget.`is`(rule.selector)) box.apply(rule)
+            box.apply(properties(el.attr("style")))
             if (name == "blockquote") box.edges = box.edges and box.authoredMargins
             if (box.edges == 0 || name == "table" && (!box.fullWidth ||
                     listOf("cellspacing", "border").any { el.hasAttr(it) && !zero.matches(el.attr(it)) })) return
@@ -163,7 +193,7 @@ internal object ReaderTextEdges {
         }
         val root = body.parent() ?: return
         val rootBox = Box(BOTH, root.attr("dir").equals("rtl", true))
-        for (rule in rules) if (root.`is`(rule.selector)) rootBox.apply(rule.css)
+        for (rule in rules) if (root.`is`(rule.selector)) rootBox.apply(rule)
         visit(body, rootBox.edges, rootBox.rtl, 0, false)
         if (budget >= 0) for ((el, edges) in marks) el.attr("data-email-reader-text-edge",
             when (edges) { LEFT -> "left"; RIGHT -> "right"; else -> "both" })

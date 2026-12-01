@@ -26,7 +26,7 @@ class ReaderTextEdgesTest {
         val css = ".edition{width:100%}.spaced{padding-left:24px}"
         assertThat(edges(table, css)).isEqualTo(mapOf("lead" to "both", "next" to "right"))
         assertThat(edges(table, "$css body.mail{padding:0 20px}")).isEqualTo(emptyMap())
-        assertThat(edges(table, "$css @media(max-width:480px){.spaced{padding:20px}}")).isEqualTo(emptyMap())
+        assertThat(edges(table, "$css @media(max-width:480px){.spaced{padding:20px}}")).isEqualTo(mapOf("lead" to "both"))
     }
 
     @Test fun onlyExteriorColumnSidesGetInsetsInTheRowDirection() {
