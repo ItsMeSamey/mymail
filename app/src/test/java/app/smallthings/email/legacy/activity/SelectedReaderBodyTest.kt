@@ -27,11 +27,12 @@ import app.smallthings.email.legacy.message.html.HtmlProcessorFactory
 import app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import assertk.assertThat
+import assertk.assertions.isFalse
+import assertk.assertions.isNotNull
+import assertk.assertions.isNull
+import assertk.assertions.isSameInstanceAs
+import assertk.assertions.isTrue
 import org.junit.Test
 import org.koin.core.component.inject
 import org.mockito.kotlin.argumentCaptor
@@ -89,7 +90,7 @@ class SelectedReaderBodyTest : LegacyUiRobolectricTest() {
 
             val read = issue()
             val message = read.get()
-            assertNotNull(message.readerBodyStamp)
+            assertThat(message.readerBodyStamp).isNotNull()
             Robolectric.buildActivity(FragmentActivity::class.java).setup().use { owner ->
                 val host = owner.get()
                 val callbacks = mock<MessageLoaderHelper.MessageLoaderCallbacks>()
@@ -101,28 +102,28 @@ class SelectedReaderBodyTest : LegacyUiRobolectricTest() {
                     verify(callbacks).onMessageDataLoadFinished(message)
                     verify(callbacks).onMessageViewInfoLoadFinished(result.capture())
                 }
-                assertSame(message, result.firstValue.message)
-                assertTrue(result.firstValue.text.contains("Deployment is ready"))
-                assertTrue(result.firstValue.text.contains("<table"))
-                assertTrue("selected-decode-prepared" in phases)
-                assertTrue("selected-decode-hit" in phases)
-                assertFalse("extract-worker-start" in phases)
+                assertThat(result.firstValue.message).isSameInstanceAs(message)
+                assertThat(result.firstValue.text.contains("Deployment is ready")).isTrue()
+                assertThat(result.firstValue.text.contains("<table")).isTrue()
+                assertThat("selected-decode-prepared" in phases).isTrue()
+                assertThat("selected-decode-hit" in phases).isTrue()
+                assertThat("extract-worker-start" in phases).isFalse()
                 loader.onDestroy()
             }
             fun ready() = issue().let { issued -> checkNotNull(issued.selectedBody) to issued.get() }
             val requestedPlain = ready()
-            assertNull(requestedPlain.first.take(requestedPlain.second, account, extractors.create(settings), true))
-            assertNull(requestedPlain.first.take(requestedPlain.second, account, extractors.create(settings), false))
+            assertThat(requestedPlain.first.take(requestedPlain.second, account, extractors.create(settings), true)).isNull()
+            assertThat(requestedPlain.first.take(requestedPlain.second, account, extractors.create(settings), false)).isNull()
             val otherMessage = ready()
-            assertNull(otherMessage.first.take(message, account, extractors.create(settings), false))
+            assertThat(otherMessage.first.take(message, account, extractors.create(settings), false)).isNull()
             val accountChange = ready()
-            assertNull(accountChange.first.take(accountChange.second, account.copy(openPgpProvider = "synthetic"), extractors.create(settings), false))
+            assertThat(accountChange.first.take(accountChange.second, account.copy(openPgpProvider = "synthetic"), extractors.create(settings), false)).isNull()
             val changedSettings = ready()
             whenever(factories.create(settings)).thenReturn(processor("<meta name=fixture content=changed>"))
-            assertNull(changedSettings.first.take(changedSettings.second, account, extractors.create(settings), false))
+            assertThat(changedSettings.first.take(changedSettings.second, account, extractors.create(settings), false)).isNull()
             val retired = ready()
             cache.clear()
-            assertNull(retired.first.take(retired.second, account, extractors.create(settings), false))
+            assertThat(retired.first.take(retired.second, account, extractors.create(settings), false)).isNull()
         } finally {
             ReaderOpenQaTrace.observeForQa(null)
             worker.shutdownNow()
