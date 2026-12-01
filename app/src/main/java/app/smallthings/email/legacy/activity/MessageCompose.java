@@ -77,7 +77,7 @@ import app.smallthings.email.legacy.ui.compose.NativeComposerMenu;
 import app.smallthings.email.legacy.ui.compose.NativeComposerIdentityDropdown;
 import app.smallthings.email.legacy.ui.compose.NativeComposerToolbar;
 import app.smallthings.email.legacy.ui.identity.IdentityFormatter;
-import app.smallthings.email.legacy.view.MessageWebView;
+import app.smallthings.email.legacy.view.NativeMessageBodyView;
 import app.smallthings.email.legacy.view.WebViewConfigProvider;
 import kotlin.Unit;
 import app.smallthings.email.feature.account.AccountId;
@@ -155,7 +155,6 @@ import net.thunderbird.components.core.outcome.OutcomeKt;
 import app.smallthings.email.core.preference.GeneralSettingsManager;
 import app.smallthings.email.core.ui.theme.manager.ThemeManager;
 import app.smallthings.email.feature.mail.message.composer.dialog.SentFolderNotFoundConfirmationDialogFragmentFactory;
-import app.smallthings.email.feature.mail.message.composer.signature.SignaturePreviewWebView;
 import app.smallthings.email.feature.notification.api.command.outcome.CommandExecutionFailed;
 import app.smallthings.email.feature.notification.api.content.NotificationFactoryCoroutineCompat;
 import app.smallthings.email.feature.notification.api.content.SentFolderNotFoundNotification;
@@ -328,7 +327,7 @@ public class MessageCompose extends BaseActivity implements
     private NativeComposerIdentityDropdown identityDropdown;
     private EditText subjectView;
     private EditText signatureView;
-    private MessageWebView signatureHtmlPreview;
+    private NativeMessageBodyView signatureHtmlPreview;
     private EditText messageContentView;
     private View composeContent;
     private LinearLayout attachmentsView;
@@ -464,8 +463,8 @@ public class MessageCompose extends BaseActivity implements
         EditText lowerSignature = findViewById(R.id.lower_signature);
         applyIncognitoKeyboardSetting(upperSignature);
         applyIncognitoKeyboardSetting(lowerSignature);
-        final MessageWebView upperSignaturePreview = findViewById(R.id.upper_signature_html_preview);
-        final MessageWebView lowerSignaturePreview = findViewById(R.id.lower_signature_html_preview);
+        final NativeMessageBodyView upperSignaturePreview = findViewById(R.id.upper_signature_html_preview);
+        final NativeMessageBodyView lowerSignaturePreview = findViewById(R.id.lower_signature_html_preview);
 
 
         QuotedMessageMvpView quotedMessageMvpView = new QuotedMessageMvpView(this);
@@ -615,8 +614,7 @@ public class MessageCompose extends BaseActivity implements
             upperSignature.setVisibility(View.GONE);
             upperSignaturePreview.setVisibility(View.GONE);
         }
-        SignaturePreviewWebView.configureForSignaturePreview(
-                signatureHtmlPreview, webViewConfigProvider.createForMessageCompose());
+        signatureHtmlPreview.configure(webViewConfigProvider.createForMessageCompose());
         updateSignature();
         signatureView.addTextChangedListener(signTextWatcher);
 
@@ -1515,7 +1513,7 @@ public class MessageCompose extends BaseActivity implements
                 signatureView.setVisibility(View.GONE);
                 final String sanitizedSignature = htmlSignatureSanitizer.sanitize(signature);
                 final String document = displayHtml.wrapMessageContent(sanitizedSignature);
-                signatureHtmlPreview.displayHtmlContentWithInlineAttachments(document, null, null);
+                signatureHtmlPreview.displaySignature(document);
                 signatureHtmlPreview.setVisibility(View.VISIBLE);
             } else {
                 signatureHtmlPreview.setVisibility(View.GONE);

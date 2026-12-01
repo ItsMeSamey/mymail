@@ -2,16 +2,53 @@ package app.smallthings.email.legacy.view
 
 import android.content.Context
 import android.net.Uri
+import android.view.MotionEvent
+import androidx.core.view.OneShotPreDrawListener
 import app.smallthings.email.legacy.mailstore.AttachmentResolver
 import org.smallthingz.blitz.MessageBodyView
 
-internal class NativeMessageBodyView(context: Context) : MessageBodyView(context) {
+class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: android.util.AttributeSet? = null) : MessageBodyView(context, attrs) {
     private var imageResolver: ReaderImageResolver? = null
 
     var picturesBlocked: (() -> Unit)? = null
     override fun onRemotePicturesBlocked() { picturesBlocked?.invoke() }
 
-    fun display(
+    private var previewTicket = 0L
+    internal var hasPreview = false
+        private set
+    internal var committedPreview: Long? = null
+        private set
+    internal val readerWindowAttachmentCount get() = windowAttachCount
+
+    fun configure(config: WebViewConfig) = configure(config.useDarkMode, config.textZoom)
+
+    fun displayPreview(html: String, ready: () -> Unit) {
+        retire()
+        val ticket = previewTicket
+        hasPreview = true
+        displayHtmlContent(html, true, null, null) { error ->
+            if (ticket == previewTicket && error == null) {
+                committedPreview = ticket
+                ready()
+            }
+        }
+    }
+
+    fun afterPreviewLayout(action: () -> Unit) {
+        val ticket = previewTicket
+        OneShotPreDrawListener.add(this) { if (ticket == previewTicket && hasPreview) action() }
+        invalidate()
+    }
+
+    override fun onInterceptTouchEvent(event: MotionEvent): Boolean =
+        hasPreview || super.onInterceptTouchEvent(event)
+
+    fun displayQuote(html: String, attachments: AttachmentResolver?) =
+        display(html, attachments, { null }, false) {}
+
+    fun displaySignature(html: String) = display(html, null, { null }, true) {}
+
+    internal fun display(
         html: String,
         attachments: AttachmentResolver?,
         cacheKey: () -> String?,
@@ -33,6 +70,10 @@ internal class NativeMessageBodyView(context: Context) : MessageBodyView(context
     }
 
     fun retire() {
+        previewTicket++
+        hasPreview = false
+        committedPreview = null
+        setOnTouchListener(null)
         imageResolver?.retire()
         imageResolver = null
         picturesBlocked = null

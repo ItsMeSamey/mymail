@@ -8,7 +8,8 @@ import android.text.format.DateFormat
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.mail.Message
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
-import app.smallthings.email.legacy.view.MessageWebView
+import app.smallthings.email.legacy.view.ReaderImagePlan
+import app.smallthings.email.legacy.view.ReaderImageResolver
 
 class MessagePrinter(
     private val context: Context,
@@ -25,17 +26,12 @@ class MessagePrinter(
             .replace(Regex("(?i)</a>"), "")
         val fullHtml = buildFullHtml(headerHtml, cleanBodyHtml, allowRemoteImages)
 
-        val printWebView = MessageWebView(context)
-        printWebView.blockNetworkData(!allowRemoteImages)
-        printWebView.displayHtmlContentWithInlineAttachments(
-            htmlText = fullHtml,
-            attachmentResolver = null,
-            onPageFinishedListener = {
-                val jobName = "$appName: $subject"
-                val printAdapter = printWebView.createPrintDocumentAdapter(jobName)
-                printManager.print(jobName, printAdapter, PrintAttributes.Builder().build())
-            },
-        )
+        val remote = if (allowRemoteImages) {
+            ReaderImageResolver(context) { ReaderImagePlan.cacheKey(messageViewInfo) }.also { it.activate() }
+        } else null
+        val name = "$appName: $subject"
+        val adapter = NativeMessagePrintAdapter(context, name, fullHtml, messageViewInfo.attachmentResolver, remote)
+        printManager.print(name, adapter, PrintAttributes.Builder().build())
     }
 
     internal fun buildFullHtml(headerHtml: String, bodyHtml: String, allowRemoteImages: Boolean): String {

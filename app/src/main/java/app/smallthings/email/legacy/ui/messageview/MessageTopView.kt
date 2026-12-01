@@ -29,8 +29,7 @@ import app.smallthings.email.legacy.mailstore.AttachmentViewInfo
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.helper.SizeFormatter
-import app.smallthings.email.legacy.view.MessageWebView
-import app.smallthings.email.legacy.view.ReaderWorkerProjection
+import app.smallthings.email.legacy.view.NativeMessageBodyView
 import app.smallthings.email.legacy.view.MessageHeader
 import app.smallthings.email.legacy.view.ReaderHeaderFooter
 import app.smallthings.email.legacy.view.ThemeUtils
@@ -649,10 +648,6 @@ class MessageTopView(
 
     internal var readerQaTrace: ReaderOpenQaTrace.Trace? = null
 
-    internal fun captureReaderProjection(account: LegacyAccount): ReaderWorkerProjection? =
-        if (renderPlainFormat) null else ReaderWorkerProjection.capture(
-            context, showPicturesButtonClicked || account.showPictures == ShowPictures.ALWAYS,
-        )
 
     fun showMessage(account: LegacyAccount, messageViewInfo: MessageViewInfo) =
         showMessage(account, messageViewInfo, selectedRenderer = null)
@@ -660,9 +655,8 @@ class MessageTopView(
     internal fun showMessage(
         account: LegacyAccount,
         messageViewInfo: MessageViewInfo,
-        projection: ReaderWorkerProjection.Prepared? = null,
         earlyOwner: PressedReaderDocument? = null,
-        selectedRenderer: ((ReaderWebViewPool, Context) -> MessageWebView?)?,
+        selectedRenderer: ((ReaderBodyPool, Context) -> NativeMessageBodyView?)?,
     ) {
         // Reject the old owner before any renderer or hierarchy callback. Publish the new
         // physical buttons once this synchronous bind has either succeeded or unwound.
@@ -671,7 +665,7 @@ class MessageTopView(
         cancelFooterCommands()
         footerBody = null
         try {
-            bindMessageBody(account, messageViewInfo, projection, earlyOwner, selectedRenderer)
+            bindMessageBody(account, messageViewInfo, earlyOwner, selectedRenderer)
         } finally {
             bindingFooterBody = alreadyBinding
             refreshFooter()
@@ -681,9 +675,8 @@ class MessageTopView(
     private fun bindMessageBody(
         account: LegacyAccount,
         messageViewInfo: MessageViewInfo,
-        projection: ReaderWorkerProjection.Prepared?,
         earlyOwner: PressedReaderDocument?,
-        selectedRenderer: ((ReaderWebViewPool, Context) -> MessageWebView?)?,
+        selectedRenderer: ((ReaderBodyPool, Context) -> NativeMessageBodyView?)?,
     ) {
         val wasPendingConsent = pendingPictureConsent
         showPendingCover(true)
@@ -745,8 +738,6 @@ class MessageTopView(
             hideUnsignedTextDivider,
             attachmentCallback,
             messageReaderViewModel,
-            projection?.takeIf { it.info === messageViewInfo && !renderPlainFormat && isSelectedReader() },
-            selectedImages = isSelectedReader(),
         )
 
         fun updateImageConsent() {

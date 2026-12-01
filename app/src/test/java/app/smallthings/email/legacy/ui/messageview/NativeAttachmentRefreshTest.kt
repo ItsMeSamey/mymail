@@ -529,7 +529,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         first.fence()
         first.preDraw()
         val stale = first.commits.single()
-        val pool = mock<ReaderWebViewPool>()
+        val pool = mock<ReaderBodyPool>()
         ReflectionHelpers.setField(container, "webPool", pool)
         container.release()
         verify(pool).release(first.renderer)
