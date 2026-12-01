@@ -12,16 +12,20 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import app.smallthings.email.android.R
 import app.smallthings.email.core.android.testing.RobolectricTest
+import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isTrue
+import org.junit.Rule
 import org.junit.Test
 import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 class MessageListPullToRefreshTest : RobolectricTest() {
+    @get:Rule val visibleWindow = RobolectricVisibleWindowRule()
+
     @Test
     @Config(sdk = [35], qualifiers = "w360dp-h780dp-mdpi")
     fun emptyMailboxAcceptsAPullStartingOnItsVisibleHint() {
