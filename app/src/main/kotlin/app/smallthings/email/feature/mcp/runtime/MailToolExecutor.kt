@@ -10,6 +10,8 @@ import app.smallthings.email.feature.mcp.backend.MailMutationReceipt
 import app.smallthings.email.feature.mcp.backend.PreparedMailOperation
 import app.smallthings.email.feature.mcp.tools.MailCommand
 import app.smallthings.email.feature.mcp.ui.McpLocalPreview
+import app.smallthings.email.legacy.ui.settings.general.StorageUsageReader
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Base64
 import java.util.Locale
 
@@ -20,6 +22,7 @@ import java.util.Locale
 internal class MailToolExecutor(
     private val backend: MailBackend,
     private val budget: MailResultBudget = MailResultBudget(),
+    private val storage: StorageUsageReader? = null,
 ) {
     private val pager = MailReadPager(budget)
 
@@ -42,6 +45,13 @@ internal class MailToolExecutor(
     ): Map<String, Any?> {
         requireScope(command, access)
         return when (command) {
+            is MailCommand.StorageUsage -> {
+                val reader = storage ?: throw MailBackendException("feature_unavailable")
+                val usage = withTimeoutOrNull(3_000L) { reader.readForConnection(access.accountIds, access.includeSharedCache) }
+                    ?: throw MailBackendException("storage_timeout")
+                mapOf("mail_database_bytes" to usage.mailDatabases, "attachment_bytes" to usage.attachments,
+                    "remote_image_cache_bytes" to usage.remoteImages)
+            }
             is MailCommand.ListAccounts -> {
                 val accounts = backend.listAccounts(access).sortedBy { it.id }
                 if (accounts.any { it.id !in access.accountIds } || accounts.map { it.id }.distinct().size != accounts.size) {

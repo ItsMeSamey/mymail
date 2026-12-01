@@ -1,5 +1,6 @@
 package app.smallthings.email.feature.mcp
 
+import android.content.Context
 import app.smallthings.email.feature.mcp.android.McpEndpoint
 import app.smallthings.email.feature.mcp.api.McpAccountRemoval
 import app.smallthings.email.feature.mcp.api.McpSettingsNavigation
@@ -12,6 +13,8 @@ import app.smallthings.email.feature.mcp.ui.DefaultMcpSettingsNavigation
 import app.smallthings.email.feature.mcp.ui.DefaultMcpUiController
 import app.smallthings.email.feature.mcp.ui.McpLocalServices
 import app.smallthings.email.feature.mcp.ui.McpUiController
+import app.smallthings.email.legacy.ui.settings.general.StorageUsageReader
+import app.smallthings.email.legacy.view.ReaderImageStore
 import org.koin.dsl.module
 
 val featureMcpModule = module {
@@ -31,6 +34,7 @@ val featureMcpModule = module {
             context = get(),
             backend = get(),
             accounts = get(),
+            storageUsage = StorageUsageReader(get(), get()) { ReaderImageStore.cacheDirectory(get<Context>()) },
             appTools = McpApplicationTools(get(), get()),
             // Resolve only after construction, when the runtime reports a local state change.
             notifyLocalChange = { get<McpUiController>().refresh() },

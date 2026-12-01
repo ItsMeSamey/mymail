@@ -39,6 +39,9 @@ sealed class MailCommand(
         val accountId: String?, val action: AppAction, canonical: String,
     ) : MailCommand(token, operation, capability, setOfNotNull(accountId), canonical)
 
+    class StorageUsage(token: String?, operationId: String?, canonical: String) :
+        MailCommand(token, operationId, Capability.READ, emptySet(), canonical)
+
     class ListAccounts(
         token: String?, operationId: String?, val offset: Int, val limit: Int, canonical: String,
     ) :

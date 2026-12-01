@@ -871,6 +871,8 @@ class McpPolicyEngineTest {
         f.engine.refreshConnectedAccounts()
         f.repository.reload()
         assertEquals(OperationState.CANCELLED, f.engine.operationForLocalUi(old.id).state)
+        // A retained session can read its accounts without the later full-install approval for shared bytes.
+        assertFalse(f.engine.hasFullStorageAccess(f.grant(active, Capability.READ)))
         Capability.entries.forEach { capability ->
             val grant = f.engine.authorizePrepare(f.caller, active.token, capability, setOf("account-65"))
             assertEquals(PermissionMode.ALLOW, f.engine.preparationMode(grant))

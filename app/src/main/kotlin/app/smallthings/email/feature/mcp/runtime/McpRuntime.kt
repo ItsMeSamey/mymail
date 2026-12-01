@@ -49,6 +49,7 @@ import app.smallthings.email.feature.mcp.ui.McpLocalServices
 import app.smallthings.email.feature.mcp.storage.legacyAwareHistory
 import app.smallthings.email.feature.mcp.storage.retireBrokerSessions
 import app.smallthings.email.feature.mcp.ui.McpUiOperationKind
+import app.smallthings.email.legacy.ui.settings.general.StorageUsageReader
 import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -72,6 +73,7 @@ internal class McpRuntime(
     private val connectedAccountIds: () -> Set<String> = {
         accounts.findAll().filter { it.isFinishedSetup }.map { it.id.toString() }.toSet()
     },
+    storageUsage: StorageUsageReader? = null,
     private val notifyLocalChange: suspend () -> Unit = {},
 ) : McpEndpoint, McpLocalServices, McpAccountRemoval {
     private val context = context.applicationContext
@@ -81,7 +83,7 @@ internal class McpRuntime(
     private val recovery = Mutex()
     @Volatile private var nextRecoveryAt = 0L
     private val mailSlots = Semaphore(1)
-    private val executor = MailToolExecutor(backend)
+    private val executor = MailToolExecutor(backend, storage = storageUsage)
     @Volatile private var policy: McpPolicyEngine? = null
     private val uiChanges = Channel<Unit>(Channel.CONFLATED)
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -284,10 +286,17 @@ internal class McpRuntime(
         }
         val grant = engine.authorizePrepare(caller, token, command.capability, command.accountIds)
         val mode = engine.preparationMode(grant)
-        val access = MailAccess(grant.allowedAccountIds)
+        val access = MailAccess(
+            grant.allowedAccountIds,
+            includeSharedCache = command is MailCommand.StorageUsage && mode == PermissionMode.ALLOW &&
+                engine.hasFullStorageAccess(grant),
+        )
         if (command.capability == Capability.READ && mode == PermissionMode.ALLOW) {
             val result = if (command is MailCommand.Application) {
                 applicationTools().read(command)
+            } else if (command is MailCommand.StorageUsage) {
+                if (!mailSlots.tryAcquire()) throw MailBackendException("storage_busy")
+                try { executor.read(command, access) } finally { mailSlots.release() }
             } else mailSlots.withPermit { executor.read(command, access) }
             return engine.withReadPermit(grant) { result }
         }

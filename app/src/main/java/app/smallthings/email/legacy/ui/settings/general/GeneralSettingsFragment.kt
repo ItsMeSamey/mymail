@@ -56,11 +56,9 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
@@ -418,16 +416,8 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
         }
     }
 
-    private suspend fun measureStorageUsage(appContext: Context) = withContext(Dispatchers.IO) {
-        val stores = try {
-            accountManager.findAll().map { storageFiles.createStorageFilesProvider(it.id) }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            null
-        }
-        readStorageUsage(stores, ReaderImageStore.cacheDirectory(appContext))
-    }
+    private suspend fun measureStorageUsage(appContext: Context) =
+        StorageUsageReader(accountManager, storageFiles) { ReaderImageStore.cacheDirectory(appContext) }.readLocal()
 
     private fun observeImageCacheLimit() {
         val choice = findPreference<ListPreference>(NetworkSettingKey.RemoteImageCacheSizeMiB.value) ?: return

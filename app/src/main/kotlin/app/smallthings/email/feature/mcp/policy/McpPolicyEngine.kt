@@ -363,6 +363,13 @@ class McpPolicyEngine(
         PolicyUpdate(state, connection.policy.mode(grant.capability))
     }
 
+    internal fun hasFullStorageAccess(grant: PreparationGrant): Boolean = transaction { state ->
+        val connection = validateGrant(state, grant)
+        PolicyUpdate(state, grant.capability == Capability.READ &&
+            hasFullBrokerApproval?.invoke(grant.caller) == true &&
+            Capability.entries.all { connection.policy.mode(it) == PermissionMode.ALLOW })
+    }
+
     /** Only for already-loaded READ results. Do no IO in action. */
     fun <T> withReadPermit(grant: PreparationGrant, action: () -> T): T = lock.withLock {
         transaction { state ->

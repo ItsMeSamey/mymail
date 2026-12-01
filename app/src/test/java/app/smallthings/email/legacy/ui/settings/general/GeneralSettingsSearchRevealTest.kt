@@ -16,6 +16,7 @@ import app.smallthings.email.core.featureflag.FeatureFlagProvider
 import app.smallthings.email.core.featureflag.FeatureFlagResult
 import app.smallthings.email.core.preference.network.NetworkSettingsPreferenceManager
 import app.smallthings.email.core.ui.theme.manager.ThemeManager
+import app.smallthings.email.legacy.ui.settings.LegacyMcpAppSettings
 import app.smallthings.email.legacy.LegacyUiRobolectricTest
 import app.smallthings.email.legacy.ReaderTestApp
 import app.smallthings.email.legacy.controller.push.PushController
@@ -132,7 +133,9 @@ class GeneralSettingsSearchRevealTest : LegacyUiRobolectricTest() {
         choice.value = "128"
         assertEquals(128, owner.getConfig().remoteImageCacheSizeMiB)
 
-        owner.save(owner.getConfig().copy(remoteImageCacheSizeMiB = 16))
+        val api = LegacyMcpAppSettings({ GlobalContext.get().get() }, mock(), mock(), activity.resources)
+        assertEquals(choice.value, api.read(null, key))
+        assertEquals("16", api.write(null, key, "16") { commit -> commit() })
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(64))
         assertEquals("16", choice.value)
     }

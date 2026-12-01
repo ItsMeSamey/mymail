@@ -8,10 +8,39 @@ import android.content.pm.PackageManager
 import android.content.pm.Signature
 import android.content.pm.SigningInfo
 import android.os.UserManager
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequest
+import androidx.work.Operation
+import androidx.work.impl.WorkManagerImpl
+import app.smallthings.email.core.preference.network.NetworkSettingsPreferenceManager
+import app.smallthings.email.legacy.ReaderTestApp
+import app.smallthings.email.legacy.ui.settings.LegacyMcpAppSettings
+import app.smallthings.email.legacy.ui.settings.general.GeneralSettingsDataStore
+import app.smallthings.email.legacy.view.ReaderImageStore
+import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
+import org.koin.core.context.GlobalContext
+import org.koin.core.context.stopKoin
+import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.eq
+import org.mockito.kotlin.verify
 import app.smallthings.email.feature.mcp.android.AndroidCallerIdentity
 import app.smallthings.email.feature.mcp.android.AndroidCallerIdentityResolver
 import app.smallthings.email.core.android.account.LegacyAccountManager
+import app.smallthings.email.core.android.account.fake.FakeLegacyAccountManager
+import app.smallthings.email.feature.account.AccountId
+import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.mcp.api.McpAppSettings
+import app.smallthings.email.legacy.UiFakeLegacyAccount
+import app.smallthings.email.legacy.mailstore.StorageFilesProvider
+import app.smallthings.email.legacy.mailstore.StorageFilesProviderFactory
+import app.smallthings.email.legacy.ui.settings.general.StorageUsage
+import app.smallthings.email.legacy.ui.settings.general.StorageUsageReader
+import app.smallthings.email.feature.mcp.policy.CallerIdentity
+import app.smallthings.email.feature.mcp.policy.OperationSpec
+import app.smallthings.email.feature.mcp.tools.MailCommand
+import app.smallthings.email.feature.mcp.tools.McpToolCodec
 import app.smallthings.email.feature.mcp.backend.MailBackend
 import app.smallthings.email.feature.mcp.protocol.McpJson
 import app.smallthings.email.feature.mcp.protocol.McpWire
@@ -84,14 +113,17 @@ class McpConsentLifecycleTest {
 
     @After fun tearDown() { directory.deleteRecursively() }
 
-    private suspend fun newRuntime(): McpRuntime {
-        val settings = mock<McpAppSettings>()
-        whenever(settings.read(null, "theme")).thenReturn("dark")
+    private suspend fun newRuntime(
+        accounts: LegacyAccountManager = FakeLegacyAccountManager(),
+        storage: StorageUsageReader? = null,
+        appSettings: McpAppSettings? = null,
+    ): McpRuntime {
+        val settings = appSettings ?: mock<McpAppSettings>().also {
+            whenever(it.read(null, "theme")).thenReturn("dark")
+        }
         val backend = mock<MailBackend>()
         whenever(backend.listAccounts(any())).thenReturn(emptyList())
-        val accounts = mock<LegacyAccountManager>()
-        whenever(accounts.findAll()).thenReturn(emptyList())
-        return McpRuntime(context, backend, accounts, McpApplicationTools(settings, mock()), connectedAccountIds = { emptySet() })
+        return McpRuntime(context, backend, accounts, McpApplicationTools(settings, mock()), storageUsage = storage)
     }
 
     private suspend fun state(runtime: McpRuntime, revision: Long, cutoff: Long, granted: Boolean) {
@@ -107,15 +139,19 @@ class McpConsentLifecycleTest {
         return runtime.brokers.pendingForLocalUi().single().nonce
     }
 
-    private suspend fun tool(runtime: McpRuntime, name: String, args: Map<String, String>): JSONObject {
+    private suspend fun tool(runtime: McpRuntime, name: String, args: Map<String, Any?>): JSONObject {
+        return rpc(runtime, "tools/call", mapOf("name" to name, "arguments" to args)).getJSONObject("structuredContent")
+    }
+
+    private suspend fun rpc(runtime: McpRuntime, method: String, params: Map<String, Any?>): JSONObject {
         val meta = mapOf("io.modelcontextprotocol/protocolVersion" to McpWire.VERSION,
             "io.modelcontextprotocol/clientCapabilities" to emptyMap<String, String>())
         val id = "case-${++sequence}"
-        val message = McpJson.encode(mapOf("jsonrpc" to "2.0", "id" to id, "method" to "tools/call",
-            "params" to mapOf("name" to name, "arguments" to args, "_meta" to meta)))
+        val message = McpJson.encode(mapOf("jsonrpc" to "2.0", "id" to id, "method" to method,
+            "params" to params + ("_meta" to meta)))
         val reply = JSONObject(runtime.rpc(caller, message))
         assertEquals(id, reply.getString("id"))
-        return reply.getJSONObject("result").getJSONObject("structuredContent")
+        return reply.getJSONObject("result")
     }
 
     private suspend fun session(runtime: McpRuntime): JSONObject {
@@ -127,6 +163,169 @@ class McpConsentLifecycleTest {
 
     private suspend fun read(runtime: McpRuntime, session: JSONObject) = tool(runtime, "settings.get",
         mapOf("connection_token" to session.getString("connection_token"), "key" to "theme"))
+
+    @Suppress("DEPRECATION")
+    @Test @Config(sdk = [35], application = ReaderTestApp::class)
+    fun approvedCacheLimitUsesTheNativePreferenceOwnerAndEvictsLocalFiles() = runBlocking {
+        val previous = WorkManagerImpl.getInstance()
+        val scheduler = mock<WorkManagerImpl>()
+        val future = mock<ListenableFuture<Operation.State.SUCCESS>>()
+        whenever(future.get()).thenReturn(Operation.SUCCESS)
+        val enqueued = mock<Operation>()
+        whenever(enqueued.result).thenReturn(future)
+        whenever(scheduler.enqueueUniqueWork(any(), eq(ExistingWorkPolicy.KEEP), any<OneTimeWorkRequest>())).thenReturn(enqueued)
+        WorkManagerImpl.setDelegate(scheduler)
+        try {
+            val accounts = FakeLegacyAccountManager()
+            val native = GlobalContext.get().get<GeneralSettingsDataStore>()
+            val owner = GlobalContext.get().get<NetworkSettingsPreferenceManager>()
+            val api = LegacyMcpAppSettings({ native }, accounts, mock(), context.resources)
+            val runtime = newRuntime(accounts, appSettings = api)
+            assertEquals(McpUiOutcome.APPLIED, DefaultMcpUiController(runtime).approveBroker(request(runtime)))
+            val token = mapOf("connection_token" to session(runtime).getString("connection_token"))
+            val key = "remoteImageCacheSizeMiB"
+            val keys = mutableListOf<String>()
+            var offset = 0
+            do {
+                val page = tool(runtime, "settings.list", token + mapOf("offset" to offset, "limit" to 10))
+                val rows = page.getJSONArray("keys")
+                for (row in 0 until rows.length()) keys += rows.getString(row)
+                offset = if (page.isNull("next_offset")) -1 else page.getInt("next_offset")
+            } while (offset >= 0)
+            assertTrue(key in keys)
+            val args = token + ("key" to key)
+            val schema = tool(runtime, "settings.describe", args)
+            assertEquals("application", schema.getString("scope"))
+            val choices = schema.getJSONArray("choices")
+            assertEquals(listOf("16", "32", "64", "128", "256"), (0 until choices.length()).map(choices::getString))
+            assertEquals("64", tool(runtime, "settings.get", args).getString("value"))
+
+            val isolated = object : ContextWrapper(context) {
+                override fun getApplicationContext(): Context = this
+                override fun getCacheDir() = directory
+            }
+            val images = ReaderImageStore(isolated) { owner }
+            val cache = images.cache
+            withTimeout(5_000) { images.cacheRevisions.first { it > 0 } }
+            val url = "https://example.invalid/fixture.png"
+            val chunk = ByteArray(1024 * 1024)
+            for (message in listOf("older", "newer")) {
+                checkNotNull(cache.writer(message, url, "image/png", 9L * chunk.size)).use { writer ->
+                    repeat(9) { assertTrue(writer.append(chunk, 0, chunk.size)) }
+                    assertTrue(writer.finish { true })
+                }
+            }
+            assertTrue(cache.contains("older", url))
+            assertTrue(cache.contains("newer", url))
+            val before = images.cacheRevisions.value
+            val pending = tool(runtime, "settings.set", args + mapOf("operation_id" to "quota", "value" to "16"))
+            assertEquals("ready", pending.getString("status"))
+            val work = argumentCaptor<OneTimeWorkRequest>()
+            verify(scheduler).enqueueUniqueWork(any(), eq(ExistingWorkPolicy.KEEP), work.capture())
+            // Use the registered producer's exact work input and the normal worker entry in this isolated runtime.
+            runtime.runOperation(checkNotNull(work.firstValue.workSpec.input.getString(McpOperationWorker.OPERATION_ID)))
+            val receipt = tool(runtime, "operations.status", token + ("operation_id" to "quota"))
+            assertEquals("succeeded", receipt.getString("status"))
+            assertEquals("16", receipt.getJSONObject("result").getString("value"))
+            assertEquals("16", native.getString(key, null))
+            assertEquals("16", tool(runtime, "settings.get", args).getString("value"))
+            withTimeout(5_000) { images.cacheRevisions.first { it > before } }
+            assertFalse(cache.contains("older", url))
+            assertTrue(cache.contains("newer", url))
+            native.putString(key, "64")
+            assertEquals("64", tool(runtime, "settings.get", args).getString("value"))
+        } finally {
+            WorkManagerImpl.setDelegate(previous)
+            stopKoin()
+        }
+    }
+
+    @Test @Config(sdk = [35])
+    fun approvedStorageReadUsesSettingsMeasurementsAndKeepsTheExistingSession() = runBlocking {
+        val first = UiFakeLegacyAccount.create().copy(isFinishedSetup = true)
+        val other = UiFakeLegacyAccount.create(id = AccountIdFactory.create())
+        val accounts = FakeLegacyAccountManager(listOf(first, other))
+        val cache = File(directory, "images").apply { mkdir() }
+        File(cache, "cached").writeBytes(ByteArray(17))
+        val visited = mutableListOf<AccountId>()
+        val files = object : StorageFilesProviderFactory {
+            override fun createStorageFilesProvider(accountId: AccountId): StorageFilesProvider {
+                visited += accountId
+                return object : StorageFilesProvider {
+                    override fun getDatabaseFile() = File(directory, "$accountId.db")
+                    override fun getAttachmentDirectory() = File(directory, "$accountId-attachments")
+                }
+            }
+        }
+        for ((id, bytes) in listOf(first.id to 13, other.id to 29)) {
+            val store = files.createStorageFilesProvider(id)
+            store.getDatabaseFile().writeBytes(ByteArray(bytes))
+            val attachments = store.getAttachmentDirectory().apply { mkdir() }
+            File(attachments, "cached").writeBytes(ByteArray(bytes + 1))
+        }
+        val storage = StorageUsageReader(accounts, files) { cache }
+        assertEquals(StorageUsage(42, 44, 17), storage.readLocal())
+        var runtime = newRuntime(accounts, storage)
+        val controller = DefaultMcpUiController(runtime)
+        assertEquals(McpUiOutcome.APPLIED, controller.approveBroker(request(runtime)))
+        val retired = session(runtime)
+        runtime.accessState(caller, 1)
+        assertEquals(McpUiOutcome.APPLIED, controller.approveBroker(request(runtime)))
+        val original = session(runtime)
+        val token = mapOf("connection_token" to original.getString("connection_token"))
+        val engine = runtime.engine()
+        val list = McpToolCodec.parse("accounts.list", token) as MailCommand.ListAccounts
+        val who = CallerIdentity(caller.uid, caller.packageName, caller.firstInstallTime, caller.signerHashes)
+        val grantForList = engine.authorizePrepare(who, original.getString("connection_token"), list.capability, list.accountIds)
+        val fingerprint = MailLocalPreview.readFingerprint(list, grantForList.allowedAccountIds)
+        val prior = engine.submit(grantForList, "prior-list", OperationSpec(list.canonicalCommand, fingerprint, "List accounts"))
+        runtime.runOperation(prior.id)
+        val receipt = tool(runtime, "operations.status", token + ("operation_id" to "prior-list"))
+        assertEquals("succeeded", receipt.getString("status"))
+
+        val names = mutableListOf<String>()
+        var cursor: String? = null
+        do {
+            val page = rpc(runtime, "tools/list", cursor?.let { mapOf("cursor" to it) }.orEmpty())
+            val tools = page.getJSONArray("tools")
+            for (index in 0 until tools.length()) names += tools.getJSONObject(index).getString("name")
+            cursor = if (page.has("nextCursor")) page.getString("nextCursor") else null
+        } while (cursor != null)
+        assertEquals(1, names.count { it == "storage.usage" })
+        assertTrue("settings.set" in names)
+        suspend fun assertUsage(database: Long, attachments: Long, images: Long?) {
+            val result = tool(runtime, "storage.usage", token)
+            assertEquals(setOf("mail_database_bytes", "attachment_bytes", "remote_image_cache_bytes"),
+                result.keys().asSequence().toSet())
+            assertEquals(database, result.getLong("mail_database_bytes"))
+            assertEquals(attachments, result.getLong("attachment_bytes"))
+            if (images == null) assertTrue(result.isNull("remote_image_cache_bytes"))
+            else assertEquals(images.toLong(), result.getLong("remote_image_cache_bytes"))
+        }
+        visited.clear()
+        assertUsage(13, 14, null)
+        assertEquals(listOf(first.id), visited)
+
+        accounts.updateSync(other.id) { it.copy(isFinishedSetup = true) }
+        runtime = newRuntime(accounts, storage)
+        assertEquals(original.getString("connection_id"), session(runtime).getString("connection_id"))
+        val journal = File(directory, "email-mcp/policy.json")
+        val approvals = File(directory, "email-mcp/brokers.json")
+        val before = journal.readBytes()
+        val priorApprovals = approvals.readBytes()
+        assertUsage(42, 44, 17)
+        assertArrayEquals(before, journal.readBytes())
+        assertArrayEquals(priorApprovals, approvals.readBytes())
+        assertEquals(receipt.getString("status"),
+            tool(runtime, "operations.status", token + ("operation_id" to "prior-list")).getString("status"))
+        assertEquals("denied", read(runtime, retired).getString("error"))
+        assertEquals("dark", read(runtime, original).getString("value"))
+        val grant = runtime.brokers.grantsForLocalUi().single()
+        assertEquals(McpUiOutcome.APPLIED, DefaultMcpUiController(runtime).revokeBroker(grant.id, grant.revision))
+        visited.clear()
+        assertEquals("denied", tool(runtime, "storage.usage", token).getString("error"))
+        assertTrue(visited.isEmpty())
+    }
 
     @Test @Config(sdk = [35])
     fun modernAccessReadsStayPassiveAndApprovedSessionsSurviveRestartUntilRevoked() = runBlocking {

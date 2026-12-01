@@ -252,6 +252,8 @@ class MessageViewContainerFragment : Fragment() {
         val selected: MessageReaderPage,
         val next: MessageReaderPage,
         val row: MessageListItem,
+        val selectedIndex: Int,
+        val offset: Int,
         val selectedDatabaseId: Long?,
         val threaded: Boolean,
         val generation: Long,
@@ -261,7 +263,8 @@ class MessageViewContainerFragment : Fragment() {
             val a = info.readerMailbox.positionOf(selected.reference)
             val b = info.readerMailbox.positionOf(next.reference)
             // A just-read selected row may have left the unread filter and remain at pager position zero.
-            if (!(a == 0 && b == 1 || a == -1 && b == 0)) return false
+            val retainedFirst = selectedIndex == 0 && offset == 1 && a == -1 && b == 0
+            if (!retainedFirst && (a != selectedIndex || b != a + offset || b < 0)) return false
             if (a == -1 && info.messageListItems[b].uniqueId == selected.itemId) return false
             if (a >= 0) {
                 val selectedRow = info.messageListItems[a]
@@ -300,13 +303,52 @@ class MessageViewContainerFragment : Fragment() {
         return idleNextPage.also { idleNextPage = null }
     }
 
+    private fun idleNeighbor(): MessageReaderPage? {
+        val info = currentMessageList ?: return null
+        val index = viewPager.currentItem
+        val pages = adapter.mailbox.pages
+        if (pages.getOrNull(index)?.reference != messageReference) return null
+        val previous = pages.getOrNull(index - 1)
+        val next = pages.getOrNull(index + 1)
+        // The adapter can still show the previous list while an ordered diff is in flight.
+        val published = info.readerMailbox
+        val position = published.positionOf(messageReference)
+        if (position >= 0) {
+            if (previous?.reference != published.pages.getOrNull(position - 1)?.reference ||
+                next?.reference != published.pages.getOrNull(position + 1)?.reference) return null
+        } else if (index != 0 || next?.reference != published.pages.firstOrNull()?.reference) {
+            return null
+        }
+        fun hasBody(page: MessageReaderPage): Boolean? {
+            val ref = page.reference
+            if (ref.accountId != messageReference.accountId || ref.folderId != messageReference.folderId) return false
+            val row = info.messageListItems.getOrNull(published.positionOf(ref)) ?: return false
+            if (row.messageReference != ref || !row.isEligibleForReaderSwipeSpare()) return false
+            val child = childFragmentManager.findFragmentByTag("f${page.itemId}") as? MessageViewFragment ?: return null
+            if (!child.ownsSwipeReference(ref)) return null
+            if (child.readerLoadStarted) return false
+            return child.idleEnvelopeHasBody(row)
+        }
+        // At a list boundary the sole direction still requires the full local document check.
+        if (previous == null) return next?.takeUnless { hasBody(it) == false }
+        if (next == null) return previous.takeUnless { hasBody(it) == false }
+        // Inside the list, wait for existing envelope evidence. Two possible bodies belong to the gesture.
+        val left = hasBody(previous)
+        val right = hasBody(next)
+        return when {
+            left == true && right == false -> previous
+            right == true && left == false -> next
+            else -> null
+        }
+    }
+
     internal fun requestIdleNextPreview() {
         val root = view ?: return
         if (pendingPreviewLayout != null || idleNextPage != null || !readyForIdleNext(requireLayout = false)) return
         val selected = messageViewFragment ?: return
-        val entry = adapter.mailbox.pages.getOrNull(1) ?: return
+        val entry = idleNeighbor() ?: return
         fun offer(): Boolean {
-            if (view !== root || messageViewFragment !== selected || adapter.mailbox.pages.getOrNull(1) !== entry ||
+            if (view !== root || messageViewFragment !== selected || idleNeighbor() !== entry ||
                 !readyForIdleNext()) return false
             val child = childFragmentManager.findFragmentByTag("f${entry.itemId}") as? MessageViewFragment ?: return false
             if (!child.ownsSwipeReference(entry.reference) || !child.hasIdlePreviewLayout()) return false
@@ -325,16 +367,19 @@ class MessageViewContainerFragment : Fragment() {
     private fun startIdleNextPreview(child: MessageViewFragment, entry: MessageReaderPage) {
         forgetPreviewOffer()
         currentMessageList?.let { info ->
-            val selected = adapter.mailbox.pages.firstOrNull() ?: return@let
+            val selectedIndex = viewPager.currentItem
+            val selected = adapter.mailbox.pages.getOrNull(selectedIndex) ?: return@let
+            val offset = adapter.mailbox.positionOf(entry.reference) - selectedIndex
             val row = info.messageListItems.getOrNull(info.readerMailbox.positionOf(entry.reference)) ?: return@let
             val selectedId = info.messageListItems.getOrNull(info.readerMailbox.positionOf(selected.reference))?.databaseId
-            previewOffer = PreviewOffer(selected, entry, row, selectedId, info.showingThreadedList, ReaderHtmlCache.shared.currentGeneration())
+            previewOffer = PreviewOffer(selected, entry, row, selectedIndex, offset, selectedId,
+                info.showingThreadedList, ReaderHtmlCache.shared.currentGeneration())
         }
         idleNextPage = child
         val started = child.startIdleNextPreview(onDecline = {
             if (idleNextPage === child) takeIdleNextPage()
         }) { allowGesture ->
-            idleNextPage === child && readyForIdleNext(allowGesture) && adapter.mailbox.pages.getOrNull(1) === entry &&
+            idleNextPage === child && readyForIdleNext(allowGesture) && idleNeighbor() === entry &&
                 childFragmentManager.findFragmentByTag("f${entry.itemId}") === child
         }
         if (!started) {
@@ -352,10 +397,8 @@ class MessageViewContainerFragment : Fragment() {
 
     private fun readyForIdleNext(allowGesture: Boolean = false, requireLayout: Boolean = true): Boolean {
         if (!isActive || !viewStateRestored || replacingPages || (!allowGesture && swipeReference != null) ||
-            messageViewFragment?.bodyPresented != true || viewPager.currentItem != 0 ||
-            adapter.getMessageReference(0) != messageReference || (!allowGesture && viewPager.scrollState != ViewPager2.SCROLL_STATE_IDLE)) return false
-        val next = adapter.getMessageReference(1) ?: return false
-        if (next.accountId != messageReference.accountId || next.folderId != messageReference.folderId) return false
+            messageViewFragment?.bodyPresented != true ||
+            adapter.getMessageReference(viewPager.currentItem) != messageReference || (!allowGesture && viewPager.scrollState != ViewPager2.SCROLL_STATE_IDLE)) return false
         val scroll = readerSwipeScroll ?: return false
         if (!scroll.isShown || (requireLayout && (!scroll.isLaidOut || scroll.isLayoutRequested)) || scroll.scrollX != 0 || scroll.scrollY != 0) return false
         return (activity as? app.smallthings.email.legacy.activity.MessageHomeActivity)?.permitsIdleNextPreview(this, allowGesture, requireLayout) == true
@@ -420,7 +463,7 @@ class MessageViewContainerFragment : Fragment() {
         val pool = ReaderWebViewPool.from(root.context) ?: return
         fun stillOwnsOffer() = view === root && previous.generation == ReaderHtmlCache.shared.currentGeneration() &&
             readyForIdleNext(requireLayout = false) &&
-            adapter.mailbox.pages.getOrNull(0) == previous.selected && adapter.mailbox.pages.getOrNull(1) == previous.next
+            adapter.getPage(messageReference) == previous.selected && idleNeighbor() == previous.next
         if (!stillOwnsOffer()) return
         if (pool.hasReady) {
             requestIdleNextPreview()

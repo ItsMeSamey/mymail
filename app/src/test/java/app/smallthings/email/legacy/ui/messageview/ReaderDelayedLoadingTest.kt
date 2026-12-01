@@ -502,7 +502,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
     private enum class HeldRowCase {
         CLAIM_POLICY_BEFORE_ENVELOPE, CLAIM_POLICY_AFTER_ENVELOPE,
         READING, DISPLAYED, REPEATED, CANCEL, REPLACED, OLD_GENERATION, ENCRYPTED, STALE_POLICY, LATE_CANCEL,
-        DIRECT_BIND, UNPROJECTABLE, NEW_GESTURE, IDLE_READ, IDLE_CANCEL, IDLE_CLAIM, IDLE_DIRECT, IDLE_RESIZE, LAYOUT_OFFER, LAYOUT_REFRESH, RESET_GENERATION, RESET_DOWN, LAYOUT_INPUT, FENCE_RESIZE, FOOTER_HEIGHT, FOOTER_FENCE, HELD_HEIGHT, HELD_FENCE, HELD_REVERT_AFTER_REVEAL,
+        DIRECT_BIND, UNPROJECTABLE, NEW_GESTURE, IDLE_READ, IDLE_CANCEL, IDLE_CLAIM, IDLE_DIRECT, IDLE_RESIZE, LAYOUT_OFFER, LAST_OFFER, INTERIOR_PREVIOUS, INTERIOR_NEXT, LAYOUT_REFRESH, RESET_GENERATION, RESET_DOWN, LAYOUT_INPUT, FENCE_RESIZE, FOOTER_HEIGHT, FOOTER_FENCE, HELD_HEIGHT, HELD_FENCE, HELD_REVERT_AFTER_REVEAL,
         HELD_RESTORE_SPACE, HELD_RETARGET_WITHOUT_SPACE, HELD_SELECT_WITHOUT_SPACE, HELD_INVALIDATE_WITHOUT_SPACE,
         HELD_RESTORE_VISIBILITY, HELD_RETARGET_WHILE_HIDDEN, HELD_INVALIDATE_WHILE_HIDDEN,
         SELECTED_HEADER_REPLACED_PART, SELECTED_HEADER_REPLACED_ROW, SELECTED_HEADER_REVISED_BODY, SELECTED_HEADER_UNPROVEN_BODY,
@@ -585,6 +585,15 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
 
     @Test
     fun firstPresentedPageMountsLocalNeighborAfterLayoutAndFreshIdles() = exercise { checkHeldRow(HeldRowCase.LAYOUT_OFFER) }
+
+    @Test
+    fun lastPresentedPagePreparesItsOnlyPriorNeighborOnTheExistingSpare() = exercise { checkHeldRow(HeldRowCase.LAST_OFFER) }
+
+    @Test
+    fun interiorReaderPreparesOnlyThePriorCompleteLocalNeighbor() = exercise { checkHeldRow(HeldRowCase.INTERIOR_PREVIOUS) }
+
+    @Test
+    fun interiorReaderPreparesOnlyTheFollowingCompleteLocalNeighbor() = exercise { checkHeldRow(HeldRowCase.INTERIOR_NEXT) }
 
     @Test
     fun retainedUnreadSelectionRereadsNeighborAfterItsNeutralReset() = exercise { checkHeldRow(HeldRowCase.LAYOUT_REFRESH) }
@@ -971,7 +980,9 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         }
         whenever(loaderFactory.currentPressedAccount(policy)).thenReturn(account.takeUnless { mode == HeldRowCase.STALE_POLICY })
         val refreshCase = mode in setOf(HeldRowCase.LAYOUT_REFRESH, HeldRowCase.RESET_GENERATION, HeldRowCase.RESET_DOWN)
-        val mountedList = refreshCase || mode in setOf(HeldRowCase.LAYOUT_OFFER, HeldRowCase.LAYOUT_INPUT)
+        val last = mode == HeldRowCase.LAST_OFFER
+        val interior = mode == HeldRowCase.INTERIOR_PREVIOUS || mode == HeldRowCase.INTERIOR_NEXT
+        val mountedList = interior || last || refreshCase || mode in setOf(HeldRowCase.LAYOUT_OFFER, HeldRowCase.LAYOUT_INPUT)
         val oldRow = if (mountedList || claimedPolicy) indexedForecastRow() else row(317L, "Old")
         val newRow = row(if (mode == HeldRowCase.REPLACED) 319L else 317L, "New", mode == HeldRowCase.ENCRYPTED)
         val slot = root.findViewById<FrameLayout>(R.id.reader_body_slot)
@@ -1297,9 +1308,17 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
                     val adapterType = MessageViewContainerFragment::class.java.declaredClasses.single { it.simpleName == "MessageViewContainerAdapter" }
                     val adapter = adapterType.declaredConstructors.single().apply { isAccessible = true }
                         .newInstance(reader, false, MessageReaderFragmentIds())
-                    ReflectionHelpers.setField(adapter, "mailbox", MessageReaderMailbox(listOf(
-                        MessageReaderPage(origin, 41L), MessageReaderPage(reference, 42L),
-                    )))
+                    val other = MessageReference(origin.accountId, origin.folderId, "other")
+                    val otherPage = mock<MessageViewFragment>()
+                    fun <T> inPagerOrder(selected: T, complete: T, opposite: T): List<T> = when {
+                        mode == HeldRowCase.INTERIOR_PREVIOUS -> listOf(complete, selected, opposite)
+                        mode == HeldRowCase.INTERIOR_NEXT -> listOf(opposite, selected, complete)
+                        last -> listOf(complete, selected)
+                        else -> listOf(selected, complete)
+                    }
+                    val pages = inPagerOrder(MessageReaderPage(origin, 41L), MessageReaderPage(reference, 42L), MessageReaderPage(other, 43L))
+                    ReflectionHelpers.setField(adapter, "mailbox", MessageReaderMailbox(pages))
+                    if (last || interior) ReflectionHelpers.setField(pagerView, "mCurrentItem", 1)
                     ReflectionHelpers.setField(container, "mountedAdapter", adapter)
                     ReflectionHelpers.setField(container, "isActive", true)
                     ReflectionHelpers.setField(container, "messageReference", origin)
@@ -1310,10 +1329,14 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
                     doReturn(root).whenever(container).view
                     doReturn(root).whenever(container).readerSwipeScroll
                     val selectedRow = oldRow.copy(messageUid = origin.uid, uniqueId = 41L, databaseId = 316L)
-                    var latest = info(oldRow).copy(messageListItems = listOf(selectedRow, oldRow))
+                    val otherRow = oldRow.copy(messageUid = other.uid, uniqueId = 43L, databaseId = 318L)
+                    val rows = inPagerOrder(selectedRow, oldRow, otherRow)
+                    var latest = info(oldRow).copy(messageListItems = rows)
                     org.mockito.kotlin.doAnswer { latest }.whenever(container).currentMessageList
                     val listener = mock<MessageViewContainerFragment.MessageViewContainerListener>()
                     whenever(listener.listOwnsPressedDocument(reference)).thenReturn(true)
+                    // The independent following-row HTML lookahead already belongs to the list in this fixture.
+                    if (interior) whenever(listener.listOwnsPressedDocument(other)).thenReturn(true)
                     ReflectionHelpers.setField(container, "fragmentListener", listener)
                     ReflectionHelpers.setField(container, "pager", mock<MessageReaderPager>())
                     doReturn(listOf(selected, page)).whenever(fragments).fragments
@@ -1328,6 +1351,40 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
                         .whenever(home).requestReaderSwipeSpare(container)
                     doReturn(container).whenever(page).parentFragment
                     root.requestLayout()
+                    if (interior) {
+                        whenever(fragments.findFragmentByTag("f43")).thenReturn(otherPage)
+                        whenever(otherPage.ownsSwipeReference(other)).thenReturn(true)
+                        ReflectionHelpers.setField(page, "pendingEnvelopeHasBody", true)
+                        ReflectionHelpers.setField(page, "pendingEnvelopeGeneration", generation)
+                        assertEquals(true, page.idleEnvelopeHasBody(oldRow))
+                        assertNull("An equal replacement row has no verified envelope", page.idleEnvelopeHasBody(oldRow.copy()))
+                        fun assertNoForecast(reason: String) {
+                            container.requestIdleNextPreview()
+                            assertNull(reason, ReflectionHelpers.getField<Any?>(container, "pendingPreviewLayout"))
+                            assertNull(reason, ReflectionHelpers.getField<Any?>(container, "idleNextPage"))
+                            assertSame(spare, ReflectionHelpers.getField<MessageWebView?>(pool, "spare"))
+                            runBlocking { verify(loaderFactory, never()).neighborDocument(any(), any(), any(), anyOrNull()) }
+                        }
+                        whenever(otherPage.idleEnvelopeHasBody(otherRow)).thenReturn(null)
+                        assertNoForecast("An unknown opposite envelope is still a possible swipe")
+                        whenever(otherPage.idleEnvelopeHasBody(otherRow)).thenReturn(true)
+                        assertNoForecast("Two complete local neighbors must wait for the user's direction")
+                        whenever(otherPage.idleEnvelopeHasBody(otherRow)).thenReturn(false)
+                        ReflectionHelpers.setField(page, "pendingEnvelopeHasBody", false)
+                        assertNoForecast("Two envelope-only neighbors do not issue a body read")
+                        ReflectionHelpers.setField(page, "pendingEnvelopeHasBody", true)
+                        whenever(otherPage.ownsSwipeReference(other)).thenReturn(false)
+                        assertNoForecast("An unrelated mounted fragment cannot rule out the opposite row")
+                        whenever(otherPage.ownsSwipeReference(other)).thenReturn(true)
+                        ReflectionHelpers.setField(page, "pendingEnvelopeGeneration", generation - 1)
+                        assertNoForecast("A retired generation cannot establish the only local body")
+                        ReflectionHelpers.setField(page, "pendingEnvelopeGeneration", generation)
+                        latest = latest.copy(messageListItems = rows.reversed())
+                        assertNoForecast("A reordered publication cannot use old pager positions")
+                        latest = latest.copy(messageListItems = rows.filter { it !== oldRow })
+                        assertNoForecast("A removed neighbor cannot use its old page")
+                        latest = latest.copy(messageListItems = rows)
+                    }
                     container.prepareNextInFolder(origin)
                     assertEquals(1, pagerView.offscreenPageLimit)
                     assertNotNull(ReflectionHelpers.getField<Any?>(container, "pendingPreviewLayout"))

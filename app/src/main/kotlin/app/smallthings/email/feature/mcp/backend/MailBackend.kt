@@ -4,7 +4,11 @@ import app.smallthings.email.compat.legacy.mailstore.FolderSetting
 import app.smallthings.email.compat.legacy.mailstore.FolderSettingSnapshot
 
 /** Constructed from the live connection policy, never from tool arguments. */
-class MailAccess(accountIds: Set<String>, val bindReadSnapshot: Boolean = false) {
+class MailAccess(
+    accountIds: Set<String>,
+    val bindReadSnapshot: Boolean = false,
+    val includeSharedCache: Boolean = false,
+) {
     val accountIds: Set<String> = accountIds.toSet()
 }
 

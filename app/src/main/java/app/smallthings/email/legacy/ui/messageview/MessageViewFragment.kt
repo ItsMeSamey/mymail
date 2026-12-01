@@ -440,6 +440,11 @@ class MessageViewFragment :
     private val dateFormatter: RelativeDateTimeFormatter by inject()
     private var pendingRow: MessageListItem? = null
     private var pendingEnvelopePartId: Long? = null
+    private var pendingEnvelopeHasBody: Boolean? = null
+    private var pendingEnvelopeGeneration = -1L
+
+    internal fun idleEnvelopeHasBody(row: MessageListItem): Boolean? =
+        pendingEnvelopeHasBody.takeIf { pendingRow === row && pendingEnvelopeGeneration == ReaderHtmlCache.shared.currentGeneration() }
     private var pendingImagePolicy: PreparedReaderImagePolicy? = null
     private var envelopeJob: Job? = null
     private val localStores: LocalStoreProvider by inject()
@@ -543,7 +548,11 @@ class MessageViewFragment :
                 accountManager.tryGetLoadedAccount(reference.accountId) !== row.account) return@launch
             messageTopView.setHeaders(envelope, row.account, envelope.folder.type != FolderType.OUTBOX)
             pendingEnvelopePartId = envelope.messagePartId
+            pendingEnvelopeHasBody = envelope.isSet(Flag.X_DOWNLOADED_FULL) &&
+                !envelope.isSet(Flag.X_DOWNLOADED_PARTIAL) && !envelope.isSet(Flag.DELETED)
+            pendingEnvelopeGeneration = generation
             container.bindPreparedImagePolicy(reference, this@MessageViewFragment)
+            container.requestIdleNextPreview()
         }
     }
 
@@ -1149,6 +1158,7 @@ class MessageViewFragment :
         pendingRow = null
         if (pendingEnvelopePartId != null) messageTopView.clearHeaderContactNames()
         pendingEnvelopePartId = null
+        pendingEnvelopeHasBody = null
     }
 
     private fun hideLoadingHeader() {

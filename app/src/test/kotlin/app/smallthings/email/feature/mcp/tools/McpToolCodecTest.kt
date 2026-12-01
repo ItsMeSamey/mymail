@@ -385,7 +385,11 @@ class McpToolCodecTest {
 
     @Test
     fun catalogHasStrictSchemasAndNoRemoteApprovalTools() {
-        assertEquals(35, McpToolCatalog.entries.size)
+        assertEquals(36, McpToolCatalog.entries.size)
+        val storage = parse("storage.usage", mapOf("connection_token" to token)) as MailCommand.StorageUsage
+        assertEquals(Capability.READ, storage.capability)
+        assertEquals(storage.canonicalCommand, McpToolCodec.restoreMail(storage.canonicalCommand).canonicalCommand)
+        rejects("storage.usage", mapOf("connection_token" to token, "account_id" to "other"))
         assertEquals(listOf("connection.request", "connection.claim"),
             McpToolCatalog.entries.filter { it.bootstrap }.map { it.name })
         for (entry in McpToolCatalog.entries) {
