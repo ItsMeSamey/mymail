@@ -37,7 +37,7 @@ abstract class CompressDeliveryApks : DefaultTask() {
 
     @TaskAction
     fun compress() {
-        // AGP emits new output metadata. Preserve its relative companion files, including ART profiles.
+        // Preserve the relative layout of companion files, including ART profiles.
         files.sync {
             from(inputApks)
             into(outputApks)
@@ -356,7 +356,16 @@ androidComponents {
         val request = variant.artifacts.use(compress)
             .wiredWithDirectories(CompressDeliveryApks::inputApks, CompressDeliveryApks::outputApks)
             .toTransformMany(SingleArtifact.APK)
-        compress.configure { transform = request }
+        compress.configure {
+            transform = request
+            // AGP writes its metadata in a final task action, pointing profiles back at the input.
+            // This transform retains every output filename, so the packaged metadata is valid verbatim.
+            doLast("preserveRelativeDeliveryMetadata") {
+                val pack = this as CompressDeliveryApks
+                val metadata = "output-metadata.json"
+                pack.inputApks.file(metadata).get().asFile.copyTo(pack.outputApks.file(metadata).get().asFile, overwrite = true)
+            }
+        }
 
         variant.packaging.dex.useLegacyPackaging.set(true)
         // R8 removes Apache's unused PSL loader. OkHttp uses its own packaged list.
