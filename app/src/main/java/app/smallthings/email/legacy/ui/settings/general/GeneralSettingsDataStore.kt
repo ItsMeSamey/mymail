@@ -45,7 +45,6 @@ class GeneralSettingsDataStore(
             "messagelist_background_as_unread_indicator" -> messageListSettings.isUseBackgroundAsUnreadIndicator
             "threaded_view" -> inboxSettings.isThreadedViewEnabled
             "messageview_autofit_width" -> visualSettings.isAutoFitWidth
-            "drawerExpandAllFolder" -> visualSettings.drawerExpandAllFolder
             "privacy_incognito_keyboard" -> privacySettings.isIncognitoKeyboardEnabled
             "debug_logging" -> debuggingSettings.isDebugLoggingEnabled
             "sync_debug_logging" -> debuggingSettings.isSyncLoggingEnabled
@@ -55,7 +54,6 @@ class GeneralSettingsDataStore(
 
     override fun putBoolean(key: String, value: Boolean) {
         when (key) {
-            "drawerExpandAllFolder" -> setDrawerExpandAllFolder(drawerExpandAllFolder = value)
             "messagelist_show_correspondent_names" -> setIsShowCorrespondentNames(isShowCorrespondentNames = value)
             "messagelist_sender_above_subject" -> setIsMessageListSenderAboveSubject(
                 isMessageListSenderAboveSubject = value,
@@ -285,19 +283,6 @@ class GeneralSettingsDataStore(
                 display = settings.display.copy(
                     coreSettings = settings.display.coreSettings.copy(
                         splitViewMode = mode,
-                    ),
-                ),
-            )
-        }
-    }
-
-    private fun setDrawerExpandAllFolder(drawerExpandAllFolder: Boolean) {
-        skipSaveSettings = true
-        generalSettingsManager.update { settings ->
-            settings.copy(
-                display = settings.display.copy(
-                    visualSettings = settings.display.visualSettings.copy(
-                        drawerExpandAllFolder = drawerExpandAllFolder,
                     ),
                 ),
             )

@@ -22,7 +22,6 @@ androidxBiometric = "1.1.0"
 androidxCamera = "1.7.0"
 androidxConstraintLayout = "2.2.2"
 androidxCoordinatorLayout = "1.3.0"
-androidxDrawerLayout = "1.1.1"
 androidxCore = "1.19.1"
 androidxCoreSplashscreen = "1.2.0"
 androidxDatastore = "1.3.0"
@@ -109,7 +108,6 @@ androidx-camera-view = { module = "androidx.camera:camera-view", version.ref = "
 androidx-camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "androidxCamera" }
 androidx-constraintlayout = { module = "androidx.constraintlayout:constraintlayout", version.ref = "androidxConstraintLayout" }
 androidx-coordinatorlayout = { module = "androidx.coordinatorlayout:coordinatorlayout", version.ref = "androidxCoordinatorLayout" }
-androidx-drawerlayout = { module = "androidx.drawerlayout:drawerlayout", version.ref = "androidxDrawerLayout" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "androidxCore" }
 androidx-core-splashscreen = { module = "androidx.core:core-splashscreen", version.ref = "androidxCoreSplashscreen" }
 androidx-datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "androidxDatastore" }

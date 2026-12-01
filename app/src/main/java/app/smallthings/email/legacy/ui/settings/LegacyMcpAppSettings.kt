@@ -143,7 +143,6 @@ private val generalSettings = StorageLimitKey.entries.associate { key ->
     "messagelist_background_as_unread_indicator" to Setting.Toggle,
     "threaded_view" to Setting.Toggle,
     "messageview_autofit_width" to Setting.Toggle,
-    "drawerExpandAllFolder" to Setting.Toggle,
     "privacy_incognito_keyboard" to Setting.Toggle,
     "language" to Setting.Choice.Language,
     "message_list_subject_font" to Setting.Choice.Resource(UiR.array.font_values),

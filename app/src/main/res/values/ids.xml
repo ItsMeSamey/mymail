@@ -1,9 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Resource ABI for the separately materialized historical visual fixtures. -->
     <item name="navigation_drawer_layout" type="id"/>
-    <item name="navigation_drawer_content" type="id"/>
-    <item name="navigation_drawer_native_content" type="id"/>
-    <item name="navigation_drawer_native_list" type="id"/>
     <item name="coordinator_layout" type="id"/>
     <item name="app_bar_layout" type="id"/>
     <item name="toolbar" type="id"/>

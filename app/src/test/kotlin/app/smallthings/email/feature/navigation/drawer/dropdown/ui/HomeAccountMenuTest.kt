@@ -47,5 +47,19 @@ class HomeAccountMenuTest {
         events.clear()
         menu.performIdentifierAction(menu.getItem(1).itemId, 0)
         assertThat(events.isEmpty()).isTrue()
+
+        menu.clear()
+        chooser.populate(menu, state)
+        assertThat(menu.size()).isEqualTo(3)
+        assertThat(menu.getItem(0).title.toString()).isEqualTo(context.getString(R.string.integrated_inbox_title))
+        assertThat(menu.getItem(1).title.toString()).isEqualTo(second.name)
+        assertThat(menu.getItem(2).title.toString()).isEqualTo(context.getString(R.string.add_account_action))
+
+        menu.clear()
+        state = DrawerContract.State()
+        chooser.populate(menu, state)
+        assertThat(menu.size()).isEqualTo(1)
+        assertThat(menu.performIdentifierAction(menu.getItem(0).itemId, 0)).isTrue()
+        assertThat(events.toList()).isEqualTo(listOf(DrawerContract.Event.OnAddAccountClick))
     }
 }

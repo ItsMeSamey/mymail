@@ -33,18 +33,6 @@
     </app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory>
 
     <app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory
-        android:key="drawer_preferences"
-        android:title="@string/navigation_drawer_preferences"
-        >
-
-        <app.smallthings.email.legacy.ui.settings.general.ReverbCheckBoxPreference
-            android:key="drawerExpandAllFolder"
-            android:title="@string/expand_folders"
-            />
-
-    </app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory>
-
-    <app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory
         android:key="messagelist_preferences"
         android:title="@string/messagelist_preferences"
         >

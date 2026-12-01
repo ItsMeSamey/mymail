@@ -141,6 +141,20 @@ class LegacyMcpAppSettingsTest {
     }
 
     @Test
+    fun `retired folder expansion setting is absent and rejected before commit`() {
+        val key = "drawerExpandAllFolder"
+        assertFalse(key in settings.keys(null))
+        val attempts = listOf(
+            runCatching { settings.describe(null, key) },
+            runCatching { settings.read(null, key) },
+            runCatching { settings.write(null, key, "true") { error("Unexpected commit") } },
+        )
+        for (attempt in attempts) {
+            assertEquals(Reason.UNSUPPORTED_SETTING, (attempt.exceptionOrNull() as McpSettingException).reason)
+        }
+    }
+
+    @Test
     fun `input validation rejects unknown keys and invalid values before commit`() {
         whenever(resources.getStringArray(R.array.check_frequency_values)).thenReturn(arrayOf("-1", "15", "30"))
         for ((key, value) in listOf("password" to "secret", "account_check_frequency" to "-5", "account_notify" to "1")) {

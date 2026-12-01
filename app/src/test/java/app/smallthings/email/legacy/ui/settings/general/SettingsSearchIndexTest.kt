@@ -63,7 +63,7 @@ class SettingsSearchIndexTest {
         assertFalse(index.entries.any {
             it.key in setOf("show_starred_count", "messagelist_stars", "messageview_fixedwidth_font", "messageview_body_content_type")
         })
-        assertNotNull(index.find("drawerExpandAllFolder", "display_preferences"))
+        assertNull(index.find("drawerExpandAllFolder", "display_preferences"))
         assertEquals(before, preferences.all)
     }
 
