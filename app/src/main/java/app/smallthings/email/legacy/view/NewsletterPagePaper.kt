@@ -103,7 +103,7 @@ internal object NewsletterPagePaper {
             if (!box.safe || element.normalName() == "table" && !box.wide) break
             if (box.white) {
                 if (element.normalName() !in setOf("body", "table", "div")) break
-                page += element
+                page.add(element)
             }
         }
         return page.takeIf { nodes -> nodes.any { it.normalName() == "table" } }.orEmpty()
