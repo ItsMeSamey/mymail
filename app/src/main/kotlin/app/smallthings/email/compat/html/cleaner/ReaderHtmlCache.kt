@@ -79,10 +79,17 @@ class ReaderHtmlCache internal constructor(
     }
 
     internal fun render(owner: Message, input: String, display: HtmlDisplayPolicy, generated: Boolean, render: () -> String): String {
-        // Complete the visible selection's envelope promptly if another reader already owns the sanitizer.
         owner.preparationCurrent?.let { current ->
-            return prepareDocument(owner, input, display, generated, current, render)
-                ?: throw java.util.concurrent.CancellationException("Selected reader preparation unavailable")
+            prepareDocument(owner, input, display, generated, current, render)?.let { return it }
+            // An advisory sanitizer may be busy on the same body or on a different display policy.
+            // The selected worker can finish this small, local document without joining that task.
+            fun usable() = owner.cache === this && owner.generation == generation && current()
+            if (input.length <= MAX_SELECTED_FALLBACK_CHARS && usable()) {
+                owner.qaObserver?.invoke("selected-decode-independent")
+                val html = render()
+                if (usable()) return html
+            }
+            throw java.util.concurrent.CancellationException("Selected reader preparation unavailable")
         }
         val observe = owner.qaObserver
         if (input.length > MAX_INPUT_CHARS || display.characters > maxBytes / 4) {
@@ -287,6 +294,7 @@ class ReaderHtmlCache internal constructor(
     companion object {
         @JvmField val shared = ReaderHtmlCache()
         private const val HEX = "0123456789abcdef"
+        private const val MAX_SELECTED_FALLBACK_CHARS = 16 * 1024
         const val MAX_INPUT_CHARS = 256 * 1024
     }
 }

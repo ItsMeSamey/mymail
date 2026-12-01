@@ -51,8 +51,8 @@ class ReaderHtmlCacheTest {
             }
             assertTrue(started.await(5, TimeUnit.SECONDS))
             val selected = owner.forSelectedPreparation { true }
-            val attempt = runCatching { cache.render(selected, "receipt", policy, false) { error("duplicate sanitizer") } }
-            assertTrue(attempt.exceptionOrNull() is java.util.concurrent.CancellationException)
+            assertEquals("Selected receipt", cache.render(selected, "receipt", policy, false) { "Selected receipt" })
+            assertEquals(1L, release.count)
             release.countDown()
             val html = initial.get(5, TimeUnit.SECONDS)
             assertSame(html, cache.render(selected, "receipt", policy, false) { error("cache miss") })
@@ -60,6 +60,25 @@ class ReaderHtmlCacheTest {
             release.countDown()
             worker.shutdownNow()
         }
+    }
+
+    @Test fun selectedWorkerUsesItsOwnDisplayPolicyAndRetiresStaleOrOversizeFallbacks() {
+        val cache = ReaderHtmlCache()
+        val owner = checkNotNull(cache.message("A", 1, 2, "selected"))
+        val old = cache.render(owner, "receipt", policy, false) { "Original colors" }
+        val current = AtomicBoolean(true)
+        val selected = owner.forSelectedPreparation(current::get)
+        val dark = policy.copy(head = "<style>.dark {}</style>")
+        assertEquals("Dark selection", cache.render(selected, "receipt", dark, false) { "Dark selection" })
+        assertSame(old, cache.render(owner, "receipt", policy, false) { error("Existing display cache was replaced") })
+        val oversize = runCatching { cache.render(selected, "a".repeat(16_385), dark, false) { error("Above bound") } }
+        assertTrue(oversize.exceptionOrNull() is java.util.concurrent.CancellationException)
+        val cancelled = runCatching {
+            cache.render(selected, "receipt", dark, false) { current.set(false); "Retired selection" }
+        }
+        assertTrue(cancelled.exceptionOrNull() is java.util.concurrent.CancellationException)
+        val stale = runCatching { cache.render(selected, "receipt", dark, false) { error("Stale render") } }
+        assertTrue(stale.exceptionOrNull() is java.util.concurrent.CancellationException)
     }
 
     @Test fun passiveLookupDoesNotAdmitMissesOrReorderSelectedEntries() {

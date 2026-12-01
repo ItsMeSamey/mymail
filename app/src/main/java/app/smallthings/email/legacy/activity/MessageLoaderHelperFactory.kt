@@ -253,13 +253,13 @@ class MessageLoaderHelperFactory(
         trace: ReaderOpenQaTrace.Trace?,
         load: () -> LocalMessage,
     ): InitialRead {
-        val body = SelectedReaderBody(reference, generation)
+        val body = SelectedReaderBody(reference, generation, trace)
         return createSelectedReaderRead(reference, generation, preparation, trace, prepareBody = { message ->
             val account = accountManager.tryGetLoadedAccount(reference.accountId)
             val prepared = account != null && body.prepare(message, account, {
                 messageViewInfoExtractorFactory.create(messageReaderHtmlSettingsProvider.create())
             }) { preparation.isCurrent }
-            if (prepared) trace?.mark("selected-decode-prepared")
+            trace?.mark(if (prepared) "selected-decode-prepared" else "selected-decode-ineligible")
             prepared
         }, load = load).also { it.selectedBody = body }
     }
