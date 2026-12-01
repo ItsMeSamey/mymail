@@ -12,6 +12,7 @@ import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
 import app.smallthings.email.core.common.mail.html.HtmlSettings
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.legacy.LegacyUiRobolectricTest
+import app.smallthings.email.legacy.ui.messageview.SelectedReaderTheme
 import app.smallthings.email.legacy.ReaderTestApp
 import app.smallthings.email.legacy.UiFakeLegacyAccount
 import app.smallthings.email.legacy.controller.MessagingController
@@ -98,6 +99,20 @@ class SelectedReaderBodyTest : LegacyUiRobolectricTest() {
             assertThat(message.readerBodyStamp).isNotNull()
             Robolectric.buildActivity(FragmentActivity::class.java).setup().use { owner ->
                 val host = owner.get()
+                val window = checkNotNull(host.window.decorView.windowToken)
+                val captured = checkNotNull(read.selectedBody?.authoredInfoForProjection())
+                fun theme() = SelectedReaderTheme(reference, cache.currentGeneration(), trace).apply {
+                    capture(host, window, original = false)
+                }
+                val candidateTheme = theme()
+                worker.submit { candidateTheme.prepare(captured) }.get(5, TimeUnit.SECONDS)
+                val staleWindow = theme()
+                worker.submit { staleWindow.prepare(captured) }.get(5, TimeUnit.SECONDS)
+                assertThat(staleWindow.take(captured, android.os.Binder())).isNull()
+                val cancelled = theme()
+                cancelled.close()
+                cancelled.prepare(captured)
+                assertThat(cancelled.take(captured, window)).isNull()
                 val callbacks = mock<MessageLoaderHelper.MessageLoaderCallbacks>()
                 val loader = factory.createForMessageView(host, LoaderManager.getInstance(host), host.supportFragmentManager, callbacks)
                 loader.setIncludePlainText(false)
@@ -107,6 +122,10 @@ class SelectedReaderBodyTest : LegacyUiRobolectricTest() {
                     verify(callbacks).onMessageDataLoadFinished(message)
                     verify(callbacks).onMessageViewInfoLoadFinished(result.capture())
                 }
+                val projection = checkNotNull(candidateTheme.take(result.firstValue, window))
+                assertThat(projection.source).isSameInstanceAs(result.firstValue.text)
+                assertThat(projection.compactSource().contains("Deployment is ready")).isTrue()
+                assertThat(candidateTheme.take(result.firstValue, window)).isNull()
                 assertThat(result.firstValue.message).isSameInstanceAs(message)
                 assertThat(result.firstValue.text.contains("Deployment is ready")).isTrue()
                 assertThat(result.firstValue.text.contains("<table")).isTrue()

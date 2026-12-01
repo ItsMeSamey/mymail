@@ -24,9 +24,12 @@ internal class SelectedReaderBody(
         val body: BinaryMemoryBody,
         val policy: Any,
         val info: MessageViewInfo,
+        val authored: Boolean,
     )
 
     @Volatile private var ready: Ready? = null
+
+    fun authoredInfoForProjection(): MessageViewInfo? = ready?.takeIf { it.authored }?.info
 
     private fun eligible(message: LocalMessage, account: LegacyAccount): Boolean =
         generation == ReaderHtmlCache.shared.currentGeneration() && message.readerBodyStamp != null &&
@@ -51,7 +54,7 @@ internal class SelectedReaderBody(
         if (!isCurrent() || info.message !== message || (info.text?.length ?: return false) > 65_536 ||
             info.cryptoResultAnnotation != null ||
             !info.attachments.isNullOrEmpty() || policy != extractor.readerDisplayPolicy()) return false
-        ready = Ready(account, checkNotNull(message.readerBodyStamp), body, policy, info)
+        ready = Ready(account, checkNotNull(message.readerBodyStamp), body, policy, info, message.isMimeType("text/html"))
         return true
     }
 

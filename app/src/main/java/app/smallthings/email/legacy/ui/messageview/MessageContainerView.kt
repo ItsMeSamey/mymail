@@ -150,6 +150,10 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         }
     }
 
+    internal fun seedSelectedTheme(projection: app.smallthings.email.legacy.view.NativeReaderProjection) {
+        nativeBody?.seedPressedProjection(projection)
+    }
+
     internal fun mountRenderer(selectedRenderer: ((ReaderBodyPool, Context) -> NativeMessageBodyView?)? = null) {
         if (nativeBody != null) return
         val pool = ReaderBodyPool.from(context)

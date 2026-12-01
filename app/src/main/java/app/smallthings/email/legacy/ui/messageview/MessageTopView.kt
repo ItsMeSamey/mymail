@@ -663,6 +663,7 @@ class MessageTopView(
         viewAnimator.currentView === containerView && containerView.getChildAt(0) is MessageContainerView
 
     internal var readerQaTrace: ReaderOpenQaTrace.Trace? = null
+    internal var takeSelectedTheme: ((MessageViewInfo) -> app.smallthings.email.legacy.view.NativeReaderProjection?)? = null
 
 
     fun showMessage(account: LegacyAccount, messageViewInfo: MessageViewInfo) =
@@ -747,6 +748,9 @@ class MessageTopView(
         view.readerQaTrace = trace
         view.originalColors = originalColors
         view.readableOnly = readableOnly
+        if (!renderPlainFormat && !readableOnly && isSelectedReader()) {
+            takeSelectedTheme?.invoke(messageViewInfo)?.let(view::seedSelectedTheme)
+        }
         view.displayMessageViewContainer(
             messageViewInfo,
             renderPlainFormat,

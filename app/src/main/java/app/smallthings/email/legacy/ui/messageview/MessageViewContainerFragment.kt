@@ -99,6 +99,7 @@ class MessageViewContainerFragment : Fragment() {
     private val loaderFactory by lazy { GlobalContext.get().get<MessageLoaderHelperFactory>() }
     private var selectedPreparation: Pair<MessageReference, SelectedReaderPreparation>? = null
     private var selectedPreparationJob: Job? = null
+    private var selectedTheme: SelectedReaderTheme? = null
     private var pressedDocumentJob: Job? = null
     internal var pressedRenderer: PressedReaderDocument? = null
         private set
@@ -123,6 +124,8 @@ class MessageViewContainerFragment : Fragment() {
         val trace = ReaderOpenQaTrace.takeSelection()
         tracedSelection = trace?.let { reference to it }
         val generation = ReaderHtmlCache.shared.currentGeneration()
+        val theme = SelectedReaderTheme(reference, generation, trace)
+        selectedTheme = theme
         lateinit var read: InitialRead
         read = loaderFactory.selectedReaderRead(
             reference, generation, preparation, trace,
@@ -147,6 +150,7 @@ class MessageViewContainerFragment : Fragment() {
                 return@launch
             }
             ensureActive()
+            read.selectedBody?.authoredInfoForProjection()?.let(theme::prepare)
             try {
                 // Only the optional worker joins the gesture's bounded source. The authoritative
                 // InitialRead is already published to the page and never waits on this job.
@@ -165,7 +169,12 @@ class MessageViewContainerFragment : Fragment() {
         }.also { it.invokeOnCompletion { preparation.close() } }
     }
 
+    internal fun takeSelectedTheme(info: app.smallthings.email.legacy.mailstore.MessageViewInfo, window: android.os.IBinder?) =
+        selectedTheme?.take(info, window)
+
     private fun retireSelectedPreparation() {
+        selectedTheme?.close()
+        selectedTheme = null
         // A claimed read belongs to the resident page loader across selection or background changes.
         initialRead?.second?.cancel(false)
         initialRead = null
@@ -522,6 +531,14 @@ class MessageViewContainerFragment : Fragment() {
 
     override fun onAttach(context: Context) {
         super.onAttach(context)
+        selectedTheme?.let { theme ->
+            val activity = requireActivity()
+            val window = activity.window.decorView.windowToken
+            if (window != null && pressedRenderer?.hasLease != true) {
+                val choices = androidx.lifecycle.ViewModelProvider(activity)[ReaderColorChoices::class.java]
+                theme.capture(context, window, choices.usesOriginal(theme.reference))
+            }
+        }
 
         fragmentListener = try {
             context as MessageViewContainerListener

@@ -360,6 +360,9 @@ class MessageViewFragment :
     }
 
     private fun initializeMessageTopView(messageTopView: MessageTopView) {
+        messageTopView.takeSelectedTheme = { info ->
+            (parentFragment as? MessageViewContainerFragment)?.takeSelectedTheme(info, activity?.window?.decorView?.windowToken)
+        }
         messageTopView.onImageConsentMenuChanged = ::invalidateMenu
         messageTopView.onFooterNavigation = ::onFooterNavigation
         messageTopView.setCompactActions(usesFullscreenReaderToolbar())
