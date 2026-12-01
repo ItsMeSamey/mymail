@@ -264,7 +264,10 @@ class MessageViewFragment :
             callback = messageLoaderCallbacks,
         )
 
-        setFragmentResultListener(MessageDetailsFragment.FRAGMENT_RESULT_KEY, ::onMessageDetailsResult)
+        setFragmentResultListener(MessageDetailsFragment.resultKey(messageReference), ::onMessageDetailsResult)
+        // An already queued legacy result has no originating account, folder or UID.
+        // A still-open Details sheet keeps its reference in its arguments and publishes on the scoped key.
+        if (savedInstanceState != null) parentFragmentManager.clearFragmentResult(MessageDetailsFragment.LEGACY_RESULT_KEY)
     }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? {
@@ -2157,6 +2160,8 @@ class MessageViewFragment :
     }
 
     private fun onMessageDetailsResult(requestKey: String, result: Bundle) {
+        val pager = parentFragment as? MessageViewContainerFragment
+        if (pager != null && (!pager.isActive || pager.messageReference != messageReference)) return
         when (val action = result.getString(MessageDetailsFragment.RESULT_ACTION)) {
             MessageDetailsFragment.ACTION_SEARCH_KEYS -> {
                 messageCryptoPresenter.onClickSearchKey()

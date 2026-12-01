@@ -36,6 +36,15 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import app.smallthings.email.legacy.ui.messagedetails.CryptoDetails
+import app.smallthings.email.legacy.ui.messagedetails.MessageDetailEvent
+import app.smallthings.email.legacy.ui.messagedetails.MessageDetailsAppearance
+import app.smallthings.email.legacy.ui.messagedetails.MessageDetailsFragment
+import app.smallthings.email.legacy.ui.messagedetails.MessageDetailsState
+import app.smallthings.email.legacy.ui.messagedetails.MessageDetailsUi
+import app.smallthings.email.legacy.ui.messagedetails.MessageDetailsViewModel
+import app.smallthings.email.legacy.ui.messagedetails.Participant
+import app.smallthings.email.legacy.view.MessageCryptoDisplayStatus
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.android.R as ThemeR
@@ -372,6 +381,152 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         } finally {
             page.retireSwipeDocument()
             owner.registry.currentState = Lifecycle.State.DESTROYED
+        }
+    }
+
+    @Test
+    fun detailsWarningReturnsOnlyToTheSelectedAccountAfterNavigatingBackFromItsNeighbor() = exercise {
+        val theme = app.smallthings.email.android.provider.TbThemeProvider()
+        host.setTheme(theme.appThemeResourceId)
+        host.window.decorView.context.setTheme(theme.appThemeResourceId)
+        assertTrue(host.window.decorView.context.theme.resolveAttribute(R.attr.openpgp_grey, android.util.TypedValue(), true))
+        val otherAccount = UiFakeLegacyAccount.create(id = AccountIdFactory.create(), name = "Other mailbox")
+        val accounts = org.koin.core.context.GlobalContext.get().get<LegacyAccountManager>()
+        whenever(accounts.findById(otherAccount.id)).thenReturn(otherAccount)
+        whenever(accounts.tryGetLoadedAccount(otherAccount.id)).thenReturn(otherAccount)
+        val firstRow = indexedForecastRow().copy(displayName = "First sender", fromAddress = Address("first@example.invalid", "First sender"))
+        val otherRow = firstRow.copy(account = otherAccount, displayName = "Other sender", uniqueId = 43L,
+            fromAddress = Address("other@example.invalid", "Other sender"))
+        assertEquals(firstRow.messageUid, otherRow.messageUid)
+        assertFalse(firstRow.messageReference == otherRow.messageReference)
+        val list = androidx.lifecycle.MutableLiveData(MessageListInfo(listOf(firstRow, otherRow), false, false, false, false))
+        val mailbox = mock<app.smallthings.email.legacy.ui.messagelist.MessageListViewModel>()
+        whenever(mailbox.getMessageListLiveData()).thenReturn(list)
+
+        val details = mock<MessageDetailsViewModel>()
+        val effects = kotlinx.coroutines.flow.MutableSharedFlow<MessageDetailEvent>(extraBufferCapacity = 1)
+        val state = MutableStateFlow<MessageDetailsState>(MessageDetailsState.Loading)
+        whenever(details.uiEvents).thenReturn(effects)
+        whenever(details.uiState).thenReturn(state)
+        org.mockito.kotlin.doAnswer { call ->
+            val item = listOf(firstRow, otherRow).single { it.messageReference == call.getArgument<MessageReference>(0) }
+            val address = requireNotNull(item.fromAddress)
+            state.value = MessageDetailsState.DataLoaded(MessageDetailsAppearance(false, true),
+                MessageDetailsUi("Synthetic date", CryptoDetails(MessageCryptoDisplayStatus.UNENCRYPTED_SIGN_INSECURE, true),
+                    listOf(Participant(item.displayName, address.address, null)), emptyList(), emptyList(), emptyList(),
+                    emptyList(), emptyList(), null))
+            Unit
+        }.whenever(details).initialize(any())
+        org.mockito.kotlin.doAnswer { assertTrue(effects.tryEmit(MessageDetailEvent.ShowCryptoWarning)) }.whenever(details).onCryptoStatusClicked()
+        loadKoinModules(module {
+            viewModel<MessageDetailsViewModel> { details }
+            single<app.smallthings.email.legacy.controller.MessagingController> { mock() }
+            single<ContactPictureLoader> { mock() }
+            single<ThemeProvider> { theme }
+        })
+
+        val slot = FrameLayout(host).apply { id = View.generateViewId() }
+        host.setContentView(slot)
+        val parent = MessageViewContainerFragment.newInstance(reference, true)
+        parent.setViewModel(mailbox)
+        host.supportFragmentManager.beginTransaction().add(slot.id, parent).commitNow()
+        parent.isActive = true
+        fun traverse(view: View) {
+            advance(64)
+            view.measure(View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY))
+            view.layout(0, 0, 800, 1000)
+            advance(64)
+        }
+        traverse(slot)
+        val fm = parent.childFragmentManager
+        val first = fm.findFragmentByTag("f42") as MessageViewFragment
+        assertTrue(parent.showNextMessage())
+        traverse(slot)
+        val other = fm.findFragmentByTag("f43") as MessageViewFragment
+        assertEquals(otherRow.messageReference, parent.messageReference)
+        assertTrue(parent.showPreviousMessage())
+        traverse(slot)
+        assertSame(first, fm.findFragmentByTag("f42"))
+        assertSame(other, fm.findFragmentByTag("f43"))
+        assertEquals(reference, parent.messageReference)
+        assertTrue(first.isResumed)
+        assertFalse(other.isResumed)
+        val currentCrypto = mock<MessageCryptoPresenter>()
+        val neighborCrypto = mock<MessageCryptoPresenter>()
+        ReflectionHelpers.setField(first, "messageCryptoPresenter", currentCrypto)
+        ReflectionHelpers.setField(other, "messageCryptoPresenter", neighborCrypto)
+        whenever(localMessage.makeMessageReference()).thenReturn(reference)
+        whenever(localMessage.databaseId).thenReturn(firstRow.databaseId)
+        whenever(localMessage.from).thenReturn(arrayOf(requireNotNull(firstRow.fromAddress)))
+        for (kind in listOf(Message.RecipientType.TO, Message.RecipientType.CC, Message.RecipientType.BCC)) {
+            whenever(localMessage.getRecipients(kind)).thenReturn(emptyArray())
+        }
+        whenever(localMessage.replyTo).thenReturn(emptyArray())
+        whenever(localMessage.getHeader(any())).thenReturn(emptyArray())
+        whenever(localMessage.sentDate).thenReturn(Date(1_700_000_000_000L))
+        val callbacks = ReflectionHelpers.getField<MessageLoaderHelper.MessageLoaderCallbacks>(first, "messageLoaderCallbacks")
+        callbacks.onMessageDataLoadFinished(localMessage)
+        val header = first.requireView().findViewById<View>(R.id.participants_container)
+        assertTrue(header.isShown && header.isEnabled && header.performClick())
+        fm.executePendingTransactions()
+        val sheet = fm.findFragmentByTag("message_details") as MessageDetailsFragment
+        verify(details).initialize(reference)
+        val sheetView = sheet.requireDialog().window!!.decorView
+        traverse(sheetView)
+        val labels = (sheetView as ViewGroup).descendants.filterIsInstance<TextView>().map { it.text.toString() }.toList()
+        assertTrue("Selected sender missing from Details: $labels", labels.any { it.contains("First sender") })
+        assertFalse(labels.any { it.contains("Other sender") })
+        val title = sheetView.findViewById<TextView>(R.id.crypto_status_title)
+        val rows = sheetView.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.message_details_list)
+        val action = requireNotNull(rows.findContainingItemView(title))
+        assertTrue(action.isShown && action.performClick())
+        advance(64)
+        verify(details).onCryptoStatusClicked()
+        verify(neighborCrypto, never()).onClickShowCryptoWarningDetails()
+        verify(currentCrypto).onClickShowCryptoWarningDetails()
+    }
+
+    @Test
+    fun restoredDetailsDropsAnUnownedLegacyActionAndDeliversTheMatchingScopedResultOnce() = exercise {
+        val theme = app.smallthings.email.android.provider.TbThemeProvider()
+        loadKoinModules(module { single<ThemeProvider> { theme } })
+        val fm = host.supportFragmentManager
+        val otherReference = reference.copy(accountId = AccountIdFactory.create())
+        val other = MessageViewFragment.newInstance(otherReference, false)
+        fm.beginTransaction().add(other, "different-account").setMaxLifecycle(other, Lifecycle.State.CREATED).commitNow()
+        reader.setMenuVisibility(false)
+        other.setMenuVisibility(true)
+        // Neither page is STARTED. The pre-upgrade action has no way to say which account opened it.
+        fun action(value: String) = Bundle().apply { putString(MessageDetailsFragment.RESULT_ACTION, value) }
+        fm.setFragmentResult(MessageDetailsFragment.LEGACY_RESULT_KEY, action(MessageDetailsFragment.ACTION_SEARCH_KEYS))
+        fm.setFragmentResult(MessageDetailsFragment.resultKey(otherReference), action(MessageDetailsFragment.ACTION_SHOW_WARNING))
+        val saved = Bundle()
+        ReflectionHelpers.setField(reader, "mView", null)
+        activityController.pause().saveInstanceState(saved).stop()
+
+        Robolectric.buildActivity(Host::class.java).create(saved).use { recreated ->
+            val restored = recreated.get().supportFragmentManager
+            val originalPage = restored.findFragmentByTag("reader") as MessageViewFragment
+            val selectedPage = restored.findFragmentByTag("different-account") as MessageViewFragment
+            assertEquals(reference, originalPage.messageReference)
+            assertEquals(otherReference, selectedPage.messageReference)
+            val originalCrypto = mock<MessageCryptoPresenter>()
+            val selectedCrypto = mock<MessageCryptoPresenter>()
+            ReflectionHelpers.setField(originalPage, "messageCryptoPresenter", originalCrypto)
+            ReflectionHelpers.setField(selectedPage, "messageCryptoPresenter", selectedCrypto)
+            recreated.start().resume().visible()
+            restored.beginTransaction().setMaxLifecycle(originalPage, Lifecycle.State.STARTED)
+                .setMaxLifecycle(selectedPage, Lifecycle.State.STARTED).commitNow()
+            advance(32)
+            verify(originalCrypto, never()).onClickSearchKey()
+            verify(selectedCrypto, never()).onClickSearchKey()
+            verify(originalCrypto, never()).onClickShowCryptoWarningDetails()
+            verify(selectedCrypto).onClickShowCryptoWarningDetails()
+            recreated.pause().stop().restart().start().resume()
+            advance(32)
+            verify(selectedCrypto).onClickShowCryptoWarningDetails()
+            verify(selectedCrypto, never()).onClickSearchKey()
         }
     }
 

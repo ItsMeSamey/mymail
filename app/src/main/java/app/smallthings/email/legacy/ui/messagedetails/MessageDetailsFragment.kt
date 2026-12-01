@@ -355,19 +355,21 @@ class MessageDetailsFragment : DialogFragment() {
     }
 
     private fun searchCryptoKeys() {
-        setFragmentResult(FRAGMENT_RESULT_KEY, Bundle().apply { putString(RESULT_ACTION, ACTION_SEARCH_KEYS) })
+        setFragmentResult(resultKey(messageReference), Bundle().apply { putString(RESULT_ACTION, ACTION_SEARCH_KEYS) })
         dismissAllowingStateLoss()
     }
 
     private fun showCryptoWarning() {
-        setFragmentResult(FRAGMENT_RESULT_KEY, Bundle().apply { putString(RESULT_ACTION, ACTION_SHOW_WARNING) })
+        setFragmentResult(resultKey(messageReference), Bundle().apply { putString(RESULT_ACTION, ACTION_SHOW_WARNING) })
         dismissAllowingStateLoss()
     }
 
     companion object {
         private const val ARG_REFERENCE = "reference"
 
-        const val FRAGMENT_RESULT_KEY = "messageDetailsResult"
+        internal const val LEGACY_RESULT_KEY = "messageDetailsResult"
+        internal fun resultKey(reference: MessageReference): String = "$LEGACY_RESULT_KEY/${reference.toIdentityString()}"
+
         const val RESULT_ACTION = "action"
         const val ACTION_SEARCH_KEYS = "search_keys"
         const val ACTION_SHOW_WARNING = "show_warning"
