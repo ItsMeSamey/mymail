@@ -12,7 +12,6 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import app.smallthings.email.core.android.common.view.prepareReaderWebViewBackgroundTasks
 import app.smallthings.email.core.ui.navigation.NativeRouteMotion
 import app.smallthings.email.core.ui.theme.manager.ThemeManager
 import app.smallthings.email.legacy.LegacyUiRobolectricTest
@@ -57,13 +56,7 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
             single<AppLanguageManager> { mock() }
             single<ThemeManager> { theme }
         })
-        val facade = Class.forName("app.smallthings.email.core.android.common.view.WebViewExtensionsKt")
-        var backgroundRequests = 0
-        val observeRequest = org.mockito.stubbing.Answer<Any?> { invocation ->
-            if (invocation.method.name == "prepareReaderWebViewBackgroundTasks") backgroundRequests++
-            null
-        }
-        org.mockito.Mockito.mockStatic(facade, observeRequest).use { requests ->
+        org.mockito.Mockito.mockStatic(androidx.webkit.WebViewCompat::class.java).use { requests ->
             val other = Robolectric.buildActivity(NonReaderHost::class.java).get()
             assertSame(reachedWindowSetup, runCatching { other.enterCreate() }.exceptionOrNull())
             requests.verifyNoInteractions()
@@ -72,12 +65,10 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
                 val home = Robolectric.buildActivity(Home::class.java).get()
                 requests.verifyNoInteractions()
                 assertSame(reachedWindowSetup, runCatching { home.onCreate(savedState) }.exceptionOrNull())
-                assertEquals(0, backgroundRequests)
                 requests.verifyNoInteractions()
                 requests.verifyNoMoreInteractions()
                 assertNull(ReflectionHelpers.getField<ReaderBodyPool?>(home, "ownedReaderPool"))
                 requests.clearInvocations()
-                backgroundRequests = 0
             }
         }
     }
@@ -98,7 +89,7 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
         assertTrue(home.queueIfIdle())
         home.drainQueuedWarmup()
         val warmed = checkNotNull(home.spare(pool))
-        assertSame(warmed, pool.acquire(home).also { it.destroy() })
+        assertSame(warmed, pool.acquire(home).also(pool::release))
     }
 
     @Test fun singlePaneListWarmsAndExistingSpareCanServeSplitReader() = fixture { home, pool ->
@@ -114,7 +105,7 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
         try {
             assertSame(warmed, acquired)
         } finally {
-            acquired.destroy()
+            pool.release(acquired)
         }
     }
 

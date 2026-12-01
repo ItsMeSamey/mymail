@@ -112,7 +112,6 @@
             android:visibility="invisible"
             />
 
-        <include layout="@layout/reader_reset_host" />
 
     </RelativeLayout>
 

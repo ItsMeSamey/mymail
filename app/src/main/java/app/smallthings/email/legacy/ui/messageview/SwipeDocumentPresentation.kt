@@ -2,7 +2,6 @@ package app.smallthings.email.legacy.ui.messageview
 
 import app.smallthings.email.legacy.activity.MessageLoaderHelperFactory.NeighborDocument
 import kotlinx.coroutines.CancellationException
-import android.os.IBinder
 import android.view.View
 import android.widget.FrameLayout
 import app.smallthings.email.android.R
@@ -84,9 +83,7 @@ internal class SwipeDocumentPresentation(
         renderer.visibility = View.INVISIBLE
     }
 
-    private data class FencedLayout(val window: IBinder, val attachmentCount: Int, val width: Int)
-    private var stagedUrl: Long? = null
-    private var fencedLayout: FencedLayout? = null
+    private var stagedTicket: Long? = null
     private var pendingReveal: (() -> Unit)? = null
 
     fun revealAfterFreshFence(current: () -> Boolean, deferred: () -> Unit) {
@@ -95,14 +92,13 @@ internal class SwipeDocumentPresentation(
             deferred()
             return
         }
-        val url = stagedUrl ?: run {
+        val ticket = stagedTicket ?: run {
             pendingReveal = { revealAfterFreshFence(current, deferred) }
             return
         }
         renderer.afterPreviewLayout {
                 if (!released && !nativeFeedbackShown && current() && renderer.parent === slot &&
-                    renderer.committedPreview == url) {
-                    fencedLayout = currentFencedLayout()
+                    renderer.committedPreview == ticket) {
                     slot.findViewById<View>(R.id.reader_pending_body_cover).visibility = View.INVISIBLE
                     renderer.visibility = View.VISIBLE
                 } else if (!released && !nativeFeedbackShown) deferred()
@@ -128,21 +124,18 @@ internal class SwipeDocumentPresentation(
         renderer.configure(config.createForMessageView())
         renderer.isFocusable = false
         renderer.isLongClickable = false
-        renderer.setOnTouchListener { _, _ -> true }
         slot.addView(renderer, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, height))
         renderer.displayPreview(document) committed@{
             if (released || !current()) return@committed
-            val url = renderer.committedPreview ?: return@committed
+            val ticket = renderer.committedPreview ?: return@committed
             renderer.afterPreviewLayout {
                     if (!released && !nativeFeedbackShown && current() &&
-                        renderer.committedPreview == url
+                        renderer.committedPreview == ticket
                     ) {
-                        stagedUrl = url
+                        stagedTicket = ticket
                         if (ready != null && !ready()) {
-                            fencedLayout = null
                             changed?.invoke()
                         } else {
-                            fencedLayout = currentFencedLayout()
                             if (fenced == null) {
                                 slot.findViewById<View>(R.id.reader_pending_body_cover).visibility = View.INVISIBLE
                                 renderer.visibility = View.VISIBLE
@@ -156,22 +149,6 @@ internal class SwipeDocumentPresentation(
                     }
             }
         }
-    }
-
-    private fun currentFencedLayout(): FencedLayout? {
-        val window = renderer.windowToken ?: return null
-        if (renderer.parent !== slot || !renderer.isAttachedToWindow || !renderer.isLaidOut ||
-            renderer.isLayoutRequested || slot.isLayoutRequested || renderer.width <= 0 || renderer.height <= 0
-        ) return null
-        return FencedLayout(window, renderer.readerWindowAttachmentCount, renderer.width)
-    }
-
-    fun fencedWidth(window: IBinder?): Int {
-        val layout = fencedLayout ?: return 0
-        if (released || window !== layout.window || stagedUrl == null || renderer.committedPreview != stagedUrl ||
-            currentFencedLayout() != layout
-        ) return 0
-        return layout.width
     }
 
     fun takeForSelected(target: ReaderBodyPool): NativeMessageBodyView? {

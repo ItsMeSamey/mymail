@@ -1085,28 +1085,10 @@ class MessageViewFragment :
         if (accountManager.tryGetLoadedAccount(reference.accountId) !== owner.row.account) return null
 
         val preview = passiveBody ?: return null
-        val selectedView = view
-        val selectedWindow = selectedView?.windowToken
-        val width = preview.fencedWidth(selectedWindow)
-        val policy = owner.imagePolicy
-        fun canKeepDocument(): Boolean =
-            policy != null && !policy.hasExternalImages && policy.reference == reference &&
-                policy.databaseId == owner.row.databaseId && policy.messagePartId == owner.messagePartId &&
-                policy.generation == owner.generation && selectedView != null && view === selectedView &&
-                selectedView.isAttachedToWindow && selectedView.windowToken === selectedWindow && ownsSelection() &&
-                neighborFactory.currentPressedAccount(policy) === owner.row.account && info.rootPart === local &&
-                local.isMimeType("text/plain") && local.isSet(Flag.X_DOWNLOADED_FULL) && !local.isSet(Flag.DELETED) &&
-                !local.hasAttachments() && !info.hasExternalImages && info.extraText == null &&
-                info.extraAttachments.isNullOrEmpty() && info.attachmentResolver?.hasContentIds() != true
-
         val selectedRenderer = preview.takeForSelected(pool) ?: return null
         passiveBody = null
         retireSwipeDocument()
-        val adopted = if (width > 0) {
-            pool.adoptReady(context, selectedRenderer, width, ::canKeepDocument)
-        } else {
-            pool.adoptReady(context, selectedRenderer)
-        }
+        val adopted = pool.adoptReady(context, selectedRenderer)
         return adopted ?: run {
             pool.release(selectedRenderer)
             null
@@ -1738,10 +1720,8 @@ class MessageViewFragment :
                             pool,
                             context,
                             messageViewInfo,
-                            currentAccount = neighborFactory::currentPressedAccount,
                             selected = { view != null && message === messageViewInfo.message &&
                                 messageReference == press.reference && messageTopView.isSelectedReader() },
-                            usesReaderHtml = { !messageTopView.renderPlainFormat },
                             finalParent = messageTopView.preparedParent(press),
                         ).also { if (it == null) selectedContainer.releasePressedRenderer(press) }
                     }

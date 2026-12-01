@@ -37,7 +37,6 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.Lifecycle
 import androidx.recyclerview.widget.RecyclerView
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
-import app.smallthings.email.core.android.common.view.prepareReaderWebViewBackgroundTasks
 import app.smallthings.email.core.ui.navigation.NativeRouteMotion
 import app.smallthings.email.legacy.ui.base.extensions.withRouteMotion
 import app.smallthings.email.compat.core.android.common.compat.BundleCompat
@@ -242,7 +241,6 @@ open class MessageHomeActivity :
 
     @Suppress("ReturnCount")
     public override fun onCreate(savedInstanceState: Bundle?) {
-        prepareReaderWebViewBackgroundTasks(applicationContext)
         super.onCreate(savedInstanceState)
 
         if (useSplitView()) {
@@ -936,7 +934,7 @@ open class MessageHomeActivity :
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
-            // A provider reply or an already queued idle callback must not recreate a discarded spare.
+            // An already queued idle callback must not recreate a discarded spare.
             stopObservingReaderWarmup()
             readerWarmup = ReaderWarmup.TRIMMED
             ownedReaderPool?.trim()

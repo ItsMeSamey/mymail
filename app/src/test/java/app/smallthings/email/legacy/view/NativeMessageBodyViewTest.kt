@@ -1,0 +1,74 @@
+package app.smallthings.email.legacy.view
+
+import android.app.Activity
+import app.smallthings.email.core.android.testing.RobolectricTest
+import org.junit.Assert.*
+import org.junit.Test
+import org.robolectric.Robolectric
+import org.robolectric.util.ReflectionHelpers
+import org.smallthingz.blitz.MessageBodyView
+
+/** Observe the actual Java request and drive its worker completion from the test thread. */
+internal class NativeBodySubmission(private val request: Any) {
+    val html: String get() = ReflectionHelpers.getField(request, "html")
+    val inline: MessageBodyView.ImageProvider? get() = ReflectionHelpers.getField(request, "inline")
+    val remote: MessageBodyView.ImageProvider? get() = ReflectionHelpers.getField(request, "remote")
+
+    fun finish(error: Throwable? = null) {
+        val listener = ReflectionHelpers.getField<MessageBodyView.RenderListener?>(request, "listener")
+        listener?.onFinished(error)
+    }
+
+    override fun equals(other: Any?) = other is NativeBodySubmission && other.request === request
+    override fun hashCode() = System.identityHashCode(request)
+}
+
+internal fun NativeMessageBodyView.submission() =
+    ReflectionHelpers.getField<Any?>(this, "message")?.let(::NativeBodySubmission)
+
+internal val NativeMessageBodyView.allowsPictures: Boolean
+    get() = ReflectionHelpers.getField(this, "picturesAllowed")
+
+class NativeMessageBodyViewTest : RobolectricTest() {
+    @Test fun previewOwnsNeitherProviderAndRetirementRejectsLateCompletion() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { activity ->
+            val body = NativeMessageBodyView(activity.get())
+            var completions = 0
+            body.displayPreview("<b>first</b>") { completions++ }
+            val first = checkNotNull(body.submission())
+            assertNull(first.inline)
+            assertNull(first.remote)
+            assertFalse(body.allowsPictures)
+            body.displayPreview("<b>second</b>") { completions++ }
+            first.finish()
+            assertNull(body.committedPreview)
+            assertEquals(0, completions)
+            val second = checkNotNull(body.submission())
+            second.finish()
+            assertNotNull(body.committedPreview)
+            assertEquals(1, completions)
+            body.retire()
+            second.finish()
+            assertNull(body.submission())
+            assertFalse(body.hasPreview)
+            assertNull(body.committedPreview)
+            assertEquals(1, completions)
+        }
+    }
+
+    @Test fun grantingImagesPreservesTheDocumentAndNeverGrantsTheNextMessage() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { activity ->
+            val body = NativeMessageBodyView(activity.get())
+            body.display("first", null, { null }, false) {}
+            val first = body.submission()
+            body.showPictures()
+            body.showPictures()
+            assertTrue(body.allowsPictures)
+            assertEquals(first, body.submission())
+            body.display("second", null, { null }, false) {}
+            assertFalse(body.allowsPictures)
+            assertEquals("second", body.submission()?.html)
+            body.retire()
+        }
+    }
+}

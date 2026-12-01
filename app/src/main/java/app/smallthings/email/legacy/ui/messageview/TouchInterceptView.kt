@@ -6,7 +6,6 @@ import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
-import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.ScrollView
 import androidx.recyclerview.widget.RecyclerView
@@ -19,8 +18,8 @@ import kotlin.math.absoluteValue
  * handled by [R.id.message_scrollview] or [R.id.message_content].
  *
  * We allow the view pager to listen to touch events until we know it's a gesture that will be handled by the scroll
- * view or the web view.
- * If we instead hid events from the view pager until we knew the scroll view or the web view don't want to handle the
+ * view or the message body.
+ * If we instead hid events from the view pager until we knew the scroll view or the message body don't want to handle the
  * gesture, we'd risk minimal fling gestures ([MotionEvent.ACTION_DOWN], [MotionEvent.ACTION_MOVE],
  * [MotionEvent.ACTION_UP]) not working because the single [MotionEvent.ACTION_MOVE] event would be invisible to the
  * view pager.
@@ -34,12 +33,12 @@ class TouchInterceptView(context: Context, attrs: AttributeSet?) : FrameLayout(c
     private val rootLocation = IntArray(2)
     private var gesturePage: View? = null
     private var gestureScroll: ScrollView? = null
-    private var gestureWeb: WebView? = null
-    private var webParent: View? = null
+    private var gestureBody: View? = null
+    private var bodyParent: View? = null
     internal var onHorizontalIntent: ((Int) -> Unit)? = null
     internal var onHorizontalEnd: ((Boolean) -> Unit)? = null
     private var intentDirection = 0
-    private var startedOnWeb = false
+    private var startedOnBody = false
     private lateinit var pager: ViewPager2
 
     override fun onFinishInflate() {
@@ -52,18 +51,18 @@ class TouchInterceptView(context: Context, attrs: AttributeSet?) : FrameLayout(c
         val pages = pager.getChildAt(0) as? RecyclerView ?: return
         val page = pages.findViewHolderForAdapterPosition(pager.currentItem)?.itemView ?: return
         val scroll = page.findViewById<ScrollView>(R.id.message_scrollview) ?: return
-        val web = scroll.findViewById<WebView>(R.id.message_content)
+        val body = scroll.findViewById<View>(R.id.message_content)
         gesturePage = page
         gestureScroll = scroll
-        gestureWeb = web
-        webParent = web?.parent as? View
-        startedOnWeb = web != null && hitsVisibleBody(web, event.rawX, event.rawY)
+        gestureBody = body
+        bodyParent = body?.parent as? View
+        startedOnBody = body != null && hitsVisibleBody(body, event.rawX, event.rawY)
         initialX = event.x
         initialY = event.y
     }
 
-    internal fun hitsVisibleBody(web: WebView, screenX: Float, screenY: Float): Boolean {
-        if (!web.isShown || !web.getGlobalVisibleRect(hitRect)) return false
+    internal fun hitsVisibleBody(body: View, screenX: Float, screenY: Float): Boolean {
+        if (!body.isShown || !body.getGlobalVisibleRect(hitRect)) return false
         // getGlobalVisibleRect clips through the pager/scroll ancestors in the root view's coordinates.
         rootView.getLocationOnScreen(rootLocation)
         val x = screenX - rootLocation[0]
@@ -75,9 +74,9 @@ class TouchInterceptView(context: Context, attrs: AttributeSet?) : FrameLayout(c
         intentDirection = 0
         gesturePage = null
         gestureScroll = null
-        gestureWeb = null
-        webParent = null
-        startedOnWeb = false
+        gestureBody = null
+        bodyParent = null
+        startedOnBody = false
     }
 
     override fun onDetachedFromWindow() {
@@ -108,7 +107,7 @@ class TouchInterceptView(context: Context, attrs: AttributeSet?) : FrameLayout(c
             return
         }
         val scrollView = gestureScroll ?: return
-        val webView = gestureWeb?.takeIf { it.parent === webParent && it.isAttachedToWindow }
+        val webView = gestureBody?.takeIf { it.parent === bodyParent && it.isAttachedToWindow }
         val scrollViewParent = scrollView.parent ?: return
 
         when (event.actionMasked) {
@@ -133,7 +132,7 @@ class TouchInterceptView(context: Context, attrs: AttributeSet?) : FrameLayout(c
                     scrollViewParent.requestDisallowInterceptTouchEvent(true)
                 } else if (absoluteDeltaX > touchSlop &&
                     absoluteDeltaX > absoluteDeltaY &&
-                    startedOnWeb && webView?.canScrollHorizontally(deltaX.toInt()) == true
+                    startedOnBody && webView?.canScrollHorizontally(deltaX.toInt()) == true
                 ) {
                     scrollViewParent.requestDisallowInterceptTouchEvent(true)
                 } else if (event.pointerCount == 1 && absoluteDeltaX > touchSlop && absoluteDeltaX > absoluteDeltaY) {

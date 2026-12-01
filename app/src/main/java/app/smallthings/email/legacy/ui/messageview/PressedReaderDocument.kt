@@ -27,7 +27,6 @@ internal class PressedReaderDocument(
     private var policy: PreparedReaderImagePolicy? = null
     private var closed = false
     private var earlyBody: MessageContainerView? = null
-    private var listWidth = 0
     private var onEarlyRetired: (() -> Unit)? = null
     val hasLease: Boolean get() = renderer != null
 
@@ -72,7 +71,6 @@ internal class PressedReaderDocument(
 
         val previous = view.parent as? ViewGroup ?: return false
         val body = build(view.committedPreview == null)
-        listWidth = view.width
         earlyBody = body
         onEarlyRetired = { retired(body) }
         return try {
@@ -93,38 +91,17 @@ internal class PressedReaderDocument(
         target: ReaderBodyPool,
         context: Context,
         info: MessageViewInfo,
-        currentAccount: (PreparedReaderImagePolicy) -> LegacyAccount?,
         selected: () -> Boolean,
-        usesReaderHtml: () -> Boolean,
-    ): NativeMessageBodyView? = takeSelected(target, context, info, currentAccount, selected, usesReaderHtml, null)
-
-    fun takeSelected(
-        target: ReaderBodyPool,
-        context: Context,
-        info: MessageViewInfo,
-        currentAccount: (PreparedReaderImagePolicy) -> LegacyAccount?,
-        selected: () -> Boolean,
-        usesReaderHtml: () -> Boolean,
-        finalParent: MessageContainerView?,
+        finalParent: MessageContainerView? = null,
     ): NativeMessageBodyView? {
-        val source = policy ?: return null
         val message = info.message as? LocalMessage ?: return null
         if (target !== pool || ReaderBodyPool.from(context) !== pool || pool.pressedDocument !== this ||
             pool.pressEpoch != poolEpoch || !selected() || !sameRoute(message)) return null
 
-        // The exact selected route can reuse its renderer for a fresh navigation even when the
-        // prepared document is no longer authoritative. Promotion has stricter admission.
-        fun canKeepDocument() = pool.pressEpoch == poolEpoch && selected() && sameRoute(message) &&
-            usesReaderHtml() && currentAccount(source) === row.account && info.rootPart === message &&
-            message.isMimeType("text/plain") && !info.isMessageIncomplete && info.cryptoResultAnnotation == null &&
-            info.extraText == null && info.attachments.isNullOrEmpty() && info.extraAttachments.isNullOrEmpty() &&
-            !info.hasExternalImages && message.databaseId == row.databaseId && message.messagePartId == source.messagePartId &&
-            ReaderHtmlCache.shared.currentGeneration() == generation
-
         val body = earlyBody
         val earlyView = renderer
         if (body != null && body === finalParent && earlyView != null && earlyView.parent === body && body.context === context) {
-            val adopted = pool.adoptPressed(context, earlyView, listWidth, ::canKeepDocument, body) ?: return null
+            val adopted = pool.adoptReady(context, earlyView, body) ?: return null
             closed = true
             pool.pressedDocument = null
             renderer = null
@@ -133,9 +110,8 @@ internal class PressedReaderDocument(
             adopted.isFocusable = true
             return adopted
         }
-        val stagedWidth = renderer?.takeIf { it.isAttachedToWindow && it.isLaidOut && !it.isLayoutRequested }?.width ?: 0
         val view = detach() ?: return null
-        val adopted = pool.adoptReady(context, view, stagedWidth, ::canKeepDocument)
+        val adopted = pool.adoptReady(context, view)
         if (adopted == null) pool.release(view)
         return adopted
     }
