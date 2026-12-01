@@ -341,7 +341,7 @@ class MailRendererInteractionTest {
         return bounds
     }
 
-    private fun projectedFixture(color: Int, background: Int, icons: Int = 1): ByteArray {
+    internal fun projectedFixture(color: Int, background: Int, icons: Int = 1, title: String = "Tuesday · 東京 · שלום. Your current itinerary includes ", leadImage: String = "cid:boarding"): ByteArray {
         fun DataOutputStream.utf8(value: String) {
             val bytes = value.toByteArray()
             writeInt(bytes.size)
@@ -360,7 +360,7 @@ class MailRendererInteractionTest {
                 listOf(16f, 400f, Float.NaN, 0f, 0f, 0f, 0f, 12f, 12f, 12f, 12f, Float.NaN,
                     Float.NaN, 0f).forEach(::writeFloat)
                 writeShort(4 + icons)
-                text("Tuesday · 東京 · שלום. Your current itinerary includes ")
+                text(title)
                 writeByte(0x90 or ViewTree.INLINE); writeByte(8)
                 utf8("https://example.invalid/itinerary"); writeByte(0); writeShort(1); text("platform details")
                 text(". Arrive with your ")
@@ -376,7 +376,7 @@ class MailRendererInteractionTest {
         return ByteArrayOutputStream().also { output ->
             DataOutputStream(output).use {
                 it.writeByte(2); it.writeInt(5 + body.size()); body.writeTo(it)
-                it.writeShort(0); it.writeShort(icons); it.utf8("cid:boarding")
+                it.writeShort(0); it.writeShort(icons); it.utf8(leadImage)
                 for (id in 2..icons) it.utf8("cid:stop-" + id.toString().padStart(2, '0'))
             }
         }.toByteArray()
