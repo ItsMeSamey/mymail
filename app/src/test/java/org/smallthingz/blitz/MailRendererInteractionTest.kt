@@ -92,6 +92,43 @@ class MailRendererInteractionTest {
         }
     }
 
+    @Test fun nestedSingleColumnNeedsAnIntrinsicProbeOnlyWhenItsTableCanShrinkWrap() {
+        val wire = checkNotNull(javaClass.getResourceAsStream("/reader/full-width-columns.bin")).use { it.readBytes() }
+        val document = EmailHtmlView.Document(ViewTree.read(wire), 320, "")
+        Robolectric.buildActivity(Activity::class.java).setup().use { owner ->
+            for (mode in listOf(View.MeasureSpec.EXACTLY, View.MeasureSpec.AT_MOST)) {
+                val view = EmailHtmlView(owner.get())
+                owner.get().setContentView(view)
+                view.setDocument(document, emptyMap())
+                val table = view.descendants.filterIsInstance<TableLayout>().first()
+                val row = table.getChildAt(0) as TableRow
+                val cell = row.getChildAt(0) as ViewGroup
+                var reachedIntrinsicProbe = false
+                var reachedFinalMeasure = false
+                cell.addView(object : View(owner.get()) {
+                    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                        // TableRow.getColumnsWidths() probes single-span cells before real row measurement.
+                        if (Throwable().stackTrace.any { it.className == TableRow::class.java.name &&
+                                it.methodName.contains("getColumnsWidths") }) {
+                            reachedIntrinsicProbe = true
+                        } else {
+                            reachedFinalMeasure = true
+                        }
+                        setMeasuredDimension(0, 0)
+                    }
+                }, 0, 0)
+                view.measure(View.MeasureSpec.makeMeasureSpec(320, mode), View.MeasureSpec.UNSPECIFIED)
+                view.layout(0, 0, view.measuredWidth, view.measuredHeight)
+                assertThat(reachedIntrinsicProbe).isEqualTo(mode == View.MeasureSpec.AT_MOST)
+                assertThat(cell.width > 0 && cell.height > 0).isTrue()
+                if (mode == View.MeasureSpec.EXACTLY) {
+                    assertThat(reachedFinalMeasure).isTrue()
+                    assertThat(cell.width).isEqualTo(320)
+                }
+            }
+        }
+    }
+
     @Test fun nestedItineraryKeepsItsLiveTextLinksAndImageThroughRemeasure() {
         exercise(false, 1f, nested = true)
         val app = org.robolectric.RuntimeEnvironment.getApplication()
