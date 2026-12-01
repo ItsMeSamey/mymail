@@ -177,7 +177,8 @@ class MessageTopView(
     private var compactActions = false
     private val headerFontMetrics = Paint.FontMetricsInt()
     private var measuredFooterWidth = -1
-    private var measuredActionsHeight = 0
+    private var measuredActionStripHeight = 0
+    private var pendingRemainderHeight = -1
     private var footer: ReaderActionStrip? = null
     private var footerConsent: ImageConsent? = null
     private val footerAccountDispatcher = Dispatchers.IO
@@ -341,7 +342,7 @@ class MessageTopView(
         val exactWidth = MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY)
         if (width != measuredFooterWidth) {
             val mountedFooter = footer
-            val actionHeight = geometry.geometryPhase(
+            measuredActionStripHeight = geometry.geometryPhase(
                 if (mountedFooter == null) "reader-detached-action-strip-probe-start" else "reader-mounted-action-strip-probe-start",
                 if (mountedFooter == null) "reader-detached-action-strip-probe-complete" else "reader-mounted-action-strip-probe-complete",
             ) {
@@ -349,8 +350,13 @@ class MessageTopView(
                 probe.group.measure(exactWidth, natural)
                 probe.group.measuredHeight
             }
-            // Reserve possible MIME remainder at both stages without displaying an empty row.
-            val remainderHeight = geometry.geometryPhase(
+            measuredFooterWidth = width
+            pendingRemainderHeight = -1
+        }
+        val incomplete = footerBody?.info?.isMessageIncomplete
+        if (incomplete == null && pendingRemainderHeight < 0) {
+            // Until the MIME result arrives, account for a possible download action.
+            pendingRemainderHeight = geometry.geometryPhase(
                 "reader-detached-remainder-probe-start", "reader-detached-remainder-probe-complete",
             ) {
                 val remainder = LayoutInflater.from(context).inflate(R.layout.reader_download_remainder, this, false)
@@ -358,8 +364,6 @@ class MessageTopView(
                 remainder.measure(MeasureSpec.makeMeasureSpec((width - margin).coerceAtLeast(0), MeasureSpec.EXACTLY), natural)
                 remainder.measuredHeight
             }
-            measuredActionsHeight = actionHeight + remainderHeight
-            measuredFooterWidth = width
         }
         // The weighted scroll viewport measures the real header, including an expanded subject.
         geometry.geometryPhase("reader-parent-first-measure-start", "reader-parent-first-measure-complete") {
@@ -389,7 +393,12 @@ class MessageTopView(
         val headerRoom = maxOf(measuredHeader, titleRow + metadata + badgeRoom)
         val line = findViewById<TextView>(R.id.reader_pending_body_cover).lineHeight
         val minBody = maxOf((48 * resources.displayMetrics.density).toInt(), line * 3)
-        val show = height - measuredActionsHeight - headerRoom >= minBody
+        val remainderHeight = when (incomplete) {
+            true -> downloadRemainderButton?.measuredHeight ?: 0
+            false -> 0
+            null -> pendingRemainderHeight
+        }
+        val show = height - measuredActionStripHeight - remainderHeight - headerRoom >= minBody
         if (show != compactActions) {
             geometry.geometryPhase("reader-footer-placement-change-start", "reader-footer-placement-change-complete") {
                 setFooterPlacement(show)
