@@ -1,5 +1,11 @@
 package app.smallthings.email.android
 
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
+import android.print.PrintAttributes
+import android.print.pdf.PrintedPdfDocument
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
@@ -11,6 +17,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.smallthingz.blitz.EmailHtmlView
 import org.smallthingz.blitz.MessageBodyView
+import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class NativeMailBodyContractTest {
@@ -78,6 +85,61 @@ class NativeMailBodyContractTest {
             }
         }
         checkNotNull(result).getOrThrow()
+    }
+
+    @Test fun androidPdfWriterProducesAReadablePageWithMessageText() {
+        val attributes = PrintAttributes.Builder()
+            .setMediaSize(PrintAttributes.MediaSize.ISO_A5)
+            .setResolution(PrintAttributes.Resolution("pdf", "PDF", 300, 300))
+            .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+            .build()
+        val file = File.createTempFile("reader-print", ".pdf", context.cacheDir)
+        try {
+            val pdf = PrintedPdfDocument(context, attributes)
+            try {
+                val bounds = pdf.pageContentRect
+                val document = MessageBodyView.prepareForPrint(context, "<p>Invoice 42</p>",
+                    bounds.width(), bounds.height(), null, null)
+                var result: Result<Unit>? = null
+                instrumentation.runOnMainSync {
+                    result = runCatching {
+                        val view = EmailHtmlView(context)
+                        document.applyTo(view)
+                        view.measure(View.MeasureSpec.makeMeasureSpec(bounds.width(), View.MeasureSpec.EXACTLY),
+                            View.MeasureSpec.UNSPECIFIED)
+                        view.layout(0, 0, view.measuredWidth, view.measuredHeight)
+                        val page = pdf.startPage(0)
+                        try {
+                            page.canvas.drawColor(Color.WHITE)
+                            view.draw(page.canvas)
+                        } finally {
+                            pdf.finishPage(page)
+                        }
+                    }
+                }
+                checkNotNull(result).getOrThrow()
+                file.outputStream().use(pdf::writeTo)
+            } finally {
+                pdf.close()
+            }
+            PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)).use { renderer ->
+                assertEquals(1, renderer.pageCount)
+                renderer.openPage(0).use { page ->
+                    val bitmap = Bitmap.createBitmap(page.width, page.height, Bitmap.Config.ARGB_8888)
+                    try {
+                        bitmap.eraseColor(Color.WHITE)
+                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        val pixels = IntArray(bitmap.width * bitmap.height)
+                        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+                        assertTrue(pixels.count { Color.red(it) < 128 } > 20)
+                    } finally {
+                        bitmap.recycle()
+                    }
+                }
+            }
+        } finally {
+            file.delete()
+        }
     }
 
     private fun View.descendants(): Sequence<View> = sequence {
