@@ -1,0 +1,83 @@
+package app.smallthings.email.legacy.controller
+
+import app.smallthings.email.core.android.account.fake.FakeLegacyAccountManager
+import app.smallthings.email.feature.account.AccountIdFactory
+import app.smallthings.email.feature.mail.folder.FolderRole
+import app.smallthings.email.legacy.FakeLegacyAccount
+import app.smallthings.email.legacy.core.mailstore.folder.FakeOutboxFolderManager
+import assertk.assertThat
+import assertk.assertions.containsExactly
+import assertk.assertions.isEmpty
+import org.junit.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.eq
+import org.mockito.kotlin.isNull
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.times
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
+import org.mockito.kotlin.verifyNoMoreInteractions
+
+class HomeMailSynchronizerTest {
+    private val first = FakeLegacyAccount.create(id = AccountIdFactory.create()).copy(sentFolderId = 10)
+    private val second = FakeLegacyAccount.create(id = AccountIdFactory.create()).copy(sentFolderId = 20)
+    private val controller = mock<MessagingController>()
+    private val mail = HomeMailSynchronizer(
+        FakeLegacyAccountManager(listOf(first, second)), FakeOutboxFolderManager(), controller,
+    )
+
+    @Test
+    fun selectedAccountRefreshRequestsItsPolicyAndCurrentFolderOncePerPull() {
+        val results = mutableListOf<Boolean>()
+        val finished = argumentCaptor<(Boolean) -> Unit>()
+        fun pull() = mail.synchronize(setOf(first.id), null, mapOf(first.id to 12L), null) { results += it }
+
+        pull()
+        verify(controller).synchronizeAccountInbound(eq(first.id), eq(12L), isNull(), finished.capture())
+        finished.lastValue(false)
+        pull()
+        verify(controller, times(2)).synchronizeAccountInbound(eq(first.id), eq(12L), isNull(), finished.capture())
+        finished.lastValue(true)
+        verify(controller, times(2)).sendPendingMessages(first.id, null)
+        verifyNoMoreInteractions(controller)
+        assertThat(results).containsExactly(false, true)
+    }
+
+    @Test
+    fun unifiedPullFinishesAfterEveryParticipatingAccountAndReportsPartialFailure() {
+        val results = mutableListOf<Boolean>()
+        val finished = argumentCaptor<(Boolean) -> Unit>()
+        mail.synchronize(setOf(first.id, second.id), FolderRole.SENT, mapOf(first.id to 10L, second.id to 20L), null) {
+            results += it
+        }
+
+        verify(controller).synchronizeAccountInbound(eq(first.id), eq(10L), isNull(), finished.capture())
+        verify(controller).synchronizeAccountInbound(eq(second.id), eq(20L), isNull(), finished.capture())
+        verify(controller).sendPendingMessages(first.id, null)
+        verify(controller).sendPendingMessages(second.id, null)
+        verifyNoMoreInteractions(controller)
+        finished.lastValue(false)
+        assertThat(results).isEmpty()
+        finished.firstValue(true)
+        assertThat(results).containsExactly(false)
+    }
+
+    @Test
+    fun unifiedPullExcludesChangedRoleMappingsAndAccountsOutsideTheDisplayedScope() {
+        val results = mutableListOf<Boolean>()
+        mail.synchronize(setOf(first.id), FolderRole.SENT, mapOf(first.id to 99L, second.id to 20L), null) {
+            results += it
+        }
+        verifyNoInteractions(controller)
+        assertThat(results).containsExactly(true)
+    }
+
+    @Test
+    fun accountMailboxWithoutAnExplicitFolderUsesOnlyConfiguredPolicy() {
+        mail.synchronize(setOf(second.id), null, emptyMap(), null) {}
+        verify(controller).synchronizeAccountInbound(eq(second.id), isNull(), isNull(), any())
+        verify(controller).sendPendingMessages(second.id, null)
+        verifyNoMoreInteractions(controller)
+    }
+}

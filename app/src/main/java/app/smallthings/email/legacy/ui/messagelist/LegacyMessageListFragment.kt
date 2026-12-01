@@ -67,7 +67,7 @@ import app.smallthings.email.legacy.activity.FolderInfoHolder
 import app.smallthings.email.legacy.activity.MessageSearchActivity
 import app.smallthings.email.legacy.activity.misc.ContactPicture
 import app.smallthings.email.legacy.controller.MessagingControllerWrapper
-import app.smallthings.email.legacy.controller.UnifiedFolderSynchronizer
+import app.smallthings.email.legacy.controller.HomeMailSynchronizer
 import app.smallthings.email.legacy.fragment.ConfirmationDialogFragment
 import app.smallthings.email.legacy.fragment.ConfirmationDialogFragment.ConfirmationDialogFragmentListener
 import app.smallthings.email.legacy.helper.Utility
@@ -174,7 +174,7 @@ open class LegacyMessageListFragment :
     private val sortTypeToastProvider: SortTypeToastProvider by inject()
     private val folderNameFormatter: FolderNameFormatter by inject { parametersOf(requireContext()) }
     private val messagingController: MessagingControllerWrapper by inject()
-    private val unifiedFolderSynchronizer: UnifiedFolderSynchronizer by inject()
+    private val homeMailSynchronizer: HomeMailSynchronizer by inject()
     private val messagingControllerRegistry: MessagingControllerRegistry by inject()
     private val accountManager: LegacyAccountManager by inject()
     private val lastSelectedFolderStore: LastSelectedFolderStore by inject()
@@ -217,7 +217,7 @@ open class LegacyMessageListFragment :
     private var recyclerView: RecyclerView? = null
     private var itemTouchHelper: ItemTouchHelper? = null
     private var remoteFolderTargets = emptyMap<AccountId, Long>()
-    private var folderRefreshInProgress = false
+    private var homeRefreshInProgress = false
     private var swipeRefreshLayout: SwipeRefreshLayout? = null
     private var floatingActionButton: NativeComposeButton? = null
     private var emptyView: View? = null
@@ -825,7 +825,7 @@ open class LegacyMessageListFragment :
 
     override fun progress(progress: Boolean) {
         if (!progress) {
-            if (!folderRefreshInProgress) swipeRefreshLayout?.isRefreshing = false
+            if (!homeRefreshInProgress) swipeRefreshLayout?.isRefreshing = false
 
             // A sync that finds no messages doesn't change the message list, so reload it to update the empty state.
             if (isShowingUnsyncedFolders) {
@@ -1000,7 +1000,7 @@ open class LegacyMessageListFragment :
         messageListSwipeCallback = null
         itemTouchHelper = null
         swipeRefreshLayout = null
-        folderRefreshInProgress = false
+        homeRefreshInProgress = false
         floatingActionButton = null
         emptyView = null
 
@@ -2013,37 +2013,23 @@ open class LegacyMessageListFragment :
     }
 
     private fun checkMail() {
-        val unifiedFolderRole = localSearch.unifiedFolderRole
-        if (unifiedFolderRole != null || (isSingleAccountMode && isSingleFolderMode)) {
-            if (folderRefreshInProgress) return
-            val surface = swipeRefreshLayout ?: return
-            folderRefreshInProgress = true
-            val onFinished: (Boolean) -> Unit = { success ->
-                surface.post {
-                    if (surface === swipeRefreshLayout) {
-                        folderRefreshInProgress = false
-                        surface.isRefreshing = false
-                        if (!success) {
-                            Toast.makeText(surface.context, R.string.message_list_sync_failed, Toast.LENGTH_LONG).show()
-                        }
+        if (homeRefreshInProgress) return
+        val surface = swipeRefreshLayout ?: return
+        homeRefreshInProgress = true
+        homeMailSynchronizer.synchronize(
+            accountIds = accountIds.toSet(),
+            role = localSearch.unifiedFolderRole,
+            remoteFolders = remoteFolderTargets,
+            listener = activityListener,
+        ) { success ->
+            surface.post {
+                if (surface === swipeRefreshLayout) {
+                    homeRefreshInProgress = false
+                    surface.isRefreshing = false
+                    if (!success) {
+                        Toast.makeText(surface.context, R.string.message_list_sync_failed, Toast.LENGTH_LONG).show()
                     }
                 }
-            }
-            if (unifiedFolderRole != null) {
-                unifiedFolderSynchronizer.synchronize(unifiedFolderRole, activityListener, remoteFolderTargets, onFinished)
-            } else {
-                val accountId = checkNotNull(account).id
-                messagingController.synchronizeMailbox(
-                    accountId, checkNotNull(currentFolder).databaseId, false, activityListener, onFinished,
-                )
-                messagingController.sendPendingMessages(accountId, activityListener)
-            }
-        } else if (allAccounts) {
-            messagingController.checkMail(null, true, true, false, activityListener)
-        } else {
-            for (accountId in accountIds) {
-                val account = accountManager.findById(accountId)
-                account?.id?.let { messagingController.checkMail(it, true, true, false, activityListener) }
             }
         }
     }
@@ -2234,7 +2220,7 @@ open class LegacyMessageListFragment :
         hasRemoteFolders = messageListInfo.hasRemoteFolders
         remoteFolderTargets = messageListInfo.remoteFolderTargets
         swipeRefreshLayout?.let { swipeRefreshLayout ->
-            if (!folderRefreshInProgress) swipeRefreshLayout.isRefreshing = false
+            if (!homeRefreshInProgress) swipeRefreshLayout.isRefreshing = false
             swipeRefreshLayout.isEnabled = isPullToRefreshAllowed
         }
 
@@ -2448,7 +2434,7 @@ open class LegacyMessageListFragment :
         get() = allAccounts || !isSingleAccountMode || !isSingleFolderMode || isRemoteFolder
 
     private val isCheckMailAllowed: Boolean
-        get() = !isManualSearch && isCheckMailSupported && hasRemoteFolders
+        get() = !isManualSearch && accountIds.isNotEmpty() && isCheckMailSupported && hasRemoteFolders
 
     private val isPullToRefreshAllowed: Boolean
         get() = isRemoteSearchAllowed || isCheckMailAllowed

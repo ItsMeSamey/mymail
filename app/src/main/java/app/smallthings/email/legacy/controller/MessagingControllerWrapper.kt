@@ -12,8 +12,6 @@ import kotlinx.coroutines.runBlocking
 import app.smallthings.email.core.common.exception.MessagingException
 import app.smallthings.email.core.common.mail.Flag
 import app.smallthings.email.feature.account.AccountId
-import app.smallthings.email.feature.mail.folder.FolderId
-import app.smallthings.email.feature.mail.folder.LegacyFolderIdFactory
 
 /**
  * A wrapper around [MessagingController] that takes care of loading the account by [AccountId] and
@@ -22,7 +20,7 @@ import app.smallthings.email.feature.mail.folder.LegacyFolderIdFactory
 @Suppress("TooManyFunctions")
 class MessagingControllerWrapper(
     private val messagingController: MessagingController,
-) : FolderSynchronizer {
+) {
 
     fun loadMoreMessages(accountId: AccountId, folderId: Long) {
         messagingController.loadMoreMessages(accountId, folderId)
@@ -61,7 +59,7 @@ class MessagingControllerWrapper(
         messagingController.expunge(id, folderId)
     }
 
-    override fun sendPendingMessages(accountId: AccountId, listener: MessagingListener?) {
+    fun sendPendingMessages(accountId: AccountId, listener: MessagingListener?) {
         messagingController.sendPendingMessages(accountId, listener)
     }
 
@@ -160,18 +158,6 @@ class MessagingControllerWrapper(
 
     fun emptyTrash(id: AccountId, folderId: Long, folderServerId: String, mailboxScope: IncomingMailboxScope) {
         messagingController.emptyTrash(id, folderId, folderServerId, mailboxScope, null)
-    }
-
-    fun synchronizeMailbox(
-        id: AccountId, folderId: Long, notify: Boolean, listener: MessagingListener?, onFinished: (Boolean) -> Unit,
-    ) {
-        messagingController.synchronizeMailbox(id, folderId, notify, listener, onFinished)
-    }
-
-    override fun synchronizeFolder(
-        accountId: AccountId, folderId: FolderId, listener: MessagingListener?, onFinished: (Boolean) -> Unit,
-    ) {
-        messagingController.synchronizeMailbox(accountId, LegacyFolderIdFactory.toLegacyId(folderId), false, listener, onFinished)
     }
 
     fun checkMail(

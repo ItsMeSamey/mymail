@@ -20,7 +20,6 @@ import app.smallthings.email.feature.mail.message.list.LocalDeleteOperationDecid
 import app.smallthings.email.feature.mail.message.list.LocalMessageUidPrefixProvider
 import app.smallthings.email.feature.notification.api.NotificationManager
 import org.koin.core.qualifier.named
-import org.koin.dsl.bind
 import org.koin.dsl.binds
 import org.koin.dsl.module
 
@@ -50,13 +49,13 @@ val controllerModule = module {
         MessagingControllerWrapper(
             messagingController = get(),
         )
-    } bind FolderSynchronizer::class
+    }
 
     single {
-        UnifiedFolderSynchronizer(
+        HomeMailSynchronizer(
             accountManager = get(),
             outboxFolderManager = get(),
-            folderSynchronizer = get(),
+            controller = get(),
         )
     }
 

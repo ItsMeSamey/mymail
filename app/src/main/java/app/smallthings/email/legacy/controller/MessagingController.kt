@@ -518,23 +518,11 @@ class MessagingController internal constructor(
     fun synchronizeMailbox(
         accountId: AccountId, folderId: Long, notify: Boolean,
         listener: MessagingListener?,
-    ) = synchronizeMailbox(accountId, folderId, notify, listener, null)
-
-    fun synchronizeMailbox(
-        accountId: AccountId, folderId: Long, notify: Boolean,
-        listener: MessagingListener?, onFinished: ((Boolean) -> Unit)?,
     ) {
         putBackground(
             "synchronizeMailbox",
             listener,
-        ) {
-            var success = false
-            try {
-                success = synchronizeMailboxSynchronous(accountId, folderId, notify, listener, NotificationState())
-            } finally {
-                onFinished?.invoke(success)
-            }
-        }
+        ) { synchronizeMailboxSynchronous(accountId, folderId, notify, listener, NotificationState()) }
     }
 
     fun synchronizeMailboxBlocking(accountId: AccountId, folderServerId: String) {
