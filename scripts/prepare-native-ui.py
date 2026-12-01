@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare the published Kotlin UI source pinned by Email."""
+"""Verify upstream Kotlin UI and reproduce Mail's consumer AAR from source."""
 from argparse import ArgumentParser
 import hashlib
 import io
@@ -14,6 +14,12 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = json.loads((ROOT / 'third_party/native-ui/source.json').read_text(encoding='utf-8'))
 URL = SOURCE['repository']
 REVISION = SOURCE['base_commit']
+ADAPTER_ROOT = 'src/main/adapters/kotlin/smallthingz/ui/'
+ADAPTERS = SOURCE['artifact']['adapters']
+EXCLUDED_SOURCES = tuple(ADAPTER_ROOT + name + '/' for name in ADAPTERS['exclude'])
+EXCLUDED_CLASSES = tuple('smallthingz/ui/' + name + '/' for name in ADAPTERS['exclude'])
+REVERB_ROOT = ADAPTER_ROOT + 'reverb/'
+REVERB_SOURCES = {REVERB_ROOT + name for name in ADAPTERS['reverb_files']}
 
 
 def git(path, *args):
@@ -30,6 +36,16 @@ def verify_checkout(path):
 
 def verify_inputs(checkout):
     # The original upstream release script is executed during regeneration.
+    tracked = set(git(checkout, 'ls-files', 'src').splitlines())
+    pinned = {name for name in SOURCE['files'] if name.startswith('src/')}
+    if tracked != pinned:
+        raise SystemExit('Native UI source pin does not cover the upstream src tree.')
+    families = {name.removeprefix(ADAPTER_ROOT).partition('/')[0] for name in tracked
+                if name.startswith(ADAPTER_ROOT)}
+    included, excluded = set(ADAPTERS['include']), set(ADAPTERS['exclude'])
+    if (included & excluded or 'reverb' in included | excluded or
+            families != included | excluded | {'reverb'} or not REVERB_SOURCES <= tracked):
+        raise SystemExit('Review the included and excluded upstream adapter families.')
     for name, expected in SOURCE['files'].items():
         path = checkout / name
         if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
@@ -53,12 +69,35 @@ def normalize_zip(raw, *, aar=False):
     return output.getvalue()
 
 
+def verify_mail_classes(data):
+    required = {
+        'smallthingz/ui/components/NativeMaterialButtonView.class',
+        'smallthingz/ui/common/CredentialFieldGroup.class',
+        'smallthingz/ui/email/EmailComposerFields.class',
+        'smallthingz/ui/mail/MailKt.class',
+        'smallthingz/ui/reverb/ReverbDesign.class',
+        'smallthingz/ui/reverb/settings/ReverbSettingsToggle.class',
+    }
+    with zipfile.ZipFile(io.BytesIO(data)) as aar:
+        for name in aar.namelist():
+            if name == 'classes.jar' or (name.startswith('libs/') and name.endswith('.jar')):
+                with zipfile.ZipFile(io.BytesIO(aar.read(name))) as jar:
+                    for entry in jar.namelist():
+                        if entry.endswith('.class') and entry.startswith(EXCLUDED_CLASSES):
+                            raise SystemExit(f'Excluded Native UI adapter in {name}: {entry}')
+                        required.discard(entry)
+    if required:
+        raise SystemExit('Missing Native UI controls: ' + ', '.join(sorted(required)))
+
+
 def rebuild(checkout, output):
     producer = SOURCE['artifact']['producer']
     with TemporaryDirectory(prefix='native-ui-producer-') as temp:
         root = Path(temp)
         module = root / 'native-ui'
         for name in SOURCE['files']:
+            if name.startswith(EXCLUDED_SOURCES) or (name.startswith(REVERB_ROOT) and name not in REVERB_SOURCES):
+                continue
             destination = module / name
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(checkout / name, destination)
@@ -78,6 +117,7 @@ def rebuild(checkout, output):
         subprocess.run([str(ROOT / 'gradlew'), '-p', str(root), '--max-workers=1',
                         ':native-ui:bundleReleaseAar'], check=True)
         data = normalize_zip((module / 'build/outputs/aar/native-ui-release.aar').read_bytes(), aar=True)
+    verify_mail_classes(data)
     output.write_bytes(data)
     digest = hashlib.sha256(data).hexdigest()
     print(f'{digest}  {output}')

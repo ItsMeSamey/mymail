@@ -1,5 +1,28 @@
 {
   "artifact": {
+    "adapters": {
+      "exclude": [
+        "alldoc",
+        "gallery",
+        "inject",
+        "injector",
+        "zfm"
+      ],
+      "include": [
+        "email",
+        "mail"
+      ],
+      "reverb_files": [
+        "ReverbDesign.kt",
+        "ReverbEnvironment.kt",
+        "ReverbGlyphView.kt",
+        "ReverbIconDrawable.kt",
+        "ReverbIconPaths.kt",
+        "ReverbStandardIconButtonView.kt",
+        "ReverbTextSurface.kt",
+        "settings/ReverbSettingsToggle.kt"
+      ]
+    },
     "dependencies": [
       "androidx.annotation:annotation:1.9.1",
       "androidx.core:core:1.18.0",
@@ -17,9 +40,9 @@
       "gradle": "9.7.0",
       "kotlin": "2.4.21"
     },
-    "sha256": "1b3e0706276f984ce72c228d179540189c2ab8a34197b327f609f6e60fd8c6d2"
+    "sha256": "3ff76e3465794fee01cc020541aefbfac88874bf06158320e5c37e3f19461869"
   },
-  "base_commit": "91fd981f170273193830c6d5dbe7b8020d7554a6",
+  "base_commit": "9f483242bec3ff016c290db4179ab48a856d3ed4",
   "files": {
     "build.gradle": "1422d78e1d8fa33c6b41fddfa8107e35343b8638710bea219104d5198560ff1b",
     "gradle.properties": "b6675914bd7206b986e5d1a2418ac8500d3a806757afe64e9c57ce3f1dee4b7b",
@@ -153,6 +176,7 @@
     "src/androidTest/java/smallthingz/ui/gallery/GalleryVideoAudioToggleIntegrationTest.kt": "2e2e5fe45078e126e61de19e7827d364262c3b7d8632b585aba5aac1132313d6",
     "src/androidTest/java/smallthingz/ui/gallery/GalleryVideoEditorLayoutIntegrationTest.kt": "eb331272002f09ec910e524330531c52f50519d64aba096ca3719755feaa3c1b",
     "src/androidTest/java/smallthingz/ui/gallery/GalleryViewerActionsIntegrationTest.kt": "c6d7721355c66e1002aa4c41dd80021ab67739d73a8703d2c28854d09fd31e59",
+    "src/androidTest/java/smallthingz/ui/gallery/GalleryViewerChromeBackdropTest.kt": "e80cd5620d8736e35364d888c7512f5905e75e1b521b35eb340eff03dd5bde5f",
     "src/androidTest/java/smallthingz/ui/graphics/NoiseUiLifecycleIntegrationTest.kt": "5a0e692c72a488009e18701958b0e2c37e8379eefa84ada798888ba030072ba0",
     "src/androidTest/java/smallthingz/ui/icons/MaterialRoundedIconIntegrationTest.kt": "73237c39508464210b160deb5493a9ca04e0c5cd6379391219cbed13b71b184b",
     "src/androidTest/java/smallthingz/ui/inject/InjectDesignAppearanceIntegrationTest.kt": "4f98841407d3c3ac19e39b46f63c7afcd56778328f75b5e364dba80a3791df97",
@@ -233,6 +257,7 @@
     "src/main/adapters/kotlin/smallthingz/ui/gallery/GalleryVideoEditorLayout.kt": "fe82fe269143e76bed5aa9f3bfe355dffd24d531f089918694f50559fa9d309c",
     "src/main/adapters/kotlin/smallthingz/ui/gallery/GalleryVideoTools.kt": "6102e05f51df95626ba51c9935fad184bb453cc496e2453478f216ceff2e6319",
     "src/main/adapters/kotlin/smallthingz/ui/gallery/GalleryViewerActions.kt": "de73944ecb01b6562e7540aaecfc3a00385397efc140603ddaee1a2130c3a77d",
+    "src/main/adapters/kotlin/smallthingz/ui/gallery/GalleryViewerChromeBackdrop.kt": "8159bcb60ea27539531cf1899fa87c278fb269a2f3d5faf93c87b18bcf58a421",
     "src/main/adapters/kotlin/smallthingz/ui/gallery/GalleryViewportNotice.kt": "c38099fa397daedf11d365f4b00205c103277bbc577d83f96d973b1cb55787ee",
     "src/main/adapters/kotlin/smallthingz/ui/inject/InjectAppearance.kt": "0f7e6c1af291a01d7136da808b427b117c37545b89d09c65645e66e367d38969",
     "src/main/adapters/kotlin/smallthingz/ui/inject/InjectApplicationChoiceTile.kt": "4d69af21b3dd84cd6d5a9a26a0e195394463dcddc567a8016ee5f907e5640502",
