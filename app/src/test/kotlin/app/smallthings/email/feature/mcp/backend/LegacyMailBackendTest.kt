@@ -165,23 +165,30 @@ class LegacyMailBackendTest {
     @Test
     fun folderDiscoveryKeepsProviderTypeAndReportsConfiguredRolesAndLocalOnly(): Unit = runBlocking {
         account = account.copy(archiveFolderId = ALTERNATE, spamFolderId = ALTERNATE)
-        fun folder(folderId: Long, label: String, local: Boolean) = mock<FolderDetailsAccessor> {
+        fun folder(folderId: Long, label: String, local: Boolean, folderType: FolderType = FolderType.REGULAR) = mock<FolderDetailsAccessor> {
             on { id } doReturn folderId
             on { name } doReturn label
-            on { type } doReturn FolderType.REGULAR
+            on { type } doReturn folderType
             on { isLocalOnly } doReturn local
         }
         val remote = folder(ALTERNATE, "Filed items", false)
         val local = folder(99L, "Offline", true)
+        val decoy = folder(100L, "Spam", false, FolderType.SPAM)
+        val outbox = folder(OUTBOX, "Outbox", true, FolderType.OUTBOX)
         whenever(store.getFolders(eq(false), any<FolderMapper<MailFolder>>())).thenAnswer {
             val mapper = it.getArgument<FolderMapper<MailFolder>>(1)
-            listOf(mapper.map(remote), mapper.map(local))
+            listOf(remote, local, decoy, outbox).map { mapper.map(it) }
         }
         val rows = subject.listFolders(access, id).map(MailResultJson::folder)
         assertEquals(mapOf("folder_id" to ALTERNATE.toString(), "name" to "Filed items", "type" to "regular",
-            "unread" to 0, "configured_roles" to listOf("archive", "spam"), "is_local_only" to false), rows.first())
-        assertEquals(emptyList<String>(), rows.last()["configured_roles"])
-        assertEquals(true, rows.last()["is_local_only"])
+            "unread" to 0, "configured_roles" to listOf("archive", "spam"), "is_local_only" to false,
+            "can_delete_immediately" to true), rows.first())
+        assertEquals(emptyList<String>(), rows[1]["configured_roles"])
+        assertEquals(true, rows[1]["is_local_only"])
+        assertEquals(listOf(true, false, false, false), rows.map { it["can_delete_immediately"] })
+        account = account.copy(trashFolderId = null)
+        val withoutTrash = subject.listFolders(access, id).map(MailResultJson::folder)
+        assertEquals(listOf(true, true, true, false), withoutTrash.map { it["can_delete_immediately"] })
     }
 
     @Test

@@ -135,7 +135,7 @@ object McpToolCatalog {
         mail("accounts.sync", "Queue inbound synchronization for one approved account’s visible, sync-enabled remote folders. " +
             "A receipt of accepted means queued. Retry with the same operation_id. Use accounts.list and a separate operation per account for a unified refresh.",
             account, account.keys, Capability.APPLICATION, openWorld = true),
-        mail("folders.list", "List folder_id, name, type, configured_roles, is_local_only and unread for one account. Use configured_roles to find the account’s Inbox, Trash, Spam or Archive even with custom names. Pass next_offset as offset until null.", account + page, account.keys),
+        mail("folders.list", "List folder_id, name, type, configured_roles, is_local_only, unread and can_delete_immediately for one account. Use configured_roles to find the account’s Inbox, Trash, Spam or Archive even with custom names. Pass next_offset as offset until null.", account + page, account.keys),
         mail("folders.get_settings", "Return one folder’s supported boolean settings and revision for folders.set_setting.",
             account + mapOf("folder_id" to decimal), account.keys + "folder_id"),
         mail("folders.set_setting", "Change one boolean folder setting using the revision from folders.get_settings. Poll for saved or unchanged and the committed revision.",
@@ -202,7 +202,7 @@ object McpToolCatalog {
             key, key.keys, Capability.MESSAGE_MODIFY, destructive = true),
         mail("messages.archive", "Move one message to the account’s configured Archive folder. Requires provider move support.", key, key.keys, Capability.MESSAGE_MODIFY, destructive = true),
         mail("messages.trash", "Move one message to the account’s configured Trash folder. To restore it, pass the returned result.message key to messages.move with destination_role inbox or the original folder ID.", key, key.keys, Capability.TRASH, destructive = true),
-        mail("messages.delete_permanently", "Permanently delete a message already in the account’s configured Trash folder. The mail engine handles any server effects.", key, key.keys,
+        mail("messages.delete_permanently", "For recoverable removal use messages.trash. Permanently delete one message locally when its folders.list row has can_delete_immediately=true. Requires permanent-delete access. The account’s delete policy controls server effects.", key, key.keys,
             Capability.PERMANENT_DELETE, destructive = true),
         mail("drafts.create_from_message", "Save a reply, reply-all or forward draft from a fully downloaded message at the version returned by messages.read.",
             key + mapOf("expected_version" to identifier, "mode" to choice("reply", "reply_all", "forward"),

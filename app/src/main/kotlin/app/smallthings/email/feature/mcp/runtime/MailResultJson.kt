@@ -35,6 +35,7 @@ internal object MailResultJson {
         "folder_id" to value.id.toString(), "name" to value.name,
         "type" to value.type.lowercase(Locale.ROOT), "unread" to value.unread,
         "configured_roles" to value.configuredRoles, "is_local_only" to value.isLocalOnly,
+        "can_delete_immediately" to value.canDeleteImmediately,
     )
 
     fun summary(value: MailSummary): Map<String, Any?> = key(value.key) + mapOf(

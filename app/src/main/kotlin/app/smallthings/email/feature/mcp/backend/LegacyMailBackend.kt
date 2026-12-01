@@ -15,6 +15,7 @@ import app.smallthings.email.core.common.mail.Flag
 import app.smallthings.email.legacy.search.configuredFolderId
 import app.smallthings.email.legacy.controller.MessagingController
 import app.smallthings.email.feature.mail.folder.FolderRole
+import app.smallthings.email.feature.mail.message.list.deletesImmediatelyFrom
 import app.smallthings.email.legacy.search.configuredFolderId
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.mail.FolderType
@@ -80,6 +81,7 @@ class LegacyMailBackend(
             MailFolder(
                 folder.id, folder.name, folder.type.name, store.getUnreadMessageCount(folder.id),
                 configuredRoles[folder.id].orEmpty(), folder.isLocalOnly,
+                canDeleteImmediately = folder.type != FolderType.OUTBOX && account.deletesImmediatelyFrom(folder.id),
             )
         }
     }

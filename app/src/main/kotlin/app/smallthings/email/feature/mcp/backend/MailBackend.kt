@@ -29,6 +29,7 @@ data class MailFolder(
     val unread: Int,
     val configuredRoles: List<String> = emptyList(),
     val isLocalOnly: Boolean = false,
+    val canDeleteImmediately: Boolean = false,
 )
 data class MailQuery(val folderId: Long? = null, val text: String? = null, val beforeId: Long? = null, val limit: Int = 25)
 data class MailSummary(
