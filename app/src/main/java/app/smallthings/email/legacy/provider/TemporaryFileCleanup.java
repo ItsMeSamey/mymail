@@ -26,7 +26,7 @@ import java.util.function.Predicate;
 
 /** Owns the screen-off subscription for one app-private temporary-file directory. */
 final class TemporaryFileCleanup {
-    private static final long MINIMUM_AGE_MS = 3 * 60_000L;
+    static final long MINIMUM_AGE_MS = 3 * 60_000L;
     private static final long SWEEP_BUDGET_MS = 5_000L;
 
     private final String tag;
@@ -107,33 +107,40 @@ final class TemporaryFileCleanup {
 
     private boolean sweep(Context context, long deadline) {
         long threshold = System.currentTimeMillis() - MINIMUM_AGE_MS;
-        File cacheDirectory = context.getCacheDir();
-        if (cacheDirectory == null) return false;
+        return withChildren(context.getCacheDir(), true, false, children -> deleteExpired(children, threshold, deadline));
+    }
+
+    interface DirectoryAction<T> {
+        T apply(SecureDirectoryStream<Path> children) throws IOException;
+    }
+
+    <T> T withChildren(File cacheDirectory, T absent, T unavailable, DirectoryAction<T> action) {
+        if (cacheDirectory == null) return unavailable;
         Path cache = cacheDirectory.toPath();
         Path data = cache.getParent();
-        if (data == null || cache.getFileName() == null) return false;
+        if (data == null || cache.getFileName() == null) return unavailable;
         try (DirectoryStream<Path> stream = Files.newDirectoryStream(data)) {
             // Android supplies the application's data parent. Anchor both cache and the provider
             // subdirectory without following replacements of either final component.
             if (!(stream instanceof SecureDirectoryStream)) {
                 warnAboutUnsupportedFileSystem();
-                return false;
+                return unavailable;
             }
             SecureDirectoryStream<Path> dataHandle = (SecureDirectoryStream<Path>) stream;
             Path cacheName = cache.getFileName();
-            if (!attributes(dataHandle, cacheName).isDirectory()) return false;
+            if (!attributes(dataHandle, cacheName).isDirectory()) return unavailable;
             try (SecureDirectoryStream<Path> cacheHandle = dataHandle.newDirectoryStream(cacheName, LinkOption.NOFOLLOW_LINKS)) {
                 Path name = cache.getFileSystem().getPath(directory);
-                if (!attributes(cacheHandle, name).isDirectory()) return true;
+                if (!attributes(cacheHandle, name).isDirectory()) return absent;
                 try (SecureDirectoryStream<Path> children = cacheHandle.newDirectoryStream(name, LinkOption.NOFOLLOW_LINKS)) {
-                    return deleteExpired(children, threshold, deadline);
+                    return action.apply(children);
                 }
             }
         } catch (NoSuchFileException ignored) {
-            return true;
+            return absent;
         } catch (IOException | DirectoryIteratorException | SecurityException e) {
             Log.w(tag, "Could not complete temporary-file cleanup");
-            return false;
+            return unavailable;
         }
     }
 
@@ -164,7 +171,7 @@ final class TemporaryFileCleanup {
         }
     }
 
-    private static BasicFileAttributes attributes(SecureDirectoryStream<Path> parent, Path name) throws IOException {
+    static BasicFileAttributes attributes(SecureDirectoryStream<Path> parent, Path name) throws IOException {
         return parent.getFileAttributeView(name, BasicFileAttributeView.class, LinkOption.NOFOLLOW_LINKS)
                 .readAttributes();
     }

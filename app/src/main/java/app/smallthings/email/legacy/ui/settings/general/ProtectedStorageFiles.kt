@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.ui.settings.general
 
+import app.smallthings.email.legacy.provider.AttachmentTempFileProvider
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -56,13 +57,17 @@ internal class ProtectedStorageFiles(private val cache: File, private val data: 
                         catch (_: NoSuchFileException) { continue }
                     if (!stat.isRegularFile) continue
                     val date = DateFormat.getDateTimeInstance().format(Date(stat.lastModifiedTime().toMillis()))
-                    next[key] = StorageItem(key, label, "$name · $date", stat.size(), false)
+                    val expiredId = if (source.key == "preview" && name.endsWith(".pending")) {
+                        AttachmentTempFileProvider.expiredCopyId(cache, name, stat)
+                    } else null
+                    val title = if (expiredId != null) "Expired temporary attachment copy" else label
+                    next[key] = StorageItem(expiredId ?: key, title, "$name · $date", stat.size(), expiredId != null)
                     if (next.size > 41) next.pollLastEntry()
                 }
             }
         }
         val rows = next.values.take(40)
-        return StoragePage(rows, if (next.size > 40) rows.last().id else null)
+        return StoragePage(rows, if (next.size > 40) next.keys.elementAt(39) else null)
     }
 
     companion object {

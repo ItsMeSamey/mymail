@@ -1,5 +1,8 @@
 package app.smallthings.email.legacy.provider
 
+import app.smallthings.email.legacy.ui.settings.general.ProtectedStorageFiles
+import app.smallthings.email.legacy.ui.settings.general.StorageCategory
+import kotlinx.coroutines.runBlocking
 import android.content.BroadcastReceiver
 import android.content.ContentResolver
 import android.content.Context
@@ -112,6 +115,52 @@ class TemporaryFileCleanupReceiverTest : LegacyMailRobolectricTest() {
         }
     }
 
+    @Test fun selectedExpiredCopyRequiresTheSameUnpublishedFileAtConfirmation() = runBlocking {
+        val cache = temporary.newFolder("cache")
+        val data = temporary.newFolder("files")
+        val provider = File(cache, "temp").apply { mkdir() }
+        val past = System.currentTimeMillis() - 4 * 60_000L
+        val original = File(provider, "attachment-82.pending").apply { writeText("old"); setLastModified(past) }
+        val complete = File(provider, "complete-attachment-83").apply { writeText("shared"); setLastModified(past) }
+        val fresh = File(provider, "attachment-84.pending").apply { writeText("fresh") }
+        val browser = ProtectedStorageFiles(cache, data)
+        suspend fun entries() = browser.page(StorageCategory.OTHER_CACHE, ProtectedStorageFiles.CACHE, null).items
+        val presented = entries().single { it.removable }
+        assertThat(presented.label).isEqualTo("Expired temporary attachment copy")
+        assertThat(original.renameTo(File(data, "retired-fixture"))).isTrue()
+        original.writeText("new")
+        original.setLastModified(past)
+        assertThat(AttachmentTempFileProvider.removeExpiredCopy(cache, presented.id)).isFalse()
+        assertThat(original.readText()).isEqualTo("new")
+        val replacement = entries().single { it.removable }
+        assertThat(AttachmentTempFileProvider.removeExpiredCopy(cache, replacement.id)).isTrue()
+        assertThat(AttachmentTempFileProvider.removeExpiredCopy(cache, replacement.id)).isFalse()
+        assertThat(entries().all { !it.removable }).isTrue()
+        assertThat(complete.readText()).isEqualTo("shared")
+        assertThat(fresh.readText()).isEqualTo("fresh")
+    }
+
+    @Test fun swappedProviderDirectoryCannotRedirectASelectedFileRemoval() = runBlocking {
+        val cache = temporary.newFolder("cache")
+        val data = temporary.newFolder("files")
+        val directory = File(cache, "temp").apply { mkdir() }
+        val file = File(directory, "attachment-81.pending").apply {
+            writeText("keep")
+            setLastModified(System.currentTimeMillis() - 4 * 60_000L)
+        }
+        val id = ProtectedStorageFiles(cache, data).page(StorageCategory.OTHER_CACHE, ProtectedStorageFiles.CACHE, null)
+            .items.single().id
+        val elsewhere = File(data, "moved")
+        assertThat(directory.renameTo(elsewhere)).isTrue()
+        Files.createSymbolicLink(directory.toPath(), elsewhere.toPath())
+        try {
+            assertThat(AttachmentTempFileProvider.removeExpiredCopy(cache, id)).isFalse()
+            assertThat(File(elsewhere, file.name).readText()).isEqualTo("keep")
+        } finally {
+            Files.delete(directory.toPath())
+        }
+    }
+
     @Test fun aSlowAttachmentWriterRetainsItsPendingFileUntilRename() {
         val directory = temporary.newFolder("temp")
         val context = mock<Context>().also { whenever(it.cacheDir).thenReturn(temporary.root) }
@@ -126,6 +175,8 @@ class TemporaryFileCleanupReceiverTest : LegacyMailRobolectricTest() {
                     val staged = directory.listFiles()!!.single()
                     assertThat(staged.name.endsWith(".pending")).isTrue()
                     assertThat(staged.setLastModified(System.currentTimeMillis() - 4 * 60_000L)).isTrue()
+                    val attrs = Files.readAttributes(staged.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java)
+                    assertThat(AttachmentTempFileProvider.expiredCopyId(temporary.root, staged.name, attrs) == null).isTrue()
                     assertThat(AttachmentTempFileProvider.deleteOldTemporaryFiles(context)).isFalse()
                     assertThat(staged.exists()).isTrue()
                     checked = true

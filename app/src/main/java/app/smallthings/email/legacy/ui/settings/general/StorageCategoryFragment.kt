@@ -66,7 +66,12 @@ class StorageCategoryFragment : PreferenceFragmentCompat() {
         val screen = preferenceManager.createPreferenceScreen(requireContext())
         preferenceScreen = screen
         usage = screen.row("storage_detail_usage", getString(R.string.storage_usage_label))
-        screen.row("storage_detail_description", getString(if (groupId == null) category.explanationRes else R.string.storage_group_explanation))
+        val explanation = when (groupId) {
+            null -> category.explanationRes
+            ProtectedStorageFiles.CACHE -> R.string.storage_cache_group_explanation
+            else -> R.string.storage_group_explanation
+        }
+        screen.row("storage_detail_description", getString(explanation))
         policyNote = screen.row("storage_detail_policy_info", "")
         val options = category.choices(requireContext())
         policy = ReverbDropdownPreference(requireContext()).apply {
@@ -321,8 +326,11 @@ class StorageCategoryFragment : PreferenceFragmentCompat() {
         val selected = model.state.value.selected.toSet()
         if (selected.isEmpty()) return
         val title = resources.getQuantityString(R.plurals.storage_remove_count, selected.size, selected.size)
-        val explanation = getString(if (category == StorageCategory.REMOTE_IMAGES) R.string.storage_remove_images_explanation
-            else R.string.storage_remove_explanation)
+        val explanation = getString(when (category) {
+            StorageCategory.OTHER_CACHE -> R.string.storage_remove_temp_explanation
+            StorageCategory.REMOTE_IMAGES -> R.string.storage_remove_images_explanation
+            else -> R.string.storage_remove_explanation
+        })
         showSheet(title, explanation, getString(R.string.storage_remove), destructive = true) {
             model.remove(manager, category, selected, groupId)
         }
@@ -395,6 +403,7 @@ private class StorageItemPreference(context: Context, val activated: (StorageIte
         title = value.label
         summary = listOfNotNull(context.storageSize(value.bytes), value.detail,
             context.getString(when {
+                value.browsable && value.id == ProtectedStorageFiles.CACHE -> R.string.storage_cache_group_browse
                 value.browsable -> R.string.storage_group_browse
                 value.removable -> R.string.storage_item_removable
                 else -> R.string.storage_item_protected
