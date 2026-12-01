@@ -227,13 +227,14 @@ open class MessageHomeActivity :
         false
     }
     // This shell has never had a Fragment owner, a message, or a parent.
-    private var idleReaderShell: MessageTopView? = null
+    private data class IdleReaderShell(val themeId: Int, val view: MessageTopView)
+    private var idleReaderShell: IdleReaderShell? = null
 
     internal fun takeIdleReaderShell(themeId: Int): MessageTopView? {
         val shell = idleReaderShell ?: return null
         idleReaderShell = null
         if (displayMode == DisplayMode.SPLIT_VIEW) return null
-        return shell.takeIf { (it.context as ContextThemeWrapper).themeResId == themeId }?.apply {
+        return shell.takeIf { it.themeId == themeId }?.view?.apply {
             refreshBodyFormatPreference()
         }
     }
@@ -913,9 +914,11 @@ open class MessageHomeActivity :
             account?.inboxFolderId?.let { it == current.getFolderIdAtIndexOrNull(0) } == true)
         if (inbox && displayMode == DisplayMode.MESSAGE_LIST && !current.isManualSearch && isSearchViewCollapsed()) {
             ReaderOpenQaTrace.markContext("idle-reader-shell-inflate-start")
-            val context = ContextThemeWrapper(this, themeManager.messageViewThemeResourceId)
-            idleReaderShell = LayoutInflater.from(context)
+            val themeId = themeManager.messageViewThemeResourceId
+            val context = ContextThemeWrapper(this, themeId)
+            val shell = LayoutInflater.from(context)
                 .inflateWithNativeTextColors(R.layout.message, FrameLayout(this), false) as MessageTopView
+            idleReaderShell = IdleReaderShell(themeId, shell)
             ReaderOpenQaTrace.markContext("idle-reader-shell-inflate-complete")
         }
     }
