@@ -47,6 +47,13 @@ class ReaderTextEdgesTest {
         assertThat(edges(html)).isEqualTo(mapOf("a" to "left", "b" to "right", "d" to "right", "short" to "left"))
     }
 
+    @Test fun directBodyTextKeepsTheAuthoredSideOfAnImportantReset() {
+        val source = """<html><head></head><body style="padding:0 24px 0 0!important">Hello <b>reader</b></body></html>"""
+        val body = Jsoup.parse(processor.processForDisplay(source)).body()
+        assertThat(body.attr(marker)).isEqualTo("left")
+        assertThat(body.attr("style").substringBefore(";padding-left:")).isEqualTo("padding:0 24px 0 0!important")
+    }
+
     @Test fun authoredQuoteAndNarrowCardsKeepTheirOwnInsets() {
         val html = """<p id="start">Intro</p><blockquote style="margin:0 24px">Reply</blockquote>
             <table width="280"><tr><td>Card</td></tr></table><p id="end">End</p>"""
