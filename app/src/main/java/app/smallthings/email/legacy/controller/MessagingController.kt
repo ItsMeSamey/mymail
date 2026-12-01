@@ -518,11 +518,23 @@ class MessagingController internal constructor(
     fun synchronizeMailbox(
         accountId: AccountId, folderId: Long, notify: Boolean,
         listener: MessagingListener?,
+    ) = synchronizeMailbox(accountId, folderId, notify, listener, null)
+
+    fun synchronizeMailbox(
+        accountId: AccountId, folderId: Long, notify: Boolean,
+        listener: MessagingListener?, onFinished: ((Boolean) -> Unit)?,
     ) {
         putBackground(
             "synchronizeMailbox",
             listener,
-        ) { synchronizeMailboxSynchronous(accountId, folderId, notify, listener, NotificationState()) }
+        ) {
+            var success = false
+            try {
+                success = synchronizeMailboxSynchronous(accountId, folderId, notify, listener, NotificationState())
+            } finally {
+                onFinished?.invoke(success)
+            }
+        }
     }
 
     fun synchronizeMailboxBlocking(accountId: AccountId, folderServerId: String) {
@@ -547,11 +559,11 @@ class MessagingController internal constructor(
     private fun synchronizeMailboxSynchronous(
         accountId: AccountId, folderId: Long, notify: Boolean,
         listener: MessagingListener?, notificationState: NotificationState,
-    ) {
+    ): Boolean {
         refreshFolderListIfStale(accountId)
 
         val backend = getBackend(accountId)
-        syncFolder(accountId, folderId, notify, listener, backend, notificationState)
+        return syncFolder(accountId, folderId, notify, listener, backend, notificationState)
     }
 
     private fun refreshFolderListIfStale(accountId: AccountId) {
@@ -572,11 +584,11 @@ class MessagingController internal constructor(
         accountId: AccountId, folderId: Long, notify: Boolean, listener: MessagingListener?,
         backend: Backend,
         notificationState: NotificationState,
-    ) {
+    ): Boolean {
         if (isAuthenticationProblem(accountId, true)) {
             logger.debug(TAG) { "Authentication will fail. Skip synchronizing folder $folderId." }
             handleAuthenticationFailure(accountId, true)
-            return
+            return false
         }
 
         var commandException: Exception? = null
@@ -587,7 +599,7 @@ class MessagingController internal constructor(
             commandException = e
         }
 
-        val localFolder = loadSyncableLocalFolder(accountId, folderId) ?: return
+        val localFolder = loadSyncableLocalFolder(accountId, folderId) ?: return false
 
         val suppressNotifications: Boolean
         if (notify) {
@@ -612,6 +624,7 @@ class MessagingController internal constructor(
             updateFolderStatus(accountId, folderId, rootMessage)
             listener?.synchronizeMailboxFailed(accountId, folderId, rootMessage)
         }
+        return !syncListener.syncFailed && commandException == null
     }
 
     /**

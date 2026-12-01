@@ -11,7 +11,7 @@ interface FolderSynchronizer {
     /**
      * Starts a background synchronization of the folder with the given [folderId].
      */
-    fun synchronizeFolder(accountId: AccountId, folderId: FolderId, listener: MessagingListener?)
+    fun synchronizeFolder(accountId: AccountId, folderId: FolderId, listener: MessagingListener?, onFinished: (Boolean) -> Unit)
 
     /**
      * Starts sending the messages waiting in the account's outbox.

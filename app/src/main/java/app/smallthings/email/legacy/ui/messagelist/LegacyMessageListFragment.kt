@@ -77,6 +77,7 @@ import app.smallthings.email.legacy.mailstore.LocalStoreProvider
 import app.smallthings.email.legacy.search.getLegacyAccounts
 import app.smallthings.email.legacy.search.isNewMessages
 import app.smallthings.email.legacy.search.isUnified
+import app.smallthings.email.legacy.ui.settings.SettingsActivity
 import app.smallthings.email.legacy.search.unifiedFolderRole
 import app.smallthings.email.android.BuildConfig
 import app.smallthings.email.android.R
@@ -215,6 +216,8 @@ open class LegacyMessageListFragment :
     private var coordinatorLayout: CoordinatorLayout? = null
     private var recyclerView: RecyclerView? = null
     private var itemTouchHelper: ItemTouchHelper? = null
+    private var remoteFolderTargets = emptyMap<AccountId, Long>()
+    private var folderRefreshInProgress = false
     private var swipeRefreshLayout: SwipeRefreshLayout? = null
     private var floatingActionButton: NativeComposeButton? = null
     private var emptyView: View? = null
@@ -564,10 +567,19 @@ open class LegacyMessageListFragment :
     private fun initializeSwipeRefreshLayout(view: View) {
         val swipeRefreshLayout = view.findViewById<SwipeRefreshLayout>(R.id.swiperefresh)
 
-        if (isRemoteSearchAllowed) {
-            swipeRefreshLayout.setOnRefreshListener { onRemoteSearchRequested() }
-        } else if (isCheckMailSupported) {
-            swipeRefreshLayout.setOnRefreshListener { checkMail() }
+        val actionLabel = if (isManualSearch) {
+            R.string.action_remote_search
+        } else {
+            R.string.navigation_drawer_dropdown_action_sync_account
+        }
+        swipeRefreshLayout.bindMessageListRefresh(
+            list = view.findViewById(R.id.message_list),
+            actionLabel = getString(actionLabel),
+        ) {
+            when {
+                isRemoteSearchAllowed -> onRemoteSearchRequested()
+                isCheckMailAllowed -> checkMail()
+            }
         }
 
         // Disable pull-to-refresh until the message list has been loaded
@@ -813,7 +825,7 @@ open class LegacyMessageListFragment :
 
     override fun progress(progress: Boolean) {
         if (!progress) {
-            swipeRefreshLayout?.isRefreshing = false
+            if (!folderRefreshInProgress) swipeRefreshLayout?.isRefreshing = false
 
             // A sync that finds no messages doesn't change the message list, so reload it to update the empty state.
             if (isShowingUnsyncedFolders) {
@@ -988,6 +1000,7 @@ open class LegacyMessageListFragment :
         messageListSwipeCallback = null
         itemTouchHelper = null
         swipeRefreshLayout = null
+        folderRefreshInProgress = false
         floatingActionButton = null
         emptyView = null
 
@@ -1373,6 +1386,7 @@ open class LegacyMessageListFragment :
     private fun selectMenuItem(item: MenuItem): Boolean {
         when (item.itemId) {
             R.id.search_remote -> onRemoteSearch()
+            R.id.home_settings -> SettingsActivity.launch(requireActivity())
             R.id.compose -> onCompose()
             R.id.set_sort_date -> changeSort(SortType.SORT_DATE)
             R.id.set_sort_arrival -> changeSort(SortType.SORT_ARRIVAL)
@@ -2000,12 +2014,30 @@ open class LegacyMessageListFragment :
 
     private fun checkMail() {
         val unifiedFolderRole = localSearch.unifiedFolderRole
-        if (isSingleAccountMode && isSingleFolderMode) {
-            val folderId = currentFolder!!.databaseId
-            account?.id?.let { messagingController.synchronizeMailbox(it, folderId, false, activityListener) }
-            account?.id?.let { messagingController.sendPendingMessages(it, activityListener) }
-        } else if (unifiedFolderRole != null) {
-            unifiedFolderSynchronizer.synchronize(unifiedFolderRole, activityListener)
+        if (unifiedFolderRole != null || (isSingleAccountMode && isSingleFolderMode)) {
+            if (folderRefreshInProgress) return
+            val surface = swipeRefreshLayout ?: return
+            folderRefreshInProgress = true
+            val onFinished: (Boolean) -> Unit = { success ->
+                surface.post {
+                    if (surface === swipeRefreshLayout) {
+                        folderRefreshInProgress = false
+                        surface.isRefreshing = false
+                        if (!success) {
+                            Toast.makeText(surface.context, R.string.message_list_sync_failed, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            }
+            if (unifiedFolderRole != null) {
+                unifiedFolderSynchronizer.synchronize(unifiedFolderRole, activityListener, remoteFolderTargets, onFinished)
+            } else {
+                val accountId = checkNotNull(account).id
+                messagingController.synchronizeMailbox(
+                    accountId, checkNotNull(currentFolder).databaseId, false, activityListener, onFinished,
+                )
+                messagingController.sendPendingMessages(accountId, activityListener)
+            }
         } else if (allAccounts) {
             messagingController.checkMail(null, true, true, false, activityListener)
         } else {
@@ -2200,8 +2232,9 @@ open class LegacyMessageListFragment :
     private fun displayCommittedList(messageListInfo: MessageListInfo) {
         val messageListItems = messageListInfo.messageListItems
         hasRemoteFolders = messageListInfo.hasRemoteFolders
+        remoteFolderTargets = messageListInfo.remoteFolderTargets
         swipeRefreshLayout?.let { swipeRefreshLayout ->
-            swipeRefreshLayout.isRefreshing = false
+            if (!folderRefreshInProgress) swipeRefreshLayout.isRefreshing = false
             swipeRefreshLayout.isEnabled = isPullToRefreshAllowed
         }
 

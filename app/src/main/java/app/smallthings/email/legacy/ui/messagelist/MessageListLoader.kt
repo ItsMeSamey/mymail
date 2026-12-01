@@ -15,6 +15,7 @@ import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.android.account.SortType
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListPreferencesManager
+import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.mail.folder.api.OutboxFolderManager
 import app.smallthings.email.feature.search.legacy.LocalMessageSearch
 import app.smallthings.email.feature.search.legacy.api.MessageSearchField
@@ -67,6 +68,7 @@ class MessageListLoader(
 
         return MessageListInfo(
             messageListItems, hasMoreMessages, hasUnsyncedFolders, hasRemoteFolders, config.showingThreadedList,
+            remoteFolderTargets = folders.orEmpty().filterNot { it.isLocalOnly }.associate { it.accountId to it.databaseId },
         )
     }
 
@@ -270,6 +272,7 @@ data class MessageListInfo(
     val hasUnsyncedFolders: Boolean,
     val hasRemoteFolders: Boolean,
     val showingThreadedList: Boolean,
+    val remoteFolderTargets: Map<AccountId, Long> = emptyMap(),
 ) : MessageListLoadResult {
     // Construct with the successful, sorted result on the loader dispatcher. A reader can then mount
     // the selected page and both neighbors without scanning the mailbox in the row-click handler.

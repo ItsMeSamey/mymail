@@ -162,12 +162,16 @@ class MessagingControllerWrapper(
         messagingController.emptyTrash(id, folderId, folderServerId, mailboxScope, null)
     }
 
-    fun synchronizeMailbox(id: AccountId, folderId: Long, notify: Boolean, listener: MessagingListener?) {
-        messagingController.synchronizeMailbox(id, folderId, notify, listener)
+    fun synchronizeMailbox(
+        id: AccountId, folderId: Long, notify: Boolean, listener: MessagingListener?, onFinished: (Boolean) -> Unit,
+    ) {
+        messagingController.synchronizeMailbox(id, folderId, notify, listener, onFinished)
     }
 
-    override fun synchronizeFolder(accountId: AccountId, folderId: FolderId, listener: MessagingListener?) {
-        messagingController.synchronizeMailbox(accountId, LegacyFolderIdFactory.toLegacyId(folderId), false, listener)
+    override fun synchronizeFolder(
+        accountId: AccountId, folderId: FolderId, listener: MessagingListener?, onFinished: (Boolean) -> Unit,
+    ) {
+        messagingController.synchronizeMailbox(accountId, LegacyFolderIdFactory.toLegacyId(folderId), false, listener, onFinished)
     }
 
     fun checkMail(

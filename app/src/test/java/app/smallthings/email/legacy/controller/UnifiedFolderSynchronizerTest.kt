@@ -33,6 +33,29 @@ class UnifiedFolderSynchronizerTest {
         assertThat(folderSynchronizer.sentPendingMessages).containsExactly(firstAccount.id, secondAccount.id)
     }
 
+    @Test
+    fun `refresh completes after both account folders and reports a partial failure`() {
+        val results = mutableListOf<Boolean>()
+        testSubject.synchronize(FolderRole.SENT, listener = null) { results += it }
+
+        folderSynchronizer.completions.last()(false)
+        assertThat(results).containsExactly()
+        folderSynchronizer.completions.first()(true)
+        assertThat(results).containsExactly(false)
+    }
+
+    @Test
+    fun `refresh excludes other account folders and changed role mappings`() {
+        val results = mutableListOf<Boolean>()
+        val visible = mapOf(firstAccount.id to 99L, secondAccount.id to 20L)
+        testSubject.synchronize(FolderRole.SENT, listener = null, visibleTargets = visible) { results += it }
+
+        assertThat(folderSynchronizer.synchronizedFolders).containsExactly(secondAccount.id to LegacyFolderIdFactory.of(20))
+        assertThat(folderSynchronizer.sentPendingMessages).containsExactly(secondAccount.id)
+        folderSynchronizer.completions.single()(true)
+        assertThat(results).containsExactly(true)
+    }
+
     private fun createAccount(sentFolderId: Long): LegacyAccount =
         FakeLegacyAccount.create(id = AccountIdFactory.create()).copy(sentFolderId = sentFolderId)
 }
