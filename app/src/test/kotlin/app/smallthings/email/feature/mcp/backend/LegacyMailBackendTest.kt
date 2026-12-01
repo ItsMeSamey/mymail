@@ -19,6 +19,12 @@ import app.smallthings.email.core.android.account.Identity
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.common.mail.Flag
+import app.smallthings.email.compat.legacy.message.controller.MessageReference
+import app.smallthings.email.feature.mail.folder.FolderRole
+import app.smallthings.email.feature.mcp.policy.Capability
+import app.smallthings.email.feature.mcp.policy.ConnectionPolicy
+import app.smallthings.email.feature.mcp.policy.PermissionMode
+import app.smallthings.email.feature.mcp.runtime.mailAccess
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.account.storage.profile.AvatarDto
 import app.smallthings.email.feature.account.storage.profile.AvatarTypeDto
@@ -124,6 +130,7 @@ class LegacyMailBackendTest {
         whenever(controller.loadMessage(any(), any(), any())).thenReturn(message)
         whenever(controller.loadMessageMetadata(any(), any(), any())).thenReturn(message)
         whenever(controller.isMoveCapable(accountId)).thenReturn(true)
+        whenever(controller.isMoveCapable(any<MessageReference>())).thenReturn(true)
         whenever(message.databaseId).thenAnswer { currentMessageId }
         whenever(message.messagePartId).thenAnswer { messagePart }
         whenever(message.uid).thenAnswer { currentUid }
@@ -696,10 +703,49 @@ class LegacyMailBackendTest {
     }
 
     @Test
-    fun moveRejectsActualSpecialFolderTypesDespiteStaleConfiguredPointers() = runBlocking {
-        for (type in listOf(FolderType.TRASH, FolderType.DRAFTS, FolderType.ARCHIVE, FolderType.OUTBOX)) {
-            folderTypes[ALTERNATE] = type
-            failure("use_specific_folder_action") { subject.prepare(access, MailMutation.Move(key, ALTERNATE)) }
+    fun moveObservesActualFolderTypeAndPreviouslyGrantedModes() = runBlocking {
+        for (mode in listOf(PermissionMode.ASK, PermissionMode.DENY)) {
+            val restricted = ConnectionPolicy(setOf(id), mapOf(
+                Capability.MESSAGE_MODIFY to PermissionMode.ALLOW, Capability.TRASH to mode, Capability.DRAFT_WRITE to mode,
+            )).mailAccess()
+            folderTypes[ALTERNATE] = FolderType.TRASH
+            failure("use_specific_folder_action") { subject.prepare(restricted, MailMutation.Move(key, ALTERNATE)) }
+            folderTypes[ALTERNATE] = FolderType.DRAFTS
+            failure("use_draft_action") { subject.prepare(restricted, MailMutation.Move(key, ALTERNATE)) }
+        }
+        folderTypes[ALTERNATE] = FolderType.OUTBOX
+        failure("outbox_action_requires_app") { subject.prepare(access, MailMutation.Move(key, ALTERNATE)) }
+        folderTypes[ALTERNATE] = FolderType.ARCHIVE
+        val move = subject.prepare(access, MailMutation.Move(key, ALTERNATE))
+        assertEquals("queued", subject.execute(access, move, allow).status)
+        verify(controller).applyLocalMessageAction(accountId, INBOX, currentUid, MessagingController.LocalMessageAction.MOVE, ALTERNATE)
+    }
+
+    @Test
+    fun configuredRoleBindsItsRemoteEndpointAndRechecksAtCommit() = runBlocking {
+        val full = ConnectionPolicy(setOf(id), Capability.entries.associateWith { PermissionMode.ALLOW }).mailAccess()
+        folderTypes[ALTERNATE] = FolderType.REGULAR
+        account = account.copy(trashFolderId = ALTERNATE)
+        val move = MailMutation.Move(key, FolderRole.TRASH)
+        val prepared = subject.prepare(full, move)
+        assertEquals(ALTERNATE, prepared.summary.destinationFolderId)
+        beforeTransaction = { serverIds[ALTERNATE] = "renamed-server-folder" }
+        failure("folder_changed") { subject.execute(full, prepared, allow) }
+        failure("folder_role_unavailable") { subject.prepare(full, MailMutation.Move(key, FolderRole.SPAM)) }
+        account = account.copy(archiveFolderId = TRASH)
+        failure("folder_role_conflict") { subject.prepare(full, MailMutation.Move(key, FolderRole.ARCHIVE)) }
+        assertNoWrites()
+    }
+
+    @Test
+    fun pendingSourceUidAndRevokedMovePermitStopBeforeMutation() = runBlocking {
+        val target = MailMutation.Move(key, ARCHIVE)
+        whenever(controller.isMoveCapable(any<MessageReference>())).thenReturn(false)
+        failure("message_uid_pending") { subject.prepare(access, target) }
+        whenever(controller.isMoveCapable(any<MessageReference>())).thenReturn(true)
+        val prepared = subject.prepare(access, target)
+        failure("permission_revoked") {
+            subject.execute(access, prepared, MailCommitGate { _, _ -> throw MailBackendException("permission_revoked") })
         }
         assertNoWrites()
     }

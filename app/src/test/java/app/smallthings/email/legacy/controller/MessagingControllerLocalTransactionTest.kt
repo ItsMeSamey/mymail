@@ -1427,9 +1427,9 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
             }
             fail("TRASH capability must not permanently delete a Spam message")
         } catch (exception: IllegalStateException) {
-            assertEquals("Trash would permanently delete this message", exception.message)
+            assertEquals("Message cannot be moved", exception.message)
         }
-        verify(deleteDecider).isDeleteImmediately(accountId, spam)
+        verify(deleteDecider, never()).isDeleteImmediately(accountId, spam)
         assertEquals(listOf(spam),
             store.getMessages("1 = 1", emptyArray(), "messages.id") { it.folderId })
         assertEquals(pendingBefore, count("pending_commands"))
