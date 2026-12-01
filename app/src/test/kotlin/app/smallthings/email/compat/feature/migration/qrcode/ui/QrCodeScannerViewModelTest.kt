@@ -89,6 +89,31 @@ class QrCodeScannerViewModelTest {
     }
 
     @Test
+    fun `released camera or denied permission cannot import a late QR result`() = runMviTest {
+        with(QrCodeScannerScreenRobot(mviContext = this)) {
+            startScreen()
+            systemGrantsCameraPermission()
+            systemDeniesCameraPermission()
+
+            userScansQrCode(1, 1)
+            ensureThatAllEventsAreConsumed()
+            systemGrantsCameraPermission()
+
+            var bound = true
+            afterReadingPayload = { bound = false }
+            userScansQrCode(1, 1, isBound = { bound })
+            ensureThatAllEventsAreConsumed()
+            afterReadingPayload = {}
+            userScansQrCode(1, 1, isBound = { false })
+            ensureThatAllEventsAreConsumed()
+            userScansQrCode(1, 1)
+            assertScannedStatus(expectedScannedCount = 1, expectedScannedTotal = 1)
+            assertScanResult(expectedNumberOfAccounts = 1)
+            ensureThatAllEventsAreConsumed()
+        }
+    }
+
+    @Test
     fun `user successfully scans one QR code`() = runMviTest {
         with(QrCodeScannerScreenRobot(mviContext = this)) {
             startScreen()
@@ -245,14 +270,18 @@ private class QrCodeScannerScreenRobot(
     private val mviContext: MviContext,
 ) {
     private val qrCodeSettingsWriter = FakeQrCodeSettingsWriter()
-    private val viewModel = QrCodeScannerViewModel(
-        qrCodePayloadReader = QrCodePayloadReader(
-            parser = QrCodePayloadParser(QrCodePayloadAdapter()),
-            mapper = QrCodePayloadMapper(
-                qrCodePayloadValidator = QrCodePayloadValidator(),
-                deletePolicyProvider = FakeDeletePolicyProvider(),
-            ),
+    var afterReadingPayload: () -> Unit = {}
+    private val payloadReader = QrCodePayloadReader(
+        parser = QrCodePayloadParser(QrCodePayloadAdapter()),
+        mapper = QrCodePayloadMapper(
+            qrCodePayloadValidator = QrCodePayloadValidator(),
+            deletePolicyProvider = FakeDeletePolicyProvider(),
         ),
+    )
+    private val viewModel = QrCodeScannerViewModel(
+        qrCodePayloadReader = UseCase.QrCodePayloadReader { payload ->
+            payloadReader.read(payload).also { afterReadingPayload() }
+        },
         qrCodeSettingsWriter = qrCodeSettingsWriter,
         createCameraUseCaseProvider = { listener ->
             qrCodeListener = listener
@@ -260,7 +289,7 @@ private class QrCodeScannerScreenRobot(
         },
         backgroundDispatcher = Dispatchers.Unconfined,
     )
-    private lateinit var qrCodeListener: (String) -> Unit
+    private lateinit var qrCodeListener: (String, () -> Boolean) -> Unit
     private lateinit var turbines: MviTurbines<State, Effect>
 
     private val initialState = State()
@@ -315,17 +344,22 @@ private class QrCodeScannerScreenRobot(
         assertThat(turbines.awaitEffectItem()).isEqualTo(Effect.RequestCameraPermission)
     }
 
-    fun userScansQrCode(sequenceNumber: Int, sequenceEnd: Int, accountName: String = "My Account") {
+    fun userScansQrCode(
+        sequenceNumber: Int,
+        sequenceEnd: Int,
+        accountName: String = "My Account",
+        isBound: () -> Boolean = { true },
+    ) {
         val payload = """[1,[$sequenceNumber,$sequenceEnd],""" +
             """[0,"imap.domain.example",993,3,2,"username","$accountName"],""" +
             """[[[0,"smtp.domain.example",587,2,1,"username"],""" +
             """["user@domain.example","Firstname Lastname"]]]]"""
 
-        qrCodeListener.invoke(payload)
+        qrCodeListener(payload, isBound)
     }
 
     fun userScansUnsupportedQrCode() {
-        qrCodeListener.invoke("Unsupported QR code payload")
+        qrCodeListener("Unsupported QR code payload") { true }
     }
 
     fun userClicksDoneButton() {

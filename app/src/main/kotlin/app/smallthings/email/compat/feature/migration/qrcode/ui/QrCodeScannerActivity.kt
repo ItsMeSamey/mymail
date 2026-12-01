@@ -15,6 +15,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.core.UseCase
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -35,6 +36,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import app.smallthings.email.legacy.logging.Log
+import java.util.concurrent.atomic.AtomicBoolean
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import smallthingz.ui.components.NativeMaterialButtonView
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
@@ -67,6 +69,7 @@ class QrCodeScannerActivity : BaseActivity() {
     private var permissionPanel: NativeFloatingPanelSurface? = null
     private var cameraJob: Job? = null
     private var cameraProvider: ProcessCameraProvider? = null
+    private var cameraBinding: AtomicBoolean? = null
     private var cameraUseCases = emptyList<UseCase>()
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         viewModel.event(Event.CameraPermissionResult(granted))
@@ -185,7 +188,9 @@ class QrCodeScannerActivity : BaseActivity() {
                 val provider = ProcessCameraProvider.awaitInstance(this@QrCodeScannerActivity)
                 val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
                 cameraProvider = provider
-                cameraUseCases = listOf(preview) + viewModel.cameraUseCasesProvider.getUseCases()
+                val binding = AtomicBoolean(true)
+                cameraBinding = binding
+                cameraUseCases = listOf(preview) + viewModel.cameraUseCasesProvider.getUseCases(binding::get)
                 provider.bindToLifecycle(
                     this@QrCodeScannerActivity,
                     CameraSelector.DEFAULT_BACK_CAMERA,
@@ -194,6 +199,7 @@ class QrCodeScannerActivity : BaseActivity() {
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
+                releaseCamera()
                 Log.e(TAG, failure, "Unable to start camera preview")
                 status?.setText(getString(R.string.migration_qrcode_camera_unavailable))
             }
@@ -338,8 +344,14 @@ class QrCodeScannerActivity : BaseActivity() {
     }
 
     private fun releaseCamera() {
+        cameraBinding?.set(false)
+        cameraBinding = null
+        for (useCase in cameraUseCases) {
+            if (useCase is ImageAnalysis) useCase.clearAnalyzer()
+        }
         if (cameraUseCases.isNotEmpty()) cameraProvider?.unbind(*cameraUseCases.toTypedArray())
         cameraUseCases = emptyList()
+        cameraProvider = null
     }
 
     override fun onDestroy() {

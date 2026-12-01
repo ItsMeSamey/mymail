@@ -6,16 +6,21 @@ import androidx.camera.core.UseCase
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import app.smallthings.email.compat.feature.migration.qrcode.domain.QrCodeDomainContract.UseCase.CameraUseCasesProvider
-import java.util.concurrent.Executors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
 
 /**
  * Returns a CameraX [ImageAnalysis] instance that will scan for QR codes and notify the provided listener.
  */
 internal class QrCodeImageAnalysisProvider(
-    private val qrCodeListener: (String) -> Unit,
+    private val qrCodeListener: (String, () -> Boolean) -> Unit,
 ) : CameraUseCasesProvider {
-    override fun getUseCases(): List<UseCase> {
-        val qrCodeAnalyzer = QrCodeAnalyzer(qrCodeListener)
+    private val analysisExecutor = Dispatchers.Default.limitedParallelism(1).asExecutor()
+
+    override fun getUseCases(isBound: () -> Boolean): List<UseCase> {
+        val qrCodeAnalyzer = QrCodeAnalyzer { payload ->
+            if (isBound()) qrCodeListener(payload, isBound)
+        }
 
         val resolutionSelector = ResolutionSelector.Builder()
             .setResolutionStrategy(
@@ -33,7 +38,7 @@ internal class QrCodeImageAnalysisProvider(
             .setResolutionSelector(resolutionSelector)
             .build()
             .apply {
-                setAnalyzer(Executors.newSingleThreadExecutor(), qrCodeAnalyzer)
+                setAnalyzer(analysisExecutor, qrCodeAnalyzer)
             }
 
         return listOf(qrCodeImageAnalysis)

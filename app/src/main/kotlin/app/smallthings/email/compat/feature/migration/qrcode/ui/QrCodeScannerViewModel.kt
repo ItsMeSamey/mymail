@@ -20,7 +20,7 @@ import kotlinx.coroutines.withContext
 import okio.ByteString
 import okio.ByteString.Companion.encodeUtf8
 
-private typealias PayloadCallback = (String) -> Unit
+private typealias PayloadCallback = (String, () -> Boolean) -> Unit
 private typealias CameraUseCaseProviderFactory = (PayloadCallback) -> UseCase.CameraUseCasesProvider
 
 @Suppress("TooManyFunctions")
@@ -89,17 +89,21 @@ internal class QrCodeScannerViewModel(
         emitEffect(Effect.RequestCameraPermission)
     }
 
-    private fun handleQrCodeScanned(payload: String) {
+    private fun acceptsScan(isBound: () -> Boolean): Boolean =
+        isBound() && state.value.cameraPermissionState == UiPermissionState.Granted &&
+            !importStarted && state.value.displayText != DisplayText.SettingsWriteFailed
+
+    private fun handleQrCodeScanned(payload: String, isBound: () -> Boolean) {
         if (!scanInProgress.compareAndSet(false, true)) return
         viewModelScope.launch {
-            if (importStarted || state.value.displayText == DisplayText.SettingsWriteFailed) return@launch
+            if (!acceptsScan(isBound)) return@launch
 
             val payloadHash = withContext(backgroundDispatcher) { payload.sha1 }
             if (payloadHash in supportedPayloadHashes || payloadHash in unsupportedPayloadHashes) return@launch
 
             val accountData = withContext(backgroundDispatcher) { qrCodePayloadReader.read(payload) }
             // Done can submit the current selection while the parser is off Main.
-            if (importStarted || state.value.displayText == DisplayText.SettingsWriteFailed) return@launch
+            if (!acceptsScan(isBound)) return@launch
 
             if (accountData != null && accountData.sequenceNumber in 1..accountData.sequenceEnd) {
                 handleSupportedPayload(accountData, payloadHash)

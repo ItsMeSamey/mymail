@@ -10,7 +10,7 @@ internal interface QrCodeDomainContract {
     interface UseCase {
 
         fun interface CameraUseCasesProvider {
-            fun getUseCases(): List<CameraUseCase>
+            fun getUseCases(isBound: () -> Boolean): List<CameraUseCase>
         }
 
         fun interface QrCodePayloadReader {
