@@ -3804,6 +3804,43 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
     }
 
     @Test
+    fun completeAndPartialRebindsMeasureOnlyTheRemainderTheReaderNeeds() = exercise {
+        startReader()
+        callbacks.onMessageDataLoadFinished(localMessage)
+        top.isSelectedReader = { true }
+        val phases = mutableListOf<String>()
+        ReaderOpenQaTrace.observeForQa { _, phase, _, _, _ -> phases += phase }
+        fun bind(incomplete: Boolean): Int {
+            callbacks.onMessageViewInfoLoadFinished(decodedBody(incomplete = incomplete))
+            top.setCompactActions(true)
+            ReaderOpenQaTrace.setSelectionForQa(Any())
+            top.traceFirstGeometry(checkNotNull(ReaderOpenQaTrace.takeSelection()), { true }, { true })
+            phases.clear()
+            top.forceLayout()
+            top.measure(View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY))
+            top.layout(0, 0, top.measuredWidth, top.measuredHeight)
+            assertTrue("Measured the selected compact page", "selected-first-measure-complete" in phases)
+            assertFalse("Decoded remainder geometry must never inflate a second button", "reader-detached-remainder-probe-start" in phases)
+            val button = top.findViewById<View>(R.id.download_remainder)
+            assertEquals(incomplete, button?.visibility == View.VISIBLE)
+            val reply = checkNotNull(top.findViewById<View>(R.id.reader_footer_reply))
+            assertTrue(reply.isShown)
+            return top.findViewById<View>(R.id.message_scrollview).height
+        }
+        try {
+            val full = bind(false)
+            assertNull(top.findViewById<View>(R.id.download_remainder))
+            val partial = bind(true)
+            assertTrue("Partial download reserves space for its mounted command", partial < full)
+            assertEquals(full, bind(false))
+            assertEquals(partial, bind(true))
+        } finally {
+            ReaderOpenQaTrace.observeForQa(null)
+        }
+    }
+
+    @Test
     fun compactFooterKeepsLocalizedTargetsAndViewportAcrossImagePolicy() = exercise {
         for ((scale, language, paneWidth) in listOf(Triple(1f, "en", 360), Triple(2f, "ar", 240))) {
             val config = Configuration(host.resources.configuration).apply {
