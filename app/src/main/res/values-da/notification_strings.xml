@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="email_notification_notification_channel_messages_title">Meddelelse</string>
+    <string name="email_notification_notification_channel_miscellaneous_title">Diverse</string>
+    <string name="email_notification_notification_authentication_error_title">Godkendelse mislykkedes</string>
+    <string name="email_notification_notification_certificate_error_title">Certifikat fejl for %1$s</string>
+    <string name="email_notification_notification_certificate_error_text">Kontroller dine serverindstillinger</string>
+    <string name="email_notification_notification_bg_sync_ticker">Synkroniserer mail: %1$s:%2$s</string>
+    <string name="email_notification_notification_bg_sync_title">Kontrollere post</string>
+    <string name="email_notification_notification_bg_send_ticker">Sender mail: %1$s</string>
+    <string name="email_notification_notification_bg_send_title">Sender post</string>
+    <string name="email_notification_notification_additional_messages">+ %1$d mere på %2$s</string>
+    <string name="email_notification_push_notification_state_listening">Venter på nye emails</string>
+    <string name="email_notification_push_notification_info">Tryk for at lære mere.</string>
+    <string name="email_notification_push_info_disable_push_action">Deaktivere skub handling</string>
+    <string name="email_notification_notification_action_reply">Svar</string>
+    <string name="email_notification_notification_action_delete">Slet</string>
+    <string name="email_notification_notification_action_delete_all">Slet alle</string>
+    <string name="email_notification_notification_action_archive">Arkivér</string>
+    <string name="email_notification_notification_action_spam">Spam</string>
+</resources>

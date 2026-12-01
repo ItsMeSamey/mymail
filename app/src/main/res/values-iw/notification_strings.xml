@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="email_notification_notification_channel_messages_title">הודעות</string>
+    <string name="email_notification_notification_channel_miscellaneous_title">שונות</string>
+    <string name="email_notification_notification_authentication_error_title">נכשל באימות</string>
+    <string name="email_notification_notification_certificate_error_title">בעיה בתעודה עבור %1$s</string>
+    <string name="email_notification_notification_certificate_error_text">בדוק את הגדרות השרת</string>
+    <string name="email_notification_notification_bg_sync_ticker">בודק דואל: %1$s:%2$s</string>
+    <string name="email_notification_notification_bg_sync_title">בודק דוא\\"ל</string>
+    <string name="email_notification_notification_bg_send_ticker">שולח דוא"ל: %1$s</string>
+    <string name="email_notification_notification_bg_send_title">שולח דוא\\"ל</string>
+    <string name="email_notification_notification_additional_messages">+ %1$d עוד עלינו%2$s</string>
+    <string name="email_notification_push_notification_state_listening">ממתין לדוא\\"ל חדש</string>
+    <string name="email_notification_push_notification_state_alarm_permission_missing">חסרות הרשאות לתזמון התרעות</string>
+    <string name="email_notification_push_notification_info">לחץ כדי ללמוד עוד.</string>
+    <string name="email_notification_push_info_disable_push_action">כבה דחיפה (Push)</string>
+    <string name="email_notification_notification_action_reply">השב</string>
+    <string name="email_notification_notification_action_delete">מחק</string>
+    <string name="email_notification_notification_action_delete_all">מחק הכל</string>
+    <string name="email_notification_notification_action_archive">העבר לארכיון</string>
+    <string name="email_notification_notification_action_spam">דואר זבל</string>
+    <string name="email_notification_notification_authentication_incoming_server_error_text">אימות נכשל עבור %1$s. עדכן את הגדרות השרת הנכנס.</string>
+    <string name="email_notification_notification_authentication_outgoing_server_error_text">אימות נכשל עבור %1$s. עדכן את הגדרות השרת היוצא.</string>
+    <string name="email_notification_notification_bg_sync_text">%1$s: %2$s</string>
+    <plurals name="email_notification_notification_new_messages_title">
+        <item quantity="one">הודעה חדשה %1$d</item>
+        <item quantity="two">%1$d הודעות חדשות</item>
+        <item quantity="many">%1$d הודעות חדשות</item>
+        <item quantity="other">%1$d הודעות חדשות</item>
+    </plurals>
+    <string name="email_notification_notification_action_retry">נסה שוב</string>
+    <string name="email_notification_notification_action_update_server_settings">עדכן הגדרות שרת</string>
+    <string name="email_notification_notification_action_assign_sent_folder">הקצה תיקייה</string>
+    <string name="email_notification_banner_inline_notification_check_error_notifications">בדוק התראות שגיאה</string>
+    <string name="email_notification_banner_inline_notification_some_messages_need_attention">ישנן הודעות הדורשות את תשומת לבך.</string>
+    <string name="email_notification_banner_inline_notification_open_notifications">פתח התראות</string>
+    <string name="email_notification_banner_inline_notification_learn_more">למד עוד</string>
+    <string name="email_notification_banner_inline_notification_view_support_article">הצג מאמר תמיכה</string>
+    <string name="email_notification_sent_folder_not_found_title">תיקיית \'פריטים שנשלחו\' לא זמינה.</string>
+</resources>

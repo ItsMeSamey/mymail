@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="email_notification_notification_channel_messages_title">Mensagens</string>
+    <string name="email_notification_notification_channel_miscellaneous_title">Diversos</string>
+    <string name="email_notification_notification_authentication_error_title">Falha na autenticação</string>
+    <string name="email_notification_notification_certificate_error_title">Erro no certificado de %1$s</string>
+    <string name="email_notification_notification_certificate_error_text">Verifique suas configurações de servidor</string>
+    <string name="email_notification_notification_bg_sync_ticker">Verificando e-mail: %1$s:%2$s</string>
+    <string name="email_notification_notification_bg_sync_title">Verificando e-mail</string>
+    <string name="email_notification_notification_bg_send_ticker">Enviando mensagem: %1$s</string>
+    <string name="email_notification_notification_bg_send_title">Enviando mensagem</string>
+    <string name="email_notification_notification_additional_messages">+ %1$d a mais em %2$s</string>
+    <string name="email_notification_push_notification_state_listening">Aguardando novas mensagens</string>
+    <string name="email_notification_push_notification_state_alarm_permission_missing">Falta permissão para agendar alarmes</string>
+    <string name="email_notification_push_notification_info">Toque para aprender mais.</string>
+    <string name="email_notification_push_info_disable_push_action">Desativar Push</string>
+    <string name="email_notification_notification_action_reply">Responder</string>
+    <string name="email_notification_notification_action_delete">Excluir</string>
+    <string name="email_notification_notification_action_delete_all">Excluir todas</string>
+    <string name="email_notification_notification_action_archive">Arquivar</string>
+    <string name="email_notification_notification_action_spam">Spam</string>
+    <string name="email_notification_notification_authentication_outgoing_server_error_text">Autenticação falhou por %1$s. Atualize as suas configurações de servidor de saída.</string>
+    <string name="email_notification_notification_bg_sync_text">%1$s: %2$s</string>
+    <string name="email_notification_notification_action_retry">Tentar novamente</string>
+    <string name="email_notification_notification_action_update_server_settings">Atualizar Configurações de Servidor</string>
+    <string name="email_notification_notification_action_assign_sent_folder">Atribuir pasta</string>
+    <string name="email_notification_banner_inline_notification_check_error_notifications">Verificar Notificações de Erro</string>
+    <string name="email_notification_banner_inline_notification_some_messages_need_attention">Algumas mensagens requerem sua atenção.</string>
+    <string name="email_notification_banner_inline_notification_open_notifications">Abrir notificações</string>
+    <string name="email_notification_banner_inline_notification_learn_more">Saiba mais</string>
+    <string name="email_notification_banner_inline_notification_view_support_article">Ver artigo de ajuda</string>
+    <string name="email_notification_sent_folder_not_found_title">Pasta Enviados indisponível.</string>
+    <plurals name="email_notification_notification_new_messages_title">
+        <item quantity="one">%1$d nova mensagem</item>
+        <item quantity="many">%1$d novas mensagens</item>
+        <item quantity="other">%1$d nova mensagem</item>
+    </plurals>
+    <string name="email_notification_notification_authentication_incoming_server_error_text">A autenticação falhou para %1$s. Atualize as configurações do seu servidor de entrada.</string>
+</resources>

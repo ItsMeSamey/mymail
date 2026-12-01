@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="email_notification_notification_channel_messages_title">Kemennadennoù</string>
+    <string name="email_notification_notification_channel_miscellaneous_title">Liesseurt</string>
+    <string name="email_notification_notification_authentication_error_title">C’hwiadenn war an dilesa</string>
+    <string name="email_notification_notification_certificate_error_title">Fazi testeni evit %1$s</string>
+    <string name="email_notification_notification_certificate_error_text">Gwiriit an arventennoù dafariad</string>
+    <string name="email_notification_notification_bg_sync_ticker">O kerc’hat ar posteloù: %1$s:%2$s</string>
+    <string name="email_notification_notification_bg_sync_title">Kerc’hat ar posteloù</string>
+    <string name="email_notification_notification_bg_send_ticker">O kas ar postel: %1$s</string>
+    <string name="email_notification_notification_bg_send_title">O kas ar postel</string>
+    <string name="email_notification_notification_additional_messages">+ %1$d ouzhpenn war %2$s</string>
+    <string name="email_notification_push_notification_state_listening">O c\'hortoz posteloù nevez</string>
+    <string name="email_notification_push_notification_state_alarm_permission_missing">Mankout a ra un aotren evit programmiñ galvoù-diwall</string>
+    <string name="email_notification_push_notification_info">Stokit da zeskiñ muioc\'h.</string>
+    <string name="email_notification_push_info_disable_push_action">Diweredekaat ar bountañ</string>
+    <string name="email_notification_notification_action_reply">Respont</string>
+    <string name="email_notification_notification_action_delete">Dilemel</string>
+    <string name="email_notification_notification_action_delete_all">Dilemel an holl</string>
+    <string name="email_notification_notification_action_archive">Diellaouiñ</string>
+    <string name="email_notification_notification_action_spam">Lastez</string>
+    <string name="email_notification_notification_bg_sync_text">%1$s : %2$s</string>
+</resources>

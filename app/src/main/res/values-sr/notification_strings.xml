@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="email_notification_notification_channel_messages_title">Поруке</string>
+    <string name="email_notification_notification_channel_miscellaneous_title">Разно</string>
+    <string name="email_notification_notification_authentication_error_title">Аутентификација није успела</string>
+    <string name="email_notification_notification_certificate_error_title">Грешка сертификата за %1$s</string>
+    <string name="email_notification_notification_certificate_error_text">Проверите подешавања сервера</string>
+    <string name="email_notification_notification_bg_sync_ticker">Проверавање мејла: %1$s:%2$s</string>
+    <string name="email_notification_notification_bg_sync_title">Проверавање мејла</string>
+    <string name="email_notification_notification_bg_send_ticker">Слање мејла: %1$s</string>
+    <string name="email_notification_notification_bg_send_title">Слање мејла</string>
+    <string name="email_notification_notification_additional_messages">+ још %1$d на %2$s</string>
+    <string name="email_notification_push_notification_state_listening">Чекање нових имејлова</string>
+    <string name="email_notification_push_notification_state_alarm_permission_missing">Недостаје дозвола за заказивање аларма</string>
+    <string name="email_notification_push_notification_info">Додирните да сазнате више.</string>
+    <string name="email_notification_push_info_disable_push_action">Онемогући push</string>
+    <string name="email_notification_notification_action_reply">Одговори</string>
+    <string name="email_notification_notification_action_delete">Избриши</string>
+    <string name="email_notification_notification_action_delete_all">Избриши све</string>
+    <string name="email_notification_notification_action_archive">Архивирај</string>
+    <string name="email_notification_notification_action_spam">Непожељно</string>
+</resources>

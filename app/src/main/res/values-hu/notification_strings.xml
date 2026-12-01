@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="email_notification_notification_channel_messages_title">Üzenetek</string>
+    <string name="email_notification_notification_channel_miscellaneous_title">Egyebek</string>
+    <string name="email_notification_notification_authentication_error_title">A hitelesítés sikertelen</string>
+    <string name="email_notification_notification_certificate_error_title">Tanúsítványhiba: %1$s</string>
+    <string name="email_notification_notification_certificate_error_text">Kiszolgálóbeállítások ellenőrzése</string>
+    <string name="email_notification_notification_bg_sync_ticker">Levelek ellenőrzése: %1$s: %2$s</string>
+    <string name="email_notification_notification_bg_sync_title">Levelek ellenőrzése</string>
+    <string name="email_notification_notification_bg_send_ticker">Levél küldése: %1$s</string>
+    <string name="email_notification_notification_bg_send_title">Levél küldése</string>
+    <string name="email_notification_notification_additional_messages">+ %1$d további: %2$s</string>
+    <string name="email_notification_push_notification_state_listening">Várakozás az új e-mailekre</string>
+    <string name="email_notification_push_notification_state_alarm_permission_missing">Hiányzó engedély a riasztások ütemezéséhez</string>
+    <string name="email_notification_push_notification_info">Koppintson ide a további tudnivalókért.</string>
+    <string name="email_notification_push_info_disable_push_action">Leküldés letiltása</string>
+    <string name="email_notification_notification_action_reply">Válasz</string>
+    <string name="email_notification_notification_action_delete">Törlés</string>
+    <string name="email_notification_notification_action_delete_all">Összes törlése</string>
+    <string name="email_notification_notification_action_archive">Archiválás</string>
+    <string name="email_notification_notification_action_spam">Levélszemét</string>
+    <string name="email_notification_notification_authentication_incoming_server_error_text">A hitelesítés sikertelen a következőnél: %1$s. Ellenőrizze a bejövő kiszolgáló beállításait.</string>
+    <string name="email_notification_notification_authentication_outgoing_server_error_text">A hitelesítés sikertelen a következőnél: %1$s. Ellenőrizze a kimenő kiszolgáló beállításait.</string>
+    <string name="email_notification_notification_bg_sync_text">%1$s: %2$s</string>
+    <plurals name="email_notification_notification_new_messages_title">
+        <item quantity="one">%1$d új üzenet</item>
+        <item quantity="other">%1$d új üzenet</item>
+    </plurals>
+    <string name="email_notification_notification_action_retry">Újra</string>
+    <string name="email_notification_notification_action_update_server_settings">Kiszolgálóbeállítások frissítése</string>
+    <string name="email_notification_notification_action_assign_sent_folder">Mappa hozzárendelése</string>
+    <string name="email_notification_banner_inline_notification_check_error_notifications">Hibaértesítések ellenőrzése</string>
+    <string name="email_notification_banner_inline_notification_some_messages_need_attention">Néhány üzenet a figyelmét igényli.</string>
+    <string name="email_notification_banner_inline_notification_open_notifications">Értesítések megnyitása</string>
+    <string name="email_notification_banner_inline_notification_learn_more">További tudnivalók</string>
+    <string name="email_notification_banner_inline_notification_view_support_article">Támogatási leírás megtekintése</string>
+    <string name="email_notification_sent_folder_not_found_title">Az Elküldöttek mappa nem érhető el.</string>
+</resources>

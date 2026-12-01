@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="email_notification_notification_channel_messages_title">செய்திகள்</string>
+    <string name="email_notification_notification_channel_miscellaneous_title">மற்றவை</string>
+    <string name="email_notification_notification_authentication_error_title">ஏற்பு தோல்வியடைந்தது</string>
+    <string name="email_notification_notification_certificate_error_title">%1$s சான்றிதழ் பிழை</string>
+    <string name="email_notification_notification_certificate_error_text">வழங்கியை சோதி</string>
+    <string name="email_notification_notification_bg_sync_ticker">%1$s:%2$s கணக்கு பார்க்கப்படுகிறது</string>
+    <string name="email_notification_notification_bg_sync_title">கணக்கு பார்க்கப்படுகிறது</string>
+    <string name="email_notification_notification_bg_send_ticker">அஞ்சல் அனுப்புதல்: %1$s</string>
+    <string name="email_notification_notification_bg_send_title">அஞ்சல் அனுப்புதல்</string>
+    <string name="email_notification_notification_additional_messages">+ %1$d %2$s இல் மேலும்</string>
+    <string name="email_notification_push_notification_state_listening">புதிய மின்னஞ்சல்களுக்காக காத்திருக்கிறது</string>
+    <string name="email_notification_push_notification_state_alarm_permission_missing">அலாரங்களை திட்டமிட இசைவு இல்லை</string>
+    <string name="email_notification_push_notification_info">மேலும் அறிய தட்டவும்.</string>
+    <string name="email_notification_push_info_disable_push_action">புச் முடக்கு</string>
+    <string name="email_notification_notification_action_reply">பதில்</string>
+    <string name="email_notification_notification_action_delete">அழி</string>
+    <string name="email_notification_notification_action_delete_all">அனைத்தையும் நீக்கு</string>
+    <string name="email_notification_notification_action_archive">காப்பகம்</string>
+    <string name="email_notification_notification_action_spam">பயனற்றது</string>
+</resources>

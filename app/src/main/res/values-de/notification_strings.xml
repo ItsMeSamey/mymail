@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="email_notification_notification_channel_messages_title">Nachrichtenanzeige</string>
+    <string name="email_notification_notification_channel_miscellaneous_title">Verschiedenes</string>
+    <string name="email_notification_notification_authentication_error_title">Authentifizierung fehlgeschlagen</string>
+    <string name="email_notification_notification_certificate_error_title">Zertifikatsproblem (%1$s)</string>
+    <string name="email_notification_notification_certificate_error_text">Überprüfe deine Servereinstellungen</string>
+    <string name="email_notification_notification_bg_sync_ticker">Neue E-Mails in %1$s: %2$s werden abgerufen</string>
+    <string name="email_notification_notification_bg_sync_title">E-Mails werden abgerufen</string>
+    <string name="email_notification_notification_bg_send_ticker">E-Mail in %1$s wird gesendet</string>
+    <string name="email_notification_notification_bg_send_title">E-Mail wird gesendet</string>
+    <string name="email_notification_notification_additional_messages">+ %1$d weitere auf %2$s</string>
+    <string name="email_notification_push_notification_state_listening">Warte auf neue E-Mails</string>
+    <string name="email_notification_push_notification_state_alarm_permission_missing">Fehlende Berechtigung zur Zeitplanung von Alarmen</string>
+    <string name="email_notification_push_notification_info">Antippen, um mehr zu erfahren.</string>
+    <string name="email_notification_push_info_disable_push_action">Push deaktivieren</string>
+    <string name="email_notification_notification_action_reply">Antworten</string>
+    <string name="email_notification_notification_action_delete">Löschen</string>
+    <string name="email_notification_notification_action_delete_all">Alle löschen</string>
+    <string name="email_notification_notification_action_archive">Archiv</string>
+    <string name="email_notification_notification_action_spam">Spam</string>
+    <string name="email_notification_sent_folder_not_found_title">Gesendet-Ordner nicht verfügbar.</string>
+    <string name="email_notification_notification_authentication_incoming_server_error_text">Authentifizierung für %1$s fehlgeschlagen. Aktualisiere deine Einstellungen für den Posteingangsserver.</string>
+    <string name="email_notification_notification_authentication_outgoing_server_error_text">Authentifizierung für %1$s fehlgeschlagen. Aktualisiere deine Einstellungen für den Postausgangsserver.</string>
+    <string name="email_notification_notification_bg_sync_text">%1$s: %2$s</string>
+    <plurals name="email_notification_notification_new_messages_title">
+        <item quantity="one">%1$d neue Nachricht</item>
+        <item quantity="other">%1$d neue Nachrichten</item>
+    </plurals>
+    <string name="email_notification_notification_action_retry">Wiederholen</string>
+    <string name="email_notification_notification_action_update_server_settings">Servereinstellungen aktualisieren</string>
+    <string name="email_notification_notification_action_assign_sent_folder">Ordner zuweisen</string>
+    <string name="email_notification_banner_inline_notification_check_error_notifications">Fehlerbenachrichtigungen überprüfen</string>
+    <string name="email_notification_banner_inline_notification_some_messages_need_attention">Manche Nachrichten erfordern deine Aufmerksamkeit.</string>
+    <string name="email_notification_banner_inline_notification_learn_more">Mehr erfahren</string>
+    <string name="email_notification_banner_inline_notification_open_notifications">Benachrichtigungen öffnen</string>
+    <string name="email_notification_banner_inline_notification_view_support_article">Support-Artikel ansehen</string>
+</resources>

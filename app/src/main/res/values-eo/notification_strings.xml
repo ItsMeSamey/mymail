@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="email_notification_notification_channel_messages_title">Mesaĝoj</string>
+    <string name="email_notification_notification_channel_miscellaneous_title">Diversaj</string>
+    <string name="email_notification_notification_authentication_error_title">Aŭtentigo malsukcesis</string>
+    <string name="email_notification_notification_certificate_error_title">Eraro pri atestilo por %1$s</string>
+    <string name="email_notification_notification_certificate_error_text">Kontrolu agordojn de servilo</string>
+    <string name="email_notification_notification_bg_sync_ticker">Kontrolado de retpoŝto: %1$s:%2$s</string>
+    <string name="email_notification_notification_bg_sync_title">Kontrolado de retpoŝto</string>
+    <string name="email_notification_notification_bg_send_ticker">Sendado de retletero: %1$s</string>
+    <string name="email_notification_notification_bg_send_title">Sendado de retletero</string>
+    <string name="email_notification_notification_additional_messages">+ %1$d pliaj en %2$s</string>
+    <string name="email_notification_push_notification_state_listening">Atendante novajn retleterojn</string>
+    <string name="email_notification_push_notification_state_alarm_permission_missing">Mankas permeson plani alarmojn</string>
+    <string name="email_notification_push_notification_info">Frapetu por pli da informoj.</string>
+    <string name="email_notification_push_info_disable_push_action">Malaktivigi puŝ-sciigojn</string>
+    <string name="email_notification_notification_action_reply">Respondi</string>
+    <string name="email_notification_notification_action_delete">Forigi</string>
+    <string name="email_notification_notification_action_delete_all">Forigi ĉiujn</string>
+    <string name="email_notification_notification_action_archive">Arĥivi</string>
+    <string name="email_notification_notification_action_spam">Trudmesaĝo</string>
+</resources>

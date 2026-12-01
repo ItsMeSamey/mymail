@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="email_notification_notification_channel_messages_title">Съобщения</string>
+    <string name="email_notification_notification_channel_miscellaneous_title">Разни</string>
+    <string name="email_notification_notification_authentication_error_title">Неуспешна идентификация</string>
+    <string name="email_notification_notification_certificate_error_title">Грешка в сертификата на %1$s</string>
+    <string name="email_notification_notification_certificate_error_text">Проверете настройките на сървара</string>
+    <string name="email_notification_notification_bg_sync_ticker">Проверка на поща: %1$s:%2$s</string>
+    <string name="email_notification_notification_bg_sync_title">Проверка на поща</string>
+    <string name="email_notification_notification_bg_send_ticker">Изпраща писмо: %1$s</string>
+    <string name="email_notification_notification_bg_send_title">Изпраща писмо</string>
+    <string name="email_notification_notification_additional_messages">+ %1$d в %2$s</string>
+    <string name="email_notification_push_notification_state_listening">Изчаква за нови съобщения</string>
+    <string name="email_notification_push_notification_state_alarm_permission_missing">Липсва разрешение за настройка на будилник</string>
+    <string name="email_notification_push_notification_info">Натиснете за да научите повече.</string>
+    <string name="email_notification_push_info_disable_push_action">Изключи Push</string>
+    <string name="email_notification_notification_action_reply">Отговори</string>
+    <string name="email_notification_notification_action_delete">Изтриване</string>
+    <string name="email_notification_notification_action_delete_all">Изтрите всички</string>
+    <string name="email_notification_notification_action_archive">Архивиране</string>
+    <string name="email_notification_notification_action_spam">Спам</string>
+</resources>

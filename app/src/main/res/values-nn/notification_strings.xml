@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="email_notification_notification_channel_messages_title">Meldingar</string>
+    <string name="email_notification_notification_channel_miscellaneous_title">Ymse</string>
+    <string name="email_notification_notification_authentication_error_title">Autentisering feila</string>
+    <string name="email_notification_notification_certificate_error_title">Sertifikatfeil for %1$s</string>
+    <string name="email_notification_notification_certificate_error_text">Sjekk tenarinnstillingane dine</string>
+    <string name="email_notification_notification_bg_sync_ticker">Sjekkar e-post: %1$s:%2$s</string>
+    <string name="email_notification_notification_bg_sync_title">Sjekkar e-post</string>
+    <string name="email_notification_notification_bg_send_ticker">Sender e-post: %1$s</string>
+    <string name="email_notification_notification_bg_send_title">Sending av e-post</string>
+    <string name="email_notification_notification_additional_messages">+ %1$d fleire på %2$s</string>
+    <string name="email_notification_push_notification_state_listening">Ventar på nye e-postar</string>
+    <string name="email_notification_push_notification_state_alarm_permission_missing">Manglande løyve til å planleggje alarmar</string>
+    <string name="email_notification_push_notification_info">Trykk for å lære meir.</string>
+    <string name="email_notification_push_info_disable_push_action">Deaktiver dytting</string>
+    <string name="email_notification_notification_action_reply">Svar</string>
+    <string name="email_notification_notification_action_delete">Slett</string>
+    <string name="email_notification_notification_action_delete_all">Slett alle</string>
+    <string name="email_notification_notification_action_archive">Arkiver</string>
+    <string name="email_notification_notification_action_spam">Spam</string>
+    <string name="email_notification_notification_authentication_incoming_server_error_text">Autentisering feila for %1$s. Du må oppdatere innstillingar for innkomande tenar.</string>
+    <string name="email_notification_notification_authentication_outgoing_server_error_text">Autentisering feila for %1$s. Du må oppdatere innstillingar for utgåande tenar.</string>
+    <string name="email_notification_notification_bg_sync_text">%1$s: %2$s</string>
+    <plurals name="email_notification_notification_new_messages_title">
+        <item quantity="one">%1$d ny melding</item>
+        <item quantity="other">%1$d nye meldingar</item>
+    </plurals>
+    <string name="email_notification_notification_action_retry">Prøv igjen</string>
+    <string name="email_notification_notification_action_update_server_settings">Oppdater innstillingar for tenar</string>
+    <string name="email_notification_notification_action_assign_sent_folder">Tildel mappe</string>
+    <string name="email_notification_banner_inline_notification_check_error_notifications">Sjekk feilnotifikasjonar</string>
+    <string name="email_notification_banner_inline_notification_some_messages_need_attention">Nokre meldingar krev oppmerksemda di.</string>
+    <string name="email_notification_banner_inline_notification_open_notifications">Opne notifikasjonar</string>
+    <string name="email_notification_banner_inline_notification_learn_more">Lær meir</string>
+    <string name="email_notification_banner_inline_notification_view_support_article">Vis støtteartikkel</string>
+    <string name="email_notification_sent_folder_not_found_title">Sendt-mappa er ikkje tilgjengeleg.</string>
+</resources>

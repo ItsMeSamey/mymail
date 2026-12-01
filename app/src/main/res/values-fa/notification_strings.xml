@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="email_notification_notification_channel_messages_title">پیام‌ها</string>
+    <string name="email_notification_notification_channel_miscellaneous_title">متفرقه</string>
+    <string name="email_notification_notification_authentication_error_title">احراز هویت ناموفق بود</string>
+    <string name="email_notification_notification_certificate_error_title">خطای گواهی برای %1$s</string>
+    <string name="email_notification_notification_certificate_error_text">تنظیمات سرور خود را بررسی کنید</string>
+    <string name="email_notification_notification_bg_sync_ticker">بررسی کردن نامه: %1$s:‏ %2$s</string>
+    <string name="email_notification_notification_bg_sync_title">بررسی کردن نامه</string>
+    <string name="email_notification_notification_bg_send_ticker">فرستادن نامه: %1$s</string>
+    <string name="email_notification_notification_bg_send_title">فرستادن نامه</string>
+    <string name="email_notification_notification_additional_messages">+ %1$d تای دیگر در %2$s</string>
+    <string name="email_notification_push_notification_state_listening">در انتظار رایانامه‌های جدید</string>
+    <string name="email_notification_push_notification_state_alarm_permission_missing">اجازهٔ زمان‌بندی هشدارها وجود نداره</string>
+    <string name="email_notification_push_notification_info">لمس کنید تا بیشتر بدانید.</string>
+    <string name="email_notification_push_info_disable_push_action">غیرفعال‌سازی پیشرانی</string>
+    <string name="email_notification_notification_action_reply">پاسخ</string>
+    <string name="email_notification_notification_action_delete">حذف</string>
+    <string name="email_notification_notification_action_delete_all">حذف همه</string>
+    <string name="email_notification_notification_action_archive">بایگانی</string>
+    <string name="email_notification_notification_action_spam">هرزنامه</string>
+    <string name="email_notification_notification_action_retry">تلاش دوباره</string>
+    <string name="email_notification_notification_action_update_server_settings">به‌روز رسانی تنظیمات سرور</string>
+    <string name="email_notification_notification_action_assign_sent_folder">اختصاص پوشه</string>
+    <string name="email_notification_banner_inline_notification_learn_more">دانستن بیش‌تر</string>
+    <string name="email_notification_sent_folder_not_found_title">پوشه‌ی ارسالی در دسترس نیست.</string>
+    <string name="email_notification_banner_inline_notification_check_error_notifications">بررسی آگاهی‌های خطا</string>
+    <string name="email_notification_banner_inline_notification_some_messages_need_attention">برخی پیام‌ها نیازمند توجّهتانند.</string>
+    <string name="email_notification_banner_inline_notification_open_notifications">گشودن آگاهی‌ها</string>
+    <string name="email_notification_banner_inline_notification_view_support_article">دیدن جستار پشتیبانی</string>
+    <string name="email_notification_notification_authentication_incoming_server_error_text">احرازهویت %1$s شکست خورد. تنظیمات سرور ورودی‌تان را به‌روزرسانی کنید.</string>
+    <string name="email_notification_notification_authentication_outgoing_server_error_text">احرازهویت %1$s شکست خورد. تنظیمات سرور خروجی‌تان را به‌روزرسانی کنید.</string>
+    <string name="email_notification_notification_bg_sync_text">%1$s: %2$s</string>
+    <plurals name="email_notification_notification_new_messages_title">
+        <item quantity="one">%1$d پیام جدید</item>
+        <item quantity="other">%1$d پیام جدید</item>
+    </plurals>
+</resources>

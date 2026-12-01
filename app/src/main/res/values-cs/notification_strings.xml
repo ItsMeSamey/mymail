@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="email_notification_notification_channel_messages_title">Zpráva</string>
+    <string name="email_notification_notification_channel_miscellaneous_title">Různé</string>
+    <string name="email_notification_notification_authentication_error_title">Přihlášení se nezdařilo</string>
+    <string name="email_notification_notification_certificate_error_title">Chyba certifikátu účtu %1$s</string>
+    <string name="email_notification_notification_certificate_error_text">Zkontrolujte nastavení serveru</string>
+    <string name="email_notification_notification_bg_sync_ticker">Kontrola nové pošty: %1$s: %2$s</string>
+    <string name="email_notification_notification_bg_sync_title">Kontrola nové pošty</string>
+    <string name="email_notification_notification_bg_send_ticker">Odesílání pošty: %1$s</string>
+    <string name="email_notification_notification_bg_send_title">Odesílání pošty</string>
+    <string name="email_notification_notification_additional_messages">+ %1$d pro další na %2$s</string>
+    <string name="email_notification_push_notification_state_listening">Čeká se na nové e-maily</string>
+    <string name="email_notification_push_notification_state_alarm_permission_missing">Chybí oprávnění pro nastavování alarmů</string>
+    <string name="email_notification_push_notification_info">Klepněte, pokud se chcete dozvědět víc.</string>
+    <string name="email_notification_push_info_disable_push_action">Vypnout Push</string>
+    <string name="email_notification_notification_action_reply">Odpovědět</string>
+    <string name="email_notification_notification_action_delete">Smazat</string>
+    <string name="email_notification_notification_action_delete_all">Smazat vše</string>
+    <string name="email_notification_notification_action_archive">Archivovat</string>
+    <string name="email_notification_notification_action_spam">Nevyžádaná</string>
+    <string name="email_notification_notification_authentication_incoming_server_error_text">Autentifikace účtu %1$s selhala. Upravte svá nastavení příchozího serveru.</string>
+    <string name="email_notification_notification_authentication_outgoing_server_error_text">Autentifikace účtu %1$s selhala. Upravte svá nastavení odchozího serveru.</string>
+    <string name="email_notification_notification_bg_sync_text">%1$s: %2$s</string>
+    <plurals name="email_notification_notification_new_messages_title">
+        <item quantity="one">%1$d nová zpráva</item>
+        <item quantity="few">%1$d nové zprávy</item>
+        <item quantity="many">%1$d nových zpráv</item>
+        <item quantity="other">%1$d nových zpráv</item>
+    </plurals>
+    <string name="email_notification_notification_action_retry">Zkusit znovu</string>
+    <string name="email_notification_notification_action_update_server_settings">Upravit nastavení serveru</string>
+    <string name="email_notification_notification_action_assign_sent_folder">Přiřadit složku</string>
+    <string name="email_notification_banner_inline_notification_check_error_notifications">Zkontrolovat oznámení o chybách</string>
+    <string name="email_notification_banner_inline_notification_some_messages_need_attention">Některé zprávy vyžadují vaši pozornost.</string>
+    <string name="email_notification_banner_inline_notification_open_notifications">Otevřít oznámení</string>
+    <string name="email_notification_banner_inline_notification_learn_more">Zjistit více</string>
+    <string name="email_notification_banner_inline_notification_view_support_article">Zobrazit článek nápovědy</string>
+    <string name="email_notification_sent_folder_not_found_title">Složka Odeslané je nedostupná.</string>
+</resources>

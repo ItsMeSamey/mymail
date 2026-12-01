@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="email_notification_notification_channel_messages_title">Mesaje</string>
+    <string name="email_notification_notification_channel_miscellaneous_title">Diverse</string>
+    <string name="email_notification_notification_authentication_error_title">Autentificarea a eșuat</string>
+    <string name="email_notification_notification_certificate_error_title">Eroare de certificat pentru %1$s</string>
+    <string name="email_notification_notification_certificate_error_text">Verifică setările serverului</string>
+    <string name="email_notification_notification_bg_sync_ticker">Se verifică corespondența: %1$s: %2$s</string>
+    <string name="email_notification_notification_bg_sync_title">Se verifică emailul</string>
+    <string name="email_notification_notification_bg_send_ticker">Se trimite emailul: %1$s</string>
+    <string name="email_notification_notification_bg_send_title">Se trimite emailul</string>
+    <string name="email_notification_notification_additional_messages">+ %1$d mai multe %2$s</string>
+    <string name="email_notification_push_notification_state_listening">Așteptând noi e-mailuri</string>
+    <string name="email_notification_push_notification_state_alarm_permission_missing">Lipsește permisiunea de a programa alarme</string>
+    <string name="email_notification_push_notification_info">Apasă pentru a afla mai multe.</string>
+    <string name="email_notification_push_info_disable_push_action">Dezactivare Push</string>
+    <string name="email_notification_notification_action_reply">Răspunde</string>
+    <string name="email_notification_notification_action_delete">Șterge</string>
+    <string name="email_notification_notification_action_delete_all">Șterge tot</string>
+    <string name="email_notification_notification_action_archive">Arhivă</string>
+    <string name="email_notification_notification_action_spam">Spam</string>
+    <string name="email_notification_notification_authentication_incoming_server_error_text">Autentificarea a eșuat pentru %1$s. Actualizați parametrii serverului de intrare.</string>
+    <string name="email_notification_notification_authentication_outgoing_server_error_text">Autentificarea a eșuat pentru %1$s. Actualizați parametrii serverului de ieșire.</string>
+    <string name="email_notification_notification_bg_sync_text">%1$s: %2$s</string>
+    <plurals name="email_notification_notification_new_messages_title">
+        <item quantity="one">%1$d mesaj nou</item>
+        <item quantity="few">%1$d mesaje noi</item>
+        <item quantity="other">%1$d de mesaje noi</item>
+    </plurals>
+    <string name="email_notification_notification_action_retry">Reîncercați</string>
+    <string name="email_notification_notification_action_update_server_settings">Actualizați parametrii serverului</string>
+    <string name="email_notification_notification_action_assign_sent_folder">Atribuie un dosar</string>
+    <string name="email_notification_banner_inline_notification_check_error_notifications">Verificați notificările de eroare</string>
+    <string name="email_notification_banner_inline_notification_some_messages_need_attention">Unele mesaje necesită atenția dvs.</string>
+    <string name="email_notification_banner_inline_notification_open_notifications">Deschideți notificările</string>
+    <string name="email_notification_banner_inline_notification_learn_more">Aflați mai multe</string>
+    <string name="email_notification_banner_inline_notification_view_support_article">Vedeți articolul de ajutor</string>
+    <string name="email_notification_sent_folder_not_found_title">Dosarul „Trimiteri” nu este disponibil.</string>
+</resources>
