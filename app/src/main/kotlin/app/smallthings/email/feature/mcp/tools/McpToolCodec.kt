@@ -153,7 +153,9 @@ object McpToolCodec {
             "messages.move" -> {
                 val key = a.key()
                 val hasId = "destination_folder_id" in arguments
-                if (hasId == ("destination_role" in arguments)) invalid()
+                val hasRole = "destination_role" in arguments
+                if (hasId && hasRole) throw McpToolInputException("conflicting_destination")
+                if (!hasId && !hasRole) throw McpToolInputException("destination_required")
                 if (hasId) MailMutation.Move(key, a.decimal("destination_folder_id")!!) else {
                     val roles = FolderRole.entries.filter { it != FolderRole.OUTBOX }
                     val roleName = a.choice("destination_role", roles.map { it.name.lowercase(Locale.ROOT) })
