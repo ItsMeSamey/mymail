@@ -163,6 +163,7 @@ import org.robolectric.util.ReflectionHelpers
 
 @Config(
     application = ReaderTestApp::class,
+    shadows = [ReaderDelayedLoadingTest.ManualBodyWorker::class],
     sdk = [35],
     qualifiers = "en-rUS-w320dp-h480dp-notnight-mdpi",
 )
@@ -502,7 +503,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
     private enum class HeldRowCase {
         CLAIM_POLICY_BEFORE_ENVELOPE, CLAIM_POLICY_AFTER_ENVELOPE,
         READING, DISPLAYED, REPEATED, CANCEL, REPLACED, OLD_GENERATION, ENCRYPTED, STALE_POLICY, LATE_CANCEL,
-        DIRECT_BIND, UNPROJECTABLE, NEW_GESTURE, IDLE_READ, IDLE_CANCEL, IDLE_CLAIM, IDLE_DIRECT, IDLE_RESIZE, LAYOUT_OFFER, LAST_OFFER, INTERIOR_PREVIOUS, INTERIOR_NEXT, LAYOUT_REFRESH, RESET_GENERATION, RESET_DOWN, LAYOUT_INPUT, FENCE_RESIZE, FOOTER_HEIGHT, FOOTER_FENCE, HELD_HEIGHT, HELD_FENCE, HELD_REVERT_AFTER_REVEAL,
+        DIRECT_BIND, RAW_FRAGMENT, NEW_GESTURE, IDLE_READ, IDLE_CANCEL, IDLE_CLAIM, IDLE_DIRECT, IDLE_RESIZE, LAYOUT_OFFER, LAST_OFFER, INTERIOR_PREVIOUS, INTERIOR_NEXT, LAYOUT_REFRESH, RESET_GENERATION, RESET_DOWN, LAYOUT_INPUT, FENCE_RESIZE, FOOTER_HEIGHT, FOOTER_FENCE, HELD_HEIGHT, HELD_FENCE, HELD_REVERT_AFTER_REVEAL,
         HELD_RESTORE_SPACE, HELD_RETARGET_WITHOUT_SPACE, HELD_SELECT_WITHOUT_SPACE, HELD_INVALIDATE_WITHOUT_SPACE,
         HELD_RESTORE_VISIBILITY, HELD_RETARGET_WHILE_HIDDEN, HELD_INVALIDATE_WHILE_HIDDEN,
         SELECTED_HEADER_REPLACED_PART, SELECTED_HEADER_REPLACED_ROW, SELECTED_HEADER_REVISED_BODY, SELECTED_HEADER_UNPROVEN_BODY,
@@ -544,8 +545,8 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
     fun heldReaderFixtureCanBindDirectly() = exercise { checkHeldRow(HeldRowCase.DIRECT_BIND) }
 
     @Test
-    fun unprojectableHeldReaderKeepsItsNativePreviewWithoutNavigating() = exercise {
-        checkHeldRow(HeldRowCase.UNPROJECTABLE)
+    fun heldReaderRendersAnHtmlFragmentWithoutDocumentWrappers() = exercise {
+        checkHeldRow(HeldRowCase.RAW_FRAGMENT)
     }
 
     @Test
@@ -607,8 +608,15 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
     @Test
     fun inputBeforeNeighborLayoutCancelsFirstPageOffer() = exercise { checkHeldRow(HeldRowCase.LAYOUT_INPUT) }
 
+    // These ownership tests deliver the worker's completion explicitly, including stale results.
+    @org.robolectric.annotation.Implements(org.smallthingz.blitz.MessageBodyView::class, isInAndroidSdk = false)
+    open class ManualBodyWorker : org.robolectric.shadows.ShadowViewGroup() {
+        @org.robolectric.annotation.Implementation(methodName = "render")
+        protected fun waitForTestCompletion() = Unit
+    }
+
     @org.robolectric.annotation.Implements(NativeMessageBodyView::class, isInAndroidSdk = false)
-    class DelayedViewportFence {
+    class DelayedViewportFence : ManualBodyWorker() {
         val callbacks = ArrayDeque<() -> Unit>()
 
         @org.robolectric.annotation.Implementation
@@ -957,7 +965,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         val claimedPolicy = mode == HeldRowCase.CLAIM_POLICY_BEFORE_ENVELOPE || mode == HeldRowCase.CLAIM_POLICY_AFTER_ENVELOPE
         val image = if (claimedPolicy) "<img src='https://fixture.invalid/claimed.png'>" else ""
         val paragraph = "<p>$contentMarker</p>$image"
-        val html = if (mode == HeldRowCase.UNPROJECTABLE) paragraph else
+        val html = if (mode == HeldRowCase.RAW_FRAGMENT) paragraph else
             "<html><head></head><body>$paragraph</body></html>"
         val storedStamp = mock<app.smallthings.email.legacy.mailstore.LocalFolder.ReaderBodyStamp>()
         whenever(localMessage.readerBodyStamp).thenReturn(storedStamp)
@@ -1693,7 +1701,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
                 // The container retires its prior target before starting the new target's public entry point.
                 page.retireSwipeDocument()
                 page.refreshLoadingHeader(info(newRow))
-                assertFalse(page.prepareSwipeDocument())
+                assertTrue(page.prepareSwipeDocument())
             } else {
                 page.refreshLoadingHeader(info(newRow))
             }
@@ -1701,8 +1709,6 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
             if (oldLease != null) {
                 assertFalse(slot === oldLease.parent)
                 assertTrue(pool.hasReady)
-                verify(parent, never()).prioritizeSwipeRenderer(any())
-                verify(parent, never()).prioritizeSwipeRenderer(any())
                 if (mode == HeldRowCase.REPEATED) {
                     finalRow = row(317L, "Latest")
                     page.refreshLoadingHeader(info(finalRow))
@@ -1715,7 +1721,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
             assertSame(finalRow, ReflectionHelpers.getField<MessageListItem>(page, "pendingRow"))
             val expected = when (mode) {
                 HeldRowCase.READING, HeldRowCase.DISPLAYED, HeldRowCase.REPEATED,
-                HeldRowCase.STALE_POLICY, HeldRowCase.LATE_CANCEL, HeldRowCase.UNPROJECTABLE, HeldRowCase.NEW_GESTURE -> 1
+                HeldRowCase.STALE_POLICY, HeldRowCase.LATE_CANCEL, HeldRowCase.RAW_FRAGMENT, HeldRowCase.NEW_GESTURE -> 1
                 else -> 0
             }
             if (mode == HeldRowCase.NEW_GESTURE) {
@@ -1723,14 +1729,19 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
                 assertNotNull("The held target must restart its own request after the neutral commit", retry)
             }
             val target = reference
-            verify(parent, times(expected)).prioritizeSwipeRenderer(argThat {
+            val scheduled = when (mode) {
+                HeldRowCase.REPEATED -> 2
+                HeldRowCase.CANCEL -> 1
+                else -> expected
+            }
+            verify(parent, times(scheduled)).prioritizeSwipeRenderer(argThat {
                 this.reference == target && databaseId == 317L && this.generation == generation
             })
-            verify(parent, times(expected)).prioritizeSwipeRenderer(any())
+            verify(parent, times(scheduled)).prioritizeSwipeRenderer(any())
             advance(16)
             runBlocking {
-                verify(loaderFactory, times(expected)).neighborDocument(eq(reference), eq(317L), eq(generation))
-                verify(loaderFactory, times(expected)).neighborDocument(any(), any(), any())
+                verify(loaderFactory, times(scheduled)).neighborDocument(eq(reference), eq(317L), eq(generation))
+                verify(loaderFactory, times(scheduled)).neighborDocument(any(), any(), any())
             }
             // The suspended read cannot reserve a view or publish policy.
             assertTrue(pool.hasReady)
@@ -1744,10 +1755,9 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
             val checked = expected == 1 && mode != HeldRowCase.LATE_CANCEL
             verify(loaderFactory, if (checked) atLeastOnce() else never()).currentPressedAccount(same(policy))
             val policyAccepted = checked && mode != HeldRowCase.STALE_POLICY
-            val accepted = policyAccepted && mode != HeldRowCase.UNPROJECTABLE
             verify(parent, times(if (policyAccepted) 1 else 0)).publishPreparedImagePolicy(policy)
             val renderers = (0 until slot.childCount).map(slot::getChildAt).filterIsInstance<NativeMessageBodyView>()
-            if (accepted) {
+            if (policyAccepted) {
                 verify(parent, never()).prepareSwipeDocumentFallback(any(), any())
                 assertEquals("The accepted source mounts one renderer in the body slot", 1, renderers.size)
                 val active = renderers.single()
@@ -1758,18 +1768,6 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
                 assertTrue(navigation.html.contains(contentMarker))
                 assertFalse(active.allowsPictures)
                 assertEquals(View.INVISIBLE, active.visibility)
-            } else if (mode == HeldRowCase.UNPROJECTABLE) {
-                verify(parent).prepareSwipeDocumentFallback(argThat {
-                    this.reference == target && databaseId == 317L && this.generation == generation
-                }, same(page))
-                assertTrue(renderers.isEmpty())
-                assertFalse(page.holdsSwipeRenderer)
-                val released = checkNotNull(oldLease)
-                assertNull(released.submission())
-                assertTrue(root.findViewById<View>(R.id.header_container).isShown)
-                val cover = root.findViewById<TextView>(R.id.reader_pending_body_cover)
-                assertTrue(cover.isShown)
-                assertTrue(cover.text.isNullOrEmpty())
             } else {
                 assertTrue(renderers.isEmpty())
                 assertTrue(pool.hasReady)
@@ -2702,13 +2700,18 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
                 val frame = top.findViewById<FrameLayout>(R.id.message_container)
                 val body = frame.getChildAt(0) as? MessageContainerView
                 if (commit != PassiveCommit.BEFORE_HEADER) {
-                    assertTrue("The selected header must lay out the submitted press before its Chromium commit",
+                    assertTrue("The selected header must lay out the submitted press before its worker completes",
                         body != null && renderer.parent === body)
                 } else {
                     assertTrue("The actual selected header must mount its committed renderer under the final body before decode",
                         body != null && renderer.parent === body)
                 }
-                assertTrue(renderer.isLaidOut && renderer.width > 0 && renderer.height > 0 && !renderer.isLayoutRequested)
+                val decor = host.window.decorView
+                decor.measure(View.MeasureSpec.makeMeasureSpec(decor.width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(decor.height, View.MeasureSpec.EXACTLY))
+                decor.layout(0, 0, decor.measuredWidth, decor.measuredHeight)
+                assertTrue("Reparented reader geometry w=${renderer.width} h=${renderer.height} requested=${renderer.isLayoutRequested}",
+                    renderer.isLaidOut && renderer.width > 0 && renderer.height > 0 && !renderer.isLayoutRequested)
                 assertEquals(0, animator.displayedChild)
                 assertFalse(top.hasDisplayedMessageBody())
                 assertEquals(View.INVISIBLE, renderer.visibility)
@@ -5764,7 +5767,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
 
         callbacks.onMessageViewInfoLoadFinished(decodedBody(html = "<img src=\"https://example.invalid/second.png\">"))
         assertSame(pictures, top.findViewById<View>(R.id.show_pictures))
-        verify(currentBodyRenderer()).showPictures()
+        verify(currentBodyRenderer()).display(any(), anyOrNull(), any(), eq(true), any())
         assertFalse(pictures.isShown)
         assertNull(top.findViewById<View>(R.id.download_remainder))
     }
@@ -6170,6 +6173,9 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         whenever(accounts.findById(account.id)).thenReturn(account)
         whenever(accounts.tryGetLoadedAccount(account.id)).thenReturn(account)
         loadKoinModules(module {
+            single<WebViewConfigProvider> {
+                mock { on { createForMessageView() }.thenReturn(app.smallthings.email.legacy.view.WebViewConfig(false, true, 100)) }
+            }
             single<MessageLoaderHelperFactory> { factory }
             single<LegacyAccountManager> { accounts }
             contactRepository?.let { contacts ->
