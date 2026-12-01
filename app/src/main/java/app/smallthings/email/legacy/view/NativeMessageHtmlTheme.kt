@@ -10,9 +10,16 @@ import smallthingz.ui.components.NativeColorScheme
 internal object NativeMessageHtmlTheme {
     private const val READER_GUTTER = "16px"
 
+    private val textEdges = """
+        [data-email-reader-text-edge] { box-sizing: border-box; overflow-wrap: anywhere; }
+        [data-email-reader-text-edge="left"], [data-email-reader-text-edge="both"] { padding-left: $READER_GUTTER !important; }
+        [data-email-reader-text-edge="right"], [data-email-reader-text-edge="both"] { padding-right: $READER_GUTTER !important; }
+    """.trimIndent()
+
     // Browser paper and ink are the defaults when a sender leaves them unspecified.
     // Authored selectors follow these zero-specificity defaults and remain authoritative.
     val originalReaderCanvas = """
+        $textEdges
         :where(html) { background-color: white; color: black; color-scheme: light; }
         :where(body:not([link]) a:link:not(:active)) { color: #0000ee; }
         :where(body:not([vlink]) a:visited:not(:active)) { color: #551a8b; }
@@ -66,6 +73,7 @@ internal object NativeMessageHtmlTheme {
     }
 
     private fun formatReaderCanvas(colors: NativeColorScheme, darkAuthoredDocument: Boolean): String = """
+        $textEdges
         :where(html) { background-color: transparent; color: ${colors.onSurface.cssColor()}; }
         ${if (darkAuthoredDocument) ":where(html[data-email-extended-paper]) { background-color: white; color: black; }" else ""}
         :where(body:not([marginwidth]):not([leftmargin]):not([rightmargin])) { margin: 0; }

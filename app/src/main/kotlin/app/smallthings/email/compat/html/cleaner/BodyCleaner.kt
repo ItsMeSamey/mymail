@@ -208,6 +208,9 @@ internal class BodyCleaner {
             body.attr("style", if (existing.isEmpty()) "padding-inline: $READER_GUTTER"
                 else "$existing; padding-inline: $READER_GUTTER")
         }
+        if (identifyReaderProse && dirtyDocument.head().parent()?.hasAttr("style") != true) {
+            ReaderTextEdges.mark(body, sources, displayBodyClasses)
+        }
     }
 
     /** The compact wire cannot distinguish a vertical flex container from block flow. */
