@@ -17,18 +17,30 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 
 /** One selected document. Passive and disposed WebViews never delegate into this resolver. */
-internal class ReaderImageResolver(
+internal class ReaderImageResolver private constructor(
     private val store: () -> ReaderImageCache,
-    private val document: ReaderImageDocument,
+    private val document: ReaderImageDocument?,
+    cacheKey: () -> String?,
     private val allowNetwork: Boolean,
-    private val onAliasMiss: () -> Unit = {},
+    private val onAliasMiss: () -> Unit,
     private val calls: () -> Call.Factory,
 ) {
+    constructor(store: () -> ReaderImageCache, document: ReaderImageDocument, allowNetwork: Boolean,
+        onAliasMiss: () -> Unit = {}, calls: () -> Call.Factory) :
+        this(store, document, { document.messageKey }, allowNetwork, onAliasMiss, calls)
+
+    /** Called only for img sources delivered by the native view after message consent. */
+    constructor(context: Context, cacheKey: () -> String?) :
+        this({ ReaderImageStore.from(context.applicationContext).cache }, null, cacheKey, true, {}, { http })
+
+    private val messageKey by lazy(cacheKey)
+    private val generation = document?.generation ?: ReaderHtmlCache.shared.currentGeneration()
+
     constructor(context: Context, document: ReaderImageDocument, allowNetwork: Boolean, onAliasMiss: () -> Unit = {}) :
         this({ ReaderImageStore.from(context.applicationContext).cache }, document, allowNetwork, onAliasMiss, { http })
 
     @Volatile private var activated = false
-    private val active get() = activated && document.generation == ReaderHtmlCache.shared.currentGeneration()
+    private val active get() = activated && generation == ReaderHtmlCache.shared.currentGeneration()
     private var retired = false
     private val reportedMiss = java.util.concurrent.atomic.AtomicBoolean()
     private val outstanding = mutableSetOf<Call>()
@@ -50,6 +62,7 @@ internal class ReaderImageResolver(
     }
 
     fun intercept(request: WebResourceRequest): WebResourceResponse? {
+        val document = document ?: return denied()
         val uri = request.url
         if (uri.scheme == "cid") {
             val url = document.cachedAliases[uri.schemeSpecificPart] ?: return null
@@ -72,6 +85,16 @@ internal class ReaderImageResolver(
         val accept = headers.entries.firstOrNull { it.key.equals("Accept", true) }?.value.orEmpty()
         if (dest != "image" && (dest != null || !accept.startsWith("image/", ignoreCase = true))) return null
         if (headers.keys.any { header -> PRIVATE_HEADERS.any { it.equals(header, true) } }) return null
+        return remoteImage(url)
+    }
+
+    fun openNativePicture(source: String): InputStream? {
+        if (document != null || !active) return null
+        val url = ReaderImageDocument.url(source) ?: return null
+        return remoteImage(url)?.data
+    }
+
+    private fun remoteImage(url: String): WebResourceResponse? {
         cached(url)?.let { return it }
         if (!active) return denied()
         val call = calls().newCall(Request.Builder().url(url).header("Accept", "image/*").build())
@@ -92,7 +115,7 @@ internal class ReaderImageResolver(
                 val input = BufferedInputStream(body.byteStream())
                 if (!isRaster(input, mime)) return null
                 val length = body.contentLength().takeIf { it >= 0 }
-                val writer = if (response.cacheControl.noStore) null else store().writer(document.messageKey, url, mime, length)
+                val writer = if (response.cacheControl.noStore) null else messageKey?.let { store().writer(it, url, mime, length) }
                 val stream = object : InputStream() {
                     private var staging = writer
                     private var delivered = 0L
@@ -142,7 +165,8 @@ internal class ReaderImageResolver(
     }
 
     private fun cached(url: String): WebResourceResponse? {
-        val image = store().read(document.messageKey, url, ::reportAliasMiss) ?: return null
+        val key = messageKey ?: return null
+        val image = store().read(key, url, ::reportAliasMiss) ?: return null
         val input = BufferedInputStream(image.stream)
         return try {
             if (active && isRaster(input, image.mimeType) && active) content(image.mimeType, input)

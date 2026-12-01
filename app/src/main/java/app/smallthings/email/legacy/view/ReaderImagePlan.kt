@@ -25,6 +25,14 @@ internal class ReaderImagePlan private constructor(
                 message.databaseId > 0 && message.messagePartId > 0
         }
 
+        fun cacheKey(info: MessageViewInfo): String? {
+            if (!eligible(info)) return null
+            val message = info.message as LocalMessage
+            return ReaderImageDocument.messageKey(
+                message.makeMessageReference(), message.databaseId, message.messagePartId, info.text,
+            )
+        }
+
         fun prepare(context: Context, info: MessageViewInfo, generation: Long, allowNetwork: Boolean): ReaderImagePlan? {
             if (!eligible(info) || generation != ReaderHtmlCache.shared.currentGeneration()) return null
             return try {
@@ -35,13 +43,10 @@ internal class ReaderImagePlan private constructor(
         }
 
         private fun readPlan(context: Context, info: MessageViewInfo, generation: Long, allowNetwork: Boolean): ReaderImagePlan? {
-            val message = info.message as LocalMessage
             val source = info.text
             val store = ReaderImageStore.from(context)
             if (!allowNetwork && !store.mayHaveEntries()) return null
-            val key = ReaderImageDocument.messageKey(
-                message.makeMessageReference(), message.databaseId, message.messagePartId, source,
-            )
+            val key = cacheKey(info) ?: return null
             val urls = mutableSetOf<String>()
             val aliases = mutableMapOf<String, String>()
             val cached = mutableMapOf<String, String>()
