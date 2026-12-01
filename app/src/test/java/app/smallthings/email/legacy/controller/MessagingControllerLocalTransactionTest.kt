@@ -39,6 +39,11 @@ import app.smallthings.email.feature.mcp.backend.MailCommitGate
 import app.smallthings.email.feature.mcp.backend.MailKey
 import app.smallthings.email.feature.mcp.backend.MailMimeCodec
 import app.smallthings.email.feature.mcp.backend.MailMutation
+import app.smallthings.email.feature.mcp.protocol.McpJson
+import app.smallthings.email.feature.mcp.protocol.McpWire
+import app.smallthings.email.feature.mcp.runtime.MailToolExecutor
+import app.smallthings.email.feature.mcp.tools.MailCommand
+import app.smallthings.email.feature.mcp.tools.McpToolCodec
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.mail.message.list.LocalDeleteOperationDecider
 import app.smallthings.email.compat.html.cleaner.HtmlHeadProvider
@@ -170,6 +175,129 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
     @Test fun mcpQueuedDownloadPreservesFlagsEditedDuringFetch() = checkBoundDownload(DownloadChange.FLAG)
     @Test fun mcpQueuedDownloadDiscardsBodyAfterMove() = checkBoundDownload(DownloadChange.MOVE)
     @Test fun mcpQueuedDownloadDiscardsBodyAfterDelete() = checkBoundDownload(DownloadChange.DELETE)
+
+    @Test fun consumerMovesSpamToConfiguredTrashByListedIdAndRestoresIt() =
+        checkConsumerFolderMove(ConsumerDestination.CONFIGURED_ID)
+
+    @Test fun consumerMovesSpamByTrashRoleAndRestoresIt() =
+        checkConsumerFolderMove(ConsumerDestination.CONFIGURED_ROLE)
+
+    @Test fun consumerMovesSpamToNamedProviderFolderAndRestoresIt() =
+        checkConsumerFolderMove(ConsumerDestination.PROVIDER_NAME)
+
+    private enum class ConsumerDestination { CONFIGURED_ID, CONFIGURED_ROLE, PROVIDER_NAME }
+
+    // Exercise the public arguments and receipts with already-scoped access and real SQLite.
+    // Only the provider is a test double; it assigns a different server UID at each hop.
+    private fun checkConsumerFolderMove(destination: ConsumerDestination): Unit = runBlocking {
+        fun folder(serverId: String, name: String, type: FolderType) = store.createFolders(listOf(CreateFolderInfo(
+            serverId = serverId, name = name, type = type, settings = FolderSettings(25, true, false, false, false, false),
+        ))).single()
+        val inbox = folder("mail/main", "Entrada", FolderType.INBOX)
+        val spam = folder("mail/junk", "Indésirables", FolderType.SPAM)
+        val trash = folder("mail/deleted", "Papierkorb", FolderType.REGULAR)
+        val named = folder("mail/projects/2026", "Projects/2026", FolderType.ARCHIVE)
+        val decoy = folder("mail/other", "Trash", FolderType.TRASH)
+        account = account.copy(inboxFolderId = inbox, spamFolderId = spam, trashFolderId = trash)
+        val subject = "Synthetic folder transfer"
+        val msg = mail(subject).apply { uid = "41"; setFlag(Flag.FLAGGED, true) }
+        store.saveRemoteMessage(spam, "41", saveData.createSaveMessageData(msg, MessageDownloadState.FULL))
+        whenever(backend.supportsMove).thenReturn(true)
+        whenever(deleteDecider.isDeleteImmediately(accountId, spam)).thenReturn(true)
+        val namedTarget = destination == ConsumerDestination.PROVIDER_NAME
+        val targetServer = if (namedTarget) "mail/projects/2026" else "mail/deleted"
+        whenever(backend.moveMessages("mail/junk", targetServer, listOf("41"))).thenReturn(mapOf("41" to "71"))
+        whenever(backend.moveMessages(targetServer, "mail/main", listOf("71"))).thenReturn(mapOf("71" to "83"))
+
+        val id = accountId.toString()
+        val access = MailAccess(setOf(id))
+        val mail = LegacyMailBackend(accounts, stores, localStores, controller, MailMimeCodec(userAgent = { null }), Dispatchers.IO)
+        val tools = MailToolExecutor(mail)
+        var sequence = 0
+        suspend fun call(name: String, args: Map<String, Any?>): Map<String, Any?> {
+            val arguments = mapOf("connection_token" to "a".repeat(64), "account_id" to id) + args
+            val command = McpToolCodec.parse(name, McpJson.parseObject(McpJson.encode(arguments))) as MailCommand
+            return if (command is MailCommand.Mutate) {
+                val prepared = tools.prepare(command, access)
+                tools.mutationReceipt(mail.execute(access, prepared, MailCommitGate { fingerprint, write ->
+                    assertEquals(prepared.fingerprint, fingerprint)
+                    write()
+                }))
+            } else {
+                tools.read(command, access)
+            }
+        }
+        suspend fun search(folderId: String): List<Map<String, Any?>> {
+            val result = call("messages.search", mapOf("folder_id" to folderId))
+            return (result.getValue("messages") as List<*>).map(McpWire::objectValue)
+        }
+        suspend fun move(key: Map<String, Any?>, to: Map<String, String>): Map<String, Any?> =
+            call("messages.move", key + to + ("operation_id" to "fixture-move-${++sequence}"))
+
+        fun awaitReplay() {
+            val done = CountDownLatch(1)
+            controller.putBackground("synthetic folder move barrier", null) { done.countDown() }
+            assertTrue(done.await(10, TimeUnit.SECONDS))
+        }
+        val folders = mutableListOf<Map<String, Any?>>()
+        var offset = 0
+        do {
+            val page = call("folders.list", mapOf("limit" to 2, "offset" to offset))
+            assertEquals(id, page["account_id"])
+            folders += (page.getValue("folders") as List<*>).map(McpWire::objectValue)
+            val next = page["next_offset"] as? Int ?: break
+            assertTrue(next > offset)
+            offset = next
+        } while (true)
+        val listedSpam = folders.single { it["type"] == "spam" }.getValue("folder_id") as String
+        val listedInbox = folders.single { it["type"] == "inbox" }.getValue("folder_id") as String
+        val selected = when (destination) {
+            ConsumerDestination.CONFIGURED_ID -> folders.single { "trash" in (it["configured_roles"] as? List<*> ?: emptyList<Any>()) }
+            ConsumerDestination.CONFIGURED_ROLE -> folders.single { it["name"] == "Papierkorb" }
+            ConsumerDestination.PROVIDER_NAME -> folders.single { it["name"] == "Projects/2026" }
+        }.getValue("folder_id") as String
+        assertEquals((if (namedTarget) named else trash).toString(), selected)
+        assertEquals(decoy.toString(), folders.single { it["name"] == "Trash" }["folder_id"])
+        fun locator(row: Map<String, Any?>) = row.filterKeys { it in setOf("account_id", "folder_id", "message_id") }
+        val original = locator(search(listedSpam).single())
+        val to = if (destination == ConsumerDestination.CONFIGURED_ROLE) mapOf("destination_role" to "trash")
+            else mapOf("destination_folder_id" to selected)
+        val first = move(original, to)
+        assertEquals("queued", first["status"])
+        val moved = McpWire.objectValue(first["message"])
+        assertEquals(id, moved["account_id"])
+        assertEquals(selected, moved["folder_id"])
+        assertTrue((moved.getValue("message_id") as String).toLong() > 0)
+        assertTrue((first["version"] as String).isNotBlank())
+        awaitReplay()
+        assertEquals(moved, locator(search(selected).single()))
+        assertTrue(search(listedSpam).isEmpty())
+        assertTrue(search(decoy.toString()).isEmpty())
+        val content = call("messages.read", moved)
+        assertEquals(subject, content["subject"])
+        assertTrue(content.getValue("body").toString().contains("Synthetic body: $subject"))
+        assertEquals(true, content["starred"])
+        assertEquals(false, content["read"])
+        val unchanged = move(moved, mapOf("destination_folder_id" to selected))
+        assertEquals("unchanged", unchanged["status"])
+        assertEquals(moved, unchanged["message"])
+        assertEquals(content["version"], unchanged["version"])
+
+        val back = move(moved, mapOf("destination_folder_id" to listedInbox))
+        assertEquals("queued", back["status"])
+        val recovered = McpWire.objectValue(back["message"])
+        assertEquals(id, recovered["account_id"])
+        assertEquals(listedInbox, recovered["folder_id"])
+        awaitReplay()
+        assertTrue(search(selected).isEmpty())
+        assertEquals(recovered, locator(search(listedInbox).single()))
+        assertEquals(subject, call("messages.read", recovered)["subject"])
+        verify(backend).moveMessages("mail/junk", targetServer, listOf("41"))
+        verify(backend).moveMessages(targetServer, "mail/main", listOf("71"))
+        verify(backend, never()).deleteMessages(any(), any())
+        verify(backend, never()).deleteAllMessages(any())
+        assertNoTransport()
+    }
 
     private fun checkBoundDownload(change: DownloadChange): Unit = runBlocking {
         val folder = remoteDrafts()
