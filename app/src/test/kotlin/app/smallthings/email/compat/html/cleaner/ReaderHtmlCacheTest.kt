@@ -35,6 +35,33 @@ class ReaderHtmlCacheTest {
         assertEquals("render-8", read("A", "first"))
     }
 
+    @Test fun selectedEnvelopeDoesNotWaitForAnOptionalSanitizerAlreadyPreparingItsBody() {
+        val cache = ReaderHtmlCache()
+        val owner = checkNotNull(cache.message("A", 1, 2, "selected"))
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val worker = Executors.newSingleThreadExecutor()
+        try {
+            val initial = worker.submit<String?> {
+                cache.prepareDocument(owner, "receipt", policy, false, { true }) {
+                    started.countDown()
+                    check(release.await(5, TimeUnit.SECONDS))
+                    "Prepared receipt"
+                }
+            }
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            val selected = owner.forSelectedPreparation { true }
+            val attempt = runCatching { cache.render(selected, "receipt", policy, false) { error("duplicate sanitizer") } }
+            assertTrue(attempt.exceptionOrNull() is java.util.concurrent.CancellationException)
+            release.countDown()
+            val html = initial.get(5, TimeUnit.SECONDS)
+            assertSame(html, cache.render(selected, "receipt", policy, false) { error("cache miss") })
+        } finally {
+            release.countDown()
+            worker.shutdownNow()
+        }
+    }
+
     @Test fun passiveLookupDoesNotAdmitMissesOrReorderSelectedEntries() {
         val cache = ReaderHtmlCache(maxEntries = 2)
         val owner = checkNotNull(cache.message("A", 1, 2, "target"))

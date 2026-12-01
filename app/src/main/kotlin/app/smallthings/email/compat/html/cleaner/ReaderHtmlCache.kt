@@ -39,10 +39,14 @@ class ReaderHtmlCache internal constructor(
         internal val id: Long,
         internal val uid: String,
         internal val qaObserver: ((String) -> Unit)? = null,
+        internal val preparationCurrent: (() -> Boolean)? = null,
     ) {
         /** Associate fixed phase receipts with this extraction, without exposing its cache identity. */
         fun withQaObserver(observer: (String) -> Unit): Message =
-            Message(cache, generation, account, folder, id, uid, observer)
+            Message(cache, generation, account, folder, id, uid, observer, preparationCurrent)
+
+        internal fun forSelectedPreparation(isCurrent: () -> Boolean): Message =
+            Message(cache, generation, account, folder, id, uid, qaObserver, isCurrent)
     }
 
     /** Capture before the first account or database lookup, including the selected-tap read. */
@@ -75,6 +79,11 @@ class ReaderHtmlCache internal constructor(
     }
 
     internal fun render(owner: Message, input: String, display: HtmlDisplayPolicy, generated: Boolean, render: () -> String): String {
+        // Complete the visible selection's envelope promptly if another reader already owns the sanitizer.
+        owner.preparationCurrent?.let { current ->
+            return prepareDocument(owner, input, display, generated, current, render)
+                ?: throw java.util.concurrent.CancellationException("Selected reader preparation unavailable")
+        }
         val observe = owner.qaObserver
         if (input.length > MAX_INPUT_CHARS || display.characters > maxBytes / 4) {
             synchronized(this) {
