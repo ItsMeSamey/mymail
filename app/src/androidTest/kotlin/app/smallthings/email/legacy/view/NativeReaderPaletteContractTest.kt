@@ -17,12 +17,13 @@ import app.smallthings.email.core.common.mail.html.HtmlSettings
 import app.smallthings.email.core.ui.theme.api.nativeColorScheme
 import app.smallthings.email.feature.mail.message.reader.api.css.CssClassNameProvider
 import app.smallthings.email.legacy.message.html.DisplayHtml
+import assertk.assertThat
+import assertk.assertions.isEqualTo
+import assertk.assertions.isTrue
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import org.jsoup.Jsoup
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.smallthingz.blitz.EmailHtmlView
@@ -53,9 +54,9 @@ class NativeReaderPaletteContractTest {
             """.trimIndent(),
         )
         val clean = Jsoup.parse(html)
-        assertEquals("paper", clean.getElementById("paper")!!.attr("data-email-reader-neutral"))
-        assertEquals("ink", clean.getElementById("ink")!!.attr("data-email-reader-neutral"))
-        assertTrue(!clean.getElementById("brand")!!.hasAttr("data-email-reader-neutral"))
+        assertThat(clean.getElementById("paper")!!.attr("data-email-reader-neutral")).isEqualTo("paper")
+        assertThat(clean.getElementById("ink")!!.attr("data-email-reader-neutral")).isEqualTo("ink")
+        assertThat(!clean.getElementById("brand")!!.hasAttr("data-email-reader-neutral")).isTrue()
         renderBoth(html, dark = true, frameName = "newsletter") { view, frame ->
             val palette = view.context.nativeColorScheme()
             fun pixels(label: String, foreground: Int, background: Int) {
@@ -68,29 +69,29 @@ class NativeReaderPaletteContractTest {
                         foreground -> ink++
                     }
                 }
-                assertTrue("Missing substrate for " + label, paper > 25)
-                assertTrue("Missing ink for " + label, ink > 2)
+                assertThat(paper > 25, "Missing substrate for " + label).isTrue()
+                assertThat(ink > 2, "Missing ink for " + label).isTrue()
             }
             pixels("Order confirmation", palette.onSurface, palette.background)
             pixels("Brand footer", Color.WHITE, Color.rgb(24, 54, 87))
             val brand = rectFor(view, "Brand footer")
             val expected = (24 * view.resources.displayMetrics.density).roundToInt()
-            assertTrue("Sender's left inset", abs(brand.left - expected) <= 1)
+            assertThat(abs(brand.left - expected) <= 1, "Sender's left inset").isTrue()
         }
     }
 
     @Test fun generatedAndCleanedProseHaveSixteenPixelCssGuttersOnBothSides() {
         val authored = cleaner.processForDisplay("<p>Visible prose</p>")
-        assertTrue(Jsoup.parse(authored).select("[data-email-reader-prose]").isNotEmpty())
+        assertThat(Jsoup.parse(authored).select("[data-email-reader-prose]").isNotEmpty()).isTrue()
         val generated = display.wrapPlainTextForReader("<pre>Visible prose</pre>")
         for ((label, source) in listOf("authored" to authored, "generated" to generated)) {
             for (dark in listOf(false, true)) {
                 renderBoth(source, dark, label) { view, _ ->
                     val rect = rectFor(view, "Visible prose")
                     val expected = (16 * view.resources.displayMetrics.density).roundToInt()
-                    assertTrue("Left inset ${rect.left}, expected $expected", abs(rect.left - expected) <= 1)
-                    assertTrue("Right inset ${view.width - rect.right}, expected $expected",
-                        abs(view.width - rect.right - expected) <= 1)
+                    assertThat(abs(rect.left - expected) <= 1, "Left inset ${rect.left}, expected $expected").isTrue()
+                    assertThat(abs(view.width - rect.right - expected) <= 1,
+                        "Right inset ${view.width - rect.right}, expected $expected").isTrue()
                 }
             }
         }
@@ -131,7 +132,7 @@ class NativeReaderPaletteContractTest {
                     verify(reader, frame)
                     val pixels = IntArray(frame.width * frame.height)
                     frame.getPixels(pixels, 0, frame.width, 0, 0, frame.width, frame.height)
-                    if (preview) assertTrue("Staged body differs from selected body", pixels.contentEquals(selectedPixels))
+                    if (preview) assertThat(pixels.contentEquals(selectedPixels), "Staged body differs from selected body").isTrue()
                     else selectedPixels = pixels
                     if (!preview && InstrumentationRegistry.getArguments().getString("mailRendererFrames") == "true") {
                         val dir = File(context.cacheDir, "synthetic-native-reader-frames").apply { mkdirs() }

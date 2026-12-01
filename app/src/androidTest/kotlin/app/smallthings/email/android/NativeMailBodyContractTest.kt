@@ -12,7 +12,10 @@ import android.widget.EditText
 import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import org.junit.Assert.*
+import assertk.assertThat
+import assertk.assertions.isEqualTo
+import assertk.assertions.isFalse
+import assertk.assertions.isTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.smallthingz.blitz.EmailHtmlView
@@ -39,10 +42,10 @@ class NativeMailBodyContractTest {
                 reader.layout(0, 0, reader.measuredWidth, reader.measuredHeight)
                 val children = reader.descendants().toList()
                 val text = children.filterIsInstance<TextView>().joinToString(" ") { it.text }
-                assertTrue(text.contains("Invoice") && text.contains("42"))
-                assertFalse(text.contains("Hidden content") || text.contains("Script contents"))
-                assertTrue(reader.measuredHeight > 0)
-                assertFalse(children.any { it is EditText || it is android.webkit.WebView })
+                assertThat(text.contains("Invoice") && text.contains("42")).isTrue()
+                assertThat(text.contains("Hidden content") || text.contains("Script contents")).isFalse()
+                assertThat(reader.measuredHeight > 0).isTrue()
+                assertThat(children.any { it is EditText || it is android.webkit.WebView }).isFalse()
             }
         }
         checkNotNull(result).getOrThrow()
@@ -54,10 +57,10 @@ class NativeMailBodyContractTest {
         val opened = mutableListOf<String>()
         val recorder = MessageBodyView.ImageProvider { url -> opened.add(url); null }
         MessageBodyView.prepareForPrint(context, html, 380, 800, recorder, null)
-        assertEquals(listOf("cid:invoice"), opened)
+        assertThat(opened).isEqualTo(listOf("cid:invoice"))
         opened.clear()
         MessageBodyView.prepareForPrint(context, html, 380, 800, recorder, recorder)
-        assertEquals(listOf("cid:invoice", "https://example.invalid/logo"), opened)
+        assertThat(opened).isEqualTo(listOf("cid:invoice", "https://example.invalid/logo"))
     }
 
     @Test fun wideNewsletterUsesTheReadersFitPreference() {
@@ -76,12 +79,12 @@ class NativeMailBodyContractTest {
                     return reader.getChildAt(0)
                 }
                 val natural = present(false) as android.widget.HorizontalScrollView
-                assertTrue(natural.getChildAt(0).width > 320)
-                assertTrue(natural.canScrollHorizontally(1))
+                assertThat(natural.getChildAt(0).width > 320).isTrue()
+                assertThat(natural.canScrollHorizontally(1)).isTrue()
                 val fitted = present(true)
-                assertFalse(fitted is android.widget.HorizontalScrollView)
-                assertTrue(fitted.descendants().all { it.width <= 320 })
-                assertTrue(fitted.descendants().filterIsInstance<TextView>().any { it.text.contains("Wide invoice") })
+                assertThat(fitted is android.widget.HorizontalScrollView).isFalse()
+                assertThat(fitted.descendants().all { it.width <= 320 }).isTrue()
+                assertThat(fitted.descendants().filterIsInstance<TextView>().any { it.text.contains("Wide invoice") }).isTrue()
             }
         }
         checkNotNull(result).getOrThrow()
@@ -123,7 +126,7 @@ class NativeMailBodyContractTest {
                 pdf.close()
             }
             PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)).use { renderer ->
-                assertEquals(1, renderer.pageCount)
+                assertThat(renderer.pageCount).isEqualTo(1)
                 renderer.openPage(0).use { page ->
                     val bitmap = Bitmap.createBitmap(page.width, page.height, Bitmap.Config.ARGB_8888)
                     try {
@@ -131,10 +134,10 @@ class NativeMailBodyContractTest {
                         page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                         val pixels = IntArray(bitmap.width * bitmap.height)
                         bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-                        assertTrue(pixels.count { Color.red(it) < 128 } > 20)
-                        assertFalse("Plain mail text must not receive a block outline", pixels.indices.any {
+                        assertThat(pixels.count { Color.red(it) < 128 } > 20).isTrue()
+                        assertThat(pixels.indices.any {
                             it % bitmap.width > bitmap.width * 3 / 4 && Color.red(pixels[it]) < 128
-                        })
+                        }, "Plain mail text must not receive a block outline").isFalse()
                     } finally {
                         bitmap.recycle()
                     }

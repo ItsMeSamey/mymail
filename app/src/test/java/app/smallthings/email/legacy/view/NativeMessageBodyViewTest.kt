@@ -2,7 +2,12 @@ package app.smallthings.email.legacy.view
 
 import android.app.Activity
 import app.smallthings.email.core.android.testing.RobolectricTest
-import org.junit.Assert.*
+import assertk.assertThat
+import assertk.assertions.isEqualTo
+import assertk.assertions.isFalse
+import assertk.assertions.isNotNull
+import assertk.assertions.isNull
+import assertk.assertions.isTrue
 import org.junit.Test
 import org.robolectric.Robolectric
 import org.robolectric.util.ReflectionHelpers
@@ -36,23 +41,23 @@ class NativeMessageBodyViewTest : RobolectricTest() {
             var completions = 0
             body.displayPreview("<b>first</b>") { completions++ }
             val first = checkNotNull(body.submission())
-            assertNull(first.inline)
-            assertNull(first.remote)
-            assertFalse(body.allowsPictures)
+            assertThat(first.inline).isNull()
+            assertThat(first.remote).isNull()
+            assertThat(body.allowsPictures).isFalse()
             body.displayPreview("<b>second</b>") { completions++ }
             first.finish()
-            assertNull(body.committedPreview)
-            assertEquals(0, completions)
+            assertThat(body.committedPreview).isNull()
+            assertThat(completions).isEqualTo(0)
             val second = checkNotNull(body.submission())
             second.finish()
-            assertNotNull(body.committedPreview)
-            assertEquals(1, completions)
+            assertThat(body.committedPreview).isNotNull()
+            assertThat(completions).isEqualTo(1)
             body.retire()
             second.finish()
-            assertNull(body.submission())
-            assertFalse(body.hasPreview)
-            assertNull(body.committedPreview)
-            assertEquals(1, completions)
+            assertThat(body.submission()).isNull()
+            assertThat(body.hasPreview).isFalse()
+            assertThat(body.committedPreview).isNull()
+            assertThat(completions).isEqualTo(1)
         }
     }
 
@@ -63,11 +68,11 @@ class NativeMessageBodyViewTest : RobolectricTest() {
             val first = body.submission()
             body.showPictures()
             body.showPictures()
-            assertTrue(body.allowsPictures)
-            assertEquals(first, body.submission())
+            assertThat(body.allowsPictures).isTrue()
+            assertThat(body.submission()).isEqualTo(first)
             body.display("second", null, { null }, false) {}
-            assertFalse(body.allowsPictures)
-            assertEquals("second", body.submission()?.html)
+            assertThat(body.allowsPictures).isFalse()
+            assertThat(body.submission()?.html).isEqualTo("second")
             body.retire()
         }
     }

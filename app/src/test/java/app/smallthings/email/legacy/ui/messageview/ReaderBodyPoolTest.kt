@@ -5,12 +5,13 @@ import android.os.Bundle
 import android.view.View
 import app.smallthings.email.core.android.testing.RobolectricTest
 import app.smallthings.email.android.R
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertNotSame
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import assertk.assertThat
+import assertk.assertions.isEqualTo
+import assertk.assertions.isFalse
+import assertk.assertions.isNotSameInstanceAs
+import assertk.assertions.isNull
+import assertk.assertions.isSameInstanceAs
+import assertk.assertions.isTrue
 import org.junit.Test
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
@@ -35,10 +36,10 @@ class ReaderBodyPoolTest : RobolectricTest() {
                 parent.addView(view)
                 view.displayPreview("<b>private</b>") {}
                 pool.release(view)
-                assertNull(view.parent)
-                assertFalse(view.hasPreview)
-                assertEquals(0, view.childCount)
-                assertSame(view, pool.acquireReady(home))
+                assertThat(view.parent).isNull()
+                assertThat(view.hasPreview).isFalse()
+                assertThat(view.childCount).isEqualTo(0)
+                assertThat(pool.acquireReady(home)).isSameInstanceAs(view)
             }
         }
     }
@@ -48,20 +49,20 @@ class ReaderBodyPoolTest : RobolectricTest() {
         Robolectric.buildActivity(Home::class.java).setup().visible().use { controller ->
             val home = controller.get()
             home.readerBodyPool.use { pool ->
-                assertFalse(pool.hasReady)
+                assertThat(pool.hasReady).isFalse()
                 pool.warm()
-                assertTrue(pool.hasReady)
+                assertThat(pool.hasReady).isTrue()
                 val lease = checkNotNull(pool.acquireReady(home))
-                assertFalse(pool.hasReady)
-                assertNull(lease.committedPreview)
-                assertNull(pool.adoptReady(home.applicationContext, lease))
+                assertThat(pool.hasReady).isFalse()
+                assertThat(lease.committedPreview).isNull()
+                assertThat(pool.adoptReady(home.applicationContext, lease)).isNull()
                 val parent = android.widget.FrameLayout(home)
                 parent.addView(lease)
-                assertNull(pool.adoptReady(home, lease))
+                assertThat(pool.adoptReady(home, lease)).isNull()
                 parent.removeView(lease)
-                assertSame(lease, pool.adoptReady(home, lease))
-                assertEquals(View.INVISIBLE, lease.visibility)
-                assertNull(pool.adoptReady(home, lease))
+                assertThat(pool.adoptReady(home, lease)).isSameInstanceAs(lease)
+                assertThat(lease.visibility).isEqualTo(View.INVISIBLE)
+                assertThat(pool.adoptReady(home, lease)).isNull()
                 pool.release(lease)
             }
         }
@@ -72,18 +73,18 @@ class ReaderBodyPoolTest : RobolectricTest() {
         Robolectric.buildActivity(Home::class.java).setup().visible().use { controller ->
             val activity = controller.get()
             ReaderBodyPool(activity).use { pool ->
-                assertNull(pool.acquireReady(activity))
+                assertThat(pool.acquireReady(activity)).isNull()
                 pool.warm()
                 val leased = checkNotNull(pool.acquireReady(activity))
-                assertNull(leased.parent)
-                assertEquals(View.INVISIBLE, leased.visibility)
-                assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, leased.importantForAccessibility)
-                assertNull(pool.acquireReady(activity))
+                assertThat(leased.parent).isNull()
+                assertThat(leased.visibility).isEqualTo(View.INVISIBLE)
+                assertThat(leased.importantForAccessibility).isEqualTo(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS)
+                assertThat(pool.acquireReady(activity)).isNull()
 
                 pool.trim()
-                assertNull(pool.acquireReady(activity))
+                assertThat(pool.acquireReady(activity)).isNull()
                 pool.release(leased)
-                assertFalse(pool.hasReady)
+                assertThat(pool.hasReady).isFalse()
             }
         }
     }
@@ -94,21 +95,21 @@ class ReaderBodyPoolTest : RobolectricTest() {
             val home = controller.get()
             ReaderBodyPool(home).use { pool ->
                 pool.warmForSwipe()
-                assertFalse(pool.hasReady)
+                assertThat(pool.hasReady).isFalse()
                 val selected = pool.acquire(home)
                 val retained = pool.acquire(home)
                 pool.warmForSwipe()
-                assertFalse(pool.hasReady)
+                assertThat(pool.hasReady).isFalse()
                 pool.release(retained)
-                assertTrue(pool.hasReady)
+                assertThat(pool.hasReady).isTrue()
                 val prediction = checkNotNull(pool.acquireReady(home))
-                assertSame(retained, prediction)
+                assertThat(prediction).isSameInstanceAs(retained)
                 pool.warmForSwipe()
-                assertFalse(pool.hasReady)
+                assertThat(pool.hasReady).isFalse()
                 pool.trim()
                 pool.release(prediction)
                 pool.warmForSwipe()
-                assertFalse(pool.hasReady)
+                assertThat(pool.hasReady).isFalse()
                 pool.release(selected)
             }
         }
@@ -121,7 +122,7 @@ class ReaderBodyPoolTest : RobolectricTest() {
             ReaderBodyPool(activity).use { pool ->
                 pool.warm()
                 activity.finish()
-                assertNull(pool.acquireReady(activity))
+                assertThat(pool.acquireReady(activity)).isNull()
             }
         }
     }
@@ -133,11 +134,11 @@ class ReaderBodyPoolTest : RobolectricTest() {
             home.readerBodyPool.use { pool ->
                 val first = pool.acquire(home)
                 val second = pool.acquire(home)
-                assertNotSame(first, second)
+                assertThat(second).isNotSameInstanceAs(first)
                 pool.release(first)
                 pool.release(second)
-                assertSame(first, pool.acquireReady(home))
-                assertNull(pool.acquireReady(home))
+                assertThat(pool.acquireReady(home)).isSameInstanceAs(first)
+                assertThat(pool.acquireReady(home)).isNull()
             }
         }
     }

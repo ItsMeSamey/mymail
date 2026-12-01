@@ -17,11 +17,12 @@ import android.widget.TableRow
 import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import assertk.assertThat
+import assertk.assertions.isEqualTo
+import assertk.assertions.isFalse
+import assertk.assertions.isTrue
 import java.io.ByteArrayOutputStream
 import java.io.File
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.smallthingz.blitz.EmailHtmlView
@@ -76,7 +77,7 @@ class NativeMailBodyAccessibilityTest {
             view.setDocument(document, emptyMap())
             measure(view, width)
             fun texts() = view.tree().filterIsInstance<TextView>().toList()
-            assertTrue(texts().any { "Boarding pass" in it.text.toString() })
+            assertThat(texts().any { "Boarding pass" in it.text.toString() }).isTrue()
             view.setDocument(document, mapOf("cid:boarding" to image))
             measure(view, width)
             pendingParagraph = texts().single { "Tuesday" in it.text.toString() }
@@ -90,7 +91,7 @@ class NativeMailBodyAccessibilityTest {
             }
             if (!hasDecodedImage) SystemClock.sleep(10)
         }
-        assertTrue("Decoded image must arrive on the same paragraph", hasDecodedImage)
+        assertThat(hasDecodedImage, "Decoded image must arrive on the same paragraph").isTrue()
         onMain {
             measure(view, width)
             val nodes = view.tree().filterIsInstance<TextView>().toList()
@@ -98,9 +99,9 @@ class NativeMailBodyAccessibilityTest {
             val spans = paragraph.text as Spanned
             val picture = spans.getSpans(0, spans.length, ImageSpan::class.java).single()
             val alt = spans.subSequence(spans.getSpanStart(picture), spans.getSpanEnd(picture)).toString()
-            assertEquals("Boarding pass", alt)
-            assertTrue(paragraph.isTextSelectable)
-            assertTrue(paragraph.createAccessibilityNodeInfo().text.toString().contains("Boarding pass"))
+            assertThat(alt).isEqualTo("Boarding pass")
+            assertThat(paragraph.isTextSelectable).isTrue()
+            assertThat(paragraph.createAccessibilityNodeInfo().text.toString().contains("Boarding pass")).isTrue()
             val link = spans.getSpans(0, spans.length, ClickableSpan::class.java).single()
             val offset = spans.getSpanStart(link) + 2
             val line = paragraph.layout.getLineForOffset(offset)
@@ -111,13 +112,13 @@ class NativeMailBodyAccessibilityTest {
                 val tap = MotionEvent.obtain(start, start + action, action, x, y, 0)
                 try { paragraph.dispatchTouchEvent(tap) } finally { tap.recycle() }
             }
-            assertEquals(listOf("https://example.invalid/train"), opened)
-            assertTrue(nodes.any { "Gate  14" in it.text.toString() && "\n" in it.text.toString() })
-            assertTrue(nodes.any { it.textDirection == View.TEXT_DIRECTION_RTL && "רכבת" in it.text.toString() })
-            assertFalse(nodes.any { "Hidden filler" in it.text.toString() })
+            assertThat(opened).isEqualTo(listOf("https://example.invalid/train"))
+            assertThat(nodes.any { "Gate  14" in it.text.toString() && "\n" in it.text.toString() }).isTrue()
+            assertThat(nodes.any { it.textDirection == View.TEXT_DIRECTION_RTL && "רכבת" in it.text.toString() }).isTrue()
+            assertThat(nodes.any { "Hidden filler" in it.text.toString() }).isFalse()
             val table = view.tree().filterIsInstance<TableLayout>().single()
-            assertEquals(2, table.tree().filterIsInstance<TableRow>().count())
-            assertTrue(view.tree().none { it is android.webkit.WebView })
+            assertThat(table.tree().filterIsInstance<TableRow>().count()).isEqualTo(2)
+            assertThat(view.tree().none { it is android.webkit.WebView }).isTrue()
             val darkPixels = Color.parseColor(foreground)
             val ink = Bitmap.createBitmap(width, view.height, Bitmap.Config.ARGB_8888)
             try {
@@ -125,7 +126,7 @@ class NativeMailBodyAccessibilityTest {
                 view.draw(Canvas(ink))
                 val pixels = IntArray(ink.width * ink.height)
                 ink.getPixels(pixels, 0, ink.width, 0, 0, ink.width, ink.height)
-                assertTrue(pixels.count { it == darkPixels } > 10)
+                assertThat(pixels.count { it == darkPixels } > 10).isTrue()
                 saveIfRequested(context, ink, if (dark) "jni-mail-dark-2x.png" else "jni-mail-light.png")
             } finally { ink.recycle() }
         }
@@ -134,13 +135,13 @@ class NativeMailBodyAccessibilityTest {
     @Test fun oversizedSourceFailsExplicitlyAndSubsequentSmallDocumentStillRenders() {
         val context = instrumentation.targetContext
         val error = runCatching { EmailHtmlView.prepare(context, "x".repeat(1_048_577), 320, 640, false) }.exceptionOrNull()
-        assertTrue(error is IllegalArgumentException)
+        assertThat(error is IllegalArgumentException).isTrue()
         val next = EmailHtmlView.prepare(context, "<p>Next message</p>", 320, 640, false)
         onMain {
             val reader = EmailHtmlView(context)
             reader.setDocument(next, emptyMap())
             measure(reader, 320)
-            assertTrue(reader.tree().filterIsInstance<TextView>().any { it.text.toString() == "Next message" })
+            assertThat(reader.tree().filterIsInstance<TextView>().any { it.text.toString() == "Next message" }).isTrue()
         }
     }
 

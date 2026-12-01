@@ -470,4 +470,5 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit.ktx)
     androidTestImplementation(libs.junit)
+    androidTestImplementation(libs.assertk)
 }
