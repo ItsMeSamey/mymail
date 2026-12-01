@@ -37,7 +37,7 @@ import app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.helper.SizeFormatter
 import app.smallthings.email.legacy.view.WebViewConfigProvider
-import app.smallthings.email.legacy.view.MessageWebView
+import app.smallthings.email.legacy.view.NativeMessageBodyView
 import app.smallthings.email.legacy.view.ReaderHeaderFooter
 import app.smallthings.email.legacy.view.ToolableViewAnimator
 import com.bumptech.glide.request.target.DrawableImageViewTarget
@@ -118,6 +118,12 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         emptyList(),
     )
 
+    private fun bodyContainer() = MessageContainerView(activity, null).also { body ->
+        val provider = mock<WebViewConfigProvider>()
+        whenever(provider.createForMessageView()).thenReturn(WebViewConfig(false, true, 100))
+        ReflectionHelpers.setField(body, "webViewConfigProvider\$delegate", lazyOf(provider))
+    }
+
     @Before
     fun setUp() {
         Log.logger = TestLogger()
@@ -125,11 +131,11 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         activity = controller.get()
         activity.setTheme(R.style.Theme_Legacy_Test)
         controller.create().start().resume()
-        container = MessageContainerView(activity, null)
+        container = bodyContainer()
         host = LinearLayout(activity)
         container.addView(host)
         ReflectionHelpers.setField(container, "attachmentsContainer", host)
-        ReflectionHelpers.setField(container, "messageContentView", mock<MessageWebView>())
+        ReflectionHelpers.setField(container, "nativeBody", mock<NativeMessageBodyView>())
         callback = mock()
         ReflectionHelpers.setField(container, "attachmentCallback", callback)
         model = RecordingAttachmentModel()
@@ -176,11 +182,11 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
                 .inflate(R.layout.message_container, null) as MessageContainerView
             page.mountRenderer()
             assertFalse(page.context.nativeThemeIsDark())
-            val originalWeb = page.findViewById<MessageWebView>(R.id.message_content)
-            val renderer = mock<MessageWebView>()
+            val originalWeb = page.findViewById<NativeMessageBodyView>(R.id.message_content)
+            val renderer = mock<NativeMessageBodyView>()
             try {
                 activity.setContentView(page)
-                ReflectionHelpers.setField(page, "messageContentView", renderer)
+                ReflectionHelpers.setField(page, "nativeBody", renderer)
                 if (extra == null) assertNull(page.findViewById<View>(R.id.message_unsigned_container))
                 val info = MessageViewInfo(mock(), false, null, null, false, "Body", null, emptyList(),
                     null, null, extra, emptyList(), null)
@@ -216,9 +222,9 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
                 doAnswer {
                     assertDisclosure()
                     null
-                }.whenever(renderer).displayReaderDocument(eq("Body"), anyOrNull(), anyOrNull(), any())
+                }.whenever(renderer).display(eq("Body"), anyOrNull(), any(), any(), any())
                 page.displayMessageViewContainer(info, false, { false }, hideDivider, callback, model)
-                verify(renderer).displayReaderDocument(eq("Body"), anyOrNull(), anyOrNull(), any())
+                verify(renderer).display(eq("Body"), anyOrNull(), any(), any(), any())
                 val section = page.findViewById<View>(R.id.message_unsigned_container)
                 themed.setTheme(ThemeR.style.Theme2_Main_Dark)
                 assertTrue(page.context.nativeThemeIsDark())
@@ -235,9 +241,9 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
                 page.dispatchConfigurationChanged(night)
                 assertSame(section, page.findViewById<View>(R.id.message_unsigned_container))
                 assertDisclosure()
-                verify(renderer, times(2)).displayReaderDocument(eq("Body"), anyOrNull(), anyOrNull(), any())
+                verify(renderer, times(2)).display(eq("Body"), anyOrNull(), any(), any(), any())
             } finally {
-                ReflectionHelpers.setField(page, "messageContentView", originalWeb)
+                ReflectionHelpers.setField(page, "nativeBody", originalWeb)
                 page.release()
             }
         } finally {
@@ -246,29 +252,14 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
     }
 
     @Test
-    fun adoptedRendererIsExposedOnlyByTheCurrentAuthoritativeVisualFence() {
-        val renderer = ReflectionHelpers.getField<MessageWebView>(container, "messageContentView")
-        ReflectionHelpers.setField(container, "waitingForSelectedFrame", true)
+    fun imageConsentDoesNotReparseTheSelectedBody() {
+        val renderer = ReflectionHelpers.getField<NativeMessageBodyView>(container, "nativeBody")
         val info = MessageViewInfo(mock(), false, null, null, false, "Checked body", null, emptyList(),
             null, null, null, emptyList(), null)
-        val commit = argumentCaptor<() -> Unit>()
-        val fence = argumentCaptor<WebView.VisualStateCallback>()
-        val generation = argumentCaptor<Long>()
         container.displayMessageViewContainer(info, false, { false }, false, callback, model)
-        verify(renderer).displayReaderDocument(eq("Checked body"), anyOrNull(), anyOrNull(), commit.capture())
-        whenever(renderer.committedReaderDocumentUrl).thenReturn("about:blank?email-reader=1")
-        commit.firstValue()
-        verify(renderer).postVisualStateCallback(generation.capture(), fence.capture())
         container.showPictures()
-        fence.firstValue.onComplete(generation.firstValue)
-        verify(renderer, never()).visibility = View.VISIBLE
-
-        verify(renderer, times(2)).displayReaderDocument(eq("Checked body"), anyOrNull(), anyOrNull(), commit.capture())
-        whenever(renderer.committedReaderDocumentUrl).thenReturn("about:blank?email-reader=2")
-        commit.lastValue()
-        verify(renderer, times(2)).postVisualStateCallback(generation.capture(), fence.capture())
-        fence.lastValue.onComplete(generation.lastValue)
-        verify(renderer).visibility = View.VISIBLE
+        verify(renderer).display(eq("Checked body"), anyOrNull(), any(), eq(false), any())
+        verify(renderer).showPictures()
     }
 
     @Test
@@ -309,7 +300,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
     }
 
     private inner class FrameFixture(hardware: Boolean) {
-        val renderer = ReflectionHelpers.getField<MessageWebView>(container, "messageContentView")
+        val renderer = ReflectionHelpers.getField<NativeMessageBodyView>(container, "nativeBody")
         private val observer = mock<android.view.ViewTreeObserver>()
         private val before = mutableListOf<android.view.ViewTreeObserver.OnPreDrawListener>()
         private val draws = mutableListOf<android.view.ViewTreeObserver.OnDrawListener>()
@@ -351,7 +342,6 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
                 doAnswer { commits.add(it.getArgument(0)); null }.whenever(observer).registerFrameCommitCallback(any())
             }
             container.onBodyDrawn = { presented++ }
-            whenever(renderer.committedReaderDocumentUrl).thenReturn("about:blank?email-reader=owned")
         }
 
         private fun layoutViewport() {
@@ -391,13 +381,9 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         }
 
         fun fence() {
-            val commit = argumentCaptor<() -> Unit>()
-            val fence = argumentCaptor<WebView.VisualStateCallback>()
-            val generation = argumentCaptor<Long>()
-            verify(renderer, org.mockito.kotlin.atLeastOnce()).displayReaderDocument(any(), anyOrNull(), anyOrNull(), commit.capture())
-            commit.lastValue()
-            verify(renderer, org.mockito.kotlin.atLeastOnce()).postVisualStateCallback(generation.capture(), fence.capture())
-            fence.lastValue.onComplete(generation.lastValue)
+            val done = argumentCaptor<org.smallthingz.blitz.MessageBodyView.RenderListener>()
+            verify(renderer, org.mockito.kotlin.atLeastOnce()).display(any(), anyOrNull(), any(), any(), done.capture())
+            done.lastValue.onFinished(null)
         }
 
         fun assertCounts(updates: Int, notifications: Int) {
@@ -431,7 +417,6 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         frame.assertCounts(0, 0)
         // Same physical renderer now starts another authoritative document generation.
         container.showPictures()
-        whenever(frame.renderer.committedReaderDocumentUrl).thenReturn("about:blank?email-reader=rebound")
         frame.fence()
         frame.preDraw()
         val rebound = frame.commits.last()
@@ -533,11 +518,11 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         ReflectionHelpers.setField(container, "webPool", pool)
         container.release()
         verify(pool).release(first.renderer)
-        container = MessageContainerView(activity, null)
+        container = bodyContainer()
         host = LinearLayout(activity)
         container.addView(host)
         ReflectionHelpers.setField(container, "attachmentsContainer", host)
-        ReflectionHelpers.setField(container, "messageContentView", first.renderer)
+        ReflectionHelpers.setField(container, "nativeBody", first.renderer)
         activity.setContentView(container)
         val second = FrameFixture(true)
         assertSame(first.renderer, second.renderer)
@@ -564,7 +549,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
             val frame = FrameFixture(true)
             frame.bind(null, emptyList())
             val html = argumentCaptor<String>()
-            verify(frame.renderer).displayReaderDocument(html.capture(), anyOrNull(), anyOrNull(), any())
+            verify(frame.renderer).display(html.capture(), anyOrNull(), any(), any(), any())
             assertTrue(html.firstValue.contains(activity.getString(R.string.webview_empty_message)))
             var notifications = 0
             container.onBodyDrawn = { notifications++ }
@@ -768,7 +753,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         val update = model.events.single() as MessageReaderViewContract.Event.UpdateAttachments<Part>
         assertTrue(update.nonInlineAttachments.isEmpty() && update.extraNonInlineAttachments.isEmpty())
         assertEquals(0, host.childCount)
-        verify(frame.renderer, never()).setReaderNetworkAllowed(true)
+        verify(frame.renderer, never()).showPictures()
         frame.placeBody(0, 80)
         whenever(frame.renderer.height).thenReturn(80)
         frame.preDraw()
@@ -846,40 +831,18 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
     }
 
     @Test
-    fun invalidatedPromotionAtTheSelectedVisualFenceReloadsBehindTheCover() {
-        val renderer = ReflectionHelpers.getField<MessageWebView>(container, "messageContentView")
-        ReflectionHelpers.setField(container, "waitingForSelectedFrame", true)
-        var coverReady = 0
-        container.onDocumentReadyForDraw = { coverReady++ }
+    fun releasedBodyRejectsLateNativeCompletion() {
+        val renderer = ReflectionHelpers.getField<NativeMessageBodyView>(container, "nativeBody")
+        var ready = 0
+        container.onDocumentReadyForDraw = { ready++ }
         val info = MessageViewInfo(mock(), false, null, null, false, "Current selected text", null, emptyList(),
             null, null, null, emptyList(), null)
-        val commit = argumentCaptor<() -> Unit>()
-        val fence = argumentCaptor<WebView.VisualStateCallback>()
-        val generation = argumentCaptor<Long>()
+        val completion = argumentCaptor<org.smallthingz.blitz.MessageBodyView.RenderListener>()
         container.displayMessageViewContainer(info, false, { false }, false, callback, model)
-        verify(renderer).displayReaderDocument(eq("Current selected text"), anyOrNull(), anyOrNull(), commit.capture())
-        whenever(renderer.committedReaderDocumentUrl).thenReturn("about:blank?email-reader=1")
-        commit.firstValue()
-        verify(renderer).postVisualStateCallback(generation.capture(), fence.capture())
-        assertEquals(0, coverReady)
-        whenever(renderer.promotionInvalidated()).thenReturn(true, false)
-        fence.firstValue.onComplete(generation.firstValue)
-        assertEquals(0, coverReady)
-        verify(renderer, never()).visibility = View.VISIBLE
-        verify(renderer, times(2)).displayReaderDocument(eq("Current selected text"), anyOrNull(), anyOrNull(), commit.capture())
-        fence.firstValue.onComplete(generation.firstValue)
-        assertEquals(0, coverReady)
-        verify(renderer, never()).visibility = View.VISIBLE
-
-        whenever(renderer.committedReaderDocumentUrl).thenReturn("about:blank?email-reader=2")
-        commit.lastValue()
-        verify(renderer, times(2)).postVisualStateCallback(generation.capture(), fence.capture())
-        assertEquals(0, coverReady)
-        fence.lastValue.onComplete(generation.lastValue)
-        assertEquals(1, coverReady)
-        verify(renderer).visibility = View.VISIBLE
-        fence.firstValue.onComplete(generation.firstValue)
-        assertEquals(1, coverReady)
+        verify(renderer).display(eq("Current selected text"), anyOrNull(), any(), eq(false), completion.capture())
+        container.release()
+        completion.firstValue.onFinished(null)
+        assertEquals(0, ready)
     }
 
     @Test
@@ -892,9 +855,9 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
             container.displayMessageViewContainer(info, renderPlainFormat = true, allowRemotePictures = { false },
                 hideUnsignedTextDivider = false, attachmentCallback = callback, messageReaderViewModel = model)
 
-            val web = ReflectionHelpers.getField<MessageWebView>(container, "messageContentView")
+            val web = ReflectionHelpers.getField<NativeMessageBodyView>(container, "nativeBody")
             val document = argumentCaptor<String>()
-            verify(web).displayReaderDocument(document.capture(), anyOrNull(), anyOrNull(), any())
+            verify(web).display(document.capture(), anyOrNull(), any(), any(), any())
             val projected = MessageHtmlThemeSlot.projectReader(document.firstValue, "canvas") { "generated-text-style" }
             assertTrue(projected.contains("<style>generated-text-style</style>"))
             assertTrue(projected.contains(formatted))
@@ -914,9 +877,9 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
                 hideUnsignedTextDivider = false, attachmentCallback = callback, messageReaderViewModel = model,
             )
 
-            val web = ReflectionHelpers.getField<MessageWebView>(container, "messageContentView")
+            val web = ReflectionHelpers.getField<NativeMessageBodyView>(container, "nativeBody")
             val expected = readerDisplayHtml.wrapStatusMessage(activity.getString(R.string.webview_empty_message))
-            verify(web).displayReaderDocument(eq(expected), anyOrNull(), anyOrNull(), any())
+            verify(web).display(eq(expected), anyOrNull(), any(), any(), any())
         } finally {
             stopKoin()
         }
@@ -942,11 +905,11 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         val resolver = mock<AttachmentResolver>()
         val info = MessageViewInfo(mock(), false, null, null, false, "body", null, emptyList(),
             null, resolver, null, emptyList(), null)
-        val web = ReflectionHelpers.getField<MessageWebView>(container, "messageContentView")
+        val web = ReflectionHelpers.getField<NativeMessageBodyView>(container, "nativeBody")
 
         top.showMessage(account, info)
         assertSame(info, ReflectionHelpers.getField<MessageViewInfo>(top, "attachmentSummaryInfo"))
-        verify(web).displayReaderDocument(eq("body"), same(resolver), anyOrNull(), any())
+        verify(web).display(eq("body"), same(resolver), any(), any(), any())
         verify(account, never()).showPictures
         assertSame(frame, container.parent)
         assertEquals(2, animator.displayedChild)
@@ -963,17 +926,16 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         assertEquals(0, host.childCount)
         assertEquals(0, animator.displayedChild)
         container.showPictures()
-        verify(web, never()).setReaderNetworkAllowed(true)
-        verify(web).retireReaderDocument()
-        verify(web).destroy()
+        verify(web, never()).showPictures()
+        verify(web, org.mockito.kotlin.atLeastOnce()).retire()
 
         // Rebinding the same top view must publish only the next body and its resolver.
-        val next = MessageContainerView(activity, null)
+        val next = bodyContainer()
         val nextAttachments = LinearLayout(activity)
         next.addView(nextAttachments)
-        val nextWeb = mock<MessageWebView>()
+        val nextWeb = mock<NativeMessageBodyView>()
         ReflectionHelpers.setField(next, "attachmentsContainer", nextAttachments)
-        ReflectionHelpers.setField(next, "messageContentView", nextWeb)
+        ReflectionHelpers.setField(next, "nativeBody", nextWeb)
         whenever(inflater.inflate(R.layout.message_container, frame, false)).thenReturn(next)
         val nextResolver = mock<AttachmentResolver>()
         val nextInfo = MessageViewInfo(mock(), false, null, null, false, "next body", null, emptyList(),
@@ -983,14 +945,13 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
             assertSame(nextInfo, ReflectionHelpers.getField<MessageViewInfo>(top, "attachmentSummaryInfo"))
             assertSame(frame, next.parent)
             assertEquals(2, animator.displayedChild)
-            verify(nextWeb).displayReaderDocument(eq("next body"), same(nextResolver), anyOrNull(), any())
-            verify(web).displayReaderDocument(eq("body"), same(resolver), anyOrNull(), any())
+            verify(nextWeb).display(eq("next body"), same(nextResolver), any(), any(), any())
+            verify(web).display(eq("body"), same(resolver), any(), any(), any())
         } finally {
             top.releaseMessageContent()
         }
         assertNull(ReflectionHelpers.getField<MessageViewInfo?>(top, "attachmentSummaryInfo"))
-        verify(nextWeb).retireReaderDocument()
-        verify(nextWeb).destroy()
+        verify(nextWeb, org.mockito.kotlin.atLeastOnce()).retire()
     }
 
     @Test
@@ -1021,12 +982,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
             attachmentCallback = callback,
             messageReaderViewModel = model,
         )
-        val hitResult = mock<WebView.HitTestResult>()
-        whenever(hitResult.type).thenReturn(WebView.HitTestResult.IMAGE_TYPE)
-        whenever(hitResult.extra).thenReturn("cid:unavailable-part")
-        val webView = mock<WebView>()
-        whenever(webView.hitTestResult).thenReturn(hitResult)
-        assertFalse(container.contentActionsFor(webView) { error("An empty URI cannot offer attachment actions") })
+        assertNull(container.contentActionsFor(null, null, "cid:unavailable-part"))
 
         model.publish(with(mapper) { listOf(first.toUiItem(encrypted = false), second.toUiItem(encrypted = true)) })
         // This fixture replaces the WebView visual fence with its pending render callback.

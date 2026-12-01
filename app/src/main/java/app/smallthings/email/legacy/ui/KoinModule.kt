@@ -9,7 +9,6 @@ import app.smallthings.email.legacy.ui.helper.DisplayHtmlUiFactory
 import app.smallthings.email.legacy.ui.helper.SizeFormatter
 import app.smallthings.email.legacy.ui.messagelist.LegacyMessageListFragment
 import app.smallthings.email.legacy.ui.messagelist.MessageListFragmentBridgeContract
-import app.smallthings.email.legacy.ui.messageview.LinkTextHandler
 import app.smallthings.email.legacy.ui.share.ShareIntentBuilder
 import app.smallthings.email.core.common.inject.getList
 import org.koin.core.qualifier.named
@@ -28,7 +27,6 @@ val uiModule = module {
     factory(named("MessageView")) { get<DisplayHtmlUiFactory>().createForMessageView() }
     factory { (context: Context) -> SizeFormatter(context.resources) }
     factory { ShareIntentBuilder(resourceProvider = get(), textPartFinder = get(), quoteDateFormatter = get()) }
-    factory { LinkTextHandler(context = get(), clipboardManager = get()) }
     factory { (activity: Activity) ->
         FoldableStateObserver(activity = activity, logger = get())
     }

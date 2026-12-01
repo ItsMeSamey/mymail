@@ -18,7 +18,6 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
         private set
     internal var committedPreview: Long? = null
         private set
-    internal val readerWindowAttachmentCount get() = windowAttachCount
 
     fun configure(config: WebViewConfig) = configure(config.useDarkMode, config.textZoom)
 
@@ -26,6 +25,7 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
         retire()
         val ticket = previewTicket
         hasPreview = true
+        setOnTouchListener { _, _ -> true }
         displayHtmlContent(html, true, null, null) { error ->
             if (ticket == previewTicket && error == null) {
                 committedPreview = ticket

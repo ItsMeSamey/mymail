@@ -73,18 +73,10 @@ class ReaderBodyPool(private val activity: Activity) : AutoCloseable {
     }
 
     /** The selecting page has separately verified message, source and policy before this transfer. */
-    internal fun adoptReady(context: Context, renderer: NativeMessageBodyView): NativeMessageBodyView? =
-        adoptReady(context, renderer, 0, null)
-
     internal fun adoptReady(
-        context: Context, renderer: NativeMessageBodyView, stagedWidth: Int, selectedPlain: (() -> Boolean)?,
-    ): NativeMessageBodyView? {
-        return adoptPressed(context, renderer, stagedWidth, selectedPlain, null)
-    }
-
-    internal fun adoptPressed(
-        context: Context, renderer: NativeMessageBodyView, stagedWidth: Int, selectedPlain: (() -> Boolean)?,
-        finalParent: MessageContainerView?,
+        context: Context,
+        renderer: NativeMessageBodyView,
+        finalParent: MessageContainerView? = null,
     ): NativeMessageBodyView? {
         if (prediction?.get() !== renderer || renderer.parent !== finalParent ||
             !acceptReturns || closed || activity.isFinishing || activity.isDestroyed || from(context) !== this
