@@ -86,6 +86,7 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
         mayMount: () -> Boolean,
         onDeferred: () -> Unit,
         onLostAfterCommit: (() -> Unit)? = null,
+        boundedTable: Boolean = false,
         onComplete: RenderListener,
     ) {
         cancelExtended()
@@ -119,7 +120,8 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
                     { if (ticket == previewTicket && imageResolver === resolver) lost() }
                 }
                 extendedView = view
-                addView(view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+                val content = if (boundedTable) ExtendedTableViewport(context, view) else view
+                addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
                 view.loadDocument()
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled

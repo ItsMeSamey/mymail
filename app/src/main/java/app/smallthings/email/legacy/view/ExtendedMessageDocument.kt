@@ -344,6 +344,13 @@ internal class ExtendedMessageView(
         setDownloadListener { _, _, _, _, _ -> }
     }
 
+    internal fun documentHeightPx() = computeVerticalScrollRange()
+
+    override fun onScrollChanged(left: Int, top: Int, oldLeft: Int, oldTop: Int) {
+        super.onScrollChanged(left, top, oldLeft, oldTop)
+        (parent as? ExtendedTableViewport)?.browserScrolled(top, oldTop)
+    }
+
     private fun isDocumentUrl(url: String): Boolean =
         url == document.origin || url.equals("data:text/html;charset=utf-8;base64,", ignoreCase = true)
 
@@ -440,7 +447,9 @@ internal class ExtendedMessageView(
             streams.forEach { try { it.close() } catch (_: IOException) {} }
         }
         if (!processGone) stopLoading()
-        (parent as? android.view.ViewGroup)?.removeView(this)
+        val container = parent as? android.view.ViewGroup
+        container?.removeView(this)
+        if (container is ExtendedTableViewport) (container.parent as? android.view.ViewGroup)?.removeView(container)
         destroy()
     }
 

@@ -696,6 +696,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
                     body.displayExtended(
                         htmlText, config, currentAttachmentResolver, { ReaderImageDocument.cacheKey(info) },
                         allowSelectedRemoteImages, ::mayMountExtended, ::deferFallback, ::useReadable,
+                        boundedTable = error.isInteractiveTableBudget,
                     ) { failure ->
                         when {
                             failure == null -> finish(null)
