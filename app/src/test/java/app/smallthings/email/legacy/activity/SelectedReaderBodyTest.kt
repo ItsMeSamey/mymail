@@ -14,6 +14,7 @@ import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.legacy.LegacyUiRobolectricTest
 import app.smallthings.email.legacy.ReaderTestApp
 import app.smallthings.email.legacy.UiFakeLegacyAccount
+import app.smallthings.email.legacy.controller.MessagingController
 import app.smallthings.email.legacy.UiTestCoreResourceProvider
 import app.smallthings.email.legacy.mail.FolderType
 import app.smallthings.email.legacy.mail.MessageDownloadState
@@ -35,6 +36,8 @@ import assertk.assertions.isSameInstanceAs
 import assertk.assertions.isTrue
 import org.junit.Test
 import org.koin.core.component.inject
+import org.koin.core.context.loadKoinModules
+import org.koin.dsl.module
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.mock
@@ -49,6 +52,8 @@ import org.robolectric.annotation.SQLiteMode
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class SelectedReaderBodyTest : LegacyUiRobolectricTest() {
     @Test fun scopedCompletedReadSeedsTheNormalSelectedLoaderAfterItsHeader() {
+        // A completed initial read bypasses the network controller; constructing the normal Loader still needs its binding.
+        loadKoinModules(module { single<MessagingController> { mock() } })
         val id = AccountIdFactory.create()
         val account = UiFakeLegacyAccount.create(id).copy(isFinishedSetup = true)
         val accounts: LegacyAccountManager by inject()
