@@ -142,6 +142,7 @@ internal class BodyCleaner {
         } else {
             null
         }
+        if (identifyReaderProse) markParagraphFlow(body, dirtyDocument, stylesheets, sources)
         if (layoutOnly) {
             val hasPaper = markSolidBackgrounds(
                 body,
@@ -207,6 +208,59 @@ internal class BodyCleaner {
             body.attr("style", if (existing.isEmpty()) "padding-inline: $READER_GUTTER"
                 else "$existing; padding-inline: $READER_GUTTER")
         }
+    }
+
+    /** The compact wire cannot distinguish a vertical flex container from block flow. */
+    private fun markParagraphFlow(body: Element, original: Document, sheets: List<Element>, sources: List<String>) {
+        if (body.childNodeSize() !in 1..MAX_PROSE_NODES || body.childrenSize() == 0 || body.child(0).normalName() != "p" || BODY_MARGIN_ATTRIBUTES.any(body::hasAttr) ||
+            original.head().parent()?.hasAttr("style") == true ||
+            body.hasAttr("hidden") || !paragraphBoxStyle(body.attr("style"), allowMargin = false)
+        ) return
+        var explicitFirstTop = false
+        for ((index, sheet) in sources.withIndex()) {
+            if (containsOnlyCssCommentsAndWhitespace(sheet)) continue
+            if (sheets[index].parent() !== original.head() || sheets[index].attributes().size() != 0) return
+            // Only an unconditional p rule with simple spacing is understood here.
+            val rule = PARAGRAPH_RULE.matchEntire(sheet) ?: return
+            if (!sheet.trimStart().startsWith("p", ignoreCase = true) || !hasOnlyParagraphBlockSpacing(sheet)) return
+            explicitFirstTop = explicitFirstTop || setsBlockStartMargin(rule.groupValues[1])
+        }
+        var first = true
+        var budget = MAX_PROSE_NODES
+        for (child in body.childNodes()) {
+            if (child is TextNode && child.isBlank) continue
+            if (child !is Element || child.normalName() != "p" || child.hasAttr("hidden") ||
+                !paragraphBoxStyle(child.attr("style"), allowMargin = true)
+            ) return
+            if (first) explicitFirstTop = explicitFirstTop || setsBlockStartMargin(child.attr("style"))
+            first = false
+            var hasText = false
+            val result = NodeTraversor.filter(object : NodeFilter {
+                override fun head(node: Node, depth: Int): FilterResult {
+                    if (--budget < 0) return FilterResult.STOP
+                    if (node is TextNode && !node.isBlank) hasText = true
+                    if (depth > 0 && node is Element && (node.normalName() !in FLOW_INLINE_TAGS ||
+                            node.hasAttr("style") || node.hasAttr("hidden"))) return FilterResult.STOP
+                    return FilterResult.CONTINUE
+                }
+            }, child)
+            if (result == FilterResult.STOP || !hasText) return
+        }
+        // A quirks-mode body discards only the default first paragraph margin.
+        val trimFirst = !explicitFirstTop && body.ownerDocument()?.documentType() == null
+        body.attr("data-email-reader-paragraph-flow", if (trimFirst) "quirks" else "collapse")
+    }
+
+    private fun paragraphBoxStyle(style: String, allowMargin: Boolean): Boolean =
+        style.length <= 256 && style.split(';').all {
+            val declaration = it.trim()
+            declaration.isEmpty() || TEXT_STYLE.matches(declaration) || FONT_FAMILY.matches(declaration) ||
+                LINE_HEIGHT.matches(declaration) || PARAGRAPH_BOX_DECLARATION.matches(declaration) &&
+                (allowMargin || !declaration.startsWith("margin", ignoreCase = true))
+        }
+
+    private fun setsBlockStartMargin(style: String): Boolean = style.split(';').any {
+        it.substringBefore(':').trim().lowercase() in BLOCK_START_MARGINS
     }
 
     private fun boundedStylesheets(stylesheets: List<Element>): List<String>? {
@@ -607,6 +661,11 @@ internal class BodyCleaner {
         // One-sided or nonzero authored horizontal padding still belongs to the sender.
         const val PADDING_LENGTH_WITH_UNIT = """(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:px|em|rem|%)"""
         const val VERTICAL_PADDING_LENGTH = """(?:$ZERO_LENGTH|$PADDING_LENGTH_WITH_UNIT)"""
+        val BLOCK_START_MARGINS = setOf("margin", "margin-top", "margin-block", "margin-block-start")
+        val PARAGRAPH_BOX_DECLARATION = Regex(
+            """(?:margin|padding|border)(?:-(?:top|bottom|left|right|block|block-start|block-end))?\s*:\s*[a-z0-9.#% -]+""",
+            RegexOption.IGNORE_CASE,
+        )
         val PARAGRAPH_RULE = Regex("""\s*(?:p|div)\s*\{([^{}]+)\}\s*""", RegexOption.IGNORE_CASE)
         val BLOCK_SPACING = Regex(
             """(?:margin|padding)-(?:top|bottom|block-start|block-end)\s*:\s*$VERTICAL_PADDING_LENGTH""" +
