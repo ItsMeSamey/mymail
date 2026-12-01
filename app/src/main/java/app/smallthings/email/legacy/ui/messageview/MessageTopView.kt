@@ -470,6 +470,13 @@ class MessageTopView(
     private var headerBinding = 0L
     private var pendingHeaderNames: PendingHeaderNames? = null
     private var headerNamesJob: Job? = null
+    internal var originalColors = false
+    internal var readableOnly = false
+
+    internal fun colorMenuOwner(): MessageContainerView? =
+        if (::containerView.isInitialized && viewAnimator.currentView === containerView) {
+            (containerView.getChildAt(0) as? MessageContainerView)?.takeIf { it.canChangeColors() }
+        } else null
     var renderPlainFormat = false
 
     internal var onDocumentReadyForDraw: (() -> Unit)? = null
@@ -729,6 +736,8 @@ class MessageTopView(
         }
         view.onBodyDrawn = { if (ownsBody()) onBodyDrawn?.invoke() }
         view.readerQaTrace = trace
+        view.originalColors = originalColors
+        view.readableOnly = readableOnly
         view.displayMessageViewContainer(
             messageViewInfo,
             renderPlainFormat,

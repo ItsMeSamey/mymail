@@ -1367,7 +1367,11 @@ open class MessageHomeActivity :
     override fun listOwnsPressedDocument(reference: MessageReference): Boolean =
         messageListFragment?.ownsPressedDocument(reference) == true
 
-    override fun openMessage(messageReference: MessageReference) {
+    override fun openMessage(messageReference: MessageReference) = openMessage(messageReference, false)
+
+    override fun openMessageAsPlainText(messageReference: MessageReference) = openMessage(messageReference, true)
+
+    private fun openMessage(messageReference: MessageReference, readableOnly: Boolean) {
         val account = accountManager.findById(messageReference.accountId) ?: error("Account not found")
         val folderId = messageReference.folderId
 
@@ -1379,9 +1383,14 @@ open class MessageHomeActivity :
             val fragment = MessageViewContainerFragment.newInstance(
                 reference = messageReference,
                 isShowAccountIndicator = isShowAccountIndicator,
+                readableOnly = readableOnly,
             )
-            fragment.startSelectedMessageLoad(messageReference, messageListFragment?.takePressedDocument(messageReference))
-            messageListFragment?.transferPressedRenderer(messageReference, fragment)
+            if (readableOnly) {
+                messageListFragment?.retirePressedRenderer()
+            } else {
+                fragment.startSelectedMessageLoad(messageReference, messageListFragment?.takePressedDocument(messageReference))
+                messageListFragment?.transferPressedRenderer(messageReference, fragment)
+            }
             // Supply the current mailbox before the pager installs its initial adapter.
             messageListFragment?.let { fragment.setViewModel(it.legacyViewModel) }
             supportFragmentManager.commitNow {

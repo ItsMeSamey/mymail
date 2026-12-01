@@ -24,6 +24,8 @@ public class MessageViewInfo {
     public final AttachmentResolver attachmentResolver;
     public final String text;
     public final String textPlainFormatted;
+    /** The alternate text came from the selected MIME plain part, rather than conversion of HTML. */
+    public final boolean hasOriginalPlainText;
     public final boolean hasExternalImages;
     /** Worker confirmed that the selected MIME tree contained no viewable body parts. */
     public final boolean hasNoViewableBodyParts;
@@ -47,7 +49,7 @@ public class MessageViewInfo {
             UnsubscribeUri preferredUnsubscribeUri) {
         this(message, isMessageIncomplete, rootPart, subject, isSubjectEncrypted, text, textPlainFormatted,
                 attachments, cryptoResultAnnotation, attachmentResolver, extraText, extraAttachments, preferredUnsubscribeUri,
-                text != null && Utility.hasExternalImages(text), attachments != null, false, ReaderEmptyBody.UNKNOWN);
+                text != null && Utility.hasExternalImages(text), attachments != null, false, ReaderEmptyBody.UNKNOWN, false);
     }
 
     private MessageViewInfo(
@@ -58,7 +60,7 @@ public class MessageViewInfo {
             AttachmentResolver attachmentResolver,
             String extraText, List<AttachmentViewInfo> extraAttachments,
             UnsubscribeUri preferredUnsubscribeUri, boolean hasExternalImages, boolean hasDecodedDraftAttachmentList,
-            boolean hasNoViewableBodyParts, ReaderEmptyBody emptyBodyEvidence) {
+            boolean hasNoViewableBodyParts, ReaderEmptyBody emptyBodyEvidence, boolean hasOriginalPlainText) {
         this.message = message;
         this.isMessageIncomplete = isMessageIncomplete;
         this.rootPart = rootPart;
@@ -70,6 +72,7 @@ public class MessageViewInfo {
         this.hasExternalImages = hasExternalImages;
         this.hasDecodedDraftAttachmentList = hasDecodedDraftAttachmentList;
         this.textPlainFormatted = textPlainFormatted;
+        this.hasOriginalPlainText = hasOriginalPlainText;
         this.cryptoResultAnnotation = cryptoResultAnnotation;
         this.attachmentResolver = attachmentResolver;
         this.attachments = attachments;
@@ -80,11 +83,11 @@ public class MessageViewInfo {
 
     static MessageViewInfo createWithExtractedContent(Message message, Part rootPart, boolean isMessageIncomplete,
             String text, String textPlainFormatted, List<AttachmentViewInfo> attachments, AttachmentResolver attachmentResolver,
-            UnsubscribeUri preferredUnsubscribeUri, boolean hasNoViewableBodyParts, ReaderEmptyBody emptyBodyEvidence) {
+            UnsubscribeUri preferredUnsubscribeUri, boolean hasNoViewableBodyParts, ReaderEmptyBody emptyBodyEvidence, boolean hasOriginalPlainText) {
         return new MessageViewInfo(
                 message, isMessageIncomplete, rootPart, null, false, text, textPlainFormatted, attachments, null, attachmentResolver, null,
                 Collections.<AttachmentViewInfo>emptyList(), preferredUnsubscribeUri,
-                text != null && Utility.hasExternalImages(text), attachments != null, hasNoViewableBodyParts, emptyBodyEvidence);
+                text != null && Utility.hasExternalImages(text), attachments != null, hasNoViewableBodyParts, emptyBodyEvidence, hasOriginalPlainText);
     }
 
     public static MessageViewInfo createWithErrorState(Message message, boolean isMessageIncomplete) {
@@ -112,14 +115,14 @@ public class MessageViewInfo {
                 rootPartAnnotation,
                 attachmentResolver,
                 extraViewableText, extraAttachmentInfos,
-                preferredUnsubscribeUri, hasExternalImages, hasDecodedDraftAttachmentList, hasNoViewableBodyParts, emptyBodyEvidence
+                preferredUnsubscribeUri, hasExternalImages, hasDecodedDraftAttachmentList, hasNoViewableBodyParts, emptyBodyEvidence, hasOriginalPlainText
         );
     }
 
     MessageViewInfo withSubject(String subject, boolean isSubjectEncrypted, boolean hasDecodedDraftAttachmentList) {
         return new MessageViewInfo(
                 message, isMessageIncomplete, rootPart, subject, isSubjectEncrypted, text, textPlainFormatted, attachments,
-                cryptoResultAnnotation, attachmentResolver, extraText, extraAttachments, preferredUnsubscribeUri, hasExternalImages, hasDecodedDraftAttachmentList, hasNoViewableBodyParts, emptyBodyEvidence
+                cryptoResultAnnotation, attachmentResolver, extraText, extraAttachments, preferredUnsubscribeUri, hasExternalImages, hasDecodedDraftAttachmentList, hasNoViewableBodyParts, emptyBodyEvidence, hasOriginalPlainText
         );
     }
 }

@@ -3640,6 +3640,51 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
     }
 
     @Test
+    fun colorOverflowOffersBothDirectionsOnlyForTheCurrentSelectedBody() = exercise(focusWindow = true) {
+        startReader()
+        callbacks.onMessageDataLoadFinished(localMessage)
+        callbacks.onMessageViewInfoLoadFinished(decodedBody())
+        val popup = android.widget.PopupMenu(host, top)
+        popup.inflate(R.menu.message_view_option_menu)
+        val item = popup.menu.findItem(R.id.toggle_message_colors)
+        fun prepare() = ReflectionHelpers.callInstanceMethod<Unit>(reader, "prepareColorMenu",
+            ReflectionHelpers.ClassParameter.from(android.view.Menu::class.java, popup.menu))
+        fun activate() = popup.menu.performIdentifierAction(R.id.toggle_message_colors, 0)
+        prepare()
+        assertFalse(item.isVisible)
+        captureCompletion(currentBodyRenderer(), "<p>Body</p>").onFinished(null)
+        prepare()
+        assertTrue(item.isVisible)
+        assertEquals(host.getString(R.string.reader_show_original_colors), item.title.toString())
+        assertNotNull(item.icon)
+        assertTrue(activate())
+        assertTrue(top.originalColors)
+        val next = argumentCaptor<org.smallthingz.blitz.MessageBodyView.RenderListener>()
+        verify(currentBodyRenderer(), times(2)).display(eq("<p>Body</p>"), anyOrNull(), any(), any(), next.capture())
+        next.lastValue.onFinished(null)
+        prepare()
+        assertTrue(item.isVisible)
+        assertEquals(host.getString(R.string.reader_match_app_theme), item.title.toString())
+        top.isSelectedReader = { false }
+        assertFalse(activate())
+        top.isSelectedReader = { true }
+        assertTrue(activate())
+        assertFalse(top.originalColors)
+        val replacement = "<p>Rebound selected body</p>"
+        callbacks.onMessageViewInfoLoadFinished(decodedBody(html = replacement))
+        captureCompletion(currentBodyRenderer(), replacement).onFinished(null)
+        prepare()
+        assertFalse(item.isVisible)
+        assertFalse(activate())
+        val fresh = PopupMenu(host, top).apply { inflate(R.menu.message_view_option_menu) }.menu
+        ReflectionHelpers.callInstanceMethod<Unit>(reader, "prepareColorMenu",
+            ReflectionHelpers.ClassParameter.from(android.view.Menu::class.java, fresh))
+        assertTrue(fresh.findItem(R.id.toggle_message_colors).isVisible)
+        assertTrue(fresh.performIdentifierAction(R.id.toggle_message_colors, 0))
+        assertTrue(top.originalColors)
+    }
+
+    @Test
     fun readerHeaderOnlyWritesChangedSubjectText() = exercise {
         val header = top.findViewById<MessageHeader>(R.id.header_container)
         val subject = header.findViewById<TextView>(R.id.subject)

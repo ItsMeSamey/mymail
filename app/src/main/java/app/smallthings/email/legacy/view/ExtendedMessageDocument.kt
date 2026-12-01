@@ -91,7 +91,9 @@ internal class ExtendedMessageDocument private constructor(
             if (paper.ownsCanvas && rootTagEnd in html.indices && html[rootTagEnd] == '>') {
                 edits[rootTagEnd] = rootTagEnd to " data-email-extended-paper"
             }
-            val headers = "<meta http-equiv=\"Content-Security-Policy\" content=\"$POLICY\"><style>$readerCss</style>"
+            val canvasInk = if (html.contains("data-email-reader-canvas-ink"))
+                "[data-email-reader-canvas-ink]{--smallthings-email-selected-canvas-ink:var(--smallthings-email-canvas-ink)}" else ""
+            val headers = "<meta http-equiv=\"Content-Security-Policy\" content=\"$POLICY\"><style>$canvasInk$readerCss</style>"
             edits[headStart] = headStart to headers
             val projected = buildString(html.length + headers.length) {
                 var offset = 0
@@ -231,6 +233,7 @@ internal class ExtendedMessageView(
     private val forPrint: Boolean = false,
     private var onReady: ((Throwable?) -> Unit)?,
 ) : WebView(context) {
+    internal var onLostAfterCommit: (() -> Unit)? = null
     @Volatile private var retired = false
     @Volatile private var remoteAllowed = allowRemote
     private val openInline = mutableSetOf<InputStream>()
@@ -290,8 +293,11 @@ internal class ExtendedMessageView(
             }
 
             override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
-                finish(IOException("The extended message renderer stopped"))
-                retireDocument()
+                if (retired) return true
+                val pending = onReady
+                val lost = onLostAfterCommit
+                retireDocument(processGone = true)
+                if (pending != null) pending(IOException("The extended message renderer stopped")) else lost?.invoke()
                 return true
             }
         }
@@ -400,15 +406,16 @@ internal class ExtendedMessageView(
         }
     }
 
-    fun retireDocument() {
+    fun retireDocument(processGone: Boolean = false) {
         if (retired) return
         retired = true
         onReady = null
+        onLostAfterCommit = null
         val streams = synchronized(openInline) { openInline.toList().also { openInline.clear() } }
         if (streams.isNotEmpty()) CoroutineScope(Dispatchers.IO).launch {
             streams.forEach { try { it.close() } catch (_: IOException) {} }
         }
-        stopLoading()
+        if (!processGone) stopLoading()
         (parent as? android.view.ViewGroup)?.removeView(this)
         destroy()
     }

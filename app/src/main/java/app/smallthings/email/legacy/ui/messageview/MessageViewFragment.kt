@@ -294,6 +294,10 @@ class MessageViewFragment :
         return view
     }
 
+    private val colorChoices by lazy(LazyThreadSafetyMode.NONE) {
+        androidx.lifecycle.ViewModelProvider(requireActivity())[ReaderColorChoices::class.java]
+    }
+    private val colorMenuOwners = WeakHashMap<MenuItem, MessageContainerView>()
     private val imageConsentMenuOwners = WeakHashMap<MenuItem, MessageContainerView>()
     private class AttachmentMenuAction(val menu: Menu, val item: MenuItem, val owner: MessageViewInfo)
 
@@ -305,6 +309,29 @@ class MessageViewFragment :
         val old = compactImageMenu ?: return
         compactImageMenu = null
         if (old.menu.findItem(old.item.itemId) === old.item) old.menu.removeItem(old.item.itemId)
+    }
+
+    private fun prepareColorMenu(menu: Menu) {
+        val item = menu.findItem(R.id.toggle_message_colors) ?: return
+        val body = messageTopView.colorMenuOwner()
+        if (body != null && !colorMenuOwners.containsKey(item)) {
+            colorMenuOwners[item] = body
+            item.setOnMenuItemClickListener { changeMessageColors(it) }
+        }
+        item.isVisible = body != null && colorMenuOwners[item] === body
+        item.setTitle(if (body?.originalColors == true) R.string.reader_match_app_theme else R.string.reader_show_original_colors)
+    }
+
+    private fun changeMessageColors(item: MenuItem): Boolean {
+        if (message == null || readerAccountJob != null) return false
+        val body = colorMenuOwners[item] ?: return false
+        if (body !== messageTopView.colorMenuOwner()) return false
+        val original = !body.originalColors
+        if (!body.changeColors(original)) return false
+        colorChoices.setOriginal(messageReference, original)
+        messageTopView.originalColors = original
+        invalidateMenu()
+        return true
     }
 
     private fun prepareCompactImageMenu(menu: Menu) {
@@ -364,6 +391,9 @@ class MessageViewFragment :
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         val parent = parentFragment as? MessageViewContainerFragment
+        messageTopView.originalColors = colorChoices.usesOriginal(messageReference)
+        messageTopView.readableOnly = parent?.opensAsPlainText(messageReference) == true
+        if (messageTopView.readableOnly) messageTopView.renderPlainFormat = true
         parent?.traceFor(messageReference)?.mark("selected-view-created")
         refreshLoadingHeader(parent?.currentMessageList)
         prepareSwipeDocument()
@@ -796,7 +826,7 @@ class MessageViewFragment :
                         return@present
                     }
                     val renderer = pool.acquireReady(slot.context) ?: run { decline(); return@present }
-                    val body = SwipeDocumentPresentation(pool, renderer, slot)
+                    val body = SwipeDocumentPresentation(pool, renderer, slot, messageTopView.originalColors)
                     work.body = body
                     work.policy = policy
                     work.html = doc.html
@@ -885,7 +915,7 @@ class MessageViewFragment :
                         val renderer = pool?.let(staged::takeForSelected)
                         if (pool != null && renderer != null) {
                             bounds = android.graphics.Rect(slot.left, slot.top, slot.right, viewport.height)
-                            staged = SwipeDocumentPresentation(pool, renderer, slot)
+                            staged = SwipeDocumentPresentation(pool, renderer, slot, messageTopView.originalColors)
                             passiveBody = staged
                             if (predicted) claimedIdleBody = staged
                             try {
@@ -1036,7 +1066,7 @@ class MessageViewFragment :
                 val bounds = android.graphics.Rect(slot.left, slot.top, slot.right, viewport.height)
                 document.imagePolicy?.let(container::publishPreparedImagePolicy)
                 val renderer = pool.acquireReady(slot.context) ?: run { decline(); return }
-                val body = SwipeDocumentPresentation(pool, renderer, slot)
+                val body = SwipeDocumentPresentation(pool, renderer, slot, messageTopView.originalColors)
                 passiveBody = body
                 passiveOwner = PassiveOwner(row, generation, document.messagePartId, document.imagePolicy, document.bodyStamp)
                 try {
@@ -1259,6 +1289,7 @@ class MessageViewFragment :
             messageTopView.setCompactActions(false)
         }
         retireCompactImageMenu()
+        colorMenuOwners.clear()
         imageConsentMenuOwners.clear()
         retireAttachmentPresentation()
         (parentFragment as? MessageViewContainerFragment)?.retireSwipeDocumentFallback(messageReference, this)
@@ -1334,6 +1365,8 @@ class MessageViewFragment :
         messageTopView.onBodyDrawn = {
             emptyWindowPresented = false
             bodyPresented = true
+            val colorOwner = messageTopView.colorMenuOwner()
+            if (isActive && colorOwner != null && colorMenuOwners.values.none { it === colorOwner }) invalidateMenu()
             if (isResumed && isActive) parent?.prepareNextInFolder(messageReference)
         }
         trace?.mark("selected-account-start")
@@ -1538,6 +1571,7 @@ class MessageViewFragment :
             menu.findItem(R.id.refile).isVisible = false
         }
 
+        prepareColorMenu(menu)
         prepareCompactImageMenu(menu)
         prepareAttachmentMenu(menu)
         menu.findItem(R.id.set_format_plain).isVisible = !isRenderPlainFormat()
@@ -1668,6 +1702,7 @@ class MessageViewFragment :
                 return true
             }
 
+            R.id.toggle_message_colors -> return changeMessageColors(item)
             R.id.set_format_plain -> onDisplayPlainText()
             R.id.set_format_html -> onDisplayHTML()
             R.id.view_compose -> MessageActions.actionCompose(requireActivity(), account.id)
@@ -1942,6 +1977,8 @@ class MessageViewFragment :
     }
 
     private fun onDisplayHTML() {
+        (parentFragment as? MessageViewContainerFragment)?.chooseRichBody(messageReference)
+        messageTopView.readableOnly = false
         messageTopView.renderPlainFormat = false
         invalidateMenu()
         mMessageViewInfo?.takeUnless { it === pendingPlainTextBody }?.let { showMessage(it) }

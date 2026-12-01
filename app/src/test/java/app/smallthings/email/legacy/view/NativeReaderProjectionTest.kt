@@ -4,6 +4,8 @@ import android.app.Activity
 import app.smallthings.email.core.android.testing.RobolectricTest
 import app.smallthings.email.core.android.webkit.WebViewConfig
 import app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot
+import app.smallthings.email.core.ui.theme.api.nativeColorScheme
+import org.smallthingz.blitz.UnsupportedDocumentException
 import assertk.assertThat
 import assertk.assertions.*
 import org.junit.Test
@@ -67,6 +69,31 @@ class NativeReaderProjectionTest : RobolectricTest() {
             view.displayQuote(source, null)
             assertThat(workerSource(view)).isEqualTo(source)
             view.retire()
+        }
+    }
+
+    @Test fun onlyRetainedMultirowCellsInAnInspectedSourceSkipCompactPreparation() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { activity ->
+            val colors = activity.get().nativeColorScheme()
+            fun body(content: String) = "<html><head></head><body bgcolor='#ffffff'>$content</body></html>"
+            fun row(value: Int) = "<table><tr><td rowspan='$value'>Route details</td></tr></table>"
+            fun projection(source: String, original: Boolean = false, dark: Boolean = true) =
+                NativeReaderProjection(source, colors, dark, "quote-border", original)
+
+            for (dark in listOf(false, true)) {
+                for (span in listOf(0, 2)) {
+                    val extended = projection(body(row(span)), dark = dark)
+                    assertThat(extended.layoutSource()).contains("Route details")
+                    assertThat(runCatching { extended.compactSource() }.exceptionOrNull()).isNotNull()
+                        .isInstanceOf(UnsupportedDocumentException::class)
+                }
+            }
+            for (supported in listOf("", row(1), "<template>${row(2)}</template>")) {
+                val ordinary = projection(body(supported))
+                assertThat(ordinary.compactSource()).isSameInstanceAs(ordinary.layoutSource())
+            }
+            val original = projection(body(row(2)), original = true)
+            assertThat(original.compactSource()).isSameInstanceAs(original.layoutSource())
         }
     }
 

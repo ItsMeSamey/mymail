@@ -73,6 +73,28 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
 
     private lateinit var layoutInflater: LayoutInflater
 
+    internal var originalColors = false
+    internal var readableOnly = false
+    private var colorMinimumHeight: Int? = null
+
+    internal fun canChangeColors() = !released && !readableOnly && usesHtmlPresentation &&
+        nativeDocumentGeneration == documentGeneration && isAttachedToWindow && selectedForPresentation()
+
+    internal fun changeColors(original: Boolean): Boolean {
+        if (!canChangeColors() || original == originalColors) return false
+        val body = nativeBody ?: return false
+        originalColors = original
+        // Keep the same scrolling extent until the replacement content is mounted.
+        colorMinimumHeight = colorMinimumHeight ?: body.minimumHeight
+        body.minimumHeight = maxOf(body.minimumHeight, body.height)
+        refreshDisplayedContent()
+        return true
+    }
+
+    private fun releaseColorHeight() {
+        colorMinimumHeight?.let { nativeBody?.minimumHeight = it }
+        colorMinimumHeight = null
+    }
     private var bodyPool: ReaderBodyPool? = null
     internal var onDocumentReadyForDraw: (() -> Unit)? = null
     internal var onDocumentLoadFailed: (() -> Unit)? = null
@@ -472,7 +494,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     private var usesHtmlPresentation = false
 
     fun showPictures() {
-        if (released) return
+        if (released || readableOnly) return
         allowSelectedRemoteImages = true
         nativeBody?.showPictures()
         updateHiddenImages(false)
@@ -612,13 +634,14 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         nativeDocumentGeneration = null
         val config = webViewConfigProvider.createForMessageView()
         body.retireForSelected()
-        body.configure(config)
+        if (originalColors) body.configure(config, true) else body.configure(config)
         body.picturesBlocked = {
             if (isCurrent() && !allowSelectedRemoteImages) updateHiddenImages(true)
         }
         val info = checkNotNull(displayedMessage)
         fun finish(error: Throwable?) {
             if (!isCurrent()) return
+            releaseColorHeight()
             if (error != null) {
                 failedDocumentGeneration = generation
                 resumeFrame()
@@ -628,6 +651,37 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             onDocumentReadyForDraw?.invoke()
             armSelectedFrame(body, { isCurrent() && nativeDocumentGeneration == generation }, readerQaTrace)
         }
+        fun deferFallback() {
+            extendedActive = false
+            body.cancelExtended()
+        }
+        var readableRequested = false
+        fun useReadable() {
+            if (!isCurrent() || readableRequested) return
+            readableRequested = true
+            readableOnly = true
+            if (nativeDocumentGeneration == generation) {
+                pauseFrame()
+                armFrame = null
+                nativeDocumentGeneration = null
+                onDocumentInvalidated?.invoke()
+            }
+            body.cancelExtended()
+            body.clearMessage()
+            updateHiddenImages(false)
+            extendedActive = false
+            extendedRequest = {
+                extendedActive = true
+                val readable = info.textPlainFormatted?.takeIf { info.hasOriginalPlainText && it.isNotBlank() }
+                    ?: info.text ?: htmlText
+                body.displayReadable(readable, config, ::mayMountExtended, ::deferFallback) { finish(null) }
+            }
+            mountExtendedIfSelected()
+        }
+        if (readableOnly) {
+            useReadable()
+            return
+        }
         body.display(htmlText, currentAttachmentResolver, { ReaderImageDocument.cacheKey(info) }, allowSelectedRemoteImages) { error ->
             if (isCurrent() && error is org.smallthingz.blitz.UnsupportedDocumentException) {
                 // This native request cannot succeed on resize, even if the page is temporarily unselected.
@@ -636,11 +690,14 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
                     extendedActive = true
                     body.displayExtended(
                         htmlText, config, currentAttachmentResolver, { ReaderImageDocument.cacheKey(info) },
-                        allowSelectedRemoteImages, ::mayMountExtended, {
-                            extendedActive = false
-                            body.cancelExtended()
-                        }, ::finish,
-                    )
+                        allowSelectedRemoteImages, ::mayMountExtended, ::deferFallback, ::useReadable,
+                    ) { failure ->
+                        when {
+                            failure == null -> finish(null)
+                            failure is java.io.IOException || failure is android.util.AndroidRuntimeException -> useReadable()
+                            else -> finish(failure)
+                        }
+                    }
                 }
                 mountExtendedIfSelected()
             } else {
@@ -887,6 +944,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     }
 
     internal fun release() {
+        releaseColorHeight()
         if (released) return
         released = true
         extendedRequest = null

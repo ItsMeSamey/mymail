@@ -8,6 +8,7 @@ import app.smallthings.email.legacy.view.WebViewConfigProvider
 import app.smallthings.email.legacy.activity.MessageLoaderHelperFactory
 import kotlinx.coroutines.Deferred
 import app.smallthings.email.legacy.controller.IncomingMailboxScope
+import app.smallthings.email.legacy.ui.messageview.ReaderColorChoices
 import android.app.SearchManager
 import android.content.Context
 import android.content.res.Configuration
@@ -902,7 +903,12 @@ open class LegacyMessageListFragment :
                         list.isShown && list.hasWindowFocus() && list.scrollState == RecyclerView.SCROLL_STATE_IDLE &&
                         fragmentListener.canStageRowDocument() &&
                         readerLoaderFactory.currentPressedAccount(imagePolicy) === item.account
-                    ) press.stage(stage, list.width, list.height, html, imagePolicy, pressedConfig)
+                    ) {
+                        val original = activity?.let {
+                            androidx.lifecycle.ViewModelProvider(it)[ReaderColorChoices::class.java].usesOriginal(item.messageReference)
+                        } == true
+                        press.stage(stage, list.width, list.height, html, imagePolicy, pressedConfig, original)
+                    }
                 }
                 if (pool.hasReady) stageIfCurrent()
             }
@@ -2702,7 +2708,12 @@ open class LegacyMessageListFragment :
         private var disableMarkAsRead = false
         private var disableFlag = false
 
+        private fun readableSelection() = adapter.selectedMessages.singleOrNull()?.takeUnless {
+            isOutbox || it.folderId == it.account.draftsFolderId || showingThreadedList && it.threadCount > 1
+        }?.messageReference
+
         override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
+            menu.findItem(R.id.open_as_plain_text).isVisible = readableSelection() != null
             selectAll = menu.findItem(R.id.select_all)
             markAsRead = menu.findItem(R.id.mark_as_read)
             markAsUnread = menu.findItem(R.id.mark_as_unread)
@@ -2825,6 +2836,14 @@ open class LegacyMessageListFragment :
             // available if we are in the spam folder, same for archive.
 
             val endSelectionMode = when (item.itemId) {
+                R.id.open_as_plain_text -> {
+                    val target = readableSelection() ?: return false
+                    clearPressedDocument()
+                    mode.finish()
+                    fragmentListener.openMessageAsPlainText(target)
+                    return true
+                }
+
                 R.id.delete -> {
                     onDelete(selectedMessages, selectedMessagesCount)
                     true

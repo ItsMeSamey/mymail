@@ -68,7 +68,7 @@ internal class BodyCleaner {
             .addAttributes("area", "shape", "coords", "href", "alt")
             .addProtocols("area", "href", "http", "https")
             .addAttributes("img", "usemap")
-            .addAttributes(":all", "class", "style", "id", "dir")
+            .addAttributes(":all", "class", "style", "id", "dir", "hidden")
             .addProtocols("img", "src", "http", "https", "cid", "data")
             // Allow all URI schemes in links
             .removeProtocols("a", "href", "ftp", "http", "https", "mailto")

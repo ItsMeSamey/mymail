@@ -59,13 +59,14 @@ class NativeReaderMimePresentationTest : LegacyMailRobolectricTest() {
         return extractor.extractMessageForView(parsed, null, false)
     }
 
-    private fun page(activity: Activity, info: MessageViewInfo, plain: Boolean): Pair<MessageContainerView, NativeMessageBodyView> {
+    private fun page(activity: Activity, info: MessageViewInfo, plain: Boolean, readable: Boolean = false): Pair<MessageContainerView, NativeMessageBodyView> {
         val container = LayoutInflater.from(activity).inflate(R.layout.message_container, null) as MessageContainerView
         val config = mock<WebViewConfigProvider>()
         whenever(config.createForMessageView()).thenReturn(WebViewConfig(false, true, 100))
         ReflectionHelpers.setField(container, "webViewConfigProvider\$delegate", lazyOf(config))
         ReflectionHelpers.setField(container, "displayHtml\$delegate", lazyOf(display))
         container.mountRenderer()
+        container.readableOnly = readable
         container.displayMessageViewContainer(info, plain, { false }, false, null, mock())
         return container to container.findViewById(R.id.message_content)
     }
@@ -86,6 +87,77 @@ class NativeReaderMimePresentationTest : LegacyMailRobolectricTest() {
                 container.release()
                 assertThat(view.submission()).isNull()
             }
+        }
+    }
+
+    @Test fun selectedColorChangeRefreshesOnlyTheCurrentDocumentAndPreservesImageConsent() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { owner ->
+            val host = FrameLayout(owner.get())
+            owner.get().setContentView(host)
+            val info = message("text/html; charset=utf-8", "<p>First and final</p><img src='https://example.invalid/maps'>")
+            val (pane, body) = page(owner.get(), info, false)
+            host.addView(pane, FrameLayout.LayoutParams(0, 0))
+            fun original() = ReflectionHelpers.getField<app.smallthings.email.legacy.view.NativeReaderProjection>(
+                body, "readerProjection",
+            ).originalColors
+            val matched = checkNotNull(body.submission())
+            assertThat(original()).isFalse()
+            matched.finish()
+            assertThat(pane.canChangeColors()).isTrue()
+            body.layout(0, 0, 0, 480)
+            val previousMinimum = body.minimumHeight
+            assertThat(pane.changeColors(true)).isTrue()
+            val authored = checkNotNull(body.submission())
+            assertThat(authored == matched).isFalse()
+            assertThat(original()).isTrue()
+            assertThat(body.minimumHeight).isEqualTo(480)
+            assertThat(body.allowsPictures).isFalse()
+            matched.finish()
+            assertThat(pane.canChangeColors()).isFalse()
+            authored.finish()
+            assertThat(body.minimumHeight).isEqualTo(previousMinimum)
+            pane.showPictures()
+            assertThat(body.allowsPictures).isTrue()
+            assertThat(pane.changeColors(false)).isTrue()
+            assertThat(original()).isFalse()
+            assertThat(body.allowsPictures).isTrue()
+            pane.release()
+            assertThat(pane.changeColors(true)).isFalse()
+        }
+    }
+
+    @Test fun extendedColorChangeRebuildsOnlyApprovedContentAndNeverRestartsADeadReader() {
+        val originalPaper = "background-color: white; color: black; color-scheme: light;"
+        val raw = "<table><tr><td rowspan='2'>Tuesday</td><td>First stop</td></tr><tr><td>Final stop</td></tr></table>"
+        Robolectric.buildActivity(Activity::class.java).setup().use { owner ->
+            val host = FrameLayout(owner.get())
+            owner.get().setContentView(host)
+            val (pane, body) = page(owner.get(), message("text/html; charset=utf-8", raw), false)
+            host.addView(pane, FrameLayout.LayoutParams(0, 0))
+            fun open(original: Boolean): WebView {
+                body.submission()?.let { request -> request.finish(checkNotNull(nativeParserFailure(request.html))) }
+                awaitBody { body.descendants.any { it is WebView } }
+                val web = body.descendants.filterIsInstance<WebView>().single()
+                val load = checkNotNull(shadowOf(web).lastLoadDataWithBaseURL)
+                val doc = Jsoup.parse(checkNotNull(load.data))
+                assertThat(doc.selectFirst("td[rowspan=2]")?.text()).isEqualTo("Tuesday")
+                assertThat(doc.body().text().contains("Final stop")).isTrue()
+                assertThat(doc.select("style").any { it.data().contains(originalPaper) }).isEqualTo(original)
+                web.webViewClient.onPageCommitVisible(web, load.baseUrl)
+                assertThat(pane.canChangeColors()).isTrue()
+                return web
+            }
+            val matched = open(false)
+            val staleClient = matched.webViewClient
+            assertThat(pane.changeColors(true)).isTrue()
+            val authored = open(true)
+            assertThat(staleClient.onRenderProcessGone(matched, mock())).isTrue()
+            assertThat(body.descendants.filterIsInstance<WebView>().single() === authored).isTrue()
+            assertThat(authored.webViewClient.onRenderProcessGone(authored, mock())).isTrue()
+            awaitBody { body.descendants.filterIsInstance<android.widget.TextView>().any { it.text.contains("Final stop") } }
+            assertThat(pane.changeColors(false)).isFalse()
+            assertThat(body.descendants.any { it is WebView }).isFalse()
+            pane.release()
         }
     }
 
@@ -114,6 +186,159 @@ class NativeReaderMimePresentationTest : LegacyMailRobolectricTest() {
             assertThat(body.descendants.filterIsInstance<WebView>().count()).isEqualTo(0)
             pane.release()
         }
+    }
+
+    @Test fun selectedExtendedReaderRecoversReadableContentWhenTheBrowserProcessExitsBeforeCommit() {
+        checkExtendedLoss(committed = false)
+    }
+
+    @Test fun selectedExtendedReaderRecoversReadableContentWhenTheBrowserProcessExitsAfterCommit() {
+        checkExtendedLoss(committed = true)
+    }
+
+    private fun checkExtendedLoss(committed: Boolean) {
+        val source = "<table><tr><td rowspan='2'>First stop</td><td>09:30</td></tr><tr><td>Last stop</td></tr></table>" +
+            "<p><a href='https://example.invalid/route'>Route details</a></p>" +
+            "<img src='https://example.invalid/photo.png' alt='Map of stops'>"
+        Robolectric.buildActivity(Activity::class.java).setup().use { owner ->
+            val host = FrameLayout(owner.get())
+            owner.get().setContentView(host)
+            val info = message("text/html; charset=utf-8", source)
+            val (pane, body) = page(owner.get(), info, false)
+            host.addView(pane, FrameLayout.LayoutParams(0, 0))
+            var failures = 0
+            var ready = 0
+            pane.onDocumentLoadFailed = { failures++ }
+            pane.onDocumentReadyForDraw = { ready++ }
+            val native = checkNotNull(body.submission())
+            native.finish(checkNotNull(nativeParserFailure(native.html)))
+            awaitBody { body.descendants.any { it is WebView } }
+            val web = body.descendants.filterIsInstance<WebView>().single()
+            val client = web.webViewClient
+            val url = checkNotNull(shadowOf(web).lastLoadDataWithBaseURL).baseUrl
+            if (committed) client.onPageCommitVisible(web, url)
+            assertThat(client.onRenderProcessGone(web, mock())).isTrue()
+            awaitBody { body.descendants.filterIsInstance<android.widget.TextView>().any { it.text.contains("Last stop") } }
+            val readable = body.descendants.filterIsInstance<android.widget.TextView>().single { it.text.contains("Last stop") }
+            assertThat(readable.text.contains("First stop") && readable.text.contains("09:30")).isTrue()
+            assertThat(readable.text.contains("Route details") && readable.text.contains("Map of stops")).isTrue()
+            val spans = readable.text as android.text.Spanned
+            assertThat(spans.getSpans(0, spans.length, android.text.style.ClickableSpan::class.java).isNotEmpty()).isTrue()
+            assertThat(readable.isTextSelectable).isTrue()
+            assertThat(body.descendants.any { it is WebView }).isFalse()
+            assertThat(body.submission()).isNull()
+            assertThat(failures).isEqualTo(0)
+            assertThat(ready).isEqualTo(if (committed) 2 else 1)
+            assertThat(pane.canChangeColors()).isFalse()
+            assertThat(pane.changeColors(true)).isFalse()
+            pane.showPictures()
+            assertThat(pane.allowsRemoteImagesForPrint(info)).isFalse()
+            client.onPageCommitVisible(web, url)
+            assertThat(body.descendants.any { it is WebView }).isFalse()
+            assertThat(ready).isEqualTo(if (committed) 2 else 1)
+            pane.release()
+            client.onRenderProcessGone(web, mock())
+            assertThat(ready).isEqualTo(if (committed) 2 else 1)
+        }
+    }
+
+    @Test fun explicitPlainOpenNeverSubmitsRichBodyAndOnlyRoutesLinksOnTheCurrentPage() {
+        val source = "<p>Start <a href='https://example.invalid/schedule'>schedule</a></p>" +
+            "<p hidden>hidden duplicate</p><p style='display: none'>hidden preheader</p>" +
+            "<p><img src='https://example.invalid/remote' alt='Last stop'></p>"
+        Robolectric.buildActivity(Activity::class.java).setup().use { owner ->
+            val host = FrameLayout(owner.get())
+            owner.get().setContentView(host)
+            val (pane, body) = page(owner.get(), message("text/html; charset=utf-8", source), false, readable = true)
+            assertThat(body.submission()).isNull()
+            var selected = false
+            pane.selectedForPresentation = { selected }
+            host.addView(pane, FrameLayout.LayoutParams(0, 0))
+            pane.resumeFrame()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertThat(body.childCount).isEqualTo(0)
+            selected = true
+            pane.resumeFrame()
+            awaitBody { body.descendants.filterIsInstance<android.widget.TextView>().any { it.text.contains("Last stop") } }
+            val label = body.descendants.filterIsInstance<android.widget.TextView>().single()
+            val text = label.text as android.text.Spanned
+            assertThat(text.contains("Start") && text.contains("schedule")).isTrue()
+            assertThat(text.contains("hidden duplicate") || text.contains("hidden preheader")).isFalse()
+            val link = text.getSpans(0, text.length, android.text.style.ClickableSpan::class.java).single()
+            val opened = mutableListOf<String>()
+            body.setLinkListener { opened.add(it) }
+            link.onClick(label)
+            selected = false
+            pane.pauseExtendedDocument()
+            link.onClick(label)
+            assertThat(opened).isEqualTo(listOf("https://example.invalid/schedule"))
+            assertThat(body.submission()).isNull()
+            assertThat(body.descendants.any { it is WebView || it is android.widget.TextView }).isFalse()
+            pane.release()
+        }
+    }
+
+    @Test fun simplifiedHtmlOmitsTransparentPreheadersAndKeepsVisibleTextAndItsRealPlainAlternative() {
+        val html = "<html><head><style>.preheader { opacity:0 }</style></head><body>" +
+            "<p>Beginning of the visible message</p>" +
+            "<div style='opacity:0'><span>Invisible inline preheader</span></div>" +
+            "<p class='preheader'>Invisible styled preheader</p>" +
+            "<p style='opacity:.5'>Partially transparent notice</p>" +
+            "<p class='preheader' style='opacity:1'>Visible override</p>" +
+            "<div style='visibility:hidden'>Hidden parent text<span style='visibility:visible'>Visible child</span></div>" +
+            "<p>End of the visible message</p></body></html>"
+        val original = "Original plain alternative uses the literal expression opacity:0."
+        val alternative = "--part\nContent-Type: text/plain; charset=utf-8\n\n$original\n" +
+            "--part\nContent-Type: text/html; charset=utf-8\n\n$html\n--part--"
+        Robolectric.buildActivity(Activity::class.java).setup().use { owner ->
+            val host = FrameLayout(owner.get())
+            owner.get().setContentView(host)
+            fun visibleText(info: MessageViewInfo): String {
+                val (pane, body) = page(owner.get(), info, false, readable = true)
+                host.addView(pane, FrameLayout.LayoutParams(0, 0))
+                awaitBody { body.descendants.filterIsInstance<android.widget.TextView>().any() }
+                val text = body.descendants.filterIsInstance<android.widget.TextView>().single().text.toString()
+                assertThat(body.submission()).isNull()
+                pane.release()
+                host.removeView(pane)
+                return text
+            }
+            val derived = visibleText(message("text/html; charset=utf-8", html))
+            assertThat(derived.contains("Beginning of the visible message") && derived.contains("End of the visible message")).isTrue()
+            assertThat(derived.contains("Invisible inline preheader") || derived.contains("Invisible styled preheader")).isFalse()
+            assertThat(derived.contains("Partially transparent notice") && derived.contains("Visible override")).isTrue()
+            assertThat(derived.contains("Hidden parent text")).isFalse()
+            assertThat(derived.contains("Visible child")).isTrue()
+            val fromOriginal = visibleText(message("multipart/alternative; boundary=part", alternative))
+            assertThat(fromOriginal.contains(original)).isTrue()
+            assertThat(fromOriginal.contains("visible message")).isFalse()
+        }
+    }
+
+    @Test fun imageOnlyPlainOpenReportsTheLimitationWithoutLoadingImagesOrRepeatingTheFailure() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { owner ->
+            val host = FrameLayout(owner.get())
+            owner.get().setContentView(host)
+            val info = message("text/html; charset=utf-8", "<p><img src='https://example.invalid/photo.jpg'></p>")
+            val (pane, body) = page(owner.get(), info, false, readable = true)
+            host.addView(pane, FrameLayout.LayoutParams(0, 0))
+            pane.resumeFrame()
+            val status = owner.get().getString(R.string.reader_no_readable_text)
+            awaitBody { body.descendants.filterIsInstance<android.widget.TextView>().any { it.text.toString() == status } }
+            assertThat(body.submission()).isNull()
+            assertThat(body.descendants.any { it is WebView }).isFalse()
+            assertThat(pane.hasHiddenExternalImages).isFalse()
+            pane.release()
+        }
+    }
+
+    private fun awaitBody(predicate: () -> Boolean) {
+        val deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos()
+        while (!predicate() && System.nanoTime() < deadline) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+            Thread.sleep(5)
+        }
+        assertThat(predicate()).isTrue()
     }
 
     private fun extended(raw: String, verify: (String) -> Unit) {

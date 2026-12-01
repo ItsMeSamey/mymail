@@ -95,6 +95,12 @@
         />
 
     <item
+        android:id="@+id/toggle_message_colors"
+        android:icon="@drawable/ic_message_color_mode"
+        android:title="@string/reader_show_original_colors"
+        app:showAsAction="never"
+        />
+    <item
         android:id="@+id/show_remote_images_from_menu"
         android:icon="@drawable/ic_image"
         android:title="@string/message_view_show_remote_images_action"

@@ -22,22 +22,24 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
     private var imageResolver: ReaderImageResolver? = null
     private var extendedJob: Job? = null
     private var extendedView: ExtendedMessageView? = null
+    private var readableView: android.widget.TextView? = null
     private var extendedImagesAllowed = false
     private var links: LinkListener? = null
     private var editorRequest: (() -> Unit)? = null
     private var editorActive = false
     private var configured: WebViewConfig? = null
     private var readerProjection: NativeReaderProjection? = null
+    private var originalColors = false
 
     private fun projectionFor(html: String): NativeReaderProjection {
         val colors = context.nativeColorScheme()
         val dark = configured?.useDarkMode ?: context.nativeThemeIsDark()
         val reusable = readerProjection
-        if (reusable != null && reusable.source === html && reusable.colors == colors && reusable.dark == dark) {
+        if (reusable != null && reusable.source === html && reusable.colors == colors && reusable.dark == dark && reusable.originalColors == originalColors) {
             return reusable
         }
         val quote = "--${context.packageName.replace('.', '-')}__blockquote-default-border-color"
-        return NativeReaderProjection(html, colors, dark, quote).also { readerProjection = it }
+        return NativeReaderProjection(html, colors, dark, quote, originalColors).also { readerProjection = it }
     }
 
     private class PressedLayout(val projection: NativeReaderProjection, val config: WebViewConfig) {
@@ -74,6 +76,7 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
         allowRemoteImages: Boolean,
         mayMount: () -> Boolean,
         onDeferred: () -> Unit,
+        onLostAfterCommit: (() -> Unit)? = null,
         onComplete: RenderListener,
     ) {
         cancelExtended()
@@ -103,6 +106,9 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
                     extendedImagesAllowed, { links?.onLinkClicked(it) }, { picturesBlocked?.invoke() }, extendedTarget) { error ->
                     if (ticket == previewTicket && imageResolver === resolver) onComplete.onFinished(error)
                 }
+                view.onLostAfterCommit = onLostAfterCommit?.let { lost ->
+                    { if (ticket == previewTicket && imageResolver === resolver) lost() }
+                }
                 extendedView = view
                 addView(view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
                 view.loadDocument()
@@ -114,6 +120,51 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
         }
     }
 
+    internal fun displayReadable(
+        html: String,
+        config: WebViewConfig,
+        mayMount: () -> Boolean,
+        onDeferred: () -> Unit,
+        onReady: () -> Unit,
+    ) {
+        cancelExtended()
+        val ticket = previewTicket
+        extendedJob = CoroutineScope(Dispatchers.Main.immediate).launch {
+            val content = try {
+                withContext(Dispatchers.Default) {
+                    ReadableMessage.prepare(html, { ensureActive() }) { url ->
+                        if (previewTicket == ticket && mayMount()) links?.onLinkClicked(url)
+                    }
+                }
+            } catch (_: java.io.UncheckedIOException) {
+                // The HTML reader reports this if its input can't be consumed.
+                ""
+            }
+            if (ticket != previewTicket) return@launch
+            if (!mayMount()) {
+                onDeferred()
+                return@launch
+            }
+            val colors = context.nativeColorScheme()
+            val gutter = (16 * resources.displayMetrics.density + 0.5f).toInt()
+            val label = android.widget.TextView(context).apply {
+                setPaddingRelative(gutter, 0, gutter, 0)
+                setTextColor(colors.onSurface)
+                setLinkTextColor(colors.primary)
+                textSize = 16f * config.textZoom / 100f
+                setTextIsSelectable(true)
+                if (content is android.text.Spanned &&
+                    content.getSpans(0, content.length, android.text.style.ClickableSpan::class.java).isNotEmpty()
+                ) movementMethod = android.text.method.LinkMovementMethod.getInstance()
+                setText(content.ifBlank { context.getString(app.smallthings.email.android.R.string.reader_no_readable_text) },
+                    android.widget.TextView.BufferType.SPANNABLE)
+            }
+            readableView = label
+            addView(label, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            onReady()
+        }
+    }
+
     internal fun cancelExtended() {
         extendedJob?.cancel()
         extendedJob = null
@@ -121,6 +172,8 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
         imageResolver = null
         extendedView?.retireDocument()
         extendedView = null
+        readableView?.let(::removeView)
+        readableView = null
     }
 
     var picturesBlocked: (() -> Unit)? = null
@@ -132,8 +185,11 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
     internal var committedPreview: Long? = null
         private set
 
-    fun configure(config: WebViewConfig) {
+    fun configure(config: WebViewConfig) = configure(config, false)
+
+    fun configure(config: WebViewConfig, originalColors: Boolean) {
         configured = config
+        this.originalColors = originalColors
         setAutoFitWidth(config.autoFitWidth)
         configure(config.useDarkMode, config.textZoom)
     }
@@ -152,7 +208,7 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
                 committedPreview = ticket
                 ready()
             }
-        }, projection::layoutSource, pressed?.transfer, true)
+        }, projection::compactSource, pressed?.transfer, true)
     }
 
     fun afterPreviewLayout(action: () -> Unit) {
@@ -242,7 +298,7 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
                     ?.let { context.contentResolver.openInputStream(it) }
             },
             resolver::openNativePicture,
-            onComplete, projection?.let { SourceProjection(it::layoutSource) }, pressed?.transfer, false,
+            onComplete, projection?.let { SourceProjection(it::compactSource) }, pressed?.transfer, false,
         )
     }
 

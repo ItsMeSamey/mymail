@@ -1,6 +1,8 @@
 package app.smallthings.email.legacy.ui.messagelist
 
 import androidx.fragment.app.Fragment
+import assertk.assertions.isFalse
+import assertk.assertions.isTrue
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
@@ -67,6 +69,53 @@ class DetachedMessageActionTest : RobolectricTest() {
     @After
     fun tearDown() {
         stopKoin()
+    }
+
+    @Test
+    fun singleMessageOverflowOpensTheExactPlainTargetAndRejectsStaleOrAmbiguousSelections() {
+        val owner = Robolectric.buildActivity(ActionHostActivity::class.java).setup()
+        try {
+            val fragment = LegacyMessageListFragment()
+            val listener = mock<MessageListFragmentListener>()
+            val adapter = mock<MessageListAdapter>()
+            val row = mock<MessageListItem>()
+            whenever(row.account).thenReturn(account)
+            whenever(row.folderId).thenReturn(message.folderId)
+            whenever(row.messageReference).thenReturn(message)
+            whenever(row.threadCount).thenReturn(1)
+            val mode = mock<androidx.appcompat.view.ActionMode>()
+            val menu = androidx.appcompat.view.menu.MenuBuilder(owner.get())
+            androidx.appcompat.view.SupportMenuInflater(owner.get()).inflate(R.menu.message_list_context_menu, menu)
+            org.robolectric.util.ReflectionHelpers.setField(fragment, "adapter", adapter)
+            org.robolectric.util.ReflectionHelpers.setField(fragment, "fragmentListener", listener)
+            org.robolectric.util.ReflectionHelpers.setField(fragment, "isSingleAccountMode", true)
+            val callback = fragment.ActionModeCallback()
+            val command = menu.findItem(R.id.open_as_plain_text)
+            whenever(adapter.selectedMessages).thenReturn(listOf(row))
+            callback.onPrepareActionMode(mode, menu)
+            assertk.assertThat(command.isVisible).isTrue()
+            whenever(adapter.selectedMessages).thenReturn(listOf(row, row))
+            assertk.assertThat(callback.onActionItemClicked(mode, command)).isFalse()
+            callback.onPrepareActionMode(mode, menu)
+            assertk.assertThat(command.isVisible).isFalse()
+            whenever(adapter.selectedMessages).thenReturn(listOf(row))
+            whenever(adapter.committedThreading).thenReturn(true)
+            whenever(row.threadCount).thenReturn(2)
+            callback.onPrepareActionMode(mode, menu)
+            assertk.assertThat(command.isVisible).isFalse()
+            whenever(row.threadCount).thenReturn(1)
+            whenever(account.draftsFolderId).thenReturn(message.folderId)
+            callback.onPrepareActionMode(mode, menu)
+            assertk.assertThat(command.isVisible).isFalse()
+            whenever(account.draftsFolderId).thenReturn(null)
+            callback.onPrepareActionMode(mode, menu)
+            assertk.assertThat(callback.onActionItemClicked(mode, command)).isTrue()
+            verify(mode).finish()
+            verify(listener).openMessageAsPlainText(message)
+            verify(listener, never()).openMessage(message)
+        } finally {
+            owner.pause().stop().destroy()
+        }
     }
 
     @Test

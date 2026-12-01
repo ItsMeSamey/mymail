@@ -4,6 +4,11 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     >
     <item
+        android:id="@+id/open_as_plain_text"
+        android:title="@string/open_message_as_plain_text"
+        app:showAsAction="never"
+        />
+    <item
         android:id="@+id/delete"
         android:title="@string/delete_action"
         app:showAsAction="always"

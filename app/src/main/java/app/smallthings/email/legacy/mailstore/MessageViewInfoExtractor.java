@@ -252,7 +252,7 @@ public class MessageViewInfoExtractor {
         String plainFormat = includePlainText ? viewable.getFormattedPlainText() : viewable.formattedPlainText;
         return MessageViewInfo.createWithExtractedContent(
                 message, contentPart, isMessageIncomplete, viewable.html, plainFormat,
-                attachmentInfos, attachmentResolver, preferredUnsubscribeUri, viewable.hasNoViewableBodyParts, viewable.emptyBodyEvidence);
+                attachmentInfos, attachmentResolver, preferredUnsubscribeUri, viewable.hasNoViewableBodyParts, viewable.emptyBodyEvidence, viewable.formattedPlainText != null);
     }
 
     private ViewableExtractedText extractViewableAndAttachments(List<Part> parts,
@@ -368,6 +368,9 @@ public class MessageViewInfoExtractor {
                         for (Viewable textViewable : textAlternative) {
                             text.append(buildText(textViewable, divider));
                             divider = true;
+                        }
+                        if (viewables.size() == 1 && !alternative.getText().isEmpty()) {
+                            formattedPlainText = HtmlConverter.textToHtml(text.toString());
                         }
                     }
 

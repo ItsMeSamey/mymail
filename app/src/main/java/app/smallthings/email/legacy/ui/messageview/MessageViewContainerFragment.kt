@@ -195,7 +195,17 @@ class MessageViewContainerFragment : Fragment() {
         return ReaderPagePreparation.Source(reference, row.databaseId, ReaderHtmlCache.shared.currentGeneration())
     }
 
+    private var userRequestedRichBody = false
+
+    internal fun opensAsPlainText(reference: MessageReference) =
+        !userRequestedRichBody && arguments?.getString(ARG_PLAIN_REFERENCE) == reference.toIdentityString()
+
+    internal fun chooseRichBody(reference: MessageReference) {
+        if (opensAsPlainText(reference)) userRequestedRichBody = true
+    }
+
     private fun preparePageDocument(source: ReaderPagePreparation.Source, swipeOwned: Boolean = false) {
+        if (opensAsPlainText(source.reference)) return
         documentPreparation.prepare(source, fragmentListener.listOwnsPressedDocument(source.reference), swipeOwned)
     }
 
@@ -361,6 +371,7 @@ class MessageViewContainerFragment : Fragment() {
     }
 
     private fun startIdleNextPreview(child: MessageViewFragment, entry: MessageReaderPage) {
+        if (opensAsPlainText(entry.reference)) return
         forgetPreviewOffer()
         currentMessageList?.let { info ->
             val selectedIndex = viewPager.currentItem
@@ -493,6 +504,7 @@ class MessageViewContainerFragment : Fragment() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        userRequestedRichBody = savedInstanceState?.getBoolean(STATE_USER_REQUESTED_RICH_BODY) == true
 
         messageReference = if (savedInstanceState == null) {
             MessageReference.parse(arguments?.getString(ARG_REFERENCE))
@@ -679,6 +691,7 @@ class MessageViewContainerFragment : Fragment() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_USER_REQUESTED_RICH_BODY, userRequestedRichBody)
         outState.putString(STATE_MESSAGE_REFERENCE, messageReference.toIdentityString())
         val page = mountedAdapter?.getPage(messageReference) ?: restoredPage
         page?.let { outState.putLong(STATE_PAGE_ID, it.itemId) }
@@ -845,6 +858,8 @@ class MessageViewContainerFragment : Fragment() {
         private const val VIEW_PAGER_SWIPE_THRESHOLD = 0.4f
         private const val VIEW_PAGER_SWIPE_VELOCITY_THRESHOLD = 3.0f
 
+        private const val STATE_USER_REQUESTED_RICH_BODY = "userRequestedRichBody"
+        private const val ARG_PLAIN_REFERENCE = "plainTextReference"
         private const val ARG_REFERENCE = "reference"
         private const val ARG_SHOW_ACCOUNT_INDICATOR = "showAccountIndicator"
 
@@ -854,9 +869,11 @@ class MessageViewContainerFragment : Fragment() {
         fun newInstance(
             reference: MessageReference,
             isShowAccountIndicator: Boolean,
+            readableOnly: Boolean = false,
         ): MessageViewContainerFragment {
             return MessageViewContainerFragment().withArguments {
                 putString(ARG_REFERENCE, reference.toIdentityString())
+                if (readableOnly) putString(ARG_PLAIN_REFERENCE, reference.toIdentityString())
                 putBoolean(ARG_SHOW_ACCOUNT_INDICATOR, isShowAccountIndicator)
             }
         }

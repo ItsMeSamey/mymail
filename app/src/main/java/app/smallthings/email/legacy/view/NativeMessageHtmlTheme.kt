@@ -10,6 +10,22 @@ import smallthingz.ui.components.NativeColorScheme
 internal object NativeMessageHtmlTheme {
     private const val READER_GUTTER = "16px"
 
+    // Browser paper and ink are the defaults when a sender leaves them unspecified.
+    // Authored selectors follow these zero-specificity defaults and remain authoritative.
+    val originalReaderCanvas = """
+        :where(html) { background-color: white; color: black; color-scheme: light; }
+        :where(body:not([link]) a:link:not(:active)) { color: #0000ee; }
+        :where(body:not([vlink]) a:visited:not(:active)) { color: #551a8b; }
+        :where(body:not([alink]) a:active) { color: #ff0000; }
+        :where(body:not([marginwidth]):not([leftmargin]):not([rightmargin])) { margin: 0; }
+        :where([data-email-reader-prose]) { margin-inline: 0; box-sizing: border-box; padding-inline: $READER_GUTTER; overflow-wrap: anywhere; }
+    """.trimIndent()
+
+    val originalGeneratedCss = """
+        body { box-sizing: border-box; margin: 0; padding-inline: $READER_GUTTER; font-family: sans-serif; }
+        pre { font-family: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+    """.trimIndent()
+
     fun css(colors: NativeColorScheme, quoteBorderVariable: String, readerDarkTheme: Boolean? = null): String = """
         ${if (readerDarkTheme != null) "html" else ":where(html)"} {
           background-color: ${if (readerDarkTheme != null) "transparent" else colors.background.cssColor()};

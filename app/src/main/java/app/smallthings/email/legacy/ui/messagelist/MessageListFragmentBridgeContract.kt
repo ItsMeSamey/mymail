@@ -57,6 +57,7 @@ interface MessageListFragmentBridgeContract {
         fun setMessageListProgress(level: Int)
         fun showThread(accountId: AccountId, threadRootId: Long)
         fun openMessage(messageReference: MessageReference)
+        fun openMessageAsPlainText(messageReference: MessageReference)
         fun canStageRowDocument(): Boolean = false
         fun readerOwnsDocument(reference: MessageReference): Boolean = false
         fun setMessageListTitle(title: String, subtitle: String? = null)

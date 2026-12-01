@@ -44,6 +44,7 @@ internal class SwipeDocumentPresentation(
     private val pool: ReaderBodyPool,
     private val renderer: NativeMessageBodyView,
     private val slot: FrameLayout,
+    private val originalColors: Boolean = false,
 ) {
     private var released = false
     private var nativeFeedbackShown = false
@@ -121,7 +122,8 @@ internal class SwipeDocumentPresentation(
     ) {
         renderer.visibility = View.INVISIBLE
         renderer.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        renderer.configure(config.createForMessageView())
+        val viewConfig = config.createForMessageView()
+        if (originalColors) renderer.configure(viewConfig, true) else renderer.configure(viewConfig)
         renderer.isFocusable = false
         renderer.isLongClickable = false
         slot.addView(renderer, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, height))

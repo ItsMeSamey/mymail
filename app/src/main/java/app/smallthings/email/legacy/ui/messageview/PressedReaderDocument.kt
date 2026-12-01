@@ -31,7 +31,7 @@ internal class PressedReaderDocument(
     val hasLease: Boolean get() = renderer != null
 
     fun stage(host: FrameLayout, width: Int, height: Int, html: String, source: PreparedReaderImagePolicy,
-              config: WebViewConfigProvider) {
+              config: WebViewConfigProvider, originalColors: Boolean = false) {
         if (closed || renderer != null || pool.pressEpoch != poolEpoch || !host.isAttachedToWindow || width <= 0 || height <= 0 ||
             source.reference != reference || source.databaseId != row.databaseId || source.generation != generation ||
             source.hasExternalImages || ReaderHtmlCache.shared.currentGeneration() != generation) return
@@ -40,7 +40,8 @@ internal class PressedReaderDocument(
         pool.pressedDocument = this
         policy = source
         try {
-            view.configure(config.createForMessageView())
+            val viewConfig = config.createForMessageView()
+            if (originalColors) view.configure(viewConfig, true) else view.configure(viewConfig)
             view.isFocusable = false
             view.isLongClickable = false
             view.isSaveEnabled = false
