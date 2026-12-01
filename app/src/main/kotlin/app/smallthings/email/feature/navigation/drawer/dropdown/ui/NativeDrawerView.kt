@@ -1342,7 +1342,7 @@ internal class NativeDrawerView(context: Context, private val dispatch: (DrawerC
 
     private fun accountName(account: DisplayAccount): String = when (account) {
         is MailDisplayAccount -> account.name
-        is UnifiedDisplayAccount -> context.getString(R.string.navigation_drawer_dropdown_unified_account_title)
+        is UnifiedDisplayAccount -> context.getString(R.string.integrated_inbox_title)
     }
     private fun unifiedName(role: FolderRole) = when (role) {
         FolderRole.INBOX -> R.string.navigation_drawer_dropdown_unified_inbox_title

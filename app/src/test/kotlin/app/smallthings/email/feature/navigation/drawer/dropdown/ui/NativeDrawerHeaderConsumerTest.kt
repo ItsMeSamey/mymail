@@ -9,6 +9,11 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ContextThemeWrapper
 import android.widget.FrameLayout
+import android.widget.TextView
+import androidx.core.view.descendants
+import assertk.assertThat
+import assertk.assertions.isEqualTo
+import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.UnifiedDisplayAccount
 import android.widget.ImageView
 import androidx.recyclerview.widget.RecyclerView
 import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
@@ -288,6 +293,26 @@ class NativeDrawerHeaderConsumerTest {
         }
     }
 
+    @Test fun `Unified Inbox and the real account have distinct selected drawer actions`() {
+        val unified = UnifiedDisplayAccount(unreadMessageCount = 0, starredMessageCount = 0, hasError = false)
+        val accounts = persistentListOf(unified, first)
+        val picker = initial.copy(accounts = accounts, selectedAccountId = unified.id, showAccountSelection = true)
+        withDrawer(initialState = picker) { drawer, events ->
+            val list = drawer.findViewById<RecyclerView>(DrawerApiR.id.navigation_drawer_native_list)
+            assertThat(list.adapter?.itemCount).isEqualTo(2)
+            val titles = listOf(drawer.context.getString(DrawerApiR.string.integrated_inbox_title), first.name)
+            accounts.forEachIndexed { index, account ->
+                val item = requireNotNull(list.findViewHolderForAdapterPosition(index)).itemView as NativeDrawerFolderRow
+                val row = item.content
+                val label = row.descendants.filterIsInstance<TextView>().first { it.importantForAccessibility != View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+                assertThat(label.createAccessibilityNodeInfo().text.toString()).isEqualTo(titles[index])
+                assertThat(row.createAccessibilityNodeInfo().isSelected).isEqualTo(index == 0)
+                row.performClick()
+                assertThat(events.last()).isEqualTo(DrawerContract.Event.OnAccountClick(account))
+            }
+        }
+    }
+
     private fun account(name: String) = MailDisplayAccount(
         id = AccountIdFactory.create(), name = name, email = "${name.lowercase()}@example.invalid",
         color = 0xff0060df.toInt(), hasAutoExpandFolder = false,
@@ -299,6 +324,7 @@ class NativeDrawerHeaderConsumerTest {
     private fun withDrawer(
         width: Int = 320,
         config: Configuration? = null,
+        initialState: DrawerContract.State = initial,
         block: (NativeDrawerView, MutableList<DrawerContract.Event>) -> Unit,
     ) {
         Robolectric.buildActivity(Activity::class.java).use { controller ->
@@ -326,7 +352,7 @@ class NativeDrawerHeaderConsumerTest {
             assertTrue("Drawer and ancestors must be shown", drawer.isShown)
             assertEquals("Drawer window must be visible", View.VISIBLE, drawer.windowVisibility)
             assertTrue("Drawer must have real window focus", drawer.hasWindowFocus())
-            drawer.render(initial)
+            drawer.render(initialState)
             drawer.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY))
             drawer.layout(0, 0, width, 800)
             assertTrue(drawer.isAttachedToWindow && drawer.hasWindowFocus())
