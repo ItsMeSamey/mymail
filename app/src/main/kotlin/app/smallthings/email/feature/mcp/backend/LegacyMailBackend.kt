@@ -12,7 +12,6 @@ import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.common.mail.Flag
-import app.smallthings.email.feature.mail.folder.FolderRole
 import app.smallthings.email.legacy.search.configuredFolderId
 import app.smallthings.email.legacy.controller.MessagingController
 import app.smallthings.email.feature.mail.folder.FolderRole
