@@ -1009,12 +1009,12 @@ open class MessageHomeActivity :
             val account = accountManager.findById(accountId) ?: return
             val folderId = defaultFolderProvider.getDefaultFolder(accountId)
 
-            val search = LocalMessageSearch()
-            search.addAllowedFolder(folderId)
-            search.addAccountId(accountId)
             if (folderId == account.autoExpandFolderId) {
-                performSearch(search)
+                openFolder(accountId, folderId)
             } else {
+                val search = LocalMessageSearch()
+                search.addAllowedFolder(folderId)
+                search.addAccountId(accountId)
                 actionDisplaySearch(this, search, noThreading = false, newTask = false)
             }
         }

@@ -87,7 +87,15 @@ class NativeMailToolbar @JvmOverloads constructor(
         addView(titleLabel)
         addView(subtitleLabel)
     }
-    private val headingHost = FrameLayout(context).apply { addView(heading) }
+    private val headingHost = FrameLayout(context).apply {
+        addView(heading, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT,
+            android.view.Gravity.CENTER_VERTICAL))
+    }
+    private val headingFeedback by lazy {
+        val value = TypedValue()
+        if (context.theme.resolveAttribute(android.R.attr.selectableItemBackground, value, true) && value.resourceId != 0)
+            ContextCompat.getDrawable(context, value.resourceId) else null
+    }
     internal val navigationAnchor: View get() = navigation
     internal val folderAnchor: View get() = headingHost
     private var folderClick: (() -> Unit)? = null
@@ -496,6 +504,8 @@ class NativeMailToolbar @JvmOverloads constructor(
         headingHost.setOnClickListener(if (folderSelector) OnClickListener { if (admitted()) folderClick?.invoke() } else null)
         headingHost.isClickable = folderSelector
         headingHost.isFocusable = folderSelector
+        headingHost.foreground = if (folderSelector) headingFeedback else null
+        headingHost.minimumHeight = if (folderSelector) (48f * ui.textDensity.density).roundToInt() else 0
         headingHost.importantForAccessibility = if (folderSelector) View.IMPORTANT_FOR_ACCESSIBILITY_YES else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         heading.importantForAccessibility = if (folderSelector) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         headingHost.contentDescription = if (folderSelector) {
