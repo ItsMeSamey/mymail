@@ -17,7 +17,9 @@ The application module is `:app`. Run this command to build an unsigned debug AP
 
 Mail builds from one Gradle project, `:app`. It contains the mail engine, backend implementations, storage, screens, widgets, resources, tests, and build variants. SmallThingz Native UI is a pinned external AAR. [Source layout](docs/architecture/module-organization.md)
 
-`./gradlew :app:assemble` builds the Mail release and debug APKs. Build instrumentation for the debug app with `./gradlew :app:assembleFossDebugAndroidTest`. Synthetic visual and reader fixtures use a disposable QA checkout. [Testing guide](docs/contributing/testing-guide.md)
+`./gradlew :app:assemble` builds the release APK (`app.smallthings.email`) and the debug APK (`app.smallthings.email.debug`). For an unsigned, nondebuggable update to an existing `app.smallthings.email.debug` installation, run `./gradlew -PbuildOptimizedDelivery=true :app:assembleFossDelivery`.
+
+Build the separate instrumentation test APK explicitly with `./gradlew :app:assembleFossDebugAndroidTest`. Synthetic visual and reader fixtures use a disposable QA checkout. [Testing guide](docs/contributing/testing-guide.md)
 
 Add `-PoptimizeDebug=true` to enable code and resource shrinking for the debug APK.
 Use the existing dependency cache and resource limits described in [AGENTS.md](AGENTS.md).
