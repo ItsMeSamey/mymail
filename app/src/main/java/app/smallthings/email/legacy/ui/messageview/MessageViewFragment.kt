@@ -1487,12 +1487,6 @@ class MessageViewFragment :
             return
         }
         val heading = messageTopView.messageHeaderView.senderHeading()
-        if (provisional) {
-            val sender = view?.findViewById<TextView>(R.id.from)?.text ?: ""
-            if (heading.contentDescription != sender) {
-                (heading as? app.smallthings.email.legacy.view.ReaderSenderHeading)?.bindSender(sender)
-            }
-        }
         heading.isClickable = !provisional
         heading.isFocusable = !provisional
         activity?.findViewById<NativeMailToolbar>(R.id.toolbar)?.setHeadingView(heading)

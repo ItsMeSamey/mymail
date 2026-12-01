@@ -44,6 +44,20 @@
         />
 
     <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
+        android:id="@+id/reader_sender_address"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textAlignment="viewStart"
+        android:textAppearance="@style/TextAppearance.Email.Caption"
+        android:visibility="gone"
+        app:layout_constraintStart_toStartOf="@id/from"
+        app:layout_constraintEnd_toEndOf="@id/from"
+        app:layout_constraintTop_toBottomOf="@id/from"
+        />
+
+    <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
         android:id="@+id/date"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
@@ -55,9 +69,9 @@
         app:layout_constraintEnd_toStartOf="@+id/menu_primary_action"
         app:layout_goneMarginEnd="16dp"
         app:layout_constraintStart_toStartOf="@id/from"
-        app:layout_constraintTop_toBottomOf="@id/from"
+        app:layout_constraintTop_toBottomOf="@id/reader_sender_address"
         app:layout_goneMarginStart="16dp"
-        app:layout_goneMarginTop="4dp"
+        app:layout_goneMarginTop="0dp"
         tools:text="Sep 19"
         />
 

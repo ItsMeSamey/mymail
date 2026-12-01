@@ -5019,7 +5019,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         val rows = header.findViewById<ReaderHeaderFooter>(R.id.reader_header_footer)
         val badge = header.findViewById<NativeReaderAccountBadge>(R.id.account_name)
             ?: header.findViewById<ViewStub>(R.id.reader_account_badge_stub).inflate() as NativeReaderAccountBadge
-        from.text = "Correspondent"
+        header.bindIndexedSender(Address("author@example.invalid"), "Correspondent", false, false)
         header.setSubject("A synthetic message with a subject")
         date.text = "26 November"
         recipients.setRecipients(listOf("Recipient"), 1)
@@ -5088,7 +5088,11 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         assertEquals("Host must exercise actual RTL ConstraintLayout geometry", direction, (star.parent as View).layoutDirection)
         assertEquals(View.GONE, from.visibility)
         assertEquals(View.GONE, header.findViewById<View>(R.id.menu_overflow).visibility)
-        assertEquals("Correspondent", heading.contentDescription)
+        assertEquals("Correspondent, author@example.invalid", heading.contentDescription)
+        assertEquals("author@example.invalid", heading.address.text.toString())
+        assertEquals(heading.sender.left, heading.address.left)
+        assertTrue(heading.address.top >= heading.sender.bottom)
+        assertTrue(heading.address.height > 0 && heading.address.bottom <= (heading.address.parent as View).height)
         assertTrue(heading.isClickable && heading.isFocusable && heading.height >= 48)
         assertFalse(participants.isClickable || participants.isFocusable)
         assertTrue("Details touch width at ${width}px: ${heading.width}", heading.width >= 48)

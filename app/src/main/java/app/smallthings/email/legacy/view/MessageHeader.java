@@ -72,6 +72,7 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
     private ImageView starView;
     private NativeContactAvatarView contactPictureView;
     private TextView fromView;
+    private TextView fromAddressView;
     private ImageView cryptoStatusIcon;
     private RecipientNamesView recipientNamesView;
     private TextView dateView;
@@ -112,6 +113,7 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
         starView = findViewById(R.id.flagged);
         contactPictureView = findViewById(R.id.contact_picture);
         fromView = findViewById(R.id.from);
+        fromAddressView = findViewById(R.id.reader_sender_address);
         cryptoStatusIcon = findViewById(R.id.crypto_status_icon);
         recipientNamesView = findViewById(R.id.recipients);
         dateView = findViewById(R.id.date);
@@ -339,10 +341,7 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
     }
 
     public void bindNames(ReaderHeaderNames names) {
-        if (!fromView.getText().equals(names.getSender())) {
-            fromView.setText(names.getSender());
-        }
-        if (senderHeading != null) senderHeading.bindSender(names.getSender());
+        bindSenderText(names.getSender());
         DisplayRecipients displayRecipients = names.getRecipients();
         if (!displayRecipients.equals(boundRecipientNames)) {
             recipientNamesView.setRecipients(displayRecipients.getRecipientNames(),
@@ -383,6 +382,7 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
         senderInToolbar = enabled;
         this.<NativeReaderParticipantsLayout>findViewById(R.id.participants_container).setFullscreenMetadata(enabled);
         fromView.setVisibility(enabled ? View.GONE : View.VISIBLE);
+        fromAddressView.setVisibility(!enabled && fromAddressView.length() > 0 ? View.VISIBLE : View.GONE);
         View participants = findViewById(R.id.participants_container);
         if (!enabled && isAttachedToWindow()) reverbChrome.showPaneControls();
         participants.setClickable(!enabled);
@@ -398,7 +398,7 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
         if (senderHeading == null) {
             senderHeading = new ReaderSenderHeading(getContext(),
                 view -> messageHeaderClickListener.onParticipantsContainerClick());
-            senderHeading.bindSender(fromView.getText());
+            senderHeading.bindSender(fromView.getText(), fromAddressView.getText());
             bindSenderAvatar();
         }
         return senderHeading;
@@ -420,8 +420,18 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
         if (senderInToolbar == fullscreen) bindSenderAvatar();
         else setSenderInToolbar(fullscreen);
         CharSequence sender = indexedName != null ? indexedName : messageHelper.getSenderDisplayName(address, false);
+        bindSenderText(sender);
+    }
+
+    private void bindSenderText(CharSequence sender) {
+        String mailbox = boundSender == null ? "" : boundSender.getAddress();
+        if (mailbox == null) mailbox = "";
+        if (android.text.TextUtils.isEmpty(sender)) sender = mailbox;
+        String subtitle = mailbox.equalsIgnoreCase(sender.toString().trim()) ? "" : mailbox;
+        fromAddressView.setText(subtitle);
+        fromAddressView.setVisibility(!senderInToolbar && !subtitle.isEmpty() ? View.VISIBLE : View.GONE);
         if (!android.text.TextUtils.equals(fromView.getText(), sender)) fromView.setText(sender);
-        if (senderHeading != null) senderHeading.bindSender(sender);
+        if (senderHeading != null) senderHeading.bindSender(sender, subtitle);
     }
 
     public void setSenderPhotoSelected(boolean selected) {

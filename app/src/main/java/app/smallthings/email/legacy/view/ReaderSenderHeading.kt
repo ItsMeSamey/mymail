@@ -32,13 +32,24 @@ internal class ReaderSenderHeading(context: Context, onDetails: OnClickListener)
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
+    val address = NativeText(context, context.reverbUiEnvironment().colors.pageControls).apply {
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        visibility = GONE
+    }
+
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         minimumHeight = dp(48)
         setPaddingRelative(dp(2), 0, dp(4), 0)
         addView(avatar, LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(6) })
-        addView(sender, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        addView(LinearLayout(context).apply {
+            orientation = VERTICAL
+            addView(sender, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            addView(address, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         setOnClickListener(onDetails)
         isFocusable = true
         ViewCompat.setAccessibilityHeading(this, true)
@@ -62,11 +73,14 @@ internal class ReaderSenderHeading(context: Context, onDetails: OnClickListener)
 
     override fun setToolbarHeadingInk(color: Int) {
         if (sender.currentTextColor != color) sender.setTextColor(color)
+        if (address.currentTextColor != color) address.setTextColor(color)
     }
 
-    fun bindSender(value: CharSequence) {
+    fun bindSender(value: CharSequence, subtitle: CharSequence = "") {
         sender.text = value
-        contentDescription = value
+        address.text = subtitle
+        address.visibility = if (subtitle.isEmpty()) GONE else VISIBLE
+        contentDescription = if (subtitle.isEmpty()) value else "$value, $subtitle"
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -86,6 +100,12 @@ internal class ReaderSenderHeading(context: Context, onDetails: OnClickListener)
             sizeSp = style.fontSize.value,
             lineHeightSp = style.lineHeight.value,
             weight = style.fontWeight?.weight ?: 500,
+        ))
+        val caption = ui.appearance.typography[NativeTypographyRole.BODY_SMALL]
+        address.applyStyle(NativeTextStyle(
+            sizeSp = caption.fontSize.value,
+            lineHeightSp = caption.lineHeight.value,
+            weight = caption.fontWeight?.weight ?: 400,
         ))
         foreground = ControlStyle(context, ui.colors.pageControls).background()
     }
