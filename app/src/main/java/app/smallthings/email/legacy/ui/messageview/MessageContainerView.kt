@@ -686,6 +686,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             useReadable()
             return
         }
+        body.nextSelectedProjectionTrace = readerQaTrace
         body.display(htmlText, currentAttachmentResolver, { ReaderImageDocument.cacheKey(info) }, allowSelectedRemoteImages) { error ->
             if (isCurrent() && error is org.smallthingz.blitz.UnsupportedDocumentException) {
                 // This native request cannot succeed on resize, even if the page is temporarily unselected.

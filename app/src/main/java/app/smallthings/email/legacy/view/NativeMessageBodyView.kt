@@ -30,14 +30,19 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
     private var configured: WebViewConfig? = null
     private var readerProjection: NativeReaderProjection? = null
     private var originalColors = false
+    internal var nextSelectedProjectionTrace: ReaderOpenQaTrace.Trace? = null
 
     private fun projectionFor(html: String): NativeReaderProjection {
         val colors = context.nativeColorScheme()
         val dark = configured?.useDarkMode ?: context.nativeThemeIsDark()
         val reusable = readerProjection
+        val trace = nextSelectedProjectionTrace
+        nextSelectedProjectionTrace = null
         if (reusable != null && reusable.source === html && reusable.colors == colors && reusable.dark == dark && reusable.originalColors == originalColors) {
+            trace?.mark("selected-renderer-projection-hit")
             return reusable
         }
+        trace?.mark("selected-renderer-projection-miss")
         return NativeReaderProjection.capture(context, html, colors, dark, originalColors).also { readerProjection = it }
     }
 
@@ -304,6 +309,7 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
     }
 
     fun retire() {
+        nextSelectedProjectionTrace = null
         pressedLayout = null
         readerProjection = null
         editorRequest = null
