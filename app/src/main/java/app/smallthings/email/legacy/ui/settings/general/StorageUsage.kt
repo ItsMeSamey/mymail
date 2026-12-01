@@ -1,6 +1,8 @@
 package app.smallthings.email.legacy.ui.settings.general
 
+import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.legacy.mailstore.StorageFilesProvider
+import app.smallthings.email.legacy.mailstore.StorageFilesProviderFactory
 import java.io.File
 import java.io.IOException
 import java.nio.file.FileVisitResult
@@ -11,6 +13,7 @@ import java.nio.file.SimpleFileVisitor
 import java.nio.file.attribute.BasicFileAttributes
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,6 +22,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 internal data class StorageUsage(
     val mailDatabases: Long?,
@@ -87,7 +91,44 @@ internal class StorageUsageRefresh {
     }
 }
 
-internal suspend fun readStorageUsage(stores: List<StorageFilesProvider>?, remoteImages: File): StorageUsage {
+internal class StorageUsageReader(
+    private val accounts: LegacyAccountManager,
+    private val files: StorageFilesProviderFactory,
+    private val remoteImages: () -> File,
+) {
+    suspend fun readLocal(): StorageUsage = measure(null, true)
+
+    suspend fun readForConnection(allowedAccounts: Set<String>, includeSharedCache: Boolean): StorageUsage =
+        measure(allowedAccounts, includeSharedCache)
+
+    private suspend fun measure(allowedAccounts: Set<String>?, includeSharedCache: Boolean): StorageUsage =
+        withContext(Dispatchers.IO) {
+            val roster = available { accounts.findAll().map { it.id } }
+            val stores = roster?.let { ids ->
+                available {
+                    ids.filter { allowedAccounts == null || it.toString() in allowedAccounts }
+                        .map(files::createStorageFilesProvider)
+                }
+            }
+            fun covers(ids: Set<String>?) = !allowedAccounts.isNullOrEmpty() && ids == allowedAccounts
+            val shared = includeSharedCache && (allowedAccounts == null ||
+                (stores != null && covers(roster?.map { it.toString() }?.toSet())))
+            val usage = readStorageUsage(stores, if (shared) available(remoteImages) else null)
+            if (allowedAccounts != null && usage.remoteImages != null &&
+                !covers(available { accounts.findAll().map { it.id.toString() }.toSet() })
+            ) usage.copy(remoteImages = null) else usage
+        }
+
+    private inline fun <T> available(action: () -> T): T? = try {
+        action()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+}
+
+internal suspend fun readStorageUsage(stores: List<StorageFilesProvider>?, remoteImages: File?): StorageUsage {
     val seenFiles = mutableSetOf<Any>()
     return StorageUsage(
         mailDatabases = stores?.let { accounts ->
@@ -102,7 +143,7 @@ internal suspend fun readStorageUsage(stores: List<StorageFilesProvider>?, remot
         attachments = stores?.let { accounts ->
             measureFiles(seenFiles) { accounts.map { it.getAttachmentDirectory() } }
         },
-        remoteImages = measureFiles(seenFiles) { listOf(remoteImages) },
+        remoteImages = remoteImages?.let { root -> measureFiles(seenFiles) { listOf(root) } },
     )
 }
 

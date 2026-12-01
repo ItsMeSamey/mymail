@@ -207,6 +207,9 @@ object McpToolCatalog {
             "The selection applies only to the current reader session. format_requested acknowledges the request.",
             key + mapOf("format" to choice(*McpReaderFormat.entries.map { it.wireName }.toTypedArray())),
             key.keys + "format", Capability.APPLICATION),
+        mail("storage.usage", "Measure mail_database_bytes and attachment_bytes for accounts available to this connection. " +
+            "remote_image_cache_bytes is shared across Email and requires full app approval covering every account. " +
+            "An unavailable or out-of-scope category is null.", emptyMap(), emptySet()),
     )
     fun find(name: String): McpToolDefinition? = entries.firstOrNull { it.name == name }
 }

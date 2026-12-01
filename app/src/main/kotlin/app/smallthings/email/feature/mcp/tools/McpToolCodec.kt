@@ -92,6 +92,7 @@ object McpToolCodec {
                 val action = MailCommand.AppAction.SetReaderFormat(key, McpReaderFormat.entries.single { it.wireName == format })
                 return MailCommand.Application(token, operation, definition.capability ?: invalid(), key.accountId, action, canonical())
             }
+            "storage.usage" -> return MailCommand.StorageUsage(token, operation, canonical())
             "accounts.list" -> {
                 val offset = a.integer("offset", 0, Int.MAX_VALUE, default = 0)
                 val limit = a.integer("limit", 1, 25, default = 25)

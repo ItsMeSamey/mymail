@@ -165,6 +165,7 @@ internal object MailLocalPreview {
         labels: MailPreviewLabels,
     ): List<String> = buildList {
         when (command) {
+            is MailCommand.StorageUsage -> add("Measure storage used by permitted accounts")
             is MailCommand.ListAccounts -> {
                 add("List accounts")
                 addAll(allowedAccountIds.mapNotNull(labels.accounts::get).sorted())
