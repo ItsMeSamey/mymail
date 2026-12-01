@@ -47,7 +47,7 @@
         android:id="@+id/reader_sender_address"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:ellipsize="end"
+        android:ellipsize="middle"
         android:maxLines="1"
         android:textAlignment="viewStart"
         android:textAppearance="@style/TextAppearance.Email.Caption"

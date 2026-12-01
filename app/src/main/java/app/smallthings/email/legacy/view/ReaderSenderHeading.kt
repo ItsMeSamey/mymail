@@ -36,7 +36,7 @@ internal class ReaderSenderHeading(context: Context, onDetails: OnClickListener)
     val address = NativeText(context, context.reverbUiEnvironment().colors.pageControls).apply {
         textAlignment = TEXT_ALIGNMENT_VIEW_START
         maxLines = 1
-        ellipsize = TextUtils.TruncateAt.END
+        ellipsize = TextUtils.TruncateAt.MIDDLE
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         visibility = GONE
     }
@@ -66,7 +66,11 @@ internal class ReaderSenderHeading(context: Context, onDetails: OnClickListener)
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val avatarParams = avatar.layoutParams as LayoutParams
-        val widthWithAvatar = paddingStart + avatarParams.width + avatarParams.marginEnd + dp(48) + paddingEnd
+        val mailboxWidth = if (address.visibility == VISIBLE && resources.configuration.fontScale >= 1.5f) {
+            kotlin.math.ceil(address.paint.measureText(address.text.toString())).toInt()
+        } else 0
+        val widthWithAvatar = paddingStart + avatarParams.width + avatarParams.marginEnd +
+            maxOf(dp(48), mailboxWidth) + paddingEnd
         val hasRoom = MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED ||
             MeasureSpec.getSize(widthMeasureSpec) >= widthWithAvatar
         avatar.visibility = if (showAvatar && hasRoom) VISIBLE else GONE

@@ -5102,6 +5102,14 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         assertEquals(View.GONE, header.findViewById<View>(R.id.menu_overflow).visibility)
         assertEquals("Correspondent, author@example.invalid", heading.contentDescription)
         assertEquals("author@example.invalid", heading.address.text.toString())
+        if (rtl && width == 320) {
+            assertEquals(View.GONE, heading.avatar.visibility)
+            val line = checkNotNull(heading.address.layout)
+            val firstHidden = line.getEllipsisStart(0)
+            val lastHidden = firstHidden + line.getEllipsisCount(0)
+            assertTrue("Ellipsis must retain mailbox prefix and domain suffix", firstHidden > 0 &&
+                line.getEllipsisCount(0) > 0 && lastHidden < heading.address.length() - 2)
+        }
         assertEquals(heading.sender.left, heading.address.left)
         assertTrue(heading.address.top >= heading.sender.bottom)
         assertTrue(heading.address.height > 0 && heading.address.bottom <= (heading.address.parent as View).height)
