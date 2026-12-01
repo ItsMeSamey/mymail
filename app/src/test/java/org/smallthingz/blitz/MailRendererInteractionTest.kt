@@ -364,8 +364,10 @@ class MailRendererInteractionTest {
                 writeByte(0x90 or ViewTree.INLINE); writeByte(8)
                 utf8("https://example.invalid/itinerary"); writeByte(0); writeShort(1); text("platform details")
                 text(". Arrive with your ")
-                writeByte(0xa0 or ViewTree.INLINE); writeByte(6); writeShort(1); utf8("Boarding pass")
-                writeByte(0); writeShort(0)
+                if (icons > 0) {
+                    writeByte(0xa0 or ViewTree.INLINE); writeByte(6); writeShort(1); utf8("Boarding pass")
+                    writeByte(0); writeShort(0)
+                }
                 text(" and a valid ticket.")
                 for (id in 2..icons) {
                     writeByte(0xa0 or ViewTree.INLINE); writeByte(6); writeShort(id); utf8("Stop $id")
@@ -376,7 +378,7 @@ class MailRendererInteractionTest {
         return ByteArrayOutputStream().also { output ->
             DataOutputStream(output).use {
                 it.writeByte(2); it.writeInt(5 + body.size()); body.writeTo(it)
-                it.writeShort(0); it.writeShort(icons); it.utf8(leadImage)
+                it.writeShort(0); it.writeShort(icons); if (icons > 0) it.utf8(leadImage)
                 for (id in 2..icons) it.utf8("cid:stop-" + id.toString().padStart(2, '0'))
             }
         }.toByteArray()

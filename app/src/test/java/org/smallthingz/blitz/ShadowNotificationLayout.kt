@@ -15,8 +15,8 @@ class ShadowNotificationLayout : ShadowViewGroup() {
         fun prepare(context: Context, html: String, width: Int, height: Int, dark: Boolean): EmailHtmlView.Document {
             MailDom.parse(html)
             val body = Jsoup.parse(html).body()
-            val src = body.selectFirst("img")?.attr("src") ?: "cid:unused"
-            val wire = MailRendererInteractionTest().projectedFixture(Color.BLACK, Color.WHITE, 1, body.text(), src)
+            val src = body.selectFirst("img")?.attr("src")
+            val wire = MailRendererInteractionTest().projectedFixture(Color.BLACK, Color.WHITE, if (src == null) 0 else 1, body.text(), src.orEmpty())
             val constructor = EmailHtmlView.Document::class.java.getDeclaredConstructor(ViewTree::class.java, Integer.TYPE)
             return constructor.apply { isAccessible = true }.newInstance(ViewTree.read(wire), width)
         }

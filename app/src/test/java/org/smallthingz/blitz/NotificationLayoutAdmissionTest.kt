@@ -58,6 +58,31 @@ class NotificationLayoutAdmissionTest {
         }
     }
 
+    @Test fun uncontendedOpeningAndRebindingDoNotNeedPictureWork() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { owner ->
+            val view = MessageBodyView(owner.get())
+            owner.get().setContentView(view)
+            view.layout(0, 0, 320, 160)
+            val sources = listOf(
+                "<p>Plain receipt</p>" to "Plain receipt",
+                "<table><tr><td>Deployment is ready</td></tr></table>" to "Deployment is ready",
+            )
+            repeat(4) { pass ->
+                for ((html, expected) in sources) {
+                    var complete = false
+                    val start = System.nanoTime()
+                    view.displayHtmlContent(html, true, null, { error("Unexpected remote image read") }) {
+                        error -> check(error == null); complete = true
+                    }
+                    check(pump { complete })
+                    assertThat(view.descendants.filterIsInstance<TextView>().any { expected in it.text.toString() }).isTrue()
+                    println("notificationUncontendedBodyMs=" + (System.nanoTime() - start) / 1_000_000.0 + " pass=$pass source=$expected")
+                }
+            }
+            view.clearMessage()
+        }
+    }
+
     private fun pump(millis: Long = 5_000, ready: () -> Boolean): Boolean {
         val end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(millis)
         do {
