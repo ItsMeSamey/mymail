@@ -8,7 +8,7 @@ import android.text.format.DateFormat
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.mail.Message
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
-import app.smallthings.email.legacy.view.ReaderImagePlan
+import app.smallthings.email.legacy.view.ReaderImageDocument
 import app.smallthings.email.legacy.view.ReaderImageResolver
 
 class MessagePrinter(
@@ -27,7 +27,7 @@ class MessagePrinter(
         val fullHtml = buildFullHtml(headerHtml, cleanBodyHtml, allowRemoteImages)
 
         val remote = if (allowRemoteImages) {
-            ReaderImageResolver(context) { ReaderImagePlan.cacheKey(messageViewInfo) }.also { it.activate() }
+            ReaderImageResolver(context) { ReaderImageDocument.cacheKey(messageViewInfo) }.also { it.activate() }
         } else null
         val name = "$appName: $subject"
         val adapter = NativeMessagePrintAdapter(context, name, fullHtml, messageViewInfo.attachmentResolver, remote)
