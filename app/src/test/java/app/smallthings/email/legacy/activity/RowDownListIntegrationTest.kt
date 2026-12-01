@@ -120,7 +120,7 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
     @Test fun cancelBeforeLocalSourceLeavesTheOriginalSparePristine() = exercise(Gesture.CANCEL_BEFORE_SOURCE)
     @Test fun quickClickRoutesWhileTheOriginalSpareIsStillReady() = exercise(Gesture.CLICK_BEFORE_SOURCE)
     @Test fun noSpareStillPreparesWithoutConstructingAWebViewOnDown() = exercise(Gesture.NO_SPARE)
-    @Test fun cancelledDocumentCannotReachADifferentRowWhileItsSpareScrubs() = exercise(Gesture.CANCEL_THEN_DIFFERENT_ROW)
+    @Test fun cancelledDocumentCannotReachADifferentRowDuringImmediateReuse() = exercise(Gesture.CANCEL_THEN_DIFFERENT_ROW)
     @Test fun nextHeldRowUsesOnlyItsOwnBody() = exercise(Gesture.SECOND_ROW_HELD_THROUGH_RESET)
     @Test fun cancelledSecondRowReleasesItsBody() = exercise(Gesture.SECOND_ROW_CANCEL_BEFORE_RESET)
     @Test fun releasedSecondRowStillOpensItsOwnMessage() = exercise(Gesture.SECOND_ROW_UP_BEFORE_RESET)
@@ -455,7 +455,14 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
                             otherWork = requireNotNull(fragment.takePressedDocument(reference))
                             val child = MessageViewContainerFragment.newInstance(reference, false)
                             fragment.transferPressedRenderer(reference, child)
-                            assertNull(child.pressedRenderer)
+                            child.pressedRenderer?.let { press ->
+                                // The second row may finish its local read between down and click.
+                                assertEquals(other.messageReference, press.reference)
+                                val fresh = checkNotNull(renderer.submission())
+                                assertTrue(fresh.html.contains("Different local row body 7542"))
+                                assertFalse(fresh.html.contains(marker))
+                                child.releasePressedRenderer(press)
+                            }
                             selectedLease = pool.acquire(window)
                             assertSame("A cleared spare can serve another message", renderer, selectedLease)
                             assertNull(selectedLease?.committedPreview)
