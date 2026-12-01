@@ -1,0 +1,588 @@
+package app.smallthings.email.legacy.ui.settings.general
+
+import android.animation.ValueAnimator
+import android.content.ActivityNotFoundException
+import android.content.ContentResolver
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.format.DateFormat
+import android.view.Menu
+import android.view.MenuInflater
+import android.view.MenuItem
+import android.view.View
+import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
+import androidx.core.view.MenuProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.preference.ListPreference
+import androidx.preference.Preference
+import androidx.preference.PreferenceCategory
+import androidx.preference.PreferenceFragmentCompat
+import androidx.preference.PreferenceFragmentCompat.OnPreferenceStartScreenCallback
+import androidx.preference.PreferenceGroupAdapter
+import androidx.preference.PreferenceManager
+import androidx.preference.PreferenceScreen
+import androidx.preference.PreferenceViewHolder
+import androidx.preference.TwoStatePreference
+import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.SimpleItemAnimator
+import androidx.work.WorkInfo
+import app.smallthings.email.core.android.account.LegacyAccountManager
+import app.smallthings.email.core.featureflag.FeatureFlagProvider
+import app.smallthings.email.core.featureflag.keys.GeneratedFeatureFlagKey
+import app.smallthings.email.core.preference.interaction.InteractionSettingsPreferenceManager
+import app.smallthings.email.core.preference.network.NetworkSettingKey
+import app.smallthings.email.core.preference.network.NetworkSettingsPreferenceManager
+import app.smallthings.email.core.ui.nativeui.NativeNotice
+import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
+import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.legacy.job.LegacyMailJobManager
+import app.smallthings.email.legacy.mailstore.StorageFilesProviderFactory
+import app.smallthings.email.android.BuildConfig
+import app.smallthings.email.android.R
+import app.smallthings.email.legacy.ui.base.extensions.withArguments
+import app.smallthings.email.legacy.ui.observe
+import app.smallthings.email.legacy.ui.settings.notificationactions.NotificationActionsSettingsActivity
+import app.smallthings.email.legacy.ui.settings.remove
+import app.smallthings.email.legacy.view.ReaderImageStore
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.koin.android.ext.android.inject
+import org.koin.androidx.viewmodel.ext.android.viewModel
+
+class GeneralSettingsFragment : PreferenceFragmentCompat() {
+    private val viewModel: GeneralSettingsViewModel by viewModel()
+    private val dataStore: GeneralSettingsDataStore by inject()
+    private val interactionSettings: InteractionSettingsPreferenceManager by inject()
+    private val networkSettings: NetworkSettingsPreferenceManager by inject()
+    private val accountManager: LegacyAccountManager by inject()
+    private val storageFiles: StorageFilesProviderFactory by inject()
+    private val featureFlagProvider: FeatureFlagProvider by inject()
+    private val jobManager: LegacyMailJobManager by inject()
+
+    private var rootKey: String? = null
+    private var currentUiState: GeneralSettingsUiState? = null
+    private var snackbar: NativeNotice? = null
+    private var dropdowns: ReverbDropdownOwner? = null
+    private val storageUsageRefresh = StorageUsageRefresh()
+    private var choiceSheet: ReverbPreferenceSheet? = null
+    private var choiceKey: String? = null
+    private var choiceDraft: Set<String>? = null
+    private var choiceMultiChanged = false
+    private var choicePickerState: android.util.SparseArray<android.os.Parcelable>? = null
+
+    private val exportLogsResultContract = registerForActivityResult(CreateDocument("text/plain")) { contentUri ->
+        if (BuildConfig.FEATURE_DEBUG && contentUri != null) {
+            viewModel.exportLogs(contentUri)
+        }
+    }
+
+    private val exportSyncDebugLogsResultContract =
+        registerForActivityResult(CreateDocument("text/plain")) { contentUri ->
+            if (BuildConfig.FEATURE_DEBUG && contentUri != null) {
+                viewModel.fileExport(contentUri.toString())
+            }
+        }
+    private val choseFileSyncDebugLogsResultContract =
+        registerForActivityResult(CreateDocument("text/plain")) { contentUri ->
+            if (!BuildConfig.FEATURE_DEBUG) return@registerForActivityResult
+            val checkBox = findPreference<TwoStatePreference>(PREFERENCE_SYNC_DEBUG_LOGGING)
+                ?: return@registerForActivityResult
+            if (checkBox.isChecked || !checkBox.isEnabled) return@registerForActivityResult
+
+            val resolver = requireContext().contentResolver
+            checkBox.isEnabled = false
+            lifecycleScope.launch {
+                try {
+                    val work = admitSyncDebugLogging(
+                        destination = contentUri,
+                        grantAccess = { resolver.acquireSyncDebugLogGrant(it) },
+                        schedule = jobManager::scheduleDebugLogLimit,
+                        enable = { checkBox.isChecked = true },
+                    )
+                    work?.observe(this@GeneralSettingsFragment) { workInfo ->
+                        when (workInfo?.state) {
+                            WorkInfo.State.SUCCEEDED -> viewModel.showExportSnackbar(true)
+                            WorkInfo.State.FAILED -> viewModel.showExportSnackbar(false)
+                            else -> Unit
+                        }
+                    }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    viewModel.showExportSnackbar(false)
+                } finally {
+                    checkBox.isEnabled = true
+                }
+            }
+        }
+
+    override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
+        choiceKey = savedInstanceState?.getString(CHOICE_KEY)
+        choiceDraft = savedInstanceState?.getStringArrayList(CHOICE_DRAFT)?.toSet()
+        choiceMultiChanged = savedInstanceState?.getBoolean(CHOICE_MULTI_CHANGED) ?: false
+        choicePickerState = savedInstanceState?.getSparseParcelableArray(CHOICE_PICKER_STATE)
+        preferenceManager.preferenceDataStore = dataStore
+        val resolvedRootKey = canonicalGeneralSettingsRoot(rootKey)
+        this.rootKey = resolvedRootKey
+        if (!BuildConfig.FEATURE_DEBUG && resolvedRootKey == PREFERENCE_SCREEN_DEBUGGING) {
+            preferenceScreen = preferenceManager.createPreferenceScreen(requireContext())
+            return
+        }
+        val section = GeneralSettingsSection.fromKey(resolvedRootKey)
+        setPreferencesFromResource(section?.preferences ?: R.xml.general_settings, null)
+        if (!BuildConfig.FEATURE_DEBUG && section == null) {
+            findPreference<Preference>(PREFERENCE_SCREEN_DEBUGGING)?.remove()
+        }
+        bindSectionLinks(section)
+
+        findPreference<Preference>("notification_actions_settings")?.onPreferenceClickListener =
+            Preference.OnPreferenceClickListener {
+                context?.let { NotificationActionsSettingsActivity.start(it) }
+                true
+            }
+
+        if (section == GeneralSettingsSection.Display) {
+            featureFlagProvider.provide(GeneratedFeatureFlagKey.DISABLE_FONT_SIZE_CONFIG).onEnabled {
+                findPreference<Preference>(GeneralSettingsSection.Fonts.key).remove()
+            }
+        }
+        if (BuildConfig.FEATURE_DEBUG && section == GeneralSettingsSection.Debugging) setupDebugPreferences()
+    }
+
+    private fun bindSectionLinks(currentSection: GeneralSettingsSection?) {
+        val host = activity as? OnPreferenceStartScreenCallback ?: return
+        for (section in GeneralSettingsSection.entries) {
+            if (section == currentSection) continue
+            val link = findPreference<PreferenceScreen>(section.key) ?: continue
+            link.setOnPreferenceClickListener { host.onPreferenceStartScreen(this, link) }
+        }
+    }
+
+    private fun setupDebugPreferences() {
+        val listener = Preference.OnPreferenceChangeListener { _, newValue ->
+            if (!BuildConfig.FEATURE_DEBUG) return@OnPreferenceChangeListener false
+            if (!(newValue as Boolean)) {
+                jobManager.cancelDebugLogLimit()
+                exportSyncDebugLogsResultContract.launch(formatFileExportUriString())
+            } else {
+                try {
+                    choseFileSyncDebugLogsResultContract.launch(formatFileExportUriString())
+                } catch (_: ActivityNotFoundException) {
+                    viewModel.showExportSnackbar(false)
+                }
+                // Enable only after a destination was chosen and the timer was enqueued.
+                return@OnPreferenceChangeListener false
+            }
+            true
+        }
+        findPreference<Preference>(PREFERENCE_SYNC_DEBUG_LOGGING)?.onPreferenceChangeListener = listener
+        findPreference<Preference>("debug_secret_debug_screen")?.onPreferenceClickListener =
+            Preference.OnPreferenceClickListener {
+                viewModel.onOpenSecretDebugScreen(requireContext())
+                true
+            }
+    }
+
+    @Suppress("RestrictedApi")
+    override fun onCreateAdapter(preferenceScreen: PreferenceScreen): RecyclerView.Adapter<*> {
+        preferenceManager.preferenceComparisonCallback = PreferenceManager.SimplePreferenceComparisonCallback()
+        return object : PreferenceGroupAdapter(preferenceScreen) {
+            private val rowBindings = PreferenceRowBindings()
+            private val edgePayload = Any()
+            private val mainHandler = Handler(Looper.getMainLooper())
+            private var edgeRefreshPending = false
+
+            init {
+                registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {
+                    override fun onChanged() = refreshPanelEdges()
+                    override fun onItemRangeInserted(positionStart: Int, itemCount: Int) = refreshPanelEdges()
+                    override fun onItemRangeRemoved(positionStart: Int, itemCount: Int) = refreshPanelEdges()
+                    override fun onItemRangeMoved(fromPosition: Int, toPosition: Int, itemCount: Int) = refreshPanelEdges()
+                    override fun onItemRangeChanged(positionStart: Int, itemCount: Int, payload: Any?) {
+                        if (payload !== edgePayload && choiceSheet != null) {
+                            mainHandler.post { choiceSheet?.refresh() }
+                        }
+                    }
+                })
+            }
+
+            private fun refreshPanelEdges() {
+                if (edgeRefreshPending) return
+                edgeRefreshPending = true
+                mainHandler.post {
+                    edgeRefreshPending = false
+                    if (itemCount > 0) notifyItemRangeChanged(0, itemCount, edgePayload)
+                }
+            }
+
+            override fun onBindViewHolder(holder: PreferenceViewHolder, position: Int) {
+                bindReverbDropdownOwner(holder, dropdowns, rowBindings)
+                super.onBindViewHolder(holder, position)
+                val current = getItem(position) ?: return
+                if (current is PreferenceScreen) bindNative(holder, current)
+                bindPanelEdges(holder, position)
+            }
+
+            override fun onBindViewHolder(holder: PreferenceViewHolder, position: Int, payloads: MutableList<Any>) {
+                if (payloads.isNotEmpty() && payloads.all { it === edgePayload }) {
+                    bindPanelEdges(holder, position)
+                } else {
+                    super.onBindViewHolder(holder, position, payloads)
+                }
+            }
+
+            private fun bindPanelEdges(holder: PreferenceViewHolder, position: Int) {
+                val current = getItem(position) ?: return
+                fun samePanel(other: Preference?): Boolean =
+                    other != null && other.parent === current.parent &&
+                        other.layoutResource == R.layout.preference_reverb && other !is PreferenceCategory &&
+                        other !is StorageUsagePreference
+                val previous = if (position > 0) getItem(position - 1) else null
+                val next = if (position + 1 < itemCount) getItem(position + 1) else null
+                bindNativePreferenceEdges(holder, first = !samePanel(previous), last = !samePanel(next))
+            }
+        }
+    }
+
+    override fun onDisplayPreferenceDialog(preference: Preference) {
+        if (preference.supportsReverbChoiceSheet()) {
+            showChoiceSheet(preference)
+        } else if (preference !is ListPreference) {
+            super.onDisplayPreferenceDialog(preference)
+        }
+    }
+
+    private fun showChoiceSheet(preference: Preference) {
+        if (!preference.isEnabled || choiceSheet != null) return
+        if (!preference.supportsReverbChoiceSheet()) return
+        val restoringSamePreference = choiceKey == preference.key
+        val draft = choiceDraft.takeIf { restoringSamePreference } ?: preference.initialReverbChoiceValues()
+        val pickerState = choicePickerState.takeIf { restoringSamePreference }
+        if (!restoringSamePreference) choiceMultiChanged = false
+        choiceKey = preference.key
+        choiceDraft = draft
+        choiceSheet = ReverbPreferenceSheet(
+            anchor = requireView(),
+            preference = preference,
+            restoredDraft = draft,
+            restoredMultiChanged = choiceMultiChanged,
+            onMultiChanged = { choiceMultiChanged = true },
+            restoredPickerState = pickerState,
+            onDraftChanged = { choiceDraft = it },
+            onClosed = {
+                choiceSheet = null
+                choiceKey = null
+                choiceDraft = null
+                choiceMultiChanged = false
+                choicePickerState = null
+            },
+        ).also { it.show() }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        choicePickerState = choiceSheet?.savePickerState() ?: choicePickerState
+        outState.putSparseParcelableArray(CHOICE_PICKER_STATE, choicePickerState)
+        outState.putBoolean(CHOICE_MULTI_CHANGED, choiceMultiChanged)
+        outState.putString(CHOICE_KEY, choiceKey)
+        choiceDraft?.let { outState.putStringArrayList(CHOICE_DRAFT, ArrayList(it)) }
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        storageUsageRefresh.setHidden(hidden)
+    }
+
+    override fun onPause() {
+        dropdowns?.dismiss()
+        super.onPause()
+    }
+
+    override fun onDestroyView() {
+        dropdowns?.close()
+        dropdowns = null
+        choiceSheet?.close()
+        choiceSheet = null
+        super.onDestroyView()
+        dismissSnackbar()
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        val ui = requireContext().reverbUiEnvironment()
+        view.background = ui.appearance.backdrops.pageBackground(ui.colors)
+        val owner = viewLifecycleOwner
+        dropdowns = ReverbDropdownOwner(view) { owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }
+
+        super.onViewCreated(view, savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ValueAnimator.areAnimatorsEnabled()) {
+            listView.itemAnimator = null
+        } else {
+            (listView.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
+        }
+        activity?.title = preferenceScreen.title
+        choiceKey?.let { key ->
+            view.post {
+                if (view.isAttachedToWindow && choiceSheet == null) {
+                    findPreference<Preference>(key)?.let(::showChoiceSheet)
+                }
+            }
+        }
+        if (rootKey == GeneralSettingsSection.Interactions.key) observeInteractionChoices()
+        if (rootKey == GeneralSettingsSection.Storage.key) {
+            observeImageCacheLimit()
+            showStorageUsage()
+        }
+        if (BuildConfig.FEATURE_DEBUG && rootKey == PREFERENCE_SCREEN_DEBUGGING) setupDebugMenu()
+    }
+
+    private fun observeInteractionChoices() {
+        val choices = listOf(
+            "post_remove_navigation",
+            "post_mark_as_unread_navigation",
+            "swipe_action_left",
+            "swipe_action_right",
+        ).mapNotNull { findPreference<ListPreference>(it) }
+
+        choices.forEach { choice ->
+            choice.setOnPreferenceChangeListener { _, requested ->
+                choice.value?.let { displayed ->
+                    dataStore.commitInteractionChoice(choice.key, displayed, requested.toString())
+                }
+                // The settings owner has handled the request. Suppress AndroidX's unconditional write.
+                refreshListChoice(choice)
+                false
+            }
+        }
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                interactionSettings.getConfigFlow().collect {
+                    choices.forEach { refreshListChoice(it) }
+                }
+            }
+        }
+    }
+
+    private fun showStorageUsage() {
+        val preference = findPreference<StorageUsagePreference>("storage_usage") ?: return
+        val refresh = findPreference<Preference>("refresh_storage_usage") ?: return
+        val owner = viewLifecycleOwner
+        val appContext = requireContext().applicationContext
+        storageUsageRefresh.setHidden(isHidden)
+
+        owner.lifecycleScope.launch {
+            owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                val listener = Preference.OnPreferenceClickListener {
+                    owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && storageUsageRefresh.request()
+                }
+                refresh.onPreferenceClickListener = listener
+                try {
+                    storageUsageRefresh.collect(
+                        cacheRevisions = ReaderImageStore.from(appContext).cacheRevisions,
+                        read = { measureStorageUsage(appContext) },
+                    ) { report, calculating ->
+                        preference.usage = report.usage
+                        val updated = report.updatedAtMillis?.let { time ->
+                            val date = Date(time)
+                            getString(
+                                R.string.email_storage_updated,
+                                DateFormat.getMediumDateFormat(appContext).format(date),
+                                DateFormat.getTimeFormat(appContext).format(date),
+                            )
+                        }
+                        val status = when {
+                            calculating -> getString(R.string.email_storage_calculating)
+                            report.refreshFailed -> getString(R.string.email_storage_refresh_failed)
+                            else -> null
+                        }
+                        refresh.summary = listOfNotNull(status, updated).joinToString("\n")
+                    }
+                } finally {
+                    if (refresh.onPreferenceClickListener === listener) refresh.onPreferenceClickListener = null
+                }
+            }
+        }
+    }
+
+    private suspend fun measureStorageUsage(appContext: Context) = withContext(Dispatchers.IO) {
+        val stores = try {
+            accountManager.findAll().map { storageFiles.createStorageFilesProvider(it.id) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+        readStorageUsage(stores, ReaderImageStore.cacheDirectory(appContext))
+    }
+
+    private fun observeImageCacheLimit() {
+        val choice = findPreference<ListPreference>(NetworkSettingKey.RemoteImageCacheSizeMiB.value) ?: return
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                networkSettings.getConfigFlow().collect { refreshListChoice(choice) }
+            }
+        }
+    }
+
+    private fun refreshListChoice(choice: ListPreference) {
+        val current = dataStore.getString(choice.key, choice.value)
+        if (choice.value == current) return
+        // AndroidX's setter normally persists. This value already belongs to the settings owner.
+        val persistent = choice.isPersistent
+        choice.isPersistent = false
+        try {
+            choice.value = current
+        } finally {
+            choice.isPersistent = persistent
+        }
+    }
+
+    private fun setupDebugMenu() {
+        viewModel.uiState.observe(viewLifecycleOwner) { uiState -> updateUiState(uiState) }
+        requireActivity().addMenuProvider(
+            object : MenuProvider {
+                override fun onCreateMenu(menu: Menu, menuInflater: MenuInflater) {
+                    menuInflater.inflate(R.menu.debug_settings_option, menu)
+                }
+
+                override fun onPrepareMenu(menu: Menu) {
+                    currentUiState?.let { uiState ->
+                        menu.findItem(R.id.exportLogs)?.isEnabled = uiState.isExportLogsMenuEnabled
+                    }
+                }
+
+                override fun onMenuItemSelected(menuItem: MenuItem): Boolean {
+                    if (!BuildConfig.FEATURE_DEBUG) return false
+                    return when (menuItem.itemId) {
+                        R.id.exportLogs -> {
+                            exportLogsResultContract.launch(GeneralSettingsViewModel.DEFAULT_FILENAME)
+                            true
+                        }
+
+                        R.id.exportSyncLogs -> {
+                            exportSyncDebugLogsResultContract.launch(formatFileExportUriString())
+                            true
+                        }
+
+                        else -> false
+                    }
+                }
+            },
+            viewLifecycleOwner,
+            Lifecycle.State.RESUMED,
+        )
+    }
+
+
+    private fun updateUiState(uiState: GeneralSettingsUiState) {
+        val oldUiState = currentUiState
+        currentUiState = uiState
+
+        if (oldUiState?.isExportLogsMenuEnabled != uiState.isExportLogsMenuEnabled) {
+            setExportLogsMenuEnabled()
+        }
+
+        if (oldUiState?.snackbarState != uiState.snackbarState) {
+            setSnackbarState(uiState.snackbarState)
+        }
+    }
+
+    private fun setExportLogsMenuEnabled() {
+        requireActivity().invalidateOptionsMenu()
+    }
+
+    private fun setSnackbarState(snackbarState: SnackbarState) {
+        when (snackbarState) {
+            SnackbarState.Hidden -> dismissSnackbar()
+            SnackbarState.ExportLogSuccess -> showSnackbar(R.string.debug_export_logs_success)
+            SnackbarState.ExportLogFailure -> showSnackbar(R.string.debug_export_logs_failure)
+        }
+    }
+
+    private fun dismissSnackbar() {
+        snackbar?.dismiss()
+        snackbar = null
+    }
+
+    private fun showSnackbar(message: Int) {
+        NativeNotice.make(requireView(), message, NativeNotice.LENGTH_INDEFINITE)
+            .also { snackbar = it }
+            .show()
+    }
+
+    private fun formatFileExportUriString(): String {
+        val now = Calendar.getInstance()
+        return String.format(
+            Locale.US,
+            "%s_%s.txt",
+            DEFAULT_SYNC_FILENAME,
+            SimpleDateFormat("yyyy-MM-dd", Locale.US).format(now.time),
+        )
+    }
+
+    companion object {
+        private const val CHOICE_KEY = "reverb.preference.choice"
+        private const val CHOICE_DRAFT = "reverb.preference.choice.draft"
+        private const val CHOICE_MULTI_CHANGED = "reverb.preference.choice.changed"
+        private const val CHOICE_PICKER_STATE = "reverb.choice.picker.state"
+        private const val PREFERENCE_SYNC_DEBUG_LOGGING = "sync_debug_logging"
+        private const val PREFERENCE_SCREEN_DEBUGGING = "debug_preferences"
+        const val DEFAULT_SYNC_FILENAME = "email-sync-logs"
+
+        fun create(rootKey: String? = null) = GeneralSettingsFragment().withArguments {
+            putString(ARG_PREFERENCE_ROOT, canonicalGeneralSettingsRoot(rootKey))
+        }
+    }
+}
+
+internal suspend fun admitSyncDebugLogging(
+    destination: Uri?,
+    grantAccess: (Uri) -> (() -> Unit),
+    schedule: suspend (String) -> Flow<WorkInfo?>,
+    enable: () -> Unit,
+): Flow<WorkInfo?>? {
+    if (destination == null) return null
+    val releaseNewGrant = grantAccess(destination)
+    val work = try {
+        schedule(destination.toString())
+    } catch (error: Exception) {
+        releaseNewGrant()
+        throw error
+    }
+    enable()
+    return work
+}
+
+private fun ContentResolver.acquireSyncDebugLogGrant(destination: Uri): () -> Unit {
+    val readFlag = Intent.FLAG_GRANT_READ_URI_PERMISSION
+    val writeFlag = Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+    val previous = persistedUriPermissions.firstOrNull { it.uri == destination }
+    var missing = 0
+    if (previous?.isReadPermission != true) missing = missing or readFlag
+    if (previous?.isWritePermission != true) missing = missing or writeFlag
+    if (missing != 0) takePersistableUriPermission(destination, missing)
+    return {
+        if (missing != 0) {
+            // A revoked provider grant is already released.
+            try {
+                releasePersistableUriPermission(destination, missing)
+            } catch (_: SecurityException) {
+                Unit
+            }
+        }
+    }
+}

@@ -1,11 +1,7 @@
 # Python dependencies for scripts in this directory
 # Install with: pip install -r requirements.txt
 
-# Direct dependencies - all pinned by version and hash
-
-# Required by: scripts/ci/setup_release_automation
-# Cryptography library for GitHub secret encryption
-PyNaCl==1.6.2
+# Direct dependencies pinned by version
 
 # Required by: scripts/ci/render-notes.py
 # YAML parser for release notes
@@ -15,7 +11,7 @@ PyYAML==6.0.3
 # Template engine for rendering changelog files
 Jinja2==3.1.6
 
-# Required by: scripts/ci/setup_release_automation, scripts/ci/render-notes.py
+# Required by: scripts/changelog/generate_changelog_json.py and scripts/ci/render-notes.py
 # HTTP library for GitHub API interactions
 requests==2.34.2
 

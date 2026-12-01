@@ -8,7 +8,7 @@
 # - Updates the changelog index.
 # - Validates all generated files against the project's JSON schemas.
 #
-# Supported application IDs: app.smallthings.email and app.smallthings.email.beta.
+# Supported application ID: app.smallthings.email.
 # Run with the corresponding release version and version code.
 
 import argparse
@@ -21,8 +21,7 @@ import yaml
 from jsonschema import Draft202012Validator
 
 APP_CONFIG = {
-    "app.smallthings.email": {"app_dir": "app-email", "build_type": "release"},
-    "app.smallthings.email.beta": {"app_dir": "app-email", "build_type": "beta"},
+    "app.smallthings.email": {"app_dir": "app", "build_type": "release"},
 }
 
 def release_note_group(version: str) -> int | None:

@@ -1,9 +1,0 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
-    <application
-        android:appComponentFactory="app.smallthings.email.readerbenchmark.ReaderBenchmarkComponentFactory"
-        tools:replace="android:appComponentFactory" />
-    <queries>
-        <package android:name="${applicationId}.tests" />
-    </queries>
-</manifest>

@@ -1,5 +1,7 @@
 # Repository Pattern
 
+This upstream design note describes earlier build boundaries. Mail now compiles these packages together in `:app`. See [app source layout](module-organization.md).
+
 This guide defines the repository API conventions used by the project. It supports
 [ADR-0010](../engineering/adr/0010-adopt-project-wide-repository-pattern.md).
 
@@ -31,8 +33,7 @@ Expose a repository contract from an `:api` module only when another area needs 
 contract, criteria, errors, and domain models in that module. Keep repository implementations, data sources, mappers,
 and storage models in the area's `:internal` module.
 
-Bind shared KMP contracts to their implementations in `:app-composition`. Keep Android, legacy, and app-specific
-bindings in `:app-common` or an app module. Dependency injection then provides the implementation when a caller requests
+Bind shared KMP contracts, Android services, and legacy adapters in `:app`. Dependency injection then provides the implementation when a caller requests
 the contract, without exposing the implementation to that caller. This maintains the API/internal boundary defined by
 [ADR-0009](../engineering/adr/0009-api-internal-split.md).
 

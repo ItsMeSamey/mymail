@@ -8,18 +8,15 @@ For full details, see:
 - [Testing Guide](testing-guide.md) - test strategy and frameworks
 - [Code Review Guide](code-review-guide.md) – review expectations
 
-## 📦 Modules
+## Source layout
 
-- Follow [Module Organization](../architecture/module-organization.md) and [Module Structure](../architecture/module-structure.md)
-- Place new code in `feature:*`, `core:*`, or `library:*` modules
-- **Do not** add new code in `legacy:*` modules
-- Keep **API/internal separation** in all modules
+Mail has one Android application module, `:app`. Keep UI, storage and protocol work in the packages that own those responsibilities. Put host tests in `app/src/test` and isolated device tests in `app/src/androidTest`. [Module ownership](../architecture/module-organization.md)
 
 ## 🏛️ Architecture
 
 - Follow [Architecture](../architecture/README.md)
 - Dependencies must flow in **one direction only**
-- UI built with **Jetpack Compose** + **MVI pattern**
+- UI uses Android Views and SmallThingz Native UI
 - Domain logic implemented in **Use Cases**
 - Data handled via the [**Repository pattern**](../architecture/repository-pattern.md)
 
@@ -48,10 +45,8 @@ For full details, see:
 
 - ✅ Write modular, testable code with clear boundaries
 - ✅ Document non-obvious logic and decisions (link ADRs when appropriate)
-- ✅ Keep module boundaries clean
 - ✅ Add or update tests for new/changed code
 - ✅ Run Spotless, Detekt, and Lint checks locally before committing
-- ❌ Don’t commit new code to `legacy:*` modules, unless strictly necessary
 - ❌ Don’t bypass the architecture and layering (e.g., UI calling data sources directly)
-- ❌ Don’t introduce circular dependencies between modules
+- ❌ Don’t introduce circular dependencies between packages
 

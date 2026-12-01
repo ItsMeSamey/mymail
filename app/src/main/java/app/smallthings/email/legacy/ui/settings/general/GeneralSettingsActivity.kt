@@ -1,0 +1,265 @@
+package app.smallthings.email.legacy.ui.settings.general
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Menu
+import android.view.MenuItem
+import android.view.View
+import android.view.ViewGroup
+import androidx.activity.OnBackPressedCallback
+import androidx.fragment.app.Fragment
+import androidx.fragment.app.FragmentManager
+import androidx.preference.Preference
+import androidx.preference.PreferenceFragmentCompat
+import androidx.preference.PreferenceFragmentCompat.OnPreferenceStartScreenCallback
+import androidx.preference.PreferenceGroup.PreferencePositionCallback
+import androidx.preference.PreferenceScreen
+import app.smallthings.email.android.BuildConfig
+import app.smallthings.email.android.R
+import app.smallthings.email.legacy.ui.base.BaseActivity
+import app.smallthings.email.legacy.ui.base.extensions.fragmentTransaction
+import app.smallthings.email.legacy.ui.base.extensions.fragmentTransactionWithBackStack
+import app.smallthings.email.legacy.ui.base.extensions.withRouteMotion
+import app.smallthings.email.legacy.ui.base.toolbar.NativeSearchView
+import app.smallthings.email.core.featureflag.FeatureFlagProvider
+import app.smallthings.email.core.featureflag.keys.GeneratedFeatureFlagKey
+import org.koin.android.ext.android.inject
+import smallthingz.ui.components.NativeSettingsRow
+
+class GeneralSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback {
+    private lateinit var searchView: NativeSearchView
+    private lateinit var searchMenuItem: MenuItem
+    internal var settingsSearchQuery: String = ""
+        private set
+    private var restoreSearch = false
+    private var closingSearch = false
+    private var homeSearchPending = false
+    private val featureFlagProvider: FeatureFlagProvider by inject()
+    private val history by lazy { SettingsSearchHistory(this) }
+    private val searchIndex by lazy {
+        var fontsDisabled = false
+        featureFlagProvider.provide(GeneratedFeatureFlagKey.DISABLE_FONT_SIZE_CONFIG).onEnabled { fontsDisabled = true }
+        SettingsSearchIndex(this, BuildConfig.FEATURE_DEBUG, fontsDisabled)
+    }
+    private val searchBack = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() { searchMenuItem.collapseActionView() }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (!BuildConfig.FEATURE_DEBUG && intent.getStringExtra(EXTRA_ROOT_KEY) == DEBUG_ROOT_KEY) {
+            finish()
+            return
+        }
+        settingsSearchQuery = savedInstanceState?.getString(KEY_SEARCH_QUERY).orEmpty()
+        homeSearchPending = savedInstanceState?.getBoolean(KEY_HOME_SEARCH_PENDING)
+            ?: intent.getBooleanExtra(EXTRA_OPEN_SEARCH, false)
+        restoreSearch = savedInstanceState?.getBoolean(KEY_SEARCH_ENABLED) ?: homeSearchPending
+        setLayout(R.layout.general_settings)
+        requireNotNull(supportActionBar).setDisplayHomeAsUpEnabled(true)
+        onBackPressedDispatcher.addCallback(this, searchBack)
+        supportFragmentManager.addOnBackStackChangedListener {
+            val showing = searchFragment() != null
+            searchBack.isEnabled = showing && ::searchMenuItem.isInitialized
+            if (!closingSearch && !showing && ::searchMenuItem.isInitialized && searchMenuItem.isActionViewExpanded) {
+                searchMenuItem.collapseActionView()
+            }
+        }
+        if (savedInstanceState == null) {
+            fragmentTransaction {
+                add(R.id.generalSettingsContainer, GeneralSettingsFragment.create(intent.getStringExtra(EXTRA_ROOT_KEY)))
+            }
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString(KEY_SEARCH_QUERY, settingsSearchQuery)
+        outState.putBoolean(KEY_SEARCH_ENABLED, searchFragment() != null)
+        outState.putBoolean(KEY_HOME_SEARCH_PENDING, homeSearchPending)
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        menuInflater.inflate(R.menu.general_settings_option, menu)
+        if (::searchView.isInitialized) searchView.setOnQueryTextListener(null)
+        searchMenuItem = menu.findItem(R.id.search)
+        searchView = searchMenuItem.actionView as NativeSearchView
+        searchView.queryHint = getString(R.string.search_action)
+        searchView.setOnQueryTextListener(object : NativeSearchView.OnQueryTextListener {
+            // Results follow edits. Let the toolbar dismiss the keyboard after a nonempty submit.
+            override fun onQueryTextSubmit(query: String) = false
+            override fun onQueryTextChange(query: String): Boolean {
+                settingsSearchQuery = query
+                searchFragment()?.refresh()
+                return true
+            }
+        })
+        searchMenuItem.setOnActionExpandListener(object : MenuItem.OnActionExpandListener {
+            override fun onMenuItemActionExpand(item: MenuItem): Boolean = showSearch()
+            override fun onMenuItemActionCollapse(item: MenuItem): Boolean = closeSearch()
+        })
+        if (restoreSearch || searchFragment() != null) {
+            restoreSearch = false
+            Handler(Looper.getMainLooper()).post {
+                if (!isFinishing && !supportFragmentManager.isStateSaved) {
+                    val query = settingsSearchQuery
+                    searchMenuItem.expandActionView()
+                    searchView.setQuery(query, false)
+                    searchFragment()?.refresh()
+                }
+            }
+        }
+        return true
+    }
+
+    private fun searchFragment(): SettingsSearchFragment? =
+        supportFragmentManager.findFragmentByTag(SEARCH_TAG) as? SettingsSearchFragment
+
+    private fun showSearch(): Boolean {
+        if (supportFragmentManager.isStateSaved) return false
+        if (searchFragment() == null) {
+            supportFragmentManager.beginTransaction()
+                .withRouteMotion()
+                .replace(R.id.generalSettingsContainer, SettingsSearchFragment(), SEARCH_TAG)
+                .addToBackStack(SEARCH_TAG).commit()
+            supportFragmentManager.executePendingTransactions()
+        }
+        searchBack.isEnabled = true
+        return true
+    }
+
+    private fun closeSearch(): Boolean {
+        if (supportFragmentManager.isStateSaved) return false
+        searchBack.isEnabled = false
+        if (searchFragment() != null) {
+            closingSearch = true
+            try {
+                supportFragmentManager.popBackStackImmediate(SEARCH_TAG, FragmentManager.POP_BACK_STACK_INCLUSIVE)
+            } finally {
+                closingSearch = false
+            }
+        }
+        if (homeSearchPending) finish()
+        return true
+    }
+
+    internal fun searchSettings(query: String): List<SettingsSearchEntry> = searchIndex.search(query)
+
+    internal fun visibleSearchHistory(): List<String> = history.read().filter {
+        // A restored history term never makes an unavailable debug preference navigable.
+        BuildConfig.FEATURE_DEBUG || searchIndex.search(it).isNotEmpty()
+    }
+
+    internal fun useSearchHistory(query: String) = searchView.setQuery(query, false)
+
+    internal fun clearSearchHistory() {
+        history.clear()
+        searchFragment()?.refresh()
+    }
+
+    internal fun openSettingsSearchResult(key: String, screen: String?) {
+        val result = searchIndex.find(key, screen) ?: return
+        if (!BuildConfig.FEATURE_DEBUG && (result.screen == DEBUG_ROOT_KEY || result.key in DEBUG_PREFERENCE_KEYS)) return
+        if (supportFragmentManager.isStateSaved) return
+        history.remember(settingsSearchQuery)
+        val replaceHomeSearch = homeSearchPending
+        homeSearchPending = false
+        if (!searchMenuItem.collapseActionView()) {
+            homeSearchPending = replaceHomeSearch
+            return
+        }
+        val fragment = GeneralSettingsFragment.create(result.screen)
+        val callback = object : FragmentManager.FragmentLifecycleCallbacks() {
+            override fun onFragmentViewCreated(manager: FragmentManager, created: Fragment, view: View, state: Bundle?) {
+                if (created !== fragment) return
+                manager.unregisterFragmentLifecycleCallbacks(this)
+                revealSearchResult(fragment, result.key)
+            }
+        }
+        supportFragmentManager.registerFragmentLifecycleCallbacks(callback, false)
+        if (replaceHomeSearch) {
+            fragmentTransaction { replace(R.id.generalSettingsContainer, fragment) }
+        } else {
+            fragmentTransactionWithBackStack("Search result") {
+                replace(R.id.generalSettingsContainer, fragment)
+            }
+        }
+    }
+
+    private fun revealSearchResult(fragment: PreferenceFragmentCompat, key: String) {
+        val result = fragment.findPreference<Preference>(key) ?: return
+        val preference = if (result.isVisible) {
+            result
+        } else {
+            // Keep hidden dependent settings searchable and focus the toggle that reveals them.
+            val dependency = result.dependency ?: return
+            fragment.findPreference<Preference>(dependency) ?: return
+        }
+        val list = fragment.listView
+        val adapter = list.adapter as? PreferencePositionCallback ?: return
+        val position = adapter.getPreferenceAdapterPosition(preference)
+        if (position < 0) return
+        list.scrollToPosition(position)
+        list.post {
+            val root = list.findViewHolderForAdapterPosition(position)?.itemView ?: return@post
+            fun focusable(view: View): View? {
+                if (view.isFocusable) return view
+                if (view is ViewGroup) for (index in 0 until view.childCount) {
+                    focusable(view.getChildAt(index))?.let { return it }
+                }
+                return null
+            }
+            focusable(root)?.let { target ->
+                target.requestFocus()
+                if (target is NativeSettingsRow) {
+                    target.isSelected = true
+                    target.postDelayed({ target.isSelected = false }, 1200L)
+                }
+            }
+        }
+    }
+
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        if (item.itemId == android.R.id.home) {
+            onBackPressedDispatcher.onBackPressed()
+            return true
+        }
+        return super.onOptionsItemSelected(item)
+    }
+
+    override fun onPreferenceStartScreen(caller: PreferenceFragmentCompat, preferenceScreen: PreferenceScreen): Boolean {
+        if (!BuildConfig.FEATURE_DEBUG && preferenceScreen.key == DEBUG_ROOT_KEY) return true
+        fragmentTransactionWithBackStack {
+            replace(R.id.generalSettingsContainer, GeneralSettingsFragment.create(preferenceScreen.key))
+        }
+        return true
+    }
+
+    override fun onDestroy() {
+        if (::searchView.isInitialized) searchView.setOnQueryTextListener(null)
+        super.onDestroy()
+    }
+
+    companion object {
+        internal const val DEBUG_ROOT_KEY = "debug_preferences"
+        internal val DEBUG_PREFERENCE_KEYS = listOf(
+            DEBUG_ROOT_KEY, "debug_logging", "sync_debug_logging", "sensitive_logging", "debug_secret_debug_screen",
+        )
+        private const val SEARCH_TAG = "settings_search"
+        private const val KEY_SEARCH_QUERY = "search_query"
+        private const val KEY_SEARCH_ENABLED = "search_enabled"
+        private const val KEY_HOME_SEARCH_PENDING = "home_search_pending"
+        private const val EXTRA_OPEN_SEARCH = "open_search"
+        private const val EXTRA_ROOT_KEY = "preference_root"
+
+        fun getIntent(context: Context, rootKey: String? = null): Intent =
+            Intent(context, GeneralSettingsActivity::class.java).putExtra(EXTRA_ROOT_KEY, rootKey)
+
+        fun getSearchIntent(context: Context): Intent = getIntent(context).putExtra(EXTRA_OPEN_SEARCH, true)
+
+        fun start(context: Context) { context.startActivity(getIntent(context)) }
+    }
+}

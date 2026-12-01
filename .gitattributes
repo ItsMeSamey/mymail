@@ -5,15 +5,9 @@
 *.jar binary
 
 # Changelog histories are branch-owned. Keep the destination's files during merges.
-app-email/src/daily/res/raw/changelog_index.json merge=ours
-app-email/src/daily/res/raw/changelog_release_*.json merge=ours
-app-email/src/beta/res/raw/changelog_index.json merge=ours
-app-email/src/beta/res/raw/changelog_release_*.json merge=ours
-app-email/src/release/res/raw/changelog_index.json merge=ours
-app-email/src/release/res/raw/changelog_release_*.json merge=ours
-app-compat/src/release/res/raw/changelog_index.json merge=ours
-app-compat/src/release/res/raw/changelog_release_*.json merge=ours
+app/src/release/res/raw/changelog_index.json merge=ours
+app/src/release/res/raw/changelog_release_*.json merge=ours
 # Preserve exact publisher bytes for these third-party license texts.
-app-email/src/main/assets/legal/dependencies/com.beetstra.jutf7/jutf7/1.0.0/LICENSE.txt -text
+app/src/main/assets/legal/dependencies/com.beetstra.jutf7/jutf7/1.0.0/LICENSE.txt -text
 docs/verification/retired-dependency-notices/texts/org.apache.commons/commons-lang3/3.7/LICENSE.txt -text
 docs/verification/retired-dependency-notices/texts/org.apache.commons/commons-lang3/3.7/NOTICE.txt -text

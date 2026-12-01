@@ -33,4 +33,4 @@ ANDROID_HOME=$(cd -- "$sdk" && pwd -P)
 export ANDROID_SDK_ROOT=$ANDROID_HOME
 
 cd -- "$repo_dir"
-exec ./gradlew :app-email:assembleFossDebug "$@"
+exec ./gradlew :app:assembleFossDebug "$@"

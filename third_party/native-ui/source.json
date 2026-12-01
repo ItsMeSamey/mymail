@@ -1,4 +1,24 @@
 {
+  "artifact": {
+    "dependencies": [
+      "androidx.annotation:annotation:1.9.1",
+      "androidx.core:core:1.18.0",
+      "androidx.activity:activity-ktx:1.13.0",
+      "androidx.recyclerview:recyclerview:1.4.0",
+      "androidx.lifecycle:lifecycle-runtime:2.10.0",
+      "androidx.lifecycle:lifecycle-viewmodel:2.10.0",
+      "androidx.savedstate:savedstate:1.4.0",
+      "androidx.emoji2:emoji2:1.4.0",
+      "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0"
+    ],
+    "file": "native-ui.aar",
+    "producer": {
+      "android_gradle_plugin": "9.5.1",
+      "gradle": "9.7.0",
+      "kotlin": "2.4.21"
+    },
+    "sha256": "1b3e0706276f984ce72c228d179540189c2ab8a34197b327f609f6e60fd8c6d2"
+  },
   "base_commit": "91fd981f170273193830c6d5dbe7b8020d7554a6",
   "files": {
     "build.gradle": "1422d78e1d8fa33c6b41fddfa8107e35343b8638710bea219104d5198560ff1b",

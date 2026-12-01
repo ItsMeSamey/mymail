@@ -32,11 +32,9 @@ Paste this into your PR to self-check:
    - Use AAA pattern and use assertK. Prefer fakes over mocks.
    - Name tests descriptively; cover edge cases and error conditions.
    - See the [Testing Guide](testing-guide.md) for frameworks and best practises.
-3. **Architecture & module boundaries**
-   - Follow modular rules: API vs internal separation; use `internal` visibility for all code in `:internal` modules (except for DI).
-   - Only depend on `:feature:foo:api` externally; `:feature:foo:internal` (and legacy `:feature:foo:impl`) are internal.
-     See [ADR-0009](../engineering/adr/0009-api-internal-split.md) for full module structure and dependency rules.
-   - Respect MVI/Compose patterns in the UI layer; keep business logic out of UI implementation.
+3. **Architecture**
+   - Keep domain operations, persistence and presentation in the packages that own them inside `:app`.
+   - Use native Android Views and keep business logic out of view binding.
    - Prefer constructor injection with Koin; keep constructors simple and dependencies explicit.
 4. **Code quality & style**
    - Keep functions small, clear naming, avoid duplication.
@@ -45,7 +43,7 @@ Paste this into your PR to self-check:
    - Follow the [Code Quality Guide](code-quality-guide.md)
 5. **Performance & threading**
    - Use coroutines with appropriate dispatchers; avoid blocking the main thread.
-   - Watch allocations in hot paths, avoid unnecessary recompositions in Compose.
+   - Watch allocations in hot paths, avoid unnecessary view bindings.
    - For critical changes, check baseline profiling or startup metrics.
 6. **Security & privacy**
    - Validate inputs, avoid logging Personally Identifiable Information (PII).

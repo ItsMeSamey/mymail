@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- Standalone library test APKs do not merge the application module's label. -->
-    <string name="app_name" translatable="false">Email</string>
-</resources>

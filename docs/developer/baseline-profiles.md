@@ -1,4 +1,6 @@
-# Baseline Profiles
+# Historical upstream baseline profiles
+
+The upstream instructions below describe a former multi-application layout. This fork builds Email in `:app`. Its current build does not apply the baseline-profile producer plugin or include dedicated benchmark projects. For supported build and QA commands see [module ownership](../architecture/module-organization.md) and [reader validation](../../tools/reader-qa/README.md).
 
 A Baseline Profile is a list of the classes and methods the app uses during startup. It ships inside the app. When
 the app is installed, Android compiles this code ahead of time, so the app starts faster.

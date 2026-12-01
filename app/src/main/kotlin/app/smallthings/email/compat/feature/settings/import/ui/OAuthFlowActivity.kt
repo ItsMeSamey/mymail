@@ -1,0 +1,280 @@
+package app.smallthings.email.compat.feature.settings.import.ui
+
+import app.smallthings.email.core.ui.theme.api.ImmediateToolbarBackdrop
+import android.content.Context
+import android.content.Intent
+import android.content.res.Configuration
+import android.os.Bundle
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Space
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import app.smallthings.email.android.R
+import app.smallthings.email.core.android.account.LegacyAccountManager
+import app.smallthings.email.core.ui.theme.api.NativeToolbarBackAction
+import app.smallthings.email.core.ui.theme.api.ReverbStartTopBarLayout
+import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.feature.account.AccountIdFactory
+import app.smallthings.email.legacy.ui.base.BaseActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.FlowCollector
+import kotlinx.coroutines.launch
+import org.koin.android.ext.android.inject
+import org.koin.androidx.viewmodel.ext.android.viewModel
+import smallthingz.ui.components.NativeButtonTouchTarget
+import smallthingz.ui.components.NativeCircularProgress
+import smallthingz.ui.components.NativeMaterialButtonView
+import smallthingz.ui.platform.AndroidUiDispatcher
+import smallthingz.ui.runtime.MonotonicFrameClock
+import smallthingz.ui.text.NativeTypographyRole
+import smallthingz.ui.text.view.ParagraphView
+
+@Deprecated("Remove once import used the new oauth flow")
+class OAuthFlowActivity : BaseActivity() {
+    private val authViewModel: AuthViewModel by viewModel()
+    private val accountManager: LegacyAccountManager by inject()
+    private lateinit var content: NativeOAuthContent
+
+    public override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setTitle(R.string.settings_import_oauth_sign_in)
+
+        val accountId = intent.getStringExtra(EXTRA_ACCOUNT_UUID)?.let(AccountIdFactory::of)
+        val account = accountId?.let(accountManager::findById)
+        if (account == null) {
+            finish()
+            return
+        }
+
+        content = NativeOAuthContent(this, authViewModel.isUsingGoogle(account),
+            onSignIn = ::startOAuthFlow,
+            onBack = { onBackPressedDispatcher.onBackPressed() })
+        setContentView(content)
+        ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
+            val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or
+                WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
+            view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+        ViewCompat.requestApplyInsets(content)
+
+        authViewModel.init(activityResultRegistry, lifecycle, account)
+        content.setRunning(authViewModel.isSigningIn)
+
+        authViewModel.uiState.observe(this) { state ->
+            handleUiUpdates(state)
+        }
+    }
+
+    private fun handleUiUpdates(state: AuthFlowState) {
+        when (state) {
+            AuthFlowState.Idle -> {
+                return
+            }
+
+            AuthFlowState.Success -> {
+                setResult(RESULT_OK)
+                finish()
+            }
+
+            AuthFlowState.Canceled -> {
+                displayErrorText(R.string.settings_import_oauth_error_oauth_flow_canceled)
+            }
+
+            is AuthFlowState.Failed -> {
+                displayErrorText(R.string.settings_import_oauth_error_oauth_flow_failed, state)
+            }
+
+            AuthFlowState.NotSupported -> {
+                displayErrorText(R.string.settings_import_oauth_error_oauth_not_supported)
+            }
+
+            AuthFlowState.BrowserNotFound -> {
+                displayErrorText(R.string.settings_import_oauth_error_browser_not_found)
+            }
+        }
+
+        authViewModel.authResultConsumed()
+    }
+
+    private fun displayErrorText(errorTextResId: Int, vararg args: Any?) {
+        content.setRunning(false)
+        content.setError(getString(errorTextResId, *args))
+    }
+
+    private fun startOAuthFlow() {
+        content.setRunning(true)
+        content.setError("")
+
+        authViewModel.login()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (::content.isInitialized) content.setPresentationActive(true)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::content.isInitialized) content.rebindAppearance()
+    }
+
+    override fun onStop() {
+        if (::content.isInitialized) content.setPresentationActive(false)
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        if (::content.isInitialized) content.close()
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val EXTRA_ACCOUNT_UUID = "accountUuid"
+
+        fun buildLaunchIntent(context: Context, accountUuid: String): Intent {
+            return Intent(context, OAuthFlowActivity::class.java).apply {
+                putExtra(EXTRA_ACCOUNT_UUID, accountUuid)
+            }
+        }
+    }
+}
+
+/** Presentation only: provider requests, browser callbacks and account activation stay in AuthViewModel. */
+private class NativeOAuthContent(
+    context: Context,
+    usingGoogle: Boolean,
+    onSignIn: () -> Unit,
+    private val onBack: () -> Unit,
+) : LinearLayout(context), AutoCloseable {
+    private var ui = context.reverbUiEnvironment()
+    private val appearance = ui.appearance
+    private val frames = AndroidUiDispatcher.Main
+    private val scope = CoroutineScope(SupervisorJob() + frames)
+    private val backdrop = appearance.backdrops.attachPage(this, ui.colors)
+    private val signInLabel = if (usingGoogle) R.string.settings_import_oauth_sign_in_with_google
+        else R.string.settings_import_oauth_sign_in
+    private val title = paragraph(appearance.toolbars.centeredTitleRole).apply {
+        setText(context.getString(R.string.settings_import_oauth_sign_in))
+        isAccessibilityHeading = true
+    }
+    private val description = paragraph(NativeTypographyRole.BODY_LARGE).apply {
+        setText(context.getString(R.string.settings_import_oauth_description))
+    }
+    private val error = paragraph(NativeTypographyRole.BODY_LARGE).apply {
+        id = R.id.settings_import_error_text
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        visibility = GONE
+    }
+    private val back = NativeToolbarBackAction(context, ui,
+        context.getString(androidx.appcompat.R.string.abc_action_bar_up_description))
+    private val signIn = NativeMaterialButtonView(context, appearance.buttons.filled,
+        ui.textDensity, ui.fontResolver, onClick = onSignIn).apply {
+        id = if (usingGoogle) R.id.settings_import_google_sign_in_button else R.id.settings_import_oauth_sign_in_button
+        bind(context.getString(signInLabel), true, ui.colors.buttonPalette)
+    }
+    private val signInTarget = NativeButtonTouchTarget(signIn)
+    private val progress = NativeCircularProgress(context, ui.colors.primary,
+        checkNotNull(frames[MonotonicFrameClock]), scope,
+        { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) }).apply {
+        id = R.id.settings_import_sign_in_progress
+        visibility = GONE
+    }
+    private val toolbar = ReverbStartTopBarLayout(context, ui.textDensity.density,
+        back, title, Space(context), appearance.toolbars)
+    private val toolbarBackdrop = ImmediateToolbarBackdrop(toolbar)
+    private var closed = false
+
+    init {
+        orientation = VERTICAL
+        toolbarBackdrop.bind(ui)
+        addView(toolbar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(ScrollView(context).apply {
+            isFillViewport = true
+            addView(LinearLayout(context).apply {
+                orientation = VERTICAL
+                gravity = Gravity.CENTER_VERTICAL or Gravity.CENTER_HORIZONTAL
+                setPadding(dp(24), dp(24), dp(24), dp(24))
+                addView(description, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(24)
+                })
+                addView(signInTarget)
+                addView(progress, LayoutParams(dp(32), dp(32)))
+                addView(error, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = dp(24)
+                })
+            }, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        rebindAppearance()
+    }
+
+    fun setRunning(running: Boolean) {
+        signInTarget.isVisible = !running
+        progress.isVisible = running
+    }
+
+    fun setError(message: String) {
+        error.setText(message)
+        error.isVisible = message.isNotEmpty()
+    }
+
+    fun setPresentationActive(active: Boolean) = progress.setPresentationActive(active && !closed)
+
+    fun rebindAppearance() {
+        if (closed) return
+        ui = context.reverbUiEnvironment()
+        ui.appearance.backdrops.bindPage(backdrop, ui.colors)
+        toolbar.bindStartStyle(ui.textDensity.density, appearance.toolbars)
+        toolbarBackdrop.bind(ui)
+        title.setTypography(appearance.typography[appearance.toolbars.centeredTitleRole], ui.textDensity, ui.fontResolver)
+        title.setTextColor(appearance.toolbars.contentColor(ui.colors))
+        description.setTypography(appearance.typography[NativeTypographyRole.BODY_LARGE], ui.textDensity, ui.fontResolver)
+        description.animateTextColor(ui.colors.onSurface)
+        error.setTypography(appearance.typography[NativeTypographyRole.BODY_LARGE], ui.textDensity, ui.fontResolver)
+        error.animateTextColor(ui.colors.error)
+        progress.setColor(ui.colors.primary)
+        back.bind(ui, onBack = onBack)
+        signIn.bindTypography(ui.textDensity, ui.fontResolver)
+        signIn.bind(context.getString(signInLabel), true, ui.colors.buttonPalette)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        rebindAppearance()
+    }
+
+    override fun close() {
+        if (closed) return
+        closed = true
+        back.cancelInput()
+        signIn.close()
+        progress.setPresentationActive(false)
+        scope.cancel()
+    }
+
+    private fun paragraph(role: NativeTypographyRole) = ParagraphView(context,
+        appearance.typography[role], ui.textDensity, ui.fontResolver, ui.colors.onSurface)
+
+    private fun dp(value: Int) = (value * ui.textDensity.density + 0.5f).toInt()
+}
+
+private fun <T> Flow<T>.observe(lifecycleOwner: LifecycleOwner, collector: FlowCollector<T>) {
+    lifecycleOwner.lifecycleScope.launch {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            collect(collector)
+        }
+    }
+}

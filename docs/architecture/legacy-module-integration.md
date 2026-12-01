@@ -1,5 +1,7 @@
 # 🔙 Legacy Module Integration
 
+This upstream design note describes earlier build boundaries. Mail now compiles these packages together in `:app`. See [app source layout](module-organization.md).
+
 This document outlines how existing legacy code is integrated into the new modular architecture of the application and
 the strategy for its migration. The core principle is to isolate legacy code and provide a controlled way for
 newer modules to interact with legacy functionality without becoming directly dependent on it.
@@ -13,16 +15,15 @@ The Email for Android project is transitioning from a monolithic architecture to
 transition, we need to maintain compatibility with existing legacy code while gradually migrating to the new
 architecture. The `legacy:*`, `mail:*`, and `backend:*` modules contain functionality that is still essential for the
 project but does not yet adhere to the new modular architecture. These modules are integrated into the new architecture
-through the `:app-common` module, which acts as a bridge or adapter to provide access to legacy functionality without
+through the `:app` module, which acts as a bridge or adapter to provide access to legacy functionality without
 directly depending on it.
 
 The key components in this integration strategy are:
 
 1. **Legacy Modules**: `legacy:*`, `mail:*`, and `backend:*` modules containing existing functionality
 2. **Interfaces**: Well-defined interfaces in `feature:*:api` and `core:*` modules
-3. **App Common Bridge**: The `:app-common` module that implements these interfaces and delegates to legacy code
-4. **App Composition**: The `:app-composition` module that binds platform-independent modern implementations
-5. **Dependency Injection**: Configuration that provides the appropriate implementations to modules
+3. **Application**: The `:app` module contains the legacy adapters and the Koin bindings for modern implementations.
+4. **Dependency Injection**: Configuration that provides the appropriate implementations to modules
 
 ## Integration Approach "_The App Common Bridge_"
 
@@ -31,33 +32,31 @@ Newer application modules (such as features or core components) depend on well-d
 (e.g., `:feature:mail:internal`) for its API.
 
 However, to manage dependencies on code still within `legacy:*`, `mail:*`, and `backend:*` modules and prevent it
-from spreading, we use `app-common` as **bridge** or **adapter** to provide an alternative implementation for these. In
-this role, `app-common` is responsible for:
+from spreading, we use `app` as **bridge** or **adapter** to provide an alternative implementation for these. In
+this role, `app` is responsible for:
 
-1. **Implementing interfaces**: `app-common` provides concrete implementations for interfaces that newer modules define.
-2. **Delegating to legacy code**: Internally, these `app-common` implementations will delegate calls, adapt data, and manage interactions with the underlying `legacy:*`, `mail:*`, and `backend:*` modules.
-3. **Containing glue code**: All logic required to connect the modern interfaces with the legacy systems is encapsulated within `app-common`.
+1. **Implementing interfaces**: `app` provides concrete implementations for interfaces that newer modules define.
+2. **Delegating to legacy code**: Internally, these `app` implementations will delegate calls, adapt data, and manage interactions with the underlying `legacy:*`, `mail:*`, and `backend:*` modules.
+3. **Containing glue code**: All logic required to connect the modern interfaces with the legacy systems is encapsulated within `app`.
 
 This approach ensures that:
-*   Newer modules are decoupled from legacy implementations: They only interact with the defined interfaces, regardless of whether the implementation is the modern feature `internal` or the `app-common` bridge.
+*   Newer modules are decoupled from legacy implementations: They only interact with the defined interfaces, regardless of whether the implementation is the modern feature `internal` or the `app` bridge.
 *   Legacy code is isolated.
-*   A clear path for refactoring is maintained: Initially, the application might be configured to use the `app-common` bridge. As new, native implementations in feature modules (e.g., `:feature:mail:internal`) mature, the dependency injection can be switched to use them, often without changes to the modules consuming the interface.
+*   A clear path for refactoring is maintained: Initially, the application might be configured to use the `app` bridge. As new, native implementations in feature modules (e.g., `:feature:mail:internal`) mature, the dependency injection can be switched to use them, often without changes to the modules consuming the interface.
 
 ### Bridge Pattern Flow
 
 The typical flow is:
 
 1. **Interfaces**: Interfaces are defined, usually within the `api` module of a feature (e.g., `:feature:mail:api`) or a core module. These interfaces represent the contract for a piece of functionality.
-2. **New Module Dependency**: Newer modules (e.g., `:feature:somefeature:internal` or other parts of `:app-common`) depend on these defined interfaces, to avoid dependency on concrete legacy classes.
-3. **Implementation**: The `:app-common` module provides concrete implementations for these interfaces.
-4. **Delegation to Legacy**: Internally, these implementations within `:app-common` delegate the actual work to the code residing in the legacy modules (e.g., `legacy:*`, `mail:*`, `backend:*`).
-5. **Dependency Injection**: The application's dependency injection framework is configured to provide instances of these `:app-common` bridge implementations when a newer module requests an implementation of the interface.
+2. **New Module Dependency**: Newer modules (e.g., `:feature:somefeature:internal` or other parts of `:app`) depend on these defined interfaces, to avoid dependency on concrete legacy classes.
+3. **Implementation**: The `:app` module provides concrete implementations for these interfaces.
+4. **Delegation to Legacy**: Internally, these implementations within `:app` delegate the actual work to the code residing in the legacy modules (e.g., `legacy:*`, `mail:*`, `backend:*`).
+5. **Dependency Injection**: The application's dependency injection framework is configured to provide instances of these `:app` bridge implementations when a newer module requests an implementation of the interface.
 
-This pattern ensures that newer modules remain decoupled from the specifics of legacy code. A binding remains in
-`:app-common` while it requires Android or legacy dependencies. Once a modern implementation and all of its dependencies
-support the required KMP targets, its shared binding moves to `:app-composition`.
+This pattern ensures that newer modules remain decoupled from the specifics of legacy code. Application bindings live in `:app`, including adapters that need Android or legacy dependencies.
 
-The following diagram illustrates this pattern, showing how both a feature's own implementation and `app-common` can relate to the interfaces, with `app-common` specifically bridging to legacy systems:
+The following diagram illustrates this pattern, showing how both a feature's own implementation and `app` can relate to the interfaces, with `app` specifically bridging to legacy systems:
 
 ```mermaid
 graph TB
@@ -70,7 +69,7 @@ graph TB
 
     subgraph COMMON[App Common Module]
         direction TB
-        COMMON_APP["`**:app-common**<br>Integration Code`"]
+        COMMON_APP["`**:app**<br>Integration Code`"]
     end
 
     subgraph LEGACY[Legacy Modules]
@@ -110,7 +109,7 @@ Several techniques are used to implement the bridge pattern effectively:
 
 1. **Wrapper Classes**: Creating immutable data classes that wrap legacy data structures, implementing interfaces from the new architecture. These wrappers should not contain conversion methods but should delegate this responsibility to specific mapper classes.
 
-2. **Adapter Implementations**: Classes in `:app-common` that implement interfaces from the new architecture but delegate to legacy code internally.
+2. **Adapter Implementations**: Classes in `:app` that implement interfaces from the new architecture but delegate to legacy code internally.
 
 3. **Data Conversion**: Dedicated mapper classes that handle mapping between legacy and new data structures, ensuring clean separation of concerns.
 
@@ -123,12 +122,12 @@ A concrete example of this pattern is the account profile bridge, which demonstr
    - `AccountProfileLocalDataSource` in `feature:account:core` defines the data access contract
 2. **Modern Data Structure**: `AccountProfile` in `feature:account:api` is a clean, immutable data class that represents account profile information in the new architecture.
 3. **Repository Implementation**: `DefaultAccountProfileRepository` in `feature:account:core` implements the `AccountProfileRepository` interface and depends on `AccountProfileLocalDataSource`.
-4. **Bridge Implementation**: `DefaultAccountProfileLocalDataSource` in `app-common` implements the `AccountProfileLocalDataSource` interface and serves as the bridge to legacy code.
+4. **Bridge Implementation**: `DefaultAccountProfileLocalDataSource` in `app` implements the `AccountProfileLocalDataSource` interface and serves as the bridge to legacy code.
 5. **Legacy Access**: The bridge uses `DefaultLegacyAccountWrapperManager` to access legacy account data:
    - `LegacyAccountWrapperManager` in `core:android:account` defines the contract for legacy account access
    - `LegacyAccountWrapper` in `core:android:account` is an immutable wrapper around the legacy `LegacyAccount` class
 6. **Data Conversion**: The bridge uses a dedicated mapper class to convert between modern `AccountProfile` objects and legacy account data.
-7. **Dependency Injection**: The `appCommonAccountModule` in `app-common` registers `DefaultAccountProfileLocalDataSource` as implementations of the respective interface.
+7. **Dependency Injection**: The `appCommonAccountModule` in `app` registers `DefaultAccountProfileLocalDataSource` as implementations of the respective interface.
 
 This multi-layered approach allows newer modules to interact with legacy account functionality through clean, modern interfaces without directly depending on legacy code. It also demonstrates how bridges can be composed, with higher-level bridges (AccountProfile) building on lower-level bridges (LegacyAccountWrapper).
 
@@ -352,9 +351,8 @@ The long-term strategy involves gradually migrating functionality out of the leg
 2. **Define Interfaces**: Ensure clear interfaces are defined (typically in feature `api` modules) for this functionality.
 3. **Entity Modeling**: Create proper domain entity models that represent the business objects as immutable data classes.
 4. **Implement in New Modules**: Re-implement the functionality within new, dedicated feature `internal` modules or core modules.
-5. **Update Bridge (Optional)**: If `:app-common` was bridging to this specific legacy code, remove or reduce the bridge.
-6. **Move Shared Binding**: Bind the KMP implementation in `:app-composition`; keep platform-specific wiring in the
-   relevant application module.
+5. **Update Bridge (Optional)**: If `:app` was bridging to this specific legacy code, remove or reduce the bridge.
+6. **Switch the binding**: Register the replacement implementation in `:app`.
 7. **Retire Legacy Code**: Once no longer referenced, the corresponding legacy code can be safely removed.
 
 ### Migration Example
@@ -367,98 +365,12 @@ Using the account profile example, the migration process would look like:
    - `AccountProfileLocalDataSource` interface is defined in `feature:account:core`
 3. **Entity Modeling**: Create `AccountProfile` as an immutable data class in `feature:account:api`.
 4. **Implement**: Create a new implementation of `AccountProfileLocalDataSource` in a modern module, e.g., `feature:account:internal`.
-5. **Update Bridge**: Update or remove `DefaultAccountProfileLocalDataSource` in `app-common`.
+5. **Update Bridge**: Update or remove `DefaultAccountProfileLocalDataSource` in `app`.
 6. **Switch DI**: Update `appCommonAccountModule` to provide the new implementation instead of `DefaultAccountProfileLocalDataSource`.
 7. **Retire**: Once all references to legacy account code are removed, the legacy code and lower-level bridges (`LegacyAccountWrapperManager`, `DefaultLegacyAccountWrapperManager`) can be safely deleted.
 
 This approach ensures a smooth transition with minimal disruption to the application's functionality.
 
-## Dependency Direction
+## Dependency direction
 
-A strict dependency rule is enforced: **New modules (features, core) must not directly depend on legacy modules.**
-The dependency flow is always from newer modules to interfaces. `:app-composition` binds modern KMP implementations,
-while `:app-common` binds Android or legacy-backed implementations. Legacy access remains an internal detail of
-`:app-common`.
-
-The legacy module integration diagram below explains how legacy code is integrated into the new modular architecture:
-
-```mermaid
-graph TB
-    subgraph APP[App Modules]
-        direction TB
-        APP_TB["`**:app-email**<br>Email for Android`"]
-        APP_K9["`**:app-compat**<br>Email`"]
-    end
-
-    subgraph COMMON[App Common Module]
-        direction TB
-        COMMON_APP["`**:app-common**<br>Integration Code`"]
-    end
-
-    subgraph FEATURE[Feature Modules]
-        direction TB
-        FEATURE1[Feature 1]
-        FEATURE2[Feature 2]
-        FEATURE3[Feature from Legacy]
-    end
-
-    subgraph CORE[Core Modules]
-        direction TB
-        CORE1[Core 1]
-        CORE2[Core 2]
-        CORE3[Core from Legacy]
-    end
-
-    subgraph LIBRARY[Library Modules]
-        direction TB
-        LIB1[Library 1]
-        LIB2[Library 2]
-    end
-
-    subgraph LEGACY[Legacy Modules]
-        direction TB
-        LEGACY_CODE[Legacy Code]
-    end
-
-    APP_K9 --> |depends on| COMMON_APP
-    APP_TB --> |depends on| COMMON_APP
-    COMMON_APP --> |integrates| FEATURE1
-    COMMON_APP --> |integrates| FEATURE2
-    COMMON_APP --> |integrates| FEATURE3
-    FEATURE1 --> |uses| CORE1
-    FEATURE1 --> |uses| LIB2
-    FEATURE2 --> |uses| CORE2
-    FEATURE2 --> |uses| CORE3
-    COMMON_APP --> |integrates| LEGACY_CODE
-    LEGACY_CODE -.-> |migrate to| FEATURE3
-    LEGACY_CODE -.-> |migrate to| CORE3
-
-    classDef app fill:#d9e9ff,stroke:#000000,color:#000000
-    classDef app_module fill:#4d94ff,stroke:#000000,color:#000000
-    classDef common fill:#e6e6e6,stroke:#000000,color:#000000
-    classDef common_module fill:#999999,stroke:#000000,color:#000000
-    classDef feature fill:#d9ffd9,stroke:#000000,color:#000000
-    classDef feature_module fill:#33cc33,stroke:#000000,color:#000000
-    classDef core fill:#e6cce6,stroke:#000000,color:#000000
-    classDef core_module fill:#cc99cc,stroke:#000000,color:#000000
-    classDef library fill:#fff0d0,stroke:#000000,color:#000000
-    classDef library_module fill:#ffaa33,stroke:#000000,color:#000000
-    classDef legacy fill:#ffe6e6,stroke:#000000,color:#000000
-    classDef legacy_module fill:#ff9999,stroke:#000000,color:#000000
-
-    linkStyle default stroke:#999,stroke-width:2px
-
-    class APP app
-    class APP_K9,APP_TB app_module
-    class COMMON common
-    class COMMON_APP common_module
-    class FEATURE feature
-    class FEATURE1,FEATURE2,FEATURE3 feature_module
-    class CORE core
-    class CORE1,CORE2,CORE3 core_module
-    class LIBRARY library
-    class LIB1,LIB2 library_module
-    class LEGACY legacy
-    class LEGACY_CODE legacy_module
-```
-
+The app binds feature contracts to their implementations. Android account and mail adapters in `app/src/main` delegate to the existing storage and engine libraries. Feature consumers depend on the contracts. See [module ownership](module-organization.md).

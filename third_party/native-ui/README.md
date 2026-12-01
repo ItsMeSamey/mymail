@@ -1,7 +1,11 @@
-# Native UI dependency
+# SmallThingz Native UI
 
-Email uses the ordinary Android View components from [SmallThingz Kotlin UI](https://github.com/SmallThingz/kotlin-ui). The source revision and build inputs are pinned in `source.json`; Gradle verifies their SHA-256 values before including `:native-ui`.
+Email consumes `native-ui.aar` as an Android library dependency. It contains the compiled Kotlin UI, its original `smallthingz.ui` resource namespace, the generated AMOLED foreground and background, and the verified Reverb brand plate. The Android app checks its SHA-256 during configuration. The application also packages the upstream Apache-2.0 license in its legal assets. [Upstream source](https://github.com/SmallThingz/kotlin-ui)
 
-The dependency is Apache-2.0 licensed. Its unmodified license is preserved in `LICENSE.txt`, and the fetched source retains its original copyright and provenance notices.
+`source.json` pins the source commit, individual source inputs, producer versions, AAR digest and AndroidX/coroutines dependencies. The Gradle wrapper and Android SDK 37 can reproduce the archive. Run the following from the repository root, using JDK 21. The source checkout may be reused between runs.
 
-The source requires Android API 28 or later, compile SDK 37, and JVM 17 bytecode. It does not depend on Jetpack Compose.
+```sh
+python3 scripts/prepare-native-ui.py /path/to/native-ui-source --rebuild /tmp/native-ui.aar
+```
+
+The regeneration command builds the original upstream release script in a temporary producer containing only the native library. It runs the pinned foreground exporter and brand plate check. ZIP metadata and entry ordering are normalized so debug and release archives with identical payloads compare byte for byte. Normal Email builds use the checked-in archive directly.

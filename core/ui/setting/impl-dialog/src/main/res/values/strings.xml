@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="core_ui_setting_dialog_button_accept">Accept</string>
-    <string name="core_ui_setting_dialog_button_cancel">Cancel</string>
-    <string name="core_ui_setting_dialog_navigate_back">Navigate back</string>
-</resources>

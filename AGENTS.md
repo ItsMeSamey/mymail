@@ -9,7 +9,7 @@ User instructions take precedence over inherited upstream conventions.
 - Pin every app variant to visible version `0.1.0` and internal version code `4`.
   Change neither without explicit user instruction. Do not add automatic bumps,
   branch/date/CI version overrides, or beta/daily/debug version-name suffixes.
-- The app module is `app-email`; the coordinated namespace rename is applied.
+- The app module is `app`; the coordinated namespace rename is applied.
 - Use SmallThingz Native UI and native Android Views. Do not introduce Jetpack
   Compose or new Compose dependencies. Remove obsolete UI only after preserving
   the corresponding working behavior.
@@ -101,8 +101,7 @@ User instructions take precedence over inherited upstream conventions.
 - Never log credentials, tokens, email content or personally identifying data.
 - Keep upstream issue snapshots, reference APK evidence and council review source
   records accurate. Do not rewrite their historical identities to describe the fork.
-- Preserve API/internal module boundaries where practical. Architecture changes
-  authorized by this fork may replace upstream Compose-specific boundaries.
+- Keep Mail in the single `:app` Gradle project. Use its existing packages to separate engine, storage and presentation responsibilities.
 
 ## Working on the shared checkout
 
@@ -145,7 +144,7 @@ User instructions take precedence over inherited upstream conventions.
 - Prioritize frequent builds over broad test suites during the migration.
 - Do not run Gradle builds on CM or the connected DC/RD PC. In the connected cloud
   environment use a supported JDK (currently JDK21) and
-  `./gradlew -PunsignedDebug=true :app-email:assembleFossDebug`. Add
+  `./gradlew -PunsignedDebug=true :app:assembleFossDebug`. Add
   `-PoptimizeDebug=true` for the optimized debug artifact; ordinary debug remains unminified.
 - Verify APK SHA-256 after cloud-to-CM transfer. Sign on CM with the existing key and
   preserve package, certificate, version and user data when updating the installed app.

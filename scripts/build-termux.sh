@@ -28,7 +28,7 @@ shared_cache="$repo_dir/../control/.tmp/phone-ui-build/gradle-home/caches"
 if [[ -d "$shared_cache/modules-2" && -z ${GRADLE_RO_DEP_CACHE:-} ]]; then
     export GRADLE_RO_DEP_CACHE=$(cd "$shared_cache" && pwd -P)
 fi
-if [[ $# == 0 ]]; then set -- :app-email:assembleFossDebug; fi
+if [[ $# == 0 ]]; then set -- :app:assembleFossDebug; fi
 exec bash ./gradlew --no-daemon --no-watch-fs --no-parallel --max-workers=2 --console=plain \
     --no-configuration-cache \
     "-Dorg.gradle.jvmargs=-Xmx2400m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8 -Djava.io.tmpdir=$work_dir/tmp" \

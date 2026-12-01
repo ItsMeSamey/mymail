@@ -61,7 +61,7 @@ Paste the following snippet into your PR description to help reviewers and relea
 
 ```markdown
 - [ ] Feature flags set according to target branch rules ([beta](../release/RELEASE.md#feature-flags) / [release](../release/RELEASE.md#feature-flags))
-- [ ] Tests added/updated; CI green on affected modules
+- [ ] Tests added/updated; app CI passes
 - [ ] No new localizable strings (or justified and coordinated)
 - [ ] Translations accounted for (Weblate PR merged or not required)
 - [ ] Uplift template with risk/impact notes filled out if proposing uplift ([criteria](../release/RELEASE.md#uplift-criteria))

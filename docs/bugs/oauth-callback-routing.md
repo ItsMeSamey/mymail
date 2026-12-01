@@ -10,7 +10,7 @@ A library-level default for `oauthRedirectScheme` resolved before the applicatio
 
 ## Correction
 
-The AppAuth redirect receiver now belongs to `app-email/src/main/AndroidManifest.xml`, with an app-level replace marker and the variant's original registered mobile scheme and Microsoft host. Its exact desktop Yahoo callback remains `net.thunderbird://oauth/yahoo`. The legacy/common receiver and premature placeholder default were removed.
+The AppAuth redirect receiver belongs to the product manifest (currently `app/src/main/AndroidManifest.xml`), with an app-level replace marker and the variant's original registered mobile scheme and Microsoft host. Its exact desktop Yahoo callback remains `net.thunderbird://oauth/yahoo`. The legacy/common receiver and premature placeholder default were removed.
 
 Client registrations, token exchange, request state and PKCE were not changed by this correction. Council independently approved the source change and artifact checker.
 

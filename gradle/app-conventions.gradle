@@ -1,0 +1,83 @@
+// Android settings shared by every Email variant.
+def repositoryDirectory = isolated.rootProject.projectDirectory
+android {
+    compileSdk = 37
+    defaultConfig {
+        minSdk = 28
+        targetSdk = 36
+        testInstrumentationRunner = 'androidx.test.runner.AndroidJUnitRunner'
+        vectorDrawables.useSupportLibrary = true
+    }
+    buildFeatures.buildConfig = true
+    compileOptions {
+        coreLibraryDesugaringEnabled = true
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+    lint {
+        warningsAsErrors = false
+        abortOnError = true
+        checkDependencies = true
+        lintConfig = repositoryDirectory.file('config/lint/lint.xml').asFile
+        checkReleaseBuilds = providers.environmentVariable('CI_CHECK_RELEASE_BUILDS').map { it.toBoolean() }.getOrElse(true)
+    }
+    packaging.resources.excludes.addAll([
+        '/META-INF/{AL2.0,LGPL2.1}', '/META-INF/DEPENDENCIES',
+        '/META-INF/LICENSE', '/META-INF/LICENSE.txt', '/META-INF/NOTICE', '/META-INF/NOTICE.txt',
+        '/META-INF/README', '/META-INF/README.md', '/META-INF/CHANGES', '/LICENSE.txt',
+    ])
+    def signingSuffix = providers.gradleProperty('tb.useUploadKey').map { it.toBoolean() }.getOrElse(true) ?
+        'upload.properties' : 'signing.properties'
+    def prefix = 'tb.release'
+    def file = repositoryDirectory.file(".signing/${prefix}.${signingSuffix}").asFile
+    if (file.isFile()) {
+        def props = new Properties()
+        file.withInputStream { props.load(it) }
+        if (['storeFile', 'storePassword', 'keyAlias', 'keyPassword'].every { props.containsKey("${prefix}.${it}".toString()) }) {
+            signingConfigs.create('release') {
+                storeFile = project.file(props.getProperty("${prefix}.storeFile"))
+                storePassword = props.getProperty("${prefix}.storePassword")
+                keyAlias = props.getProperty("${prefix}.keyAlias")
+                keyPassword = props.getProperty("${prefix}.keyPassword")
+            }
+        }
+    }
+}
+tasks.withType(Test).configureEach {
+    // Robolectric releases native libraries and per-test Android data when its worker exits.
+    maxParallelForks = 1
+    maxHeapSize = '1g'
+    forkEvery = 10
+    systemProperty 'java.io.tmpdir', temporaryDir.absolutePath
+    // Instrumented Android methods need more than the 48 MiB code cache used at tier 3.
+    jvmArgs '-XX:TieredStopAtLevel=3', '-XX:ReservedCodeCacheSize=192m', '--add-opens=java.base/jdk.internal.access=ALL-UNNAMED'
+    testLogging {
+        exceptionFormat = 'full'
+        showCauses = true
+        showExceptions = true
+        showStackTraces = true
+    }
+}
+dependencies {
+    coreLibraryDesugaring libs.android.desugar.nio
+    implementation platform(libs.kotlin.bom)
+    implementation platform(libs.koin.bom)
+    implementation platform(libs.tb.mobile.components.bom)
+    implementation libs.bundles.shared.android.app
+    implementation libs.bundles.shared.tmc.components
+    testImplementation libs.bundles.shared.android.app.test
+    testImplementation libs.bundles.shared.tmc.components.test
+}
+
+tasks.register('testsOnCi') {
+    group = 'verification'
+    description = 'Run shared Email tests on Foss debug and the selected delivery tests.'
+    dependsOn 'testFossDebugUnitTest'
+    if (providers.gradleProperty('buildOptimizedDelivery').map { it.toBoolean() }.getOrElse(false)) {
+        dependsOn 'testFossDeliveryUnitTest'
+    }
+}
