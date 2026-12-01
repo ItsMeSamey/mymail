@@ -50,7 +50,7 @@ class ContentExtentWebView : ShadowWebView() {
 }
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28], shadows = [ContentExtentWebView::class])
+@Config(sdk = [28], qualifiers = "w400dp-h800dp-mdpi", shadows = [ContentExtentWebView::class])
 class ExtendedTableViewportTest {
     @get:Rule val visibleWindow = RobolectricVisibleWindowRule()
 
@@ -70,6 +70,9 @@ class ExtendedTableViewportTest {
             column.addView(viewport, -1, -2)
             column.addView(footer, -1, 80)
             val exact: (Int) -> Int = { View.MeasureSpec.makeMeasureSpec(it, View.MeasureSpec.EXACTLY) }
+            val decor = context.window.decorView
+            decor.measure(exact(400), exact(800))
+            decor.layout(0, 0, 400, 800)
             fun layout(height: Int) {
                 repeat(2) {
                     outer.measure(exact(360), exact(height))
@@ -98,7 +101,9 @@ class ExtendedTableViewportTest {
             assertThat(web.height).isEqualTo(520)
             assertThat(web.scrollY).isEqualTo(39_139 - 520)
             assertThat(outer.scrollY).isEqualTo(200 + 39_139 + 80 - 600)
-            assertThat(footer.getLocalVisibleRect(Rect())).isEqualTo(true)
+            val footerBounds = Rect()
+            assertThat(footer.getLocalVisibleRect(footerBounds)).isEqualTo(true)
+            assertThat(footerBounds).isEqualTo(Rect(0, 0, footer.width, footer.height))
             outer.scrollTo(0, 0)
             outer.viewTreeObserver.dispatchOnPreDraw()
             assertThat(web.scrollY).isEqualTo(0)
