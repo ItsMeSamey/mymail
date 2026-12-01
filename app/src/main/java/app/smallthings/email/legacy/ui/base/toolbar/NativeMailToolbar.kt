@@ -26,6 +26,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import smallthingz.ui.components.NativeDecorativeIconView
+import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.components.NativeTopBarAction
@@ -82,9 +84,21 @@ class NativeMailToolbar @JvmOverloads constructor(
     private var presentedActionOrder = emptyList<Int>()
     private val titleLabel = label(NativeTypographyRole.TITLE_LARGE)
     private val subtitleLabel = label(NativeTypographyRole.TITLE_MEDIUM)
+    private val folderChevron = NativeDecorativeIconView(context,
+        requireNotNull(ContextCompat.getDrawable(context, Icons.Outlined.ExpandMore)), ui.colors.ink).apply {
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        visibility = View.GONE
+    }
+    private val titleRow = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = android.view.Gravity.CENTER_VERTICAL
+        addView(titleLabel, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, 1f))
+        val size = (24f * ui.textDensity.density).roundToInt()
+        addView(folderChevron, LinearLayout.LayoutParams(size, size))
+    }
     private val heading = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        addView(titleLabel)
+        addView(titleRow, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         addView(subtitleLabel)
     }
     private val headingHost = FrameLayout(context).apply {
@@ -507,7 +521,8 @@ class NativeMailToolbar @JvmOverloads constructor(
         val subtitleText = if (hasCustomHeading) customSubtitle else subtitle
         val folderSelector = folderClick != null && callerHeading == null && activeSearch == null
         val titleString = titleText?.toString().orEmpty()
-        titleLabel.setText(if (folderSelector && titleString.isNotEmpty()) "$titleString ▾" else titleString)
+        titleLabel.setText(titleString)
+        folderChevron.visibility = if (folderSelector && titleString.isNotEmpty()) View.VISIBLE else View.GONE
         headingHost.setOnClickListener(if (folderSelector) OnClickListener { if (admitted()) folderClick?.invoke() } else null)
         headingHost.isClickable = folderSelector
         headingHost.isFocusable = folderSelector
@@ -553,6 +568,7 @@ class NativeMailToolbar @JvmOverloads constructor(
         publishHeadingInk()
         titleLabel.setTypography(ui.appearance.typography[NativeTypographyRole.TITLE_LARGE], ui.textDensity, ui.fontResolver)
         subtitleLabel.setTypography(ui.appearance.typography[NativeTypographyRole.TITLE_MEDIUM], ui.textDensity, ui.fontResolver)
+        folderChevron.setColor(ui.colors.ink)
         titleLabel.animateTextColor(ui.colors.ink)
         subtitleLabel.animateTextColor(ui.colors.muted)
         actionViews.values.filterIsInstance<NativeSearchView>().forEach(NativeSearchView::rebindEnvironment)
