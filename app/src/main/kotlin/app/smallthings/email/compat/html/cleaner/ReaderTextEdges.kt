@@ -7,6 +7,7 @@ import org.jsoup.select.Selector
 
 /** Finds text boxes that reach a physical page edge. Artwork and sender-inset content keep their box. */
 internal object ReaderTextEdges {
+    private const val GUTTER = "var(--smallthings-email-text-edge-gutter, 0px)"
     private const val LEFT = 1
     private const val RIGHT = 2
     private const val BOTH = LEFT or RIGHT
@@ -225,7 +226,16 @@ internal object ReaderTextEdges {
         val rootBox = Box(BOTH, root.attr("dir").equals("rtl", true))
         for (rule in rules) if (root.`is`(rule.selector)) rootBox.apply(rule)
         visit(body, rootBox.edges, rootBox.rtl, 0, emptyMap())
-        if (budget >= 0) for ((el, edges) in marks) el.attr("data-email-reader-text-edge",
-            when (edges) { LEFT -> "left"; RIGHT -> "right"; else -> "both" })
+        if (budget < 0) return
+        for ((el, edges) in marks) {
+            el.attr("data-email-reader-text-edge", when (edges) { LEFT -> "left"; RIGHT -> "right"; else -> "both" })
+            // An authored !important zero reset can win even against a reader stylesheet.
+            // Use the reader-only gutter on proven flush sides and retain the sender's other side.
+            el.attr("style", buildString {
+                append(el.attr("style").trimEnd().trimEnd(';'))
+                if (edges and LEFT != 0) append(";padding-left:").append(GUTTER).append("!important")
+                if (edges and RIGHT != 0) append(";padding-right:").append(GUTTER).append("!important")
+            })
+        }
     }
 }
