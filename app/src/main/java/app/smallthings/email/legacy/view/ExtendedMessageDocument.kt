@@ -288,20 +288,27 @@ internal class ExtendedMessageView(
                 return true
             }
 
-            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse =
-                if (retired || request.isForMainFrame || request.method != "GET") emptyResponse()
-                else responseFor(document.image(request.url.toString()))
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                if (retired || request.method != "GET") return emptyResponse()
+                val url = request.url.toString()
+                if (request.isForMainFrame) {
+                    // loadDataWithBaseURL supplies the bytes internally. Some WebViews intercept its
+                    // empty data URL before committing the document under its per-message base URL.
+                    return if (isDocumentUrl(url)) null else emptyResponse()
+                }
+                return responseFor(document.image(url))
+            }
 
             override fun onPageCommitVisible(view: WebView, url: String) {
-                if (!forPrint && url == document.origin) finish(null)
+                if (!forPrint && isDocumentUrl(url)) finish(null)
             }
 
             override fun onPageFinished(view: WebView, url: String) {
-                if (forPrint && url == document.origin) finish(null)
+                if (forPrint && isDocumentUrl(url)) finish(null)
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
-                if (request.isForMainFrame && request.url.toString() == document.origin) {
+                if (request.isForMainFrame && isDocumentUrl(request.url.toString())) {
                     finish(IOException("Unable to render the extended message"))
                 }
             }
@@ -336,6 +343,9 @@ internal class ExtendedMessageView(
         }
         setDownloadListener { _, _, _, _, _ -> }
     }
+
+    private fun isDocumentUrl(url: String): Boolean =
+        url == document.origin || url.equals("data:text/html;charset=utf-8;base64,", ignoreCase = true)
 
     fun loadDocument() {
         loadDataWithBaseURL(document.origin, document.html, "text/html", "UTF-8", null)

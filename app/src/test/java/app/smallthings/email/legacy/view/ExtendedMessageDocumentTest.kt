@@ -61,6 +61,38 @@ class ExtendedMessageDocumentTest : RobolectricTest() {
     }
 
     @Test
+    fun webViewLoadsItsPreparedMainDocumentAndReportsLocalLoadFailure() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { activity ->
+            val document = ExtendedMessageDocument.prepare(
+                "<table><tr><td rowspan='2'>Release is live</td></tr><tr><td>Preview</td></tr></table>",
+            )
+            var failure: Throwable? = null
+            val view = ExtendedMessageView(activity.get(), document, WebViewConfig(false, true, 100),
+                null, null, false, {}, {}) { failure = it }
+            val internalUrl = "data:text/html;charset=utf-8;base64,"
+            fun mainRequest(url: String): WebResourceRequest {
+                val request = mock<WebResourceRequest>()
+                whenever(request.url).thenReturn(Uri.parse(url))
+                whenever(request.method).thenReturn("GET")
+                whenever(request.isForMainFrame).thenReturn(true)
+                return request
+            }
+            view.loadDocument()
+            val navigation = org.robolectric.Shadows.shadowOf(view).lastLoadDataWithBaseURL
+            assertThat(navigation.baseUrl).isEqualTo(document.origin)
+            assertThat(navigation.data).isEqualTo(document.html)
+            val client = view.webViewClient
+            assertThat(client.shouldInterceptRequest(view, mainRequest(internalUrl))).isNull()
+            assertThat(client.shouldInterceptRequest(view, mainRequest(document.origin))).isNull()
+            assertThat(client.shouldInterceptRequest(view, mainRequest("https://other.invalid/"))).isNotNull()
+            client.onReceivedError(view, mainRequest(internalUrl), mock())
+            assertThat(failure).isInstanceOf<java.io.IOException>()
+            view.retireDocument()
+            assertThat(client.shouldInterceptRequest(view, mainRequest(internalUrl))).isNotNull()
+        }
+    }
+
+    @Test
     fun onlyTheCurrentDeclaredImageAfterConsentCanReadBytes() {
         Robolectric.buildActivity(Activity::class.java).setup().use { activity ->
             val document = ExtendedMessageDocument.prepare("<img src='$remoteUrl'>")
