@@ -3,6 +3,7 @@ package app.smallthings.email.legacy.storage.messages
 import app.smallthings.email.legacy.mailstore.LockableDatabase
 import app.smallthings.email.legacy.mailstore.StorageFilesProvider
 import app.smallthings.email.legacy.logging.Log
+import app.smallthings.email.legacy.storage.ReaderPartIndex
 
 private const val TAG = "DatabaseOperations"
 
@@ -33,6 +34,7 @@ internal class DatabaseOperations(
 
         lockableDatabase.execute(false) { database ->
             database.execSQL("VACUUM")
+            ReaderPartIndex.install(database)
         }
 
         Log.i(TAG, "After compaction size = %d", getSize())

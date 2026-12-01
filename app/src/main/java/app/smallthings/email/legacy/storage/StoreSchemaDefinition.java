@@ -63,8 +63,7 @@ class StoreSchemaDefinition implements SchemaDefinition {
     }
 
     private static void ensureReaderBodyRevisions(SQLiteDatabase db) {
-        // A leaf check also excludes malformed parts in a different root naming it as parent.
-        db.execSQL("CREATE INDEX IF NOT EXISTS message_parts_child_parent ON message_parts(parent) WHERE parent > 0");
+        ReaderPartIndex.installIfEmpty(db);
         // An existing root without a row is an untouched pre-extension body. No backfill is needed.
         db.execSQL("CREATE TABLE IF NOT EXISTS reader_body_revisions " +
                 "(root INTEGER PRIMARY KEY, revision BLOB NOT NULL)");

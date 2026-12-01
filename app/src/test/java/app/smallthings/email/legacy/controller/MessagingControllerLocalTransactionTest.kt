@@ -544,6 +544,37 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun unindexedHistoricStoreBoundsPreparationUntilAccountCompaction() {
+        val folderId = remoteDrafts()
+        val folder = localStore.getFolder(folderId)
+        val uid = "historic-leaf"
+        val original = mail("Existing body").apply { setHeader("Content-Type", "text/html; charset=utf-8") }
+        store.saveRemoteMessage(folderId, uid, saveData.createSaveMessageData(original, MessageDownloadState.FULL, uid))
+        localStore.database.execute(true) { db ->
+            db.execSQL("DROP INDEX message_parts_child_parent")
+        }
+        val small = kotlin.requireNotNull(folder.getSmallCachedSwipeBody(uid))
+        localStore.database.execute(true) { db ->
+            repeat(256) {
+                db.execSQL("INSERT INTO message_parts(type, parent, seq, data_location) VALUES (0, -1, 0, 0)")
+            }
+        }
+        assertNull(folder.getSmallCachedSwipeBody(uid))
+        assertNull(folder.getIdleInboxHtml(uid))
+        val selected = controller.loadMessage(accountId, folderId, uid)
+        assertEquals(MessageExtractor.getTextFromPart(small), MessageExtractor.getTextFromPart(selected))
+        assertFalse(selected.isSet(Flag.SEEN))
+
+        store.compact()
+
+        val restored = kotlin.requireNotNull(folder.getSmallCachedSwipeBody(uid))
+        assertEquals(small.databaseId, restored.databaseId)
+        assertEquals(small.readerBodyStamp, restored.readerBodyStamp)
+        assertEquals(MessageExtractor.getTextFromPart(small), MessageExtractor.getTextFromPart(restored))
+        assertNoTransport()
+    }
+
+    @Test
     fun isolatedRootRejectsCrossRootParentAndDisconnectedRootMember() {
         val folderId = remoteDrafts()
         val folder = localStore.getFolder(folderId)

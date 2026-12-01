@@ -50,10 +50,24 @@ class StoreSchemaDefinitionTest : RobolectricTest() {
                     "trigger|compose_mime_changed", "trigger|compose_mime_removed", "trigger|compose_source_removed",
                     "trigger|compose_source_revised", "table|folder_setting_revisions", "trigger|folder_setting_created",
                     "trigger|folder_setting_changed", "trigger|folder_setting_deleted",
-                    "table|reader_body_revisions", "trigger|reader_body_part_inserted",
+                    "index|message_parts_child_parent", "table|reader_body_revisions", "trigger|reader_body_part_inserted",
                     "trigger|reader_body_part_updated", "trigger|reader_body_part_deleted",
                 ), extensionIds.toSet())
             }
+        }
+    }
+
+    @Test
+    fun reopeningPopulatedHistoricStoreLeavesReaderIndexForCompaction() {
+        freshDatabase().use { db ->
+            val indexCount = "SELECT count(*) FROM sqlite_master WHERE type='index' AND name='message_parts_child_parent'"
+            db.execSQL("DROP INDEX message_parts_child_parent")
+            db.execSQL("INSERT INTO message_parts(type, parent, seq, data_location) VALUES (0, -1, 0, 0)")
+            schema.initializeDatabase(db)
+            assertEquals(0L, number(db, indexCount))
+            db.execSQL("DELETE FROM message_parts")
+            schema.initializeDatabase(db)
+            assertEquals(1L, number(db, indexCount))
         }
     }
 
