@@ -277,7 +277,8 @@ class MessageViewFragment :
         val adjacentTrace = if (trace == null) pager?.traceForAdjacentInflation(messageReference) else null
         trace?.mark("selected-view-inflate-start")
         adjacentTrace?.mark("adjacent-view-inflate-start")
-        val shell = if (container is FrameLayout && pager?.messageReference == messageReference &&
+        // FragmentStateAdapter can attach the page to its holder after creating it without a container.
+        val shell = if ((container == null || container is FrameLayout) && pager?.messageReference == messageReference &&
             inflater.context === activity) {
             (activity as? MessageHomeActivity)?.takeIdleReaderShell(messageViewThemeResourceId)
         } else null
