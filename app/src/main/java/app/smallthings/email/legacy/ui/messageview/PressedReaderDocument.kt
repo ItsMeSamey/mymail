@@ -52,7 +52,7 @@ internal class PressedReaderDocument(
                               resolve: suspend (NativeReaderProjection) -> Boolean, eligible: () -> Boolean) {
         if (closed || !pool.hasReady || !eligible() || pool.pressEpoch != poolEpoch || !host.isAttachedToWindow ||
             html.length > 16384 || source.reference != reference || source.databaseId != row.databaseId ||
-            source.generation != generation || source.hasExternalImages) return
+            source.generation != generation) return
         val window = PressWindow(host.rootView, config, config.createForMessageView())
         val prepared = NativeReaderProjection.capture(host.context, html, host.context.nativeColorScheme(), window.config.useDarkMode, original)
         if (!resolve(prepared) || closed || !pool.hasReady || !eligible() || pool.pressEpoch != poolEpoch ||
@@ -140,7 +140,7 @@ internal class PressedReaderDocument(
                 message.databaseId != source.databaseId || message.messagePartId != source.messagePartId ||
                 !message.isMimeType("text/html") || !message.isSet(Flag.X_DOWNLOADED_FULL) ||
                 message.isSet(Flag.DELETED) || message.hasAttachments() || info.isMessageIncomplete ||
-                info.hasExternalImages || info.cryptoResultAnnotation != null || info.text !== authored.source ||
+                info.hasExternalImages != source.hasExternalImages || info.cryptoResultAnnotation != null || info.text !== authored.source ||
                 ReaderHtmlCache.shared.currentGeneration() != generation) return null
             val spare = pool.acquireReady(context) ?: return null
             val body = pool.adoptReady(context, spare)

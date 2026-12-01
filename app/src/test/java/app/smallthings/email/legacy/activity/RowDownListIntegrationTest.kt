@@ -123,7 +123,7 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
         exercise(Gesture.COMPLETE_THEN_CANCEL, AuthoredInput.SELECT)
     @Test fun draggingAnAuthoredRowRetiresItsCompletedRecipeAndRetainsTheSpare() =
         exercise(Gesture.COMPLETE_THEN_CANCEL, AuthoredInput.DRAG)
-    @Test fun remoteImageHtmlSkipsPressedAppearancePreparation() =
+    @Test fun remoteLogoPreparesOnlyTheSelectedAppearanceWhilePicturesStayBlocked() =
         exercise(Gesture.COMPLETE_THEN_CANCEL, AuthoredInput.REMOTE)
     @Test fun cidImageHtmlSkipsPressedAppearancePreparation() =
         exercise(Gesture.COMPLETE_THEN_CANCEL, AuthoredInput.CID)
@@ -192,7 +192,7 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
                 else "Content-Type: text/html; charset=utf-8\r\n\r\n<html><body style='background:#fff'>" +
                     "<p>$marker <strong>Rich source</strong></p><a href='https://example.invalid/schedule'>Schedule</a>" +
                     when (authored) {
-                        AuthoredInput.REMOTE -> "<img src='https://example.invalid/map.png'>"
+                        AuthoredInput.REMOTE, AuthoredInput.DRAG, AuthoredInput.STALE, AuthoredInput.POLICY -> "<img src='https://example.invalid/map.png'>"
                         AuthoredInput.CID -> "<img src='cid:unavailable-map'>"
                         else -> ""
                     } + "</body></html>"
@@ -391,12 +391,12 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
                     assertNull(checkNotNull(original).submission())
                     assertFalse(original.allowsPictures)
                     assertEquals(0, selections)
-                    if (authored == AuthoredInput.REMOTE || authored == AuthoredInput.CID) {
+                    if (authored == AuthoredInput.CID) {
                         assertNull(prepared())
                         assertFalse(press.hasLease)
                         touch(MotionEvent.ACTION_CANCEL)
                     } else {
-                        val projected = checkNotNull(prepared()) { "A small fully cached, image-free HTML row had no prepared appearance on DOWN" }
+                        val projected = checkNotNull(prepared()) { "A small fully cached HTML row had no prepared appearance on DOWN" }
                         val paintedSource = ReflectionHelpers.getField<String?>(projected, "resolved")
                         assertTrue("The worker finished resolving real selected source", paintedSource?.contains(marker) == true)
                         assertTrue(projected.source.contains("Rich source"))
@@ -412,6 +412,10 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
                         } else {
                             val info = authoritative()
                             assertSame(projected.source, info.text)
+                            if (authored == AuthoredInput.REMOTE) {
+                                assertTrue(info.hasExternalImages)
+                                assertTrue(checkNotNull(paintedSource).contains("https://example.invalid/map.png"))
+                            }
                             if (authored == AuthoredInput.STALE) ReaderHtmlCache.shared.clear()
                             if (authored == AuthoredInput.POLICY) changePolicy()
                             route.opened = { ref ->

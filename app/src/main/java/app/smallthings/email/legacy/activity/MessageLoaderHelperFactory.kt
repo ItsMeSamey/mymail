@@ -181,7 +181,7 @@ class MessageLoaderHelperFactory(
                 val html = extractor.prepareReaderDocumentHtml(message, owner) { job.isActive } ?: return@withContext null
                 val offerPlain = onPressedPlain != null && message.isMimeType("text/plain") && html.length <= 16384
                 val offerHtml = onPressedHtml != null && message.isMimeType("text/html") &&
-                    html.length <= 16384 && resourceFreePressedHtml(html)
+                    html.length <= 16384
                 if (onImagePolicy != null || offerPlain || offerHtml) {
                     job.ensureActive()
                     val showPictures = accountManager.findById(reference.accountId)?.showPictures
@@ -192,9 +192,10 @@ class MessageLoaderHelperFactory(
                         )
                         if (isCurrentReaderImagePolicy(imagePolicy)) {
                             onImagePolicy?.invoke(imagePolicy)
-                            if (!imagePolicy.hasExternalImages) {
-                                if (offerPlain) onPressedPlain?.invoke(html, imagePolicy)
-                                if (offerHtml) onPressedHtml?.invoke(html, imagePolicy)
+                            if (offerPlain && !imagePolicy.hasExternalImages) onPressedPlain?.invoke(html, imagePolicy)
+                            // Authored preparation transforms a string. The selected renderer owns all asset access.
+                            if (offerHtml && (imagePolicy.hasExternalImages || resourceFreePressedHtml(html))) {
+                                onPressedHtml?.invoke(html, imagePolicy)
                             }
                         }
                     }
