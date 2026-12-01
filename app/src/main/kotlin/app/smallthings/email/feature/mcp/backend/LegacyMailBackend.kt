@@ -774,6 +774,13 @@ class LegacyMailBackend(
     }
 
     private fun targetVersion(account: LegacyAccount, mutation: MailMutation): String? {
+        if (mutation is MailMutation.PermanentDelete) {
+            val key = mutation.key
+            val uid = resolve(account, key).uid
+            return stores.getMessageStore(account.id).getFolder(key.folderId) { folder ->
+                digest("immediate-delete", folder.id.toString(), folder.serverId, folder.type.name, folder.isLocalOnly.toString(), uid)
+            } ?: fail("folder_unavailable")
+        }
         val ids = when (mutation) {
             is MailMutation.SetFolderSetting -> {
                 val row = stores.getMessageStore(account.id).folderSettingSnapshot(mutation.folderId) ?: fail("folder_unavailable")

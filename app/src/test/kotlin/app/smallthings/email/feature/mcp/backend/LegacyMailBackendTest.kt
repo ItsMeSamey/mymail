@@ -806,6 +806,41 @@ class LegacyMailBackendTest {
     }
 
     @Test
+    fun permanentDeletionUsesConfiguredRolesAndKeepsReversibleActionsSeparate() = runBlocking {
+        currentFolder = ALTERNATE
+        folderTypes[ALTERNATE] = FolderType.SPAM
+        failure("permanent_delete_not_available") { subject.prepare(access, MailMutation.PermanentDelete(key)) }
+        folderTypes[ALTERNATE] = FolderType.TRASH
+        failure("permanent_delete_not_available") { subject.prepare(access, MailMutation.PermanentDelete(key)) }
+        currentFolder = INBOX
+        failure("permanent_delete_not_available") { subject.prepare(access, MailMutation.PermanentDelete(key)) }
+        assertNoWrites()
+
+        currentFolder = ALTERNATE
+        folderTypes[ALTERNATE] = FolderType.REGULAR
+        account = account.copy(spamFolderId = ALTERNATE)
+        val spam = subject.prepare(access, MailMutation.PermanentDelete(key))
+        beforeTransaction = { account = account.copy(spamFolderId = null) }
+        failure("permanent_delete_not_available") { subject.execute(access, spam, allow) }
+        assertNoWrites()
+
+        currentFolder = INBOX
+        beforeTransaction = {}
+        account = account.copy(trashFolderId = null)
+        failure("trash_unavailable") { subject.prepare(access, MailMutation.Trash(key)) }
+        val immediate = subject.prepare(access, MailMutation.PermanentDelete(key))
+        beforeTransaction = { currentUid = "changed-on-server" }
+        failure("folder_changed") { subject.execute(access, immediate, allow) }
+        assertNoWrites()
+
+        beforeTransaction = {}
+        val current = subject.prepare(access, MailMutation.PermanentDelete(key))
+        assertEquals("queued", subject.execute(access, current, allow).status)
+        verify(controller).applyLocalMessageAction(accountId, INBOX, currentUid, MessagingController.LocalMessageAction.PERMANENT_DELETE, null)
+        Unit
+    }
+
+    @Test
     fun trashWithoutTrashFolderRejectsInsteadOfPermanentlyDeleting() = runBlocking {
         account = account.copy(trashFolderId = null)
         failure("trash_unavailable") { subject.prepare(access, MailMutation.Trash(key)) }

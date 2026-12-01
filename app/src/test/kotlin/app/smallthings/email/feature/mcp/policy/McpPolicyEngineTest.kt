@@ -15,6 +15,18 @@ import org.junit.Test
 
 class McpPolicyEngineTest {
     @Test
+    fun reversibleActionsCannotAuthorizePermanentDeletion() {
+        val fixture = Fixture()
+        val connection = fixture.connect(ConnectionPolicy(setOf("account-a"), mapOf(
+            Capability.MESSAGE_MODIFY to PermissionMode.ALLOW, Capability.TRASH to PermissionMode.ALLOW,
+            Capability.PERMANENT_DELETE to PermissionMode.DENY,
+        )))
+        fixture.grant(connection, Capability.MESSAGE_MODIFY)
+        fixture.grant(connection, Capability.TRASH)
+        expect(PolicyError.DENIED) { fixture.grant(connection, Capability.PERMANENT_DELETE) }
+    }
+
+    @Test
     fun `connection claim is one time caller bound and never persists raw credentials`() {
         val fixture = Fixture()
         val ticket = fixture.engine.requestConnection(fixture.caller, "Agent")

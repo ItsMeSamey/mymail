@@ -2829,6 +2829,7 @@ class MessagingController internal constructor(
             var uidMap: HashMap<String?, String?>? = null
             val account = accountManager.findById(accountId)
             if (account == null) {
+                check(explicitFolderAction == null) { "Account unavailable" }
                 logger.warn(TAG) { "Account not found $accountId" }
                 return emptyMap()
             }
