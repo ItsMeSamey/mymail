@@ -20,7 +20,6 @@ internal class DrawerStateTest {
                     showStarredCount = true,
                     expandAllFolder = false,
                 ),
-                showAccountSelector = true,
                 accounts = persistentListOf(),
                 selectedAccountId = null,
                 rootFolder = DisplayTreeFolder(
@@ -32,7 +31,6 @@ internal class DrawerStateTest {
                 ),
                 folders = persistentListOf(),
                 selectedFolderId = null,
-                isLoading = false,
             ),
         )
     }

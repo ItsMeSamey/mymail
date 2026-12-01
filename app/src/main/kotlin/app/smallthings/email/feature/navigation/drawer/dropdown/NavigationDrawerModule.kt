@@ -8,8 +8,6 @@ import app.smallthings.email.feature.navigation.drawer.dropdown.domain.usecase.G
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.usecase.GetDisplayTreeFolder
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.usecase.GetDrawerConfig
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.usecase.SaveDrawerConfig
-import app.smallthings.email.feature.navigation.drawer.dropdown.domain.usecase.SyncAccount
-import app.smallthings.email.feature.navigation.drawer.dropdown.domain.usecase.SyncAllAccounts
 import app.smallthings.email.feature.navigation.drawer.dropdown.ui.DrawerViewModel
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.viewModel
@@ -58,26 +56,12 @@ val navigationDropDownDrawerModule: Module = module {
         )
     }
 
-    single<UseCase.SyncAccount> {
-        SyncAccount(
-            messagingController = get(),
-        )
-    }
-
-    single<UseCase.SyncAllAccounts> {
-        SyncAllAccounts(
-            messagingController = get(),
-        )
-    }
-
     viewModel {
         DrawerViewModel(
             getDrawerConfig = get(),
             getDisplayAccounts = get(),
             getDisplayFoldersForAccount = get(),
             getDisplayTreeFolder = get(),
-            syncAccount = get(),
-            syncAllAccounts = get(),
         )
     }
 }

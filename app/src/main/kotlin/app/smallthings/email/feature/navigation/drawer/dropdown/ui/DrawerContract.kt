@@ -19,15 +19,12 @@ internal interface DrawerContract {
             showStarredCount = true,
             expandAllFolder = false,
         ),
-        val showAccountSelector: Boolean = true,
         val accounts: ImmutableList<DisplayAccount> = persistentListOf(),
         val selectedAccountId: AccountId? = null,
         val rootFolder: DisplayTreeFolder = EMPTY_FOLDER_TREE,
         val folders: ImmutableList<DisplayFolder> = persistentListOf(),
         val selectedFolderId: String? = null,
         val selectedFolder: DisplayFolder? = null,
-        val showAccountSelection: Boolean = false,
-        val isLoading: Boolean = false,
     ) {
         companion object {
             val EMPTY_FOLDER_TREE = DisplayTreeFolder(
@@ -44,16 +41,11 @@ internal interface DrawerContract {
         data class SelectAccount(val accountId: AccountId?) : Event
         data class SelectFolder(val folderId: String?) : Event
         data class OnAccountClick(val account: DisplayAccount) : Event
-        data class OnAccountViewClick(val account: DisplayAccount) : Event
         data class OnFolderClick(val folder: DisplayFolder) : Event
-        data object OnAccountSelectorClick : Event
         data class OnManageFoldersClick(
             val accountId: AccountId,
             val sourceAccountId: AccountId = accountId,
         ) : Event
-        data object OnSettingsClick : Event
-        data object OnSyncAccount : Event
-        data object OnSyncAllAccounts : Event
         data object OnAddAccountClick : Event
     }
 
@@ -62,7 +54,6 @@ internal interface DrawerContract {
         data class OpenFolder(val accountId: AccountId, val folderId: Long) : Effect
         data class OpenUnifiedFolder(val role: FolderRole) : Effect
         data class OpenManageFolders(val accountId: AccountId) : Effect
-        data object OpenSettings : Effect
         data object OpenAddAccount : Effect
         data object CloseDrawer : Effect
     }

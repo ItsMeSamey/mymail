@@ -31,20 +31,6 @@ internal interface DomainContract {
         fun interface GetDisplayTreeFolder {
             operator fun invoke(folders: List<DisplayFolder>, maxDepth: Int): DisplayTreeFolder
         }
-
-        /**
-         * Synchronize the given account uuid.
-         */
-        fun interface SyncAccount {
-            operator fun invoke(accountId: AccountId): Flow<Result<Unit>>
-        }
-
-        /**
-         * Synchronize all accounts.
-         */
-        fun interface SyncAllAccounts {
-            operator fun invoke(): Flow<Result<Unit>>
-        }
     }
 
     interface UnifiedFolderRepository {

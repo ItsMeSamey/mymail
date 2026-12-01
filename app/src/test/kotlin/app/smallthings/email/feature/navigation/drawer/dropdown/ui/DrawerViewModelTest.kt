@@ -10,7 +10,6 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
@@ -78,133 +77,6 @@ internal class DrawerViewModelTest {
         advanceUntilIdle()
 
         assertThat(testSubject.state.value.config).isEqualTo(newDrawerConfig)
-    }
-
-    @Test
-    fun `should change loading state when OnSyncAccount event is received`() = runMviTest {
-        val initialState = State(
-            accounts = listOf(MAIL_DISPLAY_ACCOUNT).toImmutableList(),
-            selectedAccountId = MAIL_DISPLAY_ACCOUNT.id,
-        )
-        val testSubject = createTestSubject(
-            initialState = initialState,
-            displayAccountsFlow = flow { emit(listOf(MAIL_DISPLAY_ACCOUNT)) },
-            syncAccountFlow = flow {
-                delay(25)
-                emit(Result.success(Unit))
-            },
-        )
-        val turbines = turbinesWithInitialStateCheck(testSubject, initialState)
-
-        testSubject.event(Event.OnSyncAccount)
-
-        assertThat(turbines.stateTurbine.awaitItem()).isEqualTo(initialState.copy(isLoading = true))
-        assertThat(turbines.stateTurbine.awaitItem()).isEqualTo(initialState.copy(isLoading = false))
-    }
-
-    @Test
-    fun `should skip loading when no account is selected and OnSyncAccount event is received`() = runMviTest {
-        val initialState = State(selectedAccountId = null)
-        var counter = 0
-        val testSubject = createTestSubject(
-            initialState = initialState,
-            syncAccountFlow = flow {
-                delay(25)
-                counter++
-                emit(Result.success(Unit))
-            },
-        )
-
-        val turbines = turbinesWithInitialStateCheck(testSubject, initialState)
-
-        testSubject.event(Event.OnSyncAccount)
-
-        advanceUntilIdle()
-
-        assertThat(testSubject.state.value.isLoading).isEqualTo(false)
-        assertThat(counter).isEqualTo(0)
-
-        turbines.stateTurbine.ensureAllEventsConsumed()
-        turbines.effectTurbine.ensureAllEventsConsumed()
-    }
-
-    @Test
-    fun `should skip loading when already loading and OnSyncAccount event received`() = runMviTest {
-        val initialState = State(isLoading = true)
-        var counter = 0
-        val testSubject = createTestSubject(
-            initialState = initialState,
-            syncAccountFlow = flow {
-                counter++
-                delay(25)
-                emit(Result.success(Unit))
-            },
-        )
-        val turbines = turbinesWithInitialStateCheck(testSubject, initialState)
-
-        testSubject.event(Event.OnSyncAccount)
-
-        advanceUntilIdle()
-
-        assertThat(testSubject.state.value.isLoading).isEqualTo(true)
-        assertThat(counter).isEqualTo(0)
-
-        turbines.stateTurbine.ensureAllEventsConsumed()
-        turbines.effectTurbine.ensureAllEventsConsumed()
-    }
-
-    @Test
-    fun `should change loading state when OnSyncAllAccounts event is received`() = runMviTest {
-        val testSubject = createTestSubject(
-            syncAllAccounts = flow {
-                delay(25)
-                emit(Result.success(Unit))
-            },
-        )
-        val initialState = State(isLoading = false)
-        val turbines = turbinesWithInitialStateCheck(testSubject, initialState)
-
-        testSubject.event(Event.OnSyncAllAccounts)
-
-        assertThat(turbines.stateTurbine.awaitItem()).isEqualTo(State(isLoading = true))
-        assertThat(turbines.stateTurbine.awaitItem()).isEqualTo(State(isLoading = false))
-    }
-
-    @Test
-    fun `should skip loading when already loading and OnSyncAllAccounts event received`() = runMviTest {
-        val initialState = State(isLoading = true)
-        var counter = 0
-        val testSubject = createTestSubject(
-            initialState = initialState,
-            syncAccountFlow = flow {
-                counter++
-                delay(25)
-                emit(Result.success(Unit))
-            },
-        )
-        val turbines = turbinesWithInitialStateCheck(testSubject, initialState)
-
-        testSubject.event(Event.OnSyncAllAccounts)
-
-        advanceUntilIdle()
-
-        assertThat(testSubject.state.value.isLoading).isEqualTo(true)
-        assertThat(counter).isEqualTo(0)
-
-        turbines.stateTurbine.ensureAllEventsConsumed()
-        turbines.effectTurbine.ensureAllEventsConsumed()
-    }
-
-    @Test
-    fun `account selector responds without waiting for a timer`() = runTest {
-        val testSubject = createTestSubject()
-        advanceUntilIdle()
-
-        testSubject.event(Event.OnAccountSelectorClick)
-        assertThat(testSubject.state.value.showAccountSelection).isEqualTo(true)
-
-        testSubject.event(Event.OnAccountSelectorClick)
-        assertThat(testSubject.state.value.showAccountSelection).isEqualTo(false)
     }
 
     @Test
@@ -318,7 +190,6 @@ internal class DrawerViewModelTest {
         )
         val getDisplayAccountsFlow = MutableStateFlow(displayAccounts)
         val testSubject = createTestSubject(
-            initialState = State(showAccountSelection = true),
             displayAccountsFlow = getDisplayAccountsFlow,
         )
         val turbines = turbinesWithInitialStateCheck(
@@ -326,7 +197,6 @@ internal class DrawerViewModelTest {
             State(
                 accounts = displayAccounts.toImmutableList(),
                 selectedAccountId = displayAccounts.first().id,
-                showAccountSelection = true,
             ),
         )
         advanceUntilIdle()
@@ -336,7 +206,6 @@ internal class DrawerViewModelTest {
         assertThat(turbines.awaitEffectItem()).isEqualTo(
             Effect.OpenAccount(displayAccounts[1].id),
         )
-        assertThat(turbines.stateTurbine.awaitItem().showAccountSelection).isEqualTo(false)
 
         advanceUntilIdle()
         turbines.effectTurbine.expectNoEvents()
@@ -512,18 +381,6 @@ internal class DrawerViewModelTest {
         }
 
     @Test
-    fun `should emit OpenSettings effect when OnSettingsClick event is received`() = runMviTest {
-        val testSubject = createTestSubject()
-        val turbines = turbinesWithInitialStateCheck(testSubject, State())
-
-        testSubject.event(Event.OnSettingsClick)
-
-        turbines.assertThatAndEffectTurbineConsumed {
-            isEqualTo(Effect.OpenSettings)
-        }
-    }
-
-    @Test
     fun `manage folders opens the selected mailbox and ignores a stale row`() = runMviTest {
         val initial = State(accounts = listOf(MAIL_DISPLAY_ACCOUNT).toImmutableList(), selectedAccountId = MAIL_DISPLAY_ACCOUNT.id)
         val subject = createTestSubject(initialState = initial, displayAccountsFlow = flow { emit(listOf(MAIL_DISPLAY_ACCOUNT)) })
@@ -591,8 +448,6 @@ internal class DrawerViewModelTest {
             totalStarredCount = 0,
             children = persistentListOf(),
         ),
-        syncAccountFlow: Flow<Result<Unit>> = flow { emit(Result.success(Unit)) },
-        syncAllAccounts: Flow<Result<Unit>> = flow { emit(Result.success(Unit)) },
     ): DrawerViewModel {
         return DrawerViewModel(
             initialState = initialState,
@@ -605,8 +460,6 @@ internal class DrawerViewModelTest {
             getDisplayTreeFolder = { folders, maxDepth ->
                 displayTreeFolder
             },
-            syncAccount = { syncAccountFlow },
-            syncAllAccounts = { syncAllAccounts },
         )
     }
 

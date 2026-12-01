@@ -62,7 +62,6 @@ import app.smallthings.email.legacy.ui.messageview.MessageViewContainerFragment.
 import app.smallthings.email.legacy.ui.messageview.MessageViewFragment.MessageViewFragmentListener
 import app.smallthings.email.legacy.ui.messageview.PlaceholderFragment
 import app.smallthings.email.legacy.ui.managefolders.ManageFoldersActivity
-import app.smallthings.email.legacy.ui.settings.SettingsActivity
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailActionMode
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
 import kotlinx.coroutines.launch
@@ -968,7 +967,6 @@ open class MessageHomeActivity :
             openFolder = { accountId, folderId -> openFolder(accountId, folderId) },
             openUnifiedFolder = { role -> openUnifiedFolder(role) },
             openManageFolders = { accountId -> ManageFoldersActivity.launch(this, accountId) },
-            openSettings = { SettingsActivity.launch(this) },
             toolbar = findViewById(R.id.toolbar),
         )
     }

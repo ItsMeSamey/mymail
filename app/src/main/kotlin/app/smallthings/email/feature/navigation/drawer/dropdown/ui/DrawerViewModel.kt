@@ -1,12 +1,10 @@
 package app.smallthings.email.feature.navigation.drawer.dropdown.ui
 
 import androidx.lifecycle.viewModelScope
-import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -14,7 +12,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import app.smallthings.email.core.ui.contract.mvi.BaseViewModel
 import app.smallthings.email.feature.account.AccountId
-import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.DomainContract.UseCase
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayAccount
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayFolder
@@ -33,8 +30,6 @@ internal class DrawerViewModel(
     private val getDisplayAccounts: UseCase.GetDisplayAccounts,
     private val getDisplayFoldersForAccount: UseCase.GetDisplayFoldersForAccount,
     private val getDisplayTreeFolder: UseCase.GetDisplayTreeFolder,
-    private val syncAccount: UseCase.SyncAccount,
-    private val syncAllAccounts: UseCase.SyncAllAccounts,
     private val maxNestingLevel: Int = 2,
     initialState: State = State(),
     private val folderTreeDispatcher: CoroutineDispatcher = Dispatchers.Default,
@@ -146,35 +141,14 @@ internal class DrawerViewModel(
 
             is Event.OnFolderClick -> openFolder(event.folder)
 
-            is Event.OnAccountViewClick -> {
-                openAccount(
-                    state.value.accounts.nextOrFirst(event.account),
-                )
-            }
-
-            Event.OnAccountSelectorClick -> {
-                updateState {
-                    it.copy(
-                        showAccountSelection = !it.showAccountSelection,
-                        showAccountSelector = !it.showAccountSelector,
-                    )
-                }
-            }
-
             is Event.OnManageFoldersClick -> {
                 val current = state.value
-                if (!current.showAccountSelection && current.selectedAccountId == event.sourceAccountId &&
+                if (current.selectedAccountId == event.sourceAccountId &&
                     current.manageableAccounts().any { it.id == event.accountId }
                 ) {
                     emitEffect(Effect.OpenManageFolders(event.accountId))
                 }
             }
-
-            Event.OnSettingsClick -> emitEffect(Effect.OpenSettings)
-
-            Event.OnSyncAccount -> onSyncAccount()
-
-            Event.OnSyncAllAccounts -> onSyncAllAccounts()
 
             Event.OnAddAccountClick -> emitEffect(Effect.OpenAddAccount)
         }
@@ -183,7 +157,7 @@ internal class DrawerViewModel(
     private fun selectAccount(accountId: AccountId?) {
         if (accountId != state.value.selectedAccountId) {
             updateState {
-                it.withSelectedAccount(accountId).copy(showAccountSelection = false)
+                it.withSelectedAccount(accountId)
             }
         }
     }
@@ -204,23 +178,11 @@ internal class DrawerViewModel(
         }
     }
 
-    private fun openAccount(account: DisplayAccount?) {
-        if (account == null) return
+    private fun openAccount(displayed: DisplayAccount) {
+        val account = state.value.accounts.firstOrNull { it.id == displayed.id } ?: return
         emitEffect(Effect.OpenAccount(account.id))
-        updateState { it.copy(showAccountSelection = false) }
         if (account is MailDisplayAccount && account.hasAutoExpandFolder) {
             emitEffect(Effect.CloseDrawer)
-        }
-    }
-
-    private fun ImmutableList<DisplayAccount>.nextOrFirst(account: DisplayAccount): DisplayAccount? {
-        val index = indexOf(account)
-        return if (index == -1) {
-            null
-        } else if (index == size - 1) {
-            get(0)
-        } else {
-            get(index + 1)
         }
     }
 
@@ -242,37 +204,5 @@ internal class DrawerViewModel(
         }
 
         emitEffect(Effect.CloseDrawer)
-    }
-
-    private fun onSyncAccount() {
-        if (state.value.isLoading || state.value.selectedAccountId == null) return
-
-        viewModelScope.launch {
-            updateState {
-                it.copy(isLoading = true)
-            }
-
-            state.value.selectedAccountId?.let { syncAccount(it).collect() }
-
-            updateState {
-                it.copy(isLoading = false)
-            }
-        }
-    }
-
-    private fun onSyncAllAccounts() {
-        if (state.value.isLoading) return
-
-        viewModelScope.launch {
-            updateState {
-                it.copy(isLoading = true)
-            }
-
-            syncAllAccounts().collect()
-
-            updateState {
-                it.copy(isLoading = false)
-            }
-        }
     }
 }
