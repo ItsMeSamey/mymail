@@ -1,6 +1,7 @@
 package app.smallthings.email.feature.account.settings.impl.ui.general.components
 
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -10,13 +11,17 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Looper
+import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.core.graphics.ColorUtils
+import app.smallthings.email.android.R
+import app.smallthings.email.core.ui.theme.api.nativePalette
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.account.avatar.Avatar
 import app.smallthings.email.feature.account.avatar.ui.AvatarColors
@@ -76,6 +81,54 @@ internal class NativeAvatarPhotoRequestTest {
             Glide.tearDown()
         } finally {
             stopKoin()
+        }
+    }
+
+    @Test
+    fun monogramInkRemainsReadableInLightTheme() {
+        checkMonogramInk(Configuration.UI_MODE_NIGHT_NO, Color.WHITE, Color.BLACK, Color.rgb(12, 52, 108))
+    }
+
+    @Test
+    fun monogramInkRemainsReadableInDarkTheme() {
+        checkMonogramInk(Configuration.UI_MODE_NIGHT_YES, Color.rgb(12, 16, 22), Color.WHITE, Color.rgb(214, 231, 255))
+    }
+
+    private fun checkMonogramInk(mode: Int, faint: Int, repaired: Int, readable: Int) {
+        val owner = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        try {
+            val activity = owner.get()
+            val configuration = Configuration(activity.resources.configuration).apply {
+                uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or mode
+            }
+            val context = ContextThemeWrapper(activity.createConfigurationContext(configuration), R.style.Theme2_Main_DayNight)
+            val colors = AvatarColors(context.nativePalette().raised, Color.MAGENTA)
+            val avatar = NativeAvatarView(context)
+            val monogram = Avatar.Monogram(AccountIdFactory.create(), "TE")
+            activity.setContentView(FrameLayout(activity).apply { addView(avatar) })
+            owner.visible()
+            for ((tint, expectedInk) in listOf(faint to repaired, readable to readable)) {
+                avatar.bind(monogram, tint, AvatarSize.LARGE, colors = colors)
+                val size = avatar.layoutParams.width
+                val exact = View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY)
+                avatar.measure(exact, exact)
+                avatar.layout(0, 0, size, size)
+                val circle = avatar.getChildAt(0) as FrameLayout
+                val label = circle.getChildAt(0) as TextView
+                val fill = ColorUtils.compositeColors(ColorUtils.setAlphaComponent(tint, 51), colors.monogramSurface)
+                assertEquals(fill, (circle.background as GradientDrawable).color?.defaultColor)
+                val actualInk = label.currentTextColor
+                val painted = imagePixels(avatar)
+                label.setTextColor(Color.TRANSPARENT)
+                val withoutLetters = imagePixels(avatar)
+                label.setTextColor(actualInk)
+                assertContentEquals(painted, imagePixels(avatar))
+                assertTrue(painted.indices.any { painted[it] == actualInk && withoutLetters[it] == fill })
+                assertEquals(expectedInk, actualInk)
+                assertTrue(ColorUtils.calculateContrast(actualInk, fill) >= 4.5)
+            }
+        } finally {
+            owner.pause().stop().destroy()
         }
     }
 

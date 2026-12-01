@@ -123,7 +123,7 @@ class NativeAvatarView(context: Context) : FrameLayout(context) {
                 textView.textSize = if (large) 22f else 16f
                 textView.typeface = Typeface.create(if (large) "sans-serif" else "sans-serif-medium", Typeface.NORMAL)
                 textView.letterSpacing = if (large) 0f else 0.2f / 16f
-                textView.setTextColor(color)
+                textView.setTextColor(accountAvatarIconTint(backgroundColor, surfaceColor, preferredColor = color))
                 textView.resize(diameter, diameter)
             }
             is Avatar.Icon -> {
