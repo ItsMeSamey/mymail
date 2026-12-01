@@ -199,6 +199,26 @@ class McpToolCodecTest {
     }
 
     @Test
+    fun moveListsAndAcceptsExactlyOneDestination() {
+        val move = requireNotNull(McpToolCatalog.find("messages.move"))
+        val schema = move.asJson()["inputSchema"] as Map<*, *>
+        assertEquals(listOf(mapOf("required" to listOf("destination_folder_id")),
+            mapOf("required" to listOf("destination_role"))), schema["oneOf"])
+        val roles = listOf("inbox", "sent", "archive", "spam", "trash", "drafts")
+        assertEquals(roles.toSet(), (move.properties.getValue("destination_role")["enum"] as List<*>).toSet())
+        for (destination in roles.map { mapOf("destination_role" to it) } + mapOf("destination_folder_id" to "42")) {
+            val call = parse("messages.move", base + destination) as MailCommand.Mutate
+            val restored = McpToolCodec.restoreMail(call.canonicalCommand) as MailCommand.Mutate
+            assertEquals(call.canonicalCommand, restored.canonicalCommand)
+        }
+        for (invalidDestination in listOf(emptyMap(), mapOf("destination_role" to "inbox", "destination_folder_id" to "42"),
+            mapOf("destination_role" to "missing"))) {
+            val error = runCatching { parse("messages.move", base + invalidDestination) }.exceptionOrNull()
+            assertTrue(error is McpToolInputException)
+        }
+    }
+
+    @Test
     fun copyAndSpamUseLocalMessageKeysAndMutationCapability() {
         val copyArgs = base + ("destination_folder_id" to "1234")
         val copy = parse("messages.copy", copyArgs) as MailCommand.Mutate

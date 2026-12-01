@@ -34,6 +34,7 @@ internal object MailResultJson {
     fun folder(value: MailFolder): Map<String, Any?> = mapOf(
         "folder_id" to value.id.toString(), "name" to value.name,
         "type" to value.type.lowercase(Locale.ROOT), "unread" to value.unread,
+        "configured_roles" to value.configuredRoles, "is_local_only" to value.isLocalOnly,
     )
 
     fun summary(value: MailSummary): Map<String, Any?> = key(value.key) + mapOf(

@@ -1,6 +1,7 @@
 package app.smallthings.email.feature.mcp.tools
 
 import app.smallthings.email.compat.legacy.mailstore.FolderSetting
+import app.smallthings.email.feature.mail.folder.FolderRole
 import app.smallthings.email.feature.mcp.api.McpReaderFormat
 import app.smallthings.email.feature.mcp.backend.MailAttachmentLimits
 import app.smallthings.email.feature.mcp.policy.Capability
@@ -16,14 +17,20 @@ class McpToolDefinition internal constructor(
     private val destructive: Boolean,
     private val idempotent: Boolean,
     private val openWorld: Boolean,
+    private val exclusiveFields: List<String>,
 ) {
     fun asJson(): Map<String, Any?> = mapOf(
         "name" to name,
         "description" to description,
-        "inputSchema" to mapOf(
-            "type" to "object", "properties" to properties,
-            "required" to required.toList(), "additionalProperties" to false,
-        ),
+        "inputSchema" to buildMap<String, Any?> {
+            put("type", "object")
+            put("properties", properties)
+            put("required", required.toList())
+            put("additionalProperties", false)
+            if (exclusiveFields.isNotEmpty()) {
+                put("oneOf", exclusiveFields.map { mapOf("required" to listOf(it)) })
+            }
+        },
         "annotations" to mapOf(
             "readOnlyHint" to readOnly, "destructiveHint" to destructive,
             "idempotentHint" to idempotent, "openWorldHint" to openWorld,
@@ -61,8 +68,8 @@ object McpToolCatalog {
         "account_id" to (identifier + mapOf("description" to "Account identifier returned by accounts.list.")),
     )
     private val key = account + mapOf(
-        "folder_id" to (decimal + mapOf("description" to "Local folder ID in this account, as a decimal string.")),
-        "message_id" to (decimal + mapOf("description" to "Local message ID in this folder, as a decimal string.")),
+        "folder_id" to (decimal + mapOf("description" to "Source folder_id from messages.search for this message, or from folders.list for folder actions. Decimal string.")),
+        "message_id" to (decimal + mapOf("description" to "Message ID from messages.search. Keep its account_id and folder_id together. Decimal string.")),
     )
     private val version = string(64, "Opaque revision from the corresponding read result.") + mapOf("pattern" to "^[0-9a-f]{64}$")
     private val attachmentSelection = mapOf("attachment_index" to integer(0, MailAttachmentLimits.MAX_INDEX))
@@ -81,14 +88,14 @@ object McpToolCatalog {
         name: String, description: String, fields: Map<String, Map<String, Any?>>,
         required: Set<String>, capability: Capability? = null, bootstrap: Boolean = false,
         readOnly: Boolean = true, destructive: Boolean = false, idempotent: Boolean = readOnly,
-        openWorld: Boolean = false,
+        openWorld: Boolean = false, exclusiveFields: List<String> = emptyList(),
     ) = McpToolDefinition(
-        name, capability, bootstrap, fields, required, description, readOnly, destructive, idempotent, openWorld,
+        name, capability, bootstrap, fields, required, description, readOnly, destructive, idempotent, openWorld, exclusiveFields,
     )
     private fun mail(
         name: String, description: String, fields: Map<String, Map<String, Any?>>,
         required: Set<String>, capability: Capability = Capability.READ,
-        destructive: Boolean = false,
+        destructive: Boolean = false, exclusiveFields: List<String> = emptyList(),
         openWorld: Boolean = capability !in setOf(Capability.READ, Capability.APPLICATION),
     ) = tool(
         name, description, connection + fields,
@@ -96,7 +103,7 @@ object McpToolCatalog {
         capability, readOnly = capability == Capability.READ, destructive = destructive,
         // Only reads claim protocol-level idempotence. Writes also require durable operation IDs.
         idempotent = capability == Capability.READ,
-        openWorld = openWorld,
+        openWorld = openWorld, exclusiveFields = exclusiveFields,
     )
     val entries: List<McpToolDefinition> = listOf(
         tool("connection.request", "Start a new session for an approved Android app. Keep the returned request_id and proof for connection.claim.", mapOf("label" to string(80)),
@@ -128,7 +135,7 @@ object McpToolCatalog {
         mail("accounts.sync", "Queue inbound synchronization for one approved account’s visible, sync-enabled remote folders. " +
             "A receipt of accepted means queued. Retry with the same operation_id. Use accounts.list and a separate operation per account for a unified refresh.",
             account, account.keys, Capability.APPLICATION, openWorld = true),
-        mail("folders.list", "List remote and local folders for one account in stable ID order. Continue with next_offset.", account + page, account.keys),
+        mail("folders.list", "List folder_id, name, type, configured_roles, is_local_only and unread for one account. Use configured_roles to find the account’s Inbox, Trash, Spam or Archive even with custom names. Pass next_offset as offset until null.", account + page, account.keys),
         mail("folders.get_settings", "Return one folder’s supported boolean settings and revision for folders.set_setting.",
             account + mapOf("folder_id" to decimal), account.keys + "folder_id"),
         mail("folders.set_setting", "Change one boolean folder setting using the revision from folders.get_settings. Poll for saved or unchanged and the committed revision.",
@@ -183,16 +190,18 @@ object McpToolCatalog {
         mail("messages.set_flag", "Set read/unread or starred/unstarred on one message. True sets the selected flag and false clears it. The receipt confirms local queueing.",
             key + mapOf("flag" to choice("read", "starred"), "value" to mapOf("type" to "boolean")),
             key.keys + setOf("flag", "value"), Capability.MESSAGE_MODIFY),
-        mail("messages.move", "Move one message to an eligible folder in the same account. Use dedicated archive or trash actions for those destinations. Requires provider move support.",
-            key + mapOf("destination_folder_id" to decimal), key.keys + "destination_folder_id",
-            Capability.MESSAGE_MODIFY, destructive = true),
-        mail("messages.copy", "Copy one message to an eligible remote folder in the same account, retaining the source. Requires provider copy support.",
+        mail("messages.move", "Move a message within its account. Supply exactly one destination: destination_role for a configured folder or destination_folder_id from folders.list. To recover from Spam or Trash, search that folder for the current message key and move it to inbox or its original folder.",
+            key + mapOf("destination_folder_id" to decimal,
+                "destination_role" to choice(*FolderRole.entries.filter { it != FolderRole.OUTBOX }.map { it.name.lowercase() }.toTypedArray())),
+            key.keys, Capability.MESSAGE_MODIFY, destructive = true,
+            exclusiveFields = listOf("destination_folder_id", "destination_role")),
+        mail("messages.copy", "Copy one message to an eligible remote folder in the same account, retaining the source. Use destination_folder_id from folders.list. Requires provider copy support.",
             key + mapOf("destination_folder_id" to decimal), key.keys + "destination_folder_id",
             Capability.MESSAGE_MODIFY),
-        mail("messages.spam", "Move one message to the account’s configured Spam folder. Requires provider move support.",
+        mail("messages.spam", "Move one message to the account’s configured Spam folder. To undo, search Spam for the current message key and use messages.move. Requires provider move support.",
             key, key.keys, Capability.MESSAGE_MODIFY, destructive = true),
         mail("messages.archive", "Move one message to the account’s configured Archive folder. Requires provider move support.", key, key.keys, Capability.MESSAGE_MODIFY, destructive = true),
-        mail("messages.trash", "Move one message to the account’s configured Trash folder. Rejects actions that would permanently delete the message.", key, key.keys, Capability.TRASH, destructive = true),
+        mail("messages.trash", "Move one message to the account’s configured Trash folder. To restore it, search Trash for its current message key and use messages.move.", key, key.keys, Capability.TRASH, destructive = true),
         mail("messages.delete_permanently", "Permanently delete a message already in the account’s configured Trash folder. The mail engine handles any server effects.", key, key.keys,
             Capability.PERMANENT_DELETE, destructive = true),
         mail("drafts.create_from_message", "Save a reply, reply-all or forward draft from a fully downloaded message at the version returned by messages.read.",

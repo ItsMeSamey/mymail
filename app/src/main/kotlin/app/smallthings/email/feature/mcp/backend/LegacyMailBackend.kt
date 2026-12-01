@@ -15,6 +15,8 @@ import app.smallthings.email.core.common.mail.Flag
 import app.smallthings.email.feature.mail.folder.FolderRole
 import app.smallthings.email.legacy.search.configuredFolderId
 import app.smallthings.email.legacy.controller.MessagingController
+import app.smallthings.email.feature.mail.folder.FolderRole
+import app.smallthings.email.legacy.search.configuredFolderId
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.mail.FolderType
 import app.smallthings.email.legacy.mail.Message
@@ -72,8 +74,14 @@ class LegacyMailBackend(
     override suspend fun listFolders(access: MailAccess, accountId: String): List<MailFolder> = io {
         val account = account(access, accountId)
         val store = stores.getMessageStore(account.id)
+        val configuredRoles = FolderRole.entries.mapNotNull { role ->
+            account.configuredFolderId(role)?.let { folderId -> folderId to role.name.lowercase(Locale.ROOT) }
+        }.groupBy({ it.first }, { it.second })
         store.getFolders(excludeLocalOnly = false) { folder ->
-            MailFolder(folder.id, folder.name, folder.type.name, store.getUnreadMessageCount(folder.id))
+            MailFolder(
+                folder.id, folder.name, folder.type.name, store.getUnreadMessageCount(folder.id),
+                configuredRoles[folder.id].orEmpty(), folder.isLocalOnly,
+            )
         }
     }
 

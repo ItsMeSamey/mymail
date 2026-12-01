@@ -30,6 +30,13 @@ Use `tools/list` and its cursor to discover the current schemas. Supply a stable
 - `navigation.open` requests a foreground destination, including a specific message or reply editor. Use `navigation.open` with `screen="folder_settings"`, `account_id`, and `folder_id` to open settings for one folder. A successful dispatch reports `launch_requested`. Android can require the app to be in the foreground before dispatch.
 - `messages.set_reader_format` selects `plain` or `html` for the specified account, folder and message in an already open, idle foreground reader. It changes that reader session only. Check `result.delivery` for `format_requested` or `unchanged`. A request can require local format preparation before the body changes.
 
+## Move, trash and recover mail
+
+1. Choose the intended `account_id` from `accounts.list`. Call `messages.search` with that account, an optional source `folder_id`, and a query. Keep the chosen row’s `account_id`, `folder_id` and `message_id` together. Save its original folder ID if you plan to move it back.
+2. To move to a standard destination, call `messages.move` with those three IDs, the connection token, a new operation ID, and one `destination_role` such as `"trash"` or `"inbox"`. For a named folder, use `destination_folder_id` instead. Find its ID in `folders.list` for the same account, passing each `next_offset` as `offset` until null. Rows report the stored `type`, account-assigned `configured_roles`, and `is_local_only`. A custom-named folder can have several roles or none.
+3. The `messages.archive`, `messages.spam` and `messages.trash` shortcuts also accept the three message IDs, token and operation ID. Archive applies Mail’s mark-as-read-on-archive behavior. A plain move preserves the existing read flag. Poll `operations.status` with the original token and operation ID. An outer `succeeded` with `result.status` of `queued` confirms local acceptance. An `unchanged` result means the message was already at the destination.
+4. To recover mail from Trash or Spam, find that folder’s ID using `configured_roles`, then search it for the current message. Use its returned key and a fresh operation ID for `messages.move`, choosing `"destination_role": "inbox"` or the saved original folder ID. If several rows match, confirm the intended message. Search the destination to verify the result. Permanent deletion has no recovery action.
+
 ## Feature coverage
 
 | Area | Available over MCP | Current limits |

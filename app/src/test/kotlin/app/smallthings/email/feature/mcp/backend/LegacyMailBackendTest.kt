@@ -156,6 +156,28 @@ class LegacyMailBackendTest {
     }
 
     @Test
+    fun folderDiscoveryKeepsProviderTypeAndReportsConfiguredRolesAndLocalOnly(): Unit = runBlocking {
+        account = account.copy(archiveFolderId = ALTERNATE, spamFolderId = ALTERNATE)
+        fun folder(folderId: Long, label: String, local: Boolean) = mock<FolderDetailsAccessor> {
+            on { id } doReturn folderId
+            on { name } doReturn label
+            on { type } doReturn FolderType.REGULAR
+            on { isLocalOnly } doReturn local
+        }
+        val remote = folder(ALTERNATE, "Filed items", false)
+        val local = folder(99L, "Offline", true)
+        whenever(store.getFolders(eq(false), any<FolderMapper<MailFolder>>())).thenAnswer {
+            val mapper = it.getArgument<FolderMapper<MailFolder>>(1)
+            listOf(mapper.map(remote), mapper.map(local))
+        }
+        val rows = subject.listFolders(access, id).map(MailResultJson::folder)
+        assertEquals(mapOf("folder_id" to ALTERNATE.toString(), "name" to "Filed items", "type" to "regular",
+            "unread" to 0, "configured_roles" to listOf("archive", "spam"), "is_local_only" to false), rows.first())
+        assertEquals(emptyList<String>(), rows.last()["configured_roles"])
+        assertEquals(true, rows.last()["is_local_only"])
+    }
+
+    @Test
     fun threadedCreationRechecksSourceUidBeforeSavingOrEnteringTheGate(): Unit = runBlocking {
         val version = subject.read(access, key).version
         val mutation = MailMutation.CreateFromMessage(key, version, MailComposeMode.REPLY, "answer")

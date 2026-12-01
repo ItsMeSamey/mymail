@@ -22,7 +22,14 @@ data class MailIdentity(val index: Int, val address: MailAddress)
 
 data class MailAccount(val id: String, val name: String, val email: String, val identities: List<MailIdentity>)
 data class MailTarget(val accountName: String, val folderName: String, val subject: String)
-data class MailFolder(val id: Long, val name: String, val type: String, val unread: Int)
+data class MailFolder(
+    val id: Long,
+    val name: String,
+    val type: String,
+    val unread: Int,
+    val configuredRoles: List<String> = emptyList(),
+    val isLocalOnly: Boolean = false,
+)
 data class MailQuery(val folderId: Long? = null, val text: String? = null, val beforeId: Long? = null, val limit: Int = 25)
 data class MailSummary(
     val key: MailKey,
