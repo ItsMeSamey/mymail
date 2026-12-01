@@ -210,7 +210,7 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         whenever(backend.moveMessages(targetServer, "mail/main", listOf("71"))).thenReturn(mapOf("71" to "83"))
 
         val id = accountId.toString()
-        val access = MailAccess(setOf(id))
+        val access = MailAccess(setOf(id), mayMoveToTrash = !namedTarget)
         val mail = LegacyMailBackend(accounts, stores, localStores, controller, MailMimeCodec(userAgent = { null }), Dispatchers.IO)
         val tools = MailToolExecutor(mail)
         var sequence = 0
