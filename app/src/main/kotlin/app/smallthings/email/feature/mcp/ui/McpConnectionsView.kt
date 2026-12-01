@@ -29,12 +29,9 @@ internal class McpConnectionsView(
     private val recoveryTitle = style.text(context.getString(R.string.mcp_uncertain_results), heading = true)
     private val recoveryGroup = style.group()
     private val recoveryRows = linkedMapOf<String, NativeSettingsRow>()
-    private val connectionTitle = style.text(context.getString(R.string.mcp_connections), heading = true)
     private val connectionGroup = style.group()
     private val connectionRows = linkedMapOf<String, NativeSettingsRow>()
     private val empty = style.row(context.getString(R.string.mcp_no_connections), context.getString(R.string.mcp_start_connection))
-    private val brokerTitle = style.text(context.getString(R.string.mcp_connected_apps), heading = true)
-    private val brokerGroup = style.group()
     private val requestRows = linkedMapOf<String, NativeSettingsRow>()
     private val brokerRows = linkedMapOf<String, McpToggle>()
 
@@ -44,9 +41,8 @@ internal class McpConnectionsView(
         addSection(savedTitle, savedGroup)
         addSection(requestTitle, requestGroup)
         addSection(recoveryTitle, recoveryGroup)
-        addSection(connectionTitle, connectionGroup)
+        addView(connectionGroup, LayoutParams(-1, -2).apply { topMargin = style.dp(16) })
         connectionGroup.addMcpRow(empty, divider = false)
-        addSection(brokerTitle, brokerGroup)
     }
 
     private fun addSection(title: View, group: View) {
@@ -127,7 +123,7 @@ internal class McpConnectionsView(
         recoveryGroup.visibility = recoveryTitle.visibility
 
         val showConnections = next.available && !state.loading
-        syncRows(connectionGroup, connectionRows, next.connections.map { it.id })
+        ensureRows(connectionGroup, connectionRows, next.connections.map { it.id })
         val disconnected = context.getString(R.string.mcp_disconnected)
         for (connection in next.connections) {
             val row = connectionRows.getValue(connection.id)
@@ -144,31 +140,44 @@ internal class McpConnectionsView(
                 }
             }
         }
-        connectionTitle.visibility = if (showConnections) VISIBLE else GONE
-        connectionGroup.visibility = connectionTitle.visibility
-        empty.visibility = if (next.connections.isEmpty()) VISIBLE else GONE
+        connectionGroup.visibility = if (showConnections) VISIBLE else GONE
+        empty.visibility = if (next.connections.isEmpty() && next.brokers.isEmpty()) VISIBLE else GONE
 
         val brokerIds = next.brokers.map { it.id }.toSet()
         brokerRows.keys.filter { it !in brokerIds }.forEach { id ->
             val old = brokerRows.remove(id)!!
-            brokerGroup.removeRow(old.view)
+            connectionGroup.removeRow(old.view)
             style.forget(old.view)
         }
-        next.brokers.forEachIndexed { index, broker ->
+        val sessions = next.connections.groupBy { it.brokerGrantId }
+        var index = 0
+        fun place(view: View, nested: Boolean = false) {
+            val params = view.layoutParams as NativeGroupLayout.LayoutParams
+            params.dividerTop = index++ > 0
+            params.marginStart = if (nested) style.dp(16) else 0
+            connectionGroup.pointerContent.bringChildToFront(view)
+        }
+        next.brokers.forEach { broker ->
             val row = brokerRows.getOrPut(broker.id) {
                 style.toggle(broker.broker.label, broker.broker.packageName) { enabled ->
-                    if (!enabled) snapshot.brokers.find { it.id == broker.id }?.let(vm::revokeBroker)
-                }.also { brokerGroup.addMcpRow(it.view) }
+                    val current = vm.snapshots.value
+                    val currentState = vm.state.value
+                    if (!enabled && current.available && !currentState.loading && broker.id !in currentState.busy) {
+                        val displayed = snapshot.brokers.firstOrNull { it.id == broker.id }
+                        if (displayed != null && displayed in current.brokers) vm.revokeBroker(displayed)
+                    }
+                }.also { connectionGroup.addMcpRow(it.view) }
             }
             row.title.setText(broker.broker.label)
             row.detail?.setText(broker.broker.packageName)
-            style.bind(row, true, next.available && broker.id !in state.busy)
-            (row.view.layoutParams as NativeGroupLayout.LayoutParams).dividerTop = index > 0
-            brokerGroup.pointerContent.bringChildToFront(row.view)
+            style.bind(row, true, showConnections && broker.id !in state.busy)
+            place(row.view)
+            sessions[broker.id].orEmpty().forEach { place(connectionRows.getValue(it.id), nested = true) }
         }
-        brokerTitle.visibility = if (showConnections && next.brokers.isNotEmpty()) VISIBLE else GONE
-        brokerGroup.visibility = brokerTitle.visibility
-        brokerGroup.requestLayout()
+        for (connection in next.connections) {
+            if (connection.brokerGrantId !in brokerIds) place(connectionRows.getValue(connection.id))
+        }
+        connectionGroup.requestLayout()
     }
 
     private fun bindSavedPairings(next: McpUiSnapshot, state: McpUiViewState, now: Long) {
@@ -208,18 +217,29 @@ internal class McpConnectionsView(
         rows: MutableMap<String, NativeSettingsRow>,
         keys: List<String>,
     ) {
+        ensureRows(group, rows, keys)
+        keys.forEachIndexed { index, key ->
+            val row = rows.getValue(key)
+            (row.layoutParams as NativeGroupLayout.LayoutParams).dividerTop = index > 0
+            group.pointerContent.bringChildToFront(row)
+        }
+        group.requestLayout()
+    }
+
+    private fun ensureRows(
+        group: NativeGroupLayout,
+        rows: MutableMap<String, NativeSettingsRow>,
+        keys: List<String>,
+    ) {
         val keep = keys.toSet()
         rows.keys.filter { it !in keep }.forEach { key ->
             val old = rows.remove(key)!!
             group.removeRow(old)
             style.forget(old)
         }
-        keys.forEachIndexed { index, key ->
-            val row = rows.getOrPut(key) { style.row("").also { group.addMcpRow(it) } }
-            (row.layoutParams as NativeGroupLayout.LayoutParams).dividerTop = index > 0
-            group.pointerContent.bringChildToFront(row)
+        keys.forEach { key ->
+            rows.getOrPut(key) { style.row("").also { group.addMcpRow(it) } }
         }
-        group.requestLayout()
     }
 
     fun cancelInput() = style.cancelInput()

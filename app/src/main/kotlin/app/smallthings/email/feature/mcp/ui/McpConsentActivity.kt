@@ -28,6 +28,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.inject
 import smallthingz.ui.common.ControlTheme
+import smallthingz.ui.components.NativeDialogEdge
 import smallthingz.ui.components.NativePermissionAppIdentity
 import smallthingz.ui.components.NativePermissionDialog
 import smallthingz.ui.components.createNativeAppAccessPermissionDialog
@@ -79,7 +80,7 @@ internal class McpConsentActivity : BaseActivity(ThemeType.DIALOG) {
         val current = dialog ?: createConsentDialog(state.consent).also {
             dialog = it
             renderConsent(it, state)
-            it.show()
+            it.showAtEdge(NativeDialogEdge.BOTTOM)
             return
         }
         renderConsent(current, state)
@@ -115,7 +116,7 @@ internal class McpConsentActivity : BaseActivity(ThemeType.DIALOG) {
             summary = getString(R.string.mcp_connect_broker, bidi.unicodeWrap(broker.label), bidi.unicodeWrap(email)),
             denyLabel = getText(R.string.mcp_deny),
             allowLabel = getText(R.string.mcp_connect),
-            onDeny = model::dismiss,
+            onDeny = model::deny,
             onAllow = { model.approve(consent) },
             onCancel = model::dismiss,
         )
@@ -157,18 +158,24 @@ internal class McpBrokerConsentViewModel(
 
     private val request = viewModelScope.async(Dispatchers.IO) {
         try {
-            if (localReview) controller.beginBrokerReview(handle) else controller.brokerConsent(handle)?.takeIf { it.nonce == handle }
+            Result.success(if (localReview) controller.beginBrokerReview(handle) else controller.brokerConsent(handle)?.takeIf { it.nonce == handle })
         } catch (cancelled: CancellationException) { throw cancelled }
-        catch (_: Exception) { null }
+        catch (failure: Exception) { Result.failure(failure) }
     }
 
     init {
         viewModelScope.launch {
-            val valid = request.await()
+            val loaded = request.await()
+            val valid = loaded.getOrNull()
             if (mutable.value.finished || mutable.value.busy) return@launch
             val expired = valid != null && valid.expiresAtMillis <= System.currentTimeMillis()
             mutable.update { it.copy(consent = valid, loading = false, expired = expired,
-                notice = if (valid == null) R.string.mcp_stale else if (expired) R.string.mcp_request_expired else null) }
+                notice = when {
+                    loaded.isFailure -> R.string.mcp_unavailable
+                    valid == null -> R.string.mcp_stale
+                    expired -> R.string.mcp_request_expired
+                    else -> null
+                }) }
             if (valid != null && !expired) {
                 delay((valid.expiresAtMillis - System.currentTimeMillis()).coerceAtLeast(0))
                 mutable.update { if (it.finished || it.busy) it else it.copy(expired = true, notice = R.string.mcp_request_expired) }
@@ -187,23 +194,28 @@ internal class McpBrokerConsentViewModel(
         decide(allow = true)
     }
 
-    fun dismiss() {
+    fun deny() {
         if (mutable.value.busy || mutable.value.finished) return
         decide(allow = false)
     }
 
-    private fun decide(allow: Boolean) {
+    fun dismiss() {
+        if (mutable.value.busy || mutable.value.finished) return
+        decide(allow = false, closing = true)
+    }
+
+    private fun decide(allow: Boolean, closing: Boolean = false) {
         mutable.update { it.copy(busy = true, notice = null) }
         viewModelScope.launch {
             val outcome = try {
                 withContext(Dispatchers.IO) {
-                    val consent = request.await() ?: return@withContext McpUiOutcome.STALE
+                    val consent = request.await().getOrThrow() ?: return@withContext McpUiOutcome.STALE
                     if (allow) controller.approveBroker(consent.nonce) else controller.denyBroker(consent.nonce)
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { McpUiOutcome.UNAVAILABLE }
             mutable.update {
-                if (!allow || outcome == McpUiOutcome.APPLIED) {
+                if (closing || outcome == McpUiOutcome.APPLIED || (!allow && outcome == McpUiOutcome.STALE)) {
                     it.copy(busy = false, finished = true, granted = allow && outcome == McpUiOutcome.APPLIED)
                 } else it.copy(busy = false, expired = true, notice = when (outcome) {
                     McpUiOutcome.STALE -> R.string.mcp_stale

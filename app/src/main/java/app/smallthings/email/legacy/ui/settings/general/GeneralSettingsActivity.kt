@@ -24,6 +24,7 @@ import app.smallthings.email.legacy.ui.base.extensions.fragmentTransaction
 import app.smallthings.email.legacy.ui.base.extensions.fragmentTransactionWithBackStack
 import app.smallthings.email.legacy.ui.base.extensions.withRouteMotion
 import app.smallthings.email.legacy.ui.base.toolbar.NativeSearchView
+import app.smallthings.email.feature.mcp.api.McpSettingsNavigation
 import app.smallthings.email.core.featureflag.FeatureFlagProvider
 import app.smallthings.email.core.featureflag.keys.GeneratedFeatureFlagKey
 import org.koin.android.ext.android.inject
@@ -38,6 +39,7 @@ class GeneralSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback 
     private var closingSearch = false
     private var homeSearchPending = false
     private val featureFlagProvider: FeatureFlagProvider by inject()
+    private val mcpSettingsNavigation: McpSettingsNavigation by inject()
     private val history by lazy { SettingsSearchHistory(this) }
     private val searchIndex by lazy {
         var fontsDisabled = false
@@ -165,6 +167,10 @@ class GeneralSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback 
         if (!BuildConfig.FEATURE_DEBUG && (result.screen == DEBUG_ROOT_KEY || result.key in DEBUG_PREFERENCE_KEYS)) return
         if (supportFragmentManager.isStateSaved) return
         history.remember(settingsSearchQuery)
+        if (result.key == SettingsSearchIndex.CONNECTED_APPS) {
+            mcpSettingsNavigation.open(this)
+            return
+        }
         val replaceHomeSearch = homeSearchPending
         homeSearchPending = false
         if (!searchMenuItem.collapseActionView()) {

@@ -44,6 +44,28 @@ class DefaultMcpUiControllerTest {
     }
 
     @Test
+    fun connectedAppChildUsesTheCompleteCallerIdentityWhenAPackageIsReinstalled() = runBlocking {
+        fixture.enable()
+        val connection = fixture.connect()
+        fixture.controller.refresh()
+        val first = fixture.controller.snapshots.value
+        assertEquals(first.brokers.single().id, first.connections.single { it.id == connection.connectionId }.brokerGrantId)
+
+        val replacement = fixture.caller.copy(firstInstallTime = 2, signerDigests = listOf("b".repeat(64)))
+        val oldGrant = fixture.brokers.grantsForLocalUi().single()
+        fixture.brokers.revoke(oldGrant.id, oldGrant.revision)
+        fixture.current.remove(fixture.caller)
+        fixture.current.add(replacement)
+        fixture.brokers.approve(fixture.brokers.request(replacement, "Control").nonce)
+        fixture.controller.refresh()
+        val next = fixture.controller.snapshots.value
+        assertEquals(first.brokers.single().broker.packageName, next.brokers.single().broker.packageName)
+        val history = next.connections.single { it.id == connection.connectionId }
+        assertNull(history.brokerGrantId)
+        assertFalse(history.enabled)
+    }
+
+    @Test
     fun `first broker setup enables access but later broker approval preserves user disable`() = runBlocking {
         val initial = fixture.brokers.request(fixture.caller, "Control")
         assertEquals(McpUiOutcome.APPLIED, fixture.controller.approveBroker(initial.nonce))

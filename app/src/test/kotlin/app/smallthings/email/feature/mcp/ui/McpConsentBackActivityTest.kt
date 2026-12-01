@@ -1,6 +1,8 @@
 package app.smallthings.email.feature.mcp.ui
 
 import android.app.Activity
+import android.content.Intent
+import android.view.Gravity
 import android.os.Looper
 import android.view.ViewGroup
 import androidx.core.view.descendants
@@ -21,6 +23,8 @@ import org.koin.dsl.module
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.robolectric.Robolectric
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.shadows.ShadowDialog
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -34,6 +38,57 @@ import smallthingz.ui.components.NativeToggleRow
 @LooperMode(LooperMode.Mode.PAUSED)
 class McpConsentBackActivityTest : LegacyUiRobolectricTest() {
     @get:Rule val visibleWindow = RobolectricVisibleWindowRule()
+
+    @Test
+    fun loadingUnavailableAndRetryLeadToTheEmptyConnectedAppsList() {
+        val entered = CompletableDeferred<Unit>()
+        val releaseFailure = CompletableDeferred<Unit>()
+        val empty = McpUiSnapshot()
+        val facade = object : McpUiController by mock<McpUiController>() {
+            override val snapshots = MutableStateFlow(McpUiSnapshot(available = false))
+            override suspend fun refresh() {
+                if (entered.complete(Unit)) releaseFailure.await() else snapshots.value = empty
+            }
+        }
+        loadKoinModules(module {
+            single<McpUiController> { facade }
+            single<PushController> { mock() }
+            single<ThemeManager> { mock { on { appThemeResourceId } doReturn R.style.Theme_Email_Light } }
+        })
+        val paused = ShadowChoreographer.isPaused()
+        val delay = ShadowChoreographer.getFrameDelay()
+        try {
+            ShadowChoreographer.setPaused(false)
+            Robolectric.buildActivity(McpSettingsActivity::class.java).use { settings ->
+                settings.setup().visible().windowFocusChanged(true)
+                ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+                ShadowChoreographer.setPaused(true)
+                val host = settings.get()
+                val root = host.window.decorView as ViewGroup
+                fun notice(res: Int) = root.descendants.filterIsInstance<smallthingz.ui.text.view.ParagraphView>()
+                    .any { it.isShown && it.getText().toString() == host.getString(res) }
+                fun retry() = root.descendants.filterIsInstance<smallthingz.ui.components.NativeMaterialButtonView>()
+                    .singleOrNull { it.isShown && it.label.getText().toString() == host.getString(R.string.mcp_reload) }
+                awaitUi { entered.isCompleted && notice(R.string.mcp_loading) }
+                assertNull(retry())
+                captureConnectedApps("loading", host.findViewById(android.R.id.content))
+                releaseFailure.complete(Unit)
+                awaitUi { notice(R.string.mcp_unavailable) && retry()?.isEnabled == true }
+                captureConnectedApps("unavailable", host.findViewById(android.R.id.content))
+                assertTrue(checkNotNull(retry()).performClick())
+                awaitUi { root.descendants.filterIsInstance<NativeSettingsRow>()
+                    .any { it.isShown && it.titleView.text.toString() == host.getString(R.string.mcp_no_connections) } }
+                assertNull(retry())
+                assertFalse(notice(R.string.mcp_unavailable))
+                captureConnectedApps("empty-after-retry", host.findViewById(android.R.id.content))
+                assertEquals(empty, facade.snapshots.value)
+            }
+        } finally {
+            releaseFailure.complete(Unit)
+            ShadowChoreographer.setFrameDelay(delay)
+            ShadowChoreographer.setPaused(paused)
+        }
+    }
 
     @Test
     fun backDuringReviewReturnsToSettingsWithoutConnectingTheSavedApp() {
@@ -115,6 +170,93 @@ class McpConsentBackActivityTest : LegacyUiRobolectricTest() {
             ShadowChoreographer.setFrameDelay(frameDelay)
             ShadowChoreographer.setPaused(paused)
         }
+    }
+
+    @Test
+    fun originalAndStaleTicketsOpenFromTheBottomWithoutGranting() = exerciseBottom(dark = false)
+
+    @Test
+    fun darkLargeBottomConsentRemainsKeyboardReachable() {
+        val originalScale = RuntimeEnvironment.getFontScale()
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            exerciseBottom(dark = true)
+        } finally {
+            RuntimeEnvironment.setFontScale(originalScale)
+        }
+    }
+
+    private fun exerciseBottom(dark: Boolean) {
+        val request = McpUiBrokerConsent("synthetic", McpUiBroker("Example", "example.test.broker"), Long.MAX_VALUE)
+        val facade = object : McpUiController by mock<McpUiController>() {
+            override suspend fun brokerConsent(nonce: String) = when (nonce) {
+                "unavailable" -> error("Synthetic read failure")
+                "expired" -> request.copy(nonce = nonce, expiresAtMillis = 0L)
+                else -> request.takeIf { it.nonce == nonce }
+            }
+            override suspend fun approveBroker(nonce: String): McpUiOutcome = error("Unexpected approval")
+        }
+        loadKoinModules(module {
+            single<McpUiController> { facade }
+            single<PushController> { mock() }
+            single<ThemeManager> { mock {
+                on { appThemeResourceId } doReturn (if (dark) R.style.Theme_Email_Dark else R.style.Theme_Email_Light)
+                on { translucentDialogThemeResourceId } doReturn (if (dark) R.style.Theme_Email_Dark_Dialog_Translucent else R.style.Theme_Email_Light_Dialog_Translucent)
+            } }
+        })
+        for (handle in listOf(request.nonce, "withdrawn", "expired", "unavailable")) {
+            val intent = Intent(RuntimeEnvironment.getApplication(), McpConsentActivity::class.java)
+                .putExtra(McpConsentActivity.EXTRA_BROKER_NONCE, handle)
+            Robolectric.buildActivity(McpConsentActivity::class.java, intent).use { host ->
+                host.setup().visible().windowFocusChanged(true)
+                awaitUi { ShadowDialog.getLatestDialog()?.isShowing == true }
+                val window = checkNotNull(ShadowDialog.getLatestDialog().window)
+                assertEquals(Gravity.BOTTOM, window.attributes.gravity and Gravity.VERTICAL_GRAVITY_MASK)
+                assertTrue(window.attributes.y >= 0)
+                assertEquals("NativePermissionEnterFromBottom",
+                    host.get().resources.getResourceEntryName(window.attributes.windowAnimations))
+                val decor = window.decorView as ViewGroup
+                if (dark) assertEquals(2f, decor.resources.configuration.fontScale, .01f)
+                val action = decor.descendants.first { it.isShown && it.isEnabled && it.isClickable && it.isFocusable }
+                assertTrue(action.requestFocusFromTouch() && action.isFocused)
+                captureConnectedApps("consent-" + (if (dark) "dark-large-" else "light-") + handle, decor)
+            }
+        }
+    }
+
+    @Test
+    fun readFailureIsDistinctFromMissingAndClosingCannotApprove() {
+        val broken = object : McpUiController by mock<McpUiController>() {
+            override suspend fun brokerConsent(nonce: String): McpUiBrokerConsent? = error("Synthetic store unavailable")
+        }
+        val model = McpBrokerConsentViewModel(broken, "synthetic")
+        awaitUi { !model.state.value.loading }
+        assertEquals(R.string.mcp_unavailable, model.state.value.notice)
+        model.dismiss()
+        awaitUi { model.state.value.finished }
+        assertFalse(model.state.value.granted)
+    }
+
+    @Test
+    fun failedExplicitDenialCanRetryTheSameRequest() {
+        val request = McpUiBrokerConsent("synthetic", McpUiBroker("Example", "example.test.broker"), Long.MAX_VALUE)
+        var calls = 0
+        val facade = object : McpUiController by mock<McpUiController>() {
+            override suspend fun brokerConsent(nonce: String) = request.takeIf { it.nonce == nonce }
+            override suspend fun denyBroker(nonce: String): McpUiOutcome {
+                check(nonce == request.nonce)
+                return if (++calls == 1) McpUiOutcome.UNAVAILABLE else McpUiOutcome.APPLIED
+            }
+        }
+        val model = McpBrokerConsentViewModel(facade, request.nonce)
+        awaitUi { !model.state.value.loading }
+        model.deny()
+        awaitUi { model.state.value.notice == R.string.mcp_unavailable }
+        assertFalse(model.state.value.finished)
+        model.deny()
+        awaitUi { model.state.value.finished }
+        assertFalse(model.state.value.granted)
+        assertEquals(2, calls)
     }
 
     private fun awaitUi(condition: () -> Boolean) {

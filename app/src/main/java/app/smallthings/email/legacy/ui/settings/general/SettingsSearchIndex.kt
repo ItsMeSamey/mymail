@@ -56,7 +56,14 @@ internal class SettingsSearchIndex(
 
     private data class Parent(val depth: Int, val title: String?, val screen: String?, val excluded: Boolean)
 
-    private fun read(): List<SettingsSearchEntry> = buildList { readScreen(R.xml.general_settings, emptyList(), this) }
+    private fun read(): List<SettingsSearchEntry> = buildList {
+        readScreen(R.xml.general_settings, emptyList(), this)
+        add(SettingsSearchEntry(
+            key = CONNECTED_APPS, screen = null, title = context.getString(R.string.mcp_connected_apps),
+            summary = null, breadcrumbs = "",
+            entries = listOf(R.string.mcp_agent_access, R.string.mcp_connections).joinToString("ø") { context.getString(it) },
+        ))
+    }
 
     private fun readScreen(@XmlRes xml: Int, ancestors: List<Parent>, results: MutableList<SettingsSearchEntry>) {
         val parents = ancestors.toMutableList()
@@ -118,8 +125,9 @@ internal class SettingsSearchIndex(
         return if (resource != 0) context.getString(resource) else getAttributeValue(namespace, name)
     }
 
-    private companion object {
-        const val ANDROID = "http://schemas.android.com/apk/res/android"
-        const val APP = "http://schemas.android.com/apk/res-auto"
+    companion object {
+        const val CONNECTED_APPS = "mcp_connected_apps"
+        private const val ANDROID = "http://schemas.android.com/apk/res/android"
+        private const val APP = "http://schemas.android.com/apk/res-auto"
     }
 }

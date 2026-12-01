@@ -28,6 +28,8 @@ internal data class McpUiConnection(
     val policy: McpUiPolicy,
     val enabled: Boolean,
     val revoked: Boolean = false,
+    /** Presentation-only link to this installation's current approved grant. */
+    val brokerGrantId: String? = null,
 )
 internal data class McpUiConnectionRequest(
     val id: String,

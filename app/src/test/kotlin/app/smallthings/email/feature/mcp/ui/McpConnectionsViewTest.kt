@@ -48,6 +48,99 @@ class McpConnectionsViewTest {
     @get:Rule val visibleWindow = RobolectricVisibleWindowRule()
 
     @Test
+    fun approvedAppAndItsSessionUseOneListAndOneEmptyState() = exercise {
+        val grant = snapshots.value.brokers.single()
+        val session = connection("session", "Assistant")
+        update(session)
+        val toggle = list.descendants.filterIsInstance<NativeToggleRow>().single { it.isShown }
+        val row = rows(session.name).single()
+        assertSame(toggle.parent, row.parent)
+        assertTrue(row.isFocusable && row.hasAccessibilityClick())
+        update()
+        assertTrue(toggle.isShown)
+        assertTrue(rows(host.getString(R.string.mcp_no_connections)).isEmpty())
+        runBlocking { whenever(controller.revokeBroker(grant.id, grant.revision)).thenReturn(McpUiOutcome.APPLIED) }
+        assertTrue(toggle.performClick())
+        idle()
+        runBlocking { verify(controller).revokeBroker(grant.id, grant.revision) }
+        snapshots.value = snapshots.value.copy(brokers = emptyList())
+        rebind()
+        assertTrue(rows(host.getString(R.string.mcp_no_connections)).single().isShown)
+        assertFalse(toggle.isAttachedToWindow)
+    }
+
+    @Test
+    fun equalAppLabelsUseTheExactGrantAndLeaveUnpairedHistoryReachable() = exercise {
+        val first = snapshots.value.brokers.single()
+        val other = first.copy(id = "replacement", revision = 2)
+        val old = connection("old", "Old client").copy(brokerGrantId = null, revoked = true)
+        val firstSession = connection("first-session", "First client")
+        val otherSession = connection("replacement-session", "Second client").copy(brokerGrantId = other.id)
+        snapshots.value = snapshots.value.copy(brokers = listOf(first, other))
+        update(old, otherSession, firstSession)
+        val firstRow = rows(firstSession.name).single()
+        val secondRow = rows(otherSession.name).single()
+        val history = rows(old.name).single()
+        val parent = firstRow.parent as android.view.ViewGroup
+        val toggles = list.descendants.filterIsInstance<NativeToggleRow>().filter { it.isShown }.toList()
+        assertEquals(2, toggles.size)
+        assertEquals(parent.indexOfChild(toggles[0]) + 1, parent.indexOfChild(firstRow))
+        assertEquals(parent.indexOfChild(toggles[1]) + 1, parent.indexOfChild(secondRow))
+        assertTrue(parent.indexOfChild(history) > parent.indexOfChild(secondRow))
+        assertTrue(firstRow.requestFocusFromTouch())
+        activate(firstRow)
+        assertEquals(firstSession.id, vm.state.value.form?.id)
+        vm.home()
+        activate(history)
+        assertTrue(checkNotNull(vm.state.value.form).revoked)
+        vm.home()
+        snapshots.value = snapshots.value.copy(brokers = listOf(first, other.copy(revision = 3)))
+        val calls = mockingDetails(controller).invocations.size
+        toggles[1].performClick()
+        idle()
+        assertEquals(calls, mockingDetails(controller).invocations.size)
+        rebind()
+        assertSame(secondRow, rows(otherSession.name).single())
+    }
+
+    @Test
+    fun largeTextInLightAndDarkKeepsSessionLabelsAndKeyboardActions() = exercise {
+        val session = connection("current-session", "Accessible assistant")
+        val otherApp = McpUiBroker("Calendar", "example.test.calendar")
+        snapshots.value = snapshots.value.copy(brokers = snapshots.value.brokers +
+            McpUiBrokerGrant("calendar", 1, otherApp))
+        update(session, connection("calendar-session", "Schedule review").copy(broker = otherApp, brokerGrantId = "calendar"))
+        val configuration = android.content.res.Configuration(host.resources.configuration).apply { fontScale = 2f }
+        for ((theme, dark) in listOf(R.style.Theme_Email_Light to false, R.style.Theme_Email_Dark to true)) {
+            val context = android.view.ContextThemeWrapper(host.createConfigurationContext(configuration), theme)
+            val ui = context.reverbUiEnvironment()
+            assertEquals(dark, ui.darkTheme)
+            McpConnectionsView(context, ui, vm) { error("No pending consent") }.use { view ->
+                mount(view)
+                view.background = ui.appearance.backdrops.pageBackground(ui.colors)
+                view.bind(snapshots.value, vm.state.value, ui)
+                idle()
+                captureConnectedApps(if (dark) "dark-large" else "light-large", view)
+                val row = view.descendants.filterIsInstance<NativeSettingsRow>().single {
+                    it.isShown && it.titleView.text.toString() == session.name
+                }
+                assertEquals(2f, row.resources.configuration.fontScale, 0.01f)
+                assertTrue(row.width > 0 && row.titleView.height > 0 && row.detailView.height > 0)
+                assertTrue(row.requestFocusFromTouch() && row.isFocused && row.hasAccessibilityClick())
+                view.bind(snapshots.value, vm.state.value, ui)
+                assertTrue(row.isFocused)
+                assertTrue(session.name in row.accessibleLabel() && session.broker.label in row.accessibleLabel())
+                for (action in listOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP)) {
+                    row.dispatchKeyEvent(android.view.KeyEvent(action, android.view.KeyEvent.KEYCODE_ENTER))
+                }
+                idle()
+                assertEquals(session.id, vm.state.value.form?.id)
+                vm.home()
+            }
+        }
+    }
+
+    @Test
     fun savedPairingShowsReviewAndRemoveWithoutAnotherApprovedToggle() = exercise {
         val app = McpUiBroker("Previously paired", "example.test.saved")
         val grant = McpUiBrokerGrant("paired", 7, app)
@@ -150,7 +243,7 @@ class McpConnectionsViewTest {
     @Test
     fun disconnectRefreshShowsTheCurrentStateAndEmptyListDoesNotRemoveTheBroker() = exercise {
         val none = host.getString(R.string.mcp_no_connections)
-        assertTrue(rows(none).single().isShown)
+        assertTrue(rows(none).isEmpty())
         assertEquals(1, list.descendants.filterIsInstance<NativeToggleRow>().count { it.isShown })
 
         val active = connection("active-1234AAAA", "Assistant")
@@ -222,7 +315,7 @@ class McpConnectionsViewTest {
         assertEquals(settledView, vm.state.value)
         assertEquals(settledSnapshot, snapshots.value)
         assertEquals(controllerCalls, mockingDetails(controller).invocations.size)
-        assertTrue(rows(none).single().isShown)
+        assertTrue(rows(none).isEmpty())
         assertEquals(1, list.descendants.filterIsInstance<NativeToggleRow>().count { it.isShown })
     }
 
@@ -270,7 +363,7 @@ class McpConnectionsViewTest {
         }
 
         fun connection(id: String, name: String) =
-            McpUiConnection(id, 1, name, broker, McpUiPolicy(emptySet(), emptyMap()), enabled = true)
+            McpUiConnection(id, 1, name, broker, McpUiPolicy(emptySet(), emptyMap()), enabled = true, brokerGrantId = "grant")
 
         fun update(vararg connections: McpUiConnection, bind: Boolean = true) {
             snapshots.value = snapshots.value.copy(connections = connections.toList())

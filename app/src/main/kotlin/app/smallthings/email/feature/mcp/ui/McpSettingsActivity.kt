@@ -154,7 +154,7 @@ internal class McpSettingsActivity : BaseActivity() {
 
     private fun render(snapshot: McpUiSnapshot, state: McpUiViewState) {
         val env = environment
-        topBar.bind(env, getString(if (state.form == null) app.smallthings.email.android.R.string.mcp_agent_access
+        topBar.bind(env, getString(if (state.form == null) R.string.mcp_connected_apps
             else R.string.mcp_connection_settings), state.form?.id !in state.busy)
         style.bind(env)
         notice.setTypography(env.appearance.typography[NativeTypographyRole.BODY_MEDIUM], env.textDensity, env.fontResolver)

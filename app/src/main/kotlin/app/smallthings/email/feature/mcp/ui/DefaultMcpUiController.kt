@@ -97,7 +97,7 @@ internal class DefaultMcpUiController(
         engine.denyConnectionLocally(id, expectedRevision)
     }
 
-    override suspend fun beginBrokerReview(selector: String): McpUiBrokerConsent? = readLocal {
+    override suspend fun beginBrokerReview(selector: String): McpUiBrokerConsent? = readLocal(reportFailure = true) {
         val engine = services.engine()
         engine.withBrokerRevocation {
             val choice = services.brokers.availableForLocalUi().find { it.selector == selector }
@@ -109,7 +109,7 @@ internal class DefaultMcpUiController(
         }
     }
 
-    override suspend fun brokerConsent(nonce: String): McpUiBrokerConsent? = readLocal {
+    override suspend fun brokerConsent(nonce: String): McpUiBrokerConsent? = readLocal(reportFailure = true) {
         val ticket = services.brokers.consent(nonce) ?: return@readLocal null
         val identity = services.resolveCaller(ticket.caller) ?: return@readLocal null
         McpUiBrokerConsent(nonce, McpUiBroker(identity.label, identity.packageName), ticket.expiresAt)
@@ -259,6 +259,7 @@ internal class DefaultMcpUiController(
             val (approved, saved) = services.brokers.grantsForLocalUi().filter { it.allowed }.partition {
                 !engine.usesBrokerSessionApproval || engine.hasSessionApproval(it.caller)
             }
+            val approvedIds = approved.associate { it.caller to it.id }
             val choices = services.brokers.availableForLocalUi().mapNotNull { choice ->
                 val identity = services.resolveCaller(choice.caller) ?: return@mapNotNull null
                 if (engine.hasSessionApproval(choice.caller)) return@mapNotNull null
@@ -273,7 +274,7 @@ internal class DefaultMcpUiController(
             val reviewing = pending.map { it.caller }.toSet()
             mutableSnapshots.value = McpUiSnapshot(
                 accounts = accounts,
-                connections = connections.map { connectionUi(it) },
+                connections = connections.map { connectionUi(it, approvedIds[it.caller]) },
                 connectionRequests = engine.connectionRequestsForLocalUi().filter {
                     !engine.usesBrokerSessionApproval && global.enabled && it.state == ConnectionRequestState.PENDING &&
                         it.expiresAt > now() && services.brokers.allowed(it.caller) &&
@@ -339,7 +340,7 @@ internal class DefaultMcpUiController(
         }
     }
 
-    private fun connectionUi(record: ConnectionMetadata) = McpUiConnection(
+    private fun connectionUi(record: ConnectionMetadata, brokerGrantId: String?) = McpUiConnection(
         id = record.id, revision = record.revision, name = record.label, broker = brokerUi(record.caller),
         policy = McpUiPolicy(
             record.policy.accountIds.toSet(),
@@ -349,7 +350,7 @@ internal class DefaultMcpUiController(
         ),
         enabled = !record.revoked && services.brokers.allowed(record.caller) &&
             services.resolveCaller(record.caller) != null,
-        revoked = record.revoked,
+        revoked = record.revoked, brokerGrantId = brokerGrantId,
     )
 
     private fun brokerUi(caller: CallerIdentity): McpUiBroker {
@@ -388,14 +389,15 @@ internal class DefaultMcpUiController(
         }
     }
 
-    private suspend fun <T> readLocal(block: suspend () -> T?): T? = withContext(io) {
+    private suspend fun <T> readLocal(reportFailure: Boolean = false, block: suspend () -> T?): T? = withContext(io) {
         lock.withLock {
             try {
                 block()
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (failure: Exception) {
                 cached = null
+                if (reportFailure) throw failure
                 null
             }
         }

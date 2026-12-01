@@ -151,7 +151,7 @@ class SettingsListFragment : Fragment(), ItemTouchCallback {
             }
 
             addCallback(
-                text = getString(McpR.string.mcp_agent_access),
+                text = getString(McpR.string.mcp_connected_apps),
                 icon = McpR.drawable.mcp_agent_access_icon,
             ) { mcpSettingsNavigation.open(requireContext()) }
 

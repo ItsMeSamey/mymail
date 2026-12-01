@@ -48,6 +48,42 @@ import smallthingz.ui.components.NativeSettingsRow
 @LooperMode(LooperMode.Mode.PAUSED)
 class GeneralSettingsSearchRevealTest : LegacyUiRobolectricTest() {
     @Test
+    fun connectedAppsSearchOpensThePrivateActivityAndPreservesTheQueryForBack() = withExpandedSettingsSearch { activity ->
+        loadKoinModules(module {
+            single<app.smallthings.email.feature.mcp.api.McpSettingsNavigation> {
+                app.smallthings.email.feature.mcp.ui.DefaultMcpSettingsNavigation()
+            }
+        })
+        val toolbar = activity.findViewById<NativeMailToolbar>(R.id.toolbar)
+        val looper = shadowOf(Looper.getMainLooper())
+        var editor: EditText? = null
+        repeat(25) {
+            if (editor == null) {
+                looper.idleFor(Duration.ofMillis(16))
+                editor = toolbar.descendants.filterIsInstance<EditText>().singleOrNull { it.isShown && it.width > 0 }
+            }
+        }
+        checkNotNull(editor) { "The expanded Settings search editor must be visible" }.setText("Connections")
+        assertEquals("Connections", activity.settingsSearchQuery)
+        val results = activity.supportFragmentManager.findFragmentByTag("settings_search") as SettingsSearchFragment
+        var row: NativeSettingsRow? = null
+        repeat(25) {
+            if (row == null) {
+                looper.idleFor(Duration.ofMillis(16))
+                row = (results.requireView() as ViewGroup).descendants.filterIsInstance<NativeSettingsRow>().singleOrNull {
+                    it.isShown && it.getGlobalVisibleRect(Rect()) &&
+                        it.titleView.text.toString() == activity.getString(R.string.mcp_connected_apps)
+                }
+            }
+        }
+        assertTrue(checkNotNull(row) { "The unique Connected apps result must be visible" }.performClick())
+        val intent = checkNotNull(shadowOf(activity).nextStartedActivity)
+        assertEquals(app.smallthings.email.feature.mcp.ui.McpSettingsActivity::class.java.name, intent.component?.className)
+        assertEquals("Connections", activity.settingsSearchQuery)
+        assertTrue(results.isVisible)
+    }
+
+    @Test
     fun submittingSettingsSearchHidesImeAndKeepsTheResultsOpen() = withExpandedSettingsSearch { activity ->
         val toolbar = activity.findViewById<NativeMailToolbar>(R.id.toolbar)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(32))

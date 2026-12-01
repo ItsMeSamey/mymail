@@ -21,6 +21,15 @@ import org.robolectric.annotation.SQLiteMode
 class SettingsSearchIndexTest {
     private val context: Context get() = ApplicationProvider.getApplicationContext()
 
+    @Test fun oldAndNewAppAccessTermsFindOneConnectedAppsDestination() {
+        val release = SettingsSearchIndex(context, debugBuild = false, fontsDisabled = false)
+        val title = context.getString(app.smallthings.email.android.R.string.mcp_connected_apps)
+        val entry = release.entries.single { it.title == title }
+        for (term in listOf("Connected apps", "Connections", "Agent access")) {
+            assertEquals(entry, release.search(term).single { it.key == entry.key })
+        }
+    }
+
     @Test fun releaseIndexExcludesDebugEvenWhenRuntimeTestVariantIsDebug() {
         val release = SettingsSearchIndex(context, debugBuild = false, fontsDisabled = false)
         val debug = SettingsSearchIndex(context, debugBuild = true, fontsDisabled = false)
