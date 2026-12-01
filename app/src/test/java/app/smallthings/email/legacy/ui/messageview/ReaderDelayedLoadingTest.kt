@@ -5107,8 +5107,8 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
             val line = checkNotNull(heading.address.layout)
             val firstHidden = line.getEllipsisStart(0)
             val lastHidden = firstHidden + line.getEllipsisCount(0)
-            assertTrue("Ellipsis must retain mailbox prefix and domain suffix", firstHidden > 0 &&
-                line.getEllipsisCount(0) > 0 && lastHidden < heading.address.length() - 2)
+            assertTrue("Visible mailbox must retain @ and distinguishing domain characters", line.getEllipsisCount(0) == 0 ||
+                firstHidden > heading.address.text.indexOf('@') && lastHidden < heading.address.text.indexOf(".invalid"))
         }
         assertEquals(heading.sender.left, heading.address.left)
         assertTrue(heading.address.top >= heading.sender.bottom)
@@ -5117,7 +5117,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         assertFalse(participants.isClickable || participants.isFocusable)
         assertTrue("Details touch width at ${width}px: ${heading.width}", heading.width >= 48)
         assertTrue("Sender needs space for more than an ellipsis", heading.sender.width >= 48)
-        assertEquals("Delete placement at ${width}px", width != 168,
+        assertEquals("Delete placement at ${width}px", !rtl,
             toolbar.descendants.any { it.id == R.id.delete && it.isShown })
         assertTrue(subject.width > 0 && star.width >= 48)
         val subjectRow = subject.parent as View

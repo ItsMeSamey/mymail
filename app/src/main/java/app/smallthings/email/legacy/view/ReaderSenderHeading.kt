@@ -20,7 +20,8 @@ import kotlin.math.roundToInt
 
 /** Sender presentation for the selected full-screen reader's existing navigation toolbar. */
 internal class ReaderSenderHeading(context: Context, onDetails: OnClickListener) : LinearLayout(context), ToolbarHeadingInk, ToolbarHeadingSpace {
-    override val preferredHeadingWidthDp get() = 72
+    override val preferredHeadingWidthDp: Int
+        get() = maxOf(72, kotlin.math.ceil(largeMailboxWidth() / resources.displayMetrics.density).toInt())
     override val collapsibleActionId get() = R.id.delete
     private var showAvatar = false
     val avatar = NativeContactAvatarView(context).apply {
@@ -66,16 +67,18 @@ internal class ReaderSenderHeading(context: Context, onDetails: OnClickListener)
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val avatarParams = avatar.layoutParams as LayoutParams
-        val mailboxWidth = if (address.visibility == VISIBLE && resources.configuration.fontScale >= 1.5f) {
-            kotlin.math.ceil(address.paint.measureText(address.text.toString())).toInt()
-        } else 0
         val widthWithAvatar = paddingStart + avatarParams.width + avatarParams.marginEnd +
-            maxOf(dp(48), mailboxWidth) + paddingEnd
+            maxOf(dp(48), largeMailboxWidth()) + paddingEnd
         val hasRoom = MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED ||
             MeasureSpec.getSize(widthMeasureSpec) >= widthWithAvatar
         avatar.visibility = if (showAvatar && hasRoom) VISIBLE else GONE
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
+
+    private fun largeMailboxWidth(): Int =
+        if (address.visibility == VISIBLE && resources.configuration.fontScale >= 1.5f) {
+            kotlin.math.ceil(address.paint.measureText(address.text.toString())).toInt()
+        } else 0
 
     override fun setToolbarHeadingInk(color: Int) {
         if (sender.currentTextColor != color) sender.setTextColor(color)
