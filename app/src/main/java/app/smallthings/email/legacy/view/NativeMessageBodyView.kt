@@ -19,7 +19,10 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
     internal var committedPreview: Long? = null
         private set
 
-    fun configure(config: WebViewConfig) = configure(config.useDarkMode, config.textZoom)
+    fun configure(config: WebViewConfig) {
+        setAutoFitWidth(config.autoFitWidth)
+        configure(config.useDarkMode, config.textZoom)
+    }
 
     fun displayPreview(html: String, ready: () -> Unit) {
         retire()
