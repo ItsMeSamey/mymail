@@ -49,23 +49,49 @@ class MailRendererInteractionTest {
     @Test fun lightNativeRunCanSelectCopyAndStillActivateTheInlineLink() = exercise(false, 1f)
     @Test fun darkNativeRunKeepsLoadedImageAltAndWrapsAtDoubleTextSize() = exercise(true, 2f)
 
-    private fun exercise(dark: Boolean, fontScale: Float) {
+    @Test fun nestedItineraryKeepsItsLiveTextLinksAndImageThroughRemeasure() {
+        exercise(false, 1f, nested = true)
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val flags = app.applicationInfo.flags
+        try {
+            app.applicationInfo.flags = flags or android.content.pm.ApplicationInfo.FLAG_SUPPORTS_RTL
+            exercise(true, 2f, nested = true)
+        } finally {
+            app.applicationInfo.flags = flags
+        }
+    }
+
+    private fun exercise(dark: Boolean, fontScale: Float, nested: Boolean = false) {
         Robolectric.buildActivity(Activity::class.java).setup().use { owner ->
             val activity = owner.get()
-            val config = Configuration(activity.resources.configuration).apply { this.fontScale = fontScale }
+            val config = Configuration(activity.resources.configuration).apply {
+                this.fontScale = fontScale
+                if (nested && dark) {
+                    val locale = java.util.Locale.forLanguageTag("ar")
+                    setLocale(locale)
+                    setLayoutDirection(locale)
+                }
+            }
             val context = activity.createConfigurationContext(config)
             val background = if (dark) Color.rgb(21, 22, 28) else Color.WHITE
             val foreground = if (dark) Color.WHITE else Color.rgb(26, 26, 29)
             val view = EmailHtmlView(context)
             activity.setContentView(view)
-            val tree = ViewTree.read(projectedFixture(foreground, background))
+            if (nested && dark) {
+                view.layoutDirection = View.LAYOUT_DIRECTION_RTL
+                assertThat(view.layoutDirection).isEqualTo(View.LAYOUT_DIRECTION_RTL)
+                assertThat(context.resources.configuration.layoutDirection).isEqualTo(View.LAYOUT_DIRECTION_RTL)
+            }
+            val projected = projectedFixture(foreground, background)
+            val tree = ViewTree.read(if (nested) nestedItinerary(projected, foreground, background) else projected)
             val ctor = EmailHtmlView.Document::class.java.getDeclaredConstructor(ViewTree::class.java, Integer.TYPE)
             val doc = ctor.apply { isAccessible = true }.newInstance(tree, 320)
             val target = "https://example.invalid/itinerary"
             val opened = mutableListOf<String>()
             view.setLinkListener { opened += it }
             view.setDocument(doc, emptyMap())
-            fun label() = view.descendants.filterIsInstance<TextView>().single()
+            fun label() = view.descendants.filterIsInstance<TextView>().single { "Tuesday" in it.text }
+            if (nested) layoutItinerary(view, 320)
             assertThat(label().text.toString().contains("Boarding pass")).isTrue()
             val png = ByteArrayOutputStream().use { stream ->
                 val bitmap = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
@@ -82,6 +108,7 @@ class MailRendererInteractionTest {
                 putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, position + 7)
             }
             assertThat(beforeImages.performAccessibilityAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selected)).isTrue()
+            if (nested) layoutItinerary(view, 320)
             // Real image decode has been scheduled by setDocument(). Drain its posted update after selecting.
             finishImageWorker(view)
             assertThat(label()).isSameInstanceAs(beforeImages)
@@ -89,6 +116,15 @@ class MailRendererInteractionTest {
             assertThat(label().selectionEnd).isEqualTo(position + 7)
             view.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
             view.layout(0, 0, 320, view.measuredHeight)
+            if (nested) {
+                val wide = layoutItinerary(view, 320)
+                val narrow = layoutItinerary(view, 240)
+                assertThat(narrow.width() < wide.width() && narrow.height() > wide.height()).isTrue()
+                assertThat(layoutItinerary(view, 320)).isEqualTo(wide)
+                assertThat(label()).isSameInstanceAs(beforeImages)
+                assertThat(label().selectionStart).isEqualTo(position)
+                assertThat(label().selectionEnd).isEqualTo(position + 7)
+            }
             val text = label()
             val contents = text.text as Spanned
             val image = contents.getSpans(0, contents.length, ImageSpan::class.java).single()
@@ -103,7 +139,7 @@ class MailRendererInteractionTest {
             try {
                 bitmap.eraseColor(background)
                 view.draw(Canvas(bitmap))
-                if (frameDir != null) {
+                if (frameDir != null && !nested) {
                     File(frameDir).mkdirs()
                     val name = if (dark) "native-body-dark-2x.png" else "native-body-light.png"
                     File(frameDir, name).outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
@@ -118,7 +154,17 @@ class MailRendererInteractionTest {
             val node = text.createAccessibilityNodeInfo()
             assertThat(node.text.toString().contains("Boarding pass")).isTrue()
             assertThat(node.text.toString().contains("東京")).isTrue()
-            assertThat(text.textSize >= 15f * fontScale).isTrue()
+            if (nested) {
+                // The two fixed itinerary columns plus their authored insets exceed the viewport.
+                // Both normal and enlarged fonts use the same resolved CSS-to-screen fit ratio.
+                val density = view.resources.displayMetrics.density
+                val intrinsic = Math.round(doc.fixedWidthCss * density)
+                assertThat(intrinsic > doc.widthPx).isTrue()
+                val expectedPx = Math.round(16f * fontScale * density * doc.widthPx / intrinsic)
+                assertThat(text.textSize).isEqualTo(expectedPx.toFloat())
+            } else {
+                assertThat(text.textSize >= 15f * fontScale).isTrue()
+            }
             assertThat(text.lineCount > 1).isTrue()
             link.onClick(text)
             assertThat(opened).isEqualTo(listOf(target))
@@ -233,6 +279,66 @@ class MailRendererInteractionTest {
     private fun finishImageWorker(view: EmailHtmlView) {
         worker(view).get(10, TimeUnit.SECONDS)
         shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    /** Two common presentation tables around a real two-column itinerary with a spanning detail row.
+     * The inner body uses the same link, mixed-script text and asynchronous CID as the selected reader. */
+    private fun nestedItinerary(document: ByteArray, ink: Int, paper: Int): ByteArray {
+        val trailer = java.nio.ByteBuffer.wrap(document, 1, 4).int
+        val nodes = ByteArrayOutputStream()
+        DataOutputStream(nodes).use { out ->
+            fun node(kind: Int, children: Int, root: Boolean = false, span: Int = 1, width: Float? = null) {
+                out.writeByte(0x80 or kind)
+                out.writeByte(if (span == 1) 0 else 16)
+                if (span != 1) out.writeByte(span)
+                when {
+                    root -> {
+                        out.write(byteArrayOf(0xff.toByte(), 0xff.toByte(), 0x1f))
+                        out.writeShort(0); out.writeShort(0)
+                        out.writeInt(ink); out.writeInt(paper); out.writeInt(0)
+                        listOf(16f, 400f, Float.NaN, 0f, 0f, 0f, 0f, 2f, 1f, 2f, 1f,
+                            Float.NaN, Float.NaN, 0f).forEach(out::writeFloat)
+                    }
+                    width != null -> {
+                        // Style mask 1 << 14 supplies only the cell's width.
+                        out.write(byteArrayOf(0x80.toByte(), 0x80.toByte(), 1))
+                        out.writeFloat(width)
+                    }
+                    else -> out.writeByte(0)
+                }
+                out.writeShort(children)
+            }
+            fun label(value: String) {
+                val bytes = value.toByteArray()
+                out.writeByte(1); out.writeInt(bytes.size); out.write(bytes)
+            }
+            node(ViewTree.TABLE, 1, root = true)
+            node(ViewTree.TABLE_ROW, 1); node(ViewTree.TABLE_CELL, 1)
+            node(ViewTree.TABLE, 1); node(ViewTree.TABLE_ROW, 1); node(ViewTree.TABLE_CELL, 1)
+            node(ViewTree.TABLE, 2); node(ViewTree.TABLE_ROW, 2)
+            node(ViewTree.TABLE_CELL, 1, width = 145f); label("Date")
+            node(ViewTree.TABLE_CELL, 1, width = 175f); label("Time")
+            node(ViewTree.TABLE_ROW, 1); node(ViewTree.TABLE_CELL, 1, span = 2)
+            out.write(document, 5, trailer - 5)
+        }
+        return ByteArrayOutputStream().also { bytes ->
+            DataOutputStream(bytes).use {
+                it.writeByte(2); it.writeInt(5 + nodes.size()); nodes.writeTo(it)
+                it.write(document, trailer, document.size - trailer)
+            }
+        }.toByteArray()
+    }
+
+    private fun layoutItinerary(view: EmailHtmlView, width: Int): android.graphics.Rect {
+        view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
+        view.layout(0, 0, width, view.measuredHeight)
+        val labels = view.descendants.filterIsInstance<TextView>().toList()
+        assertThat(labels.map { it.text.toString().substringBefore(" ·") }).isEqualTo(listOf("Date", "Time", "Tuesday"))
+        assertThat(labels.all { it.width > 0 && it.height > 0 && it.isTextSelectable }).isTrue()
+        val body = labels.last()
+        val bounds = android.graphics.Rect(0, 0, body.width, body.height)
+        view.offsetDescendantRectToMyCoords(body, bounds)
+        return bounds
     }
 
     private fun projectedFixture(color: Int, background: Int, icons: Int = 1): ByteArray {
