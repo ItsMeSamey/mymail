@@ -3511,6 +3511,37 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
     }
 
     @Test
+    fun registeredSelectedPageMayTakePureProjectionBeforeResumeWhileNeighborsCannot() = exercise(withRetainedPages = true) {
+        val parent = reader.parentFragment as MessageViewContainerFragment
+        val neighbor = parent.childFragmentManager.findFragmentByTag("f71002") as MessageViewFragment
+        val adapter = ReflectionHelpers.getField<Any>(parent, "mountedAdapter")
+        ReflectionHelpers.getField<MessageReaderPager?>(parent, "pager")?.close()
+        ReflectionHelpers.setField(parent, "pager", null)
+        ReflectionHelpers.setField(parent, "isActive", true)
+        ReflectionHelpers.setField(adapter, "mailbox", MessageReaderMailbox(listOf(
+            MessageReaderPage(reference, 71001), MessageReaderPage(neighbor.messageReference, 71002),
+        )))
+        val generation = app.smallthings.email.compat.html.cleaner.ReaderHtmlCache.shared.currentGeneration()
+        val window = checkNotNull(host.window.decorView.windowToken)
+        val body = decodedBody(html = "<p>Offline receipt</p>")
+        val selection = mock<app.smallthings.email.legacy.activity.SelectedReaderBody>()
+        whenever(selection.deliveredToPage(body)).thenReturn(true)
+        val theme = SelectedReaderTheme(reference, generation, null)
+        theme.capture(host, window, original = false)
+        theme.prepare(body)
+        ReflectionHelpers.setField(parent, "selectedPreparation", reference to app.smallthings.email.legacy.activity.SelectedReaderPreparation())
+        ReflectionHelpers.setField(parent, "selectedDecodeOwner", selection)
+        ReflectionHelpers.setField(parent, "selectedTheme", theme)
+        assertFalse(reader.isResumed)
+        assertFalse(neighbor.isResumed)
+        assertNull(parent.takeSelectedTheme(neighbor, body, window, account))
+        assertNull(parent.takeSelectedTheme(reader, body, android.os.Binder(), account))
+        assertNull(parent.takeSelectedTheme(reader, decodedBody(), window, account))
+        assertSame(body.text, checkNotNull(parent.takeSelectedTheme(reader, body, window, account)).source)
+        assertNull(parent.takeSelectedTheme(reader, body, window, account))
+    }
+
+    @Test
     fun bindingBeforeResumeOffersOnlyItsDecodedInfoForPureProjection() = exercise {
         startReader()
         callbacks.onMessageDataLoadFinished(localMessage)
