@@ -14,6 +14,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import app.smallthings.email.core.ui.navigation.NativeRouteMotion
 import app.smallthings.email.core.ui.theme.manager.ThemeManager
+import app.smallthings.email.legacy.view.NativeMessageBodyView
 import app.smallthings.email.legacy.LegacyUiRobolectricTest
 import app.smallthings.email.legacy.ReaderTestApp
 import app.smallthings.email.legacy.activity.MessageHomeActivity.DisplayMode
@@ -41,6 +42,8 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
         var windowLifecycle: Lifecycle? = null
         override val lifecycle: Lifecycle get() = windowLifecycle ?: super.lifecycle
         override val isDrawerEnabled = false
+        fun stopHome() = super.onStop()
+        fun resumeHome() = super.onPostResume()
     }
 
     class NonReaderHost : BaseActivity() {
@@ -144,7 +147,122 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
         assertTrue(home.queueIfIdle())
     }
 
-    @Suppress("DEPRECATION")
+    @Test fun stoppingHomeDropsOnlyTheIdleRendererAndAllowsTheForegroundListToWarmAgain() =
+        lifecycleFixture { home, pool, controller ->
+            val selected = pool.acquire(home)
+            pool.warmForSwipe()
+            val spare = checkNotNull(home.spare(pool))
+            assertNotSame(selected, spare)
+            controller.pause()
+            assertSame(spare, home.spare(pool))
+            controller.stop()
+            home.stopHome()
+            assertFalse(pool.hasReady)
+            assertNull(home.spare(pool))
+            val late = pool.acquire(home)
+            pool.release(late)
+            pool.warm()
+            assertNull(home.spare(pool))
+            controller.restart().start().resume().windowFocusChanged(true)
+            home.resumeHome()
+            assertTrue(home.preDrawQueuesWarmup())
+            home.drainQueuedWarmup()
+            val next = checkNotNull(home.spare(pool))
+            assertNotSame(spare, next)
+            assertSame(next, pool.acquire(home))
+            pool.release(next)
+            pool.release(selected)
+        }
+
+    @Test fun stoppingHomeRetiresAnAlreadyReturnedSpareAndRejectsADuplicateReturn() =
+        lifecycleFixture { home, pool, controller ->
+            val renderer = pool.acquire(home)
+            pool.release(renderer)
+            assertSame(renderer, home.spare(pool))
+            controller.pause().stop()
+            home.stopHome()
+            pool.release(renderer)
+            assertNull(home.spare(pool))
+            assertFalse(pool.hasReady)
+        }
+
+    @Test fun aLateSelectedBindCannotRepopulateATrimmedStoppedHome() =
+        lifecycleFixture { home, pool, controller ->
+            controller.pause().stop()
+            home.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
+            val late = pool.acquire(home)
+            late.displayHtmlContent("<p>Late</p>", true, null, null) {}
+            pool.release(late)
+            assertNull(ReflectionHelpers.getField<Any?>(late, "message"))
+            assertNull(home.spare(pool))
+        }
+
+    @Test fun stoppingSelectedReaderKeepsItsOneShotSwipeSpareForTheReturn() =
+        lifecycleFixture { home, pool, controller ->
+            home.setMode(DisplayMode.MESSAGE_VIEW)
+            val selected = pool.acquire(home)
+            val reader = home.mockSwipeReader()
+            home.requestReaderSwipeSpare(reader)
+            assertTrue(home.queueIfIdle())
+            home.drainQueuedWarmup()
+            val spare = checkNotNull(home.spare(pool))
+            controller.pause().stop()
+            home.stopHome()
+            assertTrue(pool.hasReady)
+            controller.restart().start().resume()
+            assertSame(spare, pool.acquireReady(home))
+            pool.release(spare)
+            pool.release(selected)
+        }
+
+    @Test fun retainedSplitReaderObeysMemoryPressureWhileHomeIsStopped() =
+        lifecycleFixture { home, pool, controller ->
+            home.setMode(DisplayMode.SPLIT_VIEW)
+            home.mockSwipeReader()
+            val selected = pool.acquire(home)
+            pool.warm()
+            val spare = checkNotNull(home.spare(pool))
+            controller.pause().stop()
+            home.stopHome()
+            assertSame(spare, home.spare(pool))
+            home.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
+            assertNull(home.spare(pool))
+            pool.release(selected)
+            assertNull(home.spare(pool))
+        }
+
+    @Test fun systemUiHiddenKeepsTheSelectedDocumentAndRetiresOnlyItsSpare() =
+        lifecycleFixture { home, pool, controller ->
+            home.setMode(DisplayMode.MESSAGE_VIEW)
+            home.mockSwipeReader()
+            val window = controller.get()
+            val page = android.widget.FrameLayout(window)
+            val selected = pool.acquire(home)
+            page.addView(selected)
+            selected.displayHtmlContent("<p>Local lifecycle fixture</p>", true, null, null) {}
+            val request = checkNotNull(ReflectionHelpers.getField<Any?>(selected, "message"))
+            pool.warm()
+            assertTrue(pool.hasReady)
+            home.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
+            assertNull(home.spare(pool))
+            assertSame(page, selected.parent)
+            assertSame(request, ReflectionHelpers.getField<Any?>(selected, "message"))
+            page.removeView(selected)
+            pool.release(selected)
+        }
+
+    @Test fun stoppingForConfigurationRecreationDropsTheOldReaderSpare() =
+        lifecycleFixture { home, pool, controller ->
+            home.setMode(DisplayMode.MESSAGE_VIEW)
+            home.mockSwipeReader()
+            pool.warm()
+            assertTrue(pool.hasReady)
+            ReflectionHelpers.setField(home, "mChangingConfigurations", true)
+            controller.pause().stop()
+            home.stopHome()
+            assertNull(home.spare(pool))
+        }
+
     @Test fun lowMemoryCancelsQueuedSpareWhileInboxIsStillVisible() = fixture { home, pool ->
         home.setMode(DisplayMode.MESSAGE_LIST)
         assertTrue(home.queueIfIdle())
@@ -277,7 +395,12 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
         }
     }
 
-    private fun fixture(check: (Home, ReaderBodyPool) -> Unit) {
+    private fun fixture(check: (Home, ReaderBodyPool) -> Unit) =
+        lifecycleFixture { home, pool, _ -> check(home, pool) }
+
+    private fun lifecycleFixture(
+        check: (Home, ReaderBodyPool, org.robolectric.android.controller.ActivityController<FragmentActivity>) -> Unit,
+    ) {
         loadKoinModules(module { single<AppLanguageManager> { mock() } })
         Robolectric.buildActivity(FragmentActivity::class.java).setup().visible().use { controller ->
             val owner = controller.get()
@@ -297,17 +420,20 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
             val home = Robolectric.buildActivity(Home::class.java).get()
             home.setTheme(R.style.Theme_Legacy_Test)
             home.windowLifecycle = owner.lifecycle
+            // The split fixture sends Home's real support lifecycle callbacks into the initialized window manager.
+            ReflectionHelpers.setField(home, "mFragments",
+                ReflectionHelpers.getField<androidx.fragment.app.FragmentController>(owner, "mFragments"))
             val inbox = mock<MessageListFragment>()
             whenever(inbox.view).thenReturn(list)
             ReflectionHelpers.setField(home, "messageListFragment", inbox)
             ReflectionHelpers.setField(home, "drawnWarmupList", list)
             ReflectionHelpers.setField(home, "warmupResumed", true)
-            // The async provider has already completed. Exercise the activity's queued SPARE stage.
+            // Exercise the activity's pending native warmup after its list has drawn.
             val state = MessageHomeActivity::class.java.getDeclaredField("readerWarmup").type
             ReflectionHelpers.setField(home, "readerWarmup", state.enumConstants!!.single { (it as Enum<*>).name == "PENDING" })
             val pool = home.readerBodyPool
             try {
-                check(home, pool)
+                check(home, pool, controller)
             } finally {
                 ReflectionHelpers.callInstanceMethod<Unit>(home, "stopObservingReaderWarmup")
                 pool.close()
@@ -319,7 +445,7 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
     private fun Home.reader(fragment: MessageViewContainerFragment?) {
         ReflectionHelpers.setField(this, "messageViewContainerFragment", fragment)
     }
-    private fun Home.spare(pool: ReaderBodyPool): View? = ReflectionHelpers.getField(pool, "spare")
+    private fun Home.spare(pool: ReaderBodyPool): NativeMessageBodyView? = ReflectionHelpers.getField(pool, "spare")
 
     private fun Home.queueIfIdle(): Boolean {
         ReflectionHelpers.callInstanceMethod<Unit>(this, "queueReaderWarmupIfIdle")

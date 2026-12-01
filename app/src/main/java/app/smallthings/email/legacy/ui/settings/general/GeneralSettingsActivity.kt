@@ -230,6 +230,14 @@ class GeneralSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback 
         return super.onOptionsItemSelected(item)
     }
 
+    internal fun openStorageCategory(category: StorageCategory, group: StorageItem? = null): Boolean {
+        if (supportFragmentManager.isStateSaved) return false
+        fragmentTransactionWithBackStack {
+            replace(R.id.generalSettingsContainer, StorageCategoryFragment.create(category, group))
+        }
+        return true
+    }
+
     override fun onPreferenceStartScreen(caller: PreferenceFragmentCompat, preferenceScreen: PreferenceScreen): Boolean {
         if (!BuildConfig.FEATURE_DEBUG && preferenceScreen.key == DEBUG_ROOT_KEY) return true
         fragmentTransactionWithBackStack {

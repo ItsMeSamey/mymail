@@ -8,6 +8,7 @@ import app.smallthings.email.core.preference.display.miscSettings.DefaultDisplay
 import app.smallthings.email.core.preference.display.visualSettings.DefaultDisplayVisualSettingsPreferenceManager
 import app.smallthings.email.core.preference.display.visualSettings.message.list.DefaultMessageListPreferencesManager
 import app.smallthings.email.core.preference.interaction.DefaultInteractionSettingsPreferenceManager
+import app.smallthings.email.core.preference.network.StorageLimitKey
 import app.smallthings.email.core.preference.network.DefaultNetworkSettingsPreferenceManager
 import app.smallthings.email.core.preference.notification.DefaultNotificationPreferenceManager
 import app.smallthings.email.core.preference.privacy.DefaultPrivacySettingsPreferenceManager
@@ -188,6 +189,27 @@ class PendingPreferenceWritesTest {
         testScheduler.runCurrent()
         assertEquals("16", storage.values["remoteImageCacheSizeMiB"])
         assertEquals(16, manager().getConfig().remoteImageCacheSizeMiB)
+    }
+
+    @Test
+    fun storageTargetsDefaultOffAndMergeConcurrentChangesAcrossRestart() = runTest {
+        val attachments = StorageLimitKey.ATTACHMENTS
+        val offline = StorageLimitKey.OFFLINE_MESSAGES
+        val storage = TestStorage(mapOf(attachments.key to "999"))
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        fun manager() = DefaultNetworkSettingsPreferenceManager(
+            TestLogger(), storage, dispatcher, this, DefaultPreferenceChangeBroker(),
+        )
+        val owner = manager()
+        val original = owner.getConfig()
+        assertEquals(0, original.storageLimits.value(attachments))
+        owner.saveChanges(original, original.copy(storageLimits = original.storageLimits.withValue(attachments, 64)))
+        owner.saveChanges(original, original.copy(storageLimits = original.storageLimits.withValue(offline, 4096)))
+        testScheduler.runCurrent()
+        val restored = manager().getConfig().storageLimits
+        assertEquals(64, restored.value(attachments))
+        assertEquals(4096, restored.value(offline))
+        assertEquals(0, restored.value(StorageLimitKey.MAIL_DATABASES))
     }
 
     private fun PendingPreferenceWrites.edit(key: String, value: String?) {

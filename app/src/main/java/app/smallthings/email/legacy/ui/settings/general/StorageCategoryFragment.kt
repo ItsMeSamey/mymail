@@ -1,0 +1,418 @@
+package app.smallthings.email.legacy.ui.settings.general
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.DialogInterface
+import android.os.Bundle
+import android.view.View
+import android.view.ViewTreeObserver
+import androidx.activity.OnBackPressedCallback
+import androidx.core.os.bundleOf
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.preference.CheckBoxPreference
+import androidx.preference.Preference
+import androidx.preference.PreferenceCategory
+import androidx.preference.PreferenceFragmentCompat
+import androidx.preference.PreferenceGroup
+import androidx.preference.PreferenceGroupAdapter
+import androidx.preference.PreferenceScreen
+import androidx.preference.PreferenceViewHolder
+import androidx.recyclerview.widget.RecyclerView
+import app.smallthings.email.android.R
+import app.smallthings.email.core.preference.network.NetworkSettingsPreferenceManager
+import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
+import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.legacy.fragment.NativeLegacyDialogSheet
+import app.smallthings.email.legacy.view.ReaderImageStore
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+import org.koin.android.ext.android.inject
+
+class StorageCategoryFragment : PreferenceFragmentCompat() {
+    private val manager: LocalStorageManager by inject()
+    private val settings: GeneralSettingsDataStore by inject()
+    private val network: NetworkSettingsPreferenceManager by inject()
+    private val model by lazy { ViewModelProvider(this)[StorageCategoryModel::class.java] }
+    private val category by lazy { StorageCategory.valueOf(requireNotNull(requireArguments().getString(CATEGORY))) }
+    private val groupId get() = requireArguments().getString(GROUP_ID)
+    private var dropdown: ReverbDropdownOwner? = null
+    private var sheet: NativeLegacyDialogSheet? = null
+    private lateinit var usage: Preference
+    private lateinit var policy: ReverbDropdownPreference
+    private lateinit var policyNote: Preference
+    private lateinit var feedback: Preference
+    private lateinit var selection: Preference
+    private lateinit var remove: Preference
+    private lateinit var items: PreferenceCategory
+    private lateinit var status: Preference
+    private lateinit var paging: Preference
+    private val itemRows = mutableMapOf<String, StorageItemPreference>()
+    private var lastItems: List<StorageItem>? = null
+    private var lastSelecting = false
+    private var lastSelection = emptySet<String>()
+    private var lastRemoving = false
+    private var lastRemoval: RemovalResult? = null
+    private val back = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = leaveSelection()
+    }
+
+    override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
+        val screen = preferenceManager.createPreferenceScreen(requireContext())
+        preferenceScreen = screen
+        usage = screen.row("storage_detail_usage", getString(R.string.storage_usage_label))
+        val explanation = when (groupId) {
+            null -> category.explanationRes
+            ProtectedStorageFiles.CACHE -> R.string.storage_cache_group_explanation
+            else -> R.string.storage_group_explanation
+        }
+        screen.row("storage_detail_description", getString(explanation))
+        policyNote = screen.row("storage_detail_policy_info", "")
+        val options = category.choices(requireContext())
+        policy = ReverbDropdownPreference(requireContext()).apply {
+            key = category.policyKey
+            isPersistent = false
+            title = getString(category.policyLabel)
+            entries = options.map { requireContext().limitLabel(it) }.toTypedArray()
+            entryValues = options.map { it.toString() }.toTypedArray()
+            setOnPreferenceChangeListener { _, value ->
+                if (isResumed) changePolicy(value as String)
+                // Rebind from the settings owner, including after failed admission.
+                false
+            }
+            screen.addPreference(this)
+        }
+        feedback = screen.row("storage_detail_feedback", "").apply { isVisible = false }
+        screen.row("storage_detail_refresh", getString(R.string.email_storage_refresh)) { load() }
+        selection = screen.row("storage_detail_select", getString(R.string.storage_select)) {
+            if (model.state.value.selecting) leaveSelection() else model.select()
+        }
+        remove = screen.row("storage_detail_remove", getString(R.string.storage_remove)) { confirmRemoval() }
+        items = ReverbPreferenceCategory(requireContext()).apply {
+            key = "storage_detail_items"
+            title = getString(R.string.storage_files)
+            screen.addPreference(this)
+        }
+        status = screen.row("storage_detail_status", "")
+        paging = screen.row("storage_detail_page", getString(R.string.storage_more)) {
+            val state = model.state.value
+            load(more = if (state.listFailed) state.failedMore else state.next != null && !state.usageFailed)
+        }
+        itemRows.clear()
+        lastItems = null
+        render(model.state.value)
+    }
+
+    private fun PreferenceGroup.row(id: String, label: String, action: (() -> Unit)? = null): ReverbActionPreference =
+        ReverbActionPreference(requireContext()).also { row ->
+            row.key = id
+            row.isPersistent = false
+            row.title = label
+            row.isSelectable = action != null
+            if (action != null) row.setOnPreferenceClickListener { if (isResumed) action()
+                true }
+            addPreference(row)
+        }
+
+    @SuppressLint("RestrictedApi")
+    override fun onCreateAdapter(preferenceScreen: PreferenceScreen): RecyclerView.Adapter<*> =
+        object : PreferenceGroupAdapter(preferenceScreen) {
+            override fun onBindViewHolder(holder: PreferenceViewHolder, position: Int) {
+                bindReverbDropdownOwner(holder, dropdown)
+                super.onBindViewHolder(holder, position)
+                val item = getItem(position)
+                val first = position == 0 || getItem(position - 1)?.parent !== item?.parent || getItem(position - 1) is PreferenceCategory
+                val last = position + 1 == itemCount || getItem(position + 1)?.parent !== item?.parent || getItem(position + 1) is PreferenceCategory
+                bindNativePreferenceEdges(holder, first, last)
+            }
+
+            override fun onViewRecycled(holder: PreferenceViewHolder) {
+                holder.releaseCachedPreferenceDropdown()
+                super.onViewRecycled(holder)
+            }
+        }
+
+    override fun onDisplayPreferenceDialog(preference: Preference) {
+        if (preference !== policy) super.onDisplayPreferenceDialog(preference)
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        val owner = viewLifecycleOwner
+        dropdown = ReverbDropdownOwner(view) { owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }
+        super.onViewCreated(view, savedInstanceState)
+        // Loading and selection replace several rows together. Keep their text at final positions.
+        listView.itemAnimator = null
+        val ui = requireContext().reverbUiEnvironment()
+        view.background = ui.appearance.backdrops.pageBackground(ui.colors)
+        activity?.title = requireArguments().getString(GROUP_TITLE) ?: getString(category.titleRes)
+        requireActivity().onBackPressedDispatcher.addCallback(owner, back)
+        owner.lifecycleScope.launch {
+            owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch { model.state.collectLatest { state -> waitForClosedMenu(); render(state) } }
+                launch { network.getConfigFlow().collectLatest { waitForClosedMenu(); bindPolicy() } }
+            }
+        }
+        val images = ReaderImageStore.from(requireContext().applicationContext).cacheRevisions
+        owner.lifecycleScope.launch {
+            owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                combine(images, StorageQuotaMaintenance.revisions) { image, mail -> image to mail }.collect {
+                    if (!model.state.value.selecting) load()
+                }
+            }
+        }
+    }
+
+    private fun load(more: Boolean = false) = model.load(manager, category, more, groupId)
+
+    private fun leaveSelection() {
+        if (model.state.value.removing) return
+        model.cancelSelection()
+        load()
+    }
+
+    private fun bindPolicy() {
+        policy.isVisible = groupId == null
+        policyNote.isVisible = groupId == null
+        if (groupId != null) return
+        val raw = settings.getString(category.policyKey, null)
+        policy.value = raw
+        val current = raw?.toIntOrNull()
+        val bytes = model.state.value.usage?.categories?.get(category)
+        val ctx = requireContext()
+        val explanation = when {
+            category.warningOnly -> getString(R.string.storage_warning_explanation)
+            category.targetsCopies -> getString(R.string.storage_target_explanation)
+            else -> null
+        }
+        policyNote.title = current?.let { ctx.storagePolicy(category, it, bytes) } ?: getString(R.string.email_storage_unavailable)
+        policyNote.summary = explanation
+    }
+
+    /** The wheel publishes its choice before it removes its overlay. Keep the anchor and its siblings
+     * in place until the menu has closed and Android has finished the corresponding layout pass. */
+    private suspend fun waitForClosedMenu() {
+        val menu = dropdown ?: return
+        if (!menu.isExpanded) return
+        val root = requireView()
+        suspendCancellableCoroutine { continuation ->
+            val tree = root.viewTreeObserver
+            val listener = object : ViewTreeObserver.OnGlobalLayoutListener {
+                override fun onGlobalLayout() {
+                    if (menu.isExpanded) return
+                    if (tree.isAlive) tree.removeOnGlobalLayoutListener(this)
+                    root.post { if (continuation.isActive) continuation.resume(Unit) }
+                }
+            }
+            tree.addOnGlobalLayoutListener(listener)
+            continuation.invokeOnCancellation { if (tree.isAlive) tree.removeOnGlobalLayoutListener(listener) }
+        }
+    }
+
+    private fun changePolicy(value: String) {
+        val accepted = try {
+            if (settings.getString(category.policyKey, null) == policy.value) {
+                settings.putString(category.policyKey, value)
+                settings.getString(category.policyKey, null) == value
+            } else false
+        } catch (_: Exception) {
+            false
+        }
+        viewLifecycleOwner.lifecycleScope.launch {
+            waitForClosedMenu()
+            bindPolicy()
+            val message = if (accepted) getString(R.string.storage_setting_applied, getString(category.policyLabel),
+                requireContext().limitLabel(value.toInt())) else getString(R.string.storage_setting_failed)
+            showFeedback(message)
+            load()
+        }
+    }
+
+    private fun showFeedback(message: String) {
+        feedback.title = message
+        feedback.isVisible = true
+        view?.announceForAccessibility(message)
+    }
+
+    private fun render(state: StorageCategoryState) {
+        val context = requireContext()
+        val bytes = if (groupId == null) state.usage?.categories?.get(category) else state.group?.bytes
+        val eligible = state.usage?.eligibleBytes?.get(category)?.takeIf { groupId == null }
+        val used = if (state.loading && state.usage == null && state.group == null) getString(R.string.email_storage_calculating) else context.storageSize(bytes)
+        usage.summary = listOfNotNull(used, eligible?.let { getString(R.string.storage_eligible_size, context.storageSize(it)) },
+            getString(R.string.storage_usage_error).takeIf { state.usageFailed }).joinToString("\n")
+        bindPolicy()
+        back.isEnabled = state.selecting
+        selection.isVisible = state.selecting || state.items.any { it.removable }
+        selection.isEnabled = !state.removing
+        selection.title = getString(if (state.selecting) R.string.storage_cancel_selection else R.string.storage_select)
+        remove.isVisible = state.selected.isNotEmpty() && !state.removing
+        remove.title = resources.getQuantityString(R.plurals.storage_remove_count, state.selected.size, state.selected.size)
+        policy.isEnabled = !state.selecting && !state.removing
+        findPreference<Preference>("storage_detail_refresh")?.isEnabled = !state.removing && !state.selecting
+
+        val changedItems = lastItems !== state.items
+        if (changedItems) {
+            val keep = state.items.mapTo(mutableSetOf()) { it.id }
+            itemRows.keys.filterNot { it in keep }.forEach { id ->
+                items.removePreference(requireNotNull(itemRows.remove(id)))
+            }
+            state.items.forEachIndexed { index, item ->
+                val row = itemRows.getOrPut(item.id) {
+                    StorageItemPreference(context) {
+                        if (isResumed) {
+                            when {
+                                it.browsable && groupId == null -> (activity as? GeneralSettingsActivity)?.openStorageCategory(category, it)
+                                model.state.value.selecting && it.removable -> model.select(it.id)
+                                else -> inspect(it.id)
+                            }
+                        }
+                    }.also {
+                        it.key = "item:" + item.id
+                        items.addPreference(it)
+                    }
+                }
+                row.bindItem(item, index)
+            }
+            lastItems = state.items
+        }
+        if (changedItems || lastSelecting != state.selecting || lastRemoving != state.removing) {
+            itemRows.forEach { (id, row) ->
+                row.selectionMode = state.selecting
+                row.isEnabled = !state.removing
+                row.isChecked = id in state.selected
+            }
+        } else if (lastSelection != state.selected) {
+            (lastSelection - state.selected).forEach { itemRows[it]?.isChecked = false }
+            (state.selected - lastSelection).forEach { itemRows[it]?.isChecked = true }
+        }
+        lastSelecting = state.selecting
+        lastSelection = state.selected
+        lastRemoving = state.removing
+        val info = when {
+            state.removing -> R.string.storage_removing
+            state.loading -> R.string.email_storage_calculating
+            state.listFailed -> R.string.storage_list_error
+            state.items.isEmpty() && groupId == null && category.warningOnly -> R.string.storage_aggregate_only
+            state.items.isEmpty() -> R.string.storage_empty
+            else -> null
+        }
+        status.isVisible = info != null
+        if (info != null) status.title = getString(info)
+        paging.isVisible = !state.loading && !state.removing && (state.next != null || state.listFailed || state.usageFailed)
+        paging.title = getString(if (state.listFailed || state.usageFailed) R.string.storage_retry else R.string.storage_more)
+        state.result?.takeIf { it !== lastRemoval }?.let { result ->
+            lastRemoval = result
+            val success = resources.getQuantityString(R.plurals.storage_removed_count, result.removed, result.removed)
+            val skipped = resources.getQuantityString(R.plurals.storage_skipped_count, result.skipped, result.skipped)
+            showFeedback(listOfNotNull(success.takeIf { result.removed > 0 }, skipped.takeIf { result.skipped > 0 }).joinToString(" · "))
+        }
+    }
+
+    private fun inspect(id: String) {
+        val item = model.state.value.items.firstOrNull { it.id == id } ?: return
+        val detail = listOfNotNull(requireContext().storageSize(item.bytes), item.detail,
+            getString(if (item.removable) R.string.storage_item_removable else R.string.storage_item_protected),
+            getString(category.explanationRes)).joinToString("\n\n")
+        showSheet(item.label, detail, getString(R.string.storage_select_item).takeIf { item.removable },
+            destructive = false) { model.select(id) }
+    }
+
+    private fun confirmRemoval() {
+        val selected = model.state.value.selected.toSet()
+        if (selected.isEmpty()) return
+        val title = resources.getQuantityString(R.plurals.storage_remove_count, selected.size, selected.size)
+        val explanation = getString(when (category) {
+            StorageCategory.OTHER_CACHE -> R.string.storage_remove_temp_explanation
+            StorageCategory.REMOTE_IMAGES -> R.string.storage_remove_images_explanation
+            else -> R.string.storage_remove_explanation
+        })
+        showSheet(title, explanation, getString(R.string.storage_remove), destructive = true) {
+            model.remove(manager, category, selected, groupId)
+        }
+    }
+
+    private fun showSheet(title: String, detail: String, confirm: String?, destructive: Boolean, action: () -> Unit) {
+        if (sheet != null || !isResumed) return
+        val modal = NativeLegacyDialogSheet.confirmation(requireView(), title, detail, confirm,
+            getString(if (confirm == null) android.R.string.ok else android.R.string.cancel), destructive,
+            { button ->
+                closeSheet()
+                if (button == DialogInterface.BUTTON_POSITIVE && isResumed) action()
+            }, { closeSheet() })
+        sheet = modal
+        modal.dialog.setOnDismissListener {
+            if (sheet === modal) sheet = null
+            modal.close()
+        }
+        modal.setOwnerResumed(true)
+        modal.dialog.show()
+    }
+
+    private fun closeSheet() {
+        sheet?.let {
+            sheet = null
+            it.dialog.dismiss()
+            it.close()
+        }
+    }
+
+    override fun onPause() {
+        closeSheet()
+        dropdown?.dismiss()
+        super.onPause()
+    }
+
+    override fun onDestroyView() {
+        dropdown?.close()
+        dropdown = null
+        super.onDestroyView()
+    }
+
+    companion object {
+        private const val CATEGORY = "storageCategory"
+        private const val GROUP_ID = "storageGroup"
+        private const val GROUP_TITLE = "storageGroupTitle"
+        internal fun create(category: StorageCategory, group: StorageItem? = null) = StorageCategoryFragment().also {
+            it.arguments = bundleOf(CATEGORY to category.name, GROUP_ID to group?.id, GROUP_TITLE to group?.label)
+        }
+    }
+}
+
+/** The RecyclerView creates only the visible native action/checkbox controls. */
+private class StorageItemPreference(context: Context, val activated: (StorageItem) -> Unit) : CheckBoxPreference(context) {
+    private var item: StorageItem? = null
+    var selectionMode = false
+        set(value) {
+            if (field == value) return
+            field = value
+            notifyChanged()
+        }
+    init {
+        layoutResource = R.layout.preference_reverb
+        isPersistent = false
+    }
+    fun bindItem(value: StorageItem, position: Int) {
+        order = position
+        if (item == value) return
+        item = value
+        title = value.label
+        summary = listOfNotNull(context.storageSize(value.bytes), value.detail,
+            context.getString(when {
+                value.browsable && value.id == ProtectedStorageFiles.CACHE -> R.string.storage_cache_group_browse
+                value.browsable -> R.string.storage_group_browse
+                value.removable -> R.string.storage_item_removable
+                else -> R.string.storage_item_protected
+            })).joinToString(" · ")
+        notifyChanged()
+    }
+    override fun onClick() { item?.let(activated) }
+    override fun onBindViewHolder(holder: PreferenceViewHolder) {
+        super.onBindViewHolder(holder)
+        bindNative(holder, this, forceAction = !selectionMode || item?.removable != true)
+    }
+}

@@ -6,6 +6,8 @@ import app.smallthings.email.core.android.account.fake.FakeLegacyAccountManager
 import app.smallthings.email.core.preference.AppTheme
 import app.smallthings.email.core.preference.GeneralSettings
 import app.smallthings.email.core.preference.GeneralSettingsManager
+import app.smallthings.email.core.preference.network.StorageLimitKey
+import app.smallthings.email.core.preference.network.StorageLimits
 import app.smallthings.email.core.preference.network.NetworkSettingKey
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.mcp.api.McpSettingDefinition.Kind
@@ -200,6 +202,17 @@ class LegacyMcpAppSettingsTest {
         assertEquals("128", owner.write(null, key, "128") { it() })
         assertEquals(128, admitted.network.remoteImageCacheSizeMiB)
         assertEquals("128", owner.read(null, key))
+        for (limit in StorageLimitKey.entries) {
+            assertFalse(limit.key in owner.keys(id))
+            assertEquals(StorageLimits.CHOICES_MIB.map(Int::toString), owner.describe(null, limit.key).choices)
+            if (limit.isMailCacheTarget) {
+                assertTrue(owner.describe(null, limit.key).description.orEmpty().contains("only while the server retains them"))
+            }
+            assertEquals("0", owner.read(null, limit.key))
+            assertEquals("512", owner.write(null, limit.key, "512") { it() })
+            assertEquals(512, admitted.network.storageLimits.value(limit))
+            assertEquals("512", owner.read(null, limit.key))
+        }
     }
 
     @Test

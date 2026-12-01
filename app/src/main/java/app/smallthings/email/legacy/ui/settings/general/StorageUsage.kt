@@ -33,19 +33,22 @@ internal data class StorageUsage(
 }
 
 internal data class StorageUsageReport(
-    val usage: StorageUsage? = null,
+    val usage: StorageOverview? = null,
     val updatedAtMillis: Long? = null,
     val refreshFailed: Boolean = false,
 ) {
-    fun complete(measurement: StorageUsage, completedAtMillis: Long): StorageUsageReport {
-        if (measurement.categoryBytes.all { it != null }) {
+    fun complete(measurement: StorageOverview, completedAtMillis: Long): StorageUsageReport {
+        val localCategories = listOf(StorageCategory.MAIL_DATABASES, StorageCategory.ATTACHMENTS,
+            StorageCategory.OFFLINE_MESSAGES, StorageCategory.REMOTE_IMAGES)
+        // Android may withhold its totals or account in allocated blocks. Those are valid partial reports.
+        if (measurement.totalBytes != null && localCategories.all { measurement.categories[it] != null }) {
             return StorageUsageReport(measurement, completedAtMillis)
         }
         // Prefer a newer partial reading only when it still includes all previously readable categories.
         // Keeping the readings together prevents the chart from combining different scans.
         val previous = usage?.takeIf { snapshot ->
-            snapshot.categoryBytes.zip(measurement.categoryBytes).any { (before, after) ->
-                before != null && after == null
+            (snapshot.totalBytes != null && measurement.totalBytes == null) || StorageCategory.entries.any {
+                snapshot.categories[it] != null && measurement.categories[it] == null
             }
         }
         return copy(usage = previous ?: measurement, refreshFailed = true)
@@ -71,20 +74,26 @@ internal class StorageUsageRefresh {
 
     suspend fun collect(
         cacheRevisions: StateFlow<Long>,
-        read: suspend () -> StorageUsage,
+        read: suspend () -> StorageOverview,
         show: (report: StorageUsageReport, calculating: Boolean) -> Unit,
     ) = collection.withLock {
-        combine(cacheRevisions, requests, hidden) { revision, request, hidden ->
-            if (hidden) null else revision to request
+        combine(cacheRevisions, StorageQuotaMaintenance.revisions, requests, hidden) { images, mail, request, hidden ->
+            if (hidden) null else Triple(images, mail, request)
         }.collectLatest { stamp ->
             if (stamp == null) return@collectLatest
-            val (revision, request) = stamp
+            val (images, mail, request) = stamp
             show(report, true)
-            val usage = read()
+            val usage = try {
+                read()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
             coroutineContext.ensureActive()
             // A newer state can arrive before combine has dispatched it to collectLatest.
-            if (!hidden.value && revision == cacheRevisions.value && request == requests.value) {
-                report = report.complete(usage, System.currentTimeMillis())
+            if (!hidden.value && images == cacheRevisions.value && mail == StorageQuotaMaintenance.revisions.value && request == requests.value) {
+                report = usage?.let { report.complete(it, System.currentTimeMillis()) } ?: report.copy(refreshFailed = true)
                 show(report, false)
             }
         }

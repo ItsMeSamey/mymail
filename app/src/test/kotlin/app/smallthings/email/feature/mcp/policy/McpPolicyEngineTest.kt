@@ -889,6 +889,43 @@ class McpPolicyEngineTest {
         assertTrue(f.engine.isEnabled())
     }
 
+    @Test
+    fun `global storage targets recheck full consent and account roster at commit`() {
+        val fixture = Fixture()
+        val paired = fixture.connect()
+        val roster = mutableSetOf("account-a")
+        var approved = false
+        fixture.engine = McpPolicyEngine(
+            fixture.repository, isPrincipalCurrent = { it == fixture.caller }, clock = { fixture.now },
+            connectedAccountIds = { roster.toSet() }, hasFullBrokerApproval = { approved },
+        )
+        val engine = fixture.engine
+        engine.refreshConnectedAccounts()
+        fun grant() = engine.authorizePrepare(fixture.caller, paired.token, Capability.APPLICATION, emptySet())
+        expect(PolicyError.DENIED) { engine.requireGlobalStorageTargetAccess(grant()) }
+        approved = true
+        fun queue(id: String): DispatchPermit {
+            val allowed = grant()
+            engine.requireGlobalStorageTargetAccess(allowed)
+            val submitted = engine.submit(allowed, id, OperationSpec("{}", FINGERPRINT, "Adjust storage target"))
+            return engine.startOperation(submitted.id, FINGERPRINT)
+        }
+        val permitted = queue("storage-1")
+        assertEquals(7, engine.withGlobalStorageTargetPermit(permitted, FINGERPRINT) { 7 })
+        engine.completeOperation(permitted, "{}")
+        val staleConsent = queue("storage-2")
+        approved = false
+        expect(PolicyError.DENIED) {
+            engine.withGlobalStorageTargetPermit(staleConsent, FINGERPRINT) { error("Revoked") }
+        }
+        approved = true
+        val staleRoster = queue("storage-3")
+        roster += "account-b"
+        expect(PolicyError.DENIED) {
+            engine.withGlobalStorageTargetPermit(staleRoster, FINGERPRINT) { error("Partial roster") }
+        }
+    }
+
     private class Fixture(val limits: PolicyLimits = PolicyLimits()) {
         val caller = CallerIdentity(12345, "test.control", 1, listOf("c".repeat(64)))
         val currentCallers = mutableSetOf(caller)

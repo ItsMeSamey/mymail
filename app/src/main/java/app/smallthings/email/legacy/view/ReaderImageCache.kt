@@ -8,7 +8,12 @@ import java.io.FileInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.RandomAccessFile
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.Path
+import java.nio.file.attribute.BasicFileAttributes
 import java.security.MessageDigest
+import java.util.TreeMap
 
 /** One application-process owner. Cache operations run on I/O workers only. */
 internal class ReaderImageCache(private val directory: File, initialLimit: Long) : Closeable {
@@ -249,6 +254,68 @@ internal class ReaderImageCache(private val directory: File, initialLimit: Long)
         store.maxSize = bytes
     }
 
+    data class StoredEntry(
+        val id: String,
+        val key: String,
+        val bytes: Long,
+        val mimeType: String,
+        val modifiedAtMillis: Long,
+    )
+
+    /** Lists committed values without marking them recently used in the eviction journal. */
+    fun pageEntries(afterKey: String?, limit: Int): List<StoredEntry> {
+        require(limit in 1..100 && (afterKey == null || CACHE_KEY.matches(afterKey)))
+        synchronized(this) {
+            if (!entries.isDirectory) return emptyList()
+            open()
+        }
+        val page = TreeMap<String, StoredEntry>()
+        Files.newDirectoryStream(entries.toPath(), "*.0").use { files ->
+            for (file in files) {
+                val key = file.fileName.toString().removeSuffix(".0")
+                if (!CACHE_KEY.matches(key) || (afterKey != null && key <= afterKey)) continue
+                if (page.size == limit && key >= page.lastKey()) continue
+                val entry = storedEntry(key, file) ?: continue
+                page[key] = entry
+                if (page.size > limit) page.pollLastEntry()
+            }
+        }
+        return page.values.toList()
+    }
+
+    @Synchronized
+    fun removeEntry(id: String): Boolean {
+        val key = id.substringBefore(':')
+        if (!CACHE_KEY.matches(key) || key in writes || !entries.isDirectory) return false
+        val store = open()
+        val entry = store.get(key) ?: return false
+        if (storedEntry(key, entry.file.toPath())?.id != id) return false
+        return store.remove(key)
+    }
+
+    private fun storedEntry(key: String, path: Path): StoredEntry? {
+        try {
+            val attributes = Files.readAttributes(path, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+            if (!attributes.isRegularFile || attributes.size() <= HEADER) return null
+            // An inode alone can be reused after eviction. Bind the token to the stored content digest as well.
+            val fileKey = attributes.fileKey() ?: android.system.Os.lstat(path.toString()).let { "${it.st_dev}:${it.st_ino}" }
+            val digest = ByteArray(32)
+            val kind = DataInputStream(Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS)).use { input ->
+                val kind = input.read()
+                if (kind !in TYPES.indices) return null
+                input.readFully(digest)
+                kind
+            }
+            val stamp = "$fileKey/${attributes.lastModifiedTime()}/${attributes.size()}/$kind"
+            val token = MessageDigest.getInstance("SHA-256").apply { update(stamp.toByteArray()) }.digest(digest)
+            return StoredEntry("$key:${hex(token)}", key, attributes.size(), TYPES[kind], attributes.lastModifiedTime().toMillis())
+        } catch (_: java.io.EOFException) {
+            return null
+        } catch (_: java.nio.file.NoSuchFileException) {
+            return null
+        }
+    }
+
     @Synchronized
     fun clear() {
         writes.values.toList().forEach { it.close() }
@@ -264,6 +331,7 @@ internal class ReaderImageCache(private val directory: File, initialLimit: Long)
         disk = null
     }
     companion object {
+        private val CACHE_KEY = Regex("[0-9a-f]{64}")
         private const val HEADER = 33L
         private val TYPES = listOf("image/png", "image/jpeg", "image/gif", "image/webp", "image/avif")
         private fun key(message: String, url: String): String {
@@ -271,12 +339,14 @@ internal class ReaderImageCache(private val directory: File, initialLimit: Long)
             digest.update(message.length.toString().toByteArray())
             digest.update(':'.code.toByte())
             digest.update(message.toByteArray())
-            return buildString(64) {
-                for (byte in digest.digest(url.toByteArray())) {
-                    val value = byte.toInt() and 255
-                    append("0123456789abcdef"[value ushr 4])
-                    append("0123456789abcdef"[value and 15])
-                }
+            return hex(digest.digest(url.toByteArray()))
+        }
+
+        private fun hex(bytes: ByteArray) = buildString(bytes.size * 2) {
+            for (byte in bytes) {
+                val value = byte.toInt() and 255
+                append("0123456789abcdef"[value ushr 4])
+                append("0123456789abcdef"[value and 15])
             }
         }
     }

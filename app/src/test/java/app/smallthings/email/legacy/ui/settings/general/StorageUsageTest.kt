@@ -89,30 +89,30 @@ class StorageUsageTest {
 
     @Test
     fun failedRefreshKeepsTheLastCompleteSnapshotAndTimestampUntilRetrySucceeds() {
-        val original = StorageUsage(19, 31, 17)
+        val original = syntheticOverview(19, 31, 17)
         val first = StorageUsageReport().complete(original, completedAtMillis = 100)
-        val failed = first.complete(StorageUsage(20, null, 23), completedAtMillis = 200)
+        val failed = first.complete(syntheticOverview(20, null, 23), completedAtMillis = 200)
         assertEquals(original, failed.usage)
         assertEquals(100L, checkNotNull(failed.updatedAtMillis))
         assertTrue(failed.refreshFailed)
 
-        val retry = StorageUsage(20, 32, 23)
+        val retry = syntheticOverview(20, 32, 23)
         assertEquals(StorageUsageReport(retry, 300), failed.complete(retry, completedAtMillis = 300))
     }
 
     @Test
     fun initialPartialScanShowsReadableCategoriesWithoutASuccessTimestamp() {
-        val partial = StorageUsage(null, null, 17)
+        val partial = syntheticOverview(null, null, 17)
         val first = StorageUsageReport().complete(partial, completedAtMillis = 100)
         assertEquals(partial, first.usage)
         assertNull(first.updatedAtMillis)
         assertTrue(first.refreshFailed)
 
-        val improved = StorageUsage(19, null, 20)
+        val improved = syntheticOverview(19, null, 20)
         val second = first.complete(improved, completedAtMillis = 200)
         assertEquals(StorageUsageReport(improved, refreshFailed = true), second)
 
-        val failed = second.complete(StorageUsage(21, 32, null), completedAtMillis = 300)
+        val failed = second.complete(syntheticOverview(21, 32, null), completedAtMillis = 300)
         assertEquals(second, failed)
     }
 
@@ -120,14 +120,14 @@ class StorageUsageTest {
     fun rapidRefreshAndQuotaChangeSupersedeAnInFlightScan() = runTest {
         val refresh = StorageUsageRefresh()
         val revisions = MutableStateFlow(0L)
-        val scans = mutableListOf<CompletableDeferred<StorageUsage>>()
+        val scans = mutableListOf<CompletableDeferred<StorageOverview>>()
         val completed = mutableListOf<StorageUsageReport>()
         var active = 0
         backgroundScope.launch {
             refresh.collect(revisions, read = {
                 assertEquals(0, active)
                 active++
-                val scan = CompletableDeferred<StorageUsage>().also { scans.add(it) }
+                val scan = CompletableDeferred<StorageOverview>().also { scans.add(it) }
                 try {
                     scan.await()
                 } finally {
@@ -145,13 +145,13 @@ class StorageUsageTest {
         runCurrent()
         assertEquals(3, scans.size)
 
-        val superseded = StorageUsage(1, 2, 3)
+        val superseded = syntheticOverview(1, 2, 3)
         scans[0].complete(superseded)
         scans[1].complete(superseded)
         runCurrent()
         assertTrue(completed.isEmpty())
 
-        val latest = StorageUsage(10, 20, 30)
+        val latest = syntheticOverview(10, 20, 30)
         scans.last().complete(latest)
         runCurrent()
         assertEquals(latest, completed.single().usage)
@@ -162,11 +162,11 @@ class StorageUsageTest {
     fun hiddenAndRetiredCollectorsStopReadingAndResumeWithAFreshScan() = runTest {
         val refresh = StorageUsageRefresh()
         val revisions = MutableStateFlow(0L)
-        val scans = mutableListOf<CompletableDeferred<StorageUsage>>()
+        val scans = mutableListOf<CompletableDeferred<StorageOverview>>()
         val completed = mutableListOf<StorageUsageReport>()
         fun collect() = backgroundScope.launch {
             refresh.collect(revisions, read = {
-                CompletableDeferred<StorageUsage>().also { scans.add(it) }.await()
+                CompletableDeferred<StorageOverview>().also { scans.add(it) }.await()
             }) { report, calculating -> if (!calculating) completed += report }
         }
 
@@ -177,7 +177,7 @@ class StorageUsageTest {
         assertFalse(refresh.request())
         revisions.value++
         runCurrent()
-        scans[0].complete(StorageUsage(1, 2, 3))
+        scans[0].complete(syntheticOverview(1, 2, 3))
         runCurrent()
         assertEquals(1, scans.size)
         assertTrue(completed.isEmpty())
@@ -187,7 +187,7 @@ class StorageUsageTest {
         assertEquals(2, scans.size)
         first.cancelAndJoin()
         revisions.value++
-        scans[1].complete(StorageUsage(4, 5, 6))
+        scans[1].complete(syntheticOverview(4, 5, 6))
         runCurrent()
         assertEquals(2, scans.size)
         assertTrue(completed.isEmpty())
@@ -195,7 +195,7 @@ class StorageUsageTest {
         collect()
         runCurrent()
         assertEquals(3, scans.size)
-        val fresh = StorageUsage(7, 8, 9)
+        val fresh = syntheticOverview(7, 8, 9)
         scans[2].complete(fresh)
         runCurrent()
         assertEquals(fresh, completed.single().usage)

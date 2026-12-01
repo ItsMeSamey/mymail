@@ -15,6 +15,7 @@ data class McpSettingDefinition(
     val choices: List<String>? = null,
     val range: IntRange? = null,
     val maxLength: Int? = null,
+    val description: String? = null,
 ) {
     enum class Kind(val wireName: String) {
         BOOLEAN("boolean"),

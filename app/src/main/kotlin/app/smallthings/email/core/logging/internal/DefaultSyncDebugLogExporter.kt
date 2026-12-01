@@ -8,16 +8,17 @@ import net.thunderbird.components.core.logging.file.FileLogSink
 import app.smallthings.email.core.logging.SyncDebugLogExporter
 
 internal class DefaultSyncDebugLogExporter(
-    private val fileLogSink: FileLogSink,
-    private val logFile: PlatformFile,
+    private val fileLogSink: () -> FileLogSink,
+    private val logFile: () -> PlatformFile,
     private val destinationFile: (Uri) -> PlatformFile,
 ) : SyncDebugLogExporter {
     override suspend fun export(destination: Uri) {
         // FileLogSink only creates its file when flushing events, but an empty log can still be exported.
+        val logFile = logFile()
         if (!logFile.exists()) {
             logFile.writeString("")
         }
 
-        fileLogSink.exportAndClear(destinationFile(destination))
+        fileLogSink().exportAndClear(destinationFile(destination))
     }
 }

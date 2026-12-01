@@ -24,6 +24,7 @@ import net.openid.appauth.AppAuthConfiguration
 import app.smallthings.email.app.common.feature.account.AccountRemoverWorker
 import app.smallthings.email.core.common.mail.html.HtmlSettings
 import app.smallthings.email.core.configstore.ConfigId
+import app.smallthings.email.core.logging.internal.SyncDebugCapture
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.mail.message.list.ui.dialog.SetupArchiveFolderDialogContract
 import app.smallthings.email.feature.mail.message.reader.api.css.CssClassNameProvider
@@ -57,6 +58,8 @@ class DependencyInjectionTest {
             injections = injectedParameters(
                 // App composition supplies both settings intent builders directly.
                 definition<UpdateServerSettingsNotificationActionIntentCreator>(Function1::class),
+                // The logging module supplies a deferred lookup of the existing named file sink.
+                definition<SyncDebugCapture>(Function0::class),
                 definition<ReaderImageStore>(Function0::class),
                 definition<AccountRemoverWorker>(WorkerParameters::class),
                 definition<DisplayHtml>(
