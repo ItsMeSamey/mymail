@@ -119,17 +119,21 @@ class PressedPlainNavigationTest : RobolectricTest() {
         val authoritative = processor.processForDisplay(String(html.toCharArray()), true, owner)
         assertSame(prepared, authoritative)
 
-        fun awaitWorker(view: NativeMessageBodyView) {
-            val worker = org.robolectric.util.ReflectionHelpers.getField<Any>(view, "work")
-            val future = org.robolectric.util.ReflectionHelpers.getField<java.util.concurrent.Future<*>>(worker, "pending")
-            future.get(5, java.util.concurrent.TimeUnit.SECONDS)
-            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        fun awaitDisplay(ready: () -> Boolean) {
+            val main = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+            val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5)
+            while (System.nanoTime() < deadline) {
+                main.idle()
+                if (ready()) return
+                Thread.sleep(2)
+            }
+            throw AssertionError("Reader did not publish the expected document")
         }
         org.smallthingz.blitz.ShadowPressedDocument.prepares.set(0)
         val staged = stagePlain(pool, slot, prepared, id)
         staged.press.use { press ->
             whenever(staged.message.isSet(app.smallthings.email.core.common.mail.Flag.X_DOWNLOADED_FULL)).thenReturn(true)
-            awaitWorker(staged.renderer)
+            awaitDisplay { staged.renderer.committedPreview != null }
             assertNotNull(staged.renderer.committedPreview)
             val previewCalls = org.smallthingz.blitz.ShadowPressedDocument.prepares.get()
             assertTrue(previewCalls > 0)
@@ -139,13 +143,13 @@ class PressedPlainNavigationTest : RobolectricTest() {
             body.configure(config)
             var renders = 0
             body.display(authoritative, null, { null }, false) { error -> assertNull(error); renders++ }
-            awaitWorker(body)
+            awaitDisplay { renders == 1 }
             assertEquals(1, renders)
             assertEquals(previewCalls, org.smallthingz.blitz.ShadowPressedDocument.prepares.get())
             body.retireForSelected()
             body.configure(config)
             body.display(String(authoritative.toCharArray()), null, { null }, false) { error -> assertNull(error); renders++ }
-            awaitWorker(body)
+            awaitDisplay { renders == 2 }
             assertEquals(2, renders)
             assertEquals(previewCalls + 1, org.smallthingz.blitz.ShadowPressedDocument.prepares.get())
             slot.removeView(body)
