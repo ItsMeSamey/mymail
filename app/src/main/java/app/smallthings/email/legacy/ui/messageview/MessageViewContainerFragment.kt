@@ -124,7 +124,7 @@ class MessageViewContainerFragment : Fragment() {
         tracedSelection = trace?.let { reference to it }
         val generation = ReaderHtmlCache.shared.currentGeneration()
         lateinit var read: InitialRead
-        read = MessageLoaderHelperFactory.createSelectedReaderRead(
+        read = loaderFactory.selectedReaderRead(
             reference, generation, preparation, trace,
         ) {
             MessagingController.getInstance().loadSelectedReaderMessage(reference.accountId, reference.folderId, reference.uid) {

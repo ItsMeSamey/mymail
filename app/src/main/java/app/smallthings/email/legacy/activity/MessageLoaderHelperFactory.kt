@@ -246,12 +246,31 @@ class MessageLoaderHelperFactory(
         )
     }
 
+    internal fun selectedReaderRead(
+        reference: MessageReference,
+        generation: Long,
+        preparation: SelectedReaderPreparation,
+        trace: ReaderOpenQaTrace.Trace?,
+        load: () -> LocalMessage,
+    ): InitialRead {
+        val body = SelectedReaderBody(reference, generation)
+        return createSelectedReaderRead(reference, generation, preparation, trace, prepareBody = { message ->
+            val account = accountManager.tryGetLoadedAccount(reference.accountId)
+            val prepared = account != null && body.prepare(message, account, {
+                messageViewInfoExtractorFactory.create(messageReaderHtmlSettingsProvider.create())
+            }) { preparation.isCurrent }
+            if (prepared) trace?.mark("selected-decode-prepared")
+            prepared
+        }, load = load).also { it.selectedBody = body }
+    }
+
     internal companion object {
         fun createSelectedReaderRead(
             reference: MessageReference,
             generation: Long,
             preparation: SelectedReaderPreparation,
             trace: ReaderOpenQaTrace.Trace?,
+            prepareBody: ((LocalMessage) -> Boolean)? = null,
             load: () -> LocalMessage,
         ): InitialRead = InitialRead(generation, trace) {
             trace?.mark("local-read-start")
@@ -262,7 +281,9 @@ class MessageLoaderHelperFactory(
                     if (message.accountId == reference.accountId && message.uid == reference.uid &&
                         message.folder.databaseId == reference.folderId
                     ) {
-                        SelectedReaderHtmlSource.capture(message, generation)?.let(preparation::offer)
+                        if (prepareBody?.invoke(message) != true) {
+                            SelectedReaderHtmlSource.capture(message, generation)?.let(preparation::offer)
+                        }
                     }
                 } catch (_: Exception) {
                     // Optional source metadata must preserve the successful local read.

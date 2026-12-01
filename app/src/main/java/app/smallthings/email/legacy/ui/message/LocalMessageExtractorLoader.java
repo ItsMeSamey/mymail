@@ -53,6 +53,12 @@ public class LocalMessageExtractorLoader extends AsyncTaskLoader<MessageViewInfo
                 messageViewInfoExtractor : messageViewInfoExtractor.forHtmlDisplayOnly();
     }
 
+    /** The selected read already completed the same extractor on this exact in-memory message. */
+    public void setPreparedSelectedResult(MessageViewInfo info) {
+        if (info.message != message) throw new IllegalArgumentException("Wrong selected message");
+        messageViewInfo = info;
+    }
+
     @Override
     protected void onStartLoading() {
         if (messageViewInfo != null) {

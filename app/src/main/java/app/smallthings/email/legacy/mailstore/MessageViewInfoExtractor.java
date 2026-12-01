@@ -77,6 +77,10 @@ public class MessageViewInfoExtractor {
         return new MessageViewInfoExtractor(attachmentInfoExtractor, htmlProcessor, resourceProvider, false, cacheReaderDocuments);
     }
 
+    public Object readerDisplayPolicy() {
+        return htmlProcessor.readerDisplayPolicy();
+    }
+
     public MessageViewInfoExtractor forReader() {
         return new MessageViewInfoExtractor(attachmentInfoExtractor, htmlProcessor, resourceProvider, includePlainText, true);
     }

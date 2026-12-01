@@ -98,6 +98,7 @@ public class MessageLoaderHelper {
 
     private LocalMessage localMessage;
     @Nullable private LocalMessageLoader.InitialRead initialReaderRead;
+    @Nullable private SelectedReaderBody selectedBody;
     @Nullable private ReaderOpenQaTrace.Trace readerQaTrace;
     private long sourceGeneration = -1L;
     private MessageCryptoAnnotations messageCryptoAnnotations;
@@ -133,6 +134,7 @@ public class MessageLoaderHelper {
         }
         selectedReader = true;
         initialReaderRead = initialRead;
+        selectedBody = initialRead == null ? null : initialRead.selectedBody;
         readerQaTrace = trace;
         try {
             startOrResumeLoadingMessage(reference, null, false, selectedAccount);
@@ -282,6 +284,7 @@ public class MessageLoaderHelper {
             messageCryptoHelper.cancelIfRunning();
         }
 
+        selectedBody = null;
         callback = null;
         context = null;
         fragmentManager = null;
@@ -300,6 +303,7 @@ public class MessageLoaderHelper {
             messageCryptoHelper.detachCallback();
         }
 
+        selectedBody = null;
         callback = null;
         context = null;
         fragmentManager = null;
@@ -587,7 +591,7 @@ public class MessageLoaderHelper {
             if (id != DECODE_MESSAGE_LOADER_ID) {
                 throw new IllegalStateException("loader id must be message decoder id");
             }
-            return new LocalMessageExtractorLoader(
+            LocalMessageExtractorLoader loader = new LocalMessageExtractorLoader(
                 context,
                 accountManager,
                 localMessage,
@@ -597,6 +601,17 @@ public class MessageLoaderHelper {
                 sourceGeneration,
                 readerQaTrace
             );
+            SelectedReaderBody prepared = selectedBody;
+            selectedBody = null;
+            if (selectedReader && prepared != null && messageCryptoAnnotations == null && account.getOpenPgpProvider() == null) {
+                MessageViewInfo info = prepared.take(localMessage, accountManager.tryGetLoadedAccount(account.getId()),
+                        messageViewInfoExtractor, includePlainText);
+                if (info != null) {
+                    loader.setPreparedSelectedResult(info);
+                    if (readerQaTrace != null) readerQaTrace.mark("selected-decode-hit");
+                }
+            }
+            return loader;
         }
 
         @Override

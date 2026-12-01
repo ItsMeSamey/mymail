@@ -72,7 +72,8 @@ class HtmlProcessor(
         return result.takeIf { current() }
     }
 
-    private fun displayPolicy(): HtmlDisplayPolicy = HtmlDisplayPolicy(
+    @JvmName("readerDisplayPolicy")
+    internal fun displayPolicy(): HtmlDisplayPolicy = HtmlDisplayPolicy(
         htmlHeadProvider.headHtml,
         (htmlHeadProvider as? HtmlHeadPrefixProvider)?.headPrefixHtml,
         customClasses.toList(),

@@ -43,6 +43,7 @@ public class LocalMessageLoader extends AsyncTaskLoader<LocalMessage> {
         private final long generation;
         @Nullable private final ReaderOpenQaTrace.Trace trace;
         @Nullable private volatile LocalMessage completedMessage;
+        @Nullable public app.smallthings.email.legacy.activity.SelectedReaderBody selectedBody;
 
         public InitialRead(Callable<LocalMessage> operation) {
             this(ReaderHtmlCache.shared.currentGeneration(), operation);
