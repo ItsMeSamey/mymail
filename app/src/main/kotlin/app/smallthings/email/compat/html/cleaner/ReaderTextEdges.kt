@@ -19,13 +19,16 @@ internal object ReaderTextEdges {
     private val containers = setOf("table", "tbody", "thead", "tfoot", "tr", "section", "article")
     private val geometry = Regex("""(?:^|;)\s*(?:padding|margin|border|width|inline-size|max-|min-|inset|float|display|position|direction|writing-mode|transform|text-indent|all\s*:|align-|justify-|grid|column|flex|gap|box-shadow)""", RegexOption.IGNORE_CASE)
     private data class Property(val key: String, val value: String)
-    private data class Rule(val selector: Evaluator, val properties: List<Property>, val conditional: Boolean)
+    private data class Rule(val selector: Evaluator, val properties: List<Property>, val conditional: Boolean, val importantPadding: Boolean)
 
     private fun properties(css: String): List<Property> {
-        if (css.isBlank() || !geometry.containsMatchIn(css)) return emptyList()
+        if (css.isBlank()) return emptyList()
+        val imagePaint = css.contains("url(", true) || css.contains("gradient(", true)
+        if (!imagePaint && !geometry.containsMatchIn(css)) return emptyList()
         return css.split(';').mapNotNull { part ->
             val key = part.substringBefore(':').trim().lowercase()
-            if (key.isEmpty() || !geometry.containsMatchIn("$key:")) return@mapNotNull null
+            val image = imagePaint && (key == "background" || key == "background-image")
+            if (key.isEmpty() || !image && !geometry.containsMatchIn("$key:")) return@mapNotNull null
             Property(key, part.substringAfter(':', "").substringBefore('!').trim().lowercase())
         }
     }
@@ -58,7 +61,7 @@ internal object ReaderTextEdges {
                         for (raw in header.split(',')) {
                             val name = raw.trim()
                             if (name.isEmpty() || name.length > 96 || !selector.matches(name) || rules.size >= 32) return false
-                            rules += Rule(Selector.evaluatorOf(name), properties, conditional)
+                            rules += Rule(Selector.evaluatorOf(name), properties, conditional, '!' in css && css.contains("padding", true))
                         }
                     }
                 }
@@ -227,12 +230,16 @@ internal object ReaderTextEdges {
         for (rule in rules) if (root.`is`(rule.selector)) rootBox.apply(rule)
         visit(body, rootBox.edges, rootBox.rtl, 0, emptyMap())
         if (budget < 0) return
+        val important = rules.filter { it.importantPadding }
         for ((el, edges) in marks) {
             el.attr("data-email-reader-text-edge", when (edges) { LEFT -> "left"; RIGHT -> "right"; else -> "both" })
+            val css = el.attr("style")
+            if (!('!' in css && css.contains("padding", true)) &&
+                important.none { (if (el === body) renderedBody else el).`is`(it.selector) }) continue
             // An authored !important zero reset can win even against a reader stylesheet.
             // Use the reader-only gutter on proven flush sides and retain the sender's other side.
             el.attr("style", buildString {
-                append(el.attr("style").trimEnd().trimEnd(';'))
+                append(css.trimEnd().trimEnd(';'))
                 if (edges and LEFT != 0) append(";padding-left:").append(GUTTER).append("!important")
                 if (edges and RIGHT != 0) append(";padding-right:").append(GUTTER).append("!important")
             })

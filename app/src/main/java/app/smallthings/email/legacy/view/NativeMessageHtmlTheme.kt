@@ -11,7 +11,9 @@ internal object NativeMessageHtmlTheme {
     private const val READER_GUTTER = "16px"
 
     private const val TEXT_EDGE_CSS = "[data-email-reader-text-edge] { " +
-        "--smallthings-email-text-edge-gutter: $READER_GUTTER; box-sizing: border-box; overflow-wrap: anywhere; }"
+        "--smallthings-email-text-edge-gutter: $READER_GUTTER; box-sizing: border-box; overflow-wrap: anywhere; }" +
+        "[data-email-reader-text-edge=left],[data-email-reader-text-edge=both]{padding-left:$READER_GUTTER!important}" +
+        "[data-email-reader-text-edge=right],[data-email-reader-text-edge=both]{padding-right:$READER_GUTTER!important}"
 
     // Browser paper and ink are the defaults when a sender leaves them unspecified.
     // Authored selectors follow these zero-specificity defaults and remain authoritative.

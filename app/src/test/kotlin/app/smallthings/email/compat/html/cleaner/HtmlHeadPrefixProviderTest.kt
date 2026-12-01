@@ -414,6 +414,7 @@ class HtmlHeadPrefixProviderTest {
         val body = org.jsoup.Jsoup.parse(processor.processForDisplay(inline)).body()
         assertEquals("canvas", body.attr("data-email-reader-neutral"))
         assertEquals(style, body.attr("style"))
+        assertEquals("left", body.attr("data-email-reader-text-edge"))
         assertFalse(body.hasAttr(marker))
     }
 
@@ -1004,6 +1005,9 @@ class HtmlHeadPrefixProviderTest {
         val marked = document.select("[$marker]")
         assertEquals(listOf("body" to "canvas", "div" to "backdrop"), marked.map { it.normalName() to it.attr(marker) })
         marked.removeAttr(marker)
+        val gutter = document.select("[data-email-reader-text-edge]")
+        assertEquals(listOf("div" to "both"), gutter.map { it.normalName() to it.attr("data-email-reader-text-edge") })
+        gutter.removeAttr("data-email-reader-text-edge")
         document.outputSettings().prettyPrint(false)
         assertEquals(expected, document.outerHtml())
     }
