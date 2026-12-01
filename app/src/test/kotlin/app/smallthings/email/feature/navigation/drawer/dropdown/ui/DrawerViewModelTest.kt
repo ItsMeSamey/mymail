@@ -31,6 +31,8 @@ import app.smallthings.email.feature.mail.folder.FolderRole
 import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.feature.mail.folder.api.Folder
 import app.smallthings.email.feature.navigation.drawer.api.NavigationDrawerExternalContract.DrawerConfig
+import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayAccount
+import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.UnifiedDisplayAccount
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayFolder
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayTreeFolder
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayAccount
@@ -532,11 +534,35 @@ internal class DrawerViewModelTest {
         turbines.assertThatAndEffectTurbineConsumed { isEqualTo(Effect.OpenManageFolders(MAIL_DISPLAY_ACCOUNT.id)) }
     }
 
+    @Test
+    fun `unified management opens only a current real account from the current scope`() = runMviTest {
+        val unified = UnifiedDisplayAccount(0, 0, false)
+        val first = createDisplayAccount()
+        val second = createDisplayAccount()
+        val accounts = persistentListOf(unified, first, second)
+        val initial = State(accounts = accounts, selectedAccountId = unified.id)
+        val subject = createTestSubject(initialState = initial, displayAccountsFlow = flowOf(accounts))
+        val turbines = turbinesWithInitialStateCheck(subject, initial)
+        assertThat(initial.manageableAccounts()).isEqualTo(listOf(first, second))
+
+        subject.event(Event.OnManageFoldersClick(unified.id, unified.id))
+        subject.event(Event.OnManageFoldersClick(AccountIdFactory.create(), unified.id))
+        turbines.effectTurbine.expectNoEvents()
+        subject.event(Event.OnManageFoldersClick(second.id, unified.id))
+        turbines.assertThatAndEffectTurbineConsumed { isEqualTo(Effect.OpenManageFolders(second.id)) }
+
+        subject.event(Event.SelectAccount(first.id))
+        turbines.awaitStateItem()
+        subject.event(Event.OnManageFoldersClick(second.id, unified.id))
+        turbines.effectTurbine.expectNoEvents()
+        assertThat(subject.state.value.manageableAccounts()).isEqualTo(listOf(first))
+    }
+
     private fun createTestSubject(
         initialState: State = State(),
         folderTreeDispatcher: CoroutineDispatcher = mainDispatcher.testDispatcher,
         drawerConfigFlow: Flow<DrawerConfig> = flowOf(initialState.config),
-        displayAccountsFlow: Flow<List<MailDisplayAccount>> = flow { emit(emptyList()) },
+        displayAccountsFlow: Flow<List<DisplayAccount>> = flow { emit(emptyList()) },
         displayFoldersFlow: Flow<Map<AccountId, List<DisplayFolder>>> = flow { emit(emptyMap()) },
         displayTreeFolder: DisplayTreeFolder = DisplayTreeFolder(
             displayFolder = null,

@@ -47,7 +47,10 @@ internal interface DrawerContract {
         data class OnAccountViewClick(val account: DisplayAccount) : Event
         data class OnFolderClick(val folder: DisplayFolder) : Event
         data object OnAccountSelectorClick : Event
-        data class OnManageFoldersClick(val accountId: AccountId) : Event
+        data class OnManageFoldersClick(
+            val accountId: AccountId,
+            val sourceAccountId: AccountId = accountId,
+        ) : Event
         data object OnSettingsClick : Event
         data object OnSyncAccount : Event
         data object OnSyncAllAccounts : Event
