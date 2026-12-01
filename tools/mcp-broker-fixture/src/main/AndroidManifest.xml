@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <queries><package android:name="app.smallthings.email.mcp.tests" /></queries>
-    <application android:label="Email Binder fixture" android:allowBackup="false"
-        android:usesCleartextTraffic="false" android:testOnly="true">
-        <service android:name="app.smallthings.email.mcp.broker.TestBrokerService"
-            android:exported="true" />
-    </application>
-</manifest>

@@ -9,119 +9,17 @@ project. Following these guidelines ensures that the codebase remains:
 - **Secure**: Protects user data and privacy
 - **Testable**: Is verified through automated tests
 
-## 🛠️ Static Analysis Tools
+## Static analysis
 
-We use static analysis tools to automatically detect code quality issues and enforce standards.
+Run checks from the root of the checkout. Android Lint checks the selected app variant, Detekt checks Kotlin code, and Spotless checks source formatting.
 
-### Android Lint
-
-Android Lint checks for potential bugs, optimization opportunities, and Android-specific issues:
-
-```bash
-# Run lint checks for all modules
-./gradlew lint
-
-# Run lint checks for a specific module
-./gradlew :module-name:lint
+```sh
+./gradlew :app:lintFossDebug
+./gradlew :app:detekt
+./gradlew :app:spotlessCheck
 ```
 
-Common issues detected:
-- Unused resources
-- Accessibility issues
-- Performance optimizations
-- Internationalization problems
-- Security vulnerabilities
-
-#### Configuration
-
-The project's lint configuration is in `config/lint/lint.xml`. You can customize lint rules for specific modules by
-adding a `lint` block to the module's `build.gradle.kts` file:
-
-```kotlin
-android {
-    lint {
-        abortOnError = false
-        warningsAsErrors = false
-        
-        // Ignore specific issues
-        disable += listOf("InvalidPackage", "MissingTranslation")
-        // Enable specific issues
-        enable += listOf("RtlHardcoded", "RtlCompat", "RtlEnabled")
-    }
-}
-```
-
-### Detekt
-
-[Detekt](https://detekt.dev/) analyzes Kotlin code for code smells, complexity issues, and potential bugs:
-
-```bash
-# Run detekt for all modules
-./gradlew detekt
-
-# Run detekt for a specific module
-./gradlew :module-name:detekt
-```
-
-Detekt checks for:
-- Code complexity (cyclomatic complexity, long methods, etc.)
-- Potential bugs (empty blocks, unreachable code, etc.)
-- Code style issues (naming conventions, formatting, etc.)
-- Performance issues (inefficient collection operations, etc.)
-
-#### Configuration
-
-The project's Detekt configuration is defined in the `config/detekt/detekt.yml` file. This file specifies which rules
-to apply and their severity levels. The detekt plugin is configured in the
-`build-plugin/src/main/kotlin/email.quality.detekt.gradle.kts` file.
-
-### Spotless
-
-[Spotless](https://github.com/diffplug/spotless) ensures consistent code formatting across the codebase:
-
-```bash
-# Check if code formatting meets standards
-./gradlew spotlessCheck
-
-# Apply automatic formatting fixes
-./gradlew spotlessApply
-```
-
-Spotless enforces:
-- Consistent indentation
-- Line endings
-- Import ordering
-- Whitespace usage
-
-#### Configuration
-
-The project's Spotless plugin is configured in the
-`build-plugin/src/main/kotlin/email.quality.spotless.gradle.kts` file. We use ktlint for Kotlin formatting.
-The rules are defined in the `.editorconfig` file and as editorconfig overrides in the Spotless configuration.
-
-```kotlin
-configure<SpotlessExtension> {
-    kotlin {
-        target(
-            "src/*/java/*.kt",
-            "src/*/kotlin/*.kt",
-            "src/*/java/**/*.kt",
-            "src/*/kotlin/**/*.kt",
-        )
-
-        ktlint(libs.versions.ktlint.get())
-            .setEditorConfigPath("${project.rootProject.projectDir}/.editorconfig")
-            .editorConfigOverride(
-                mapOf(
-                    "ktlint_code_style" to "intellij_idea",
-                    "ktlint_standard_function-signature" to "disabled",
-                ),
-            )
-    }
-}
-```
-
-For Markdown we use Flexmark and no further configuration is needed.
+To apply the configured formatting, run `./gradlew :app:spotlessApply`. The [quality configuration](../../gradle/app-quality.gradle) defines the app's source targets and report formats.
 
 ## 📝 Code Style Guidelines
 

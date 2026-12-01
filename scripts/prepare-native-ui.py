@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Prepare the published Kotlin UI source pinned by Email."""
 from argparse import ArgumentParser
+import hashlib
+import io
 import json
+import shutil
+import zipfile
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -24,10 +28,70 @@ def verify_checkout(path):
         raise SystemExit(f'Expected a clean checkout of {URL} at {REVISION} in {path}.')
 
 
+def verify_inputs(checkout):
+    # The original upstream release script is executed during regeneration.
+    for name, expected in SOURCE['files'].items():
+        path = checkout / name
+        if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+            raise SystemExit(f'Native UI source pin mismatch: {name}')
+    if (checkout / 'LICENSE.txt').read_bytes() != (ROOT / 'third_party/native-ui/LICENSE.txt').read_bytes():
+        raise SystemExit('The native UI source license differs from Email’s copy.')
+
+
+def normalize_zip(raw, *, aar=False):
+    """Stabilize ZIP entry ordering and metadata without changing deployed contents."""
+    output = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(raw)) as original, zipfile.ZipFile(output, 'w') as archive:
+        for name in sorted(item.filename for item in original.infolist() if not item.is_dir()):
+            data = original.read(name)
+            if aar and name == 'classes.jar':
+                data = normalize_zip(data)
+            info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            info.create_system = 3
+            info.external_attr = 0o100644 << 16
+            archive.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
+    return output.getvalue()
+
+
+def rebuild(checkout, output):
+    producer = SOURCE['artifact']['producer']
+    with TemporaryDirectory(prefix='native-ui-producer-') as temp:
+        root = Path(temp)
+        module = root / 'native-ui'
+        for name in SOURCE['files']:
+            destination = module / name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(checkout / name, destination)
+        (root / 'settings.gradle').write_text(
+            "pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }\n"
+            "dependencyResolutionManagement { repositories { google(); mavenCentral() } }\n"
+            "rootProject.name = 'native-ui-producer'\ninclude ':native-ui'\n"
+        )
+        (root / 'build.gradle').write_text(
+            "plugins {\n"
+            f"    id 'com.android.library' version '{producer['android_gradle_plugin']}' apply false\n"
+            f"    id 'org.jetbrains.kotlin.jvm' version '{producer['kotlin']}' apply false\n"
+            "}\n"
+        )
+        # Project-level AndroidX and JVM defaults are read from the producer root.
+        shutil.copyfile(checkout / 'gradle.properties', root / 'gradle.properties')
+        subprocess.run([str(ROOT / 'gradlew'), '-p', str(root), '--max-workers=1',
+                        ':native-ui:bundleReleaseAar'], check=True)
+        data = normalize_zip((module / 'build/outputs/aar/native-ui-release.aar').read_bytes(), aar=True)
+    output.write_bytes(data)
+    digest = hashlib.sha256(data).hexdigest()
+    print(f'{digest}  {output}')
+    if digest != SOURCE['artifact']['sha256']:
+        raise SystemExit('The rebuilt archive differs from the pinned artifact.')
+
+
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument('cache', type=Path)
-    cache = parser.parse_args().cache
+    parser.add_argument('--rebuild', metavar='OUTPUT.aar', type=Path,
+                        help='Rebuild the independent upstream AAR and verify its pinned SHA-256.')
+    args = parser.parse_args()
+    cache = args.cache
     cache.parent.mkdir(parents=True, exist_ok=True)
     if not cache.exists():
         with TemporaryDirectory(prefix='.native-ui-', dir=cache.parent) as staging:
@@ -46,6 +110,9 @@ def main():
                 if not cache.is_dir():
                     raise
     verify_checkout(cache)
+    verify_inputs(cache)
+    if args.rebuild:
+        rebuild(cache, args.rebuild)
     print(f'Native UI ready at {REVISION}.')
 
 

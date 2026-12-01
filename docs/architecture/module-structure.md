@@ -1,5 +1,7 @@
 # 📦 Module Structure
 
+This upstream design note describes earlier build boundaries. Mail now compiles these packages together in `:app`. See [app source layout](module-organization.md).
+
 The Email for Android project is following a modularization approach, where the codebase is divided into multiple
 distinct modules. These modules encapsulate specific functionality and can be developed, tested, and maintained
 independently. This modular architecture promotes reusability, scalability, and maintainability of the codebase.
@@ -67,8 +69,7 @@ When designing APIs, follow these principles:
 
 ### ⚙️ Internal Module
 
-The internal module depends on the API module but must not be depended upon by other modules (except for
-composition modules: `:app-composition`, `:app-common`, `:app-compat`, and `:app-email`).
+An internal module implements its API. The application composes these implementations in `:app`.
 
 The internal module contains:
 
@@ -127,7 +128,7 @@ feature:account:internal
 #### Implementation Best Practices
 
 - **Encapsulation**: Keep implementation details hidden from consumers
-- **Strict Visibility Control**: Within an `internal` module, everything should be marked with the `internal` visibility modifier by default. Only code explicitly required for dependency injection (e.g., Koin modules) or composition (if absolutely necessary) should remain `public`. This prevents accidental usage of implementation details even in modules that depend on the `internal` module (like `:app-composition` or `:app-common`).
+- **Strict Visibility Control**: Within an `internal` module, everything should be marked with the `internal` visibility modifier by default. Only code explicitly required for dependency injection (e.g., Koin modules) or composition (if absolutely necessary) should remain `public`. This prevents accidental usage of implementation details even in modules that depend on the `internal` module (such as `:app`).
 - **Testability**: Design internal code to be easily testable
 - **Dependency injection**: Use constructor injection for dependencies
 - **Error handling**: Implement robust error handling according to API contracts
@@ -273,118 +274,9 @@ feature:account:common
 - **Documentation**: Document the purpose and usage of shared components
 - **Avoid leaking implementation details**: Don't expose implementation details that could create tight coupling
 
-## 🔗 Module Dependencies
+## Module dependencies
 
-The module dependency diagram below illustrates how different modules interact with each other in the project, showing
-the dependencies and integration points between modules.
-
-```mermaid
-graph TB
-    subgraph APP[App Modules]
-        direction TB
-        APP_TB["`**:app-email**<br>Email for Android`"]
-        APP_K9["`**:app-compat**<br>Email`"]
-    end
-
-    subgraph COMPOSITION[Composition Modules]
-        direction TB
-        APP_COMPOSITION["`**:app-composition**<br>KMP Bindings`"]
-        COMMON_APP["`**:app-common**<br>Android and Legacy Integration`"]
-    end
-
-    subgraph FEATURE[Feature Modules]
-        direction TB
-        FEATURE1["`**:feature:account:api**`"]
-        FEATURE2["`**:feature:account:internal**`"]
-        FEATURE3["`**:feature:settings:api**`"]
-        FEATURE_K9["`**:feature:k9Only:internal**`"]
-        FEATURE_TB["`**:feature:tbOnly:internal**`"]
-    end
-
-    subgraph CORE[Core Modules]
-        direction TB
-        CORE1["`**:core:ui:api**`"]
-        CORE2["`**:core:common:api**`"]
-    end
-
-    subgraph LIBRARY[Library]
-        direction TB
-        LIB1[Library 1]
-        LIB2[Library 2]
-    end
-
-    APP_K9 --> |depends on| COMMON_APP
-    APP_TB --> |depends on| COMMON_APP
-    COMMON_APP --> APP_COMPOSITION
-    APP_COMPOSITION --> |integrates| FEATURE1
-    APP_COMPOSITION --> |injects| FEATURE2
-    FEATURE2 --> FEATURE1
-    APP_COMPOSITION --> |integrates| FEATURE3
-    APP_K9 --> |integrates| FEATURE_K9
-    APP_TB --> |integrates| FEATURE_TB
-    FEATURE1 --> |uses| CORE1
-    FEATURE3 --> |uses| CORE2
-    FEATURE_TB --> |uses| CORE1
-    FEATURE_K9 --> |uses| LIB2
-    CORE2 --> |uses| LIB1
-
-    classDef app fill:#d9e9ff,stroke:#000000,color:#000000
-    classDef app_module fill:#4d94ff,stroke:#000000,color:#000000
-    classDef common fill:#e6e6e6,stroke:#000000,color:#000000
-    classDef common_module fill:#999999,stroke:#000000,color:#000000
-    classDef feature fill:#d9ffd9,stroke:#000000,color:#000000
-    classDef feature_module fill:#33cc33,stroke:#000000,color:#000000
-    classDef core fill:#e6cce6,stroke:#000000,color:#000000
-    classDef core_module fill:#cc99cc,stroke:#000000,color:#000000
-    classDef library fill:#fff0d0,stroke:#000000,color:#000000
-    classDef library_module fill:#ffaa33,stroke:#000000,color:#000000
-    classDef legacy fill:#ffe6e6,stroke:#000000,color:#000000
-    classDef legacy_module fill:#ff9999,stroke:#000000,color:#000000
-
-    linkStyle default stroke:#999,stroke-width:2px
-
-    class APP app
-    class APP_K9,APP_TB app_module
-    class COMPOSITION common
-    class APP_COMPOSITION,COMMON_APP common_module
-    class FEATURE feature
-    class FEATURE1,FEATURE2,FEATURE3 feature_module
-    class FEATURE_K9 featureK9
-    class FEATURE_TB featureTB
-    class CORE core
-    class CORE1,CORE2 core_module
-    class LIBRARY library
-    class LIB1,LIB2 library_module
-```
-
-### Module Interaction Patterns
-
-- **App Modules**: Depend on application composition and selectively integrate app-specific feature modules
-- **App Composition**: Binds shared KMP feature and core implementations
-- **App Common**: Adds Android integration and legacy bridges
-- **Feature Modules**: Use core modules and libraries for their implementation, may depend on other feature API modules
-- **App-Specific Features**: Some features are integrated directly by specific apps (Email or Email)
-
-### Dependency Rules
-
-These rules must be strictly followed:
-
-1. **One-Way Dependencies**:
-   - Modules should not depend on each other in a circular manner
-   - Dependencies should form a directed acyclic graph (DAG)
-2. **API-Internal Separation**:
-   - Other modules must only declare dependencies on `:feature:*:api` or `:core:*:api` of other areas.
-   - Depending on `:feature:*:internal` or `:core:*:internal` from a different area is prohibited.
-   - Binding of contracts to implementations happens in central composition modules: `:app-composition`, `:app-common`, `:app-compat`, and `:app-email`.
-3. **Feature Integration**:
-   - Shared KMP bindings belong in `:app-composition`; Android and legacy integration belongs in `:app-common`
-   - Direct dependencies between feature internal modules should be avoided, or limited to API modules
-4. **Dependency Direction**:
-   - Dependencies should flow from app modules through composition to features, core, and libraries
-   - Higher-level modules should depend on lower-level modules, not vice versa
-5. **Minimal Dependencies**:
-   - Each module should have the minimal set of dependencies required
-   - Avoid unnecessary dependencies that could lead to bloat
+The app binds feature and core contracts to implementations in Koin. Shared feature, platform and engine libraries expose the types their consumers require. Dependencies flow from the application to those libraries. See [module ownership](module-organization.md) for the current project layout.
 
 ### Dependency Management
 

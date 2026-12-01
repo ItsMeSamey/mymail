@@ -9,17 +9,21 @@ All build variants use version `0.1.0` and internal version code `4`.
 ## Build
 
 Use JDK 21 and the Android SDK in the connected cloud development environment.
-The application module is `app-email`:
+The application module is `:app`. Run this command to build an unsigned debug APK.
 
 ```sh
-./gradlew -PunsignedDebug=true :app-email:assembleFossDebug
+./gradlew -PunsignedDebug=true :app:assembleFossDebug
 ```
+
+Mail builds from one Gradle project, `:app`. It contains the mail engine, backend implementations, storage, screens, widgets, resources, tests, and build variants. SmallThingz Native UI is a pinned external AAR. [Source layout](docs/architecture/module-organization.md)
+
+`./gradlew :app:assemble` builds the Mail release and debug APKs. Build instrumentation for the debug app with `./gradlew :app:assembleFossDebugAndroidTest`. Synthetic visual and reader fixtures use a disposable QA checkout. [Testing guide](docs/contributing/testing-guide.md)
 
 Add `-PoptimizeDebug=true` to enable code and resource shrinking for the debug APK.
 Use the existing dependency cache and resource limits described in [AGENTS.md](AGENTS.md).
 DC/RD is a physical-device testing connection, not a build environment.
 
-Build the affected modules and run focused tests for changed behavior. Keep account
+Build `:app` and run focused tests for changed behavior. Keep account
 data and settings formats compatible. Test fixtures must use an isolated application
 ID; do not clear or replace personal account data.
 

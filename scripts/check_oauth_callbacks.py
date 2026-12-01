@@ -16,7 +16,7 @@ A = "{" + ANDROID + "}"
 RECEIVER = "net.openid.appauth.RedirectUriReceiverActivity"
 REGISTERED_BASE = "net.thunderbird.android"
 APP_BASE = "app.smallthings.email"
-VARIANTS = ("release", "debug", "beta", "daily")
+VARIANTS = ("release", "debug", "delivery")
 
 
 def parse_aapt2_xmltree(text):
@@ -59,7 +59,7 @@ def parse_aapt2_xmltree(text):
 
 
 def expected_identity(variant):
-    suffix = "" if variant == "release" else "." + variant
+    suffix = "" if variant == "release" else ".debug"
     return APP_BASE + suffix, REGISTERED_BASE + suffix
 
 

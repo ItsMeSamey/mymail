@@ -16,7 +16,6 @@ python3 -m pip install -r scripts/requirements.txt
 
 **CI Scripts** (`ci/`)
 - `render-notes.py` - Fetches and renders release notes from email-notes
-- `setup_release_automation` - Sets up GitHub release automation environments
 
 **CLI Wrappers**
 - `autodiscovery`, `html-cleaner`, `resource-mover`, `translation` - Gradle CLI tool wrappers
@@ -47,7 +46,7 @@ This creates a temporary environment, installs dependencies, runs tests, and cle
 
 The `requirements.txt` includes **4 direct dependencies** (all pinned to specific versions):
 
-- **PyNaCl** - Cryptography for GitHub secret encryption
 - **PyYAML** - YAML parsing for release notes
 - **Jinja2** - Template rendering for changelog files
-- **requests** - HTTP client for GitHub API interactions
+- **requests** - HTTP client for release-note inputs
+- **jsonschema** - Validation of generated changelog data

@@ -174,7 +174,7 @@ This section describes the different types of tests we use in the project. Each 
 - [Robolectric](https://robolectric.org/) (for Android framework classes)
 
 **Location:**
-- Tests should be in the same module as the code being tested
+- Place host tests in the matching package under `app/src/test`
 - Should be in the `src/test` directory or `src/{platformTarget}Test` for Kotlin Multiplatform
 - Tests should be in the same package as the code being tested
 
@@ -320,95 +320,24 @@ Coverage remains partial. Follow the [isolated capture harness](../visual-parity
 - Ensures repeatable test execution
 - Documents expected behavior for manual tests
 
-## 🏃 Running Tests
+## Running tests
 
-> **Quick commands to run tests in the project.**
+From the repository root, run Mail’s host tests on the Foss debug variant. Add a Gradle test filter to exercise a particular behavior.
 
-Run all tests:
-
-```bash
-./gradlew test
+```sh
+./gradlew :app:testFossDebugUnitTest
+./gradlew :app:testFossDebugUnitTest --tests '*ImapServerSettingsValidatorTest'
 ```
 
-Run tests for a specific module:
+Build the standard instrumentation companion for Mail with `./gradlew :app:assembleFossDebugAndroidTest`. To build the isolated visual target and companion, first run `python3 tools/qa/prepare.py /path/to/new-qa-checkout`, then run `./gradlew :app:assembleFossVisual :app:assembleFossVisualAndroidTest` **inside that checkout**. The [reader QA guide](../../tools/reader-qa/README.md) describes the diagnostic reader overlay. Follow the [project instructions](../../AGENTS.md) before any device operation.
 
-```bash
-./gradlew :module-name:test
+## Code coverage
+
+Coverage is opt-in. The app configures Kover with JaCoCo and checks the application totals. Run verification or request an HTML report using the same coverage setting.
+
+```sh
+./gradlew -PcodeCoverageDisabled=false :app:koverVerify
+./gradlew -PcodeCoverageDisabled=false :app:koverHtmlReport
 ```
 
-Run Android instrumentation tests:
-
-```bash
-./gradlew connectedAndroidTest
-```
-
-Run tests with coverage verification:
-
-```bash
-./gradlew koverVerifyDebug
-```
-
-Generate an HTML coverage report:
-
-```bash
-./gradlew koverHtmlReportDebug
-```
-
-## 📊 Code Coverage
-
-We use the Kover code coverage plugin with project defaults enforced via our Gradle build. Coverage is verified as part of CI and will fail if requirements are not met.
-
-Minimum requirements:
-- Branch coverage: at least 70%
-- Line coverage: at least 75%
-
-How to check locally:
-- Verify coverage (fails the build on violations):
-
-```bash
-./gradlew koverVerifyDebug
-```
-
-- For a specific module:
-
-  ```bash
-  ./gradlew :module-name:koverVerifyDebug
-  ```
-- Generate a human-readable HTML report:
-
-  ```bash
-  ./gradlew koverHtmlReportDebug
-  ```
-
-Temporarily disable coverage globally (e.g., for local runs or exceptional CI cases):
-
-- Using Gradle property:
-
-  ```bash
-  ./gradlew check -PcodeCoverageDisabled=true 
-  ```
-- Using environment variable:
-
-  ```bash
-  CODE_COVERAGE_DISABLED=true ./gradlew check
-  ```
-
-Where to find reports:
-- HTML: module/build/reports/kover/html/index.html
-- XML: module/build/reports/kover/xml/report.xml
-
-Scope:
-- Filters are applied automatically to exclude common framework/generated code.
-- Targets apply to the aggregated totals reported by Kover for each module/variant.
-
-Exemptions:
-- New code should meet the coverage targets above.
-- Legacy code should be improved over time but is not required to meet targets immediately.
-
-If you believe an exception is warranted (e.g., trivial or generated code), discuss it with maintainers in the PR
-before requesting an exemption.
-
-> [!NOTE]
-> High coverage does not guarantee high-quality tests. Focus on meaningful tests that validate behavior and edge cases
-> while meeting the thresholds above.
-
+See [the app quality configuration](../../gradle/app-quality.gradle) for configured bounds and exclusions.

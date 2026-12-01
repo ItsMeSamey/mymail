@@ -27,6 +27,7 @@ out/
 # Keystore files
 *.jks
 *.keystore
+!app/src/test/resources/keystore.jks
 
 # Signing files
 .signing/
@@ -50,6 +51,3 @@ eml-files/
 # Merged PRs report
 merged-prs-*.md
 merged-prs-*.csv
-
-# Weblate cache
-cli/weblate-cli/weblate-components-cache.json

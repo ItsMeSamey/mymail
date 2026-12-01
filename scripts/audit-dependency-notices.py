@@ -41,7 +41,7 @@ def main():
     if not inventory.get("artifacts"):
         raise SystemExit("Inventory contains no selected runtime artifacts.")
     source_assets = {}
-    for path in (ROOT / "app-email/src/main/assets/legal").rglob("*"):
+    for path in (ROOT / "app/src/main/assets/legal").rglob("*"):
         if path.is_file():
             source_assets.setdefault(sha(path.read_bytes()), []).append(str(path.relative_to(ROOT)))
     packaged = {}

@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Widget.App.AppBarLayout" parent="">
+        <item name="android:background">?attr/colorSurfaceContainer</item>
+    </style>
+    <style name="Widget.App.Toolbar" parent="Widget.AppCompat.Toolbar">
+        <item name="titleTextAppearance">?attr/textAppearanceTitleLarge</item>
+        <item name="subtitleTextAppearance">?attr/textAppearanceTitleMedium</item>
+        <item name="contentInsetStartWithNavigation">0dp</item>
+        <item name="android:keyboardNavigationCluster">false</item>
+        <item name="android:touchscreenBlocksFocus">false</item>
+        <item name="android:outlineAmbientShadowColor">@android:color/transparent</item>
+        <item name="android:outlineSpotShadowColor">@android:color/transparent</item>
+        <item name="android:background">?attr/colorSurfaceContainer</item>
+    </style>
+    <style name="Widget.App.ActionMode.PopupMenu" parent="Widget.AppCompat.PopupMenu">
+        <item name="overlapAnchor">false</item>
+        <item name="android:dropDownVerticalOffset">1px</item>
+        <item name="android:popupElevation">3dp</item>
+        <item name="android:textColor">?attr/colorOnSurface</item>
+        <item name="android:background">?attr/colorSurfaceContainer</item>
+        <item name="android:popupBackground">@drawable/email_popup_background</item>
+    </style>
+    <style name="Widget.App.ActionMode" parent="Widget.AppCompat.ActionMode">
+        <item name="titleTextStyle">@style/TextAppearance.Email.ActionBar.Title</item>
+        <item name="subtitleTextStyle">@style/TextAppearance.Email.ActionBar.Subtitle</item>
+        <item name="background">?attr/colorSurfaceContainer</item>
+        <item name="backgroundSplit">?attr/colorSurfaceContainer</item>
+    </style>
+    <style name="Widget.App.PopupMenu.Overflow" parent="Widget.AppCompat.PopupMenu.Overflow">
+        <item name="android:dropDownVerticalOffset">1px</item>
+        <item name="android:popupBackground">@drawable/email_popup_background</item>
+        <item name="android:popupElevation">3dp</item>
+    </style>
+    <style name="Widget.App.PopupMenu" parent="Widget.AppCompat.PopupMenu">
+        <item name="overlapAnchor">false</item>
+        <item name="android:dropDownVerticalOffset">1px</item>
+        <item name="android:popupBackground">@drawable/email_popup_background</item>
+        <item name="android:popupElevation">3dp</item>
+    </style>
+    <style name="Widget.App.ListPopupWindow" parent="Widget.AppCompat.ListPopupWindow">
+        <item name="android:dropDownVerticalOffset">1dp</item>
+        <item name="android:popupBackground">@drawable/email_popup_background</item>
+        <item name="android:popupElevation">3dp</item>
+    </style>
+    <style name="Widget.App.ContextPopupMenu" parent="Widget.AppCompat.PopupMenu">
+        <item name="android:overlapAnchor">true</item>
+        <item name="android:popupBackground">@drawable/email_popup_background</item>
+        <item name="android:popupElevation">3dp</item>
+    </style>
+    <style name="ComposeTextLabel" parent="@android:style/TextAppearance.Medium">
+        <item name="android:textSize">15sp</item>
+        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
+    </style>
+    <style name="ComposeEditText" parent="@android:style/TextAppearance.Medium">
+        <item name="android:textSize">16sp</item>
+        <item name="android:textColorHint">?attr/colorOnSurfaceVariant</item>
+    </style>
+    <style name="RecipientEditText" parent="ComposeEditText">
+        <item name="android:lineSpacingExtra">4dp</item>
+        <item name="android:dropDownSelector">@android:color/transparent</item>
+    </style>
+    <style name="MessageComposeHighlight">
+        <item name="highlightBackgroundColor">#99444444</item>
+    </style>
+    <style name="PositiveBulletPoint">
+        <item name="srcCompat">@drawable/ic_add_circle</item>
+        <item name="android:tint">?attr/tintColorBulletPointPositive</item>
+    </style>
+    <style name="NeutralBulletPoint">
+        <item name="srcCompat">@drawable/ic_adjust</item>
+        <item name="android:tint">?attr/tintColorBulletPointNeutral</item>
+    </style>
+    <style name="NegativeBulletPoint">
+        <item name="srcCompat">@drawable/ic_do_not_disturb_on</item>
+        <item name="android:tint">?attr/tintColorBulletPointNegative</item>
+    </style>
+    <style name="AttachmentView" parent="">
+        <item name="android:layout_width">match_parent</item>
+    </style>
+    <style name="AttachmentCard" parent="">
+        <item name="android:layout_width">match_parent</item>
+    </style>
+</resources>

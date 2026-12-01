@@ -1,0 +1,433 @@
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.parcelize)
+    alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.dependency.guard)
+    alias(libs.plugins.spotless)
+    alias(libs.plugins.detekt)
+    alias(libs.plugins.kover) apply false
+}
+
+apply(from = isolated.rootProject.projectDirectory.file("gradle/app-conventions.gradle").asFile)
+apply(from = isolated.rootProject.projectDirectory.file("third_party/native-ui/dependency.gradle").asFile)
+apply(from = isolated.rootProject.projectDirectory.file("gradle/pii-safe/compiler.gradle").asFile)
+extra["emailBundleApk"] = com.android.build.api.artifact.SingleArtifact.APK_FROM_BUNDLE
+extra["emailMergedManifest"] = com.android.build.api.artifact.SingleArtifact.MERGED_MANIFEST
+apply(from = isolated.rootProject.projectDirectory.file("gradle/app-reports.gradle").asFile)
+apply(from = isolated.rootProject.projectDirectory.file("gradle/app-quality.gradle").asFile)
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
+val generatedFlags = layout.buildDirectory.dir("generated/featureflags")
+val featureFlagTools = configurations.create("featureFlagTools") { isCanBeConsumed = false }
+val flagGenerator = isolated.rootProject.projectDirectory.file("scripts/GenerateFeatureFlags.java").asFile
+val flagCatalog = isolated.rootProject.projectDirectory.file("config/featureflag/email_mobile_featureflag.catalog.json").asFile
+val flagSchema = isolated.rootProject.projectDirectory.file("config/featureflag/email_mobile_featureflag.schema.json").asFile
+val generateFeatureFlags = tasks.register<JavaExec>("generateFeatureFlags") {
+    inputs.files(flagGenerator, flagCatalog, flagSchema)
+    outputs.dir(generatedFlags)
+    classpath = featureFlagTools
+    mainClass.set(flagGenerator.absolutePath)
+    args(flagCatalog, flagSchema, generatedFlags.get().asFile)
+}
+
+val testCoverageEnabled = providers
+    .gradleProperty("testCoverageEnabled")
+    .isPresent
+
+// Opt in to code and resource shrinking for the debug app.
+val optimizeDebug = providers.gradleProperty("optimizeDebug")
+    .map(String::toBooleanStrict)
+    .orElse(false)
+    .get()
+
+// Build away from the phone without copying its signing key.
+val unsignedDebug = providers.gradleProperty("unsignedDebug")
+    .map(String::toBooleanStrict)
+    .orElse(false)
+    .get()
+
+// Upgrade-compatible production APK for the existing installed Email package.
+val buildOptimizedDelivery = providers.gradleProperty("buildOptimizedDelivery")
+    .map(String::toBooleanStrict)
+    .orElse(false)
+    .get()
+
+require(!buildOptimizedDelivery || !(testCoverageEnabled || unsignedDebug || optimizeDebug)) {
+    "buildOptimizedDelivery uses its own unsigned release pipeline"
+}
+
+require(!optimizeDebug || !testCoverageEnabled) {
+    "optimizeDebug cannot be combined with testCoverageEnabled"
+}
+
+android {
+    namespace = "app.smallthings.email.android"
+    testOptions.unitTests.isIncludeAndroidResources = true
+    buildFeatures.aidl = true
+    sourceSets.named("main") {
+        kotlin.directories += generatedFlags.get().dir("kotlin").asFile.path
+        res.directories += generatedFlags.get().dir("res").asFile.path
+    }
+    sourceSets.named("test") {
+        resources.directories += generatedFlags.get().dir("res/raw").asFile.path
+    }
+
+    defaultConfig {
+        applicationId = "app.smallthings.email"
+        buildConfigField("boolean", "FEATURE_DEBUG", "false")
+        buildConfigField("String", "OAUTH_REDIRECT_SCHEME", "\"net.thunderbird.android\"")
+        manifestPlaceholders["oauthRedirectScheme"] = "net.thunderbird.android"
+
+        // Pinned fork version. Change only after explicit user instruction.
+        // Keep code 4 so existing debug installs can update without losing data.
+        versionCode = 4
+        versionName = "0.1.0"
+
+        buildConfigField("String", "CLIENT_INFO_APP_NAME", "\"Email\"")
+    }
+
+    androidResources {
+        // Keep in sync with the resource string array "supported_languages"
+        localeFilters += listOf(
+            "ar",
+            "be",
+            "bg",
+            "br",
+            "ca",
+            "co",
+            "cs",
+            "cy",
+            "da",
+            "de",
+            "el",
+            "en",
+            "en-rGB",
+            "eo",
+            "es",
+            "et",
+            "eu",
+            "fa",
+            "fi",
+            "fr",
+            "fy",
+            "ga",
+            "gd",
+            "gl",
+            "hr",
+            "hu",
+            "in",
+            "is",
+            "it",
+            "iw",
+            "ja",
+            "ko",
+            "lt",
+            "lv",
+            "nb",
+            "nl",
+            "nn",
+            "pl",
+            "pt-rBR",
+            "pt-rPT",
+            "ro",
+            "ru",
+            "sk",
+            "sl",
+            "sq",
+            "sr",
+            "sv",
+            "ta-rIN",
+            "tr",
+            "uk",
+            "vi",
+            "zh-rCN",
+            "zh-rTW",
+        )
+    }
+
+    buildTypes {
+        val minify = providers.gradleProperty("minify")
+            .map(String::toBoolean)
+            .orElse(true)
+        release {
+            signingConfig = signingConfigs.findByName("release")
+
+            isMinifyEnabled = minify.get()
+            isShrinkResources = minify.get()
+            isDebuggable = false
+
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+
+        }
+
+        create("delivery") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+
+            // This name is the installed package identity, not the debugging policy.
+            applicationIdSuffix = ".debug"
+            buildConfigField("String", "OAUTH_REDIRECT_SCHEME", "\"net.thunderbird.android.debug\"")
+            manifestPlaceholders["oauthRedirectScheme"] = "net.thunderbird.android.debug"
+
+            isDebuggable = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = null
+        }
+
+        debug {
+            buildConfigField("boolean", "FEATURE_DEBUG", "true")
+            applicationIdSuffix = ".debug"
+            buildConfigField("String", "OAUTH_REDIRECT_SCHEME", "\"net.thunderbird.android.debug\"")
+            manifestPlaceholders["oauthRedirectScheme"] = "net.thunderbird.android.debug"
+
+            enableUnitTestCoverage = testCoverageEnabled
+            enableAndroidTestCoverage = testCoverageEnabled
+
+            isMinifyEnabled = optimizeDebug
+            isShrinkResources = optimizeDebug
+            isDebuggable = true
+
+            if (unsignedDebug) {
+                signingConfig = null
+            }
+
+            if (optimizeDebug) {
+                proguardFiles(
+                    getDefaultProguardFile("proguard-android-optimize.txt"),
+                    "proguard-rules.pro",
+                )
+            }
+
+        }
+    }
+
+    sourceSets.named("debug") {
+        kotlin.directories += "src/demoBackend/kotlin"
+    }
+
+    sourceSets.named("delivery") {
+        // Retain the exact existing Email OAuth registrations and launcher/widget overlay.
+        // Preserve the backend for existing demo accounts without adding demo discovery.
+        kotlin.directories += "src/debug/kotlin/app/smallthings/email/android/auth"
+        kotlin.directories += "src/demoBackend/kotlin"
+        manifest.srcFile("src/debug/AndroidManifest.xml")
+        res.directories += "src/debug/res"
+    }
+
+    flavorDimensions += listOf("app")
+    productFlavors {
+        create("foss") {
+            dimension = "app"
+            buildConfigField("String", "PRODUCT_FLAVOR_APP", "\"foss\"")
+        }
+
+    }
+
+    bundle {
+        language {
+            // Don't split by language. Otherwise our in-app language switcher won't work.
+            enableSplit = false
+        }
+    }
+
+    packaging {
+        jniLibs {
+            excludes += listOf("kotlin/**")
+        }
+
+        resources {
+            excludes += listOf(
+                "META-INF/*.kotlin_module",
+                "kotlin/**",
+                "DebugProbesKt.bin",
+            )
+        }
+    }
+}
+
+androidComponents {
+    if (optimizeDebug) {
+        onVariants(selector().withBuildType("debug")) { variant ->
+            variant.packaging.dex.useLegacyPackaging.set(true)
+        }
+    }
+    onVariants(selector().withBuildType("delivery")) { variant ->
+        variant.packaging.dex.useLegacyPackaging.set(true)
+        // R8 removes Apache's unused PSL loader. OkHttp uses its own packaged list.
+        variant.packaging.resources.excludes.add("org/publicsuffix/list/effective_tld_names.dat")
+    }
+    onVariants(selector().withBuildType("release")) { variant ->
+        // Compress standalone release APK code; app-bundle delivery is configured separately.
+        variant.packaging.dex.useLegacyPackaging.set(true)
+        variant.packaging.resources.excludes.addAll(
+            "META-INF/*.version",
+            // Apache's unused PSL loader is removed by R8; keep OkHttp's active database.
+            "org/publicsuffix/list/effective_tld_names.dat",
+        )
+    }
+}
+
+dependencies {
+    add(featureFlagTools.name, libs.networknt.jsonSchemaValidator)
+
+    implementation("androidx.lifecycle:lifecycle-viewmodel-savedstate:2.10.0")
+    implementation(libs.androidx.activity)
+    implementation(libs.androidx.annotation)
+    implementation(libs.androidx.appcompat)
+    implementation(libs.androidx.biometric)
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.core)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.androidx.camera.view)
+    implementation(libs.androidx.constraintlayout)
+    implementation(libs.androidx.coordinatorlayout)
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.core.splashscreen)
+    implementation(libs.androidx.datastore.preferences)
+    implementation(libs.androidx.drawerlayout)
+    implementation(libs.androidx.fragment)
+    implementation(libs.androidx.lifecycle.common)
+    implementation(libs.androidx.lifecycle.livedata.ktx)
+    implementation(libs.androidx.lifecycle.process)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.viewmodel)
+    implementation(libs.androidx.lifecycle.viewmodel.ktx)
+    implementation(libs.androidx.localbroadcastmanager)
+    implementation(libs.androidx.navigation.fragment)
+    implementation(libs.androidx.preference)
+    implementation(libs.androidx.recyclerview)
+    implementation(libs.androidx.swiperefreshlayout)
+    implementation(libs.androidx.viewpager2)
+    implementation(libs.androidx.webkit)
+    implementation(libs.androidx.window)
+    implementation(libs.androidx.work.runtime)
+    implementation(libs.apache.httpclient5)
+    implementation(libs.appauth)
+    implementation(libs.bundles.shared.android)
+    implementation(libs.bundles.shared.jvm)
+    implementation(libs.bundles.shared.kmp.android)
+    implementation(libs.bundles.shared.kmp.common)
+    implementation(libs.commons.io)
+    implementation(libs.fastadapter)
+    implementation(libs.fastadapter.extensions.drag)
+    implementation(libs.filekit.core)
+    implementation(libs.glide)
+    implementation(libs.jetbrains.annotations)
+    implementation(libs.jsoup)
+    implementation(libs.jutf7)
+    implementation(libs.jzlib)
+    implementation(libs.koin.android)
+    implementation(libs.koin.core)
+    implementation(libs.koin.core.viewmodel)
+    implementation(libs.kotlinx.collections.immutable)
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.kotlinx.datetime)
+    implementation(libs.kotlinx.io.core)
+    implementation(libs.mime4j.core)
+    implementation(libs.mime4j.dom)
+    implementation(libs.minidns.hla)
+    implementation(libs.moshi)
+    implementation(libs.okhttp)
+    implementation(libs.okio)
+    implementation(libs.safeContentResolver)
+    implementation(libs.tb.mobile.components.core.logging.file)
+    implementation(libs.tb.mobile.components.core.outcome)
+    implementation(libs.uri)
+    implementation(libs.zxing)
+
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.assertk)
+    testImplementation(libs.bundles.shared.android.test)
+    testImplementation(libs.bundles.shared.jvm.test)
+    testImplementation(libs.bundles.shared.kmp.common.test)
+    testImplementation(libs.forkhandles.fabrikate4k)
+    testImplementation(libs.icu4j.charset)
+    testImplementation(libs.jdom2)
+    testImplementation(libs.junit)
+    testImplementation(libs.koin.test)
+    testImplementation(libs.koin.test.junit4)
+    testImplementation(libs.kotlin.reflect)
+    testImplementation(libs.kotlin.test)
+    testImplementation(libs.kotlin.test.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.kxml2)
+    testImplementation(libs.mockito.core)
+    testImplementation(libs.mockito.kotlin)
+    testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.turbine)
+    testImplementation(platform(libs.forkhandles.bom))
+
+    compileOnly(libs.xmlpull)
+
+    annotationProcessor(libs.glide.compiler)
+}
+
+dependencyGuard {
+    configuration("fossReleaseRuntimeClasspath")
+}
+
+tasks.register("printConfigurations") {
+    doLast {
+        configurations.forEach { configuration ->
+            println("Configuration: ${configuration.name}")
+            configuration.dependencies.forEach { dependency ->
+                println("  - ${dependency.group}:${dependency.name}:${dependency.version}")
+            }
+        }
+    }
+}
+
+
+// NavigationEvent only uses binary-retained annotations from these modules.
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        configurations.matching { it.name == "${variant.name}RuntimeClasspath" }.configureEach {
+            exclude(group = "androidx.compose.runtime", module = "runtime-annotation")
+            exclude(group = "androidx.compose.runtime", module = "runtime-annotation-android")
+        }
+    }
+}
+
+android {
+    for (type in buildTypes.names) {
+        sourceSets.named(type) {
+            kotlin.directories += if (type == "debug") "src/featureDebug/kotlin" else "src/featureRelease/kotlin"
+            if (type == "debug" || type == "delivery") {
+                kotlin.directories += "src/demoMail/kotlin"
+                resources.directories += "src/demoMail/resources"
+            }
+        }
+        if (type == "debug" || type == "delivery") {
+            dependencies.add("${type}Implementation", libs.kotlinx.serialization.json)
+        }
+    }
+}
+
+tasks.named("preBuild") { dependsOn(generateFeatureFlags) }
+tasks.matching { it.name.endsWith("UnitTestJavaRes") }.configureEach { dependsOn(generateFeatureFlags) }
+
+androidComponents {
+    beforeVariants(selector().withBuildType("delivery")) { builder ->
+        builder.enable = buildOptimizedDelivery
+        if (buildOptimizedDelivery) {
+            checkNotNull(builder.hostTests["UnitTest"]).enable = true
+        }
+    }
+}
+
+dependencies {
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit.ktx)
+    androidTestImplementation(libs.junit)
+}

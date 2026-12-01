@@ -9,10 +9,7 @@ output:
   format: SARIF
 #apk:
 #  include:
-#    - ./app-compat/build/outputs/apk/foss/release/app-compat-foss-release.apk
-#    - ./app-compat/build/outputs/apk/full/release/app-compat-full-release.apk
-#    - ./app-email/build/outputs/apk/foss/release/app-email-full-release.apk
-#    - ./app-email/build/outputs/apk/foss/release/app-email-full-release.apk
+#    - ./app/build/outputs/apk/foss/release/app-foss-release.apk
 sast:
   include:
     - .

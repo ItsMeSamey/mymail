@@ -23,7 +23,7 @@ All contributions happen through a personal fork of the repository.
 - If you haven’t forked the project yet, see the [Contribution Workflow](contribution-workflow.md) for step-by-step instructions.
 - Once you have a fork, clone it to your machine and open it in Android Studio.
 
-1. Go to the [Email for Android repository](https://github.com/thunderbird/thunderbird-android)
+1. Go to the [Email for Android repository](https://github.com/ItsMeSamey/email)
 2. Click the **Fork** button in the top-right corner
 3. Create a fork under your GitHub account
 
@@ -34,74 +34,25 @@ All contributions happen through a personal fork of the repository.
 3. Navigate to the cloned repository and open it
 4. Wait for project sync and indexing
 
-### 3. Configure Android Studio
+## Building Mail
 
-For the best development experience, we recommend the following settings:
+Select the `app` run configuration and the `fossDebug` variant in Android Studio. From the repository root, build an unsigned debug APK with the wrapper.
 
-- **Recommended plugins:**
-  - **Kotlin Multiplatform** (usually bundled; if not, install from the JetBrains Marketplace)
-
-## 🏗️ Building the Project
-
-### Building from Android Studio
-
-1. Select the app module (e.g., `app-email` or `app-compat`) in the **Run/Debug Configuration** dropdown
-2. Select build variant you want to work with (Debug/Release) from Build Variants window
-3. Click the **Build** button or press `Ctrl+F9` (Windows/Linux) or `Cmd+F9` (macOS)
-
-### Building from Command Line
-
-A Gradle wrapper is included in the project, so you can build the project from the command line without installing
-Gradle globally. Run the following commands from the root of the project, where `./gradlew` is the Gradle wrapper script
-and the command to `build` runs tests and other checks, while `assemble` only compiles the code and packages the APK.
-
-```bash
-# Build all variants
-./gradlew assemble
-./gradlew build
-
-# Build debug or release variant
-./gradlew assembleDebug
-./gradlew assembleRelease
-
-# Build a specific app module
-./gradlew :app-email:assembleDebug
-./gradlew :app-compat:assembleDebug
-
-# Build a specific library/feature module
-./gradlew :module-name:build
+```sh
+./gradlew -PunsignedDebug=true :app:assembleFossDebug
 ```
 
-Replace `module-name` with the actual name of the module you want to build.
+The APK is written under `app/build/outputs/apk/foss/debug/`. See the [project instructions](../../AGENTS.md) for the installed package, signing, and physical-device procedures.
 
-## 🚀 Running the Application
+## Running tests
 
-### Running on an Emulator
-
-1. [Set up an Android Virtual Device (AVD)](https://developer.android.com/studio/run/managing-avds) in Android Studio with a recent API level with Google APIs image.
-2. Select the AVD from the device dropdown.
-3. Click the **Run** button or press `Shift+F10` (Windows/Linux) or `Ctrl+R` (macOS)
-
-### Running on a Physical Device
-
-1. [Enable Developer Options and USB Debugging](https://developer.android.com/studio/debug/dev-options) on your device
-2. Connect your device to your computer via USB and confirm trust dialog if prompted
-3. Select your device from the device dropdown and click **Run**
-
-## 🧪 Running Tests
-
-```bash
-# Run all tests across modules
-./gradlew test
-
-# Run unit tests for a specific module
-./gradlew :module-name:test
-
-# Run instrumented tests (device/emulator required)
-./gradlew connectedAndroidTest
+```sh
+./gradlew :app:testFossDebugUnitTest
+./gradlew :app:testFossDebugUnitTest --tests '*ImapServerSettingsValidatorTest'
+./gradlew :app:assembleFossDebugAndroidTest
 ```
 
-See the [Testing Guide](testing-guide.md) for details.
+The instrumentation suite targets the Mail debug app. See the [Testing Guide](testing-guide.md).
 
 ## 🔍 Checking Code Quality
 

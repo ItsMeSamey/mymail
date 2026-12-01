@@ -64,28 +64,18 @@ def snapshot(root, native_override):
             if group and path.is_file():
                 entries.append(record(path, relative.as_posix(), group))
     pin = json.loads((root / "third_party/native-ui/source.json").read_text())
-    native = native_override or root / "build/termux/gradle-home/caches/rc-kotlin-ui" / pin["base_commit"]
-    mismatches = []
-    for name, expected in sorted(pin["files"].items()):
-        path = native / name
-        if not path.is_file():
-            mismatches.append(name)
-            continue
-        item = record(path, "@native-ui/" + name, "native_ui")
-        if item["sha256"] != expected:
-            mismatches.append(name)
-        if category(Path(name)):
-            entries.append(item)
-    if mismatches:
-        raise SystemExit("Pinned native UI source mismatch: " + ", ".join(mismatches))
-    # Also detect additional untracked compiler inputs in the external source tree.
-    for current, dirs, files in os.walk(native):
-        dirs[:] = sorted(d for d in dirs if d not in PRUNED)
-        for name in sorted(files):
-            path = Path(current) / name
-            relative = path.relative_to(native)
-            if relative.as_posix() not in pin["files"] and category(relative):
-                entries.append(record(path, "@native-ui/" + relative.as_posix(), "native_ui"))
+    artifact = pin["artifact"]
+    relative = "third_party/native-ui/" + artifact["file"]
+    bundled = next((item for item in entries if item["path"] == relative), None)
+    if not bundled or bundled["sha256"] != artifact["sha256"]:
+        raise SystemExit("Pinned native UI archive mismatch: " + relative)
+    bundled["group"] = "native_ui"
+    # A separate source audit is optional. Only the AAR is an input to the app build.
+    if native_override:
+        for name, expected in pin["files"].items():
+            path = native_override / name
+            if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+                raise SystemExit("Pinned native UI source mismatch: " + name)
     entries.sort(key=lambda item: item["path"])
     groups = {}
     for group in sorted({item["group"] for item in entries}):
@@ -93,7 +83,8 @@ def snapshot(root, native_override):
         groups[group] = {"files": len(selected), "sha256": digest(selected)}
     production = [item for item in entries if item["group"] not in {"unit_test", "instrumentation"}]
     return {"schema": 1, "policy": "working-tree inputs including untracked files; outputs/docs/signing excluded",
-            "native_ui_commit": pin["base_commit"], "native_ui_verified_files": len(pin["files"]),
+            "native_ui_commit": pin["base_commit"], "native_ui_verified_files": len(pin["files"]) if native_override else 0,
+            "native_ui_aar_sha256": artifact["sha256"],
             "production_sha256": digest(production), "all_inputs_sha256": digest(entries),
             "groups": groups, "files": entries,
             "limits": "Source/config identity, not a claim of hermetic toolchain or dependency reproducibility."}

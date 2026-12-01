@@ -1,5 +1,7 @@
 > Current verified result: native settings root and home captures passed and were reviewed. Actual Display leaf then crashed in production ReverbPreferenceCategory binding before capture; the settings owner is investigating, and Interaction remains held. Original-source comparison and broader UI/accessibility coverage remain pending. No inset defect or blanket parity is claimed.
 
+Prepare a disposable QA checkout with `python3 tools/qa/prepare.py /path/to/new-qa-checkout`. Run synthetic visual build commands in that checkout.
+
 # Visual verification and isolated capture plan
 
 The latest user direction is a Reverb reskin across the app, with home and the email list remaining familiar. This replaces the earlier blanket original-screen pixel-identity target. No accepted screenshots or rendered design pass exists; the capture harness is source-prepared and has not been compiled or run.

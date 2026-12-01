@@ -186,7 +186,7 @@ def main():
         "applicationid",
         type=str,
         choices=APP_CONFIG,
-        help="Email release or beta application ID",
+        help="Email release application ID",
     )
     parser.add_argument("version", type=str, help="Version name for this release")
     parser.add_argument(

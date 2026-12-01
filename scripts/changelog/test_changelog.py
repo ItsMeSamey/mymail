@@ -69,7 +69,7 @@ class ChangelogTest(unittest.TestCase):
             self.assertTrue((output / 'changelog_release_25_0b2.json').read_bytes().endswith(b'\n'))
             self.assertTrue((output / 'changelog_index.json').read_bytes().endswith(b'\n'))
 
-    def test_main_generates_only_requested_beta_release(self):
+    def test_main_preserves_other_releases_for_mail(self):
         notes = {
             'release': {'releases': [
                 {'version': '25.0b1', 'release_date': '2026-10-01'},
@@ -82,7 +82,7 @@ class ChangelogTest(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            output = root / 'app-email/src/beta/res/raw'
+            output = root / 'app/src/release/res/raw'
             output.mkdir(parents=True)
             (root / 'schemas').symlink_to(REPO_ROOT / 'schemas', target_is_directory=True)
             existing_index = {'schemaVersion': 1, 'releases': [
@@ -101,7 +101,7 @@ class ChangelogTest(unittest.TestCase):
             previous_release.write_text(json.dumps(previous_data) + '\n')
             with patch.object(generator, '__file__', str(root / 'scripts/changelog/generate_changelog_json.py')), \
                     patch.object(generator, 'load_release_notes', return_value=notes), \
-                    patch('sys.argv', ['generate_changelog_json.py', 'app.smallthings.email.beta',
+                    patch('sys.argv', ['generate_changelog_json.py', 'app.smallthings.email',
                                        '25.0b2', '61']):
                 generator.main()
 

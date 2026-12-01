@@ -1,5 +1,7 @@
 # 📦 Feature Modules and Extensions
 
+This upstream design note describes earlier build boundaries. Mail now compiles these packages together in `:app`. See [app source layout](module-organization.md).
+
 The Email for Android project is organized into multiple feature modules, each encapsulating a specific
 functionality of the application. This document provides an overview of the main feature modules, how they are
 split into subfeatures, and how the application can be extended with additional features.

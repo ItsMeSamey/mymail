@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <style name="Theme2.Email.Light" parent="Theme2.Main.Light">
-        <item name="appLogo">@drawable/ic_app_logo</item>
-    </style>
-    <style name="Theme2.Email.Dark" parent="Theme2.Main.Dark">
-        <item name="appLogo">@drawable/ic_app_logo</item>
-    </style>
-</resources>

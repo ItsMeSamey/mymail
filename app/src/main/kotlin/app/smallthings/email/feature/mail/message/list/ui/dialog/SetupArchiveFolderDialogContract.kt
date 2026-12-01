@@ -1,0 +1,57 @@
+package app.smallthings.email.feature.mail.message.list.ui.dialog
+
+import app.smallthings.email.piisafe.annotation.PiiSafe
+
+import app.smallthings.email.core.ui.contract.mvi.BaseViewModel
+import app.smallthings.email.core.ui.contract.mvi.UnidirectionalViewModel
+import app.smallthings.email.feature.mail.folder.api.RemoteFolder
+
+sealed interface SetupArchiveFolderDialogContract {
+    abstract class ViewModel(
+        initialState: State,
+    ) : BaseViewModel<State, Event, Effect>(initialState, durableEffects = true), UnidirectionalViewModel<State, Event, Effect>
+
+    sealed interface State {
+        val isDoNotShowDialogAgainChecked: Boolean
+
+        data class EmailCantBeArchived(override val isDoNotShowDialogAgainChecked: Boolean = false) : State
+        data class Closed(override val isDoNotShowDialogAgainChecked: Boolean = false) : State
+
+        @PiiSafe.HasPii
+        data class ChooseArchiveFolder(
+            val isLoadingFolders: Boolean,
+            override val isDoNotShowDialogAgainChecked: Boolean = false,
+            @get:PiiSafe.Hide
+            val folders: List<RemoteFolder> = emptyList(),
+            val selectedFolder: RemoteFolder? = folders.firstOrNull(),
+            @get:PiiSafe.Hide
+            val errorMessage: String? = null,
+            @get:PiiSafe.Hide
+            val lookupFailure: LookupFailure? = null,
+            val isSaving: Boolean = false,
+        ) : State {
+            data class LookupFailure(val detail: String?)
+        }
+
+        data class CreateArchiveFolder(
+            val folderName: String,
+            override val isDoNotShowDialogAgainChecked: Boolean = false,
+            val syncingMessage: String? = null,
+            val errorMessage: String? = null,
+        ) : State
+    }
+
+    sealed interface Event {
+        data object MoveNext : Event
+        data object OnDoneClicked : Event
+        data object OnDismissClicked : Event
+        @PiiSafe.HasPii
+        data class OnFolderSelected(val folder: RemoteFolder) : Event
+        data class OnCreateFolderClicked(val newFolderName: String) : Event
+        data class OnDoNotShowDialogAgainChanged(val isChecked: Boolean) : Event
+    }
+
+    sealed interface Effect {
+        data object DismissDialog : Effect
+    }
+}
