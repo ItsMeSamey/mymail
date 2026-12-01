@@ -44,7 +44,16 @@ import app.smallthings.email.feature.mcp.policy.CallerIdentity
 import app.smallthings.email.feature.mcp.policy.OperationSpec
 import app.smallthings.email.feature.mcp.tools.MailCommand
 import app.smallthings.email.feature.mcp.tools.McpToolCodec
+import app.smallthings.email.feature.mcp.backend.AttachmentPayloadRevision
+import app.smallthings.email.feature.mcp.backend.AttachmentSnapshot
+import app.smallthings.email.feature.mcp.backend.AttachmentSnapshotCache
+import app.smallthings.email.feature.mcp.backend.AttachmentSnapshotKey
+import app.smallthings.email.feature.mcp.backend.AttachmentSnapshotLocator
+import app.smallthings.email.feature.mcp.backend.MailAccess
+import app.smallthings.email.feature.mcp.backend.MailAttachment
+import app.smallthings.email.feature.mcp.backend.MailAttachmentPage
 import app.smallthings.email.feature.mcp.backend.MailBackend
+import app.smallthings.email.feature.mcp.backend.MailKey
 import app.smallthings.email.feature.mcp.protocol.McpJson
 import app.smallthings.email.feature.mcp.protocol.McpWire
 import app.smallthings.email.feature.mcp.storage.DurableJsonFile
@@ -121,11 +130,11 @@ class McpConsentLifecycleTest {
         storage: StorageUsageReader? = null,
         appSettings: McpAppSettings? = null,
         appOverview: (suspend (Set<String>) -> StorageOverview)? = null,
+        backend: MailBackend = mock(),
     ): McpRuntime {
         val settings = appSettings ?: mock<McpAppSettings>().also {
             whenever(it.read(null, "theme")).thenReturn("dark")
         }
-        val backend = mock<MailBackend>()
         whenever(backend.listAccounts(any())).thenReturn(emptyList())
         return McpRuntime(context, backend, accounts, McpApplicationTools(settings, mock()), storageUsage = storage, appStorageOverview = appOverview)
     }
@@ -393,6 +402,51 @@ class McpConsentLifecycleTest {
         assertEquals("denied", read(runtime, original).getString("error"))
         assertEquals("denied", read(runtime, resumed).getString("error"))
         assertEquals("dark", read(runtime, session(runtime)).getString("value"))
+    }
+
+    @Test @Config(sdk = [35])
+    fun revokedAttachmentSessionCannotReadEvenWhenItsDecodedBytesAreStillCached() = runBlocking {
+        val account = UiFakeLegacyAccount.create().copy(isFinishedSetup = true)
+        val accounts = FakeLegacyAccountManager(listOf(account))
+        val cache = AttachmentSnapshotCache { 0 }
+        val version = "a".repeat(64)
+        var visits = 0
+        var decodes = 0
+        val attachment = MailAttachment("fixture.txt", "text/plain", 3, "b".repeat(64))
+        val backend = object : MailBackend by mock<MailBackend>() {
+            override suspend fun readAttachment(
+                access: MailAccess, key: MailKey, version: String, index: Int, offset: Int, limit: Int,
+            ): MailAttachmentPage {
+                assertEquals(setOf(account.id.toString()), access.accountIds)
+                visits++
+                val id = AttachmentSnapshotKey(AttachmentSnapshotLocator(key, version, index), 1L, attachment,
+                    "binary", AttachmentPayloadRevision.Memory("fixture"))
+                val page = cache.getOrLoad(id) {
+                    decodes++
+                    AttachmentSnapshot(attachment, byteArrayOf(1, 2, 3))
+                }.page(offset, limit)
+                return MailAttachmentPage(key, version, index, attachment, offset, page.nextOffset, page.bytes, "", null)
+            }
+        }
+        var runtime = newRuntime(accounts, backend = backend)
+        assertEquals(McpUiOutcome.APPLIED, DefaultMcpUiController(runtime).approveBroker(request(runtime)))
+        val original = session(runtime).getString("connection_token")
+        suspend fun page(token: String, offset: Int) = tool(runtime, "attachments.read", mapOf(
+            "account_id" to account.id.toString(), "folder_id" to "1", "message_id" to "2",
+            "expected_version" to version, "attachment_index" to 0, "byte_offset" to offset,
+            "byte_limit" to 1, "connection_token" to token,
+        ))
+        assertEquals("AQ==", page(original, 0).getString("data_base64"))
+        val grant = runtime.brokers.grantsForLocalUi().single()
+        assertEquals(McpUiOutcome.APPLIED, DefaultMcpUiController(runtime).revokeBroker(grant.id, grant.revision))
+        assertEquals(3, cache.retainedBytes)
+        runtime = newRuntime(accounts, backend = backend)
+        assertEquals(McpUiOutcome.APPLIED, DefaultMcpUiController(runtime).approveBroker(request(runtime)))
+        assertEquals("denied", page(original, 1).getString("error"))
+        assertEquals(1, visits)
+        assertEquals("Ag==", page(session(runtime).getString("connection_token"), 1).getString("data_base64"))
+        assertEquals(2, visits)
+        assertEquals(1, decodes)
     }
 
     @Test @Config(sdk = [28])

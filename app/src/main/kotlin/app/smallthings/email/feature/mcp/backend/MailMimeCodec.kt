@@ -65,6 +65,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -75,8 +76,9 @@ class MailMimeCodec(
     private val now: () -> Date = { Date() },
     private val userAgent: (LegacyAccount) -> String? = { DI.get(CoreResourceProvider::class.java).userAgent(it) },
     private val textQuoteCreator: () -> TextQuoteCreator = { DI.get(TextQuoteCreator::class.java) },
+    attachmentCacheScope: CoroutineScope? = null,
 ) {
-    private val attachmentSnapshots = AttachmentSnapshotCache()
+    internal val attachmentSnapshots = AttachmentSnapshotCache(attachmentCacheScope)
 
     suspend fun buildFromMessage(
         account: LegacyAccount,

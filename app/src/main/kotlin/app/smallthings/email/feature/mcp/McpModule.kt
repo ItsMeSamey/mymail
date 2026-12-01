@@ -16,10 +16,15 @@ import app.smallthings.email.feature.mcp.ui.McpUiController
 import app.smallthings.email.legacy.ui.settings.general.LocalStorageManager
 import app.smallthings.email.legacy.ui.settings.general.StorageUsageReader
 import app.smallthings.email.legacy.view.ReaderImageStore
+import org.koin.core.qualifier.named
 import org.koin.dsl.module
 
 val featureMcpModule = module {
-    single { MailMimeCodec() }
+    single {
+        MailMimeCodec(attachmentCacheScope = get(named("AppCoroutineScope"))).also { codec ->
+            get<Context>().applicationContext.registerComponentCallbacks(codec.attachmentSnapshots)
+        }
+    }
     single<MailBackend> {
         LegacyMailBackend(
             accountManager = get(),
