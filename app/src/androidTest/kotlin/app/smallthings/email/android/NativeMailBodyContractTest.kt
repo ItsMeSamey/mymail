@@ -132,6 +132,9 @@ class NativeMailBodyContractTest {
                         val pixels = IntArray(bitmap.width * bitmap.height)
                         bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
                         assertTrue(pixels.count { Color.red(it) < 128 } > 20)
+                        assertFalse("Plain mail text must not receive a block outline", pixels.indices.any {
+                            it % bitmap.width > bitmap.width * 3 / 4 && Color.red(pixels[it]) < 128
+                        })
                     } finally {
                         bitmap.recycle()
                     }
