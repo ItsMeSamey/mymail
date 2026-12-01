@@ -1,5 +1,6 @@
 package app.smallthings.email.feature.navigation.drawer.dropdown.ui
 
+import android.content.Context
 import android.view.Menu
 import android.view.View
 import androidx.appcompat.widget.PopupMenu
@@ -47,7 +48,7 @@ internal class HomeAccountMenu(
         for ((index, account) in state.accounts.withIndex()) {
             val label = when (account) {
                 is UnifiedDisplayAccount -> anchor.context.getString(R.string.integrated_inbox_title)
-                is MailDisplayAccount -> accountLabel(account, state.accounts)
+                is MailDisplayAccount -> anchor.context.accountLabel(account, state.accounts)
             }
             menu.add(R.id.native_menu_single_choice, index + 1, Menu.NONE, label).apply {
                 isCheckable = true
@@ -78,16 +79,20 @@ internal class HomeAccountMenu(
         }
     }
 
-    private fun accountLabel(account: MailDisplayAccount, accounts: List<DisplayAccount>): String {
-        if (account.name.isBlank()) return account.email
-        val duplicate = accounts.any { it is MailDisplayAccount && it.id != account.id && it.name == account.name }
-        return if (duplicate && account.email != account.name) "${account.name} (${account.email})" else account.name
-    }
-
     fun close() {
         popup?.close()
         popup = null
         model = null
         selection = null
+    }
+}
+
+internal fun Context.accountLabel(account: MailDisplayAccount, accounts: List<DisplayAccount>): String {
+    if (account.name.isBlank()) return account.email
+    val duplicate = accounts.any { it is MailDisplayAccount && it.id != account.id && it.name == account.name }
+    return if (duplicate && account.email != account.name) {
+        getString(R.string.home_manage_account_label, account.name, account.email)
+    } else {
+        account.name
     }
 }

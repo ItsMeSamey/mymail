@@ -111,8 +111,7 @@ internal class HomeFolderMenu(
             val submenu = menu.addSubMenu(Menu.NONE, nextId++, Menu.NONE, manage)
             submenu.item.setIcon(Icons.Outlined.Folder)
             targets.forEach { account ->
-                val label = if (targets.count { it.name == account.name } > 1 && account.name != account.email)
-                    context.getString(R.string.home_manage_account_label, account.name, account.email) else account.name
+                val label = context.accountLabel(account, targets)
                 submenu.add(Menu.NONE, nextId++, Menu.NONE, label).setOnMenuItemClickListener { open(account) }
             }
         } else {

@@ -20,6 +20,17 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class HomeAccountMenuTest {
+    @Test fun unnamedManageFoldersTargetUsesEmailAlongsideNamedAccount() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val unnamed = MailDisplayAccount(AccountIdFactory.create(), "  ", "personal@example.invalid",
+            0, hasAutoExpandFolder = false, unreadMessageCount = 0, starredMessageCount = 0, hasError = false)
+        val work = unnamed.copy(id = AccountIdFactory.create(), name = "Work", email = "work@example.invalid")
+        val unified = UnifiedDisplayAccount(0, 0, false)
+        val state = DrawerContract.State(accounts = persistentListOf(unified, unnamed, work), selectedAccountId = unified.id)
+        val targets = state.manageableAccounts()
+        assertThat(targets.map { context.accountLabel(it, targets) }).isEqualTo(listOf(unnamed.email, work.name))
+    }
+
     @Test fun accountChoicesDispatchDistinctIdentitiesAndSetup() {
         val context = ContextThemeWrapper(ApplicationProvider.getApplicationContext<Context>(),
             androidx.appcompat.R.style.Theme_AppCompat)
