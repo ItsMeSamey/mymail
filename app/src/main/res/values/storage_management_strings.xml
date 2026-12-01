@@ -58,6 +58,9 @@
     <string name="storage_tib">%1$s TiB</string>
     <string name="storage_partial_breakdown">Category measurements are incomplete or differ from the Android total.</string>
     <string name="storage_android_unavailable">The Android total is unavailable. This subtotal includes only the items Mail could measure.</string>
+    <string name="storage_cache_group_explanation">You can remove expired, unfinished attachment previews. Mail protects previews being prepared or shared.</string>
+    <string name="storage_remove_temp_explanation">Remove these expired, unfinished preview copies from this device? The original attachments stay in their messages.</string>
     <string name="storage_group_explanation">File details are read-only. Mail or Android manages cleanup for this group.</string>
+    <string name="storage_cache_group_browse">View files</string>
     <string name="storage_group_browse">View files · Protected</string>
 </resources>

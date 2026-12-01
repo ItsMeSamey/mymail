@@ -5,6 +5,13 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.util.UUID;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import android.content.Context;
 import android.net.Uri;
@@ -20,7 +27,9 @@ public class AttachmentTempFileProvider extends FileProvider {
     private static final String TAG = "AttachmentTempFileProvider";
 
     private static final String CACHE_DIRECTORY = "temp";
-    private static final Object tempFileWriteMonitor = new Object();
+    private static final ReentrantLock copyLock = new ReentrantLock();
+    private static final Pattern PENDING = Pattern.compile("attachment-(-?[0-9]{1,20})\\.pending");
+    private static final Pattern EXPIRED_ID = Pattern.compile("expired-preview:(-?[0-9]{1,20}):[0-9a-f-]{36}");
 
     private static volatile File activeCopy;
     private static final TemporaryFileCleanup cleanup = new TemporaryFileCleanup(TAG, CACHE_DIRECTORY, name -> {
@@ -51,7 +60,8 @@ public class AttachmentTempFileProvider extends FileProvider {
 
     @VisibleForTesting
     static File stageAttachmentCopy(Context context, Uri uri, File directory) throws IOException {
-        synchronized (tempFileWriteMonitor) {
+        copyLock.lock();
+        try {
             File staged = File.createTempFile("attachment-", ".pending", directory);
             // Part IDs can be reused after deletion, so every view gets an independent snapshot of its source.
             File complete = new File(directory, "complete-" + staged.getName().replace(".pending", ""));
@@ -71,7 +81,56 @@ public class AttachmentTempFileProvider extends FileProvider {
                 staged.delete();
                 activeCopy = null;
             }
+        } finally {
+            copyLock.unlock();
         }
+    }
+
+    /** Completed copies may have outstanding URI grants. Only an unpublished staging leaf is eligible. */
+    @WorkerThread
+    public static String expiredCopyId(File cache, String name, BasicFileAttributes listed) {
+        Matcher pending = PENDING.matcher(name);
+        if (!pending.matches() || !copyLock.tryLock()) return null;
+        try {
+            return cleanup.withChildren(cache, null, null, directory -> {
+                Path leaf = cache.toPath().getFileSystem().getPath(name);
+                String presented = expiredId(name, pending.group(1), listed);
+                if (presented == null) return null;
+                String current = expiredId(name, pending.group(1), TemporaryFileCleanup.attributes(directory, leaf));
+                return presented.equals(current) ? presented : null;
+            });
+        } finally {
+            copyLock.unlock();
+        }
+    }
+
+    @WorkerThread
+    public static boolean removeExpiredCopy(File cache, String id) {
+        Matcher token = EXPIRED_ID.matcher(id);
+        if (!token.matches() || !copyLock.tryLock()) return false;
+        try {
+            String serial = token.group(1);
+            String name = "attachment-" + serial + ".pending";
+            return cleanup.withChildren(cache, false, false, directory -> {
+                Path leaf = cache.toPath().getFileSystem().getPath(name);
+                if (!id.equals(expiredId(name, serial, TemporaryFileCleanup.attributes(directory, leaf)))) return false;
+                directory.deleteFile(leaf);
+                return true;
+            });
+        } finally {
+            copyLock.unlock();
+        }
+    }
+
+    private static String expiredId(String name, String serial, BasicFileAttributes stat) {
+        File writing = activeCopy;
+        if ((writing != null && name.equals(writing.getName())) || !stat.isRegularFile() || stat.fileKey() == null ||
+                stat.lastModifiedTime().toMillis() >= System.currentTimeMillis() - TemporaryFileCleanup.MINIMUM_AGE_MS) {
+            return null;
+        }
+        // The provider rechecks this identity immediately before unlinking under the writer lock.
+        String snapshot = stat.fileKey() + "|" + stat.creationTime() + "|" + stat.lastModifiedTime() + "|" + stat.size();
+        return "expired-preview:" + serial + ":" + UUID.nameUUIDFromBytes(snapshot.getBytes(StandardCharsets.UTF_8));
     }
 
     public static Uri getMimeTypeUri(Uri contentUri, String mimeType) {

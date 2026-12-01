@@ -3,6 +3,7 @@ package app.smallthings.email.legacy.ui.settings.general
 import android.content.Context
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.legacy.mailstore.StorageFilesProviderFactory
+import app.smallthings.email.legacy.provider.AttachmentTempFileProvider
 import app.smallthings.email.legacy.view.ReaderImageStore
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -79,6 +80,9 @@ internal class DefaultLocalStorageManager(
     override suspend fun remove(category: StorageCategory, id: String): Boolean = when (category) {
         in mailCategories -> StorageQuotaMaintenance.removeWhileIdle { parts.remove(category, id) }
         StorageCategory.REMOTE_IMAGES -> images().removeEntry(id)
+        StorageCategory.OTHER_CACHE -> withContext(Dispatchers.IO) {
+            AttachmentTempFileProvider.removeExpiredCopy(context.cacheDir, id)
+        }
         else -> false
     }
 

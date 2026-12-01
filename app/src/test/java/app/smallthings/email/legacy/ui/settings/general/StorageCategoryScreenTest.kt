@@ -64,6 +64,7 @@ import kotlin.math.sin
 class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
     private val mb = 1_048_576L
     private val owner = object : LocalStorageManager {
+        var expiredPreview = false
         var failNextPage = true
         val removed = mutableListOf<String>()
         val rows = mutableListOf(
@@ -80,7 +81,7 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
         }
         override suspend fun list(category: StorageCategory, after: String?): StoragePage {
             if (category == StorageCategory.OTHER_CACHE) return StoragePage(listOf(
-                StorageItem("cache", "Application cache", null, 8 * mb, removable = false, browsable = true)
+                StorageItem(ProtectedStorageFiles.CACHE, "Application cache", null, 8 * mb, removable = false, browsable = true)
             ), null)
             if (category != StorageCategory.ATTACHMENTS) return StoragePage(emptyList(), null)
             if (after != null && failNextPage) {
@@ -91,11 +92,19 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
             else StoragePage(rows.drop(2), null)
         }
         override suspend fun listGroup(category: StorageCategory, id: String, after: String?): StoragePage {
-            require(category == StorageCategory.OTHER_CACHE && id == "cache")
-            return if (after == null) StoragePage(listOf(StorageItem("page1", "Preview cache", null, 3 * mb, false)), "next")
+            require(category == StorageCategory.OTHER_CACHE && id == ProtectedStorageFiles.CACHE)
+            val expired = if (expiredPreview) listOf(
+                StorageItem("expired", "Expired temporary attachment copy", null, 1024, true),
+            ) else emptyList()
+            return if (after == null) StoragePage(expired + StorageItem("page1", "Preview cache", null, 3 * mb, false), "next")
             else StoragePage(listOf(StorageItem("page2", "Rendered thumbnail", null, 5 * mb, false)), null)
         }
         override suspend fun remove(category: StorageCategory, id: String): Boolean {
+            if (category == StorageCategory.OTHER_CACHE && id == "expired" && expiredPreview) {
+                expiredPreview = false
+                removed += id
+                return true
+            }
             if (category != StorageCategory.ATTACHMENTS || id != "first") return false
             if (!rows.removeAll { it.id == id && it.removable }) return false
             removed += id
@@ -172,8 +181,8 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
     fun protectedCacheGroupPagesItsFilesAndBackReturnsToItsCategory() = withScreen { activity ->
         activity.screen().clickRow("storage_OTHER_CACHE")
         val category = activity.screen()
-        await { category.findPreference<Preference>("item:cache") != null }
-        category.clickRow("item:cache")
+        await { category.findPreference<Preference>("item:${ProtectedStorageFiles.CACHE}") != null }
+        category.clickRow("item:${ProtectedStorageFiles.CACHE}")
         val group = activity.screen()
         assertThat(activity.title.toString()).isEqualTo("Application cache")
         await { group.findPreference<Preference>("item:page1") != null }
@@ -190,6 +199,33 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
         assertThat(activity.title.toString()).isEqualTo(activity.getString(StorageCategory.OTHER_CACHE.titleRes))
         assertThat(category.pref(StorageCategory.OTHER_CACHE.policyKey).isVisible).isTrue()
         assertThat(owner.removed.isEmpty()).isTrue()
+    }
+
+    @Test
+    fun explicitlyConfirmedExpiredTemporaryFileRefreshesTheSameCacheGroup() = withScreen { activity ->
+        owner.expiredPreview = true
+        activity.screen().clickRow("storage_OTHER_CACHE")
+        val category = activity.screen()
+        await { category.findPreference<Preference>("item:${ProtectedStorageFiles.CACHE}") != null }
+        assertThat(category.pref("item:${ProtectedStorageFiles.CACHE}").summary.toString()
+            .endsWith(activity.getString(R.string.storage_cache_group_browse))).isTrue()
+        category.clickRow("item:${ProtectedStorageFiles.CACHE}")
+        val group = activity.screen()
+        await { group.findPreference<Preference>("item:expired") != null }
+        assertThat(group.pref("storage_detail_description").title).isEqualTo(activity.getString(R.string.storage_cache_group_explanation))
+        group.clickRow("item:expired")
+        focusedSheet().choose(activity.getString(R.string.storage_select_item))
+        await { group.pref("storage_detail_remove").isVisible }
+        group.clickRow("storage_detail_remove")
+        focusedSheet().choose(activity.getString(android.R.string.cancel))
+        assertThat(owner.expiredPreview).isTrue()
+        group.clickRow("storage_detail_remove")
+        focusedSheet().choose(activity.getString(R.string.storage_remove))
+        await { group.findPreference<Preference>("item:expired") == null && group.pref("storage_detail_feedback").isVisible }
+        assertThat(owner.removed).isEqualTo(listOf("expired"))
+        assertThat(group.findPreference<Preference>("item:page1")).isNotNull()
+        activity.onBackPressedDispatcher.onBackPressed()
+        assertThat(activity.screen()).isSameInstanceAs(category)
     }
 
     @Test
