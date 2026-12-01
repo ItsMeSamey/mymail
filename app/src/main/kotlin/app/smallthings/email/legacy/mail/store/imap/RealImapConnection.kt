@@ -16,8 +16,6 @@ import app.smallthings.email.legacy.mail.oauth.XOAuth2ChallengeParser
 import app.smallthings.email.legacy.mail.ssl.CertificateChainExtractor
 import app.smallthings.email.legacy.mail.ssl.TrustedSocketFactory
 import app.smallthings.email.legacy.sasl.buildOAuthBearerInitialClientResponse
-import com.jcraft.jzlib.JZlib
-import com.jcraft.jzlib.ZOutputStream
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.IOException
@@ -31,8 +29,6 @@ import java.net.UnknownHostException
 import java.security.GeneralSecurityException
 import java.security.Security
 import java.util.regex.Pattern
-import java.util.zip.Inflater
-import java.util.zip.InflaterInputStream
 import javax.net.ssl.SSLException
 import app.smallthings.email.core.common.exception.MessagingException
 import app.smallthings.email.legacy.logging.Log
@@ -208,9 +204,11 @@ internal class RealImapConnection(
     }
 
     private fun setUpStreamsAndParser(input: InputStream, output: OutputStream) {
-        inputStream = PeekableInputStream(BufferedInputStream(input, BUFFER_SIZE))
-        responseParser = ImapResponseParser(inputStream, folderNameCodec)
+        val bufferedInput = PeekableInputStream(BufferedInputStream(input, BUFFER_SIZE))
+        val parser = ImapResponseParser(bufferedInput, folderNameCodec)
         imapOutputStream = BufferedOutputStream(output, BUFFER_SIZE)
+        inputStream = bufferedInput
+        responseParser = parser
     }
 
     private fun readInitialResponse() {
@@ -601,11 +599,9 @@ internal class RealImapConnection(
 
         try {
             val socket = checkNotNull(socket)
-            val input = InflaterInputStream(socket.getInputStream(), Inflater(true))
-            val output = ZOutputStream(socket.getOutputStream(), JZlib.Z_BEST_SPEED, true)
-            output.flushMode = JZlib.Z_PARTIAL_FLUSH
-
-            setUpStreamsAndParser(input, output)
+            val input = socket.getInputStream()
+            val output = socket.getOutputStream()
+            setUpImapCompression(input, output, ::setUpStreamsAndParser)
 
             if (LegacyMailLib.isDebug()) {
                 Log.i(TAG, "Compression enabled for %s", logId)

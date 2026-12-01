@@ -134,7 +134,6 @@ com.google.guava:guava:33.3.1-android
 com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava
 com.google.j2objc:j2objc-annotations:3.0.0
 com.google.zxing:core:3.5.4
-com.jcraft:jzlib:1.0.7
 com.mikepenz:fastadapter-extensions-drag:5.7.0
 com.mikepenz:fastadapter:5.7.0
 com.squareup.moshi:moshi:1.15.2
