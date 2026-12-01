@@ -143,6 +143,7 @@ class McpToolCodecTest {
         val scoped = base - "message_id"
         val cases = listOf(
             "messages.download_complete" to (base + ("download_version" to "a".repeat(64))),
+            "accounts.sync" to (scoped - "folder_id"),
             "folders.refresh" to (scoped - "folder_id"),
             "folders.sync" to scoped,
             "messages.search_remote" to (scoped + ("query" to "subject")),
@@ -156,6 +157,8 @@ class McpToolCodecTest {
             rejects(name, input - "operation_id")
             rejects(name, input + ("folder_server_id" to "Inbox"))
         }
+        rejects("accounts.sync", scoped)
+        rejects("accounts.sync", scoped - "folder_id" - "account_id")
         rejects("messages.search_remote", scoped + ("query" to "  "))
         rejects("messages.search_remote", scoped + ("query" to "query\r\n"))
     }
@@ -385,7 +388,7 @@ class McpToolCodecTest {
 
     @Test
     fun catalogHasStrictSchemasAndNoRemoteApprovalTools() {
-        assertEquals(36, McpToolCatalog.entries.size)
+        assertEquals(37, McpToolCatalog.entries.size)
         val storage = parse("storage.usage", mapOf("connection_token" to token)) as MailCommand.StorageUsage
         assertEquals(Capability.READ, storage.capability)
         assertEquals(storage.canonicalCommand, McpToolCodec.restoreMail(storage.canonicalCommand).canonicalCommand)

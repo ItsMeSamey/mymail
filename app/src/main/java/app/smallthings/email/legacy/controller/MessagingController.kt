@@ -24,6 +24,7 @@ import app.smallthings.email.legacy.LegacyMail
 import app.smallthings.email.core.common.mail.Protocols
 import app.smallthings.email.legacy.backend.BackendManager
 import app.smallthings.email.legacy.backend.api.Backend
+import app.smallthings.email.legacy.account.captureIncomingMailboxScope
 import app.smallthings.email.legacy.backend.api.SyncConfig
 import app.smallthings.email.legacy.backend.api.SyncListener
 import app.smallthings.email.legacy.controller.ControllerExtension.ControllerInternals
@@ -342,11 +343,15 @@ class MessagingController internal constructor(
     }
 
     fun refreshFolderListSynchronous(accountId: AccountId) {
+        tryRefreshFolderList(accountId)
+    }
+
+    private fun tryRefreshFolderList(accountId: AccountId): Boolean {
         try {
             if (isAuthenticationProblem(accountId, true)) {
                 logger.debug(TAG) { "Authentication will fail. Skip refreshing the folder list." }
                 handleAuthenticationFailure(accountId, true)
-                return
+                return false
             }
 
             val backend = getBackend(accountId)
@@ -365,9 +370,11 @@ class MessagingController internal constructor(
                 }
                 updatedAccount.updateLastFolderListRefreshTime(now)
             }
+            return true
         } catch (e: Exception) {
             logger.error(TAG, e) { "Could not refresh folder list for account $accountId" }
             handleException(accountId, e)
+            return false
         }
     }
 
@@ -554,24 +561,83 @@ class MessagingController internal constructor(
         return syncFolder(accountId, folderId, notify, listener, backend, notificationState)
     }
 
-    private fun refreshFolderListIfStale(accountId: AccountId) {
-        val account = accountManager.findById(accountId) ?: return
+    private fun refreshFolderListIfStale(accountId: AccountId): Boolean {
+        val account = accountManager.findById(accountId) ?: return false
 
         val lastFolderListRefresh = account.lastFolderListRefreshTime
         val now = System.currentTimeMillis()
 
         if (lastFolderListRefresh > now || lastFolderListRefresh + FOLDER_LIST_STALENESS_THRESHOLD <= now) {
             logger.debug(TAG) { "Last folder list refresh @ ${Date(lastFolderListRefresh)}. Refreshing now…" }
-            refreshFolderListSynchronous(accountId)
-        } else {
-            logger.debug(TAG) { "Last folder list refresh @ ${Date(lastFolderListRefresh)}. Not refreshing now." }
+            return tryRefreshFolderList(accountId)
+        }
+        logger.debug(TAG) { "Last folder list refresh @ ${Date(lastFolderListRefresh)}. Not refreshing now." }
+        return true
+    }
+
+    /** A connected app queues inbound work for the exact mailbox admitted by the operation journal. */
+    fun synchronizeAccountInbound(account: LegacyAccount) {
+        queueAccountRefresh(account, null, null, inboundOnly = true) {}
+    }
+
+    fun synchronizeAccountForManualRefresh(
+        accountId: AccountId, activeFolderId: Long?, listener: MessagingListener?, onFinished: (Boolean) -> Unit,
+    ) {
+        val account = accountManager.findById(accountId)
+        if (account == null || !account.isFinishedSetup) {
+            onFinished(false)
+            return
+        }
+        queueAccountRefresh(account, activeFolderId, listener, inboundOnly = false, onFinished = onFinished)
+    }
+
+    private fun queueAccountRefresh(
+        account: LegacyAccount, activeFolderId: Long?, listener: MessagingListener?, inboundOnly: Boolean,
+        onFinished: (Boolean) -> Unit,
+    ) {
+        val accountId = account.id
+        val mailbox = account.incomingServerSettings.captureIncomingMailboxScope()
+        fun isCurrentMailbox(): Boolean = accountManager.findById(accountId)?.let {
+            it.isFinishedSetup && mailbox(it.incomingServerSettings)
+        } == true
+
+        putBackground("account refresh", listener) {
+            var succeeded = false
+            try {
+                if (!isCurrentMailbox()) return@putBackground
+                val metadataRefreshed = refreshFolderListIfStale(accountId)
+                if (!isCurrentMailbox()) return@putBackground
+                val backend = getBackend(accountId)
+                val notificationState = NotificationState()
+                val folders = localStoreProvider.getInstance(accountId).getPersonalNamespaces(false)
+                var allFoldersSynced = true
+                for (folder in folders) {
+                    if (!isCurrentMailbox()) return@putBackground
+                    if (folder.isLocalOnly || folder.serverId.isNullOrEmpty()) continue
+                    if (!folder.enabledForAccountSync && folder.databaseId != activeFolderId) continue
+                    try {
+                        if (!syncFolder(accountId, folder.databaseId, false, listener, backend, notificationState, inboundOnly)) {
+                            allFoldersSynced = false
+                        }
+                    } catch (e: Exception) {
+                        logger.error(TAG, e) { "Could not synchronize account folder" }
+                        allFoldersSynced = false
+                    }
+                }
+                succeeded = metadataRefreshed && allFoldersSynced
+            } finally {
+                onFinished(succeeded)
+            }
         }
     }
+
+    private val LocalFolder.enabledForAccountSync get() = isVisible && isSyncEnabled
 
     private fun syncFolder(
         accountId: AccountId, folderId: Long, notify: Boolean, listener: MessagingListener?,
         backend: Backend,
         notificationState: NotificationState,
+        inboundOnly: Boolean = false,
     ): Boolean {
         if (isAuthenticationProblem(accountId, true)) {
             logger.debug(TAG) { "Authentication will fail. Skip synchronizing folder $folderId." }
@@ -580,11 +646,13 @@ class MessagingController internal constructor(
         }
 
         var commandException: Exception? = null
-        try {
-            processPendingCommandsSynchronous(accountId)
-        } catch (e: Exception) {
-            logger.error(TAG, e) { "Failure processing command, but allow message sync attempt" }
-            commandException = e
+        if (!inboundOnly) {
+            try {
+                processPendingCommandsSynchronous(accountId)
+            } catch (e: Exception) {
+                logger.error(TAG, e) { "Failure processing command, but allow message sync attempt" }
+                commandException = e
+            }
         }
 
         val localFolder = loadSyncableLocalFolder(accountId, folderId) ?: return false
@@ -599,7 +667,7 @@ class MessagingController internal constructor(
         }
 
         val folderServerId = localFolder.serverId
-        val syncConfig = createSyncConfig(accountId)
+        val syncConfig = createSyncConfig(accountId, inboundOnly)
         val syncListener =
             ControllerSyncListener(accountId, listener, suppressNotifications, notificationState)
 
@@ -634,11 +702,11 @@ class MessagingController internal constructor(
         return localFolder.takeUnless { it.isLocalOnly }
     }
 
-    private fun createSyncConfig(accountId: AccountId): SyncConfig {
+    private fun createSyncConfig(accountId: AccountId, inboundOnly: Boolean = false): SyncConfig {
         val account = accountManager.findById(accountId)
         requireNotNull(account) { "Account not found for $accountId" }
         return SyncConfig(
-            account.expungePolicy.toBackendExpungePolicy(),
+            if (inboundOnly) SyncConfig.ExpungePolicy.MANUALLY else account.expungePolicy.toBackendExpungePolicy(),
             account.getEarliestPollDate(),
             account.isSyncRemoteDeletions,
             account.maximumAutoDownloadMessageSize,
@@ -3112,7 +3180,7 @@ class MessagingController internal constructor(
                 folder.open()
 
                 // Never sync a folder that isn't displayed or not enabled for sync
-                if (!folder.isVisible || !folder.isSyncEnabled) {
+                if (!folder.enabledForAccountSync) {
                     continue
                 }
 

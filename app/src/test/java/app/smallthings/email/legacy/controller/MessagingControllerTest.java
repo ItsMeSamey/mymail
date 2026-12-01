@@ -29,6 +29,8 @@ import app.smallthings.email.legacy.LegacyMail;
 import app.smallthings.email.legacy.LegacyMailRobolectricTest;
 import app.smallthings.email.legacy.backend.BackendManager;
 import app.smallthings.email.legacy.backend.api.Backend;
+import app.smallthings.email.legacy.backend.api.SyncConfig;
+import app.smallthings.email.core.android.account.Expunge;
 import app.smallthings.email.legacy.mail.AuthenticationFailedException;
 import app.smallthings.email.legacy.mail.AuthType;
 import app.smallthings.email.legacy.mail.ConnectionSecurity;
@@ -842,6 +844,79 @@ public class MessagingControllerTest extends LegacyMailRobolectricTest {
 
         when(localStore.getOutboxStateRepository()).thenReturn(outboxStateRepository);
         controller.addListener(listener);
+    }
+
+    private void configureManualRefresh() {
+        account = spy(account);
+        org.mockito.Mockito.doReturn(true).when(account).isFinishedSetup();
+        org.mockito.Mockito.doReturn(Expunge.EXPUNGE_ON_POLL).when(account).getExpungePolicy();
+        org.mockito.Mockito.doReturn(System.currentTimeMillis()).when(account).getLastFolderListRefreshTime();
+        when(accountManager.findById(accountId)).thenReturn(account);
+        when(localFolder.isVisible()).thenReturn(true);
+        when(localFolder.isSyncEnabled()).thenReturn(true);
+    }
+
+    private LocalFolder refreshFolder(long id, String serverId, boolean visible, boolean enabled, boolean localOnly)
+            throws MessagingException {
+        LocalFolder folder = mock(LocalFolder.class);
+        when(folder.getDatabaseId()).thenReturn(id);
+        when(folder.getServerId()).thenReturn(serverId);
+        when(folder.isVisible()).thenReturn(visible);
+        when(folder.isSyncEnabled()).thenReturn(enabled);
+        when(folder.isLocalOnly()).thenReturn(localOnly);
+        when(localStore.getFolder(id)).thenReturn(folder);
+        return folder;
+    }
+
+    @Test
+    public void accountInboundUsesOnlyConfiguredRemoteFoldersWithoutSendsPendingChangesOrExpunge() throws Exception {
+        configureManualRefresh();
+        LocalFolder hidden = refreshFolder(41, "hidden", false, true, false);
+        LocalFolder manual = refreshFolder(42, "manual", true, false, false);
+        LocalFolder local = refreshFolder(43, "outbox", true, true, true);
+        when(localStore.getPersonalNamespaces(false)).thenReturn(Arrays.asList(hidden, manual, local, localFolder));
+        controller.synchronizeAccountInbound(account);
+        CountDownLatch done = new CountDownLatch(1);
+        controller.putBackground("drain account sync", null, done::countDown);
+        assertTrue(done.await(5, TimeUnit.SECONDS));
+        ArgumentCaptor<SyncConfig> config = ArgumentCaptor.forClass(SyncConfig.class);
+        verify(backend).sync(eq(FOLDER_NAME), config.capture(), any());
+        assertEquals(SyncConfig.ExpungePolicy.MANUALLY, config.getValue().getExpungePolicy());
+        verifyNoMoreInteractions(backend);
+        verify(localStore, never()).getPendingCommands();
+        verify(localStore, never()).getOutboxStateRepository();
+    }
+
+    @Test
+    public void accountManualRefreshIncludesActiveRemoteOnceAndReportsFailureAfterOtherFolders() throws Exception {
+        configureManualRefresh();
+        LocalFolder manual = refreshFolder(42, "manual", true, false, false);
+        LocalFolder local = refreshFolder(43, "outbox", true, true, true);
+        when(localStore.getPersonalNamespaces(false)).thenReturn(Arrays.asList(localFolder, manual, local));
+        doThrow(new IllegalStateException("synthetic")).when(backend).sync(eq(FOLDER_NAME), any(), any());
+        assertFalse(runManualRefresh(42L));
+        ArgumentCaptor<SyncConfig> config = ArgumentCaptor.forClass(SyncConfig.class);
+        verify(backend).sync(eq("manual"), config.capture(), any());
+        assertEquals(SyncConfig.ExpungePolicy.ON_POLL, config.getValue().getExpungePolicy());
+        assertFalse(runManualRefresh(FOLDER_ID));
+        verify(backend, org.mockito.Mockito.times(2)).sync(eq(FOLDER_NAME), any(), any());
+        assertFalse(runManualRefresh(43L));
+        verify(backend, never()).sync(eq("outbox"), any(), any());
+        verify(backend, org.mockito.Mockito.times(1)).sync(eq("manual"), any(), any());
+        when(localStore.getPersonalNamespaces(false)).thenReturn(Collections.singletonList(local));
+        assertTrue(runManualRefresh(43L));
+    }
+
+    private boolean runManualRefresh(Long folderId) throws InterruptedException {
+        CountDownLatch done = new CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicBoolean result = new java.util.concurrent.atomic.AtomicBoolean();
+        controller.synchronizeAccountForManualRefresh(accountId, folderId, null, success -> {
+            result.set(success);
+            done.countDown();
+            return kotlin.Unit.INSTANCE;
+        });
+        assertTrue(done.await(5, TimeUnit.SECONDS));
+        return result.get();
     }
 
     private void configureBackendManager() {

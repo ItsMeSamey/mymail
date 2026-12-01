@@ -297,6 +297,32 @@ class LegacyMailBackendTest {
     }
 
     @Test
+    fun accountSyncRequiresTheAdmittedAccountAndAnUnrevokedOperation() = runBlocking {
+        val mutation = MailMutation.SyncAccount(id)
+        failure("account_not_allowed") { subject.prepare(MailAccess(emptySet()), mutation) }
+        failure("account_unavailable") {
+            subject.prepare(MailAccess(setOf("missing")), MailMutation.SyncAccount("missing"))
+        }
+        val prepared = subject.prepare(access, mutation)
+        assertEquals("sync_account", prepared.summary.action)
+        assertNotEquals(subject.prepare(access, MailMutation.RefreshFolders(id)).fingerprint, prepared.fingerprint)
+        failure("revoked") {
+            subject.execute(access, prepared, MailCommitGate { _, _ -> throw MailBackendException("revoked") })
+        }
+        failure("configuration_changed") {
+            subject.execute(access, prepared, MailCommitGate { _, write ->
+                account = account.copy(expungePolicy = app.smallthings.email.core.android.account.Expunge.EXPUNGE_ON_POLL)
+                write()
+            })
+        }
+        verify(controller, never()).synchronizeAccountInbound(any())
+        val accepted = subject.execute(access, subject.prepare(access, mutation), allow)
+        assertEquals("accepted", accepted.status)
+        verify(controller).synchronizeAccountInbound(account)
+        verify(controller, never()).sendPendingMessages(any(), anyOrNull())
+    }
+
+    @Test
     fun syncAdmissionBindsTheRemoteFolderAndReportsControllerAcceptance() = runBlocking {
         val operation = subject.prepare(access, MailMutation.SyncFolder(id, INBOX))
         val order = inOrder(controller)

@@ -133,6 +133,7 @@ sealed class MailMutation {
         override val accountId: String, val folderId: Long, val expectedVersion: String, val setting: FolderSetting, val value: Boolean,
     ) : MailMutation()
     class CreateFolder(override val accountId: String, val name: String) : MailMutation()
+    class SyncAccount(override val accountId: String) : ControllerRequest()
     class RefreshFolders(override val accountId: String) : ControllerRequest()
     class DownloadComplete(val key: MailKey, val downloadVersion: String) : ControllerRequest() {
         override val accountId = key.accountId

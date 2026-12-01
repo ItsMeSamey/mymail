@@ -290,6 +290,7 @@ class LegacyMailBackend(
                     ) fail("configuration_changed")
                     when (mutation) {
                         is MailMutation.DownloadComplete -> fail("invalid_action")
+                        is MailMutation.SyncAccount -> controller.synchronizeAccountInbound(current)
                         is MailMutation.RefreshFolders -> controller.refreshFolderList(current.id)
                         is MailMutation.SyncFolder -> controller.synchronizeMailbox(current.id, mutation.folderId, true, null)
                         is MailMutation.SearchRemote -> {
@@ -623,7 +624,7 @@ class LegacyMailBackend(
             is MailMutation.DownloadComplete -> {
                 if (!mutation.downloadVersion.matches(VERSION)) fail("invalid_message_version")
             }
-            is MailMutation.RefreshFolders, is MailMutation.SyncFolder -> Unit
+            is MailMutation.SyncAccount, is MailMutation.RefreshFolders, is MailMutation.SyncFolder -> Unit
             is MailMutation.SearchRemote -> {
                 singleLine(mutation.query, 512)
                 if (mutation.query.isBlank()) fail("invalid_query")
@@ -836,6 +837,7 @@ class LegacyMailBackend(
         is MailMutation.SetFolderSetting -> "set_folder_setting"
         is MailMutation.CreateFolder -> "create_folder"
         is MailMutation.DownloadComplete -> "download_complete"
+        is MailMutation.SyncAccount -> "sync_account"
         is MailMutation.RefreshFolders -> "refresh_folders"
         is MailMutation.SyncFolder -> "sync_folder"
         is MailMutation.SearchRemote -> "search_remote"

@@ -158,6 +158,7 @@ object McpToolCodec {
                     FolderSetting.entries.single { it.key == key }, a.boolean("value"))
             }
             "folders.create" -> MailMutation.CreateFolder(a.id("account_id"), a.header("name", 255, empty = false))
+            "accounts.sync" -> MailMutation.SyncAccount(a.id("account_id"))
             "folders.refresh" -> MailMutation.RefreshFolders(a.id("account_id"))
             "folders.sync" -> MailMutation.SyncFolder(a.id("account_id"), a.decimal("folder_id")!!)
             "messages.download_complete" -> MailMutation.DownloadComplete(a.key(), a.id("download_version"))

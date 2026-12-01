@@ -125,6 +125,9 @@ object McpToolCatalog {
             key + mapOf("screen" to choice("home", "settings", "account_settings", "folder_settings", "folder", "message", "reply", "reply_all", "draft")),
             setOf("screen"), Capability.APPLICATION),
         mail("accounts.list", "List configured accounts available to this connection in stable ID order. Continue with next_offset.", page, emptySet()),
+        mail("accounts.sync", "Queue inbound synchronization for one approved account’s visible, sync-enabled remote folders. " +
+            "A receipt of accepted means queued. Retry with the same operation_id. Use accounts.list and a separate operation per account for a unified refresh.",
+            account, account.keys, Capability.APPLICATION, openWorld = true),
         mail("folders.list", "List remote and local folders for one account in stable ID order. Continue with next_offset.", account + page, account.keys),
         mail("folders.get_settings", "Return one folder’s supported boolean settings and revision for folders.set_setting.",
             account + mapOf("folder_id" to decimal), account.keys + "folder_id"),
