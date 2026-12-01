@@ -2,6 +2,7 @@ package app.smallthings.email.legacy.view
 
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
+import org.jsoup.select.Selector
 
 /** Plain white newsletter wrappers on the uninterrupted, full-width path from the page.
  * Ambiguous CSS, constrained cards and painted islands retain their authored paper.
@@ -76,13 +77,13 @@ internal object NewsletterPagePaper {
                     if (target.startsWith(READER_EXCLUDED)) continue
                     val base = target.removeSuffix("::after").removeSuffix(":after")
                     if (base.isEmpty() || base.length > 140 || !base.split(' ').all { it.isEmpty() || selector.matches(it) }) return emptyList()
+                    val evaluator = try {
+                        Selector.evaluatorOf(base)
+                    } catch (_: Selector.SelectorParseException) {
+                        return emptyList()
+                    }
                     for (box in boxes) {
-                        val matches = try {
-                            box.element.`is`(base)
-                        } catch (_: org.jsoup.select.Selector.SelectorParseException) {
-                            return emptyList()
-                        }
-                        if (matches) {
+                        if (box.element.`is`(evaluator)) {
                             if (base != target) box.safe = false else box.declarations(declarations)
                         }
                     }
