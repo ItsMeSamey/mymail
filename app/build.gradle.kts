@@ -1,4 +1,7 @@
+import com.android.build.api.artifact.ArtifactTransformationRequest
+import com.android.build.api.artifact.SingleArtifact
 import com.android.build.api.variant.FilterConfiguration
+import javax.inject.Inject
 
 plugins {
     alias(libs.plugins.android.application)
@@ -8,6 +11,49 @@ plugins {
     alias(libs.plugins.spotless)
     alias(libs.plugins.detekt)
     alias(libs.plugins.kover) apply false
+}
+
+@CacheableTask
+abstract class CompressDeliveryApks : DefaultTask() {
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val inputApks: DirectoryProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val zipalign: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputApks: DirectoryProperty
+
+    @get:Internal
+    lateinit var transform: ArtifactTransformationRequest<CompressDeliveryApks>
+
+    @get:Inject
+    abstract val files: FileSystemOperations
+
+    @get:Inject
+    abstract val processes: ExecOperations
+
+    @TaskAction
+    fun compress() {
+        // AGP emits new output metadata. Preserve its relative companion files, including ART profiles.
+        files.sync {
+            from(inputApks)
+            into(outputApks)
+            exclude("**/*.apk", "output-metadata.json")
+        }
+        val align = zipalign.get().asFile
+        transform.submit(this) { artifact ->
+            val input = artifact.path.toFile()
+            val relative = input.relativeTo(inputApks.get().asFile)
+            val output = outputApks.get().file(relative.path).asFile
+            output.parentFile.mkdirs()
+            processes.exec { commandLine(align, "-z", "-P", "16", "4", input, output) }
+            processes.exec { commandLine(align, "-c", "-P", "16", "4", output) }
+            output
+        }
+    }
 }
 
 apply(from = isolated.rootProject.projectDirectory.file("gradle/app-conventions.gradle").asFile)
@@ -301,6 +347,17 @@ androidComponents {
         }
     }
     onVariants(selector().withBuildType("delivery")) { variant ->
+        val executableName = if (System.getProperty("os.name").startsWith("Windows")) "zipalign.exe" else "zipalign"
+        val toolPath = "build-tools/${android.buildToolsVersion}/$executableName"
+        val alignTool = sdkComponents.sdkDirectory.map { it.file(toolPath) }
+        val compress = tasks.register<CompressDeliveryApks>(variant.computeTaskName("compress", "Apks")) {
+            zipalign.set(alignTool)
+        }
+        val request = variant.artifacts.use(compress)
+            .wiredWithDirectories(CompressDeliveryApks::inputApks, CompressDeliveryApks::outputApks)
+            .toTransformMany(SingleArtifact.APK)
+        compress.configure { transform = request }
+
         variant.packaging.dex.useLegacyPackaging.set(true)
         // R8 removes Apache's unused PSL loader. OkHttp uses its own packaged list.
         variant.packaging.resources.excludes.add("org/publicsuffix/list/effective_tld_names.dat")
