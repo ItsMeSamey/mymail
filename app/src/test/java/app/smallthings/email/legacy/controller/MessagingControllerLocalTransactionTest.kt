@@ -2553,6 +2553,53 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         assertNoTransport()
     }
 
+    @Test
+    fun storageRetirementSupportsOrdinaryAttachmentAndMessageRefetch() {
+        val folderId = store.createFolders(listOf(CreateFolderInfo(serverId = "test-inbox", name = "Test inbox",
+            type = FolderType.REGULAR, settings = FolderSettings(25, true, false, false, false, false)))).single()
+        store.setFolderExtraNumber(folderId, "imapUidValidity", 15L)
+        val folder = localStore.getFolder(folderId)
+        val files = storageFiles.createStorageFilesProvider(accountId)
+        val owner = app.smallthings.email.legacy.storage.messages.ManagedMailParts(localStore.database, files) { account }
+        store.saveRemoteMessage(folderId, "18", saveData.createSaveMessageData(mail("Original text"), MessageDownloadState.FULL))
+        val original = checkNotNull(folder.getMessage("18"))
+        val selected = owner.item(owner.batch(0,100).single { it.id == original.messagePartId })
+        assertTrue(owner.remove(app.smallthings.email.legacy.ui.settings.general.StorageCategory.OFFLINE_MESSAGES, selected.id) { true })
+        val missing = checkNotNull(folder.getMessage("18"))
+        assertFalse(missing.isSet(Flag.X_DOWNLOADED_FULL))
+        assertFalse(missing.isSet(Flag.X_DOWNLOADED_PARTIAL))
+        doAnswer {
+            store.saveRemoteMessage(folderId, "18", saveData.createSaveMessageData(mail("Downloaded text"), MessageDownloadState.FULL))
+            null
+        }.whenever(backend).downloadMessage(any(), eq("test-inbox"), eq("18"))
+        val completed = CompletableFuture<Unit>()
+        controller.loadMessageRemotePartial(accountId, folderId, "18", object : SimpleMessagingListener() {
+            override fun loadMessageRemoteFinished(accountId: AccountId?, folderId: Long, uid: String?) {
+                completed.complete(Unit)
+            }
+            override fun loadMessageRemoteFailed(accountId: AccountId?, folderId: Long, uid: String?, error: Throwable?) {
+                completed.completeExceptionally(error ?: IllegalStateException("Synthetic fetch failed"))
+            }
+        })
+        completed.get(10, TimeUnit.SECONDS)
+        verify(backend).downloadMessage(any(), eq("test-inbox"), eq("18"))
+        val downloaded = checkNotNull(folder.getMessage("18"))
+        assertTrue(downloaded.isSet(Flag.X_DOWNLOADED_FULL))
+        assertEquals(original.databaseId, downloaded.databaseId)
+        val partId = downloaded.messagePartId
+        localStore.database.execute(true) { db ->
+            db.execSQL("UPDATE message_parts SET server_extra='1',display_name='sample.bin', mime_type='application/octet-stream' WHERE id=?",arrayOf(partId))
+        }
+        val copy = owner.item(owner.batch(0,100).single { it.id == partId })
+        assertTrue(owner.remove(app.smallthings.email.legacy.ui.settings.general.StorageCategory.ATTACHMENTS,copy.id) { true })
+        assertTrue(checkNotNull(folder.getMessage("18")).isSet(Flag.X_DOWNLOADED_FULL))
+        folder.addPartToMessage(downloaded, downloadedAttachment(65))
+        assertArrayEquals(ByteArray(20 * 1024) { 65 },files.getAttachmentDirectory().resolve(partId.toString()).readBytes())
+        assertFalse(owner.remove(app.smallthings.email.legacy.ui.settings.general.StorageCategory.ATTACHMENTS,copy.id) { true })
+        verify(backend, never()).deleteMessages(any(), any())
+        assertNoTransport()
+    }
+
     private fun downloadedAttachment(value: Byte): MimeBodyPart {
         BinaryTempFileBody.setTempDirectory(RuntimeEnvironment.getApplication().cacheDir)
         val body = BinaryTempFileBody("7bit").apply {

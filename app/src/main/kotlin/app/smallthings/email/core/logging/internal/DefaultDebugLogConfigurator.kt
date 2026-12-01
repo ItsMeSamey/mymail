@@ -4,16 +4,24 @@ import net.thunderbird.components.core.logging.composite.CompositeLogSink
 import net.thunderbird.components.core.logging.file.FileLogSink
 import app.smallthings.email.core.logging.DebugLogConfigurator
 
+internal class SyncDebugCapture(createSink: () -> FileLogSink) {
+    private val sink = lazy(createSink)
+
+    fun forRecording(): FileLogSink = sink.value
+
+    fun ifRecordingWasEnabled(): FileLogSink? = if (sink.isInitialized()) sink.value else null
+}
+
 internal class DefaultDebugLogConfigurator(
     private val syncDebugCompositeSink: CompositeLogSink,
-    private val syncDebugFileLogSink: FileLogSink,
+    private val capture: SyncDebugCapture,
     private val isDebugBuild: Boolean,
 ) : DebugLogConfigurator {
     override fun updateSyncLogging(isSyncLoggingEnabled: Boolean) {
         if (isDebugBuild && isSyncLoggingEnabled) {
-            syncDebugCompositeSink.manager.add(syncDebugFileLogSink)
+            syncDebugCompositeSink.manager.add(capture.forRecording())
         } else {
-            syncDebugCompositeSink.manager.remove(syncDebugFileLogSink)
+            capture.ifRecordingWasEnabled()?.let { syncDebugCompositeSink.manager.remove(it) }
         }
     }
 }

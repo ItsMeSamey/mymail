@@ -11,6 +11,8 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.view.MessageWebView
@@ -60,8 +62,11 @@ class ReaderWebViewPool(private val activity: Activity) : AutoCloseable {
         ReaderOpenQaTrace.markContext("reader-idle-spare-dispatched")
     }
 
+    private fun mayKeepSpare(): Boolean =
+        activity !is LifecycleOwner || activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+
     fun warm() {
-        if (closed || spare != null || activity.isDestroyed) return
+        if (closed || spare != null || activity.isDestroyed || !mayKeepSpare()) return
         acceptReturns = true
         // Start Chromium's first local document while the list is idle. This pristine view may
         // be checked out immediately: no message has ever been bound to it.
@@ -140,7 +145,7 @@ class ReaderWebViewPool(private val activity: Activity) : AutoCloseable {
         checkedOut.remove(view)
         if (prediction?.get() === view) prediction = null
         view.retireReaderDocument()
-        if (!acceptReturns || closed || spare != null || activity.isFinishing || activity.isDestroyed) {
+        if (!acceptReturns || closed || spare != null || activity.isFinishing || activity.isDestroyed || !mayKeepSpare()) {
             view.destroy()
             return
         }

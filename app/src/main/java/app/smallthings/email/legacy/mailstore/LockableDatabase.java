@@ -81,6 +81,10 @@ public class LockableDatabase {
      *
      * @see #execute(boolean, DbCallback)
      */
+    public boolean isInTransactionOnCurrentThread() {
+        return inTransaction.get() != null;
+    }
+
     private final ThreadLocal<Boolean> inTransaction = new ThreadLocal<>();
     private final ThreadLocal<RetiredMessageParts> retiredMessageParts = new ThreadLocal<>();
 

@@ -1,5 +1,7 @@
 package app.smallthings.email.feature.mcp.tools
 
+import app.smallthings.email.core.preference.network.StorageLimitKey
+
 import app.smallthings.email.feature.mcp.api.McpReaderFormat
 import app.smallthings.email.feature.mcp.backend.MailKey
 import app.smallthings.email.feature.mcp.backend.MailMutation
@@ -39,7 +41,7 @@ sealed class MailCommand(
         val accountId: String?, val action: AppAction, canonical: String,
     ) : MailCommand(token, operation, capability, setOfNotNull(accountId), canonical)
 
-    class StorageUsage(token: String?, operationId: String?, canonical: String) :
+    class StorageUsage(token: String?, operationId: String?, canonical: String, val appView: Boolean = false) :
         MailCommand(token, operationId, Capability.READ, emptySet(), canonical)
 
     class ListAccounts(
@@ -79,3 +81,11 @@ sealed class MailCommand(
 
 /** Only fixed, non-content-bearing codes are exposed to the peer. */
 class McpToolInputException(val code: String = "invalid_arguments") : IllegalArgumentException(code)
+
+
+/** These global preferences may release recoverable content across all accounts. */
+internal fun MailCommand.Application.changesGlobalMailCacheTarget(): Boolean {
+    val setting = action as? MailCommand.AppAction.Set ?: return false
+    if (accountId != null) return false
+    return StorageLimitKey.fromKey(setting.key)?.isMailCacheTarget == true
+}

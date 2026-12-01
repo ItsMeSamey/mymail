@@ -2,6 +2,8 @@
 
 package app.smallthings.email.legacy.controller
 
+import app.smallthings.email.legacy.ui.settings.general.StorageQuotaMaintenance
+
 import android.database.sqlite.SQLiteException
 import app.smallthings.email.legacy.mail.internet.MessageExtractor
 import app.smallthings.email.legacy.mailstore.ComposeAction
@@ -54,6 +56,8 @@ import app.smallthings.email.legacy.mailstore.LocalFolder
 import app.smallthings.email.legacy.mailstore.LocalMessage
 import app.smallthings.email.legacy.mailstore.LocalMessageTransactionCallbacks
 import app.smallthings.email.legacy.mailstore.LocalStore
+import app.smallthings.email.legacy.mailstore.LocalPart
+import app.smallthings.email.legacy.storage.messages.DataLocation
 import app.smallthings.email.legacy.mailstore.LocalStoreProvider
 import app.smallthings.email.legacy.mailstore.MessageListCache
 import app.smallthings.email.legacy.mailstore.OutboxDeliveryException
@@ -1317,6 +1321,7 @@ class MessagingController internal constructor(
                 backend.downloadCompleteMessageBlocking(Dispatchers.IO, folderServerId, messageServerId)
             }
 
+            StorageQuotaMaintenance.interactiveDownloadCompleted()
             for (l in getListeners(listener)) {
                 l.loadMessageRemoteFinished(accountId, folderId, messageServerId)
             }
@@ -1477,6 +1482,26 @@ class MessagingController internal constructor(
         messageStore.clearNewMessageState()
     }
 
+    /** A previously rendered row can outlive automatic cache removal. Only refetch that exact stored part. */
+    internal fun isStoredAttachmentMissing(part: LocalPart): Boolean {
+        val message = part.message
+        val store = localStoreProvider.existingInstance(part.accountId) ?: return false
+        return try {
+            store.database.execute(false) { db ->
+                val sql = "SELECT 1 FROM message_parts p JOIN messages m ON m.message_part_id = p.root " +
+                    "WHERE p.id = ? AND p.data_location = ? AND m.id = ? AND m.uid = ? AND m.folder_id = ? " +
+                    "AND m.message_part_id = ? AND m.deleted = 0 AND m.empty = 0"
+                val args = arrayOf(part.partId.toString(), DataLocation.MISSING.toString(), message.databaseId.toString(),
+                    message.uid, message.folder.databaseId.toString(), message.messagePartId.toString())
+                db.rawQuery(sql, args).use { it.moveToFirst() }
+            }
+        } catch (_: MessagingException) {
+            false
+        } catch (_: android.database.SQLException) {
+            false
+        }
+    }
+
     fun loadAttachment(
         accountId: AccountId, message: LocalMessage, part: Part,
         listener: MessagingListener?,
@@ -1502,6 +1527,7 @@ class MessagingController internal constructor(
                 backend.fetchPart(folderServerId, message.uid, part, bodyFactory)
 
                 localFolder.addPartToMessage(message, part)
+                StorageQuotaMaintenance.downloaded()
 
                 for (l in getListeners(listener)) {
                     l.loadAttachmentFinished(accountId, message, part)

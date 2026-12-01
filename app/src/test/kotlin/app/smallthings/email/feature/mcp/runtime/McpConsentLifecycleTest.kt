@@ -36,6 +36,9 @@ import app.smallthings.email.legacy.UiFakeLegacyAccount
 import app.smallthings.email.legacy.mailstore.StorageFilesProvider
 import app.smallthings.email.legacy.mailstore.StorageFilesProviderFactory
 import app.smallthings.email.legacy.ui.settings.general.StorageUsage
+import app.smallthings.email.legacy.ui.settings.general.PackageBytes
+import app.smallthings.email.legacy.ui.settings.general.StorageOverview
+import app.smallthings.email.legacy.ui.settings.general.reconcileStorage
 import app.smallthings.email.legacy.ui.settings.general.StorageUsageReader
 import app.smallthings.email.feature.mcp.policy.CallerIdentity
 import app.smallthings.email.feature.mcp.policy.OperationSpec
@@ -117,13 +120,14 @@ class McpConsentLifecycleTest {
         accounts: LegacyAccountManager = FakeLegacyAccountManager(),
         storage: StorageUsageReader? = null,
         appSettings: McpAppSettings? = null,
+        appOverview: (suspend (Set<String>) -> StorageOverview)? = null,
     ): McpRuntime {
         val settings = appSettings ?: mock<McpAppSettings>().also {
             whenever(it.read(null, "theme")).thenReturn("dark")
         }
         val backend = mock<MailBackend>()
         whenever(backend.listAccounts(any())).thenReturn(emptyList())
-        return McpRuntime(context, backend, accounts, McpApplicationTools(settings, mock()), storageUsage = storage)
+        return McpRuntime(context, backend, accounts, McpApplicationTools(settings, mock()), storageUsage = storage, appStorageOverview = appOverview)
     }
 
     private suspend fun state(runtime: McpRuntime, revision: Long, cutoff: Long, granted: Boolean) {
@@ -265,7 +269,15 @@ class McpConsentLifecycleTest {
         }
         val storage = StorageUsageReader(accounts, files) { cache }
         assertEquals(StorageUsage(42, 44, 17), storage.readLocal())
-        var runtime = newRuntime(accounts, storage)
+        var scans = 0
+        var changeDuringRead = false
+        val appOverview: suspend (Set<String>) -> StorageOverview = { ids ->
+            scans++
+            assertEquals(setOf(first.id.toString(),other.id.toString()),ids)
+            if (changeDuringRead) accounts.updateSync(other.id) { it.copy(isFinishedSetup = false) }
+            reconcileStorage(PackageBytes(40,700,100),30,100,200,100,60,emptyMap())
+        }
+        var runtime = newRuntime(accounts, storage, appOverview = appOverview)
         val controller = DefaultMcpUiController(runtime)
         assertEquals(McpUiOutcome.APPLIED, controller.approveBroker(request(runtime)))
         val retired = session(runtime)
@@ -304,16 +316,30 @@ class McpConsentLifecycleTest {
         }
         visited.clear()
         assertUsage(13, 14, null)
+        assertEquals("denied", tool(runtime, "storage.usage", token + ("view" to "app")).getString("error"))
+        assertEquals(0, scans)
         assertEquals(listOf(first.id), visited)
 
         accounts.updateSync(other.id) { it.copy(isFinishedSetup = true) }
-        runtime = newRuntime(accounts, storage)
+        runtime = newRuntime(accounts, storage, appOverview = appOverview)
         assertEquals(original.getString("connection_id"), session(runtime).getString("connection_id"))
         val journal = File(directory, "email-mcp/policy.json")
         val approvals = File(directory, "email-mcp/brokers.json")
         val before = journal.readBytes()
         val priorApprovals = approvals.readBytes()
         assertUsage(42, 44, 17)
+        val whole = tool(runtime, "storage.usage", token + ("view" to "app"))
+        assertEquals(740L, whole.getLong("total_bytes"))
+        assertEquals(700L, whole.getLong("data_bytes"))
+        assertEquals(100L, whole.getLong("cache_bytes"))
+        assertEquals(7, whole.getJSONObject("categories").length())
+        assertEquals(200L, whole.getJSONObject("categories").getLong("other_data"))
+        assertTrue(whole.getBoolean("breakdown_matches_total"))
+        assertFalse(whole.getBoolean("estimated"))
+        assertEquals(1, scans)
+        changeDuringRead = true
+        assertEquals("denied", tool(runtime, "storage.usage", token + ("view" to "app")).getString("error"))
+        accounts.updateSync(other.id) { it.copy(isFinishedSetup = true) }
         assertArrayEquals(before, journal.readBytes())
         assertArrayEquals(priorApprovals, approvals.readBytes())
         assertEquals(receipt.getString("status"),

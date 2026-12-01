@@ -63,6 +63,7 @@ internal class McpApplicationTools(
                     put("scope", if (command.accountId == null) "application" else "account")
                     put("type", definition.kind.wireName)
                     put("writable", definition.writable)
+                    definition.description?.let { put("description", it) }
                     definition.choices?.let { put("choices", it) }
                     definition.range?.let {
                         put("minimum", it.first)

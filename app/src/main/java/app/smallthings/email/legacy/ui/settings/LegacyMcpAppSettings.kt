@@ -5,6 +5,8 @@ import androidx.preference.PreferenceDataStore
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.core.preference.network.NETWORK_SETTINGS_REMOTE_IMAGE_CACHE_SIZES_MIB
+import app.smallthings.email.core.preference.network.StorageLimitKey
+import app.smallthings.email.core.preference.network.StorageLimits
 import app.smallthings.email.core.preference.network.NetworkSettingKey
 import app.smallthings.email.feature.mcp.api.McpAppSettings
 import app.smallthings.email.feature.mcp.api.McpSettingDefinition
@@ -29,7 +31,7 @@ internal class LegacyMcpAppSettings(
 
     override fun describe(accountId: String?, key: String): McpSettingDefinition {
         if (accountId != null) account(accountId)
-        return when (val field = field(accountId, key)) {
+        val definition = when (val field = field(accountId, key)) {
             Setting.FixedOn -> McpSettingDefinition(Kind.BOOLEAN, writable = false, choices = listOf("true"))
             Setting.Toggle -> McpSettingDefinition(Kind.BOOLEAN, writable = true)
             is Setting.Choice -> McpSettingDefinition(Kind.CHOICE, writable = true, choices = choices(field))
@@ -39,6 +41,10 @@ internal class LegacyMcpAppSettings(
                 Kind.MULTI_CHOICE, writable = true, choices = resources.getStringArray(field.array).toList(),
             )
         }
+        return if (accountId == null && StorageLimitKey.fromKey(key)?.isMailCacheTarget == true) {
+            definition.copy(description = "A nonzero target in MiB allows cleanup of existing cached IMAP copies. " +
+                "They can be downloaded again only while the server retains them. Zero turns cleanup off.")
+        } else definition
     }
 
     override fun read(accountId: String?, key: String): String {
@@ -122,7 +128,9 @@ private sealed interface Setting {
     data class MultiChoice(val array: Int) : Setting
 }
 
-private val generalSettings = mapOf(
+private val generalSettings = StorageLimitKey.entries.associate { key ->
+    key.key to Setting.Choice.Values(StorageLimits.CHOICES_MIB.map(Int::toString))
+} + mapOf(
     NetworkSettingKey.RemoteImageCacheSizeMiB.value to Setting.Choice.Values(
         NETWORK_SETTINGS_REMOTE_IMAGE_CACHE_SIZES_MIB.sorted().map(Int::toString),
     ),

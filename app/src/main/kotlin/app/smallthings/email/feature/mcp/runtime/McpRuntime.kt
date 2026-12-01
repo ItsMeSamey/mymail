@@ -39,6 +39,7 @@ import app.smallthings.email.feature.mcp.protocol.McpWire
 import app.smallthings.email.feature.mcp.storage.AtomicPolicyRepository
 import app.smallthings.email.feature.mcp.storage.BrokerAccessStore
 import app.smallthings.email.feature.mcp.tools.MailCommand
+import app.smallthings.email.feature.mcp.tools.changesGlobalMailCacheTarget
 import app.smallthings.email.feature.mcp.tools.McpCommand
 import app.smallthings.email.feature.mcp.tools.McpToolCatalog
 import app.smallthings.email.feature.mcp.tools.McpToolCodec
@@ -49,7 +50,10 @@ import app.smallthings.email.feature.mcp.ui.McpLocalServices
 import app.smallthings.email.feature.mcp.storage.legacyAwareHistory
 import app.smallthings.email.feature.mcp.storage.retireBrokerSessions
 import app.smallthings.email.feature.mcp.ui.McpUiOperationKind
+import app.smallthings.email.legacy.ui.settings.general.StorageOverview
 import app.smallthings.email.legacy.ui.settings.general.StorageUsageReader
+import java.util.Locale
+import kotlinx.coroutines.withTimeoutOrNull
 import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -74,6 +78,7 @@ internal class McpRuntime(
         accounts.findAll().filter { it.isFinishedSetup }.map { it.id.toString() }.toSet()
     },
     storageUsage: StorageUsageReader? = null,
+    private val appStorageOverview: (suspend (Set<String>) -> StorageOverview)? = null,
     private val notifyLocalChange: suspend () -> Unit = {},
 ) : McpEndpoint, McpLocalServices, McpAccountRemoval {
     private val context = context.applicationContext
@@ -285,6 +290,30 @@ internal class McpRuntime(
             }
         }
         val grant = engine.authorizePrepare(caller, token, command.capability, command.accountIds)
+        if (command is MailCommand.Application && command.changesGlobalMailCacheTarget()) {
+            engine.requireGlobalStorageTargetAccess(grant)
+        }
+        if (command is MailCommand.StorageUsage && command.appView) {
+            fun verifyRoster() {
+                val roster = accounts.findAll()
+                if (grant.allowedAccountIds.isEmpty() || roster.any { !it.isFinishedSetup } ||
+                    roster.map { it.id.toString() }.toSet() != grant.allowedAccountIds) {
+                    throw McpPolicyException(PolicyError.DENIED)
+                }
+            }
+            engine.withWholeAppStorageReadPermit(grant) { verifyRoster() }
+            val measure = appStorageOverview ?: throw MailBackendException("feature_unavailable")
+            if (!mailSlots.tryAcquire()) throw MailBackendException("storage_busy")
+            val report = try {
+                withTimeoutOrNull(3_000L) { measure(grant.allowedAccountIds) } ?: throw MailBackendException("storage_timeout")
+            } finally { mailSlots.release() }
+            return engine.withWholeAppStorageReadPermit(grant) {
+                verifyRoster()
+                mapOf("total_bytes" to report.totalBytes, "estimated" to report.estimated, "app_bytes" to report.appBytes,
+                    "data_bytes" to report.dataBytes, "cache_bytes" to report.cacheBytes, "breakdown_matches_total" to report.breakdownMatchesTotal,
+                    "categories" to report.categories.mapKeys { it.key.name.lowercase(Locale.ROOT) })
+            }
+        }
         val mode = engine.preparationMode(grant)
         val access = MailAccess(
             grant.allowedAccountIds,

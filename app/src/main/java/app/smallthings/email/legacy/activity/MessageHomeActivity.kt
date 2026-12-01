@@ -978,6 +978,16 @@ open class MessageHomeActivity :
         }
     }
 
+    override fun onStop() {
+        super.onStop()
+        // A retained reader has a one-shot swipe warmup. Keep its working set on an in-app return.
+        // System memory pressure still trims every pane, and an old configuration cannot reuse it.
+        if (messageViewContainerFragment == null || isChangingConfigurations || isFinishing) {
+            readerWarmup = ReaderWarmup.TRIMMED
+            ownedReaderPool?.trim()
+        }
+    }
+
     override fun onDestroy() {
         stopObservingReaderWarmup()
         super.onDestroy()

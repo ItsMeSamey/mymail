@@ -19,6 +19,7 @@ import app.smallthings.email.legacy.job.WorkManagerConfigurationProvider
 import app.smallthings.email.legacy.notification.NotificationChannelManager
 import app.smallthings.email.legacy.ui.base.AppLanguageManager
 import app.smallthings.email.legacy.ui.base.extensions.currentLocale
+import app.smallthings.email.legacy.ui.settings.general.StorageQuotaMaintenance
 import app.smallthings.email.legacy.view.initializeReaderImageStore
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
@@ -30,12 +31,12 @@ import kotlinx.coroutines.flow.onEach
 import app.smallthings.email.app.common.feature.LoggerLifecycleObserver
 import net.openid.appauth.internal.PrivacyLogControl
 import net.thunderbird.components.core.logging.Logger
-import net.thunderbird.components.core.logging.file.FileLogSink
+import app.smallthings.email.core.logging.internal.SyncDebugCapture
 import app.smallthings.email.core.ui.theme.manager.ThemeManager
 import app.smallthings.email.legacy.logging.Log
+import org.koin.android.ext.android.getKoin
 import org.koin.android.ext.android.inject
 import org.koin.core.module.Module
-import org.koin.core.qualifier.named
 import androidx.work.Configuration as WorkManagerConfiguration
 
 private const val TAG = "BaseApplication"
@@ -50,7 +51,7 @@ abstract class BaseApplication : Application(), WorkManagerConfiguration.Provide
     private val messageListWidgetManager: MessageListWidgetManager by inject()
     private val workManagerConfigurationProvider: WorkManagerConfigurationProvider by inject()
     protected val logger: Logger by inject()
-    private val syncDebugFileLogSink: FileLogSink by inject(named("syncDebug"))
+    private val syncDebugCapture: SyncDebugCapture by inject()
 
     private val appCoroutineScope: CoroutineScope = MainScope()
     private var appLanguageManagerInitialized = false
@@ -75,15 +76,16 @@ abstract class BaseApplication : Application(), WorkManagerConfiguration.Provide
         updateNotificationChannelsOnAppLanguageChanges()
         themeManager.init()
         initializeReaderImageStore(this)
+        StorageQuotaMaintenance.start(appCoroutineScope, { getKoin().get() }) { getKoin().get() }
         messageListWidgetManager.init()
 
         messagingListenerProvider.listeners.forEach { listener ->
             messagingController.addListener(listener)
         }
         val originalHandler = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler(ExceptionHandler(originalHandler, logger, syncDebugFileLogSink))
+        Thread.setDefaultUncaughtExceptionHandler(ExceptionHandler(originalHandler, logger, syncDebugCapture::ifRecordingWasEnabled))
 
-        ProcessLifecycleOwner.get().lifecycle.addObserver(LoggerLifecycleObserver(syncDebugFileLogSink))
+        ProcessLifecycleOwner.get().lifecycle.addObserver(LoggerLifecycleObserver(syncDebugCapture::ifRecordingWasEnabled))
     }
 
     abstract fun provideAppModule(): Module

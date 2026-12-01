@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="storage_app_code">Installed app</string>
+    <string name="storage_offline_messages">Downloaded message bodies</string>
+    <string name="storage_other_cache">Other cache</string>
+    <string name="storage_other_data">Other app data</string>
+    <string name="storage_total">Total on this device</string>
+    <string name="storage_measured_items">Measured items</string>
+    <string name="storage_android_breakdown">App %1$s · Data excluding cache %2$s · Cache %3$s</string>
+    <string name="storage_cache_included">Includes %1$s of cache</string>
+    <string name="storage_usage_label">Space used</string>
+    <string name="storage_eligible_size">%1$s in removable local copies</string>
+    <string name="storage_code_explanation">Android manages these installed APKs and their compiled code. Android may include compiled files outside the list below.</string>
+    <string name="storage_database_explanation">Mail protects its index, journals and local changes. Raw database files below can also contain bodies or attachments counted in their own categories.</string>
+    <string name="storage_attachment_explanation">Mail keeps local originals and pending uploads. Removed downloads can be fetched again while the message and attachment remain on the server.</string>
+    <string name="storage_offline_explanation">Removed bodies can be downloaded again while their messages remain on the server. Drafts, unsent messages and local originals stay on this device.</string>
+    <string name="storage_image_explanation">Remote images can be downloaded again when a message allows them. Mail trims its cache to the selected limit. Active writes can temporarily use more space.</string>
+    <string name="storage_other_cache_explanation">Android and Mail manage these temporary files. Identifiable cache groups appear below. Android reports the remaining space only as a total.</string>
+    <string name="storage_other_data_explanation">Mail protects settings, account state and other app files. Identifiable groups appear below. Android reports the remaining space only as a total.</string>
+    <string name="storage_warning_label">Usage warning</string>
+    <string name="storage_target_label">Cache target</string>
+    <string name="storage_image_cap_label">Cache limit</string>
+    <string name="storage_mib">%1$d MiB</string>
+    <string name="storage_off">Off</string>
+    <string name="storage_warning_off">Warning off</string>
+    <string name="storage_warning_at">Warn above %1$s</string>
+    <string name="storage_warning_exceeded">Above %1$s warning</string>
+    <string name="storage_target_off">No automatic cleanup target</string>
+    <string name="storage_target_at">Removable-copy target %1$s</string>
+    <string name="storage_limit_at">Limit %1$s</string>
+    <string name="storage_target_explanation">Turning on a target can remove existing downloaded copies across all accounts. You can download them again while the originals remain on the server. Protected files may keep usage above the target.</string>
+    <string name="storage_warning_explanation">This threshold flags usage on the Storage screen. It does not trim files.</string>
+    <string name="storage_setting_applied">%1$s updated · %2$s</string>
+    <string name="storage_setting_failed">Couldn’t update the setting. Try again.</string>
+    <string name="storage_files">Local items</string>
+    <string name="storage_empty">No local items in this category</string>
+    <string name="storage_aggregate_only">Individual files are unavailable for this total</string>
+    <string name="storage_retry">Retry</string>
+    <string name="storage_list_error">Couldn’t load the local items</string>
+    <string name="storage_usage_error">Couldn’t read storage usage</string>
+    <string name="storage_more">Show more items</string>
+    <string name="storage_select">Select items</string>
+    <string name="storage_select_item">Select</string>
+    <string name="storage_cancel_selection">Cancel selection</string>
+    <string name="storage_remove">Remove local copies</string>
+    <string name="storage_item_protected">Protected</string>
+    <string name="storage_item_removable">Removable local copy</string>
+    <string name="storage_removing">Removing local copies…</string>
+    <string name="storage_remove_explanation">Remove these copies from this device? Server mail stays intact. You can download them again while the originals remain on the server. Database space may be reused by Mail.</string>
+    <string name="storage_remove_images_explanation">Only these cached images will be removed from this device. They can be downloaded again when remote images are allowed.</string>
+    <plurals name="storage_remove_count"><item quantity="one">Remove %1$d local copy</item><item quantity="other">Remove %1$d local copies</item></plurals>
+    <plurals name="storage_removed_count"><item quantity="one">Removed %1$d local copy</item><item quantity="other">Removed %1$d local copies</item></plurals>
+    <plurals name="storage_skipped_count"><item quantity="one">%1$d item could not be removed</item><item quantity="other">%1$d items could not be removed</item></plurals>
+    <string name="storage_bytes">%1$s B</string>
+    <string name="storage_kib">%1$s KiB</string>
+    <string name="storage_mib_size">%1$s MiB</string>
+    <string name="storage_gib">%1$s GiB</string>
+    <string name="storage_tib">%1$s TiB</string>
+    <string name="storage_partial_breakdown">Category measurements are incomplete or differ from the Android total.</string>
+    <string name="storage_android_unavailable">The Android total is unavailable. This subtotal includes only the items Mail could measure.</string>
+    <string name="storage_group_explanation">File details are read-only. Mail or Android manages cleanup for this group.</string>
+    <string name="storage_group_browse">View files · Protected</string>
+</resources>

@@ -370,13 +370,31 @@ class McpPolicyEngine(
             Capability.entries.all { connection.policy.mode(it) == PermissionMode.ALLOW })
     }
 
+    internal fun requireGlobalStorageTargetAccess(grant: PreparationGrant) = transaction { state ->
+        val connection = validateGrant(state, grant)
+        if (grant.capability != Capability.APPLICATION || !hasWholeAppStorageAuthority(connection)) fail(PolicyError.DENIED)
+        PolicyUpdate(state, Unit)
+    }
+
+    private fun hasWholeAppStorageAuthority(connection: ConnectionRecord): Boolean =
+        hasFullBrokerApproval?.invoke(connection.caller) == true &&
+            Capability.entries.all { connection.policy.mode(it) == PermissionMode.ALLOW } &&
+            retiringAccounts.isEmpty() && connection.policy.accountIds == connectedAccountIds?.invoke()
+
     /** Only for already-loaded READ results. Do no IO in action. */
-    fun <T> withReadPermit(grant: PreparationGrant, action: () -> T): T = lock.withLock {
+    fun <T> withReadPermit(grant: PreparationGrant, action: () -> T): T =
+        readPermit(grant, wholeAppStorage = false, action)
+
+    internal fun <T> withWholeAppStorageReadPermit(grant: PreparationGrant, action: () -> T): T =
+        readPermit(grant, wholeAppStorage = true, action)
+
+    private fun <T> readPermit(grant: PreparationGrant, wholeAppStorage: Boolean, action: () -> T): T = lock.withLock {
         transaction { state ->
             val connection = validateGrant(state, grant)
             if (grant.capability != Capability.READ || connection.policy.mode(Capability.READ) != PermissionMode.ALLOW) {
                 fail(PolicyError.DENIED)
             }
+            if (wholeAppStorage && !hasWholeAppStorageAuthority(connection)) fail(PolicyError.DENIED)
             PolicyUpdate(state, Unit)
         }
         action()
@@ -604,11 +622,19 @@ class McpPolicyEngine(
      * Mark completion only after the surrounding mail transaction has itself committed.
      */
     fun <T> withCommitPermit(permit: DispatchPermit, actualFingerprint: String, action: () -> T): T =
+        commit(permit, actualFingerprint, globalStorageTarget = false, action)
+
+    internal fun <T> withGlobalStorageTargetPermit(permit: DispatchPermit, fingerprint: String, action: () -> T): T =
+        commit(permit, fingerprint, globalStorageTarget = true, action)
+
+    private fun <T> commit(permit: DispatchPermit, actualFingerprint: String, globalStorageTarget: Boolean, action: () -> T): T =
         lock.withLock {
             val admission = transaction { state ->
                 val operation = matchingStarted(state, permit)
                 if (operation.commitAttempted) fail(PolicyError.CONFLICT)
-                val error = admissionError(state, operation, actualFingerprint)
+                val error = admissionError(state, operation, actualFingerprint) ?: if (globalStorageTarget &&
+                    (operation.capability != Capability.APPLICATION || !hasWholeAppStorageAuthority(state.connections.getValue(operation.connectionId)))
+                ) PolicyError.DENIED else null
                 if (error != null) {
                     val failed = operation.copy(
                         state = OperationState.FAILED, canonicalCommand = null, summary = "", dispatchNonce = null,

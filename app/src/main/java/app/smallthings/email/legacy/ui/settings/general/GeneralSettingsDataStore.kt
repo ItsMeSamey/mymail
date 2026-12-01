@@ -14,6 +14,8 @@ import app.smallthings.email.core.preference.interaction.InteractionSettingKey
 import app.smallthings.email.core.preference.interaction.InteractionSettingsPreferenceManager
 import app.smallthings.email.core.preference.interaction.PostMarkAsUnreadNavigation
 import app.smallthings.email.core.preference.network.NETWORK_SETTINGS_REMOTE_IMAGE_CACHE_SIZES_MIB
+import app.smallthings.email.core.preference.network.StorageLimitKey
+import app.smallthings.email.core.preference.network.StorageLimits
 import app.smallthings.email.core.preference.network.NetworkSettingKey
 
 @Suppress("LargeClass")
@@ -102,6 +104,7 @@ class GeneralSettingsDataStore(
     override fun getString(key: String, defValue: String?): String? {
         if (key == "theme") return appThemeToString(displayCoreSettings.getConfig().appTheme)
         val config = generalSettingsManager.getConfig()
+        StorageLimitKey.fromKey(key)?.let { return config.network.storageLimits.value(it).toString() }
         val coreSettings = config.display.coreSettings
         val visualSettings = config.display.visualSettings
         val messageListSettings = visualSettings.messageListSettings
@@ -127,6 +130,14 @@ class GeneralSettingsDataStore(
 
     override fun putString(key: String, value: String?) {
         if (value == null) return
+        StorageLimitKey.fromKey(key)?.let { limitKey ->
+            val mib = value.toIntOrNull()?.takeIf { it in StorageLimits.CHOICES_MIB } ?: return
+            generalSettingsManager.update { current ->
+                val updated = current.network.storageLimits.withValue(limitKey, mib)
+                current.copy(network = current.network.copy(storageLimits = updated))
+            }
+            return
+        }
         if (key == "theme") {
             setTheme(value)
             return
