@@ -36,6 +36,7 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
 
@@ -118,7 +119,7 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
 
     private fun Home.configureShellInbox(): ThemeManager {
         val theme = mock<ThemeManager>()
-        whenever(theme.messageViewThemeResourceId).thenReturn(R.style.Theme_Legacy_Test)
+        whenever(theme.messageViewThemeResourceId).thenReturn(R.style.Theme2_Main_Light)
         loadKoinModules(module { single<ThemeManager> { theme } })
         ReflectionHelpers.setField(this, "search", LocalMessageSearch.createUnifiedSearch(FolderRole.INBOX))
         val inbox = ReflectionHelpers.getField<MessageListFragment>(this, "messageListFragment")
@@ -126,6 +127,8 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
         return theme
     }
 
+    @Config(sdk = [35])
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test fun firstSelectedReaderMayClaimOneUnboundIdleShell() = fixture { home, _ ->
         home.setMode(DisplayMode.MESSAGE_LIST)
         val theme = home.configureShellInbox()
@@ -150,6 +153,8 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
         assertNull(home.takeIdleReaderShell(home, theme.messageViewThemeResourceId))
     }
 
+    @Config(sdk = [35])
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test fun foreignActivityCannotClaimTheInboxShell() = fixture { home, _ ->
         val theme = home.configureShellInbox()
         home.setMode(DisplayMode.MESSAGE_LIST)
@@ -159,6 +164,8 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
         assertNull(home.takeIdleReaderShell(other, theme.messageViewThemeResourceId))
     }
 
+    @Config(sdk = [35])
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test fun switchingToSplitViewDiscardsTheSinglePaneShell() = fixture { home, _ ->
         val theme = home.configureShellInbox()
         home.setMode(DisplayMode.MESSAGE_LIST)
@@ -168,6 +175,8 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
         assertNull(home.takeIdleReaderShell(home, theme.messageViewThemeResourceId))
     }
 
+    @Config(sdk = [35])
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test fun aResizedWindowCannotClaimTheOriginalViewportShell() = fixture { home, _ ->
         val theme = home.configureShellInbox()
         home.setMode(DisplayMode.MESSAGE_LIST)
@@ -178,6 +187,8 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
         assertNull(home.takeIdleReaderShell(home, theme.messageViewThemeResourceId))
     }
 
+    @Config(sdk = [35])
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test fun idleQueuedBeforeDownDefersConstructionThroughCancel() = fixture { home, pool ->
         val theme = home.configureShellInbox()
         home.setMode(DisplayMode.MESSAGE_LIST)
