@@ -102,7 +102,7 @@ internal object AuthoredNewsletterTheme {
                     possibleGradient.add(element)
                 }
                 if (dark && effectivePaint(original, false)?.paper == true) possiblePaper.add(element)
-                val rewritten = if (!originalColors && dark && addedPaint <= MAX_ADDED_PAINT) theme.declarations(original) else original
+                val rewritten = if (!originalColors && dark && addedPaint <= MAX_ADDED_PAINT) theme.inline(original) else original
                 if (rewritten != original) {
                     addedPaint += (rewritten.length - original.length).coerceAtLeast(0)
                     changes += { element.attr("style", rewritten) }
@@ -263,6 +263,20 @@ internal object AuthoredNewsletterTheme {
     private class Paint(val surface: Int, val ink: Int, val muted: Int, val link: Int) {
         private val fg = "var(--mail-use-dark,var(--mail-ink-dark," + hex(ink) + ")) var(--mail-use-source,var(--mail-ink-source,var(--mail-contrast,black)))"
         private val cache = mutableMapOf<Int, String>()
+        // Sender inline styles often repeat on each table row. Element context stays in AuthoredTextContrast.
+        private val inlineDeclarations = HashMap<String, String>()
+        private var inlineCharacters = 0
+
+        fun inline(css: String): String {
+            inlineDeclarations[css]?.let { return it }
+            val result = declarations(css)
+            val cost = css.length + if (result === css) 0 else result.length
+            if (inlineDeclarations.size < 64 && inlineCharacters + cost <= 16 * 1024) {
+                inlineDeclarations[css] = result
+                inlineCharacters += cost
+            }
+            return result
+        }
 
         fun defaults() = """
             :where(body[$PAPER]){--mail-use-dark:initial;--mail-use-source: ;--mail-allow-dark:initial;--mail-allow-source: ;--mail-paper:${hex(surface)};--mail-offwhite:${hex(mix(surface, ink, 0.07))};}
