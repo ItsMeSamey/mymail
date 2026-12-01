@@ -78,7 +78,7 @@ class ReverbMultiSelectPreference @JvmOverloads constructor(
     override fun onBindViewHolder(holder: PreferenceViewHolder) { super.onBindViewHolder(holder); bindNative(holder, this) }
 }
 
-class ReverbActionPreference @JvmOverloads constructor(
+open class ReverbActionPreference @JvmOverloads constructor(
     context: Context, attrs: AttributeSet? = null,
     defStyleAttr: Int = androidx.preference.R.attr.preferenceStyle, defStyleRes: Int = 0,
 ) : Preference(context, attrs, defStyleAttr, defStyleRes) {
@@ -300,9 +300,10 @@ private class ReverbPreferenceContent(
                     bind(selected.title ?: "", detail = selected.summary ?: (selected as ListPreference).entry,
                         icon = selected.icon)
                 }
-                else -> bind(selected.title ?: "", detail = selected.summary, icon = selected.icon) {
-                    if (this@apply === action && preference === selected) dispatchPreferenceClick()
-                }
+                else -> bind(selected.title ?: "", detail = selected.summary, icon = selected.icon,
+                    onClick = if (selected.isSelectable) ({
+                        if (this@apply === action && preference === selected) dispatchPreferenceClick()
+                    }) else null)
             }
             isEnabled = selected.isEnabled
         }

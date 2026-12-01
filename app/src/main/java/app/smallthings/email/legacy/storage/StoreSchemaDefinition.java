@@ -51,6 +51,15 @@ class StoreSchemaDefinition implements SchemaDefinition {
         ensureOutboxSubmission(db);
         ensureFolderSettingRevisions(db);
         ensureReaderBodyRevisions(db);
+        // Mint tokens only for reviewed parts. Replacing the selected part invalidates its token.
+        db.execSQL("CREATE INDEX IF NOT EXISTS storage_messages_root ON messages (message_part_id)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS storage_part_reviews (part_id INTEGER PRIMARY KEY, revision TEXT NOT NULL)");
+        db.execSQL("CREATE TRIGGER IF NOT EXISTS storage_part_review_updated AFTER UPDATE ON message_parts BEGIN " +
+                "DELETE FROM storage_part_reviews WHERE part_id IN (OLD.id,NEW.id); END");
+        db.execSQL("CREATE TRIGGER IF NOT EXISTS storage_part_review_deleted AFTER DELETE ON message_parts BEGIN " +
+                "DELETE FROM storage_part_reviews WHERE part_id=OLD.id; END");
+        db.execSQL("CREATE TRIGGER IF NOT EXISTS storage_part_review_inserted AFTER INSERT ON message_parts BEGIN " +
+                "DELETE FROM storage_part_reviews WHERE part_id=NEW.id; END");
     }
 
     private static void ensureReaderBodyRevisions(SQLiteDatabase db) {

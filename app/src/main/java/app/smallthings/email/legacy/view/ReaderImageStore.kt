@@ -9,8 +9,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.getKoin
 
 internal class ReaderImageStore(context: Context, private val settings: () -> NetworkSettingsPreferenceManager) {
@@ -22,9 +25,9 @@ internal class ReaderImageStore(context: Context, private val settings: () -> Ne
     private val backend by lazy { ReaderImageCache(directory, settings().getConfig().remoteImageCacheSizeMiB * MIB) }
     private val observer by lazy {
         io.launch {
-            settings().getConfigFlow().collect { config ->
+            settings().getConfigFlow().map { it.remoteImageCacheSizeMiB }.distinctUntilChanged().collect { limit ->
                 try {
-                    backend.resize(config.remoteImageCacheSizeMiB * MIB)
+                    backend.resize(limit * MIB)
                     cacheRevision.update { it + 1 }
                 } catch (_: IOException) {
                     // The next cache operation can retry after a storage failure.
@@ -40,6 +43,13 @@ internal class ReaderImageStore(context: Context, private val settings: () -> Ne
 
     init {
         io.launch { if (directory.isDirectory) observer }
+    }
+
+    suspend fun pageEntries(afterKey: String?, limit: Int): List<ReaderImageCache.StoredEntry> =
+        withContext(Dispatchers.IO) { cache.pageEntries(afterKey, limit) }
+
+    suspend fun removeEntry(id: String): Boolean = withContext(Dispatchers.IO) {
+        cache.removeEntry(id).also { removed -> if (removed) cacheRevision.update { it + 1 } }
     }
 
     fun mayHaveEntries() = directory.isDirectory && cache.mayHaveEntries()

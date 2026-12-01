@@ -3,7 +3,6 @@ package app.smallthings.email.legacy.ui.settings.general
 import android.animation.ValueAnimator
 import android.content.ActivityNotFoundException
 import android.content.ContentResolver
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -33,7 +32,6 @@ import androidx.preference.TwoStatePreference
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
 import androidx.work.WorkInfo
-import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.featureflag.FeatureFlagProvider
 import app.smallthings.email.core.featureflag.keys.GeneratedFeatureFlagKey
 import app.smallthings.email.core.preference.interaction.InteractionSettingsPreferenceManager
@@ -43,7 +41,6 @@ import app.smallthings.email.core.ui.nativeui.NativeNotice
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.job.LegacyMailJobManager
-import app.smallthings.email.legacy.mailstore.StorageFilesProviderFactory
 import app.smallthings.email.android.BuildConfig
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.base.extensions.withArguments
@@ -51,6 +48,7 @@ import app.smallthings.email.legacy.ui.observe
 import app.smallthings.email.legacy.ui.settings.notificationactions.NotificationActionsSettingsActivity
 import app.smallthings.email.legacy.ui.settings.remove
 import app.smallthings.email.legacy.view.ReaderImageStore
+import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -67,8 +65,7 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
     private val dataStore: GeneralSettingsDataStore by inject()
     private val interactionSettings: InteractionSettingsPreferenceManager by inject()
     private val networkSettings: NetworkSettingsPreferenceManager by inject()
-    private val accountManager: LegacyAccountManager by inject()
-    private val storageFiles: StorageFilesProviderFactory by inject()
+    private val localStorage: LocalStorageManager by inject()
     private val featureFlagProvider: FeatureFlagProvider by inject()
     private val jobManager: LegacyMailJobManager by inject()
 
@@ -342,7 +339,6 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
         }
         if (rootKey == GeneralSettingsSection.Interactions.key) observeInteractionChoices()
         if (rootKey == GeneralSettingsSection.Storage.key) {
-            observeImageCacheLimit()
             showStorageUsage()
         }
         if (BuildConfig.FEATURE_DEBUG && rootKey == PREFERENCE_SCREEN_DEBUGGING) setupDebugMenu()
@@ -380,7 +376,41 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
         val refresh = findPreference<Preference>("refresh_storage_usage") ?: return
         val owner = viewLifecycleOwner
         val appContext = requireContext().applicationContext
+        preference.openCategory = { category ->
+            if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && !isHidden) {
+                (activity as? GeneralSettingsActivity)?.openStorageCategory(category)
+            }
+        }
+        val rows = StorageCategory.entries.associateWith { category ->
+            requireNotNull(findPreference<StorageCategoryPreference>("storage_${category.name}")).apply {
+                setOnPreferenceClickListener {
+                    preference.openCategory?.invoke(category)
+                    true
+                }
+            }
+        }
+        fun updateRows() {
+            val overview = preference.usage
+            val slices = overview?.categorySlices()
+            val percent = NumberFormat.getPercentInstance(resources.configuration.locales[0])
+            rows.forEach { (category, row) ->
+                val bytes = overview?.categories?.get(category)
+                val limit = dataStore.getString(category.policyKey, null)?.toIntOrNull()
+                val size = if (overview == null) getString(R.string.email_storage_calculating) else appContext.storageSize(bytes)
+                val share = slices?.let { percent.format(it[category.ordinal].toDouble() / requireNotNull(overview?.totalBytes)) }
+                row.marker = category.takeIf { slices != null }
+                row.summary = listOfNotNull(size, share, limit?.let { appContext.storagePolicy(category, it, bytes) }).joinToString(" · ")
+            }
+        }
         storageUsageRefresh.setHidden(isHidden)
+        owner.lifecycleScope.launch {
+            owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                networkSettings.getConfigFlow().collect {
+                    updateRows()
+                    findPreference<ListPreference>(NetworkSettingKey.RemoteImageCacheSizeMiB.value)?.let(::refreshListChoice)
+                }
+            }
+        }
 
         owner.lifecycleScope.launch {
             owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -391,9 +421,10 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
                 try {
                     storageUsageRefresh.collect(
                         cacheRevisions = ReaderImageStore.from(appContext).cacheRevisions,
-                        read = { measureStorageUsage(appContext) },
+                        read = { localStorage.overview() },
                     ) { report, calculating ->
                         preference.usage = report.usage
+                        updateRows()
                         val updated = report.updatedAtMillis?.let { time ->
                             val date = Date(time)
                             getString(
@@ -412,18 +443,6 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
                 } finally {
                     if (refresh.onPreferenceClickListener === listener) refresh.onPreferenceClickListener = null
                 }
-            }
-        }
-    }
-
-    private suspend fun measureStorageUsage(appContext: Context) =
-        StorageUsageReader(accountManager, storageFiles) { ReaderImageStore.cacheDirectory(appContext) }.readLocal()
-
-    private fun observeImageCacheLimit() {
-        val choice = findPreference<ListPreference>(NetworkSettingKey.RemoteImageCacheSizeMiB.value) ?: return
-        viewLifecycleOwner.lifecycleScope.launch {
-            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                networkSettings.getConfigFlow().collect { refreshListChoice(choice) }
             }
         }
     }

@@ -389,6 +389,12 @@ class McpToolCodecTest {
         val storage = parse("storage.usage", mapOf("connection_token" to token)) as MailCommand.StorageUsage
         assertEquals(Capability.READ, storage.capability)
         assertEquals(storage.canonicalCommand, McpToolCodec.restoreMail(storage.canonicalCommand).canonicalCommand)
+        assertFalse(storage.appView)
+        val whole = parse("storage.usage", mapOf("connection_token" to token, "view" to "app")) as MailCommand.StorageUsage
+        assertTrue(whole.appView)
+        assertTrue((McpToolCodec.restoreMail(whole.canonicalCommand) as MailCommand.StorageUsage).appView)
+        assertFalse(storage.canonicalCommand == whole.canonicalCommand)
+        rejects("storage.usage", mapOf("connection_token" to token, "view" to "files"))
         rejects("storage.usage", mapOf("connection_token" to token, "account_id" to "other"))
         assertEquals(listOf("connection.request", "connection.claim"),
             McpToolCatalog.entries.filter { it.bootstrap }.map { it.name })

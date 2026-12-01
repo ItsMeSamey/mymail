@@ -1,5 +1,7 @@
 package app.smallthings.email.legacy.ui.messageview
 
+import app.smallthings.email.legacy.ui.settings.general.StorageQuotaMaintenance
+
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -43,7 +45,7 @@ class AttachmentController internal constructor(
     private val viewIntentFinder: ViewIntentFinder = ViewIntentFinder(context)
 
     fun viewAttachment(scope: CoroutineScope) {
-        scope.launch {
+        openAttachment(scope) {
             if (!attachment.isContentAvailable) {
                 val success = downloadAttachment()
                 if (success) {
@@ -59,7 +61,7 @@ class AttachmentController internal constructor(
     fun saveAttachmentTo(scope: CoroutineScope, documentUri: Uri?) {
         if (documentUri == null) return
 
-        scope.launch {
+        openAttachment(scope) {
             if (!attachment.isContentAvailable) {
                 val success = downloadAttachment()
                 if (success) {
@@ -74,7 +76,7 @@ class AttachmentController internal constructor(
 
     fun saveAttachmentToDirectory(scope: CoroutineScope, directoryUri: Uri?) {
         if (directoryUri == null) return
-        scope.launch {
+        openAttachment(scope) {
             if (!attachment.isContentAvailable) {
                 val success = downloadAttachment()
                 if (success) {
@@ -83,6 +85,19 @@ class AttachmentController internal constructor(
                 }
             } else {
                 saveLocalAttachmentToDirectory(directoryUri)
+            }
+        }
+    }
+
+    private fun openAttachment(scope: CoroutineScope, open: suspend () -> Unit) {
+        scope.launch {
+            StorageQuotaMaintenance.whileOpeningAttachment {
+                if (attachment.isContentAvailable && StorageQuotaMaintenance.hasRemovedMailParts &&
+                    withContext(ioDispatcher) { controller.isStoredPartMissing(attachment.part) }
+                ) {
+                    attachment.isContentAvailable = false
+                }
+                open()
             }
         }
     }

@@ -115,6 +115,8 @@ object McpToolCatalog {
             account + mapOf("key" to identifier), setOf("key")),
         mail("settings.set", "Set one supported preference in the scope selected by account_id. " +
             "Poll for acceptance and the effective value. Application preferences may flush asynchronously. " +
+            "A nonzero attachment or offline-message target in MiB permits eviction of existing cached copies across all accounts. " +
+            "They can be downloaded again only while the server retains them. Zero disables cleanup. Full access is required. " +
             "Changing subscribed_folders_only can refresh the server folder list. Changing account_check_frequency can reschedule sync.",
             account + mapOf("key" to identifier, "value" to string(2048, "Use settings.describe for accepted values. Send booleans and integers as strings, " +
                 "choices as exact tokens, and multi-choice as comma-separated tokens.")),
@@ -209,7 +211,10 @@ object McpToolCatalog {
             key.keys + "format", Capability.APPLICATION),
         mail("storage.usage", "Measure mail_database_bytes and attachment_bytes for accounts available to this connection. " +
             "remote_image_cache_bytes is shared across Email and requires full app approval covering every account. " +
-            "An unavailable or out-of-scope category is null.", emptyMap(), emptySet()),
+            "An unavailable or out-of-scope category is null. Optional view=app returns the Storage screen totals " +
+            "and seven category estimates in bytes. Requires full app approval and a nonempty grant covering every local account. " +
+            "data_bytes includes cache_bytes. Unavailable measurements are null.",
+            mapOf("view" to choice("accounts", "app")), emptySet()),
     )
     fun find(name: String): McpToolDefinition? = entries.firstOrNull { it.name == name }
 }

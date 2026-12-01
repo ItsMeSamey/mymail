@@ -1,0 +1,78 @@
+package app.smallthings.email.legacy.ui.settings.general
+
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.NoSuchFileException
+import java.nio.file.attribute.BasicFileAttributes
+import java.text.DateFormat
+import java.util.Date
+import java.util.TreeMap
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.ensureActive
+
+/** One-level detail for files with an established Mail owner. Input cursors are compared, never resolved as paths. */
+internal class ProtectedStorageFiles(private val cache: File, private val data: File) {
+    private data class Source(val key: String, val directory: File, val label: (String) -> String?)
+
+    suspend fun page(category: StorageCategory, group: String, after: String?): StoragePage {
+        require(after == null || after.length <= 240)
+        val sources = when {
+            category == StorageCategory.OTHER_CACHE && group == CACHE -> listOf(
+                Source("cache", cache) { name ->
+                    when {
+                        EXPORTED.matches(name) -> "Attachment preview"
+                        TEMP_ATTACHMENT.matches(name) -> "Attachment in progress"
+                        TEMP_BODY.matches(name) -> "Temporary message body"
+                        else -> null
+                    }
+                },
+                Source("preview", File(cache, "temp")) { name ->
+                    if (PREVIEW.matches(name)) "Attachment viewer copy" else null
+                },
+                Source("camera", File(cache, "captureImage")) { name -> if (CAMERA.matches(name)) "Camera image" else null },
+            )
+            category == StorageCategory.OTHER_DATA && group == DATA -> listOf(
+                Source("data", data) { name -> if (name == "email-sync-debug.txt") "Sync debug log" else null },
+                Source("avatar", File(data, "account_avatars")) { name -> if (AVATAR.matches(name)) "Account image" else null },
+            )
+            else -> throw IllegalArgumentException("Unknown storage group")
+        }
+        if (Files.isSymbolicLink(cache.toPath()) || Files.isSymbolicLink(data.toPath())) throw IOException("Storage unavailable")
+        val next = TreeMap<String, StorageItem>()
+        for (source in sources) {
+            val root = source.directory.toPath()
+            if (Files.notExists(root, NOFOLLOW_LINKS)) continue
+            if (!Files.isDirectory(root, NOFOLLOW_LINKS)) throw IOException("Storage group unavailable")
+            Files.newDirectoryStream(root).use { entries ->
+                for (path in entries) {
+                    coroutineContext.ensureActive()
+                    val name = path.fileName.toString()
+                    val label = source.label(name) ?: continue
+                    val key = "${source.key}/$name"
+                    if ((after != null && key <= after) || (next.size == 41 && key >= next.lastKey())) continue
+                    val stat = try { Files.readAttributes(path, BasicFileAttributes::class.java, NOFOLLOW_LINKS) }
+                        catch (_: NoSuchFileException) { continue }
+                    if (!stat.isRegularFile) continue
+                    val date = DateFormat.getDateTimeInstance().format(Date(stat.lastModifiedTime().toMillis()))
+                    next[key] = StorageItem(key, label, "$name · $date", stat.size(), false)
+                    if (next.size > 41) next.pollLastEntry()
+                }
+            }
+        }
+        val rows = next.values.take(40)
+        return StoragePage(rows, if (next.size > 40) rows.last().id else null)
+    }
+
+    companion object {
+        const val CACHE = "owned-cache-files"
+        const val DATA = "owned-data-files"
+        private val EXPORTED = Regex("attachment_[0-9a-f]{64}_[0-9a-f]{64}")
+        private val TEMP_ATTACHMENT = Regex("attachment-?[0-9]+[.](?:partial|tmp)")
+        private val PREVIEW = Regex("(?:attachment--?[0-9]+[.]pending|complete-attachment--?[0-9]+)")
+        private val TEMP_BODY = Regex("body-?[0-9]+[.]tmp")
+        private val CAMERA = Regex("IMG_[0-9]+[.]jpg")
+        private val AVATAR = Regex("[0-9A-Fa-f-]{36}(?:-[0-9A-Fa-f-]{36})?[.](?:jpg|png)")
+    }
+}
