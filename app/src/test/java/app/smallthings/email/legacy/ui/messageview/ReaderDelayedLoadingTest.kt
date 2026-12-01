@@ -5079,6 +5079,11 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         layout()
         assertEquals(View.VISIBLE, from.visibility)
         assertTrue(participants.isClickable && participants.isFocusable)
+        val inlineAddress = header.findViewById<TextView>(R.id.reader_sender_address)
+        assertTrue(inlineAddress.isShown && inlineAddress.height > 0)
+        assertEquals(from.left, inlineAddress.left)
+        assertEquals(from.right, inlineAddress.right)
+        assertTrue(inlineAddress.top >= from.bottom && date.top >= inlineAddress.bottom)
         val inlineHeight = content.height
         val inlineMetrics = bounds(toolbar, header, subject, star, date, recipients, badge, pictures)
         recordCompactHeader(content, "inline", mode)

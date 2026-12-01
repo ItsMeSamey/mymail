@@ -27,12 +27,14 @@ internal class ReaderSenderHeading(context: Context, onDetails: OnClickListener)
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
     }
     val sender = NativeText(context, context.reverbUiEnvironment().colors.pageControls).apply {
+        textAlignment = TEXT_ALIGNMENT_VIEW_START
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
     val address = NativeText(context, context.reverbUiEnvironment().colors.pageControls).apply {
+        textAlignment = TEXT_ALIGNMENT_VIEW_START
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO

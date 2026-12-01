@@ -34,6 +34,7 @@ class MessageHeaderChrome(private val header: MessageHeader, private val fonts: 
         header.findViewById<NativeReaderAccountBadge>(R.id.account_name)?.let { bindAccountBadge(it, ui) }
         ui.text(header, R.id.subject, NativeTypographyRole.TITLE_LARGE, fonts.messageViewSubject)
         ui.text(header, R.id.from, NativeTypographyRole.BODY_LARGE, fonts.messageViewSender)
+        ui.text(header, R.id.reader_sender_address, NativeTypographyRole.BODY_SMALL)
         ui.text(header, R.id.date, NativeTypographyRole.BODY_SMALL, fonts.messageViewDate)
         ui.text(header, R.id.recipient_names, NativeTypographyRole.BODY_MEDIUM, fonts.messageViewRecipients)
         ui.text(header, R.id.recipient_count, NativeTypographyRole.BODY_MEDIUM, fonts.messageViewRecipients)
@@ -114,6 +115,7 @@ class MessageHeaderChrome(private val header: MessageHeader, private val fonts: 
         val headerTextRoles = mapOf(
             R.id.subject to NativeTextRole.CONTENT,
             R.id.from to NativeTextRole.CONTENT,
+            R.id.reader_sender_address to NativeTextRole.MUTED,
             R.id.date to NativeTextRole.MUTED,
             R.id.recipient_names to NativeTextRole.MUTED,
             R.id.recipient_count to NativeTextRole.MUTED,
