@@ -717,6 +717,7 @@ class LegacyMailBackendTest {
         failure("outbox_action_requires_app") { subject.prepare(access, MailMutation.Move(key, ALTERNATE)) }
         folderTypes[ALTERNATE] = FolderType.ARCHIVE
         val move = subject.prepare(access, MailMutation.Move(key, ALTERNATE))
+        returnMovedRowAt(ALTERNATE)
         assertEquals("queued", subject.execute(access, move, allow).status)
         verify(controller).applyLocalMessageAction(accountId, INBOX, currentUid, MessagingController.LocalMessageAction.MOVE, ALTERNATE)
     }
@@ -757,6 +758,7 @@ class LegacyMailBackendTest {
         whenever(controller.isMoveCapable(accountId)).thenReturn(false)
         failure("move_not_supported") { subject.prepare(full, move) }
         whenever(controller.isMoveCapable(accountId)).thenReturn(true)
+        returnMovedRowAt(ARCHIVE)
         assertEquals("queued", subject.execute(full, subject.prepare(full, move), allow).status)
         verify(controller).applyLocalMessageAction(accountId, DRAFTS, currentUid, MessagingController.LocalMessageAction.MOVE, ARCHIVE)
     }
@@ -956,6 +958,15 @@ class LegacyMailBackendTest {
         id, key, version, 0, "Synthetic", listOf(MailAddress("to@example.test")),
         emptyList(), emptyList(), "Updated", MailBodyFormat.PLAIN,
     )
+
+    private fun returnMovedRowAt(destination: Long) {
+        whenever(controller.applyLocalMessageAction(
+            accountId, currentFolder, currentUid, MessagingController.LocalMessageAction.MOVE, destination,
+        )).thenAnswer {
+            currentFolder = destination
+            MESSAGE
+        }
+    }
 
     private fun assertNoWrites() {
         verify(controller, never()).saveDraft(any(), any(), anyOrNull(), anyOrNull())
