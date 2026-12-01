@@ -6,6 +6,8 @@ import android.content.ContextWrapper
 import android.content.MutableContextWrapper
 import android.view.View
 import android.view.ViewGroup
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
 import app.smallthings.email.legacy.view.NativeMessageBodyView
 import java.lang.ref.WeakReference
@@ -39,8 +41,10 @@ class ReaderBodyPool(private val activity: Activity) : AutoCloseable {
         ReaderOpenQaTrace.markContext("reader-idle-spare-dispatched")
     }
 
+    private fun mayKeepSpare() = activity !is LifecycleOwner || activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+
     fun warm() {
-        if (closed || spare != null || activity.isDestroyed) return
+        if (closed || spare != null || activity.isDestroyed || !mayKeepSpare()) return
         acceptReturns = true
         ReaderOpenQaTrace.markContext("spare-warm-start")
         spare = newView(activity)
@@ -107,7 +111,7 @@ class ReaderBodyPool(private val activity: Activity) : AutoCloseable {
         if (prediction?.get() === view) prediction = null
         view.retire()
         (view.parent as? ViewGroup)?.removeView(view)
-        if (!acceptReturns || closed || spare != null || activity.isFinishing || activity.isDestroyed) return
+        if (!acceptReturns || closed || spare != null || activity.isFinishing || activity.isDestroyed || !mayKeepSpare()) return
         (view.context as MutableContextWrapper).baseContext = activity
         view.id = View.NO_ID
         spare = view

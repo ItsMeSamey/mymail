@@ -39,8 +39,8 @@ class DefaultSyncDebugLogExporterTest {
     }
 
     private fun createTestSubject() = DefaultSyncDebugLogExporter(
-        fileLogSink = FileLogSink(level = LogLevel.DEBUG, file = PlatformFile(logFile)),
-        logFile = PlatformFile(logFile),
+        fileLogSink = { FileLogSink(level = LogLevel.DEBUG, file = PlatformFile(logFile)) },
+        logFile = { PlatformFile(logFile) },
         destinationFile = { PlatformFile(destination) },
     )
 

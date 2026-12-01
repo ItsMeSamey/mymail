@@ -56,6 +56,8 @@ val coreLoggingModule = module {
         }
     }
 
+    single { SyncDebugCapture { get<FileLogSink>(named(SYNC_DEBUG_LOG)) } }
+
     single<FileLogSink>(named(SYNC_DEBUG_LOG)) {
         FileLogSink(
             level = LogLevel.DEBUG,
@@ -65,8 +67,8 @@ val coreLoggingModule = module {
 
     single<SyncDebugLogExporter> {
         DefaultSyncDebugLogExporter(
-            fileLogSink = get<FileLogSink>(named(SYNC_DEBUG_LOG)),
-            logFile = syncDebugLogFile(directoryProvider = get()),
+            fileLogSink = { get<FileLogSink>(named(SYNC_DEBUG_LOG)) },
+            logFile = { syncDebugLogFile(directoryProvider = get()) },
             destinationFile = ::uriToPlatformFile,
         )
     }
@@ -74,7 +76,7 @@ val coreLoggingModule = module {
     single<DebugLogConfigurator> {
         DefaultDebugLogConfigurator(
             syncDebugCompositeSink = get<CompositeLogSink>(named(SYNC_DEBUG_LOG)),
-            syncDebugFileLogSink = get<FileLogSink>(named(SYNC_DEBUG_LOG)),
+            capture = get(),
             isDebugBuild = get<PlatformConfigProvider>().isDebug,
         )
     }

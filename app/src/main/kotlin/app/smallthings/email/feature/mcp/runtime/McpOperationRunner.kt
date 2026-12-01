@@ -71,7 +71,10 @@ internal class McpOperationRunner(
         val navigation = tools.prepareNavigation(command)
         val fingerprint = tools.fingerprint(command, navigation)
         if (navigation == null) {
-            return tools.write(command) { action -> engine.withCommitPermit(permit, fingerprint, action) }
+            return tools.write(command) { action ->
+                if (command.changesGlobalMailCacheTarget()) engine.withGlobalStorageTargetPermit(permit, fingerprint, action)
+                else engine.withCommitPermit(permit, fingerprint, action)
+            }
         }
         val guard = engine.prepareNavigationDispatch(permit, fingerprint)
         var enteredDispatch = false

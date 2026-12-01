@@ -42,6 +42,28 @@ class ReaderImageCacheTest {
         }
     }
 
+    @Test fun selectedRemovalUsesCurrentContentAndRejectsActiveWriters() {
+        ReaderImageCache(temp.newFolder(), 1024).use { cache ->
+            assertTrue(cache.put("first"))
+            val original = cache.pageEntries(null, 1).single()
+            assertEquals(65L, original.bytes)
+            assertTrue(cache.put("second"))
+            val firstPage = cache.pageEntries(null, 1).single()
+            val nextPage = cache.pageEntries(firstPage.key, 1).single()
+            assertTrue(firstPage.key < nextPage.key)
+            val writer = cache.writer("first", url, "image/png", 1)!!
+            assertFalse(cache.removeEntry(original.id))
+            assertTrue(writer.append(byteArrayOf(17), 0, 1))
+            assertTrue(writer.finish { true })
+            assertFalse(cache.removeEntry(original.id))
+            val fresh = cache.pageEntries(null, 10).single { it.key == original.key }
+            assertTrue(cache.removeEntry(fresh.id))
+            assertFalse(cache.removeEntry(fresh.id))
+            assertNull(cache.data("first"))
+            assertArrayEquals(bytes, cache.data("second"))
+        }
+    }
+
     @Test fun shrinkClosesPartialFilesAndPreventsStaleCommit() {
         val root = temp.newFolder()
         ReaderImageCache(root, 256).use { cache ->

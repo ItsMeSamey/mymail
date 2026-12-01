@@ -164,6 +164,7 @@ android {
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
+                "optimized-jni.pro",
             )
 
         }
@@ -255,6 +256,15 @@ android {
 }
 
 androidComponents {
+    onVariants { variant ->
+        if (variant.isMinifyEnabled && variant.buildType in setOf("release", "delivery")) {
+            // The release R8 rules verify that both native loaders are unused.
+            variant.packaging.jniLibs.excludes.addAll(
+                "**/libsurface_util_jni.so",
+                "**/libdatastore_shared_counter.so",
+            )
+        }
+    }
     if (optimizeDebug) {
         onVariants(selector().withBuildType("debug")) { variant ->
             variant.packaging.dex.useLegacyPackaging.set(true)

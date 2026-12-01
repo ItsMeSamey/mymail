@@ -4,6 +4,7 @@ import app.smallthings.email.compat.legacy.mailstore.MessageStore
 import app.smallthings.email.compat.legacy.mailstore.MoreMessages
 import app.smallthings.email.compat.legacy.mailstore.SaveMessageData
 import app.smallthings.email.core.common.mail.Flag
+import app.smallthings.email.legacy.ui.settings.general.StorageQuotaMaintenance
 
 /**
  * [MessageStore] wrapper that triggers notifications on certain changes to the message store.
@@ -16,12 +17,16 @@ class NotifierMessageStore(
     override fun replaceDownloadedMessage(
         folderId: Long, uid: String, messageId: Long, rootId: Long, generation: String, data: SaveMessageData, stillCurrent: () -> Boolean,
     ): Boolean = messageStore.replaceDownloadedMessage(folderId, uid, messageId, rootId, generation, data, stillCurrent).also {
-        if (it) notifyChange()
+        if (it) {
+            StorageQuotaMaintenance.interactiveDownloadCompleted()
+            notifyChange()
+        }
     }
 
     override fun saveRemoteMessage(folderId: Long, messageServerId: String, messageData: SaveMessageData) {
         messageStore.saveRemoteMessage(folderId, messageServerId, messageData)
         notifyChange()
+        StorageQuotaMaintenance.downloaded()
     }
 
     override fun saveLocalMessage(folderId: Long, messageData: SaveMessageData, existingMessageId: Long?): Long {

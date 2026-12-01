@@ -8,13 +8,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.thunderbird.components.core.logging.file.FileLogSink
 
-class LoggerLifecycleObserver(val fileLogSink: FileLogSink?) : DefaultLifecycleObserver {
+internal class LoggerLifecycleObserver(private val recordingSink: () -> FileLogSink?) : DefaultLifecycleObserver {
     override fun onStop(owner: LifecycleOwner) {
         super.onStop(owner)
-        fileLogSink?.let {
+        recordingSink()?.let { sink ->
             owner.lifecycleScope.launch {
                 withContext(Dispatchers.IO) {
-                    it.flush()
+                    sink.flush()
                 }
             }
         }

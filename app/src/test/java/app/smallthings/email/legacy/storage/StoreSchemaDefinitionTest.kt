@@ -41,6 +41,8 @@ class StoreSchemaDefinitionTest : RobolectricTest() {
                 assertEquals(previous, original)
                 val extensionIds = added.map { it.split('|', limit = 3).let { (type, name) -> "$type|$name" } }
                 assertEquals(setOf(
+                    "table|storage_part_reviews", "index|storage_messages_root", "trigger|storage_part_review_updated",
+                    "trigger|storage_part_review_inserted", "trigger|storage_part_review_deleted",
                     "table|outbox_submission", "table|compose_actions", "table|compose_draft_revision",
                     "index|compose_active_draft", "index|compose_active_session", "index|compose_draft_root",
                     "index|compose_recovery_draft", "index|compose_recovery_session",

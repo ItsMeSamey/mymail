@@ -3,7 +3,6 @@ package app.smallthings.email.legacy.ui.settings.general
 import android.app.Application
 import android.graphics.Rect
 import android.os.Looper
-import android.text.format.Formatter
 import android.view.ViewGroup
 import androidx.core.view.descendants
 import androidx.lifecycle.lifecycleScope
@@ -81,7 +80,7 @@ class StorageRefreshFragmentOutcomeTest : LegacyUiRobolectricTest() {
         screen.clickRefresh()
         val failure = screen.activity.getString(R.string.email_storage_refresh_failed)
         screen.await { screen.refresh.summary.toString().startsWith(failure) }
-        assertEquals(250L, screen.usage.usage?.mailDatabases)
+        assertEquals(250L, screen.usage.usage?.categories?.get(StorageCategory.MAIL_DATABASES))
         assertEquals("$failure\n$updated", screen.refresh.summary.toString())
         screen.assertVisibleDatabaseBytes(250)
         screen.assertVisibleRefreshDetail("$failure\n$updated")
@@ -182,7 +181,7 @@ class StorageRefreshFragmentOutcomeTest : LegacyUiRobolectricTest() {
         }
 
         fun awaitBytes(bytes: Long) = await {
-            usage.usage?.mailDatabases == bytes && refresh.summary?.toString()?.startsWith(updatedPrefix) == true
+            usage.usage?.categories?.get(StorageCategory.MAIL_DATABASES) == bytes && refresh.summary?.toString()?.startsWith(updatedPrefix) == true
         }
 
         private fun row(key: String, title: String): NativeSettingsRow {
@@ -208,8 +207,8 @@ class StorageRefreshFragmentOutcomeTest : LegacyUiRobolectricTest() {
         }
 
         fun assertVisibleDatabaseBytes(bytes: Long) {
-            val category = row("storage_usage", activity.getString(R.string.email_storage_mail_database))
-            val expected = Formatter.formatFileSize(activity, bytes)
+            val category = row("storage_MAIL_DATABASES", activity.getString(R.string.email_storage_mail_database))
+            val expected = activity.storageSize(bytes)
             assertTrue(category.detailView.text.toString().startsWith(expected))
             assertTrue(category.detailView.createAccessibilityNodeInfo().text.toString().startsWith(expected))
         }
@@ -249,6 +248,17 @@ class StorageRefreshFragmentOutcomeTest : LegacyUiRobolectricTest() {
         loadKoinModules(module {
             single<LegacyAccountManager> { accounts }
             single<StorageFilesProviderFactory> { factory }
+            single<LocalStorageManager> {
+                object : LocalStorageManager {
+                    override suspend fun readApprovedOverview(accounts: Set<String>): StorageOverview = error("Unexpected protocol read in UI test")
+        override suspend fun overview(): StorageOverview {
+                        val usage = StorageUsageReader(accounts, factory) { attachments }.readLocal()
+                        return syntheticOverview(usage.mailDatabases, usage.attachments, usage.remoteImages)
+                    }
+                    override suspend fun list(category: StorageCategory, after: String?) = StoragePage(emptyList(), null)
+                    override suspend fun remove(category: StorageCategory, id: String) = false
+                }
+            }
             single<PushController> { mock() }
             single<ThemeManager> { mock { on { appThemeResourceId } doReturn R.style.Theme_Email_Light } }
             single<FeatureFlagProvider> { FeatureFlagProvider { FeatureFlagResult.Disabled } }

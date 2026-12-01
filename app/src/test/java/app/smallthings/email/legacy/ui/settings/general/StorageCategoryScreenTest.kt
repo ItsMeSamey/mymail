@@ -1,0 +1,450 @@
+package app.smallthings.email.legacy.ui.settings.general
+
+import android.app.Application
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Rect
+import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.core.view.descendants
+import androidx.preference.Preference
+import androidx.preference.PreferenceFragmentCompat
+import androidx.preference.PreferenceViewHolder
+import androidx.preference.PreferenceGroup.PreferencePositionCallback
+import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.test.core.app.ApplicationProvider
+import app.smallthings.email.android.R
+import app.smallthings.email.core.featureflag.FeatureFlagProvider
+import app.smallthings.email.core.featureflag.FeatureFlagResult
+import app.smallthings.email.core.ui.theme.manager.ThemeManager
+import app.smallthings.email.legacy.LegacyUiRobolectricTest
+import app.smallthings.email.legacy.ReaderTestApp
+import app.smallthings.email.legacy.controller.push.PushController
+import java.io.File
+import java.io.IOException
+import java.time.Duration
+import assertk.assertThat
+import assertk.assertions.isEqualTo
+import assertk.assertions.isFalse
+import assertk.assertions.isNotNull
+import assertk.assertions.isSameInstanceAs
+import assertk.assertions.isTrue
+import org.junit.Test
+import org.koin.core.context.loadKoinModules
+import org.koin.dsl.module
+import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.mock
+import org.robolectric.Robolectric
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.LooperMode
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowChoreographer
+import org.robolectric.shadows.ShadowDialog
+import org.robolectric.shadows.ShadowViewRootImpl
+import org.robolectric.util.ReflectionHelpers
+import smallthingz.ui.components.NativeActionSheet
+import smallthingz.ui.components.NativeDropdown
+import smallthingz.ui.components.NativeMaterialButtonView
+import smallthingz.ui.components.NativeSettingsRow
+import smallthingz.ui.mail.MailStorageChart
+import kotlin.math.cos
+import kotlin.math.sin
+
+@Config(application = ReaderTestApp::class, sdk = [28], qualifiers = "w360dp-h800dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@LooperMode(LooperMode.Mode.PAUSED)
+class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
+    private val mb = 1_048_576L
+    private val owner = object : LocalStorageManager {
+        var expiredPreview = false
+        var failNextPage = true
+        val removed = mutableListOf<String>()
+        val rows = mutableListOf(
+            StorageItem("first", "Invoice.pdf", "Inbox", 2 * mb, true),
+            StorageItem("original", "Draft photo.jpg", "Local original", mb, false),
+            StorageItem("second", "Map.pdf", "Inbox", mb, true),
+        )
+        override suspend fun readApprovedOverview(accounts: Set<String>): StorageOverview = error("Unexpected protocol read in UI test")
+        override suspend fun overview(): StorageOverview {
+            val sizes = listOf(80, 440, 100 - 2 * removed.size, 0, 60, 8, 52).map { it * mb }
+            return StorageOverview(sizes.sum(), false, StorageCategory.entries.zip(sizes).toMap(),
+                cacheBytes = 68 * mb, eligibleBytes = mapOf(StorageCategory.ATTACHMENTS to rows.filter { it.removable }.sumOf { it.bytes!! }),
+                appBytes = 80 * mb, dataBytes = sizes.sum() - 80 * mb, breakdownMatchesTotal = true)
+        }
+        override suspend fun list(category: StorageCategory, after: String?): StoragePage {
+            if (category == StorageCategory.OTHER_CACHE) return StoragePage(listOf(
+                StorageItem(ProtectedStorageFiles.CACHE, "Application cache", null, 8 * mb, removable = false, browsable = true)
+            ), null)
+            if (category != StorageCategory.ATTACHMENTS) return StoragePage(emptyList(), null)
+            if (after != null && failNextPage) {
+                failNextPage = false
+                throw IOException()
+            }
+            return if (after == null) StoragePage(rows.take(2), "more".takeIf { rows.size > 2 })
+            else StoragePage(rows.drop(2), null)
+        }
+        override suspend fun listGroup(category: StorageCategory, id: String, after: String?): StoragePage {
+            require(category == StorageCategory.OTHER_CACHE && id == ProtectedStorageFiles.CACHE)
+            val expired = if (expiredPreview) listOf(
+                StorageItem("expired", "Expired temporary attachment copy", null, 1024, true),
+            ) else emptyList()
+            return if (after == null) StoragePage(expired + StorageItem("page1", "Preview cache", null, 3 * mb, false), "next")
+            else StoragePage(listOf(StorageItem("page2", "Rendered thumbnail", null, 5 * mb, false)), null)
+        }
+        override suspend fun remove(category: StorageCategory, id: String): Boolean {
+            if (category == StorageCategory.OTHER_CACHE && id == "expired" && expiredPreview) {
+                expiredPreview = false
+                removed += id
+                return true
+            }
+            if (category != StorageCategory.ATTACHMENTS || id != "first") return false
+            if (!rows.removeAll { it.id == id && it.removable }) return false
+            removed += id
+            return true
+        }
+    }
+
+    @Test
+    fun overviewToSelectionRetryThenConfirmedPartialCleanupRefreshesUsage() = withScreen { activity ->
+        val home = activity.screen()
+        await { home.findPreference<StorageUsagePreference>("storage_usage")?.usage?.totalBytes == 740 * mb }
+        StorageCategory.entries.forEach { category ->
+            val row = checkNotNull(home.findPreference<Preference>("storage_${category.name}"))
+            assertThat(row.isSelectable && row.onPreferenceClickListener != null).isTrue()
+            assertThat(row.summary.toString().contains(activity.storageSize(listOf(80, 440, 100, 0, 60, 8, 52)[category.ordinal] * mb))).isTrue()
+        }
+        capture("light-overview", activity.window.decorView)
+        home.clickRow("storage_ATTACHMENTS")
+        val detail = activity.screen() as StorageCategoryFragment
+        await { detail.findPreference<Preference>("item:first") != null }
+        val notice = detail.pref("storage_detail_policy_info")
+        val cap = detail.pref(StorageCategory.ATTACHMENTS.policyKey) as ReverbDropdownPreference
+        assertThat(cap.value).isEqualTo("0")
+        assertThat(notice.order < cap.order).isTrue()
+        assertThat(notice.summary).isEqualTo(activity.getString(R.string.storage_target_explanation))
+        detail.showRow("item:first")
+        capture("attachment-files", activity.window.decorView)
+        detail.showRow("storage_detail_usage")
+        capture("light-attachments", activity.window.decorView)
+        detail.clickRow("item:original")
+        val inspect = focusedSheet()
+        assertThat(inspect.buttons().any { it.label.getText() == activity.getString(R.string.storage_select_item) }).isFalse()
+        inspect.choose(activity.getString(android.R.string.ok))
+        detail.clickRow("item:first")
+        focusedSheet().choose(activity.getString(R.string.storage_select_item))
+        await { detail.pref("storage_detail_remove").isVisible }
+        detail.clickRow("storage_detail_page")
+        await { detail.pref("storage_detail_page").title == activity.getString(R.string.storage_retry) }
+        detail.showRow("storage_detail_page")
+        capture("page-retry", activity.window.decorView)
+        detail.clickRow("storage_detail_page")
+        await { detail.findPreference<Preference>("item:second") != null }
+        detail.pref("item:second").performClick()
+        await { detail.pref("storage_detail_remove").title.toString().contains("2") }
+        detail.showRow("storage_detail_remove")
+        capture("selected-local-copies", activity.window.decorView)
+        detail.clickRow("storage_detail_remove")
+        val cancelled = focusedSheet()
+        val modalDecor = requireNotNull(cancelled.window).decorView
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(420))
+        await {
+            cancelled.buttons().all { button ->
+                val visible = Rect()
+                button.isShown && button.getGlobalVisibleRect(visible) &&
+                    visible.height() == button.height && visible.width() == button.width
+            }
+        }
+        capture("confirm-copy-removal", modalDecor)
+        cancelled.choose(activity.getString(android.R.string.cancel))
+        assertThat(owner.removed.isEmpty()).isTrue()
+        detail.clickRow("storage_detail_remove")
+        focusedSheet().choose(activity.getString(R.string.storage_remove))
+        await { detail.findPreference<Preference>("item:first") == null && detail.pref("storage_detail_feedback").isVisible }
+        assertThat(owner.removed).isEqualTo(listOf("first"))
+        val result = detail.pref("storage_detail_feedback").title.toString()
+        assertThat(result.contains("Removed 1") && result.contains("1 item could not")).isTrue()
+        assertThat(detail.findPreference<Preference>("item:original")).isNotNull()
+        activity.onBackPressedDispatcher.onBackPressed()
+        val again = activity.screen()
+        await { again.findPreference<StorageUsagePreference>("storage_usage")?.usage?.totalBytes == 738 * mb }
+    }
+
+    @Test
+    fun protectedCacheGroupPagesItsFilesAndBackReturnsToItsCategory() = withScreen { activity ->
+        activity.screen().clickRow("storage_OTHER_CACHE")
+        val category = activity.screen()
+        await { category.findPreference<Preference>("item:${ProtectedStorageFiles.CACHE}") != null }
+        category.clickRow("item:${ProtectedStorageFiles.CACHE}")
+        val group = activity.screen()
+        assertThat(activity.title.toString()).isEqualTo("Application cache")
+        await { group.findPreference<Preference>("item:page1") != null }
+        assertThat(group.pref(StorageCategory.OTHER_CACHE.policyKey).isVisible).isFalse()
+        assertThat(group.pref("storage_detail_remove").isVisible).isFalse()
+        group.clickRow("storage_detail_page")
+        await { group.findPreference<Preference>("item:page2") != null }
+        group.showRow("item:page2")
+        capture("protected-cache-files", activity.window.decorView)
+        group.clickRow("item:page2")
+        focusedSheet().choose(activity.getString(android.R.string.ok))
+        activity.onBackPressedDispatcher.onBackPressed()
+        assertThat(activity.screen()).isSameInstanceAs(category)
+        assertThat(activity.title.toString()).isEqualTo(activity.getString(StorageCategory.OTHER_CACHE.titleRes))
+        assertThat(category.pref(StorageCategory.OTHER_CACHE.policyKey).isVisible).isTrue()
+        assertThat(owner.removed.isEmpty()).isTrue()
+    }
+
+    @Test
+    fun explicitlyConfirmedExpiredTemporaryFileRefreshesTheSameCacheGroup() = withScreen { activity ->
+        owner.expiredPreview = true
+        activity.screen().clickRow("storage_OTHER_CACHE")
+        val category = activity.screen()
+        await { category.findPreference<Preference>("item:${ProtectedStorageFiles.CACHE}") != null }
+        assertThat(category.pref("item:${ProtectedStorageFiles.CACHE}").summary.toString()
+            .endsWith(activity.getString(R.string.storage_cache_group_browse))).isTrue()
+        category.clickRow("item:${ProtectedStorageFiles.CACHE}")
+        val group = activity.screen()
+        await { group.findPreference<Preference>("item:expired") != null }
+        assertThat(group.pref("storage_detail_description").title).isEqualTo(activity.getString(R.string.storage_cache_group_explanation))
+        group.clickRow("item:expired")
+        focusedSheet().choose(activity.getString(R.string.storage_select_item))
+        await { group.pref("storage_detail_remove").isVisible }
+        group.clickRow("storage_detail_remove")
+        focusedSheet().choose(activity.getString(android.R.string.cancel))
+        assertThat(owner.expiredPreview).isTrue()
+        group.clickRow("storage_detail_remove")
+        focusedSheet().choose(activity.getString(R.string.storage_remove))
+        await { group.findPreference<Preference>("item:expired") == null && group.pref("storage_detail_feedback").isVisible }
+        assertThat(owner.removed).isEqualTo(listOf("expired"))
+        assertThat(group.findPreference<Preference>("item:page1")).isNotNull()
+        activity.onBackPressedDispatcher.onBackPressed()
+        assertThat(activity.screen()).isSameInstanceAs(category)
+    }
+
+    @Test
+    fun chartRoutesOnlyPaintedSlicesAndRowsAlsoOpenZeroByteGroups() = withScreen { activity ->
+        val sizes = listOf(80L, 440L, 100L, 0L, 60L, 8L, 52L)
+        fun chart(): MailStorageChart {
+            val home = activity.screen()
+            await { home.findPreference<StorageUsagePreference>("storage_usage")?.usage?.breakdownMatchesTotal == true }
+            home.showRow("storage_usage")
+            return (home.requireView() as ViewGroup).descendants.filterIsInstance<MailStorageChart>().single()
+        }
+        fun tap(view: View, x: Float, y: Float) {
+            val time = SystemClock.uptimeMillis()
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                val event = MotionEvent.obtain(time, time + action, action, x, y, 0)
+                try { view.dispatchTouchEvent(event) } finally { event.recycle() }
+            }
+        }
+        chart().let { tap(it, it.width * .5f, it.height * .5f) }
+        assertThat(activity.screen() is GeneralSettingsFragment).isTrue()
+        var end = 0L
+        StorageCategory.entries.forEach { category ->
+            val size = sizes[category.ordinal]
+            if (size == 0L) {
+                activity.screen().clickRow("storage_${category.name}")
+            } else {
+                val chart = chart()
+                val angle = 2 * Math.PI * (end + size * .5) / sizes.sum() - Math.PI / 2
+                val radius = minOf(chart.width, chart.height) * .405
+                tap(chart, (chart.width * .5 + radius * cos(angle)).toFloat(),
+                    (chart.height * .5 + radius * sin(angle)).toFloat())
+            }
+            val detail = activity.screen()
+            assertThat(detail is StorageCategoryFragment).isTrue()
+            assertThat(activity.title.toString()).isEqualTo(activity.getString(category.titleRes))
+            assertThat(detail.pref(category.policyKey).title).isEqualTo(activity.getString(category.policyLabel))
+            await { detail.pref("storage_detail_usage").summary.toString().contains(activity.storageSize(size * mb)) }
+            activity.onBackPressedDispatcher.onBackPressed()
+            end += size
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-night")
+    fun protectedCategoryAndLargestWarningPersistAtDoubleTextSize() = withScreen(dark = true) { activity ->
+        val home = activity.screen()
+        await { home.findPreference<StorageUsagePreference>("storage_usage")?.usage != null }
+        assertThat(kotlin.math.abs(activity.resources.configuration.fontScale - 2f) <= 0.01f).isTrue()
+        capture("dark-large-overview", activity.window.decorView)
+        home.clickRow("storage_APP_CODE")
+        val detail = activity.screen()
+        val policy = detail.pref(StorageCategory.APP_CODE.policyKey) as ReverbDropdownPreference
+        assertThat(listOf(policy.entryValues.first().toString(), policy.entryValues.last().toString())).isEqualTo(listOf("0", "4096"))
+        val list = detail.listView
+        val position = (list.adapter as PreferencePositionCallback).getPreferenceAdapterPosition(policy.key)
+        (list.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(position, list.height / 4)
+        fun field() = (list.findViewHolderForAdapterPosition(position)?.itemView as? ViewGroup)?.descendants
+            ?.filterIsInstance<NativeDropdown<*>>()?.singleOrNull { it.isShown }
+        await {
+            val anchor = field()
+            val visible = Rect()
+            anchor != null && anchor.isAttachedToWindow && anchor.getGlobalVisibleRect(visible) &&
+                visible.width() == anchor.width && visible.height() == anchor.height &&
+                !list.isLayoutRequested && !list.hasPendingAdapterUpdates() && anchor.hasWindowFocus()
+        }
+        val anchor = requireNotNull(field())
+        val holder = list.findViewHolderForAdapterPosition(position) as PreferenceViewHolder
+        val session = requireNotNull(holder.reverbDropdownOwner())
+        assertThat(anchor.performClick()).isTrue()
+        val window = activity.window.decorView as ViewGroup
+        fun pane() = window.descendants.filterIsInstance<ViewGroup>().singleOrNull {
+            it.accessibilityPaneTitle?.toString() == policy.title.toString() && it.isShown && it.windowToken === window.windowToken
+        }
+        await { session.isExpanded && pane() != null }
+        val popup = requireNotNull(pane())
+        val wheel = popup.descendants.filterIsInstance<ViewGroup>().single {
+            it.createAccessibilityNodeInfo().className == "android.widget.NumberPicker"
+        }
+        val scrim = (0 until popup.childCount).map(popup::getChildAt).single {
+            it.isClickable && it.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        fun atAnchor() = wheel.descendants.filterIsInstance<NativeDropdown<*>>().singleOrNull {
+            val a = IntArray(2).also(anchor::getLocationOnScreen)
+            val b = IntArray(2).also(it::getLocationOnScreen)
+            it.isShown && it.isEnabled && it.isFocusable &&
+                it.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_YES && a.contentEquals(b)
+        }?.createAccessibilityNodeInfo()?.contentDescription?.toString()
+        await { atAnchor() == activity.limitLabel(0) }
+        assertThat(wheel.performAccessibilityAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, null)).isTrue()
+        await { atAnchor() == activity.limitLabel(64) }
+        assertThat(policy.value).isEqualTo("0")
+        capture("dark-large-open-warning-options", activity.window.decorView)
+        assertThat(scrim.performClick()).isTrue()
+        await { !session.isExpanded && !popup.isAttachedToWindow && policy.value == "64" &&
+            !list.hasPendingAdapterUpdates() && !list.isLayoutRequested }
+        policy.callChangeListener("4096")
+        await { policy.value == "4096" }
+        assertThat(detail.pref("storage_detail_select").isVisible).isFalse()
+        assertThat(detail.pref("storage_detail_remove").isVisible).isFalse()
+        detail.showRow("storage_detail_policy_info")
+        capture("dark-large-protected-warning", activity.window.decorView)
+        activity.onBackPressedDispatcher.onBackPressed()
+        activity.screen().clickRow("storage_APP_CODE")
+        val reopened = activity.screen()
+        val restored = reopened.pref(StorageCategory.APP_CODE.policyKey) as ReverbDropdownPreference
+        assertThat(restored.value).isEqualTo("4096")
+        restored.callChangeListener("0")
+        await { restored.value == "0" }
+    }
+
+    private fun GeneralSettingsActivity.screen(): PreferenceFragmentCompat {
+        supportFragmentManager.executePendingTransactions()
+        val fragment = supportFragmentManager.findFragmentById(R.id.generalSettingsContainer) as PreferenceFragmentCompat
+        await { fragment.isResumed && fragment.view?.isAttachedToWindow == true }
+        return fragment
+    }
+
+    private fun PreferenceFragmentCompat.pref(key: String) = requireNotNull(findPreference<Preference>(key))
+
+    private fun PreferenceFragmentCompat.showRow(key: String): NativeSettingsRow {
+        val list = listView
+        val positions = list.adapter as PreferencePositionCallback
+        await { positions.getPreferenceAdapterPosition(key) >= 0 && !list.hasPendingAdapterUpdates() }
+        val position = positions.getPreferenceAdapterPosition(key)
+        list.scrollToPosition(position)
+        var row: NativeSettingsRow? = null
+        await {
+            val holder = list.findViewHolderForAdapterPosition(position)
+            row = (holder?.itemView as? ViewGroup)?.descendants?.filterIsInstance<NativeSettingsRow>()?.firstOrNull {
+                    it.isShown && (key == "storage_usage" || it.titleView.text.toString() == pref(key).title.toString())
+                }
+            row != null
+        }
+        return requireNotNull(row)
+    }
+
+    private fun PreferenceFragmentCompat.clickRow(key: String) = assertThat(showRow(key).performClick()).isTrue()
+
+    private fun focusedSheet(): NativeActionSheet {
+        val dialog = requireNotNull(ShadowDialog.getLatestDialog()) as NativeActionSheet
+        val decor = requireNotNull(dialog.window).decorView
+        await { decor.isAttachedToWindow }
+        val root = requireNotNull(ReflectionHelpers.callInstanceMethod<Any>(decor, "getViewRootImpl"))
+        val shadowRoot: ShadowViewRootImpl = Shadow.extract(root)
+        shadowRoot.callDispatchResized()
+        val display = decor.resources.displayMetrics
+        decor.measure(View.MeasureSpec.makeMeasureSpec(display.widthPixels, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(display.heightPixels, View.MeasureSpec.AT_MOST))
+        decor.layout(0, 0, decor.measuredWidth, decor.measuredHeight)
+        shadowRoot.callWindowFocusChanged(true)
+        await { dialog.hasCurrentWindowFocus }
+        return dialog
+    }
+
+    private fun NativeActionSheet.buttons() =
+        (requireNotNull(window).decorView as ViewGroup).descendants.filterIsInstance<NativeMaterialButtonView>()
+
+    private fun NativeActionSheet.choose(label: String) {
+        assertThat(buttons().single { it.label.getText() == label }.performClick()).isTrue()
+        await { !isShowing }
+    }
+
+    private fun await(ready: () -> Boolean) {
+        repeat(180) {
+            if (ready()) return
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+            Thread.yield()
+        }
+        assertThat(ready(), name = "Storage screen did not reach its expected state").isTrue()
+    }
+
+    private fun capture(name: String, view: View) {
+        val dir = System.getProperty("mail.storage.captureDir") ?: return
+        val lists = (view as? ViewGroup)?.descendants?.filterIsInstance<RecyclerView>()?.toList().orEmpty()
+        var stableFrames = 0
+        await {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+            val ready = lists.all { !it.isLayoutRequested && !it.hasPendingAdapterUpdates() &&
+                !it.isComputingLayout && it.itemAnimator?.isRunning != true }
+            stableFrames = if (ready) stableFrames + 1 else 0
+            stableFrames >= 3
+        }
+        check(view.width > 0 && view.height > 0)
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        try {
+            view.draw(Canvas(bitmap))
+            File(dir).mkdirs()
+            File(dir, "$name.png").outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun withScreen(dark: Boolean = false, test: (GeneralSettingsActivity) -> Unit) {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val before = Configuration(app.resources.configuration)
+        if (dark) app.resources.updateConfiguration(Configuration(before).apply { fontScale = 2f }, app.resources.displayMetrics)
+        val theme = if (dark) R.style.Theme_Email_Dark else R.style.Theme_Email_Light
+        loadKoinModules(module {
+            single<LocalStorageManager> { owner }
+            single<PushController> { mock() }
+            single<ThemeManager> { mock { on { appThemeResourceId } doReturn theme } }
+            single<FeatureFlagProvider> { FeatureFlagProvider { FeatureFlagResult.Disabled } }
+        })
+        val controller = Robolectric.buildActivity(GeneralSettingsActivity::class.java,
+            GeneralSettingsActivity.getIntent(app, "storage_preferences"))
+        val previousPause = ShadowChoreographer.isPaused()
+        val previousDelay = ShadowChoreographer.getFrameDelay()
+        try {
+            ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+            ShadowChoreographer.setPaused(false)
+            try { controller.setup().visible().windowFocusChanged(true) } finally { ShadowChoreographer.setPaused(true) }
+            test(controller.get())
+        } finally {
+            controller.close()
+            ShadowChoreographer.setPaused(previousPause)
+            ShadowChoreographer.setFrameDelay(previousDelay)
+            if (dark) app.resources.updateConfiguration(before, app.resources.displayMetrics)
+        }
+    }
+}
