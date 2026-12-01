@@ -86,9 +86,11 @@
       "source_license_url": "https://www.jcraft.com/jzlib/LICENSE.txt",
       "pom_license_url": "http://www.jcraft.com/jzlib/LICENSE.txt",
       "text_sha256": "c1bb73988bcf95175284f9927a13d9016f0f8463005d1de2f02976be91451b0f",
-      "asset": "legal/dependencies/com.jcraft/jzlib/1.0.7/LICENSE.txt",
+      "test_asset": "app/src/test/resources/legal/dependencies/com.jcraft/jzlib/1.0.7/LICENSE.txt",
+      "historical_asset": "legal/dependencies/com.jcraft/jzlib/1.0.7/LICENSE.txt",
       "evidence": [
-        "mail/protocols/imap/build.gradle.kts production implementation",
+        ":app testImplementation for the IMAP, SMTP and POP3 mock servers",
+        "The f0e14a7 runtime inventory captured the former mail/protocols/imap production dependency",
         "gradle/libs.versions.toml pinned version",
         "cached jzlib-1.0.7.pom declares BSD and this canonical license URL",
         "exact downloaded publisher license bytes; binary JAR contains no license file"
