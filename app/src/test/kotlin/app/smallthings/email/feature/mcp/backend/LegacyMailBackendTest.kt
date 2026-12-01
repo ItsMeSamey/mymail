@@ -738,6 +738,30 @@ class LegacyMailBackendTest {
     }
 
     @Test
+    fun movingToInboxCannotFollowAReassignedAccountRole() = runBlocking {
+        account = account.copy(inboxFolderId = INBOX)
+        currentFolder = TRASH
+        folderTypes[ALTERNATE] = FolderType.REGULAR
+        val prepared = subject.prepare(access, MailMutation.Move(key, FolderRole.INBOX))
+        beforeTransaction = { account = account.copy(inboxFolderId = ALTERNATE) }
+        failure("folder_changed") { subject.execute(access, prepared, allow) }
+        assertNoWrites()
+    }
+
+    @Test
+    fun syncedDraftCanTransferOnlyWithExistingDraftWriteAndProviderSupport() = runBlocking {
+        currentFolder = DRAFTS
+        val move = MailMutation.Move(key, ARCHIVE)
+        failure("use_draft_action") { subject.prepare(access, move) }
+        val full = ConnectionPolicy(setOf(id), Capability.entries.associateWith { PermissionMode.ALLOW }).mailAccess()
+        whenever(controller.isMoveCapable(accountId)).thenReturn(false)
+        failure("move_not_supported") { subject.prepare(full, move) }
+        whenever(controller.isMoveCapable(accountId)).thenReturn(true)
+        assertEquals("queued", subject.execute(full, subject.prepare(full, move), allow).status)
+        verify(controller).applyLocalMessageAction(accountId, DRAFTS, currentUid, MessagingController.LocalMessageAction.MOVE, ARCHIVE)
+    }
+
+    @Test
     fun pendingSourceUidAndRevokedMovePermitStopBeforeMutation() = runBlocking {
         val target = MailMutation.Move(key, ARCHIVE)
         whenever(controller.isMoveCapable(any<MessageReference>())).thenReturn(false)
