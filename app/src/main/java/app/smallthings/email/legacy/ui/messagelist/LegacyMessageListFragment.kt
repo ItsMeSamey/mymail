@@ -41,6 +41,7 @@ import androidx.core.view.MenuProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsCompat.Type.systemBars
+import androidx.core.view.doOnPreDraw
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.core.view.setPadding
@@ -87,6 +88,7 @@ import app.smallthings.email.legacy.ui.helper.RelativeDateTimeFormatter
 import app.smallthings.email.legacy.ui.messagelist.MessageListFragmentBridgeContract.MessageListFragmentListener
 import app.smallthings.email.legacy.ui.messagelist.MessageListFragmentBridgeContract.MessageListFragmentListener.Companion.MAX_PROGRESS
 import app.smallthings.email.legacy.ui.messagelist.debug.AuthDebugActions
+import app.smallthings.email.feature.mail.message.list.ui.component.organism.NativeMessageItemView
 import app.smallthings.email.legacy.ui.messagelist.item.NativeMessageViewHolder
 import app.smallthings.email.legacy.ui.messageview.LastSelectedFolderStore
 import app.smallthings.email.legacy.ui.fab.NativeComposeButton
@@ -215,6 +217,7 @@ open class LegacyMessageListFragment :
 
     private var coordinatorLayout: CoordinatorLayout? = null
     private var recyclerView: RecyclerView? = null
+    private var keyboardReaderOrigin: MessageReference? = null
     private var itemTouchHelper: ItemTouchHelper? = null
     private var remoteFolderTargets = emptyMap<AccountId, Long>()
     private var homeRefreshInProgress = false
@@ -984,12 +987,18 @@ open class LegacyMessageListFragment :
             if (showingThreadedList && messageListItem.threadCount > 1) {
                 fragmentListener.showThread(messageListItem.account.id, messageListItem.threadRoot)
             } else {
+                val list = recyclerView
+                val fromKeyboard = list != null && !list.isInTouchMode &&
+                    list.findFocus() is NativeMessageItemView && selectedMessage == messageListItem.messageReference
                 openMessage(messageListItem.messageReference)
+                // The fullscreen reader deactivates this fragment. Split view keeps the list visible.
+                keyboardReaderOrigin = messageListItem.messageReference.takeIf { fromKeyboard && !isActive }
             }
         }
     }
 
     override fun onDestroyView() {
+        keyboardReaderOrigin = null
         clearPressedDocument()
         listUpdate?.cancel()
         listUpdate = null
@@ -2355,6 +2364,18 @@ open class LegacyMessageListFragment :
 
     override fun onFullyActive() {
         maybeShowFloatingActionButton()
+        val origin = keyboardReaderOrigin ?: return
+        keyboardReaderOrigin = null
+        val list = recyclerView ?: return
+        if (list.isInTouchMode || !list.isShown) return
+        val position = adapter.getPosition(origin) ?: return
+        if (list.findViewHolderForAdapterPosition(position) == null) list.scrollToPosition(position)
+        list.doOnPreDraw {
+            if (!isActive || !list.isShown || list.isInTouchMode) return@doOnPreDraw
+            val current = adapter.getPosition(origin) ?: return@doOnPreDraw
+            val holder = list.findViewHolderForAdapterPosition(current) as? NativeMessageViewHolder
+            if (holder?.actionableItem?.messageReference == origin) holder.focusMessageRow()
+        }
     }
 
     private fun maybeShowFloatingActionButton() {

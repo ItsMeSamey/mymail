@@ -248,7 +248,7 @@ class MessageListAdapter internal constructor(
         }
     }
 
-    private fun getPosition(messageReference: MessageReference?): Int? {
+    internal fun getPosition(messageReference: MessageReference?): Int? {
         if (messageReference == null) return null
 
         return rows

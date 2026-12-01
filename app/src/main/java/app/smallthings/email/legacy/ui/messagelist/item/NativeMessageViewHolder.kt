@@ -103,6 +103,10 @@ class NativeMessageViewHolder(
         }
     }
 
+    internal fun focusMessageRow() {
+        row?.requestFocus()
+    }
+
     fun recycle() {
         retirePress()
         boundItem = null
