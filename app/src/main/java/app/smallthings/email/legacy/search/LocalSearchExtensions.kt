@@ -46,9 +46,15 @@ fun LocalMessageSearch.conditionsFor(
  * Returns the ID of this account's folder with the given [role], or `null` if the account doesn't have one.
  */
 fun LegacyAccount.folderIdFor(role: FolderRole, outboxFolderManager: OutboxFolderManager): Long? {
+    return if (role == FolderRole.OUTBOX) {
+        outboxFolderManager.getOutboxFolderIdSync(id).takeIf { it != -1L }
+    } else configuredFolderId(role)
+}
+
+fun LegacyAccount.configuredFolderId(role: FolderRole): Long? {
     return when (role) {
         FolderRole.INBOX -> inboxFolderId
-        FolderRole.OUTBOX -> outboxFolderManager.getOutboxFolderIdSync(id).takeIf { it != -1L }
+        FolderRole.OUTBOX -> null
         FolderRole.SENT -> sentFolderId
         FolderRole.TRASH -> trashFolderId
         FolderRole.DRAFTS -> draftsFolderId

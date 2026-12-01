@@ -1800,21 +1800,14 @@ class MessagingController internal constructor(
         val messageStore = messageStoreManager.getMessageStore(accountId)
         val sourceType = messageStore.getFolder(folderId) { it.type } ?: error("Folder unavailable")
         check(sourceType != app.smallthings.email.legacy.mail.FolderType.OUTBOX) { "Outbox action not supported" }
-        if (action in setOf(LocalMessageAction.MOVE, LocalMessageAction.COPY, LocalMessageAction.SPAM, LocalMessageAction.ARCHIVE)) {
-            check(sourceType != app.smallthings.email.legacy.mail.FolderType.DRAFTS && folderId != account.draftsFolderId) {
-                "Use the draft action"
-            }
-        }
         val message = loadMessageMetadata(accountId, folderId, uid)
         val reference = message.makeMessageReference()
         when (action) {
             LocalMessageAction.MOVE -> {
                 val destination = kotlin.requireNotNull(destinationFolderId)
-                check(destination != account.trashFolderId && destination != account.archiveFolderId &&
-                    destination != account.draftsFolderId) { "Use the specific folder action" }
-                val type = messageStore.getFolder(destination) { it.type } ?: error("Folder unavailable")
-                check(type !in setOf(app.smallthings.email.legacy.mail.FolderType.OUTBOX, app.smallthings.email.legacy.mail.FolderType.TRASH, app.smallthings.email.legacy.mail.FolderType.DRAFTS, app.smallthings.email.legacy.mail.FolderType.ARCHIVE)) { "Use the specific folder action" }
-                check(isMoveCapable(reference)) { "Message cannot be moved" }
+                check(isMoveCapable(accountId) && isMoveCapable(reference)) { "Message cannot be moved" }
+                requireRemoteTransferFolder(messageStore, folderId)
+                requireRemoteTransferFolder(messageStore, destination)
                 if (destination != folderId) {
                     moveOrCopyMessageSynchronous(accountId, folderId, listOf(message), destination, MoveOrCopyFlavor.MOVE)
                 }
@@ -1828,14 +1821,10 @@ class MessagingController internal constructor(
                     check(destinationFolderId == spamFolderId) { "Spam folder changed" }
                     spamFolderId
                 }
-                val target = messageStore.getFolder(destination) { folder ->
-                    check(!folder.isLocalOnly && !folder.serverId.isNullOrEmpty()) { "Remote folder unavailable" }
-                    folder.type
-                } ?: error("Folder unavailable")
-                check(target !in setOf(FolderType.DRAFTS, FolderType.OUTBOX) &&
-                    destination != account.draftsFolderId) { "Folder is not suitable" }
+                requireRemoteTransferFolder(messageStore, folderId)
+                val target = requireRemoteTransferFolder(messageStore, destination)
                 if (!isCopy) {
-                    check(target != FolderType.TRASH && destination != account.trashFolderId) {
+                    check(target !in setOf(FolderType.TRASH, FolderType.DRAFTS) && destination != account.trashFolderId && destination != account.draftsFolderId) {
                         "Spam folder is not suitable"
                     }
                 }
@@ -1869,7 +1858,12 @@ class MessagingController internal constructor(
                     app.smallthings.email.legacy.mail.FolderType.DRAFTS) && trash != account.draftsFolderId) {
                     "Trash folder is not suitable"
                 }
-                if (folderId != trash) {
+                if (folderId != trash && (folderId == account.spamFolderId || sourceType == FolderType.SPAM)) {
+                    check(isMoveCapable(accountId) && isMoveCapable(reference)) { "Message cannot be moved" }
+                    requireRemoteTransferFolder(messageStore, folderId)
+                    requireRemoteTransferFolder(messageStore, trash)
+                    moveOrCopyMessageSynchronous(accountId, folderId, listOf(message), trash, MoveOrCopyFlavor.MOVE)
+                } else if (folderId != trash) {
                     check(!localDeleteOperationDecider.isDeleteImmediately(accountId, folderId)) {
                         "Trash would permanently delete this message"
                     }
@@ -1882,6 +1876,16 @@ class MessagingController internal constructor(
             }
         }
     }
+
+    private fun requireRemoteTransferFolder(
+        store: app.smallthings.email.compat.legacy.mailstore.MessageStore,
+        folderId: Long,
+    ): FolderType = checkNotNull(store.getFolder(folderId) { folder ->
+        check(!folder.isLocalOnly && !folder.serverId.isNullOrEmpty() && folder.type != FolderType.OUTBOX) {
+            "Remote folder unavailable"
+        }
+        folder.type
+    }) { "Folder unavailable" }
 
     @Throws(MessagingException::class)
     fun sendMessageBlocking(accountId: AccountId, message: Message) {

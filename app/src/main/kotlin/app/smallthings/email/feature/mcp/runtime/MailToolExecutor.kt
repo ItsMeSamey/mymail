@@ -8,12 +8,21 @@ import app.smallthings.email.feature.mcp.backend.MailContent
 import app.smallthings.email.feature.mcp.backend.MailDraftContent
 import app.smallthings.email.feature.mcp.backend.MailMutationReceipt
 import app.smallthings.email.feature.mcp.backend.PreparedMailOperation
+import app.smallthings.email.feature.mcp.policy.Capability
+import app.smallthings.email.feature.mcp.policy.ConnectionPolicy
+import app.smallthings.email.feature.mcp.policy.PermissionMode
 import app.smallthings.email.feature.mcp.tools.MailCommand
 import app.smallthings.email.feature.mcp.ui.McpLocalPreview
 import app.smallthings.email.legacy.ui.settings.general.StorageUsageReader
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Base64
 import java.util.Locale
+
+internal fun ConnectionPolicy.mailAccess(includeSharedCache: Boolean = false) = MailAccess(
+    accountIds, includeSharedCache = includeSharedCache,
+    mayMoveToTrash = mode(Capability.TRASH) == PermissionMode.ALLOW,
+    mayTransferDrafts = mode(Capability.DRAFT_WRITE) == PermissionMode.ALLOW,
+)
 
 /**
  * Maps already-authorized backend work into bounded data. This adapter grants no permission,

@@ -1,6 +1,7 @@
 package app.smallthings.email.feature.mcp.tools
 
 import app.smallthings.email.compat.legacy.mailstore.FolderSetting
+import app.smallthings.email.feature.mail.folder.FolderRole
 import app.smallthings.email.feature.mcp.api.McpReaderFormat
 import app.smallthings.email.feature.mcp.backend.MailAddress
 import app.smallthings.email.feature.mcp.backend.MailAttachmentEdit
@@ -149,7 +150,16 @@ object McpToolCodec {
                 }
                 MailMutation.SetFlag(key, flag, a.boolean("value"))
             }
-            "messages.move" -> MailMutation.Move(a.key(), a.decimal("destination_folder_id")!!)
+            "messages.move" -> {
+                val key = a.key()
+                val hasId = "destination_folder_id" in arguments
+                if (hasId == ("destination_role" in arguments)) invalid()
+                if (hasId) MailMutation.Move(key, a.decimal("destination_folder_id")!!) else {
+                    val roles = FolderRole.entries.filter { it != FolderRole.OUTBOX }
+                    val roleName = a.choice("destination_role", roles.map { it.name.lowercase(Locale.ROOT) })
+                    MailMutation.Move(key, FolderRole.valueOf(roleName.uppercase(Locale.ROOT)))
+                }
+            }
             "messages.copy" -> MailMutation.Copy(a.key(), a.decimal("destination_folder_id")!!)
             "messages.spam" -> MailMutation.Spam(a.key())
             "folders.set_setting" -> {

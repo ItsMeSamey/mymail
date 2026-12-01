@@ -136,14 +136,14 @@ class PreparationGrant internal constructor(
     val globalRevision: Long,
     val capability: Capability,
     requestedAccountIds: Set<String>,
-    allowedAccountIds: Set<String>,
+    val policy: ConnectionPolicy,
     val expiresAt: Long,
     internal val preparedAt: Long,
     internal val engineInstance: Any,
     internal val recoveryEpoch: Long,
 ) {
     val requestedAccountIds: Set<String> = frozenSet(requestedAccountIds)
-    val allowedAccountIds: Set<String> = frozenSet(allowedAccountIds)
+    val allowedAccountIds: Set<String> get() = policy.accountIds
     override fun toString(): String = "PreparationGrant(<redacted>)"
 }
 
@@ -196,10 +196,10 @@ data class OperationView(
 class DispatchPermit internal constructor(
     val operationId: String,
     internal val nonce: String,
-    allowedAccountIds: Set<String>,
+    val policy: ConnectionPolicy,
     val fingerprint: String,
 ) {
-    val allowedAccountIds: Set<String> = frozenSet(allowedAccountIds)
+    val allowedAccountIds: Set<String> get() = policy.accountIds
     override fun toString(): String = "DispatchPermit(<redacted>)"
 }
 

@@ -30,7 +30,7 @@ internal class McpOperationRunner(
                 permit = admitted
                 // Invalid persisted commands fail before admission to any backend side effect.
                 val command = restore(record)
-                val access = MailAccess(admitted.allowedAccountIds)
+                val access = admitted.policy.mailAccess()
                 val result = if (command is MailCommand.Application) {
                     runApplication(command, admitted)
                 } else if (command is MailCommand.Mutate) {

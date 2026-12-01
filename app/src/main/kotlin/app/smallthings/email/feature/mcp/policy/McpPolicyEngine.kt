@@ -351,7 +351,7 @@ class McpPolicyEngine(
         requireCapability(connection, capability, requested)
         val grant = PreparationGrant(
             connection.id, caller, connection.revision, state.revision, capability,
-            requested, connection.policy.accountIds, minOf(expires(now, limits.preparationTtlMs), sessionExpiry),
+            requested, connection.policy, minOf(expires(now, limits.preparationTtlMs), sessionExpiry),
             now, engineInstance, recoveryEpoch,
         )
         PolicyUpdate(state, grant)
@@ -608,7 +608,7 @@ class McpPolicyEngine(
             val connection = state.connections.getValue(operation.connectionId)
             PolicyUpdate(
                 state.copy(operations = state.operations + (operationId to started)),
-                Result.success(DispatchPermit(operationId, nonce, connection.policy.accountIds.toSet(), operation.fingerprint)),
+                Result.success(DispatchPermit(operationId, nonce, connection.policy, operation.fingerprint)),
             )
         }
         return result.getOrThrow()

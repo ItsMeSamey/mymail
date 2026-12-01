@@ -315,8 +315,7 @@ internal class McpRuntime(
             }
         }
         val mode = engine.preparationMode(grant)
-        val access = MailAccess(
-            grant.allowedAccountIds,
+        val access = grant.policy.mailAccess(
             includeSharedCache = command is MailCommand.StorageUsage && mode == PermissionMode.ALLOW &&
                 engine.hasFullStorageAccess(grant),
         )
@@ -392,7 +391,7 @@ internal class McpRuntime(
         }
         val command = restore(live)
         mailSlots.withPermit {
-            val prepared = if (command is MailCommand.Mutate) executor.prepare(command, MailAccess(connection.policy.accountIds)) else null
+            val prepared = if (command is MailCommand.Mutate) executor.prepare(command, connection.policy.mailAccess()) else null
             executor.localPreview(command, prepared, connection.policy.accountIds).also {
                 if (it.fingerprint != live.fingerprint) throw McpPolicyException(PolicyError.CONFLICT)
             }

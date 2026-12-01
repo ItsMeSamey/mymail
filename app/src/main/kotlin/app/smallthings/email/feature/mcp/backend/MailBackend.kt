@@ -1,5 +1,7 @@
 package app.smallthings.email.feature.mcp.backend
 
+import app.smallthings.email.feature.mail.folder.FolderRole
+
 import app.smallthings.email.compat.legacy.mailstore.FolderSetting
 import app.smallthings.email.compat.legacy.mailstore.FolderSettingSnapshot
 
@@ -8,6 +10,8 @@ class MailAccess(
     accountIds: Set<String>,
     val bindReadSnapshot: Boolean = false,
     val includeSharedCache: Boolean = false,
+    val mayMoveToTrash: Boolean = false,
+    val mayTransferDrafts: Boolean = false,
 ) {
     val accountIds: Set<String> = accountIds.toSet()
 }
@@ -121,7 +125,12 @@ sealed class MailMutation {
     class SetFlag(val key: MailKey, val flag: MailFlag, val value: Boolean) : MailMutation() {
         override val accountId = key.accountId
     }
-    class Move(val key: MailKey, val destinationFolderId: Long) : MailMutation() {
+    class Move private constructor(
+        val key: MailKey, val destinationFolderId: Long?, val destinationRole: FolderRole?,
+    ) : MailMutation() {
+        constructor(key: MailKey, folderId: Long) : this(key, folderId, null)
+        constructor(key: MailKey, role: FolderRole) : this(key, null, role)
+
         override val accountId = key.accountId
     }
     class Copy(val key: MailKey, val destinationFolderId: Long) : MailMutation() {
