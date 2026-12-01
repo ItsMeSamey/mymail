@@ -1114,6 +1114,18 @@
       "value": "Create & set new folder"
     },
     {
+      "path": "app/src/main/res/values-br/strings.xml",
+      "name": "archive_action",
+      "value": "Diellaouiñ"
+    },
+    {
+      "path": "app/src/main/res/values-br/strings.xml",
+      "name": "message_list_content_description_unread_prefix",
+      "value": "amlennet, %s"
+    }
+  ],
+  "historical_upstream_message_list_values": [
+    {
       "path": "feature/mail/message/list/internal/src/main/res/values-br/strings.xml",
       "name": "message_list_state_unread_message_description",
       "value": "Anlennet"
