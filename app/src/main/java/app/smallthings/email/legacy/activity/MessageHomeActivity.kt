@@ -820,7 +820,7 @@ open class MessageHomeActivity :
     private var lastQaWarmupObstruction: String? = null
 
     private fun blockedWarmup(reason: String): Boolean {
-        if (readerWarmup == ReaderWarmup.PENDING && reason != lastQaWarmupObstruction) {
+        if (ReaderOpenQaTrace.isObserved && readerWarmup == ReaderWarmup.PENDING && reason != lastQaWarmupObstruction) {
             ReaderOpenQaTrace.contextTrace()?.let { trace ->
                 lastQaWarmupObstruction = reason
                 trace.mark(reason)

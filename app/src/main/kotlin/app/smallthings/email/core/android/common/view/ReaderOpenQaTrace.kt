@@ -8,6 +8,7 @@ typealias ReaderQaObserver = (Any?, String, View?, (() -> Boolean)?, Long) -> Un
 /** The isolated instrumentation owns installation and the synchronous click's selection token. */
 object ReaderOpenQaTrace {
     private var observer: ReaderQaObserver? = null
+    internal val isObserved: Boolean get() = observer != null
     private var pendingSelection: Trace? = null
 
     class Trace internal constructor(
