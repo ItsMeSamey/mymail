@@ -19,6 +19,8 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import org.jsoup.nodes.Element
+import org.jsoup.nodes.TextNode
 import org.jsoup.parser.Parser
 import org.jsoup.parser.StreamParser
 
@@ -49,6 +51,8 @@ internal class ExtendedMessageDocument private constructor(
             val handles = mutableMapOf<String, String>()
             val edits = java.util.TreeMap<Int, Pair<Int, String>>()
             var headStart = 0
+            var rootTagEnd = -1
+            val paper = ExtendedPaperCoverage()
             val input = object : java.io.StringReader(html) {
                 override fun read(buffer: CharArray, offset: Int, length: Int): Int {
                     checkActive()
@@ -59,6 +63,10 @@ internal class ExtendedMessageDocument private constructor(
                 val nodes = stream.parse(input, "").iterator()
                 while (nodes.hasNext()) {
                     val element = nodes.next()
+                    paper.closeElement(element)
+                    if (element.normalName() == "html" && !element.sourceRange().isImplicit) {
+                        rootTagEnd = element.sourceRange().endPos() - 1
+                    }
                     if (element.normalName() == "head" && !element.sourceRange().isImplicit) {
                         headStart = element.sourceRange().endPos().coerceAtLeast(0)
                     }
@@ -80,6 +88,9 @@ internal class ExtendedMessageDocument private constructor(
                     if (element.parent() != null) element.remove()
                 }
             }
+            if (paper.ownsCanvas && rootTagEnd in html.indices && html[rootTagEnd] == '>') {
+                edits[rootTagEnd] = rootTagEnd to " data-email-extended-paper"
+            }
             val headers = "<meta http-equiv=\"Content-Security-Policy\" content=\"$POLICY\"><style>$readerCss</style>"
             edits[headStart] = headStart to headers
             val projected = buildString(html.length + headers.length) {
@@ -93,6 +104,116 @@ internal class ExtendedMessageDocument private constructor(
             }
             return ExtendedMessageDocument(projected, sources, "https://$id.invalid/")
         }
+    }
+}
+
+/**
+ * A dominant opaque sender table can rely on the browser's paired default paper and ink even
+ * without specifying a foreground. Read the direct text while the existing stream releases nodes.
+ */
+private class ExtendedPaperCoverage {
+    private val children = java.util.IdentityHashMap<Element, Long>()
+    private var bodyText = 0L
+    private var whiteTableText = 0L
+    private var hasUnpairedSurface = false
+    val ownsCanvas: Boolean get() = !hasUnpairedSurface && bodyText > 0 && whiteTableText * 10 >= bodyText * 9
+
+    fun closeElement(element: Element) {
+        if (hasUnpairedSurface) return
+        // An unrelated dark surface without its own ink may depend on the native light default.
+        // Leave the existing palette in place if the sender's other paint cannot be paired.
+        if (element.normalName() == "style" && !safeStylesheet(element.data()) ||
+            element.hasAttr("style") && !safeDeclarations(element.attr("style")) ||
+            element.hasAttr("background") ||
+            element.hasAttr("bgcolor") && element.attr("bgcolor").trim().lowercase() !in WHITE &&
+                !hasIndependentInk(element.attr("style")) && !element.hasAttr("text")
+        ) {
+            hasUnpairedSurface = true
+            children.clear()
+            return
+        }
+        var count = children.remove(element) ?: 0L
+        for (i in 0 until element.childNodeSize()) {
+            val text = element.childNode(i) as? TextNode ?: continue
+            count += text.wholeText.count { !it.isWhitespace() }
+        }
+        if (count == 0L) return
+        when (element.normalName()) {
+            "body" -> bodyText = count
+            "table" -> if (count > whiteTableText && hasWhitePaper(element)) whiteTableText = count
+        }
+        val parent = element.parent() ?: return
+        children[parent] = (children[parent] ?: 0L) + count
+    }
+
+    private fun safeStylesheet(css: String): Boolean {
+        if (!css.contains("background", true)) return true
+        if (css.length > 64 * 1024 || css.contains('\\') || css.contains("/*")) return false
+        var start = 0
+        for (index in css.indices) {
+            when (css[index]) {
+                '{' -> start = index + 1
+                '}' -> {
+                    if (!safeDeclarations(css.substring(start, index))) return false
+                    start = index + 1
+                }
+            }
+        }
+        return true
+    }
+
+    private fun safeDeclarations(css: String): Boolean {
+        if (!css.contains("background", true)) return true
+        if (css.contains('\\') || css.contains("/*")) return false
+        if (hasIndependentInk(css)) return true
+        return css.split(';').all { declaration ->
+            val property = declaration.substringBefore(':').trim()
+            if (!property.startsWith("background", true)) return@all true
+            when (property.lowercase()) {
+                "background", "background-color" -> {
+                    val value = declaration.substringAfter(':').substringBefore('!').trim().lowercase()
+                    value in WHITE || value == "transparent" || value == "none"
+                }
+                "background-image" -> declaration.substringAfter(':').trim().equals("none", true)
+                "background-size", "background-position", "background-repeat", "background-attachment",
+                "background-clip", "background-origin" -> true
+                else -> false
+            }
+        }
+    }
+
+    private fun hasWhitePaper(table: Element): Boolean {
+        if (table.hasAttr("background") || table.hasAttr("data-email-reader-ink") ||
+            table.hasAttr("data-email-reader-white-paper") || table.hasAttr("data-email-reader-neutral")
+        ) return false
+        val style = table.attr("style")
+        if (style.length > 2048 || !style.contains("background-color", ignoreCase = true)) return false
+        var paper = false
+        for (declaration in style.split(';')) {
+            val property = declaration.substringBefore(':').trim().lowercase()
+            if (property == "background-color") {
+                if (paper || declaration.substringAfter(':').trim().lowercase() !in WHITE) return false
+                paper = true
+            } else if (property.startsWith("background") || property == "all" || property == "color") {
+                return false
+            }
+        }
+        return paper
+    }
+
+    // Inherited, system, variable and contextual colors still depend on the document default.
+    private fun hasIndependentInk(declarations: String): Boolean {
+        val colors = declarations.split(';').filter { it.substringBefore(':').trim().equals("color", true) }
+        val value = colors.singleOrNull()?.substringAfter(':')?.trim()?.lowercase()?.removeSuffix("!important")?.trimEnd()
+            ?: return false
+        return hexInk.matches(value) || rgbInk.matches(value) || value in NAMED_INK
+    }
+
+    companion object {
+        private val hexInk = Regex("""#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{6}ff)""")
+        private val rgbInk = Regex("""rgb\(\s*[0-9]{1,3}\s*,\s*[0-9]{1,3}\s*,\s*[0-9]{1,3}\s*\)""")
+        private val NAMED_INK = setOf("white", "black", "navy", "blue", "red", "green", "yellow", "gray", "grey")
+        private val WHITE = setOf("white", "#fff", "#ffffff", "rgb(255,255,255)", "rgb(255, 255, 255)")
     }
 }
 

@@ -40,6 +40,27 @@ class ExtendedMessageDocumentTest : RobolectricTest() {
     }
 
     @Test
+    fun dominantUnclaimedWhiteTableUsesTheAuthorPaperDefaults() {
+        val text = "Meeting schedule ".repeat(48)
+        fun marked(style: String, other: String = "", css: String = "", attributes: String = ""): Boolean {
+            val html = """<html><head><style>$css</style></head><body>
+                <aside>$other</aside><table><tr><td><table style="$style" $attributes>
+                <tr><td><span>$text</span><p>Last item</p></td></tr></table></td></tr></table></body></html>"""
+            val doc = ExtendedMessageDocument.prepare(html)
+            return Jsoup.parse(doc.html).selectFirst("html")!!.hasAttr("data-email-extended-paper")
+        }
+        assertThat(marked("background-color:#fff", "Short note", ".brand {color: #492275}")).isTrue()
+        assertThat(marked("background-color:white", text)).isFalse()
+        assertThat(marked("background-color:#eee")).isFalse()
+        assertThat(marked("background-color:white; background-image:url(cid:logo)")).isFalse()
+        assertThat(marked("background-color:white", attributes = "data-email-reader-ink=black")).isFalse()
+        assertThat(marked("background-color:white", css = "aside {background: #162031}")).isFalse()
+        assertThat(marked("background-color:white", css = "table {background: #182035 !important}")).isFalse()
+        assertThat(marked("background-color:white", css = "aside {background: #162031; color: currentColor}")).isFalse()
+        assertThat(marked("background-color:white", css = ".night {background: #162031; color: #fff}")).isTrue()
+    }
+
+    @Test
     fun onlyTheCurrentDeclaredImageAfterConsentCanReadBytes() {
         Robolectric.buildActivity(Activity::class.java).setup().use { activity ->
             val document = ExtendedMessageDocument.prepare("<img src='$remoteUrl'>")
