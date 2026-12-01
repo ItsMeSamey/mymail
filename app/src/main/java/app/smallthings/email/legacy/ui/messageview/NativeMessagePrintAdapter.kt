@@ -13,6 +13,14 @@ import android.print.pdf.PrintedPdfDocument
 import android.view.View.MeasureSpec
 import app.smallthings.email.legacy.mailstore.AttachmentResolver
 import app.smallthings.email.legacy.view.ReaderImageResolver
+import app.smallthings.email.legacy.view.ExtendedMessageDocument
+import app.smallthings.email.legacy.view.ExtendedMessageView
+import app.smallthings.email.core.android.webkit.WebViewConfig
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import org.smallthingz.blitz.UnsupportedDocumentException
 import android.net.Uri
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -39,12 +47,20 @@ internal class NativeMessagePrintAdapter(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var layoutJob: Job? = null
     private var sheet: Sheet? = null
+    private var extendedView: ExtendedMessageView? = null
+    private var extendedPrinter: PrintDocumentAdapter? = null
     private class Sheet(val attributes: PrintAttributes, val view: EmailHtmlView, val scale: Float,
         val height: Int, val pages: Int)
 
     override fun onLayout(oldAttributes: PrintAttributes?, newAttributes: PrintAttributes,
         cancellationSignal: CancellationSignal, callback: LayoutResultCallback, extras: Bundle?) {
         layoutJob?.cancel()
+        extendedPrinter?.let {
+            it.onLayout(oldAttributes, newAttributes, cancellationSignal, callback, extras)
+            return
+        }
+        extendedView?.retireDocument()
+        extendedView = null
         sheet = null
         val job = scope.launch {
             try {
@@ -53,11 +69,44 @@ internal class NativeMessagePrintAdapter(
                 val scale = 72f / (96f * context.resources.displayMetrics.density)
                 val width = (bounds.width() / scale).roundToInt().coerceAtLeast(1)
                 val height = (bounds.height() / scale).toInt().coerceAtLeast(1)
-                val content = runInterruptible(Dispatchers.IO) {
-                    MessageBodyView.prepareForPrint(context, html, width, height, { src ->
+                val content = try {
+                    runInterruptible(Dispatchers.IO) {
+                        MessageBodyView.prepareForPrint(context, html, width, height, { src ->
                         Uri.parse(src).schemeSpecificPart?.let { attachments?.getAttachmentUriForContentId(it) }
                             ?.let { context.contentResolver.openInputStream(it) }
-                    }, remote?.let { MessageBodyView.ImageProvider(it::openNativePicture) })
+                        }, remote?.let { MessageBodyView.ImageProvider(it::openNativePicture) })
+                    }
+                } catch (_: UnsupportedDocumentException) {
+                    val document = withContext(Dispatchers.Default) {
+                        ExtendedMessageDocument.prepare(html) { ensureActive() }
+                    }
+                    ensureActive()
+                    if (cancellationSignal.isCanceled) throw CancellationException()
+                    suspendCancellableCoroutine<Unit> { ready ->
+                        val view = ExtendedMessageView(context, document, WebViewConfig(false, true, 100),
+                            attachments, remote, remote != null, {}, {}, forPrint = true) { error ->
+                            if (ready.isActive) {
+                                if (error == null) ready.resume(Unit) else ready.resumeWithException(error)
+                            }
+                        }
+                        extendedView = view
+                        ready.invokeOnCancellation {
+                            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                if (extendedView === view && extendedPrinter == null) {
+                                    extendedView = null
+                                    view.retireDocument()
+                                }
+                            }
+                        }
+                        view.loadDocument()
+                    }
+                    ensureActive()
+                    if (cancellationSignal.isCanceled) throw CancellationException()
+                    val printer = checkNotNull(extendedView).createPrintDocumentAdapter(name)
+                    extendedPrinter = printer
+                    printer.onStart()
+                    printer.onLayout(oldAttributes, newAttributes, cancellationSignal, callback, extras)
+                    return@launch
                 }
                 ensureActive()
                 if (cancellationSignal.isCanceled) throw CancellationException()
@@ -82,6 +131,10 @@ internal class NativeMessagePrintAdapter(
 
     override fun onWrite(pages: Array<out PageRange>, destination: ParcelFileDescriptor,
         cancellationSignal: CancellationSignal, callback: WriteResultCallback) {
+        extendedPrinter?.let {
+            it.onWrite(pages, destination, cancellationSignal, callback)
+            return
+        }
         val layout = sheet ?: return callback.onWriteFailed(null)
         val job = scope.launch {
             try {
@@ -125,6 +178,10 @@ internal class NativeMessagePrintAdapter(
         scope.cancel()
         sheet = null
         remote?.retire()
+        extendedPrinter?.onFinish()
+        extendedPrinter = null
+        extendedView?.retireDocument()
+        extendedView = null
         super.onFinish()
     }
 }

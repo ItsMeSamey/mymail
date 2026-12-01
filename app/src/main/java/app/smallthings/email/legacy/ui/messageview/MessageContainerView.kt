@@ -54,7 +54,6 @@ import app.smallthings.email.core.android.contact.ContactIntentHelper
 import app.smallthings.email.feature.mail.message.reader.api.ui.MessageReaderViewContract
 import app.smallthings.email.feature.mail.message.reader.api.ui.attachment.AttachmentUiItem
 import app.smallthings.email.feature.mail.message.reader.api.ui.component.organism.AttachmentCard
-import org.smallthingz.blitz.EmailHtmlView
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import org.koin.core.qualifier.named
@@ -119,7 +118,14 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
 
     private val frameAttachment = object : View.OnAttachStateChangeListener {
         override fun onViewAttachedToWindow(view: View) = resumeFrame()
-        override fun onViewDetachedFromWindow(view: View) = pauseFrame()
+        override fun onViewDetachedFromWindow(view: View) {
+            if (extendedActive) {
+                extendedActive = false
+                nativeDocumentGeneration = null
+                nativeBody?.cancelExtended()
+            }
+            pauseFrame()
+        }
     }
 
     internal fun mountRenderer(selectedRenderer: ((ReaderBodyPool, Context) -> NativeMessageBodyView?)? = null) {
@@ -138,7 +144,8 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
                 startActivityIfAvailable(context, intent)
             }
         }
-        body.setContentTargetListener { target -> showNativeContextActions(body, target) }
+        body.setContentTargetListener { target -> showNativeContextActions(body, target.link, target.linkText, target.imageSource) }
+        body.extendedTarget = { link, text, image -> showNativeContextActions(body, link, text, image) }
         nativeBody = body
         body.addOnAttachStateChangeListener(frameAttachment)
         if (body.parent !== this) {
@@ -152,9 +159,9 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             selectedForPresentation() &&
             findViewTreeLifecycleOwner()?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true
 
-    private fun showNativeContextActions(body: NativeMessageBodyView, target: EmailHtmlView.ContentTarget): Boolean {
+    private fun showNativeContextActions(body: NativeMessageBodyView, link: String?, text: String?, image: String?): Boolean {
         if (!ownsNativeDocument(body)) return false
-        val menu = contentActionsFor(target.link, target.linkText, target.imageSource) ?: return false
+        val menu = contentActionsFor(link, text, image) ?: return false
         contextActions?.close()
         contextActions = NativeMailMenu(body, menu).also { it.show() }
         return true
@@ -556,7 +563,30 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         disarmFrame = null
     }
 
+    private var extendedRequest: (() -> Unit)? = null
+    private var extendedActive = false
+    private var extendedPaused = false
+
+    internal fun pauseExtendedDocument() {
+        extendedPaused = true
+        if (extendedActive) {
+            extendedActive = false
+            nativeDocumentGeneration = null
+            nativeBody?.cancelExtended()
+        }
+    }
+
+    internal fun resumeExtendedDocument() {
+        extendedPaused = false
+    }
+
+    private fun mayMountExtended() = !released && !extendedPaused && isAttachedToWindow && selectedForPresentation()
+    private fun mountExtendedIfSelected() {
+        if (!extendedActive && mayMountExtended()) extendedRequest?.invoke()
+    }
+
     internal fun resumeFrame() {
+        mountExtendedIfSelected()
         if (failedDocumentGeneration != null) {
             removeCallbacks(presentDocumentFailure)
             post(presentDocumentFailure)
@@ -566,6 +596,8 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     }
 
     private fun refreshDisplayedContent() {
+        extendedRequest = null
+        extendedActive = false
         pauseFrame()
         armFrame = null
         onDocumentInvalidated?.invoke()
@@ -579,22 +611,41 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         val body = checkNotNull(nativeBody)
         nativeDocumentGeneration = null
         val config = webViewConfigProvider.createForMessageView()
-        body.retire()
-        body.configure(config.useDarkMode, config.textZoom)
+        body.retireForSelected()
+        body.configure(config)
         body.picturesBlocked = {
             if (isCurrent() && !allowSelectedRemoteImages) updateHiddenImages(true)
         }
         val info = checkNotNull(displayedMessage)
-        body.display(htmlText, currentAttachmentResolver, { ReaderImageDocument.cacheKey(info) }, allowSelectedRemoteImages) { error ->
-            if (!isCurrent()) return@display
+        fun finish(error: Throwable?) {
+            if (!isCurrent()) return
             if (error != null) {
                 failedDocumentGeneration = generation
                 resumeFrame()
-                return@display
+                return
             }
             nativeDocumentGeneration = generation
             onDocumentReadyForDraw?.invoke()
             armSelectedFrame(body, { isCurrent() && nativeDocumentGeneration == generation }, readerQaTrace)
+        }
+        body.display(htmlText, currentAttachmentResolver, { ReaderImageDocument.cacheKey(info) }, allowSelectedRemoteImages) { error ->
+            if (isCurrent() && error is org.smallthingz.blitz.UnsupportedDocumentException) {
+                // This native request cannot succeed on resize, even if the page is temporarily unselected.
+                body.clearMessage()
+                extendedRequest = {
+                    extendedActive = true
+                    body.displayExtended(
+                        htmlText, config, currentAttachmentResolver, { ReaderImageDocument.cacheKey(info) },
+                        allowSelectedRemoteImages, ::mayMountExtended, {
+                            extendedActive = false
+                            body.cancelExtended()
+                        }, ::finish,
+                    )
+                }
+                mountExtendedIfSelected()
+            } else {
+                finish(error)
+            }
         }
     }
 
@@ -615,9 +666,10 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
                 val hasCards = readerAttachments.any { !it.inlineAttachment }
                 fun nativeOnly() = hasCards && renderer.isLaidOut && !renderer.isLayoutRequested &&
                     renderer.width > 0 && renderer.height == 0
-                fun eligible() = active && ownsDocument() && selectedForPresentation() && exposedForPresentation() &&
+                fun ownsSurface() = ownsDocument() && selectedForPresentation() && exposedForPresentation() &&
                     renderer.windowToken === window && renderer.viewTreeObserver === observer &&
                     renderer.windowVisibility == VISIBLE && renderer.isShown && renderer.hasWindowFocus()
+                fun eligible() = active && ownsSurface()
                 var emptyWindowReported = false
                 fun surface(): FrameSurface? {
                     if (!eligible()) return null
@@ -643,7 +695,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
                 }
                 var seedPosted = false
                 fun seedNativeCards() {
-                    // No drawable WebView area. Mount the native rows, then fence their actual viewport.
+                    // Mount the attachment rows, then fence their actual viewport.
                     if (seedPosted || pendingAttachmentRender == null || !eligible() || !nativeOnly()) return
                     seedPosted = true
                     main.post {
@@ -679,7 +731,9 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
                     if (expected == FrameSurface.ATTACHMENTS) {
                         trace?.mark(if (hardware) "selected-attachment-frame-commit" else "selected-attachment-draw-traversal")
                     } else {
-                        trace?.mark(if (hardware) "selected-frame-commit-validated" else "selected-draw-traversal-validated")
+                        trace?.markFrame(if (hardware) "selected-frame-commit-validated" else "selected-draw-traversal-validated", renderer) {
+                            ownsSurface() && renderer.getGlobalVisibleRect(bounds)
+                        }
                     }
                     trace?.mark("selected-body-followup-start")
                     val render = pendingAttachmentRender
@@ -835,6 +889,8 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     internal fun release() {
         if (released) return
         released = true
+        extendedRequest = null
+        extendedActive = false
         onImageConsentChanged = null
         failedDocumentGeneration = null
         removeCallbacks(presentDocumentFailure)
@@ -850,6 +906,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             nativeDocumentGeneration = null
             body.setLinkListener(null)
             body.setContentTargetListener(null)
+            body.extendedTarget = null
             body.removeOnAttachStateChangeListener(frameAttachment)
             removeView(body)
             bodyPool?.release(body) ?: body.retire()

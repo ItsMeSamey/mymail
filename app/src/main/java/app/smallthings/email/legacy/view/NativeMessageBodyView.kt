@@ -5,10 +5,123 @@ import android.net.Uri
 import android.view.MotionEvent
 import androidx.core.view.OneShotPreDrawListener
 import app.smallthings.email.legacy.mailstore.AttachmentResolver
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import app.smallthings.email.core.ui.theme.api.nativeColorScheme
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
+import app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot
+import kotlinx.coroutines.ensureActive
+import org.smallthingz.blitz.PlainLayoutTransfer
 import org.smallthingz.blitz.MessageBodyView
+import org.smallthingz.blitz.UnsupportedDocumentException
 
 class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: android.util.AttributeSet? = null) : MessageBodyView(context, attrs) {
     private var imageResolver: ReaderImageResolver? = null
+    private var extendedJob: Job? = null
+    private var extendedView: ExtendedMessageView? = null
+    private var extendedImagesAllowed = false
+    private var links: LinkListener? = null
+    private var editorRequest: (() -> Unit)? = null
+    private var editorActive = false
+    private var configured: WebViewConfig? = null
+    private var readerProjection: NativeReaderProjection? = null
+
+    private fun projectionFor(html: String): NativeReaderProjection {
+        val colors = context.nativeColorScheme()
+        val dark = configured?.useDarkMode ?: context.nativeThemeIsDark()
+        val reusable = readerProjection
+        if (reusable != null && reusable.source === html && reusable.colors == colors && reusable.dark == dark) {
+            return reusable
+        }
+        val quote = "--${context.packageName.replace('.', '-')}__blockquote-default-border-color"
+        return NativeReaderProjection(html, colors, dark, quote).also { readerProjection = it }
+    }
+
+    private class PressedLayout(val projection: NativeReaderProjection, val config: WebViewConfig) {
+        val transfer = PlainLayoutTransfer<Document>()
+    }
+    private var pressedLayout: PressedLayout? = null
+
+    internal fun discardPressedLayout() { pressedLayout = null }
+
+    internal fun retireForSelected() {
+        val projection = readerProjection
+        val pressed = pressedLayout
+        retire()
+        readerProjection = projection
+        pressedLayout = pressed
+    }
+    internal var extendedTarget: ((String?, String?, String?) -> Boolean)? = null
+
+    override fun setLinkListener(listener: LinkListener?) {
+        links = listener
+        super.setLinkListener(listener)
+    }
+
+    override fun showPictures() {
+        extendedImagesAllowed = true
+        extendedView?.showRemotePictures() ?: super.showPictures()
+    }
+
+    internal fun displayExtended(
+        html: String,
+        config: WebViewConfig,
+        attachments: AttachmentResolver?,
+        cacheKey: () -> String?,
+        allowRemoteImages: Boolean,
+        mayMount: () -> Boolean,
+        onDeferred: () -> Unit,
+        onComplete: RenderListener,
+    ) {
+        cancelExtended()
+        extendedImagesAllowed = allowRemoteImages
+        val resolver = ReaderImageResolver(context, cacheKey).also { it.activate() }
+        imageResolver = resolver
+        val colors = context.nativeColorScheme()
+        val dark = config.useDarkMode
+        val selected = if (editorRequest == null) projectionFor(html) else null
+        val quoteVariable = "--${context.packageName.replace('.', '-')}__blockquote-default-border-color"
+        val ticket = previewTicket
+        extendedJob = CoroutineScope(Dispatchers.Main.immediate).launch {
+            try {
+                val document = withContext(Dispatchers.Default) {
+                    val themed = selected?.layoutSource() ?: MessageHtmlThemeSlot.project(
+                        html, NativeMessageHtmlTheme.css(colors, quoteVariable),
+                    )
+                    val defaults = if (themed === html) NativeMessageHtmlTheme.readerCanvas(colors, dark) else ""
+                    ExtendedMessageDocument.prepare(themed, defaults) { ensureActive() }
+                }
+                if (ticket != previewTicket || imageResolver !== resolver) return@launch
+                if (!mayMount()) {
+                    onDeferred()
+                    return@launch
+                }
+                val view = ExtendedMessageView(context, document, config, attachments, resolver,
+                    extendedImagesAllowed, { links?.onLinkClicked(it) }, { picturesBlocked?.invoke() }, extendedTarget) { error ->
+                    if (ticket == previewTicket && imageResolver === resolver) onComplete.onFinished(error)
+                }
+                extendedView = view
+                addView(view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+                view.loadDocument()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: RuntimeException) {
+                if (ticket == previewTicket && imageResolver === resolver) onComplete.onFinished(failure)
+            }
+        }
+    }
+
+    internal fun cancelExtended() {
+        extendedJob?.cancel()
+        extendedJob = null
+        imageResolver?.retire()
+        imageResolver = null
+        extendedView?.retireDocument()
+        extendedView = null
+    }
 
     var picturesBlocked: (() -> Unit)? = null
     override fun onRemotePicturesBlocked() { picturesBlocked?.invoke() }
@@ -20,21 +133,26 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
         private set
 
     fun configure(config: WebViewConfig) {
+        configured = config
         setAutoFitWidth(config.autoFitWidth)
         configure(config.useDarkMode, config.textZoom)
     }
 
-    fun displayPreview(html: String, ready: () -> Unit) {
+    fun displayPreview(html: String, pressedPlain: Boolean = false, ready: () -> Unit) {
         retire()
         val ticket = previewTicket
         hasPreview = true
         setOnTouchListener { _, _ -> true }
-        displayHtmlContent(html, true, null, null) { error ->
+        val projection = projectionFor(html)
+        val config = configured
+        val pressed = if (pressedPlain && config != null && html.length <= 16384) PressedLayout(projection, config) else null
+        pressedLayout = pressed
+        displayPlainTransfer(html, true, null, null, { error ->
             if (ticket == previewTicket && error == null) {
                 committedPreview = ticket
                 ready()
             }
-        }
+        }, projection::layoutSource, pressed?.transfer, true)
     }
 
     fun afterPreviewLayout(action: () -> Unit) {
@@ -47,9 +165,51 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
         hasPreview || super.onInterceptTouchEvent(event)
 
     fun displayQuote(html: String, attachments: AttachmentResolver?) =
-        display(html, attachments, { null }, false) {}
+        displayEditor(html, attachments, allowRemote = false)
 
-    fun displaySignature(html: String) = display(html, null, { null }, true) {}
+    fun displaySignature(html: String) = displayEditor(html, null, allowRemote = true)
+
+    private fun displayEditor(html: String, attachments: AttachmentResolver?, allowRemote: Boolean) {
+        displayWithImages(html, attachments, { null }, allowRemote, null) { error ->
+            if (error is UnsupportedDocumentException) {
+                clearMessage()
+                editorRequest = {
+                    editorActive = true
+                    val config = configured ?: WebViewConfig(context.nativeThemeIsDark(), true, 100)
+                    displayExtended(html, config, attachments, { null }, allowRemote, ::editorVisible, {
+                        editorActive = false
+                        cancelExtended()
+                    }) {}
+                }
+                reconcileEditor()
+            }
+        }
+    }
+
+    private fun editorVisible() = isAttachedToWindow && isShown && windowVisibility == VISIBLE
+
+    private fun reconcileEditor() {
+        val request = editorRequest ?: return
+        if (editorVisible()) {
+            if (!editorActive) request()
+        } else if (editorActive) {
+            editorActive = false
+            cancelExtended()
+        }
+    }
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        reconcileEditor()
+    }
+
+    override fun onDetachedFromWindow() {
+        if (editorActive) {
+            editorActive = false
+            cancelExtended()
+        }
+        super.onDetachedFromWindow()
+    }
 
     internal fun display(
         html: String,
@@ -57,28 +217,46 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
         cacheKey: () -> String?,
         allowRemoteImages: Boolean,
         onComplete: RenderListener,
+    ) = displayWithImages(html, attachments, cacheKey, allowRemoteImages, projectionFor(html), onComplete)
+
+    private fun displayWithImages(
+        html: String,
+        attachments: AttachmentResolver?,
+        cacheKey: () -> String?,
+        allowRemoteImages: Boolean,
+        projection: NativeReaderProjection?,
+        onComplete: RenderListener,
     ) {
-        imageResolver?.retire()
+        editorRequest = null
+        editorActive = false
+        cancelExtended()
+        extendedImagesAllowed = allowRemoteImages
         val resolver = ReaderImageResolver(context, cacheKey).also { it.activate() }
         imageResolver = resolver
-        displayHtmlContent(
+        val pressed = pressedLayout?.takeIf { !allowRemoteImages && it.projection === projection && it.config == configured }
+        pressedLayout = null
+        displayPlainTransfer(
             html, !allowRemoteImages,
             { source ->
                 Uri.parse(source).schemeSpecificPart?.let { attachments?.getAttachmentUriForContentId(it) }
                     ?.let { context.contentResolver.openInputStream(it) }
             },
             resolver::openNativePicture,
-            onComplete,
+            onComplete, projection?.let { SourceProjection(it::layoutSource) }, pressed?.transfer, false,
         )
     }
 
     fun retire() {
+        pressedLayout = null
+        readerProjection = null
+        editorRequest = null
+        editorActive = false
         previewTicket++
+        cancelExtended()
+        extendedImagesAllowed = false
         hasPreview = false
         committedPreview = null
         setOnTouchListener(null)
-        imageResolver?.retire()
-        imageResolver = null
         picturesBlocked = null
         clearMessage()
     }

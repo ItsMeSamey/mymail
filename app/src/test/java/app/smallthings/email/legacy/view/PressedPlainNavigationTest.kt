@@ -102,6 +102,57 @@ class PressedPlainNavigationTest : RobolectricTest() {
         }
     }
 
+    @Test
+    @org.robolectric.annotation.Config(sdk = [35], instrumentedPackages = ["org.smallthingz.blitz"],
+        shadows = [org.smallthingz.blitz.ShadowPressedDocument::class])
+    fun committedSmallPlainRowTransfersItsParsedDocumentToTheAuthoritativeRequest() = withPool { home, pool, slot ->
+        val id = AccountIdFactory.create()
+        val cache = ReaderHtmlCache.shared
+        cache.clear()
+        val owner = checkNotNull(cache.messageAtGeneration(cache.currentGeneration(), id.toString(), 5, 21, "pressed"))
+        val head = object : app.smallthings.email.compat.html.cleaner.HtmlHeadPrefixProvider {
+            override val headHtml = "<meta charset=utf-8>"
+            override val headPrefixHtml = app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot.HEAD_PREFIX_HTML
+        }
+        val processor = app.smallthings.email.compat.html.cleaner.HtmlProcessor(emptySet(), head)
+        val prepared = checkNotNull(processor.prepareReaderDocumentForDisplay(html, true, owner) { true })
+        val authoritative = processor.processForDisplay(String(html.toCharArray()), true, owner)
+        assertSame(prepared, authoritative)
+
+        fun awaitWorker(view: NativeMessageBodyView) {
+            val worker = org.robolectric.util.ReflectionHelpers.getField<Any>(view, "work")
+            val future = org.robolectric.util.ReflectionHelpers.getField<java.util.concurrent.Future<*>>(worker, "pending")
+            future.get(5, java.util.concurrent.TimeUnit.SECONDS)
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
+        org.smallthingz.blitz.ShadowPressedDocument.prepares.set(0)
+        val staged = stagePlain(pool, slot, prepared, id)
+        staged.press.use { press ->
+            whenever(staged.message.isSet(app.smallthings.email.core.common.mail.Flag.X_DOWNLOADED_FULL)).thenReturn(true)
+            awaitWorker(staged.renderer)
+            assertNotNull(staged.renderer.committedPreview)
+            val previewCalls = org.smallthingz.blitz.ShadowPressedDocument.prepares.get()
+            assertTrue(previewCalls > 0)
+            val body = checkNotNull(press.takeSelected(pool, home, selectedInfo(staged.message, authoritative), { true }))
+            slot.addView(body, FrameLayout.LayoutParams(320, 480))
+            layout(slot, 320)
+            body.configure(config)
+            var renders = 0
+            body.display(authoritative, null, { null }, false) { error -> assertNull(error); renders++ }
+            awaitWorker(body)
+            assertEquals(1, renders)
+            assertEquals(previewCalls, org.smallthingz.blitz.ShadowPressedDocument.prepares.get())
+            body.retireForSelected()
+            body.configure(config)
+            body.display(String(authoritative.toCharArray()), null, { null }, false) { error -> assertNull(error); renders++ }
+            awaitWorker(body)
+            assertEquals(2, renders)
+            assertEquals(previewCalls + 1, org.smallthingz.blitz.ShadowPressedDocument.prepares.get())
+            slot.removeView(body)
+            pool.release(body)
+        }
+    }
+
     private fun selectedInfo(message: LocalMessage, html: String) = MessageViewInfo(
         message, false, message, null, false, html, null, emptyList(), null, null, null, emptyList(), null,
     )
@@ -113,9 +164,9 @@ class PressedPlainNavigationTest : RobolectricTest() {
         val press: PressedReaderDocument,
     )
 
-    private fun stagePlain(pool: ReaderBodyPool, slot: FrameLayout): StagedRow {
+    private fun stagePlain(pool: ReaderBodyPool, slot: FrameLayout, html: String = this.html,
+        id: app.smallthings.email.feature.account.AccountId = AccountIdFactory.create()): StagedRow {
         val account = mock<LegacyAccount>()
-        val id = AccountIdFactory.create()
         val reference = MessageReference(id, 5L, "pressed")
         val row = mock<MessageListItem>()
         whenever(row.messageReference).thenReturn(reference)

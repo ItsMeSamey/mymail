@@ -17,7 +17,7 @@ The application module is `:app`. Run this command to build an unsigned debug AP
 
 Mail builds from one Gradle project, `:app`. It contains the mail engine, backend implementations, storage, screens, widgets, resources, tests, and build variants. SmallThingz Native UI is a pinned external AAR. [Source layout](docs/architecture/module-organization.md)
 
-`./gradlew :app:assemble` builds the release APK (`app.smallthings.email`) and the debug APK (`app.smallthings.email.debug`). For an unsigned, nondebuggable update to an existing `app.smallthings.email.debug` installation, run `./gradlew -PbuildOptimizedDelivery=true :app:assembleFossDelivery`.
+`./gradlew :app:assemble` builds the release APK (`app.smallthings.email`) and the debug APK (`app.smallthings.email.debug`). For an unsigned, nondebuggable update to an existing `app.smallthings.email.debug` installation, run `./gradlew -PbuildOptimizedDelivery=true :app:assembleFossDelivery`. To also produce a standalone APK for an arm64-only phone, pass `-PdeliveryArm64=true` to the same delivery command. The output directory contains both the arm64 APK and the universal APK. Use the existing app signing key to update a matching phone.
 
 Build the separate instrumentation test APK explicitly with `./gradlew :app:assembleFossDebugAndroidTest`. Synthetic visual and reader fixtures use a disposable QA checkout. [Testing guide](docs/contributing/testing-guide.md)
 
@@ -33,6 +33,7 @@ ID; do not clear or replace personal account data.
 
 The message reader uses the native Android mail renderer on Android 9 and newer.
 Embedded CSS is resolved by Stylo. Android views handle layout, fonts and raster images.
+Mail opens messages that exceed native document limits or need multi-row table cells in a restricted Android WebView. That view uses the same image consent as the native reader.
 Tap **Show pictures** to allow remote images for the selected message.
 The packaged library, corresponding source, and rebuild instructions are in
 [the mail renderer directory](third_party/mail-renderer/README.md).

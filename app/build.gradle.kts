@@ -1,3 +1,5 @@
+import com.android.build.api.variant.FilterConfiguration
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.parcelize)
@@ -57,6 +59,15 @@ val buildOptimizedDelivery = providers.gradleProperty("buildOptimizedDelivery")
     .orElse(false)
     .get()
 
+val deliveryArm64 = providers.gradleProperty("deliveryArm64")
+    .map(String::toBooleanStrict)
+    .orElse(false)
+    .get()
+
+require(!deliveryArm64 || buildOptimizedDelivery) {
+    "deliveryArm64 requires buildOptimizedDelivery"
+}
+
 require(!buildOptimizedDelivery || !(testCoverageEnabled || unsignedDebug || optimizeDebug)) {
     "buildOptimizedDelivery uses its own unsigned release pipeline"
 }
@@ -66,6 +77,15 @@ require(!optimizeDebug || !testCoverageEnabled) {
 }
 
 android {
+    if (deliveryArm64) {
+        splits.abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+            isUniversalApk = true
+        }
+    }
+
     namespace = "app.smallthings.email.android"
     testOptions.unitTests.isIncludeAndroidResources = true
     buildFeatures.aidl = true
@@ -256,6 +276,16 @@ android {
 }
 
 androidComponents {
+    if (deliveryArm64) {
+        onVariants { variant ->
+            for (output in variant.outputs) {
+                val abi = output.filters.firstOrNull { it.filterType == FilterConfiguration.FilterType.ABI }
+                if (abi != null) {
+                    output.enabled.set(variant.buildType == "delivery" && abi.identifier == "arm64-v8a")
+                }
+            }
+        }
+    }
     onVariants { variant ->
         if (variant.isMinifyEnabled && variant.buildType in setOf("release", "delivery")) {
             // The release R8 rules verify that both native loaders are unused.

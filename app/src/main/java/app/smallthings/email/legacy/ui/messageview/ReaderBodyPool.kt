@@ -86,7 +86,7 @@ class ReaderBodyPool(private val activity: Activity) : AutoCloseable {
             !acceptReturns || closed || activity.isFinishing || activity.isDestroyed || from(context) !== this
         ) return null
         prediction = null
-        renderer.retire()
+        renderer.retireForSelected()
         renderer.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         (renderer.context as MutableContextWrapper).baseContext = context
         return renderer

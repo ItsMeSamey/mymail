@@ -1,0 +1,123 @@
+package app.smallthings.email.legacy.view
+
+import android.app.Activity
+import android.net.Uri
+import android.webkit.WebResourceRequest
+import app.smallthings.email.core.android.testing.RobolectricTest
+import app.smallthings.email.core.android.webkit.WebViewConfig
+import assertk.assertThat
+import assertk.assertions.*
+import org.jsoup.Jsoup
+import org.junit.Test
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
+import org.robolectric.Robolectric
+
+class ExtendedMessageDocumentTest : RobolectricTest() {
+    private val remoteUrl = "https://image.example.invalid/logo.png"
+    private val pngHeader = byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3)
+
+    @Test
+    fun projectionPreservesTheCompleteBodyAndScopedAttributes() {
+        val text = "a".repeat(1_048_576)
+        val source = """<!DOCTYPE html><html lang="ar"><head><style>td{padding:6px}</style></head><body>
+            <p>FIRST$text</p><table><tr><td rowspan="2">الاثنين</td><td>09:30</td></tr><tr><td>12:20</td></tr></table>
+            <img alt="local logo" src="cid:part01"><img alt="remote" src="$remoteUrl"><p>LAST</p></body></html>"""
+        val document = ExtendedMessageDocument.prepare(source, "html { color: black }")
+        val parsed = Jsoup.parse(document.html)
+        assertThat(parsed.selectFirst("p")!!.text()).isEqualTo("FIRST$text")
+        assertThat(parsed.select("p").last()!!.text()).isEqualTo("LAST")
+        assertThat(parsed.selectFirst("td")!!.attr("rowspan")).isEqualTo("2")
+        assertThat(parsed.selectFirst("td")!!.text()).isEqualTo("الاثنين")
+        assertThat(parsed.head().child(0).attr("content")).contains("default-src 'none'")
+        val scope = parsed.select("img").map { it.attr("src") }
+        assertThat(document.image(scope[0])).isEqualTo("cid:part01")
+        assertThat(document.image(scope[1])).isEqualTo(remoteUrl)
+        val next = ExtendedMessageDocument.prepare(source)
+        assertThat(next.image(scope[0])).isNull()
+    }
+
+    @Test
+    fun onlyTheCurrentDeclaredImageAfterConsentCanReadBytes() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { activity ->
+            val document = ExtendedMessageDocument.prepare("<img src='$remoteUrl'>")
+            val handle = Jsoup.parse(document.html).selectFirst("img")!!.attr("src")
+            val remote = mock<ReaderImageResolver>()
+            whenever(remote.openNativePicture(remoteUrl)).thenAnswer { pngHeader.inputStream() }
+            var ready = 0
+            val view = ExtendedMessageView(activity.get(), document, WebViewConfig(false, false, 125),
+                null, remote, false, {}, {}) { error ->
+                assertThat(error).isNull()
+                ready++
+            }
+            val client = view.webViewClient
+            fun request(url: String): java.io.InputStream? {
+                val request = mock<WebResourceRequest>()
+                whenever(request.url).thenReturn(Uri.parse(url))
+                whenever(request.method).thenReturn("GET")
+                return client.shouldInterceptRequest(view, request)?.data
+            }
+            assertThat(view.settings.blockNetworkLoads).isTrue()
+            assertThat(view.settings.javaScriptEnabled).isFalse()
+            assertThat(view.settings.allowFileAccess).isFalse()
+            assertThat(view.settings.allowContentAccess).isFalse()
+            assertThat(request(handle)).isNull()
+            verify(remote, never()).openNativePicture(remoteUrl)
+            view.showRemotePictures()
+            assertThat(request(remoteUrl)).isNull()
+            assertThat(request("file:///android_asset/unused")).isNull()
+            assertThat(request("content://unowned/unused")).isNull()
+            val stream = checkNotNull(request(handle))
+            assertThat(stream.read()).isEqualTo(137)
+            client.onPageCommitVisible(view, "https://other.invalid/")
+            assertThat(ready).isZero()
+            client.onPageCommitVisible(view, document.origin)
+            client.onPageCommitVisible(view, document.origin)
+            assertThat(ready).isEqualTo(1)
+            view.retireDocument()
+            assertThat(stream.read()).isEqualTo(-1)
+            assertThat(request(handle)).isNull()
+            verify(remote).openNativePicture(remoteUrl)
+        }
+    }
+
+    @Test
+    fun readLimitAndMagicCheckApplyToApprovedStreams() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { activity ->
+            val remote = mock<ReaderImageResolver>()
+            val document = ExtendedMessageDocument.prepare("<img src='$remoteUrl'>")
+            val handle = Jsoup.parse(document.html).selectFirst("img")!!.attr("src")
+            val view = ExtendedMessageView(activity.get(), document, WebViewConfig(false, true, 100),
+                null, remote, true, {}, {}) {}
+            val req = mock<WebResourceRequest>()
+            whenever(req.url).thenReturn(Uri.parse(handle))
+            whenever(req.method).thenReturn("GET")
+            whenever(remote.openNativePicture(remoteUrl)).thenReturn("<svg>not raster</svg>".byteInputStream())
+            assertThat(view.webViewClient.shouldInterceptRequest(view, req)?.data).isNull()
+            whenever(remote.openNativePicture(remoteUrl)).thenAnswer {
+                val bytes = ByteArray(8 * 1024 * 1024 + 1)
+                pngHeader.copyInto(bytes)
+                bytes.inputStream()
+            }
+            fun totalRead(): Long {
+                val stream = checkNotNull(view.webViewClient.shouldInterceptRequest(view, req)?.data)
+                val buffer = ByteArray(8192)
+                return stream.use {
+                    var total = 0L
+                    var count = it.read(buffer)
+                    while (count > 0) {
+                        total += count
+                        count = it.read(buffer)
+                    }
+                    total
+                }
+            }
+            assertThat(totalRead()).isEqualTo(8L * 1024 * 1024)
+            assertThat(totalRead()).isEqualTo(8L * 1024 * 1024)
+            assertThat(totalRead()).isEqualTo(0L)
+            view.retireDocument()
+        }
+    }
+}

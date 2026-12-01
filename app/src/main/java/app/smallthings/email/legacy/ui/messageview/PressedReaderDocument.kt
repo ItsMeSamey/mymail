@@ -47,7 +47,7 @@ internal class PressedReaderDocument(
             view.visibility = View.INVISIBLE
             view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             host.addView(view, FrameLayout.LayoutParams(width, height))
-            view.displayPreview(html) {}
+            view.displayPreview(html, pressedPlain = true) {}
         } catch (_: RuntimeException) {
             close()
         }
@@ -97,6 +97,13 @@ internal class PressedReaderDocument(
         val message = info.message as? LocalMessage ?: return null
         if (target !== pool || ReaderBodyPool.from(context) !== pool || pool.pressedDocument !== this ||
             pool.pressEpoch != poolEpoch || !selected() || !sameRoute(message)) return null
+
+        val source = policy
+        if (source == null || message.databaseId != source.databaseId || message.messagePartId != source.messagePartId ||
+            !message.isMimeType("text/plain") || !message.isSet(Flag.X_DOWNLOADED_FULL) || message.isSet(Flag.DELETED) ||
+            message.hasAttachments() || info.hasExternalImages || ReaderHtmlCache.shared.currentGeneration() != generation) {
+            renderer?.discardPressedLayout()
+        }
 
         val body = earlyBody
         val earlyView = renderer

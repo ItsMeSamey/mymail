@@ -38,6 +38,7 @@ import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.helper.SizeFormatter
 import app.smallthings.email.legacy.view.WebViewConfigProvider
 import app.smallthings.email.legacy.view.NativeMessageBodyView
+import app.smallthings.email.legacy.view.submission
 import app.smallthings.email.legacy.view.ReaderHeaderFooter
 import app.smallthings.email.legacy.view.ToolableViewAnimator
 import com.bumptech.glide.request.target.DrawableImageViewTarget
@@ -155,6 +156,28 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
             }
             savedFrameClock = null
         }
+    }
+
+    @Test
+    fun selectedNewsletterAppliesFitPreferenceOnInitialBindAndRefresh() {
+        val body = NativeMessageBodyView(activity)
+        ReflectionHelpers.setField(container, "nativeBody", body)
+        var fit = false
+        val config = mock<WebViewConfigProvider>()
+        whenever(config.createForMessageView()).thenAnswer { WebViewConfig(false, fit, 100) }
+        ReflectionHelpers.setField(container, "webViewConfigProvider\$delegate", lazyOf(config))
+        val html = "<table width='900'><tr><td>Wide newsletter</td></tr></table>"
+        val message = MessageViewInfo(mock(), false, null, null, false, html, null,
+            emptyList(), null, null, null, emptyList(), null)
+
+        container.displayMessageViewContainer(message, false, { false }, false, callback, model)
+        assertEquals(html, body.submission()?.html)
+        assertFalse(ReflectionHelpers.getField<Boolean>(body, "autoFitWidth"))
+
+        fit = true
+        container.dispatchConfigurationChanged(Configuration(activity.resources.configuration))
+        assertEquals(html, body.submission()?.html)
+        assertTrue(ReflectionHelpers.getField<Boolean>(body, "autoFitWidth"))
     }
 
     @Test

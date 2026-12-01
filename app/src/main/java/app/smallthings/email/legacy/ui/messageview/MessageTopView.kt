@@ -758,7 +758,7 @@ class MessageTopView(
         view.onImageConsentChanged = { if (ownsBody() && isSelectedReader()) updateImageConsent() }
         updateImageConsent()
 
-        // Give WebView layout and drawing time while the document and its resources are loading.
+        // Lay out the selected document while its resources are loading.
         showContent()
         attachmentSummaryInfo = messageViewInfo
         bindAttachmentSummaryPlacement()
@@ -1070,7 +1070,10 @@ class MessageTopView(
         refreshFooter()
         if (compactRequested && !compactActions && imageConsent != null) refreshImageConsentMenu()
         if (::messageHeaderView.isInitialized) messageHeaderView.setSenderPhotoSelected(isSelectedReader())
-        (containerView.getChildAt(0) as? MessageContainerView)?.resumeFrame()
+        (containerView.getChildAt(0) as? MessageContainerView)?.let {
+            it.resumeExtendedDocument()
+            it.resumeFrame()
+        }
         scheduleLoadingFeedback()
         resolveContactPictures()
         resolveHeaderContactNames()
@@ -1087,7 +1090,10 @@ class MessageTopView(
         refreshFooter()
         if (compactRequested && !compactActions && imageConsent != null) refreshImageConsentMenu()
         if (::messageHeaderView.isInitialized) messageHeaderView.setSenderPhotoSelected(false)
-        (containerView.getChildAt(0) as? MessageContainerView)?.pauseFrame()
+        (containerView.getChildAt(0) as? MessageContainerView)?.let {
+            it.pauseExtendedDocument()
+            it.pauseFrame()
+        }
     }
 
     internal fun pauseReaderPresentation() {
