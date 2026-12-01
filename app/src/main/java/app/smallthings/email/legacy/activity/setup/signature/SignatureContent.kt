@@ -13,9 +13,8 @@ import app.smallthings.email.legacy.activity.account.identity.LegacyIdentitySign
 import app.smallthings.email.legacy.activity.setup.AccountSetupCompositionContract
 import app.smallthings.email.legacy.activity.setup.AccountSetupCompositionContract.Event
 import app.smallthings.email.android.R
-import app.smallthings.email.legacy.view.MessageWebView
+import app.smallthings.email.legacy.view.NativeMessageBodyView
 import app.smallthings.email.core.android.webkit.WebViewConfig
-import app.smallthings.email.feature.mail.message.composer.signature.configureForSignaturePreview
 import app.smallthings.email.core.ui.theme.api.ReverbSegmentedTouchTarget
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import smallthingz.ui.components.NativeButtonTouchTarget
@@ -39,7 +38,7 @@ internal class SignatureContent(
     private val handler = Handler(Looper.getMainLooper())
     private var binding = false
     private var closed = false
-    private var preview: MessageWebView? = null
+    private var preview: NativeMessageBodyView? = null
     private var configuredPreview: WebViewConfig? = null
     private var pendingPreview: Runnable? = null
     private var previewHtml: String? = null
@@ -135,7 +134,7 @@ internal class SignatureContent(
             pendingPreview = null
             return
         }
-        val webView = preview ?: MessageWebView(context).also {
+        val webView = preview ?: NativeMessageBodyView(context).also {
             preview = it
             it.minimumHeight = dp(1)
             it.isVerticalScrollBarEnabled = false
@@ -143,7 +142,7 @@ internal class SignatureContent(
             previewContainer.addView(it, fullWidth())
         }
         if (configuredPreview != config) {
-            webView.configureForSignaturePreview(requireNotNull(config))
+            webView.configure(requireNotNull(config))
             configuredPreview = config
         }
         val html = state.signaturePreviewHtmlText.orEmpty()
@@ -153,11 +152,7 @@ internal class SignatureContent(
             pendingPreview = null
             if (!closed && previewHtml != html) {
                 previewHtml = html
-                webView.displayHtmlContentWithInlineAttachments(
-                    htmlText = html,
-                    attachmentResolver = null,
-                    onPageFinishedListener = null,
-                )
+                webView.displaySignature(html)
             }
         }.also { handler.postDelayed(it, LegacyIdentitySignatureWebViewConfigurator.PREVIEW_DEBOUNCE.inWholeMilliseconds) }
     }
@@ -214,8 +209,7 @@ internal class SignatureContent(
         pendingPreview = null
         preview?.let {
             previewContainer.removeView(it)
-            it.stopLoading()
-            it.destroy()
+            it.retire()
         }
         preview = null
     }

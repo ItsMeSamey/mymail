@@ -26,11 +26,11 @@ class ReaderResetWindowTest : RobolectricTest() {
     @Test fun cleanSinglePaneTraversalKeepsWindowChildren() = exercise(R.layout.message_list)
     @Test fun cleanSplitTraversalKeepsWindowChildren() = exercise(R.layout.split_message_list)
     @Test fun returnDuringSinglePaneLayoutKeepsWindowChildren() = exercise(R.layout.message_list, Step.RETURN)
-    @Test fun commitDuringSinglePaneLayoutKeepsWindowChildren() = exercise(R.layout.message_list, Step.COMMIT)
+    @Test fun acquireDuringSinglePaneLayoutKeepsWindowChildren() = exercise(R.layout.message_list, Step.ACQUIRE)
     @Test fun trimDuringSplitLayoutKeepsWindowChildren() = exercise(R.layout.split_message_list, Step.TRIM)
     @Test fun returnDuringSplitLayoutKeepsWindowChildren() = exercise(R.layout.split_message_list, Step.RETURN)
 
-    private enum class Step { RETURN, COMMIT, TRIM }
+    private enum class Step { RETURN, ACQUIRE, TRIM }
 
     private fun exercise(layout: Int, step: Step? = null) {
         Robolectric.buildActivity(FragmentActivity::class.java).use { controller ->
@@ -82,47 +82,19 @@ class ReaderResetWindowTest : RobolectricTest() {
                 return@use
             }
 
-            ReaderWebViewPool(home).use { pool ->
+            ReaderBodyPool(home).use { pool ->
                 val lease = pool.acquire(home)
                 if (step != Step.RETURN) pool.release(lease)
-                val scrub = if (step == Step.RETURN) null else lease.webViewClient
-                val url = if (step == Step.RETURN) null else shadowOf(lease).lastLoadedUrl
                 resizeDuring {
                     when (step) {
                         Step.RETURN -> pool.release(lease)
-                        Step.COMMIT -> checkNotNull(scrub).onPageCommitVisible(lease, checkNotNull(url))
+                        Step.ACQUIRE -> assertSame(lease, pool.acquireReady(home))
                         Step.TRIM -> pool.trim()
                     }
                 }
-                if (step == Step.RETURN) {
-                    val resetHost = lease.parent as FrameLayout
-                    assertTrue(resetHost.isAttachedToWindow)
-                    assertFalse(lease.isShown)
-                    assertEquals(View.INVISIBLE, resetHost.visibility)
-                    assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, resetHost.importantForAccessibility)
-                    assertEquals(ViewGroup.FOCUS_BLOCK_DESCENDANTS, resetHost.descendantFocusability)
-                    assertEquals(1, resetHost.width)
-                    assertEquals(1, resetHost.height)
-                    assertEquals(1, lease.layoutParams.width)
-                    assertEquals(1, lease.layoutParams.height)
-                    assertTrue(pool.hasPendingReset)
-                    assertFalse(pool.hasReady)
-                    val client = lease.webViewClient
-                    client.onPageCommitVisible(lease, "about:blank")
-                    assertSame(resetHost, lease.parent)
-                    client.onPageCommitVisible(lease, checkNotNull(shadowOf(lease).lastLoadedUrl))
-                }
                 assertNull(lease.parent)
-                if (step == Step.TRIM) {
-                    checkNotNull(scrub).onPageCommitVisible(lease, checkNotNull(url))
-                    assertNull(pool.acquireReady(home))
-                    assertTrue(shadowOf(lease).wasDestroyCalled())
-                } else {
-                    assertSame(lease, pool.acquireReady(home))
-                    assertFalse(shadowOf(lease).wasDestroyCalled())
-                    pool.close()
-                    pool.release(lease)
-                }
+                if (step == Step.RETURN) assertSame(lease, pool.acquireReady(home))
+                assertFalse(pool.hasReady)
             }
         }
     }

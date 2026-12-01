@@ -12,12 +12,9 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import app.smallthings.email.core.android.common.view.prepareReaderWebViewBackgroundTasks
 import app.smallthings.email.core.ui.navigation.NativeRouteMotion
 import app.smallthings.email.core.ui.theme.manager.ThemeManager
-import app.smallthings.email.feature.mail.message.reader.api.css.CssVariableNameProvider
-import app.smallthings.email.legacy.view.LegacyMailWebViewClient
-import app.smallthings.email.legacy.view.WebViewClientFactory
+import app.smallthings.email.legacy.view.NativeMessageBodyView
 import app.smallthings.email.legacy.LegacyUiRobolectricTest
 import app.smallthings.email.legacy.ReaderTestApp
 import app.smallthings.email.legacy.activity.MessageHomeActivity.DisplayMode
@@ -26,7 +23,7 @@ import app.smallthings.email.legacy.ui.base.BaseActivity
 import app.smallthings.email.legacy.ui.base.AppLanguageManager
 import app.smallthings.email.legacy.ui.messagelist.MessageListFragment
 import app.smallthings.email.legacy.ui.messageview.MessageViewContainerFragment
-import app.smallthings.email.legacy.ui.messageview.ReaderWebViewPool
+import app.smallthings.email.legacy.ui.messageview.ReaderBodyPool
 import org.junit.Assert.*
 import org.junit.Test
 import org.koin.core.context.loadKoinModules
@@ -53,7 +50,7 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
         fun enterCreate() = super.onCreate(null)
     }
 
-    @Test fun homeRequestsBackgroundTasksBeforeBaseWindowSetup() {
+    @Test fun homeDoesNotStartABrowserBeforeBaseWindowSetup() {
         // Stop at the actual BaseActivity theme read, before a mailbox or account can be opened.
         val reachedWindowSetup = IllegalStateException("Reached base window setup")
         val theme: ThemeManager = mock()
@@ -62,13 +59,7 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
             single<AppLanguageManager> { mock() }
             single<ThemeManager> { theme }
         })
-        val facade = Class.forName("app.smallthings.email.core.android.common.view.WebViewExtensionsKt")
-        var backgroundRequests = 0
-        val observeRequest = org.mockito.stubbing.Answer<Any?> { invocation ->
-            if (invocation.method.name == "prepareReaderWebViewBackgroundTasks") backgroundRequests++
-            null
-        }
-        org.mockito.Mockito.mockStatic(facade, observeRequest).use { requests ->
+        org.mockito.Mockito.mockStatic(androidx.webkit.WebViewCompat::class.java).use { requests ->
             val other = Robolectric.buildActivity(NonReaderHost::class.java).get()
             assertSame(reachedWindowSetup, runCatching { other.enterCreate() }.exceptionOrNull())
             requests.verifyNoInteractions()
@@ -77,12 +68,10 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
                 val home = Robolectric.buildActivity(Home::class.java).get()
                 requests.verifyNoInteractions()
                 assertSame(reachedWindowSetup, runCatching { home.onCreate(savedState) }.exceptionOrNull())
-                assertEquals("Home must request background provider work before base window setup", 1, backgroundRequests)
-                requests.verify { prepareReaderWebViewBackgroundTasks(home.applicationContext) }
+                requests.verifyNoInteractions()
                 requests.verifyNoMoreInteractions()
-                assertNull(ReflectionHelpers.getField<ReaderWebViewPool?>(home, "ownedReaderPool"))
+                assertNull(ReflectionHelpers.getField<ReaderBodyPool?>(home, "ownedReaderPool"))
                 requests.clearInvocations()
-                backgroundRequests = 0
             }
         }
     }
@@ -103,7 +92,7 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
         assertTrue(home.queueIfIdle())
         home.drainQueuedWarmup()
         val warmed = checkNotNull(home.spare(pool))
-        assertSame(warmed, pool.acquire(home).also { it.destroy() })
+        assertSame(warmed, pool.acquire(home).also(pool::release))
     }
 
     @Test fun singlePaneListWarmsAndExistingSpareCanServeSplitReader() = fixture { home, pool ->
@@ -119,7 +108,7 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
         try {
             assertSame(warmed, acquired)
         } finally {
-            acquired.destroy()
+            pool.release(acquired)
         }
     }
 
@@ -158,92 +147,54 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
         assertTrue(home.queueIfIdle())
     }
 
-    @Suppress("DEPRECATION")
     @Test fun stoppingHomeDropsOnlyTheIdleRendererAndAllowsTheForegroundListToWarmAgain() =
         lifecycleFixture { home, pool, controller ->
             val selected = pool.acquire(home)
             pool.warmForSwipe()
-            val spare = checkNotNull(home.spare(pool)) as android.webkit.WebView
+            val spare = checkNotNull(home.spare(pool))
             assertNotSame(selected, spare)
-
             controller.pause()
-            assertTrue(pool.hasReady)
-            assertFalse(shadowOf(spare).wasDestroyCalled())
+            assertSame(spare, home.spare(pool))
             controller.stop()
             home.stopHome()
-            assertTrue("The stopped Home still owns the idle WebView", shadowOf(spare).wasDestroyCalled())
             assertFalse(pool.hasReady)
-            assertFalse(shadowOf(selected).wasDestroyCalled())
-
-            // Even an already-dispatched selected bind can finish after the host stops.
+            assertNull(home.spare(pool))
             val late = pool.acquire(home)
             pool.release(late)
-            assertTrue(shadowOf(late).wasDestroyCalled())
             pool.warm()
             assertNull(home.spare(pool))
             controller.restart().start().resume().windowFocusChanged(true)
-            var providerChecks = 0
-            val facade = Class.forName("app.smallthings.email.core.android.common.view.WebViewExtensionsKt")
-            val readyProvider = org.mockito.stubbing.Answer<Any?> { call ->
-                if (call.method.name == "observeReaderWebViewProvider") {
-                    providerChecks++
-                    call.getArgument<(Home, Boolean) -> Unit>(2).invoke(home, true)
-                    val cancel: () -> Unit = {}
-                    cancel
-                } else call.callRealMethod()
-            }
-            org.mockito.Mockito.mockStatic(facade, readyProvider).use {
-                home.resumeHome()
-                assertNull(home.spare(pool))
-                assertTrue(home.preDrawQueuesWarmup())
-                home.drainQueuedWarmup()
-                assertEquals(1, providerChecks)
-                assertNull(home.spare(pool))
-                assertTrue(home.preDrawQueuesWarmup())
-                home.drainQueuedWarmup()
-                assertFalse(home.queueIfIdle())
-            }
-            val next = checkNotNull(home.spare(pool)) as android.webkit.WebView
+            home.resumeHome()
+            assertTrue(home.preDrawQueuesWarmup())
+            home.drainQueuedWarmup()
+            val next = checkNotNull(home.spare(pool))
             assertNotSame(spare, next)
             assertSame(next, pool.acquire(home))
-            pool.release(next as app.smallthings.email.legacy.view.MessageWebView)
+            pool.release(next)
             pool.release(selected)
         }
 
-    @Test fun stoppingHomeCancelsThePendingNeutralResetAndRejectsItsLateCommit() =
+    @Test fun stoppingHomeRetiresAnAlreadyReturnedSpareAndRejectsADuplicateReturn() =
         lifecycleFixture { home, pool, controller ->
-            val reset = home.attachResetHost(controller.get())
             val renderer = pool.acquire(home)
             pool.release(renderer)
-            assertTrue(pool.hasPendingReset)
-            assertSame(renderer, reset.getChildAt(0))
-            val client = renderer.webViewClient
-            val url = checkNotNull(shadowOf(renderer).lastLoadedUrl)
-            var resetReady = 0
-            checkNotNull(pool.afterPendingReset { resetReady++ })
+            assertSame(renderer, home.spare(pool))
             controller.pause().stop()
             home.stopHome()
-            assertEquals("A stopped Home still has the resetting WebView in its 1x1 host", 0, reset.childCount)
-            assertTrue(shadowOf(renderer).wasDestroyCalled())
-            client.onPageCommitVisible(renderer, url)
-            assertEquals(0, resetReady)
+            pool.release(renderer)
+            assertNull(home.spare(pool))
             assertFalse(pool.hasReady)
-            assertFalse(pool.hasPendingReset)
-            assertNull(ReflectionHelpers.getField<Runnable?>(pool, "timeout"))
         }
 
     @Test fun aLateSelectedBindCannotRepopulateATrimmedStoppedHome() =
         lifecycleFixture { home, pool, controller ->
-            val reset = home.attachResetHost(controller.get())
             controller.pause().stop()
             home.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
-            assertTrue(reset.isAttachedToWindow)
             val late = pool.acquire(home)
-            assertFalse(shadowOf(late).wasDestroyCalled())
+            late.displayHtmlContent("<p>Late</p>", true, null, null) {}
             pool.release(late)
-            assertEquals(0, reset.childCount)
-            assertTrue(shadowOf(late).wasDestroyCalled())
-            assertFalse(pool.hasPendingReset)
+            assertNull(ReflectionHelpers.getField<Any?>(late, "message"))
+            assertNull(home.spare(pool))
         }
 
     @Test fun stoppingSelectedReaderKeepsItsOneShotSwipeSpareForTheReturn() =
@@ -254,14 +205,13 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
             home.requestReaderSwipeSpare(reader)
             assertTrue(home.queueIfIdle())
             home.drainQueuedWarmup()
-            val spare = checkNotNull(home.spare(pool)) as android.webkit.WebView
+            val spare = checkNotNull(home.spare(pool))
             controller.pause().stop()
             home.stopHome()
-            assertFalse(shadowOf(selected).wasDestroyCalled())
-            assertTrue("The selected reader must retain its already-earned spare", pool.hasReady)
+            assertTrue(pool.hasReady)
             controller.restart().start().resume()
             assertSame(spare, pool.acquireReady(home))
-            pool.release(spare as app.smallthings.email.legacy.view.MessageWebView)
+            pool.release(spare)
             pool.release(selected)
         }
 
@@ -271,69 +221,32 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
             home.mockSwipeReader()
             val selected = pool.acquire(home)
             pool.warm()
-            val spare = checkNotNull(home.spare(pool)) as android.webkit.WebView
+            val spare = checkNotNull(home.spare(pool))
             controller.pause().stop()
             home.stopHome()
             assertSame(spare, home.spare(pool))
             home.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
-            assertTrue(shadowOf(spare).wasDestroyCalled())
-            assertFalse(shadowOf(selected).wasDestroyCalled())
+            assertNull(home.spare(pool))
             pool.release(selected)
+            assertNull(home.spare(pool))
         }
 
-    @Test fun systemUiHiddenKeepsTheSelectedDocumentAndRetiresOnlyItsResettingSpare() =
+    @Test fun systemUiHiddenKeepsTheSelectedDocumentAndRetiresOnlyItsSpare() =
         lifecycleFixture { home, pool, controller ->
             home.setMode(DisplayMode.MESSAGE_VIEW)
             home.mockSwipeReader()
-            loadKoinModules(module {
-                single { WebViewClientFactory() }
-                single<CssVariableNameProvider> { object : CssVariableNameProvider {
-                    override val blockquoteDefaultBorderLeftColor = "--quote-border"
-                } }
-                factory { LegacyMailWebViewClient(mock(), null, null) }
-            })
             val window = controller.get()
-            val reset = home.attachResetHost(window)
             val page = android.widget.FrameLayout(window)
-            window.findViewById<android.view.ViewGroup>(android.R.id.content).addView(page)
             val selected = pool.acquire(home)
             page.addView(selected)
-            val html = "<html><body><p>Local lifecycle fixture</p></body></html>"
-            var commits = 0
-            // The host has no installed WebView APK for optional AndroidX darkening features.
-            org.mockito.Mockito.mockStatic(androidx.webkit.WebViewFeature::class.java).use {
-                selected.displayReaderDocument(html, null) { commits++ }
-            }
-            val navigation = checkNotNull(shadowOf(selected).lastLoadDataWithBaseURL)
-            val documentUrl = checkNotNull(navigation.baseUrl)
-            val selectedClient = selected.webViewClient
-            selectedClient.onPageCommitVisible(selected, documentUrl)
-            assertEquals(1, commits)
-            assertEquals(documentUrl, selected.committedReaderDocumentUrl)
-
-            val resetting = pool.acquire(home)
-            pool.release(resetting)
-            assertSame(resetting, reset.getChildAt(0))
-            val resetClient = resetting.webViewClient
-            val resetUrl = checkNotNull(shadowOf(resetting).lastLoadedUrl)
-            var callbacks = 0
-            checkNotNull(pool.afterPendingReset { callbacks++ })
-            controller.pause().stop()
-            home.stopHome()
-            assertTrue(pool.hasPendingReset)
-
+            selected.displayHtmlContent("<p>Local lifecycle fixture</p>", true, null, null) {}
+            val request = checkNotNull(ReflectionHelpers.getField<Any?>(selected, "message"))
+            pool.warm()
+            assertTrue(pool.hasReady)
             home.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
-            resetClient.onPageCommitVisible(resetting, resetUrl)
-            assertTrue(shadowOf(resetting).wasDestroyCalled())
-            assertEquals(0, reset.childCount)
-            assertFalse(pool.hasPendingReset)
-            assertFalse(pool.hasReady)
-            assertEquals(0, callbacks)
+            assertNull(home.spare(pool))
             assertSame(page, selected.parent)
-            assertSame(selectedClient, selected.webViewClient)
-            assertEquals(documentUrl, selected.committedReaderDocumentUrl)
-            assertSame(navigation, shadowOf(selected).lastLoadDataWithBaseURL)
-            assertFalse(shadowOf(selected).wasDestroyCalled())
+            assertSame(request, ReflectionHelpers.getField<Any?>(selected, "message"))
             page.removeView(selected)
             pool.release(selected)
         }
@@ -343,23 +256,12 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
             home.setMode(DisplayMode.MESSAGE_VIEW)
             home.mockSwipeReader()
             pool.warm()
-            val spare = checkNotNull(home.spare(pool)) as android.webkit.WebView
+            assertTrue(pool.hasReady)
             ReflectionHelpers.setField(home, "mChangingConfigurations", true)
-            assertTrue(home.isChangingConfigurations)
             controller.pause().stop()
             home.stopHome()
-            assertTrue(shadowOf(spare).wasDestroyCalled())
-            assertFalse(pool.hasReady)
+            assertNull(home.spare(pool))
         }
-
-    private fun Home.attachResetHost(activity: FragmentActivity): android.widget.FrameLayout {
-        ReflectionHelpers.setField(this, "mWindow", activity.window)
-        val content = activity.findViewById<android.view.ViewGroup>(android.R.id.content)
-        return android.widget.FrameLayout(activity).apply {
-            id = R.id.reader_reset_host
-            content.addView(this)
-        }
-    }
 
     @Test fun lowMemoryCancelsQueuedSpareWhileInboxIsStillVisible() = fixture { home, pool ->
         home.setMode(DisplayMode.MESSAGE_LIST)
@@ -493,11 +395,11 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
         }
     }
 
-    private fun fixture(check: (Home, ReaderWebViewPool) -> Unit) =
+    private fun fixture(check: (Home, ReaderBodyPool) -> Unit) =
         lifecycleFixture { home, pool, _ -> check(home, pool) }
 
     private fun lifecycleFixture(
-        check: (Home, ReaderWebViewPool, org.robolectric.android.controller.ActivityController<FragmentActivity>) -> Unit,
+        check: (Home, ReaderBodyPool, org.robolectric.android.controller.ActivityController<FragmentActivity>) -> Unit,
     ) {
         loadKoinModules(module { single<AppLanguageManager> { mock() } })
         Robolectric.buildActivity(FragmentActivity::class.java).setup().visible().use { controller ->
@@ -526,10 +428,10 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
             ReflectionHelpers.setField(home, "messageListFragment", inbox)
             ReflectionHelpers.setField(home, "drawnWarmupList", list)
             ReflectionHelpers.setField(home, "warmupResumed", true)
-            // The async provider has already completed. Exercise the activity's queued SPARE stage.
+            // Exercise the activity's pending native warmup after its list has drawn.
             val state = MessageHomeActivity::class.java.getDeclaredField("readerWarmup").type
-            ReflectionHelpers.setField(home, "readerWarmup", state.enumConstants!!.single { (it as Enum<*>).name == "SPARE" })
-            val pool = home.readerWebViewPool
+            ReflectionHelpers.setField(home, "readerWarmup", state.enumConstants!!.single { (it as Enum<*>).name == "PENDING" })
+            val pool = home.readerBodyPool
             try {
                 check(home, pool, controller)
             } finally {
@@ -543,7 +445,7 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
     private fun Home.reader(fragment: MessageViewContainerFragment?) {
         ReflectionHelpers.setField(this, "messageViewContainerFragment", fragment)
     }
-    private fun Home.spare(pool: ReaderWebViewPool): View? = ReflectionHelpers.getField(pool, "spare")
+    private fun Home.spare(pool: ReaderBodyPool): NativeMessageBodyView? = ReflectionHelpers.getField(pool, "spare")
 
     private fun Home.queueIfIdle(): Boolean {
         ReflectionHelpers.callInstanceMethod<Unit>(this, "queueReaderWarmupIfIdle")

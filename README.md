@@ -29,6 +29,14 @@ Build `:app` and run focused tests for changed behavior. Keep account
 data and settings formats compatible. Test fixtures must use an isolated application
 ID; do not clear or replace personal account data.
 
+## Native message reader
+
+The message reader uses the native Android mail renderer on Android 9 and newer.
+Embedded CSS is resolved by Stylo. Android views handle layout, fonts and raster images.
+Tap **Show pictures** to allow remote images for the selected message.
+The packaged library, corresponding source, and rebuild instructions are in
+[the mail renderer directory](third_party/mail-renderer/README.md).
+
 ## Development references
 
 - [Agent and project instructions](AGENTS.md)

@@ -1,8 +1,6 @@
 package app.smallthings.email.legacy.activity
 
 import android.content.Context
-import app.smallthings.email.legacy.view.PassiveReaderProjection
-import app.smallthings.email.legacy.view.PassiveReaderPalette
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.legacy.mailstore.LocalFolder.ReaderBodyStamp
 import app.smallthings.email.legacy.mailstore.LocalMessage
@@ -107,13 +105,12 @@ class MessageLoaderHelperFactory(
         val html: String,
         val messagePartId: Long,
         val imagePolicy: PreparedReaderImagePolicy? = null,
-        val projection: PassiveReaderProjection? = null,
         val bodyStamp: ReaderBodyStamp? = null,
     )
 
     /** Only bounded fully cached text bodies are eligible for offline swipe display. */
     internal suspend fun neighborDocument(
-        reference: MessageReference, databaseId: Long, generation: Long, palette: PassiveReaderPalette? = null,
+        reference: MessageReference, databaseId: Long, generation: Long,
     ): NeighborDocument? =
         withContext(readerPreparation) {
             if (!canPrepareSelectedReaderHtml(reference.accountId, generation)) return@withContext null
@@ -137,11 +134,8 @@ class MessageLoaderHelperFactory(
             val imagePolicy = PreparedReaderImagePolicy(
                 reference, databaseId, part.messagePartId, generation, policy, showPictures, hasExternalImages,
             )
-            val projection = if (!plain && palette != null) {
-                PassiveReaderProjection.prepare(html, generation, palette.recipe()) { job.isActive }
-            } else null
             job.ensureActive()
-            NeighborDocument(html, part.messagePartId, imagePolicy, projection, bodyStamp)
+            NeighborDocument(html, part.messagePartId, imagePolicy, bodyStamp)
         }
 
     /** Returns the issuing generation if the bounded local source populated or matched the reader cache. */

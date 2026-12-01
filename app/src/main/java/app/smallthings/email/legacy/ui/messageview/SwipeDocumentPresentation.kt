@@ -2,14 +2,11 @@ package app.smallthings.email.legacy.ui.messageview
 
 import app.smallthings.email.legacy.activity.MessageLoaderHelperFactory.NeighborDocument
 import kotlinx.coroutines.CancellationException
-import android.os.IBinder
 import android.view.View
-import android.webkit.WebView
 import android.widget.FrameLayout
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.messagelist.MessageListItem
-import app.smallthings.email.legacy.view.MessageWebView
-import app.smallthings.email.legacy.view.PassiveReaderProjection
+import app.smallthings.email.legacy.view.NativeMessageBodyView
 import app.smallthings.email.legacy.view.WebViewConfigProvider
 
 /** The fragment retires this request when its gesture target, row, generation, or view changes. */
@@ -44,8 +41,8 @@ internal suspend fun loadCurrentSwipeDocument(
 
 /** An inert offline document, exposed after its matching commit and visual fence. */
 internal class SwipeDocumentPresentation(
-    private val pool: ReaderWebViewPool,
-    private val renderer: MessageWebView,
+    private val pool: ReaderBodyPool,
+    private val renderer: NativeMessageBodyView,
     private val slot: FrameLayout,
 ) {
     private var released = false
@@ -86,9 +83,7 @@ internal class SwipeDocumentPresentation(
         renderer.visibility = View.INVISIBLE
     }
 
-    private data class FencedLayout(val window: IBinder, val attachmentCount: Int, val width: Int)
-    private var stagedUrl: String? = null
-    private var fencedLayout: FencedLayout? = null
+    private var stagedTicket: Long? = null
     private var pendingReveal: (() -> Unit)? = null
 
     fun revealAfterFreshFence(current: () -> Boolean, deferred: () -> Unit) {
@@ -97,58 +92,50 @@ internal class SwipeDocumentPresentation(
             deferred()
             return
         }
-        val url = stagedUrl ?: run {
+        val ticket = stagedTicket ?: run {
             pendingReveal = { revealAfterFreshFence(current, deferred) }
             return
         }
-        renderer.postVisualStateCallback(2, object : WebView.VisualStateCallback() {
-            override fun onComplete(requestId: Long) {
+        renderer.afterPreviewLayout {
                 if (!released && !nativeFeedbackShown && current() && renderer.parent === slot &&
-                    renderer.committedReaderDocumentUrl == url) {
-                    fencedLayout = currentFencedLayout()
+                    renderer.committedPreview == ticket) {
                     slot.findViewById<View>(R.id.reader_pending_body_cover).visibility = View.INVISIBLE
                     renderer.visibility = View.VISIBLE
                 } else if (!released && !nativeFeedbackShown) deferred()
-            }
-        })
+        }
     }
 
     fun bind(document: String, config: WebViewConfigProvider, height: Int, current: () -> Boolean) =
         bindDocument(document, config, height, current, null)
 
     fun bindHeld(document: String, config: WebViewConfigProvider, height: Int, current: () -> Boolean,
-        ready: () -> Boolean, changed: () -> Unit, projection: PassiveReaderProjection? = null,
-    ) = bindDocument(document, config, height, current, null, ready, changed, projection)
+        ready: () -> Boolean, changed: () -> Unit,
+    ) = bindDocument(document, config, height, current, null, ready, changed)
 
     fun bindPredicted(document: String, config: WebViewConfigProvider, height: Int, current: () -> Boolean,
-        projection: PassiveReaderProjection? = null, fenced: () -> Unit,
-    ) = bindDocument(document, config, height, current, fenced, projection = projection)
+        fenced: () -> Unit,
+    ) = bindDocument(document, config, height, current, fenced)
 
     private fun bindDocument(document: String, config: WebViewConfigProvider, height: Int, current: () -> Boolean, fenced: (() -> Unit)?,
-        ready: (() -> Boolean)? = null, changed: (() -> Unit)? = null, projection: PassiveReaderProjection? = null,
+        ready: (() -> Boolean)? = null, changed: (() -> Unit)? = null,
     ) {
         renderer.visibility = View.INVISIBLE
         renderer.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         renderer.configure(config.createForMessageView())
-        renderer.setReaderNetworkAllowed(false)
         renderer.isFocusable = false
         renderer.isLongClickable = false
-        renderer.setOnTouchListener { _, _ -> true }
         slot.addView(renderer, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, height))
-        renderer.displayPassiveReaderDocument(document, allowSwipePlainPromotion = true, projection = projection) committed@{
+        renderer.displayPreview(document) committed@{
             if (released || !current()) return@committed
-            val url = renderer.committedReaderDocumentUrl ?: return@committed
-            renderer.postVisualStateCallback(1, object : WebView.VisualStateCallback() {
-                override fun onComplete(requestId: Long) {
-                    if (requestId == 1L && !released && !nativeFeedbackShown && current() &&
-                        renderer.committedReaderDocumentUrl == url
+            val ticket = renderer.committedPreview ?: return@committed
+            renderer.afterPreviewLayout {
+                    if (!released && !nativeFeedbackShown && current() &&
+                        renderer.committedPreview == ticket
                     ) {
-                        stagedUrl = url
+                        stagedTicket = ticket
                         if (ready != null && !ready()) {
-                            fencedLayout = null
                             changed?.invoke()
                         } else {
-                            fencedLayout = currentFencedLayout()
                             if (fenced == null) {
                                 slot.findViewById<View>(R.id.reader_pending_body_cover).visibility = View.INVISIBLE
                                 renderer.visibility = View.VISIBLE
@@ -160,33 +147,16 @@ internal class SwipeDocumentPresentation(
                             }
                         }
                     }
-                }
-            })
+            }
         }
     }
 
-    private fun currentFencedLayout(): FencedLayout? {
-        val window = renderer.windowToken ?: return null
-        if (renderer.parent !== slot || !renderer.isAttachedToWindow || !renderer.isLaidOut ||
-            renderer.isLayoutRequested || slot.isLayoutRequested || renderer.width <= 0 || renderer.height <= 0
-        ) return null
-        return FencedLayout(window, renderer.readerWindowAttachmentCount, renderer.width)
-    }
-
-    fun fencedWidth(window: IBinder?): Int {
-        val layout = fencedLayout ?: return 0
-        if (released || window !== layout.window || stagedUrl == null || renderer.committedReaderDocumentUrl != stagedUrl ||
-            currentFencedLayout() != layout
-        ) return 0
-        return layout.width
-    }
-
-    fun takeForSelected(target: ReaderWebViewPool): MessageWebView? {
+    fun takeForSelected(target: ReaderBodyPool): NativeMessageBodyView? {
         if (target !== pool) return null
         return detach()
     }
 
-    private fun detach(): MessageWebView {
+    private fun detach(): NativeMessageBodyView {
         check(!released)
         released = true
         stopWatchingViewport()

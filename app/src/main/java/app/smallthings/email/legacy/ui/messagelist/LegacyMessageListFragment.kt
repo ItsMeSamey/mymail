@@ -2,7 +2,7 @@ package app.smallthings.email.legacy.ui.messagelist
 
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
 import app.smallthings.email.legacy.ui.messageview.PressedReaderDocument
-import app.smallthings.email.legacy.ui.messageview.ReaderWebViewPool
+import app.smallthings.email.legacy.ui.messageview.ReaderBodyPool
 import app.smallthings.email.legacy.ui.messageview.MessageViewContainerFragment
 import app.smallthings.email.legacy.view.WebViewConfigProvider
 import app.smallthings.email.legacy.activity.MessageLoaderHelperFactory
@@ -855,7 +855,6 @@ open class LegacyMessageListFragment :
         }
     }
 
-    private var cancelPressedReset: (() -> Unit)? = null
     private var heldPressCancellation: (() -> Unit)? = null
 
     private fun clearPressedDocument() {
@@ -877,13 +876,12 @@ open class LegacyMessageListFragment :
         val list = recyclerView
         val pool = if (list != null && list.isShown && list.hasWindowFocus() && !item.isInOutbox &&
             list.width > 0 && list.height > 0 && fragmentListener.canStageRowDocument()
-        ) ReaderWebViewPool.from(list.context)?.takeIf { it.hasReady || it.hasPendingReset } else null
+        ) ReaderBodyPool.from(list.context)?.takeIf { it.hasReady } else null
         val press = pool?.let { PressedReaderDocument(it, item, generation) }
         pressedRenderer = press
         lateinit var pending: Deferred<Long?>
         val cancel: () -> Unit = { if (pressedDocument?.second === pending) clearPressedDocument() }
         heldPressCancellation = cancel
-        val retryingReset = pool?.hasPendingReset == true
         pending = if (press == null || pool == null || list == null) {
             viewLifecycleOwner.lifecycleScope.async(Dispatchers.IO) {
                 readerLoaderFactory.prepareLocalReaderDocument(reference, generation)
@@ -900,21 +898,13 @@ open class LegacyMessageListFragment :
             if (html != null && imagePolicy != null && pressedRenderer === press) {
                 fun stageIfCurrent() {
                     val stage = activity?.findViewById<FrameLayout>(R.id.reader_pressed_document_stage)
-                    if ((!retryingReset || heldPressCancellation === cancel) &&
-                        pressedRenderer === press && isActive && recyclerView === list && stage != null &&
+                    if (pressedRenderer === press && isActive && recyclerView === list && stage != null &&
                         list.isShown && list.hasWindowFocus() && list.scrollState == RecyclerView.SCROLL_STATE_IDLE &&
                         fragmentListener.canStageRowDocument() &&
                         readerLoaderFactory.currentPressedAccount(imagePolicy) === item.account
                     ) press.stage(stage, list.width, list.height, html, imagePolicy, pressedConfig)
                 }
-                if (pool.hasReady) {
-                    stageIfCurrent()
-                } else if (heldPressCancellation === cancel) {
-                    cancelPressedReset = pool.afterPendingReset {
-                        cancelPressedReset = null
-                        stageIfCurrent()
-                    }
-                }
+                if (pool.hasReady) stageIfCurrent()
             }
             result
         }
@@ -925,7 +915,6 @@ open class LegacyMessageListFragment :
     override fun onMessageRowUp(cancelPress: () -> Unit) {
         if (heldPressCancellation !== cancelPress) return
         heldPressCancellation = null
-        clearPressedReset()
     }
 
     override fun ownsPressedDocument(reference: MessageReference): Boolean = pressedDocument?.first == reference
@@ -942,19 +931,14 @@ open class LegacyMessageListFragment :
 
     override fun retirePressedRenderer() {
         heldPressCancellation = null
-        clearPressedReset()
         pressedRenderer?.close()
         pressedRenderer = null
     }
 
-    private fun clearPressedReset() {
-        cancelPressedReset?.invoke()
-        cancelPressedReset = null
-    }
+
 
     override fun transferPressedRenderer(reference: MessageReference, target: MessageViewContainerFragment) {
         heldPressCancellation = null
-        clearPressedReset()
         val press = pressedRenderer ?: return
         pressedRenderer = null
         if (press.hasLease && press.reference == reference) target.holdPressedRenderer(press) else press.close()

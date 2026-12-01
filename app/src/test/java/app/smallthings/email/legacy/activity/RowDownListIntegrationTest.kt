@@ -56,10 +56,10 @@ import app.smallthings.email.legacy.ui.messagelist.MessageListItem
 import app.smallthings.email.legacy.ui.messagelist.MessageListItemMapper
 import app.smallthings.email.legacy.ui.messagelist.MessageListViewItem
 import app.smallthings.email.legacy.ui.messageview.MessageViewContainerFragment
-import app.smallthings.email.legacy.ui.messageview.ReaderWebViewPool
-import app.smallthings.email.legacy.view.LegacyMailWebViewClient
-import app.smallthings.email.legacy.view.MessageWebView
-import app.smallthings.email.legacy.view.WebViewClientFactory
+import app.smallthings.email.legacy.ui.messageview.ReaderBodyPool
+import app.smallthings.email.legacy.view.allowsPictures
+import app.smallthings.email.legacy.view.submission
+import app.smallthings.email.legacy.view.NativeMessageBodyView
 import app.smallthings.email.legacy.view.WebViewConfig
 import app.smallthings.email.legacy.view.WebViewConfigProvider
 import java.time.Duration
@@ -98,8 +98,8 @@ import org.robolectric.util.ReflectionHelpers
 @ConscryptMode(ConscryptMode.Mode.OFF)
 @LooperMode(LooperMode.Mode.PAUSED)
 class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
-    class Window : FragmentActivity(), ReaderWebViewPool.Owner {
-        override val readerWebViewPool by lazy { ReaderWebViewPool(this) }
+    class Window : FragmentActivity(), ReaderBodyPool.Owner {
+        override val readerBodyPool by lazy { ReaderBodyPool(this) }
     }
 
     // The real full-list admission checks run on this activity. Navigation ends at its callback.
@@ -120,10 +120,10 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
     @Test fun cancelBeforeLocalSourceLeavesTheOriginalSparePristine() = exercise(Gesture.CANCEL_BEFORE_SOURCE)
     @Test fun quickClickRoutesWhileTheOriginalSpareIsStillReady() = exercise(Gesture.CLICK_BEFORE_SOURCE)
     @Test fun noSpareStillPreparesWithoutConstructingAWebViewOnDown() = exercise(Gesture.NO_SPARE)
-    @Test fun cancelledDocumentCannotReachADifferentRowWhileItsSpareScrubs() = exercise(Gesture.CANCEL_THEN_DIFFERENT_ROW)
-    @Test fun heldDifferentRowStagesOnlyAfterNeutralCommit() = exercise(Gesture.SECOND_ROW_HELD_THROUGH_RESET)
-    @Test fun cancelledSecondRowCannotStageWhenTheNeutralResetCommits() = exercise(Gesture.SECOND_ROW_CANCEL_BEFORE_RESET)
-    @Test fun releasedSecondRowCannotStageBeforeItsPostedClick() = exercise(Gesture.SECOND_ROW_UP_BEFORE_RESET)
+    @Test fun cancelledDocumentCannotReachADifferentRowDuringImmediateReuse() = exercise(Gesture.CANCEL_THEN_DIFFERENT_ROW)
+    @Test fun nextHeldRowUsesOnlyItsOwnBody() = exercise(Gesture.SECOND_ROW_HELD_THROUGH_RESET)
+    @Test fun cancelledSecondRowReleasesItsBody() = exercise(Gesture.SECOND_ROW_CANCEL_BEFORE_RESET)
+    @Test fun releasedSecondRowStillOpensItsOwnMessage() = exercise(Gesture.SECOND_ROW_UP_BEFORE_RESET)
 
     @Test fun heldRowStagesLocalDocumentOnTheReadySpare() {
         var staged: Boolean? = null
@@ -215,11 +215,9 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
                 single { sourceFactory }
                 single { webConfig }
                 single<AppLanguageManager> { mock() }
-                single { WebViewClientFactory() }
                 single<CssVariableNameProvider> { object : CssVariableNameProvider {
                     override val blockquoteDefaultBorderLeftColor = "--quote-border"
                 } }
-                factory { LegacyMailWebViewClient(mock(), null, null) }
             })
             try {
                 val paused = ShadowChoreographer.isPaused()
@@ -302,17 +300,17 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
             }
             val down = SystemClock.uptimeMillis()
             fun touch(action: Int) = touch(action, 0, down)
-            val pool = window.readerWebViewPool
+            val pool = window.readerBodyPool
             var pending: Deferred<Long?>? = null
             var otherWork: Deferred<Long?>? = null
-            var selectedLease: MessageWebView? = null
+            var selectedLease: NativeMessageBodyView? = null
             var held = false
             try {
                 val expectsSpare = gesture != Gesture.NO_SPARE
                 if (expectsSpare) pool.warm()
                 assertEquals(expectsSpare, pool.hasReady)
-                val original = ReflectionHelpers.getField<MessageWebView?>(pool, "spare")
-                if (original != null) assertNull(shadowOf(original).lastLoadDataWithBaseURL)
+                val original = ReflectionHelpers.getField<NativeMessageBodyView?>(pool, "spare")
+                if (original != null) assertNull(original.submission())
                 val issuedGeneration = ReaderHtmlCache.shared.currentGeneration()
                 var selections = 0
                 route.opened = { reference ->
@@ -343,9 +341,9 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
                     assertEquals(issuedGeneration, runBlocking { work.await() })
                     val spare = checkNotNull(original)
                     assertTrue(pool.hasReady)
-                    assertSame(spare, ReflectionHelpers.getField<MessageWebView?>(pool, "spare"))
-                    assertNull(shadowOf(spare).lastLoadDataWithBaseURL)
-                    assertFalse(contentViews(window).any { it is MessageWebView })
+                    assertSame(spare, ReflectionHelpers.getField<NativeMessageBodyView?>(pool, "spare"))
+                    assertNull(spare.submission())
+                    assertFalse(contentViews(window).any { it is NativeMessageBodyView })
                     touch(MotionEvent.ACTION_CANCEL)
                     held = false
                     assertEquals(0, selections)
@@ -354,9 +352,9 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
                     pumpUntil("No-spare cache preparation never completed") { work.isCompleted }
                     assertEquals(issuedGeneration, runBlocking { work.await() })
                     assertFalse(pool.hasReady)
-                    assertNull(ReflectionHelpers.getField<MessageWebView?>(pool, "spare"))
-                    assertTrue(ReflectionHelpers.getField<Set<MessageWebView>>(pool, "checkedOut").isEmpty())
-                    assertFalse("DOWN mounted a WebView without a ready spare", contentViews(window).any { it is MessageWebView })
+                    assertNull(ReflectionHelpers.getField<NativeMessageBodyView?>(pool, "spare"))
+                    assertTrue(ReflectionHelpers.getField<Set<NativeMessageBodyView>>(pool, "checkedOut").isEmpty())
+                    assertFalse("DOWN mounted a WebView without a ready spare", contentViews(window).any { it is NativeMessageBodyView })
                     touch(MotionEvent.ACTION_CANCEL)
                     held = false
                     assertEquals(0, selections)
@@ -364,31 +362,23 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
                     gate.release()
                     pumpUntil("Reader preparation never completed") { work.isCompleted }
                     assertEquals(issuedGeneration, runBlocking { work.await() })
-                    onPreparedSpareNavigation(shadowOf(checkNotNull(original)).lastLoadDataWithBaseURL != null)
+                    onPreparedSpareNavigation(checkNotNull(original).submission() != null)
                     val renderer = checkNotNull(original)
-                    val load = checkNotNull(shadowOf(renderer).lastLoadDataWithBaseURL) {
+                    val load = checkNotNull(renderer.submission()) {
                         "DOWN prepared the cache but never submitted a local document to the ready spare"
                     }
-                    assertTrue(load.data.contains(marker))
-                    assertTrue(load.data.contains("&lt;b&gt;markup&lt;/b&gt;"))
-                    assertTrue(load.baseUrl.startsWith("about:blank?email-reader="))
+                    assertTrue(load.html.contains(marker))
+                    assertTrue(load.html.contains("&lt;b&gt;markup&lt;/b&gt;"))
                     assertEquals(0, selections)
                     assertFalse(pool.hasReady)
                     val content = pressedStage(window)
                     assertSame(content, renderer.parent)
                     assertEquals(View.INVISIBLE, renderer.visibility)
                     assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, renderer.importantForAccessibility)
-                    assertTrue(renderer.settings.blockNetworkImage && renderer.settings.blockNetworkLoads)
-                    val passive = renderer.webViewClient
-                    val sentinel = mock<WebResourceRequest> {
-                        on { url }.thenReturn(Uri.parse("data:text/html;charset=utf-8;base64,"))
-                        on { method }.thenReturn("GET")
-                        on { isForMainFrame }.thenReturn(true)
-                    }
-                    val response = requireNotNull(passive.shouldInterceptRequest(renderer, sentinel)?.data)
-                    assertEquals(load.data, response.bufferedReader(Charsets.UTF_8).use { it.readText() })
-                    passive.onPageCommitVisible(renderer, load.baseUrl)
-                    assertEquals(load.baseUrl, renderer.committedReaderDocumentUrl)
+                    assertFalse(renderer.allowsPictures)
+                    assertNull(load.remote)
+                    load.finish()
+                    assertNotNull(renderer.committedPreview)
                     if (gesture == Gesture.RETIRE_IN_LAYOUT) {
                         val ancestor = window.findViewById<FrameLayout>(android.R.id.content)
                         val holder = requireNotNull(list.findViewHolderForAdapterPosition(0))
@@ -403,9 +393,8 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
                                 list.swapAdapter(null, true)
                                 assertNull(holder.itemView.parent)
                                 assertNotSame(content, renderer.parent)
-                                assertTrue(pool.hasPendingReset)
-                                assertSame(renderer, ReflectionHelpers.getField<MessageWebView>(pool, "spare"))
-                                assertFalse(pool.hasReady)
+                                assertSame(renderer, ReflectionHelpers.getField<NativeMessageBodyView>(pool, "spare"))
+                                assertTrue(pool.hasReady)
                                 assertEquals("Retiring a held row must preserve the traversing ancestor's children",
                                     count, ancestor.childCount)
                                 retired = true
@@ -423,15 +412,13 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
                     touch(MotionEvent.ACTION_CANCEL)
                     held = false
                     assertNotSame(content, renderer.parent)
-                    passive.onPageCommitVisible(renderer, load.baseUrl)
-                    assertNull(renderer.committedReaderDocumentUrl)
+                    load.finish()
+                    assertNull(renderer.committedPreview)
                     assertEquals(0, selections)
                     if (other != null) {
-                        assertFalse("The first renderer is still scrubbing", pool.hasReady)
+                        assertTrue("Canceled message is immediately cleared", pool.hasReady)
                         assertFalse(fragment.ownsPressedDocument(row.messageReference))
                         if (gesture != Gesture.CANCEL_THEN_DIFFERENT_ROW) {
-                            val scrub = renderer.webViewClient
-                            val resetUrl = checkNotNull(shadowOf(renderer).lastLoadedUrl)
                             val otherDown = SystemClock.uptimeMillis()
                             touch(MotionEvent.ACTION_DOWN, 1, otherDown)
                             val otherPending = ReflectionHelpers.getField<Pair<MessageReference, Deferred<Long?>>?>(
@@ -440,47 +427,25 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
                             assertEquals(other.messageReference, otherPending?.first)
                             val source = requireNotNull(otherPending).second
                             otherWork = source
-                            pumpUntil("The second row's bounded source never completed") { source.isCompleted }
+                            pumpUntil("Second row preparation did not finish") { source.isCompleted }
                             assertEquals(issuedGeneration, runBlocking { source.await() })
-                            assertFalse(pool.hasReady)
-                            assertNotSame(content, renderer.parent)
-                            scrub.onPageCommitVisible(renderer, load.baseUrl)
-                            assertFalse(pool.hasReady)
-                            assertNotSame(content, renderer.parent)
-                            if (gesture == Gesture.SECOND_ROW_CANCEL_BEFORE_RESET) {
-                                touch(MotionEvent.ACTION_CANCEL, 1, otherDown)
-                            } else if (gesture == Gesture.SECOND_ROW_UP_BEFORE_RESET) {
+                            assertSame(content, renderer.parent)
+                            val next = checkNotNull(renderer.submission())
+                            assertTrue(next.html.contains("Different local row body 7542"))
+                            assertFalse(next.html.contains(marker))
+                            assertNull(next.remote)
+                            if (gesture == Gesture.SECOND_ROW_UP_BEFORE_RESET) {
                                 route.opened = { reference ->
                                     selections++
                                     assertEquals(other.messageReference, reference)
-                                    assertSame(source, fragment.takePressedDocument(reference))
-                                    val child = MessageViewContainerFragment.newInstance(reference, false)
-                                    fragment.transferPressedRenderer(reference, child)
-                                    assertNull(child.pressedRenderer)
-                                    selectedLease = pool.acquire(window)
-                                    assertSame(renderer, selectedLease)
-                                    assertNull(renderer.committedReaderDocumentUrl)
                                 }
                                 touch(MotionEvent.ACTION_UP, 1, otherDown)
-                                assertEquals("The posted click must still be pending at the reset callback", 0, selections)
-                            }
-                            scrub.onPageCommitVisible(renderer, resetUrl)
-                            if (gesture == Gesture.SECOND_ROW_HELD_THROUGH_RESET) {
-                                assertSame("Held second row did not stage the original spare after neutral commit", content, renderer.parent)
-                                val nextLoad = checkNotNull(shadowOf(renderer).lastLoadDataWithBaseURL)
-                                assertTrue(nextLoad.data.contains("Different local row body 7542"))
-                                assertFalse(nextLoad.data.contains(marker))
-                                assertNotSame(passive, renderer.webViewClient)
-                                assertFalse(pool.hasReady)
-                                touch(MotionEvent.ACTION_CANCEL, 1, otherDown)
-                            } else {
-                                assertTrue(pool.hasReady)
-                                assertNotSame(content, renderer.parent)
-                            }
-                            assertEquals(0, selections)
-                            if (gesture == Gesture.SECOND_ROW_UP_BEFORE_RESET) {
                                 advanceOneFrame()
                                 assertEquals(1, selections)
+                            } else {
+                                touch(MotionEvent.ACTION_CANCEL, 1, otherDown)
+                                assertNull(renderer.submission())
+                                assertTrue(pool.hasReady)
                             }
                             return@use
                         }
@@ -490,10 +455,17 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
                             otherWork = requireNotNull(fragment.takePressedDocument(reference))
                             val child = MessageViewContainerFragment.newInstance(reference, false)
                             fragment.transferPressedRenderer(reference, child)
-                            assertNull(child.pressedRenderer)
+                            child.pressedRenderer?.let { press ->
+                                // The second row may finish its local read between down and click.
+                                assertEquals(other.messageReference, press.reference)
+                                val fresh = checkNotNull(renderer.submission())
+                                assertTrue(fresh.html.contains("Different local row body 7542"))
+                                assertFalse(fresh.html.contains(marker))
+                                child.releasePressedRenderer(press)
+                            }
                             selectedLease = pool.acquire(window)
-                            assertNotSame("An unrelated open cannot claim the scrubbing renderer", renderer, selectedLease)
-                            assertNull(selectedLease?.committedReaderDocumentUrl)
+                            assertSame("A cleared spare can serve another message", renderer, selectedLease)
+                            assertNull(selectedLease?.committedPreview)
                         }
                         val otherDown = SystemClock.uptimeMillis()
                         touch(MotionEvent.ACTION_DOWN, 1, otherDown)
@@ -503,9 +475,9 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
                         val otherSource = checkNotNull(otherWork)
                         pumpUntil("The unrelated selected row's advisory cache never completed") { otherSource.isCompleted }
                         assertEquals(issuedGeneration, runBlocking { otherSource.await() })
-                        assertNull(checkNotNull(passive.shouldInterceptRequest(renderer, sentinel)).data)
-                        assertNull(renderer.committedReaderDocumentUrl)
-                        assertFalse(contentViews(window).any { it is MessageWebView })
+                        assertNull(renderer.submission())
+                        assertNull(renderer.committedPreview)
+                        assertFalse(contentViews(window).any { it is NativeMessageBodyView })
                     }
                 } else {
                     touch(if (gesture == Gesture.CANCEL_BEFORE_SOURCE) MotionEvent.ACTION_CANCEL else MotionEvent.ACTION_UP)
@@ -528,12 +500,12 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
                         assertFalse(pool.hasReady)
                     } else {
                         assertTrue(pool.hasReady)
-                        assertSame(original, ReflectionHelpers.getField<MessageWebView>(pool, "spare"))
+                        assertSame(original, ReflectionHelpers.getField<NativeMessageBodyView>(pool, "spare"))
                     }
-                    assertNull(shadowOf(checkNotNull(original)).lastLoadDataWithBaseURL)
+                    assertNull(checkNotNull(original).submission())
                     val content = pressedStage(window)
                     assertFalse("Late source publication must not stage a second renderer",
-                        (0 until content.childCount).any { content.getChildAt(it) is MessageWebView })
+                        (0 until content.childCount).any { content.getChildAt(it) is NativeMessageBodyView })
                 }
             } finally {
                 if (held) touch(MotionEvent.ACTION_CANCEL)

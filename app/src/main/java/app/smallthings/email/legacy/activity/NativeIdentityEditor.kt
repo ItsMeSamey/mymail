@@ -13,7 +13,7 @@ import androidx.core.view.isVisible
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.android.R
-import app.smallthings.email.legacy.view.MessageWebView
+import app.smallthings.email.legacy.view.NativeMessageBodyView
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeLabeledTextField
 import smallthingz.ui.components.NativeMaterialSwitchView
@@ -63,7 +63,7 @@ class NativeIdentityEditor @JvmOverloads constructor(
         context, ui.appearance.typography[NativeTypographyRole.BODY_LARGE],
         ui.textDensity, ui.fontResolver, ui.colors.ink,
     ).apply { setText(context.getString(R.string.account_settings_signature_preview)) }
-    val preview = MessageWebView(context).apply {
+    val preview = NativeMessageBodyView(context).apply {
         id = R.id.signature_html_preview
     }
 
@@ -150,9 +150,8 @@ class NativeIdentityEditor @JvmOverloads constructor(
         closed = true
         signatureUse.close()
         signatureIsHtml.close()
-        preview.stopLoading()
+        preview.retire()
         (preview.parent as? ViewGroup)?.removeView(preview)
-        preview.destroy()
     }
 }
 

@@ -59,7 +59,7 @@
             android:textAppearance="?attr/textAppearanceBodyLarge"
             />
 
-        <app.smallthings.email.legacy.view.MessageWebView
+        <app.smallthings.email.legacy.view.NativeMessageBodyView
             android:id="@+id/upper_signature_html_preview"
             android:layout_width="fill_parent"
             android:layout_height="wrap_content"
@@ -121,7 +121,7 @@
                 android:textAppearance="?attr/textAppearanceBodyLarge"
                 />
 
-            <app.smallthings.email.legacy.view.MessageWebView
+            <app.smallthings.email.legacy.view.NativeMessageBodyView
                 android:id="@+id/quoted_html"
                 android:layout_height="wrap_content"
                 android:layout_width="match_parent"
@@ -146,7 +146,7 @@
             android:textAppearance="?attr/textAppearanceBodyLarge"
             />
 
-        <app.smallthings.email.legacy.view.MessageWebView
+        <app.smallthings.email.legacy.view.NativeMessageBodyView
             android:id="@+id/lower_signature_html_preview"
             android:layout_width="fill_parent"
             android:layout_height="wrap_content"

@@ -37,8 +37,6 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.Lifecycle
 import androidx.recyclerview.widget.RecyclerView
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
-import app.smallthings.email.core.android.common.view.observeReaderWebViewProvider
-import app.smallthings.email.core.android.common.view.prepareReaderWebViewBackgroundTasks
 import app.smallthings.email.core.ui.navigation.NativeRouteMotion
 import app.smallthings.email.legacy.ui.base.extensions.withRouteMotion
 import app.smallthings.email.compat.core.android.common.compat.BundleCompat
@@ -63,7 +61,7 @@ import app.smallthings.email.legacy.ui.messagelist.MessageListFragmentBridgeCont
 import app.smallthings.email.legacy.ui.messagelist.MessageListFragmentBridgeContract.MessageListFragmentListener
 import app.smallthings.email.legacy.ui.messageview.MessageViewContainerFragment
 import app.smallthings.email.legacy.ui.messageview.MessageViewFragment
-import app.smallthings.email.legacy.ui.messageview.ReaderWebViewPool
+import app.smallthings.email.legacy.ui.messageview.ReaderBodyPool
 import app.smallthings.email.legacy.ui.messageview.MessageViewContainerFragment.MessageViewContainerListener
 import app.smallthings.email.legacy.ui.messageview.MessageViewFragment.MessageViewFragmentListener
 import app.smallthings.email.legacy.ui.messageview.PlaceholderFragment
@@ -124,7 +122,7 @@ open class MessageHomeActivity :
     MessageViewFragmentListener,
     MessageViewContainerListener,
     FragmentManager.OnBackStackChangedListener,
-    ReaderWebViewPool.Owner {
+    ReaderBodyPool.Owner {
 
     private val accountManager: LegacyAccountManager by inject()
     private val defaultFolderProvider: DefaultFolderProvider by inject()
@@ -168,10 +166,9 @@ open class MessageHomeActivity :
     private var messageListWasDisplayed = false
     private var viewSwitcher: ViewAnimator? = null
     private val routeMotion = NativeRouteMotion()
-    private enum class ReaderWarmup { PROVIDER, WAITING, FAILED, SPARE, DONE, TRIMMED }
+    private enum class ReaderWarmup { PENDING, DONE, TRIMMED }
     private enum class SwipeSpareReadiness { RETIRE, WAIT_FOR_DRAW, READY }
-    private var readerWarmup = ReaderWarmup.PROVIDER
-    private var cancelProviderListener: (() -> Unit)? = null
+    private var readerWarmup = ReaderWarmup.PENDING
     private var warmupResumed = false
     private var touchingWindow = false
     private var drawerMotionState = DrawerLayout.STATE_IDLE
@@ -187,7 +184,6 @@ open class MessageHomeActivity :
     private var warmupAnimator: RecyclerView.ItemAnimator? = null
     private var animationWakeupOwner: WeakReference<MessageHomeActivity>? = null
     private var warmupIdleQueued = false
-    private val providerReadyWakeup = Runnable { observeReaderWarmup() }
     private val warmupScrollListener = object : RecyclerView.OnScrollListener() {
         override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
             if (newState == RecyclerView.SCROLL_STATE_IDLE) queueReaderWarmupIfIdle()
@@ -199,7 +195,7 @@ open class MessageHomeActivity :
             clearItemAnimationWakeup()
             drawnWarmupList?.removeOnScrollListener(warmupScrollListener)
             drawnWarmupList = list
-            if (list != null && readerWarmup == ReaderWarmup.PROVIDER) {
+            if (list != null && readerWarmup == ReaderWarmup.PENDING) {
                 ReaderOpenQaTrace.contextTrace()?.let { trace ->
                     trace.mark("provider-list-predraw")
                     if (android.os.Build.VERSION.SDK_INT >= 29 && list.isHardwareAccelerated) {
@@ -226,16 +222,16 @@ open class MessageHomeActivity :
                 }
             }
         } else if (canWarmReader()) {
-            if (readerWarmup == ReaderWarmup.PROVIDER) ReaderOpenQaTrace.markContext("provider-idle-admitted")
+            if (readerWarmup == ReaderWarmup.PENDING) ReaderOpenQaTrace.markContext("provider-idle-admitted")
             runReaderWarmup()
-        } else if (readerWarmup == ReaderWarmup.PROVIDER) {
+        } else if (readerWarmup == ReaderWarmup.PENDING) {
             ReaderOpenQaTrace.markContext("provider-idle-rejected")
         }
         false
     }
-    private var ownedReaderPool: ReaderWebViewPool? = null
-    override val readerWebViewPool: ReaderWebViewPool
-        get() = ownedReaderPool ?: ReaderWebViewPool(this).also { ownedReaderPool = it }
+    private var ownedReaderPool: ReaderBodyPool? = null
+    override val readerBodyPool: ReaderBodyPool
+        get() = ownedReaderPool ?: ReaderBodyPool(this).also { ownedReaderPool = it }
     private val nativeSelectionModes by lazy {
         NativeMailActionMode.Controller(this) { findViewById(R.id.toolbar) }
     }
@@ -245,7 +241,6 @@ open class MessageHomeActivity :
 
     @Suppress("ReturnCount")
     public override fun onCreate(savedInstanceState: Bundle?) {
-        prepareReaderWebViewBackgroundTasks(applicationContext)
         super.onCreate(savedInstanceState)
 
         if (useSplitView()) {
@@ -710,8 +705,8 @@ open class MessageHomeActivity :
     override fun onPostResume() {
         super.onPostResume()
         warmupResumed = true
-        if (readerWarmup == ReaderWarmup.TRIMMED) readerWarmup = ReaderWarmup.PROVIDER
-        if (readerWarmup == ReaderWarmup.PROVIDER) ReaderOpenQaTrace.markContext("provider-home-resumed")
+        if (readerWarmup == ReaderWarmup.TRIMMED) readerWarmup = ReaderWarmup.PENDING
+        if (readerWarmup == ReaderWarmup.PENDING) ReaderOpenQaTrace.markContext("provider-home-resumed")
         observeReaderWarmup()
     }
 
@@ -794,7 +789,7 @@ open class MessageHomeActivity :
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (readerWarmup == ReaderWarmup.PROVIDER) {
+        if (readerWarmup == ReaderWarmup.PENDING) {
             ReaderOpenQaTrace.markContext(if (hasFocus) "provider-home-focused" else "provider-home-unfocused")
         }
         if (hasFocus) observeReaderWarmup() else {
@@ -846,7 +841,7 @@ open class MessageHomeActivity :
     private var lastQaWarmupObstruction: String? = null
 
     private fun blockedWarmup(reason: String): Boolean {
-        if (readerWarmup == ReaderWarmup.PROVIDER && reason != lastQaWarmupObstruction) {
+        if (readerWarmup == ReaderWarmup.PENDING && reason != lastQaWarmupObstruction) {
             ReaderOpenQaTrace.contextTrace()?.let { trace ->
                 lastQaWarmupObstruction = reason
                 trace.mark(reason)
@@ -884,7 +879,6 @@ open class MessageHomeActivity :
         if (!warmupResumed || readerWarmup == ReaderWarmup.DONE || readerWarmup == ReaderWarmup.TRIMMED ||
             displayMode == DisplayMode.MESSAGE_VIEW
         ) return
-        if (readerWarmup == ReaderWarmup.FAILED) readerWarmup = ReaderWarmup.PROVIDER
         observeWarmupDraw()
         queueReaderWarmupIfIdle()
     }
@@ -906,52 +900,23 @@ open class MessageHomeActivity :
                 SwipeSpareReadiness.WAIT_FOR_DRAW -> return
                 SwipeSpareReadiness.READY -> Unit
             }
-        } else if ((readerWarmup != ReaderWarmup.PROVIDER && readerWarmup != ReaderWarmup.SPARE) || !canWarmReader()) return
+        } else if (readerWarmup != ReaderWarmup.PENDING || !canWarmReader()) return
         if (warmupIdleQueued) return
         warmupIdleQueued = true
         lastQaWarmupObstruction = null
-        if (owner == null && readerWarmup == ReaderWarmup.PROVIDER) ReaderOpenQaTrace.markContext("provider-idle-queued")
+        if (owner == null && readerWarmup == ReaderWarmup.PENDING) ReaderOpenQaTrace.markContext("provider-idle-queued")
         Looper.myQueue().addIdleHandler(warmupIdle)
     }
 
     private fun runReaderWarmup() {
-        when (readerWarmup) {
-            ReaderWarmup.PROVIDER -> {
-                readerWarmup = ReaderWarmup.WAITING
-                val cancel = observeReaderWebViewProvider(applicationContext, this) { home, success ->
-                    home.finishProviderWarmup(success)
-                }
-                // Already-ready providers deliver synchronously, before the subscription returns.
-                if (readerWarmup == ReaderWarmup.WAITING) cancelProviderListener = cancel
-            }
-            ReaderWarmup.SPARE -> {
-                readerWarmup = ReaderWarmup.DONE
-                stopObservingReaderWarmup()
-                readerWebViewPool.warm()
-            }
-            else -> Unit
-        }
-    }
-
-    private fun finishProviderWarmup(success: Boolean) {
-        cancelProviderListener = null
-        if (readerWarmup != ReaderWarmup.WAITING || isDestroyed) return
-        if (success) {
-            readerWarmup = ReaderWarmup.SPARE
-            if (warmupObserver != null) window.decorView.post(providerReadyWakeup)
-        } else {
-            // Re-arm only on the next resume, focus gain or list display, never on each pre-draw.
-            stopObservingReaderWarmup()
-            readerWarmup = ReaderWarmup.FAILED
-        }
+        if (readerWarmup != ReaderWarmup.PENDING) return
+        readerWarmup = ReaderWarmup.DONE
+        stopObservingReaderWarmup()
+        readerBodyPool.warm()
     }
 
     private fun stopObservingReaderWarmup() {
         lastQaWarmupObstruction = null
-        cancelProviderListener?.invoke()
-        cancelProviderListener = null
-        if (readerWarmup == ReaderWarmup.WAITING) readerWarmup = ReaderWarmup.PROVIDER
-        window.decorView.removeCallbacks(providerReadyWakeup)
         clearItemAnimationWakeup()
         warmupObserver?.takeIf { it.isAlive }?.let {
             it.removeOnPreDrawListener(warmupPreDraw)
@@ -969,7 +934,7 @@ open class MessageHomeActivity :
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
-            // A provider reply or an already queued idle callback must not recreate a discarded spare.
+            // An already queued idle callback must not recreate a discarded spare.
             stopObservingReaderWarmup()
             readerWarmup = ReaderWarmup.TRIMMED
             ownedReaderPool?.trim()

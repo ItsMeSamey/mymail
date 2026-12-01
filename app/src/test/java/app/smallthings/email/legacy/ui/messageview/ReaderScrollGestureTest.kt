@@ -6,7 +6,7 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.webkit.WebView
+import app.smallthings.email.legacy.view.NativeMessageBodyView
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.recyclerview.widget.RecyclerView
@@ -21,7 +21,7 @@ import org.robolectric.Robolectric
 
 class ReaderScrollGestureTest : RobolectricTest() {
     @Test
-    fun nestedBodyDragKeepsChromiumTouchesWhileHeaderDragBelongsToScrollView() {
+    fun readerScrollViewHandlesVerticalDragsOverHeaderAndNativeBody() {
         Robolectric.buildActivity(Activity::class.java).setup().visible().use { activity ->
             val scroll = page(activity.get())
             activity.get().setContentView(scroll)
@@ -30,7 +30,7 @@ class ReaderScrollGestureTest : RobolectricTest() {
             scroll.scrollTo(0, 60)
             // The body starts 140 pixels below the viewport top after the 60 pixel scroll.
             assertTrue(interceptsDrag(scroll, 110))
-            assertFalse(interceptsDrag(scroll, 190))
+            assertTrue(interceptsDrag(scroll, 190))
         }
     }
 
@@ -103,34 +103,18 @@ class ReaderScrollGestureTest : RobolectricTest() {
         column.addView(View(context), -1, 200)
         // Reader content is nested in multiple containers below the native header.
         column.addView(FrameLayout(context).apply {
-            addView(MeasuredBody(context).apply { id = R.id.message_content }, -1, 1200)
+            addView(NativeMessageBodyView(context).apply { id = R.id.message_content }, -1, 1200)
         }, -1, 1200)
         scroll.addView(column)
         return scroll
     }
 
-    // Robolectric's WebView provider leaves the body at 0x0 even with exact parent specs.
-    // Supply its measured size and let the real containers position, translate and clip it.
-    private class MeasuredBody(context: Context) : WebView(context) {
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            setMeasuredDimension(
-                View.resolveSize(suggestedMinimumWidth, widthMeasureSpec),
-                View.resolveSize(suggestedMinimumHeight, heightMeasureSpec),
-            )
-        }
-    }
-
-    private fun layoutMeasuredBody(scroll: NonLockingScrollView): WebView {
-        val web = scroll.findViewById<WebView>(R.id.message_content)
-        val host = web.parent as FrameLayout
-        assertTrue("Fixture parent must allocate the body", host.width > 0 && host.height > 0)
-        assertTrue("Measured body must fill its parent", web.measuredWidth == host.width && web.measuredHeight == host.height)
-        // This Robolectric provider measures the body but leaves its frame empty after View.layout().
-        // Keep its parent-established origin and install only the measured width and height.
-        web.right = web.left + web.measuredWidth
-        web.bottom = web.top + web.measuredHeight
-        assertTrue("Reader body must have laid-out content", web.width == host.width && web.height == host.height)
-        return web
+    private fun layoutMeasuredBody(scroll: NonLockingScrollView): View {
+        val body = scroll.findViewById<View>(R.id.message_content)
+        val host = body.parent as FrameLayout
+        assertTrue(host.width > 0 && host.height > 0)
+        assertTrue(body.width == host.width && body.height == host.height)
+        return body
     }
 
     private class CountingScroll(context: Context) : NonLockingScrollView(context) {
