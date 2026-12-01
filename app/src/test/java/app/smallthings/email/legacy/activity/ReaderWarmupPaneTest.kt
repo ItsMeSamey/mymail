@@ -118,6 +118,9 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
 
     @Test fun firstSelectedReaderMayClaimOneUnboundIdleShell() = fixture { home, _ ->
         home.setMode(DisplayMode.MESSAGE_LIST)
+        val theme = mock<ThemeManager>()
+        whenever(theme.messageViewThemeResourceId).thenReturn(R.style.Theme_Legacy_Test)
+        loadKoinModules(module { single<ThemeManager> { theme } })
         ReflectionHelpers.setField(home, "search", LocalMessageSearch.createUnifiedSearch(FolderRole.INBOX))
         val inbox = ReflectionHelpers.getField<MessageListFragment>(home, "messageListFragment")
         whenever(inbox.isSearchViewCollapsed()).thenReturn(true)
@@ -129,7 +132,6 @@ class ReaderWarmupPaneTest : LegacyUiRobolectricTest() {
         } finally {
             ReaderOpenQaTrace.observeForQa(null)
         }
-        val theme = org.koin.core.context.GlobalContext.get().get<ThemeManager>()
         val shell = checkNotNull(home.takeIdleReaderShell(theme.messageViewThemeResourceId))
         val elapsedNs = events.getValue("idle-reader-shell-inflate-complete") - events.getValue("idle-reader-shell-inflate-start")
         println("Idle shell retained ${shell.descendants.count() + 1} views, host inflation ${elapsedNs / 1_000_000.0} ms")
