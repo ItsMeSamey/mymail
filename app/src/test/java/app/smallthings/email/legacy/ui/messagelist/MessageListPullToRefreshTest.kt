@@ -22,16 +22,18 @@ import org.junit.Test
 import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 class MessageListPullToRefreshTest : RobolectricTest() {
     @get:Rule val visibleWindow = RobolectricVisibleWindowRule()
 
     @Test
     @Config(sdk = [35], qualifiers = "w360dp-h780dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun emptyMailboxAcceptsAPullStartingOnItsVisibleHint() {
         val host = Robolectric.buildActivity(Activity::class.java)
         val activity = host.get()
-        activity.setTheme(androidx.appcompat.R.style.Theme_AppCompat_Light_NoActionBar)
+        activity.setTheme(R.style.Theme_Email_Light)
         try {
             host.setup().visible()
             activity.setContentView(R.layout.message_list_fragment)
