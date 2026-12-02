@@ -1,8 +1,8 @@
 package app.smallthings.email.legacy.fragment
 
+import app.smallthings.email.core.ui.dialog.NativeSheetInteropFrame
 import android.content.Context
 import android.content.DialogInterface
-import android.content.res.Configuration
 import android.os.Handler
 import android.os.Looper
 import android.view.View
@@ -20,8 +20,6 @@ import smallthingz.ui.components.NativeDeterminateLinearProgress
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.components.NativeStandardIconButtonView
 import smallthingz.ui.geometry.Size
-import smallthingz.ui.input.NativeAndroidInteropHost
-import smallthingz.ui.input.NativeAndroidInteropRequests
 import smallthingz.ui.input.phase.NativeAndroidInteropNode
 import smallthingz.ui.text.NativeTypographyRole
 import smallthingz.ui.text.view.ParagraphView
@@ -82,7 +80,7 @@ class NativeLegacyDialogSheet private constructor(
         if (progress != null) addView(progress, LinearLayout.LayoutParams(-1, -2))
         addView(paragraph, LinearLayout.LayoutParams(-1, -2))
     }
-    private val body = LegacySheetInteropFrame(context, ::rebindEnvironment, ::cancelPendingNativeInput).apply {
+    private val body = NativeSheetInteropFrame(context, ::rebindEnvironment, ::cancelPendingNativeInput).apply {
         addView(content, FrameLayout.LayoutParams(-1, -2))
     }
     private val buttons = buildList {
@@ -99,7 +97,7 @@ class NativeLegacyDialogSheet private constructor(
             onClick = { requestButton(DialogInterface.BUTTON_POSITIVE) },
         ))
     }
-    private val actions = LegacySheetInteropFrame(context, ::rebindEnvironment, ::cancelPendingNativeInput).apply {
+    private val actions = NativeSheetInteropFrame(context, ::rebindEnvironment, ::cancelPendingNativeInput).apply {
         if (buttons.isNotEmpty()) addView(ReverbSheetActionRow(context, buttons),
             FrameLayout.LayoutParams(-1, -2))
     }
@@ -263,43 +261,3 @@ class NativeLegacyDialogSheet private constructor(
 }
 
 /** Both native controls and retained Android descendants use the sheet's existing input owner. */
-private class LegacySheetInteropFrame(
-    context: Context,
-    private val onEnvironmentChanged: () -> Unit,
-    private val onInputInterrupted: () -> Unit,
-) : FrameLayout(context), NativeAndroidInteropHost {
-    override val nativeInteropRequests = NativeAndroidInteropRequests()
-    private var callbacksReady = false
-
-    init { callbacksReady = true }
-
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        if (callbacksReady) onEnvironmentChanged()
-    }
-
-    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
-        super.onWindowFocusChanged(hasWindowFocus)
-        if (callbacksReady && !hasWindowFocus) onInputInterrupted()
-    }
-
-    override fun onWindowVisibilityChanged(visibility: Int) {
-        super.onWindowVisibilityChanged(visibility)
-        if (callbacksReady && visibility != View.VISIBLE && isAttachedToWindow) onInputInterrupted()
-    }
-
-    override fun onVisibilityChanged(changedView: View, visibility: Int) {
-        super.onVisibilityChanged(changedView, visibility)
-        if (callbacksReady && isAttachedToWindow && (visibility != View.VISIBLE || !isShown)) onInputInterrupted()
-    }
-
-    override fun onDetachedFromWindow() {
-        if (callbacksReady) onInputInterrupted()
-        super.onDetachedFromWindow()
-    }
-
-    override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
-        nativeInteropRequests.request(disallowIntercept)
-        super.requestDisallowInterceptTouchEvent(disallowIntercept)
-    }
-}

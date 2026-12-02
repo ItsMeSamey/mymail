@@ -1,7 +1,7 @@
 package app.smallthings.email.feature.mail.message.composer.internal.dialog
 
+import app.smallthings.email.core.ui.dialog.NativeSheetInteropFrame
 import android.content.Context
-import android.content.res.Configuration
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -16,8 +16,6 @@ import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.components.NativeSettingsRow
 import smallthingz.ui.components.NativeStandardIconButtonView
 import smallthingz.ui.geometry.Size
-import smallthingz.ui.input.NativeAndroidInteropHost
-import smallthingz.ui.input.NativeAndroidInteropRequests
 import smallthingz.ui.input.phase.NativeAndroidInteropNode
 import smallthingz.ui.text.NativeTypographyRole
 import smallthingz.ui.text.view.ParagraphView
@@ -63,7 +61,7 @@ internal class SentFolderNotFoundConfirmationDialog(
     private val assignmentGroup = groupRecipe.create(context).apply {
         addRow(assignment, NativeGroupLayout.LayoutParams(-1, -2))
     }
-    private val body = ComposerSheetInteropFrame(context, ::rebindEnvironment, ::cancelPendingNativeInput).apply {
+    private val body = NativeSheetInteropFrame(context, ::rebindEnvironment, ::cancelPendingNativeInput).apply {
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             addView(message, LinearLayout.LayoutParams(-1, -2))
@@ -80,7 +78,7 @@ internal class SentFolderNotFoundConfirmationDialog(
         context, ui.appearance.buttons.destructive, ui.textDensity, ui.fontResolver,
         onClick = { requestAction(onSendAndDeleteClick) },
     )
-    private val actions = ComposerSheetInteropFrame(context, ::rebindEnvironment, ::cancelPendingNativeInput).apply {
+    private val actions = NativeSheetInteropFrame(context, ::rebindEnvironment, ::cancelPendingNativeInput).apply {
         addView(ReverbSheetActionRow(context, listOf(cancel, send)), FrameLayout.LayoutParams(-1, -2))
     }
     private val bodyInput = NativeAndroidInteropNode(body, body.nativeInteropRequests)
@@ -183,43 +181,3 @@ internal class SentFolderNotFoundConfirmationDialog(
 }
 
 /** Ordinary Android descendants participate in the sheet's shared pointer owner. */
-private class ComposerSheetInteropFrame(
-    context: Context,
-    private val onEnvironmentChanged: () -> Unit,
-    private val onInputInterrupted: () -> Unit,
-) : FrameLayout(context), NativeAndroidInteropHost {
-    override val nativeInteropRequests = NativeAndroidInteropRequests()
-    private var callbacksReady = false
-
-    init { callbacksReady = true }
-
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        if (callbacksReady) onEnvironmentChanged()
-    }
-
-    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
-        super.onWindowFocusChanged(hasWindowFocus)
-        if (callbacksReady && !hasWindowFocus) onInputInterrupted()
-    }
-
-    override fun onWindowVisibilityChanged(visibility: Int) {
-        super.onWindowVisibilityChanged(visibility)
-        if (callbacksReady && isAttachedToWindow && visibility != View.VISIBLE) onInputInterrupted()
-    }
-
-    override fun onVisibilityChanged(changedView: View, visibility: Int) {
-        super.onVisibilityChanged(changedView, visibility)
-        if (callbacksReady && isAttachedToWindow && (visibility != View.VISIBLE || !isShown)) onInputInterrupted()
-    }
-
-    override fun onDetachedFromWindow() {
-        if (callbacksReady) onInputInterrupted()
-        super.onDetachedFromWindow()
-    }
-
-    override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
-        nativeInteropRequests.request(disallowIntercept)
-        super.requestDisallowInterceptTouchEvent(disallowIntercept)
-    }
-}

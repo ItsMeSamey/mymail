@@ -1,10 +1,10 @@
 package app.smallthings.email.legacy.ui.compose
 
+import app.smallthings.email.core.ui.dialog.NativeSheetInteropFrame
 import android.app.Dialog
 import android.content.Context
 import android.content.DialogInterface
 import android.content.res.ColorStateList
-import android.content.res.Configuration
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
@@ -21,8 +21,6 @@ import smallthingz.ui.components.NativeIndeterminateLinearProgress
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.components.NativeStandardIconButtonView
 import smallthingz.ui.geometry.Size
-import smallthingz.ui.input.NativeAndroidInteropHost
-import smallthingz.ui.input.NativeAndroidInteropRequests
 import smallthingz.ui.input.phase.NativeAndroidInteropNode
 import smallthingz.ui.interaction.view.readCachedAnimatorDurationScale
 import smallthingz.ui.text.NativeTypographyRole
@@ -87,7 +85,7 @@ internal class NativeComposerPromptSheet private constructor(
             addView(row, LinearLayout.LayoutParams(-1, -2))
         }
     }
-    private val body = ComposerPromptInteropFrame(context, ::rebindEnvironment, ::cancelPendingNativeInput).apply {
+    private val body = NativeSheetInteropFrame(context, ::rebindEnvironment, ::cancelPendingNativeInput).apply {
         addView(column, FrameLayout.LayoutParams(-1, -2))
     }
     private val buttons = actions.map { action ->
@@ -101,7 +99,7 @@ internal class NativeComposerPromptSheet private constructor(
             } },
         ) to action.label
     }
-    private val footer = ComposerPromptInteropFrame(context, ::rebindEnvironment, ::cancelPendingNativeInput).apply {
+    private val footer = NativeSheetInteropFrame(context, ::rebindEnvironment, ::cancelPendingNativeInput).apply {
         if (buttons.isNotEmpty()) addView(ReverbSheetActionRow(context, buttons.map { it.first }),
             FrameLayout.LayoutParams(-1, -2))
     }
@@ -307,46 +305,5 @@ internal class NativeComposerPromptSheet private constructor(
             return NativeComposerPromptSheet(anchor, context.getString(title), parts, actions,
                 false, canCancel, onCancel)
         }
-    }
-}
-
-private class ComposerPromptInteropFrame(
-    context: Context,
-    private val onEnvironmentChanged: () -> Unit,
-    private val onInputInterrupted: () -> Unit,
-) : FrameLayout(context), NativeAndroidInteropHost {
-    override val nativeInteropRequests = NativeAndroidInteropRequests()
-    private var callbacksReady = false
-
-    init { callbacksReady = true }
-
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        if (callbacksReady) onEnvironmentChanged()
-    }
-
-    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
-        super.onWindowFocusChanged(hasWindowFocus)
-        if (callbacksReady && !hasWindowFocus) onInputInterrupted()
-    }
-
-    override fun onWindowVisibilityChanged(visibility: Int) {
-        super.onWindowVisibilityChanged(visibility)
-        if (callbacksReady && visibility != View.VISIBLE && isAttachedToWindow) onInputInterrupted()
-    }
-
-    override fun onVisibilityChanged(changedView: View, visibility: Int) {
-        super.onVisibilityChanged(changedView, visibility)
-        if (callbacksReady && isAttachedToWindow && (visibility != View.VISIBLE || !isShown)) onInputInterrupted()
-    }
-
-    override fun onDetachedFromWindow() {
-        if (callbacksReady) onInputInterrupted()
-        super.onDetachedFromWindow()
-    }
-
-    override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
-        nativeInteropRequests.request(disallowIntercept)
-        super.requestDisallowInterceptTouchEvent(disallowIntercept)
     }
 }
