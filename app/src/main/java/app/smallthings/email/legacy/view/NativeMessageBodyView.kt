@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.view
 
+import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
 import android.content.Context
 import android.net.Uri
 import android.view.MotionEvent
@@ -32,6 +33,16 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
     private var editorActive = false
     private var configured: WebViewConfig? = null
     private var readerProjection: NativeReaderProjection? = null
+    internal var selectedProjectionOwner: ReaderHtmlCache.ProjectionOwner? = null
+
+    internal fun rememberSelectedProjection() {
+        selectedProjectionOwner?.let { readerProjection?.rememberSelected(it) }
+    }
+
+    internal fun forgetSelectedProjection() {
+        selectedProjectionOwner?.let { ReaderHtmlCache.shared.forgetSelectedProjection(it) }
+        selectedProjectionOwner = null
+    }
     private var originalColors = false
     internal var nextSelectedProjectionTrace: ReaderOpenQaTrace.Trace? = null
 
@@ -46,7 +57,10 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
             return reusable
         }
         trace?.mark("selected-renderer-projection-miss")
-        return NativeReaderProjection.capture(context, html, colors, dark, originalColors).also { readerProjection = it }
+        return NativeReaderProjection.capture(context, html, colors, dark, originalColors).also {
+            it.selectedOwner = selectedProjectionOwner
+            readerProjection = it
+        }
     }
 
     private class PressedLayout(val projection: NativeReaderProjection, val config: WebViewConfig) {
@@ -317,6 +331,7 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
         nextSelectedProjectionTrace = null
         pressedLayout = null
         readerProjection = null
+        selectedProjectionOwner = null
         editorRequest = null
         editorActive = false
         previewTicket++

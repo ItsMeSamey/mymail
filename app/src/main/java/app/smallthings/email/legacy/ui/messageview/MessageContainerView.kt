@@ -3,6 +3,10 @@ package app.smallthings.email.legacy.ui.messageview
 import app.smallthings.email.compat.html.cleaner.ReaderEmptyBody
 import android.annotation.SuppressLint
 import android.app.DownloadManager
+import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
+import app.smallthings.email.core.common.mail.Flag
+import app.smallthings.email.legacy.mailstore.LocalMessage
+import app.smallthings.email.core.android.webkit.WebViewConfig
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.res.Configuration
@@ -499,6 +503,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
 
     fun showPictures() {
         if (released || readableOnly) return
+        nativeBody?.forgetSelectedProjection()
         allowSelectedRemoteImages = true
         nativeBody?.showPictures()
         updateHiddenImages(false)
@@ -618,7 +623,29 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             post(presentDocumentFailure)
             return
         }
+        rememberCurrentProjection()
         if (disarmFrame == null && selectedForPresentation()) armFrame?.invoke()
+    }
+
+    private fun rememberCurrentProjection() {
+        if (!released && !extendedPaused && !readableOnly && !allowSelectedRemoteImages && usesHtmlPresentation &&
+            nativeDocumentGeneration == documentGeneration && isAttachedToWindow && selectedForPresentation()
+        ) nativeBody?.rememberSelectedProjection()
+    }
+
+    private fun selectedProjectionOwner(info: MessageViewInfo, html: String, config: WebViewConfig): ReaderHtmlCache.ProjectionOwner? {
+        if (!usesHtmlPresentation || readableOnly || allowSelectedRemoteImages || info.text !== html ||
+            html.length !in ReaderHtmlCache.SELECTED_PROJECTION_MIN..ReaderHtmlCache.SELECTED_PROJECTION_MAX ||
+            info.isMessageIncomplete || info.isSubjectEncrypted || info.cryptoResultAnnotation != null ||
+            !info.attachments.isNullOrEmpty() || !info.extraAttachments.isNullOrEmpty() || !info.extraText.isNullOrEmpty()
+        ) return null
+        val message = info.message as? LocalMessage ?: return null
+        if (message.databaseId <= 0 || message.messagePartId <= 0 || !message.isMimeType("text/html") ||
+            !message.isSet(Flag.X_DOWNLOADED_FULL) || message.isSet(Flag.DELETED) || message.isSet(Flag.DRAFT)
+        ) return null
+        val ref = message.makeMessageReference()
+        return ReaderHtmlCache.ProjectionOwner(message.readerProjectionEpoch, ref.accountId.toString(), ref.folderId,
+            message.databaseId, ref.uid, message.messagePartId, config.textZoom, config.autoFitWidth)
     }
 
     private fun refreshDisplayedContent() {
@@ -643,6 +670,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             if (isCurrent() && !allowSelectedRemoteImages) updateHiddenImages(true)
         }
         val info = checkNotNull(displayedMessage)
+        body.selectedProjectionOwner = selectedProjectionOwner(info, htmlText, config)
         fun finish(error: Throwable?) {
             if (!isCurrent()) return
             releaseColorHeight()
@@ -652,6 +680,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
                 return
             }
             nativeDocumentGeneration = generation
+            rememberCurrentProjection()
             onDocumentReadyForDraw?.invoke()
             armSelectedFrame(body, { isCurrent() && nativeDocumentGeneration == generation }, readerQaTrace)
         }
@@ -663,6 +692,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         fun useReadable() {
             if (!isCurrent() || readableRequested) return
             readableRequested = true
+            body.forgetSelectedProjection()
             readableOnly = true
             if (nativeDocumentGeneration == generation) {
                 pauseFrame()

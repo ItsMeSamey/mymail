@@ -31,6 +31,64 @@ class ReaderHtmlCache internal constructor(
     private var bytes = 0L
     @Volatile private var generation = 0L
 
+    /** Ephemeral only. Database reopening, account removal and application trim invalidate this generation. */
+    @Volatile private var projectionEpoch = 1L
+    private var selectedProjection: StoredProjection? = null
+
+    internal data class ProjectionOwner(
+        val epoch: Long, val account: String, val folder: Long, val id: Long, val uid: String, val rootPart: Long,
+        val zoom: Int, val fit: Boolean,
+    )
+    internal data class ProjectionStyle(
+        val dark: Boolean, val original: Boolean, val background: Int, val ink: Int, val muted: Int,
+        val link: Int, val quote: String, val canvas: String,
+    )
+    internal data class ProjectionResult(val html: String, val tableRowSpan: Boolean)
+    private class StoredProjection(
+        val key: Key, val owner: ProjectionOwner, val style: ProjectionStyle, val result: ProjectionResult,
+        val bytes: Long,
+    )
+
+    fun currentProjectionEpoch(): Long = projectionEpoch
+
+    @Synchronized fun invalidateSelectedProjection() {
+        projectionEpoch++
+        selectedProjection = null
+    }
+
+    @Synchronized internal fun forgetSelectedProjection(owner: ProjectionOwner) {
+        if (selectedProjection?.owner == owner) selectedProjection = null
+    }
+
+    /** Reading a derivative also requires the current authoritative sanitizer entry for these exact source bytes. */
+    @Synchronized internal fun selectedResult(owner: ProjectionOwner, style: ProjectionStyle, source: String): ProjectionResult? {
+        if (owner.epoch != projectionEpoch) return null
+        val stored = selectedProjection?.takeIf { it.owner == owner && it.style == style } ?: return null
+        return stored.result.takeIf { entries.entries.any { it.key == stored.key && it.value.html === source } }
+    }
+
+    /** A committed selected pane may retain the completed pure result under its existing sanitizer entry. */
+    @Synchronized internal fun rememberSelectedResult(
+        owner: ProjectionOwner, style: ProjectionStyle, source: String, result: ProjectionResult,
+    ) {
+        if (owner.epoch != projectionEpoch || selectedProjection?.result === result ||
+            source.length !in SELECTED_PROJECTION_MIN..SELECTED_PROJECTION_MAX ||
+            result.html.length > SELECTED_PROJECTION_OUTPUT_MAX) return
+        val entry = entries.entries.firstOrNull {
+            val id = it.key.identity
+            !it.key.generated && it.value.html === source && id.account == owner.account &&
+                id.folder == owner.folder && id.id == owner.id && id.uid == owner.uid
+        } ?: return
+        val display = policy ?: return
+        val retained = 512L + 2L * (result.html.length + style.quote.length + style.canvas.length +
+            owner.account.length + owner.uid.length)
+        if (retained > 672 * 1024L || bytes + retained > maxBytes - 2L * display.characters) return
+        selectedProjection = StoredProjection(entry.key, owner, style, result, retained)
+    }
+
+    internal val selectedProjectionBytes: Long
+        @Synchronized get() = selectedProjection?.bytes ?: 0L
+
     class Message internal constructor(
         internal val cache: ReaderHtmlCache,
         internal val generation: Long,
@@ -232,9 +290,12 @@ class ReaderHtmlCache internal constructor(
         }
         entries[key] = Entry(html, weight)
         bytes += weight
+        selectedProjection?.let { if (it.key == key || bytes + it.bytes > documentBudget) selectedProjection = null }
         while (entries.size > maxEntries || bytes > documentBudget) {
             val eldest = entries.entries.iterator()
-            bytes -= eldest.next().value.bytes
+            val removed = eldest.next()
+            bytes -= removed.value.bytes
+            if (selectedProjection?.key == removed.key) selectedProjection = null
             eldest.remove()
         }
     }
@@ -242,6 +303,7 @@ class ReaderHtmlCache internal constructor(
     @Synchronized
     fun removeAccount(account: String) {
         generation++
+        invalidateSelectedProjection()
         preparing.clear()
         val iterator = entries.entries.iterator()
         while (iterator.hasNext()) {
@@ -256,11 +318,13 @@ class ReaderHtmlCache internal constructor(
     @Synchronized
     fun clear() {
         generation++
+        if (policy == null) invalidateSelectedProjection()
         discardDocuments()
         policy = null
     }
 
     private fun discardDocuments() {
+        if (policy != null) invalidateSelectedProjection() else selectedProjection = null
         entries.clear()
         preparing.clear()
         bytes = 0
@@ -295,6 +359,9 @@ class ReaderHtmlCache internal constructor(
         @JvmField val shared = ReaderHtmlCache()
         private const val HEX = "0123456789abcdef"
         private const val MAX_SELECTED_FALLBACK_CHARS = 16 * 1024
+        internal const val SELECTED_PROJECTION_MIN = 16 * 1024 + 1
+        internal const val SELECTED_PROJECTION_MAX = 192 * 1024
+        internal const val SELECTED_PROJECTION_OUTPUT_MAX = 320 * 1024
         const val MAX_INPUT_CHARS = 256 * 1024
     }
 }

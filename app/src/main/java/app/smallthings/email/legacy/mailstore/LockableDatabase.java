@@ -1,5 +1,7 @@
 package app.smallthings.email.legacy.mailstore;
 
+import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache;
+
 
 import java.io.File;
 import java.util.LinkedHashMap;
@@ -262,6 +264,7 @@ public class LockableDatabase {
             final SQLiteDatabase database = mDb;
             mDb = null;
             if (database != null) {
+                ReaderHtmlCache.shared.invalidateSelectedProjection();
                 database.close();
             }
         } finally {
@@ -299,6 +302,9 @@ public class LockableDatabase {
     }
 
     private void doOpenOrCreateDb(final File databaseFile) {
+        if (mDb != null) {
+            ReaderHtmlCache.shared.invalidateSelectedProjection();
+        }
         mDb = context.openOrCreateDatabase(databaseFile.getName(), Context.MODE_PRIVATE, null, db -> {
             // Leave an unreadable database intact; callers can report the failure without deleting mail.
         });
@@ -345,6 +351,7 @@ public class LockableDatabase {
     private void delete(final boolean recreate) {
         lockWrite();
         try {
+            ReaderHtmlCache.shared.invalidateSelectedProjection();
             try {
                 mDb.close();
             } catch (Exception e) {

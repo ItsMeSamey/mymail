@@ -1,5 +1,7 @@
 package app.smallthings.email.legacy.mailstore;
 
+import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache;
+
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -31,6 +33,10 @@ import app.smallthings.email.feature.mail.message.list.LocalMessageUidPrefixProv
 
 
 public class LocalMessage extends MimeMessage {
+    // Captured when this local message is materialized, before its selected MIME is extracted.
+    private final long readerProjectionEpoch = ReaderHtmlCache.shared.currentProjectionEpoch();
+    public long getReaderProjectionEpoch() { return readerProjectionEpoch; }
+
     private static final String TAG = "LocalMessage";
 
     private final LocalStore localStore;

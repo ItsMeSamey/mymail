@@ -1,6 +1,7 @@
 package app.smallthings.email.legacy.view
 
 import android.content.Context
+import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
 import app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot
 import org.smallthingz.blitz.MailDom
 import org.smallthingz.blitz.UnsupportedDocumentException
@@ -23,6 +24,16 @@ internal class NativeReaderProjection(
 
     private var requiresExtendedTable = false
     private var resolved: String? = null
+    internal var selectedOwner: ReaderHtmlCache.ProjectionOwner? = null
+    // Volatile publication lets an attached, owned UI pane remember without waiting on a worker.
+    private class Completed(val owner: ReaderHtmlCache.ProjectionOwner, val key: ReaderHtmlCache.ProjectionStyle,
+        val result: ReaderHtmlCache.ProjectionResult)
+    @Volatile private var completed: Completed? = null
+
+    internal fun rememberSelected(owner: ReaderHtmlCache.ProjectionOwner) {
+        val value = completed ?: return
+        if (value.owner == owner) ReaderHtmlCache.shared.rememberSelectedResult(owner, value.key, source, value.result)
+    }
 
     @Synchronized fun compactSource(): String {
         val html = layoutSource()
@@ -39,11 +50,27 @@ internal class NativeReaderProjection(
             } else ""
             surface + NativeMessageHtmlTheme.readerCanvas(colors, dark && !generated)
         }
+        val owner = selectedOwner?.takeUnless { generated }
+        val style = owner?.let { ReaderHtmlCache.ProjectionStyle(dark, originalColors, colors.background,
+            colors.onSurface, colors.onSurfaceVariant, colors.primary, quoteVariable, canvas) }
+        if (owner != null && style != null) {
+            ReaderHtmlCache.shared.selectedResult(owner, style, source)?.let { cached ->
+                requiresExtendedTable = cached.tableRowSpan
+                resolved = cached.html
+                completed = Completed(owner, style, cached)
+                return cached.html
+            }
+        }
         val authored = if (generated) source else AuthoredNewsletterTheme.project(
             source, dark, colors.background, colors.onSurface, colors.onSurfaceVariant, colors.primary, originalColors,
         ) { elements -> requiresExtendedTable = MailDom.hasUnsupportedTableRows(elements) }
         return MessageHtmlThemeSlot.projectReader(authored, canvas) {
             if (originalColors) NativeMessageHtmlTheme.originalGeneratedCss else NativeMessageHtmlTheme.css(colors, quoteVariable, dark)
-        }.also { resolved = it }
+        }.also { html ->
+            resolved = html
+            if (owner != null && style != null && html.length <= ReaderHtmlCache.SELECTED_PROJECTION_OUTPUT_MAX) {
+                completed = Completed(owner, style, ReaderHtmlCache.ProjectionResult(html, requiresExtendedTable))
+            }
+        }
     }
 }
