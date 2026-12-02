@@ -24,7 +24,7 @@ Some classes retain a historical `package` declaration after moving. Android use
 
 Use `./gradlew :app:assembleFossDebug` to build the debug APK, `./gradlew :app:testFossDebugUnitTest` to run host tests, and `./gradlew projects` to inspect the project graph. Add `-PunsignedDebug=true` when the APK will be signed outside the build machine.
 
-The [QA preparation tool](../../tools/qa/prepare.py) materializes synthetic visual and reader fixtures in a separate checkout.
+The [QA worktree guide](../../tools/qa/README.md) covers isolated native instrumentation and historical fixture replay.
 
 The host suite runs one test worker at a time and recycles it after 10 classes so Robolectric releases its temporary Android data. Its platform-permission tests cover API 32 through the newest Android version supported by the pinned Robolectric release.
 
