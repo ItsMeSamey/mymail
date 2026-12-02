@@ -4,12 +4,14 @@ import com.android.build.api.variant.FilterConfiguration
 import com.android.zipflinger.Entry
 import com.android.zipflinger.ZipArchive
 import com.android.zipflinger.ZipSource
+import java.io.ByteArrayOutputStream
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.ArrayDeque
 import java.util.TreeMap
 import java.util.zip.ZipEntry
 import javax.inject.Inject
+import javax.xml.parsers.DocumentBuilderFactory
 
 plugins {
     alias(libs.plugins.android.application)
@@ -31,6 +33,17 @@ abstract class CompressDeliveryApks : DefaultTask() {
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val zipalign: RegularFileProperty
 
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val aapt2: RegularFileProperty
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val appTextResources: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val textSymbols: DirectoryProperty
+
     @get:Classpath
     abstract val archiveTools: ConfigurableFileCollection
 
@@ -46,13 +59,75 @@ abstract class CompressDeliveryApks : DefaultTask() {
     @get:Inject
     abstract val processes: ExecOperations
 
-    private fun orderResourcesForAlignment(input: Path, output: Path) {
+    private fun translatedLabels(): Set<String> {
+        val parser = DocumentBuilderFactory.newInstance().apply {
+            setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+        }.newDocumentBuilder()
+        return buildSet {
+            for (file in appTextResources.files) {
+                val children = parser.parse(file).documentElement.childNodes
+                for (index in 0 until children.length) {
+                    val label = children.item(index) as? org.w3c.dom.Element ?: continue
+                    if (label.tagName in setOf("string", "plurals") && label.getAttribute("translatable") != "false") {
+                        add("${label.tagName}/${label.getAttribute("name")}")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun dumpResources(vararg args: Any): String {
+        val stdout = ByteArrayOutputStream()
+        processes.exec {
+            commandLine(aapt2.get().asFile, "dump", *args)
+            standardOutput = stdout
+        }
+        return stdout.toString(Charsets.UTF_8.name())
+    }
+
+    private fun optimizeLabels(input: Path, scratch: Path, labels: Set<String>): Path {
+        val table = dumpResources("resources", "--no-values", input.toFile())
+        val symbols = textSymbols.file("${input.fileName}.txt").get().asFile
+        symbols.parentFile.mkdirs()
+        symbols.writeText(table)
+        if (dumpResources("overlayable", input.toFile()).isNotBlank()) return input
+        val manifest = dumpResources("xmltree", input.toFile(), "--file", "AndroidManifest.xml")
+        val exposed = Regex("@(0x[0-9a-fA-F]+)").findAll(manifest).map { it.groupValues[1] }.toSet()
+        val keep = mutableListOf<String>()
+        var selected = 0
+        for (line in table.lineSequence().filter { it.startsWith("    resource ") }) {
+            val fields = line.trim().split(Regex("""\s+"""), limit = 4)
+            check(fields.size >= 3) { "Unexpected AAPT2 resource: $line" }
+            val id = fields[1]
+            val name = fields[2]
+            if (name in labels && id !in exposed && fields.size == 3) selected++ else keep += "$name#no_collapse"
+        }
+        if (selected == 0) return input
+        val config = scratch.resolve("text.cfg").toFile()
+        config.writeText(keep.joinToString("\n", postfix = "\n"))
+        val optimized = scratch.resolve("text.apk")
+        processes.exec {
+            commandLine(aapt2.get().asFile, "optimize", "--collapse-resource-names", "--deduplicate-entry-values",
+                "--resources-config-path", config, "-o", optimized.toFile(), input.toFile())
+        }
+        return optimized
+    }
+
+    private fun orderResourcesForAlignment(input: Path, output: Path, resourceApk: Path) {
         val source = ZipSource(input)
+        val afterTable = ZipSource(input)
+        val table = ZipSource(resourceApk)
+        val tableName = "resources.arsc"
+        table.select(tableName, tableName)
+        var section = source
+        fun select(name: String) {
+            if (name == tableName) section = afterTable else section.select(name, name)
+        }
         val original = source.entries().values.sortedBy { it.payloadLocation.first }
         val resources = TreeMap<Long, ArrayDeque<Entry>>()
         fun isMovable(entry: Entry) = entry.compressionFlag.toInt() == ZipEntry.DEFLATED && entry.name.startsWith("res/")
         fun header(entry: Entry) = 30L + entry.name.toByteArray(Charsets.UTF_8).size
-        fun size(entry: Entry) = header(entry) + entry.compressedSize
+        fun size(entry: Entry) = header(entry) + (if (entry.name == tableName) table.entries().getValue(tableName) else entry).compressedSize
         for (entry in original.filter(::isMovable)) {
             resources.getOrPut(size(entry)) { ArrayDeque() }.addLast(entry)
         }
@@ -82,18 +157,20 @@ abstract class CompressDeliveryApks : DefaultTask() {
                 while (true) {
                     val length = resources.floorKey(gap.toLong()) ?: break
                     val resource = takeResource(length)
-                    source.select(resource.name, resource.name)
+                    select(resource.name)
                     moved.add(resource.name)
                     offset += length
                     gap -= length.toInt()
                 }
             }
-            source.select(entry.name, entry.name)
+            select(entry.name)
             offset += size(entry) + Math.floorMod(-offset - header(entry), alignment)
         }
         ZipArchive(output).use { archive ->
             archive.setComment(source.comment)
             archive.add(source)
+            archive.add(table)
+            archive.add(afterTable)
         }
     }
 
@@ -105,6 +182,7 @@ abstract class CompressDeliveryApks : DefaultTask() {
             into(outputApks)
             exclude("**/*.apk", "output-metadata.json")
         }
+        val labels = translatedLabels()
         val align = zipalign.get().asFile
         transform.submit(this) { artifact ->
             val input = artifact.path.toFile()
@@ -114,11 +192,11 @@ abstract class CompressDeliveryApks : DefaultTask() {
             val scratch = Files.createTempDirectory(temporaryDir.toPath(), "delivery-")
             val ordered = scratch.resolve("ordered.apk")
             try {
-                orderResourcesForAlignment(input.toPath(), ordered)
+                val compact = optimizeLabels(input.toPath(), scratch, labels)
+                orderResourcesForAlignment(input.toPath(), ordered, compact)
                 processes.exec { commandLine(align, "-z", "-P", "16", "4", ordered.toFile(), output) }
             } finally {
-                Files.deleteIfExists(ordered)
-                Files.deleteIfExists(scratch)
+                scratch.toFile().deleteRecursively()
             }
             processes.exec { commandLine(align, "-c", "-P", "16", "4", output) }
             output
@@ -417,8 +495,14 @@ androidComponents {
         val executableName = if (System.getProperty("os.name").startsWith("Windows")) "zipalign.exe" else "zipalign"
         val toolPath = "build-tools/${android.buildToolsVersion}/$executableName"
         val alignTool = sdkComponents.sdkDirectory.map { it.file(toolPath) }
+        val aaptName = if (System.getProperty("os.name").startsWith("Windows")) "aapt2.exe" else "aapt2"
+        val aaptPath = "build-tools/${android.buildToolsVersion}/$aaptName"
+        val resourceTool = sdkComponents.sdkDirectory.map { it.file(aaptPath) }
         val compress = tasks.register<CompressDeliveryApks>(variant.computeTaskName("compress", "Apks")) {
             zipalign.set(alignTool)
+            aapt2.set(resourceTool)
+            appTextResources.from(fileTree("src/main/res/values") { include("*.xml") })
+            textSymbols.set(layout.buildDirectory.dir("outputs/private-text-symbols/${variant.name}"))
             archiveTools.from(ZipSource::class.java.protectionDomain.codeSource.location.toURI())
         }
         val request = variant.artifacts.use(compress)

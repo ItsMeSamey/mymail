@@ -4,6 +4,7 @@
 import argparse
 import hashlib
 import json
+import runpy
 import struct
 from pathlib import Path
 import zipfile
@@ -71,19 +72,30 @@ def compare(source, result):
             "compress_type", "date_time", "CRC", "file_size", "create_system", "create_version",
             "extract_version", "internal_attr", "external_attr", "extra", "comment",
         )
+        resource_table = None
         for name, original in originals.items():
             packed = outputs[name]
-            if any(getattr(original, key) != getattr(packed, key) for key in attributes):
+            if name == "resources.arsc" and before.read(original) != after.read(packed):
+                resource_table = runpy.run_path(str(Path(__file__).with_name("verify-private-text-resources.py")))["verify"](
+                    before.read(original), after.read(packed), before.read("AndroidManifest.xml"),
+                )
+                if packed.file_size > original.file_size or packed.compress_type != zipfile.ZIP_STORED:
+                    raise ValueError("Resource table must shrink and remain directly mappable")
+                checked = set(attributes) - {"CRC", "file_size"}
+            else:
+                checked = attributes
+            if any(getattr(original, key) != getattr(packed, key) for key in checked):
                 raise ValueError(f"APK entry metadata changed: {name}")
             # SDK Zopfli marks deflated streams as maximum compression. Preserve all other flags.
             allowed_flags = {original.flag_bits}
             if original.compress_type == zipfile.ZIP_DEFLATED:
                 allowed_flags.add((original.flag_bits & ~6) | 2)
-            if packed.flag_bits not in allowed_flags or before.read(original) != after.read(packed):
+            if packed.flag_bits not in allowed_flags or (name != "resources.arsc" and before.read(original) != after.read(packed)):
                 raise ValueError(f"APK entry flags or payload changed: {name}")
         count = len(originals)
     return {
         "entries": count,
+        "resourceTable": resource_table,
         "inputBytes": source.stat().st_size,
         "outputBytes": result.stat().st_size,
         "bytesSaved": source.stat().st_size - result.stat().st_size,
