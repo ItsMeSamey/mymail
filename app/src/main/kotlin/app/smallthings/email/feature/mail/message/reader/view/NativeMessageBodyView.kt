@@ -235,12 +235,19 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
         configure(config.useDarkMode, config.textZoom)
     }
 
-    fun displayPreview(html: String, pressedPlain: Boolean = false, ready: () -> Unit) {
+    fun displayPreview(html: String, pressedPlain: Boolean = false, ready: () -> Unit) =
+        displayPreparedPreview(html, null, pressedPlain, ready)
+
+    internal fun displayPreparedPreview(html: String, prepared: NativeReaderProjection?, pressedPlain: Boolean = false,
+        ready: () -> Unit,
+    ) {
         retire()
+        readerProjection = prepared
         val ticket = previewTicket
         hasPreview = true
         setOnTouchListener { _, _ -> true }
         val projection = projectionFor(html)
+        if (projection === prepared) ReaderOpenQaTrace.markContext("swipe-projection-hit")
         val config = configured
         val pressed = if (pressedPlain && config != null && html.length <= 16384) PressedLayout(projection, config) else null
         pressedLayout = pressed

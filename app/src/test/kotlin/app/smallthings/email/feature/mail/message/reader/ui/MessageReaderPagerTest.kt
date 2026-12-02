@@ -261,6 +261,19 @@ class MessageReaderPagerTest {
     }
 
     @Test
+    fun losingReaderOwnershipCancelsBothAdjacentReads() {
+        val jobs = mutableListOf<Job>()
+        val preparation = ReaderPagePreparation { Job().also(jobs::add) }
+        val sources = listOf(2L, 1L).map { ReaderPagePreparation.Source(page(it).reference, it, 1) }
+        preparation.prepareNeighbors(sources) { false }
+        preparation.prepareNeighbors(sources) { false }
+        assertEquals(2, jobs.size)
+        preparation.clear()
+        assertTrue(jobs.all { it.isCancelled })
+        assertTrue(sources.none(preparation::owns))
+    }
+
+    @Test
     fun freshTapImmediatelyUsesThePublishedOrderWithTheSelectedRealIdAndBothNeighbors() = runTest {
         val rows = (1L..4096L).map { page(it) }
         val mailbox = MessageReaderMailbox(rows)

@@ -8,6 +8,11 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.core.view.MenuHost
 import androidx.fragment.app.Fragment
+import app.smallthings.email.core.ui.theme.api.nativeColorScheme
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
+import app.smallthings.email.legacy.view.NativeReaderProjection
+import androidx.lifecycle.ViewModelProvider
+import kotlinx.coroutines.withContext
 import app.smallthings.email.legacy.activity.MessageHomeActivity
 import androidx.lifecycle.Observer
 import androidx.lifecycle.lifecycleScope
@@ -56,6 +61,7 @@ class MessageViewContainerFragment : Fragment() {
                 interruptIdleNextPreview(keepSubmitted = false)
                 keepSwipeTarget(null)
                 documentPreparation.clear()
+                neighborProjections.clear()
                 preparedImagePolicy = null
                 if (isAdded) {
                     childFragmentManager.fragments.filterIsInstance<MessageViewFragment>()
@@ -77,13 +83,48 @@ class MessageViewContainerFragment : Fragment() {
 
     private var initialRead: Pair<MessageReference, InitialRead>? = null
     private var preparedImagePolicy: PreparedReaderImagePolicy? = null
-    private val documentPreparation = ReaderPagePreparation { source ->
-        viewLifecycleOwner.lifecycleScope.launch {
-            var policy: PreparedReaderImagePolicy? = null
-            loaderFactory.prepareLocalReaderDocument(source.reference, source.generation, source.databaseId) { policy = it }
-            if (this.isActive) policy?.let(::publishOwnedPreparedImagePolicy)
+    private val documentPreparation = ReaderPagePreparation(::startPageDocument)
+    private val projectionWorker = Dispatchers.Default.limitedParallelism(1)
+    private val neighborProjections = mutableMapOf<ReaderPagePreparation.Source, NativeReaderProjection>()
+
+    private fun startPageDocument(source: ReaderPagePreparation.Source): Job = viewLifecycleOwner.lifecycleScope.launch {
+        var policy: PreparedReaderImagePolicy? = null
+        var html: String? = null
+        val capture: (String, PreparedReaderImagePolicy) -> Unit = { text, _ -> html = text }
+        loaderFactory.prepareLocalReaderDocument(source.reference, source.generation, source.databaseId,
+            includePlainText = true, onPressedHtml = capture, onPressedPlain = capture, onImagePolicy = { policy = it })
+        policy?.let(::publishOwnedPreparedImagePolicy)
+        val input = html ?: return@launch
+        val root = view ?: return@launch
+        if (!documentPreparation.owns(source) || swipeReference != null || messageViewFragment?.bodyPresented != true) return@launch
+        val colors = root.context.nativeColorScheme()
+        val dark = root.context.nativeThemeIsDark()
+        val quote = "--${root.context.packageName.replace('.', '-')}__blockquote-default-border-color"
+        val original = ViewModelProvider(requireActivity())[ReaderColorChoices::class.java].usesOriginal(source.reference)
+        val projection = NativeReaderProjection(input, colors, dark, quote, original)
+        val accepted = withContext(projectionWorker) {
+            try {
+                projection.layoutSource().length <= 48 * 1024
+            } catch (_: RuntimeException) {
+                false
+            } catch (_: LinkageError) {
+                false
+            }
+        }
+        if (accepted && view === root && source.reference != messageReference && documentPreparation.owns(source) &&
+            source.generation == ReaderHtmlCache.shared.currentGeneration()) {
+            if (source !in neighborProjections && neighborProjections.size == 2) {
+                neighborProjections.remove(neighborProjections.keys.first())
+            }
+            neighborProjections[source] = projection
         }
     }
+
+    internal fun neighborProjection(reference: MessageReference, html: String): NativeReaderProjection? {
+        val source = readerDocumentSource(reference) ?: return null
+        return neighborProjections[source]?.takeIf { it.source === html }
+    }
+
     private var tracedSelection: Pair<MessageReference, ReaderOpenQaTrace.Trace>? = null
 
     internal fun traceFor(reference: MessageReference): ReaderOpenQaTrace.Trace? =
@@ -357,6 +398,8 @@ class MessageViewContainerFragment : Fragment() {
         return idleNextPage.also { idleNextPage = null }
     }
 
+    private var lastNavigationOffset = 1
+
     private fun idleNeighbor(): MessageReaderPage? {
         val info = currentMessageList ?: return null
         val index = viewPager.currentItem
@@ -386,10 +429,11 @@ class MessageViewContainerFragment : Fragment() {
         // At a list boundary the sole direction still requires the full local document check.
         if (previous == null) return next?.takeUnless { hasBody(it) == false }
         if (next == null) return previous.takeUnless { hasBody(it) == false }
-        // Inside the list, wait for existing envelope evidence. Two possible bodies belong to the gesture.
+        // Give the single spare renderer to the last navigation direction when both bodies qualify.
         val left = hasBody(previous)
         val right = hasBody(next)
         return when {
+            left == true && right == true -> if (lastNavigationOffset > 0) next else previous
             left == true && right == false -> previous
             right == true && left == false -> next
             else -> null
@@ -480,10 +524,13 @@ class MessageViewContainerFragment : Fragment() {
         // remains the only owner of crypto, downloads, WebView dispatch and mark-as-read.
         if (viewPager.offscreenPageLimit != 1) viewPager.offscreenPageLimit = 1
         (activity as? app.smallthings.email.legacy.activity.MessageHomeActivity)?.requestReaderSwipeSpare(this)
-        val next = adapter.getMessageReference(viewPager.currentItem + 1) ?: return
-        if (next.accountId == reference.accountId && next.folderId == reference.folderId) {
-            readerDocumentSource(next)?.let { preparePageDocument(it) }
-        }
+        val position = viewPager.currentItem
+        val neighbors = listOf(position + lastNavigationOffset, position - lastNavigationOffset)
+            .mapNotNull(adapter::getMessageReference)
+            .filter { it.accountId == reference.accountId && it.folderId == reference.folderId && !opensAsPlainText(it) }
+            .mapNotNull(::readerDocumentSource)
+        neighborProjections.keys.retainAll(neighbors.toSet())
+        documentPreparation.prepareNeighbors(neighbors) { fragmentListener.listOwnsPressedDocument(it.reference) }
     }
 
     override fun onDestroy() {
@@ -754,6 +801,7 @@ class MessageViewContainerFragment : Fragment() {
         interruptIdleNextPreview(keepSubmitted = false)
         keepSwipeTarget(null)
         documentPreparation.clear()
+        neighborProjections.clear()
         preparedImagePolicy = null
         retireSelectedPreparation()
         super.onStop()
@@ -763,6 +811,7 @@ class MessageViewContainerFragment : Fragment() {
         interruptIdleNextPreview(keepSubmitted = false)
         keepSwipeTarget(null)
         documentPreparation.clear()
+        neighborProjections.clear()
         preparedImagePolicy = null
         retireSelectedPreparation()
         pager?.close()
@@ -819,10 +868,8 @@ class MessageViewContainerFragment : Fragment() {
             replacingPages = false
         }
         restoredPage = null
-        setActiveMessage(position)
-        if (messageViewFragment?.bodyPresented == true) {
-            (activity as? app.smallthings.email.legacy.activity.MessageHomeActivity)?.requestReaderSwipeSpare(this)
-        }
+        setActiveMessage(position, pagerIdle = viewPager.scrollState == ViewPager2.SCROLL_STATE_IDLE)
+        if (messageViewFragment?.bodyPresented == true) prepareNextInFolder(messageReference)
         initialTrace?.mark("pager-initial-publication-complete")
     }
 
@@ -836,11 +883,12 @@ class MessageViewContainerFragment : Fragment() {
         }
         if (swipeReference != newMessageReference) keepSwipeTarget(null)
         documentPreparation.keepOnly(newMessageReference) { source ->
-            // A drag can settle back on its origin. The independent next-message read still belongs to it.
+            // A drag can settle back on its origin. Current adjacent reads still belong to that page.
             // A pending list reconciliation can change adjacency, including for a retained unread-filter page.
             pagerIdle && newMessageReference == activeMessageReference &&
                 currentMessageList?.let { pager?.hasApplied(it.readerMailbox) } == true &&
-                adapter.getMessageReference(position + 1) == source.reference && readerDocumentSource(source.reference) == source
+                (adapter.getMessageReference(position + 1) == source.reference ||
+                    adapter.getMessageReference(position - 1) == source.reference) && readerDocumentSource(source.reference) == source
         }
         if (newMessageReference == activeMessageReference) {
             // If the position of current message changes (e.g. because messages were added or removed from the list),
@@ -850,6 +898,12 @@ class MessageViewContainerFragment : Fragment() {
 
         messageViewFragment?.cancelPendingReaderStart()
         if (selectedPreparation?.first != newMessageReference) retireSelectedPreparation()
+        activeMessageReference?.let { previous ->
+            val previousPosition = adapter.mailbox.positionOf(previous)
+            if (previousPosition >= 0 && previousPosition != position) {
+                lastNavigationOffset = if (position > previousPosition) 1 else -1
+            }
+        }
         messageReference = newMessageReference
         activeMessageReference = newMessageReference
         pager?.select(newMessageReference)
@@ -981,49 +1035,58 @@ internal class ReaderPagePreparation(private val start: (Source) -> Job) {
     data class Source(val reference: MessageReference, val databaseId: Long, val generation: Long)
 
     private class Pending(val source: Source, val job: Job, var swipeOwned: Boolean)
-    private var pending: Pending? = null
+    private val pending = mutableMapOf<Source, Pending>()
 
-    fun owns(source: Source): Boolean = pending?.source == source
+    fun owns(source: Source): Boolean = source in pending
 
     fun prioritizeSwipeRenderer(source: Source) {
-        // Passive admission is narrower than advisory preparation. Keep useful work for the same source.
-        if (!owns(source)) clear()
+        discardUnless { it.source == source }
+    }
+
+    fun prepareNeighbors(sources: List<Source>, listOwnsDocument: (Source) -> Boolean) {
+        discardUnless { it.source in sources }
+        for (source in sources) admit(source, listOwnsDocument(source), swipeOwned = false)
     }
 
     fun prepare(source: Source, listOwnsDocument: Boolean = false, swipeOwned: Boolean = false) {
-        val previous = pending
-        if (previous?.source == source) {
+        prioritizeSwipeRenderer(source)
+        admit(source, listOwnsDocument, swipeOwned)
+    }
+
+    private fun admit(source: Source, listOwnsDocument: Boolean, swipeOwned: Boolean) {
+        val previous = pending[source]
+        if (previous != null) {
             if (!swipeOwned) previous.swipeOwned = false
-            return
+        } else if (!listOwnsDocument) {
+            pending[source] = Pending(source, start(source), swipeOwned)
         }
-        clear()
-        if (!listOwnsDocument) pending = Pending(source, start(source), swipeOwned)
     }
 
     fun keepOnly(reference: MessageReference, keepLookahead: (Source) -> Boolean = { false }) {
-        val previous = pending ?: return
-        if (previous.source.reference == reference) {
-            previous.swipeOwned = false
-        } else if (previous.swipeOwned || !keepLookahead(previous.source)) {
-            clear()
-        }
+        discardUnless { it.source.reference == reference || (!it.swipeOwned && keepLookahead(it.source)) }
+        pending.values.firstOrNull { it.source.reference == reference }?.swipeOwned = false
     }
 
     fun keepCurrentSource(current: (MessageReference) -> Source?) {
-        val previous = pending ?: return
-        if (current(previous.source.reference) != previous.source) clear()
+        discardUnless { current(it.source.reference) == it.source }
     }
 
     fun retireSwipe(reference: MessageReference) {
-        val previous = pending ?: return
-        if (previous.swipeOwned && previous.source.reference == reference) clear()
+        discardUnless { !it.swipeOwned || it.source.reference != reference }
     }
 
-    fun clear() {
-        val previous = pending
-        pending = null
-        previous?.job?.cancel()
+    private fun discardUnless(keep: (Pending) -> Boolean) {
+        val iterator = pending.values.iterator()
+        while (iterator.hasNext()) {
+            val previous = iterator.next()
+            if (!keep(previous)) {
+                iterator.remove()
+                previous.job.cancel()
+            }
+        }
     }
+
+    fun clear() = discardUnless { false }
 }
 
 /**

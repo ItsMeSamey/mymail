@@ -1903,7 +1903,15 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
                         whenever(otherPage.idleEnvelopeHasBody(otherRow)).thenReturn(null)
                         assertNoForecast("An unknown opposite envelope is still a possible swipe")
                         whenever(otherPage.idleEnvelopeHasBody(otherRow)).thenReturn(true)
-                        assertNoForecast("Two complete local neighbors must wait for the user's direction")
+                        // Two valid bodies share one spare. Predict the last navigation direction.
+                        for (direction in listOf(-1, 1)) {
+                            ReflectionHelpers.setField(container, "lastNavigationOffset", direction)
+                            val chosen = ReflectionHelpers.callInstanceMethod<MessageReaderPage>(container, "idleNeighbor")
+                            assertEquals(pages[1 + direction], chosen)
+                        }
+                        container.requestIdleNextPreview()
+                        assertNotNull(ReflectionHelpers.getField<Any?>(container, "pendingPreviewLayout"))
+                        container.interruptIdleNextPreview(keepSubmitted = false)
                         whenever(otherPage.idleEnvelopeHasBody(otherRow)).thenReturn(false)
                         ReflectionHelpers.setField(page, "pendingEnvelopeHasBody", false)
                         assertNoForecast("Two envelope-only neighbors do not issue a body read")

@@ -50,6 +50,30 @@ class NativeReaderProjectionTest : RobolectricTest() {
         }
     }
 
+    @Test fun bothAdjacentSourcesReuseTheirPreparedProjectionOnlyForTheSamePaletteAndSource() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { activity ->
+            val context = activity.get()
+            val colors = context.nativeColorScheme()
+            val renderer = NativeMessageBodyView(context)
+            renderer.configure(WebViewConfig(false, true, 100))
+            val neighbors = listOf("previous", "next").map { name ->
+                val source = "<html><head></head><body>$name</body></html>"
+                NativeReaderProjection.capture(context, source, colors, false, false)
+            }
+            for (neighbor in neighbors.reversed()) {
+                val ready = neighbor.layoutSource()
+                renderer.displayPreparedPreview(neighbor.source, neighbor) {}
+                assertThat(workerSource(renderer)).isSameInstanceAs(ready)
+            }
+            renderer.displayPreparedPreview(neighbors.first().source, neighbors.last()) {}
+            assertThat(workerSource(renderer)).contains("previous")
+            renderer.configure(WebViewConfig(true, true, 100))
+            renderer.displayPreparedPreview(neighbors.first().source, neighbors.first()) {}
+            assertThat(workerSource(renderer) === neighbors.first().layoutSource()).isFalse()
+            renderer.retire()
+        }
+    }
+
     @Test fun authoredPanelRulesSurviveProjectionAndEditorKeepsItsOwnFormatting() {
         Robolectric.buildActivity(Activity::class.java).setup().use { activity ->
             val panel = "<td bgcolor='#193955' style='padding:24px;color:white'>Gate 7</td>"

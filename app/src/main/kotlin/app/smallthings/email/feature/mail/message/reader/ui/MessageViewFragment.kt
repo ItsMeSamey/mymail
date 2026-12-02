@@ -817,7 +817,8 @@ class MessageViewFragment :
                         return@present
                     }
                     val renderer = pool.acquireReady(slot.context) ?: run { decline(); return@present }
-                    val body = SwipeDocumentPresentation(pool, renderer, slot, messageTopView.originalColors)
+                    val body = SwipeDocumentPresentation(pool, renderer, slot, messageTopView.originalColors,
+                        (parentFragment as? MessageViewContainerFragment)?.neighborProjection(messageReference, doc.html))
                     work.body = body
                     work.policy = policy
                     work.html = doc.html
@@ -1062,7 +1063,8 @@ class MessageViewFragment :
                 }
                 document.imagePolicy?.let(container::publishPreparedImagePolicy)
                 val renderer = pool.acquireReady(slot.context) ?: run { decline(); return }
-                val body = SwipeDocumentPresentation(pool, renderer, slot, messageTopView.originalColors)
+                val body = SwipeDocumentPresentation(pool, renderer, slot, messageTopView.originalColors,
+                    container.neighborProjection(reference, document.html))
                 passiveBody = body
                 passiveOwner = PassiveOwner(row, generation, document.messagePartId, document.imagePolicy, document.bodyStamp)
                 try {

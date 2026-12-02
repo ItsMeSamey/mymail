@@ -6,6 +6,7 @@ import android.view.View
 import android.widget.FrameLayout
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.messagelist.MessageListItem
+import app.smallthings.email.legacy.view.NativeReaderProjection
 import app.smallthings.email.legacy.view.NativeMessageBodyView
 import app.smallthings.email.legacy.view.WebViewConfigProvider
 
@@ -45,6 +46,7 @@ internal class SwipeDocumentPresentation(
     private val renderer: NativeMessageBodyView,
     private val slot: FrameLayout,
     private val originalColors: Boolean = false,
+    private val projection: NativeReaderProjection? = null,
 ) {
     private var released = false
     private var nativeFeedbackShown = false
@@ -127,7 +129,7 @@ internal class SwipeDocumentPresentation(
         renderer.isFocusable = false
         renderer.isLongClickable = false
         slot.addView(renderer, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, height))
-        renderer.displayPreview(document) committed@{
+        renderer.displayPreparedPreview(document, projection) committed@{
             if (released || !current()) return@committed
             val ticket = renderer.committedPreview ?: return@committed
             renderer.afterPreviewLayout {

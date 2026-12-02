@@ -98,10 +98,10 @@ class ReaderSnapBackPreparationTest : LegacyUiRobolectricTest() {
             }
             pagerToClose = pager
             ReflectionHelpers.setField(reader, "pager", pager)
-            val reads = mutableListOf<CompletableDeferred<Unit>>()
+            val reads = mutableMapOf<MessageReference, CompletableDeferred<Unit>>()
             val preparation = ReaderPagePreparation { source ->
-                assertEquals(target, source.reference)
-                CompletableDeferred<Unit>().also { reads += it }
+                check(source.reference !in reads)
+                CompletableDeferred<Unit>().also { reads[source.reference] = it }
             }
             ReflectionHelpers.setField(reader, "documentPreparation", preparation)
             reader.isActive = true
@@ -115,11 +115,16 @@ class ReaderSnapBackPreparationTest : LegacyUiRobolectricTest() {
                 runCurrent()
                 assertEquals(1, position)
             }
-            if (route != Route.SWIPE_ONLY) reader.prepareNextInFolder(origin)
+            if (route != Route.SWIPE_ONLY) {
+                reader.prepareNextInFolder(origin)
+                reader.prepareNextInFolder(origin)
+                assertEquals(listOf(target, rows[0].messageReference), reads.keys.toList())
+            }
             state = ViewPager2.SCROLL_STATE_DRAGGING
             callbacks.onPageScrollStateChanged(state)
             callbacks.onPageScrolled(position, 0.2f, 20)
-            val read = reads.single()
+            if (route != Route.SWIPE_ONLY) assertTrue(reads.getValue(rows[0].messageReference).isCancelled)
+            val read = reads.getValue(target)
             assertTrue(read.isActive)
             when (route) {
                 Route.REORDER -> publish(initial.copy(messageListItems = listOf(rows[0], rows[1], rows[3], rows[2])))
@@ -144,7 +149,7 @@ class ReaderSnapBackPreparationTest : LegacyUiRobolectricTest() {
             callbacks.onPageSelected(position)
             val completes = route in setOf(Route.SNAP_BACK, Route.FILTERED_ORIGIN, Route.SELECT_TARGET)
             assertEquals("original gated read", completes, read.complete(Unit))
-            assertEquals("one preparation start", 1, reads.size)
+            assertEquals("one start per source", if (route == Route.SWIPE_ONLY) 1 else 2, reads.size)
             val selected = when (route) {
                 Route.SELECT_TARGET -> listOf(origin, target)
                 Route.SELECT_OTHER -> listOf(origin, rows[3].messageReference)
