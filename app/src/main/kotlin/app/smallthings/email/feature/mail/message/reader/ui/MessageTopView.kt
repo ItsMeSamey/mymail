@@ -336,7 +336,7 @@ class MessageTopView(
         val body = headerBody?.takeIf(::ownsHeaderBody)
         val consent = imageConsent
         val replies = if (owner == null) emptyList() else messageHeaderView.readerReplyActions()
-        val binding = HeaderBinding(owner, replies, actionMode)
+        val binding = HeaderBinding(owner, replies, if (owner == null) ReaderReplyForwardMode.Menu else actionMode)
         if (actionBinding?.owner !== owner || actionBinding != binding) {
             actionBinding = binding
             row.bindMessages(owner != null, replies, actionMode) { anchor, longPress ->
@@ -404,6 +404,9 @@ class MessageTopView(
     public override fun onFinishInflate() {
         super.onFinishInflate()
 
+        // ReaderHeaderActions has already inflated and styled its initial disabled controls.
+        actionBinding = HeaderBinding(null, emptyList(), ReaderReplyForwardMode.Menu)
+        imageBinding = ImageBinding(null, null, false)
         messageHeaderView = findViewById(R.id.header_container)
         layoutInflater = LayoutInflater.from(context)
 

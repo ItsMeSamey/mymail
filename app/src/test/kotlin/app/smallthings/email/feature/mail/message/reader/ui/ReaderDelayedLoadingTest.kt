@@ -3373,6 +3373,25 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
 
     @Test
     @Config(sdk = [28, 35])
+    fun freshlyInflatedDisabledHeaderActionsAreRetainedUntilAnOwnerArrives() = exercise {
+        val frame = LayoutInflater.from(host).inflate(R.layout.message, null) as MessageTopView
+        val row = frame.findViewById<ReaderHeaderActions>(R.id.reader_header_actions)
+        val before = (0 until row.childCount).map(row::getChildAt)
+        assertEquals(5, before.size)
+        for (mode in app.smallthings.email.core.preference.interaction.ReaderReplyForwardMode.entries) {
+            frame.setReaderActionMode(mode)
+            frame.setReaderHeaderActionOwner(null)
+            before.forEachIndexed { index, control -> assertSame(control, row.getChildAt(index)) }
+            before.drop(1).forEach {
+                assertFalse(it.isEnabled || it.isClickable || it.isFocusable)
+                assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, it.importantForAccessibility)
+            }
+            assertEquals(View.GONE, frame.findViewById<View>(R.id.show_pictures).visibility)
+        }
+    }
+
+    @Test
+    @Config(sdk = [28, 35])
     fun detachedPendingCoverGetsItsWindowPaletteAtHostPreDraw() = exercise {
         val holder = FrameLayout(host)
         host.addContentView(holder, FrameLayout.LayoutParams(320, 480))
