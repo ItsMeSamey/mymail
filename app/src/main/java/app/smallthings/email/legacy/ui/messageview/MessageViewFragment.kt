@@ -1034,7 +1034,7 @@ class MessageViewFragment :
         cancelSwipeMountRetry?.invoke()
         val slot = root.findViewById<FrameLayout>(R.id.reader_body_slot)
         if (!rowIsCurrent() || root.height <= 0) return false
-        if (!pool.hasReady) return false
+        if (!pool.hasReady && !pool.canWarmForSwipe) return false
 
         val request = SwipeDocumentRequest(row, generation)
         swipeRequest = request
@@ -1070,6 +1070,11 @@ class MessageViewFragment :
                     return
                 }
                 val bounds = android.graphics.Rect(slot.left, slot.top, slot.right, viewport.height)
+                if (!pool.hasReady && pool.canWarmForSwipe && document.bodyStamp != null &&
+                    document.imagePolicy?.hasExternalImages == false && document.html.length <= 16_384) {
+                    // Direction, local source and measured destination are now known. Keep at most one additional lease.
+                    pool.warm()
+                }
                 document.imagePolicy?.let(container::publishPreparedImagePolicy)
                 val renderer = pool.acquireReady(slot.context) ?: run { decline(); return }
                 val body = SwipeDocumentPresentation(pool, renderer, slot, messageTopView.originalColors)

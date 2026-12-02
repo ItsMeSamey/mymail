@@ -1,6 +1,10 @@
 package app.smallthings.email.legacy.ui.messageview
 
 import android.content.Context
+import assertk.assertThat
+import assertk.assertions.isFalse
+import assertk.assertions.isTrue
+import assertk.assertions.isEqualTo
 import android.content.IntentSender
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -655,7 +659,32 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         }
     }
 
+    @Test
+    @Config(sdk = [35], qualifiers = "en-rUS-w320dp-h1600dp-notnight-mdpi", shadows = [DelayedViewportFence::class])
+    fun directedLocalBodyCanUseTheSecondLeaseAfterIdleSpareWasMissed() = exercise {
+        checkHeldRow(HeldRowCase.DIRECTED_MISSING_SPARE)
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "en-rUS-w320dp-h1600dp-notnight-mdpi", shadows = [DelayedViewportFence::class])
+    fun cancelDuringDirectedReadDoesNotConstructASecondRenderer() = exercise {
+        checkHeldRow(HeldRowCase.DIRECTED_CANCEL)
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "en-rUS-w320dp-h1600dp-notnight-mdpi", shadows = [DelayedViewportFence::class])
+    fun remoteImagesDoNotConstructADirectedSpare() = exercise {
+        checkHeldRow(HeldRowCase.DIRECTED_PICTURES)
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "en-rUS-w320dp-h1600dp-notnight-mdpi", shadows = [DelayedViewportFence::class])
+    fun memoryTrimDuringDirectedReadLeavesTheSpareEmpty() = exercise {
+        checkHeldRow(HeldRowCase.DIRECTED_TRIM)
+    }
+
     private enum class HeldRowCase {
+        DIRECTED_MISSING_SPARE, DIRECTED_CANCEL, DIRECTED_PICTURES, DIRECTED_TRIM,
         CLAIM_POLICY_BEFORE_ENVELOPE, CLAIM_POLICY_AFTER_ENVELOPE,
         READING, DISPLAYED, REPEATED, CANCEL, REPLACED, OLD_GENERATION, ENCRYPTED, STALE_POLICY, LATE_CANCEL,
         DIRECT_BIND, RAW_FRAGMENT, NEW_GESTURE, IDLE_READ, IDLE_CANCEL, IDLE_CLAIM, IDLE_DIRECT, IDLE_RESIZE, LAYOUT_OFFER, LAST_OFFER, INTERIOR_PREVIOUS, INTERIOR_NEXT, LAYOUT_REFRESH, RESET_GENERATION, RESET_DOWN, LAYOUT_INPUT, FENCE_RESIZE, FOOTER_HEIGHT, FOOTER_FENCE, HELD_HEIGHT, HELD_FENCE, HELD_REVERT_AFTER_REVEAL,
@@ -1112,9 +1141,11 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         }
         fun info(item: MessageListItem) = MessageListInfo(listOf(item), false, false, false, false)
         val generation = app.smallthings.email.compat.html.cleaner.ReaderHtmlCache.shared.currentGeneration()
+        val directed = mode in setOf(HeldRowCase.DIRECTED_MISSING_SPARE, HeldRowCase.DIRECTED_CANCEL,
+            HeldRowCase.DIRECTED_TRIM, HeldRowCase.DIRECTED_PICTURES)
         val policy = PreparedReaderImagePolicy(
             reference, 317L, 71L, generation, HtmlSettings(useDarkMode = false, useFixedWidthFont = false),
-            ShowPictures.NEVER, true,
+            ShowPictures.NEVER, !directed || mode == HeldRowCase.DIRECTED_PICTURES,
         )
         val contentMarker = "held-replacement-body"
         val claimedPolicy = mode == HeldRowCase.CLAIM_POLICY_BEFORE_ENVELOPE || mode == HeldRowCase.CLAIM_POLICY_AFTER_ENVELOPE
@@ -1151,7 +1182,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
             )
             val headerHandoff = mode in setOf(HeldRowCase.SELECTED_HEADER_REPLACED_PART, HeldRowCase.SELECTED_HEADER_REPLACED_ROW,
                 HeldRowCase.SELECTED_HEADER_REVISED_BODY, HeldRowCase.SELECTED_HEADER_UNPROVEN_BODY)
-            if (exhaustViewport || hideAncestor || headerHandoff || mode in setOf(HeldRowCase.HELD_HEIGHT, HeldRowCase.HELD_FENCE, HeldRowCase.HELD_REVERT_AFTER_REVEAL)) {
+            if (directed || exhaustViewport || hideAncestor || headerHandoff || mode in setOf(HeldRowCase.HELD_HEIGHT, HeldRowCase.HELD_FENCE, HeldRowCase.HELD_REVERT_AFTER_REVEAL)) {
                 // Install the native envelope before direction is known. This exercises ordinary held admission.
                 whenever(parent.isSwipeTarget(reference)).thenReturn(false)
                 page.refreshLoadingHeader(info(oldRow))
@@ -1181,6 +1212,47 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
                     assertEquals(rect(footer).top, rect(viewport).bottom)
                     assertEquals(bodyTop, rect(slot).top)
                     assertEquals(1600, root.height)
+                }
+                if (directed) {
+                    val origin = pool.acquire(context)
+                    try {
+                        assertThat(pool.hasReady).isFalse()
+                        assertThat(pool.canWarmForSwipe).isTrue()
+                        whenever(parent.isSwipeTarget(reference)).thenReturn(true)
+                        assertThat(page.prepareSwipeDocument()).isTrue()
+                        advance(16)
+                        runBlocking { verify(loaderFactory).neighborDocument(eq(reference), eq(317L), eq(generation)) }
+                        assertThat(pool.canWarmForSwipe).isTrue()
+                        if (mode == HeldRowCase.DIRECTED_CANCEL) {
+                            whenever(parent.isSwipeTarget(reference)).thenReturn(false)
+                            page.retireSwipeDocument()
+                        }
+                        if (mode == HeldRowCase.DIRECTED_TRIM) pool.trim()
+                        finishRead.complete(Unit)
+                        advance(16)
+                        traverse()
+                        traverse()
+                        val active = (0 until slot.childCount).map(slot::getChildAt).filterIsInstance<NativeMessageBodyView>()
+                        if (mode == HeldRowCase.DIRECTED_MISSING_SPARE) {
+                            val body = active.single()
+                            assertThat(body.allowsPictures).isFalse()
+                            val submitted = checkNotNull(body.submission())
+                            assertThat(submitted.html).isEqualTo(html)
+                            submitted.finish()
+                            val fences = org.robolectric.shadow.api.Shadow.extract<DelayedViewportFence>(body).callbacks
+                            checkNotNull(fences.removeFirstOrNull()).invoke()
+                            assertThat(body.isShown).isTrue()
+                            assertThat(body.importantForAccessibility).isEqualTo(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS)
+                            assertThat(pool.canWarmForSwipe).isFalse()
+                            assertThat(page.readerLoadStarted).isFalse()
+                        } else {
+                            assertThat(active.isEmpty()).isTrue()
+                            assertThat(pool.hasReady).isFalse()
+                        }
+                    } finally {
+                        pool.release(origin)
+                    }
+                    return
                 }
                 pool.warm()
                 val spare = checkNotNull(ReflectionHelpers.getField<NativeMessageBodyView?>(pool, "spare"))
