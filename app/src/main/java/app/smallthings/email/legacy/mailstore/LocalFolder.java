@@ -761,6 +761,36 @@ public class LocalFolder {
         MessageHeaderParser.parse(new ByteArrayInputStream(header), part::addRawHeader);
     }
 
+    /** Check one action from a reader retained outside its current filtered list. */
+    public boolean hasReaderActionSource(String uid, long messageId, long partId) throws MessagingException {
+        return partId > 0 && hasReaderActionRow(uid, messageId, partId);
+    }
+
+    public boolean hasReaderActionHeader(String uid, long messageId) throws MessagingException {
+        return hasReaderActionRow(uid, messageId, null);
+    }
+
+    private boolean hasReaderActionRow(String uid, long messageId, @Nullable Long partId) throws MessagingException {
+        if (uid == null || messageId <= 0) return false;
+        return localStore.getDatabase().execute(false, db -> {
+            open();
+            String account = getAccountId().toString();
+            final String id = Long.toString(messageId);
+            final String folderId = Long.toString(databaseId);
+            final String[] args = partId == null ? new String[] {id, uid, folderId, account, account} :
+                    new String[] {id, uid, folderId, account, account, Long.toString(partId)};
+            try (Cursor row = db.rawQuery(
+                    "SELECT 1 FROM messages m JOIN folders f ON m.folder_id = f.id " +
+                    "WHERE m.id = ? AND m.uid = ? AND f.id = ? AND coalesce(m.deleted, 0) = 0 AND coalesce(m.empty, 0) = 0 " +
+                    "AND (m.account_id IS NULL OR m.account_id = ?) AND (f.account_id IS NULL OR f.account_id = ?) " +
+                    "AND NOT EXISTS (SELECT 1 FROM messages other WHERE other.uid = m.uid " +
+                    "AND other.folder_id = m.folder_id AND other.id != m.id) " +
+                    (partId == null ? "AND m.message_part_id IS NULL" : "AND m.message_part_id = ?"), args)) {
+                return row.moveToFirst();
+            }
+        });
+    }
+
     public String getMessageUidById(final long id) throws MessagingException {
         return this.localStore.getDatabase().execute(false, new DbCallback<String>() {
             @Override

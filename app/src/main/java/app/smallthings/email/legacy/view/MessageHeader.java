@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.res.Configuration;
 import android.text.TextUtils;
 import android.util.AttributeSet;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewStub;
@@ -85,6 +86,8 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
 
     private MessageHeaderClickListener messageHeaderClickListener;
     private BooleanSupplier userActionsAllowed = () -> true;
+    private Supplier<BooleanSupplier> actionGestureOwner;
+    private BooleanSupplier pendingGesture;
     private ReplyActions replyActions;
     private MessageHeaderChrome reverbChrome;
     private NativeReaderMenu overflowMenu;
@@ -212,6 +215,7 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
 
     @Override
     protected void onDetachedFromWindow() {
+        pendingGesture = null;
         closeOverflowMenu();
         super.onDetachedFromWindow();
     }
@@ -249,6 +253,33 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
 
     public void setOnFlagListener(OnClickListener listener) {
         starView.setOnClickListener(listener);
+    }
+
+    public void setActionGestureOwner(Supplier<BooleanSupplier> actionGestureOwner) {
+        this.actionGestureOwner = actionGestureOwner;
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN && actionGestureOwner != null) {
+            pendingGesture = actionGestureOwner.get();
+        } else if (action == MotionEvent.ACTION_UP) {
+            BooleanSupplier owner = pendingGesture;
+            pendingGesture = null;
+            if (owner != null && !owner.getAsBoolean()) {
+                MotionEvent cancel = MotionEvent.obtain(event);
+                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                try {
+                    return super.dispatchTouchEvent(cancel);
+                } finally {
+                    cancel.recycle();
+                }
+            }
+        } else if (action == MotionEvent.ACTION_CANCEL) {
+            pendingGesture = null;
+        }
+        return super.dispatchTouchEvent(event);
     }
 
     public void setUserActionsAllowed(BooleanSupplier userActionsAllowed) {

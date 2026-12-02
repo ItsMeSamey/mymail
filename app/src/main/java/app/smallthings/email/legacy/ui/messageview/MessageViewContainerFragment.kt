@@ -8,6 +8,7 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.core.view.MenuHost
 import androidx.fragment.app.Fragment
+import app.smallthings.email.legacy.activity.MessageHomeActivity
 import androidx.lifecycle.Observer
 import androidx.lifecycle.lifecycleScope
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
@@ -537,6 +538,16 @@ class MessageViewContainerFragment : Fragment() {
             // FragmentStateAdapter identifies each page by its stable item ID.
             return childFragmentManager.findFragmentByTag("f$itemId") as? MessageViewFragment
         }
+
+    internal fun ownsReaderAction(page: MessageViewFragment): Boolean {
+        val pager = mountedPagerView ?: return false
+        val child = page.view ?: return false
+        if ((activity as? MessageHomeActivity)?.ownsReaderPane(this) == false) return false
+        return isActive && isResumed && viewStateRestored && !replacingPages && view?.isShown == true &&
+            page.isResumed && page.messageReference == messageReference && messageViewFragment === page &&
+            mountedAdapter?.getMessageReference(pager.currentItem) == messageReference &&
+            child.isAttachedToWindow && child.isShown && child.windowToken === activity?.window?.decorView?.windowToken
+    }
 
     internal fun readerForMcpFormat(): MessageViewFragment? {
         val pagerView = mountedPagerView ?: return null

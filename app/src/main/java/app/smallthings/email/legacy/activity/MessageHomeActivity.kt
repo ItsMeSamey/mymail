@@ -1505,6 +1505,8 @@ open class MessageHomeActivity :
         messageListFragment!!.setActiveMessage(null)
     }
 
+    internal fun ownsReaderPane(pane: MessageViewContainerFragment): Boolean = messageViewContainerFragment === pane
+
     private fun removeMessageViewContainerFragment() {
         if (swipeSpareOwner != null) stopObservingReaderWarmup()
         if (messageViewContainerFragment != null) {

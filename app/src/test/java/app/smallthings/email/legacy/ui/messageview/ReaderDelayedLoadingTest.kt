@@ -198,6 +198,58 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
     }
 
     @Test
+    fun splitPlaceholderRevokesHomeOwnerBeforeRemovalEvenWhenListHasFocus() = exercise(focusWindow = true) {
+        val theme = app.smallthings.email.android.provider.TbThemeProvider()
+        host.setTheme(theme.appThemeResourceId)
+        host.window.decorView.context.setTheme(theme.appThemeResourceId)
+        loadKoinModules(module {
+            single<app.smallthings.email.legacy.controller.MessagingController> { mock() }
+            single<app.smallthings.email.legacy.ui.base.AppLanguageManager> { mock() }
+            single<ContactPictureLoader> { mock() }
+            single<ThemeProvider> { theme }
+        })
+        val selected = indexedForecastRow()
+        val mailbox = mock<app.smallthings.email.legacy.ui.messagelist.MessageListViewModel>()
+        whenever(mailbox.getMessageListLiveData()).thenReturn(androidx.lifecycle.MutableLiveData(
+            MessageListInfo(listOf(selected), false, false, false, false)))
+        host.setContentView(R.layout.split_message_list)
+        // FragmentContainerView accepts fragment-owned children only.
+        val listPage = androidx.fragment.app.Fragment(android.R.layout.simple_list_item_1)
+        val manager = host.supportFragmentManager
+        manager.beginTransaction().replace(R.id.message_list_container, listPage).commitNow()
+        val listRoot = listPage.requireView().apply { isFocusableInTouchMode = true }
+        val pane = MessageViewContainerFragment.newInstance(reference, true)
+        pane.setViewModel(mailbox)
+        manager.beginTransaction().replace(R.id.message_view_container, pane).commitNow()
+        pane.isActive = true
+        advance(160)
+        val page = checkNotNull(pane.readerForMcpFormat())
+        val oldRoot = pane.requireView()
+        // Use Home's real placeholder transactions with this mounted, resumed manager,
+        // as in ReaderWarmupPaneTest. The launcher and account services are outside this fixture.
+        val home = Robolectric.buildActivity(MessageHomeActivity::class.java).get()
+        ReflectionHelpers.setField(home, "mFragments",
+            ReflectionHelpers.getField<androidx.fragment.app.FragmentController>(host, "mFragments"))
+        ReflectionHelpers.setField(home, "displayMode", MessageHomeActivity.DisplayMode.SPLIT_VIEW)
+        ReflectionHelpers.setField(home, "messageViewContainerFragment", pane)
+        ReflectionHelpers.setField(home, "messageViewPlaceHolder", PlaceholderFragment())
+        ReflectionHelpers.setField(home, "messageListFragment", mock<app.smallthings.email.legacy.ui.messagelist.MessageListFragment>())
+        assertTrue(listRoot.requestFocusFromTouch())
+        assertSame(listRoot, host.window.decorView.findFocus())
+        assertTrue(oldRoot.isAttachedToWindow && oldRoot.isShown)
+        assertTrue(pane.ownsReaderAction(page))
+        assertTrue(home.ownsReaderPane(pane))
+        assertFalse(home.ownsReaderPane(MessageViewContainerFragment()))
+        ReflectionHelpers.callInstanceMethod<Unit>(home, "showMessageViewPlaceHolder")
+        assertTrue("Outgoing root is still attached before transaction execution", oldRoot.isAttachedToWindow)
+        assertSame(pane, manager.findFragmentById(R.id.message_view_container))
+        assertFalse(home.ownsReaderPane(pane))
+        manager.executePendingTransactions()
+        assertFalse(oldRoot.isAttachedToWindow)
+        assertTrue(manager.findFragmentById(R.id.message_view_container) is PlaceholderFragment)
+    }
+
+    @Test
     fun readerGeometryTraceRecordsOnePairPerPhaseAndDiscardsAnUnselectedView() = exercise {
         val selection = Any()
         val phases = mutableListOf<String>()
@@ -4394,6 +4446,11 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         ReflectionHelpers.callInstanceMethod<Unit>(page, "initializeMessageTopView",
             ReflectionHelpers.ClassParameter.from(MessageTopView::class.java, top))
         var selected = true
+        val pane = mock<MessageViewContainerFragment>()
+        doReturn(pane).whenever(page).parentFragment
+        whenever(pane.ownsReaderAction(page)).thenAnswer {
+            selected && top.isAttachedToWindow && top.isShown
+        }
         top.isSelectedReader = { selected }
         whenever(top.messageHeaderView.readerReplyActions()).thenReturn(
             listOf(app.smallthings.email.feature.mail.message.reader.api.domain.ReplyAction.REPLY))

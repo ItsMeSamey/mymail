@@ -678,6 +678,58 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun readerActionSourceRequiresExactStoredFolderUidRowAndRootAcrossReadAndDeletion() {
+        val folderId = remoteDrafts()
+        val folder = localStore.getFolder(folderId)
+        val other = localStore.getFolder(localStore.createLocalFolder("Other synthetic folder", FolderType.REGULAR))
+        fun save(uid: String) = mail("Local action source").let { message ->
+            store.saveRemoteMessage(folderId, uid, saveData.createSaveMessageData(message, MessageDownloadState.FULL, uid))
+            val cached = kotlin.checkNotNull(folder.getSmallCachedReaderBody(uid, "text/plain"))
+            kotlin.checkNotNull(folder.getMessage(uid)).also { stored ->
+                assertEquals(uid, stored.uid)
+                assertEquals(cached.databaseId, stored.databaseId)
+                assertEquals(cached.messagePartId, stored.messagePartId)
+            }
+        }
+        val first = save("reader-action-first")
+        val second = save("reader-action-second")
+        assertTrue(folder.hasReaderActionSource(first.uid, first.databaseId, first.messagePartId))
+        assertFalse(folder.hasReaderActionSource(second.uid, first.databaseId, first.messagePartId))
+        assertFalse(folder.hasReaderActionSource(first.uid, second.databaseId, first.messagePartId))
+        assertFalse(folder.hasReaderActionSource(first.uid, first.databaseId, second.messagePartId))
+        assertFalse(other.hasReaderActionSource(first.uid, first.databaseId, first.messagePartId))
+        assertFalse(folder.hasReaderActionHeader(second.uid, second.databaseId))
+        fun renameSecond(uid: String) {
+            localStore.database.execute(true) { db ->
+                db.execSQL("UPDATE messages SET uid = ? WHERE id = ?", arrayOf<Any>(uid, second.databaseId))
+            }
+        }
+        try {
+            renameSecond(first.uid)
+            assertFalse(folder.hasReaderActionSource(first.uid, first.databaseId, first.messagePartId))
+            assertFalse(folder.hasReaderActionSource(first.uid, second.databaseId, second.messagePartId))
+        } finally {
+            renameSecond(second.uid)
+        }
+        store.setFlag(listOf(first.databaseId), Flag.SEEN, true)
+        assertTrue(folder.hasReaderActionSource(first.uid, first.databaseId, first.messagePartId))
+        kotlin.checkNotNull(folder.getMessage(first.uid)).delete()
+        assertFalse(folder.hasReaderActionSource(first.uid, first.databaseId, first.messagePartId))
+        assertTrue(folder.hasReaderActionSource(second.uid, second.databaseId, second.messagePartId))
+        localStore.database.execute(true) { db ->
+            db.execSQL("UPDATE messages SET message_part_id = NULL WHERE id = ?", arrayOf<Any>(second.databaseId))
+        }
+        assertFalse(folder.hasReaderActionSource(second.uid, second.databaseId, 0L))
+        assertFalse(folder.hasReaderActionSource(second.uid, second.databaseId, second.messagePartId))
+        assertTrue(folder.hasReaderActionHeader(second.uid, second.databaseId))
+        assertFalse(folder.hasReaderActionHeader(first.uid, second.databaseId))
+        assertFalse(other.hasReaderActionHeader(second.uid, second.databaseId))
+        kotlin.checkNotNull(folder.getMessage(second.uid)).delete()
+        assertFalse(folder.hasReaderActionHeader(second.uid, second.databaseId))
+        assertNoTransport()
+    }
+
+    @Test
     fun swipeEnvelopeAndPlainBodyAreLocalBoundedAndNeverMarkOpened() {
         val folderId = remoteDrafts()
         val folder = localStore.getFolder(folderId)

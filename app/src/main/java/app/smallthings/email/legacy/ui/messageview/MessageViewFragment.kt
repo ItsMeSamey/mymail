@@ -379,8 +379,13 @@ class MessageViewFragment :
         messageTopView.setAttachmentCallback(this)
         messageTopView.setMessageReaderViewModel(messageReaderViewModel)
         messageTopView.setMessageCryptoPresenter(messageCryptoPresenter)
-        messageTopView.messageHeaderView.setUserActionsAllowed {
-            message != null && messageTopView.isSelectedReader()
+        messageTopView.messageHeaderView.setUserActionsAllowed { message != null && messageTopView.isSelectedReader() }
+        messageTopView.messageHeaderView.setActionGestureOwner {
+            val generation = ReaderHtmlCache.shared.currentGeneration()
+            val revision = actionRowRevision
+            java.util.function.BooleanSupplier {
+                generation == ReaderHtmlCache.shared.currentGeneration() && revision == actionRowRevision
+            }
         }
 
         messageTopView.setOnToggleFlagClickListener {
@@ -485,6 +490,7 @@ class MessageViewFragment :
 
     internal fun refreshLoadingHeader(info: MessageListInfo?) {
         val root = view ?: return
+        noteActionRow(info)
         revalidatePendingImagePolicy()
         failedHeaderDatabaseId?.let { databaseId ->
             if (info == null) return
@@ -1261,6 +1267,94 @@ class MessageViewFragment :
         retireAttachmentSheet()
     }
 
+    private var actionHadIndexedSource = false
+    private var actionRowWasListed = false
+    private var actionRowRevision = 0L
+    private var actionBindingRevoked = false
+    private var freshActionHeader: LocalMessage? = null
+
+    private fun noteActionRow(list: MessageListInfo?) {
+        val bound = message ?: return
+        if (list == null || !::account.isInitialized) return
+        val row = list.messageListItems.getOrNull(list.readerMailbox.positionOf(messageReference))
+        val stillListed = row != null && row.databaseId == bound.databaseId && row.messageReference == messageReference &&
+            hasSameReaderAccount(account, row.account)
+        if (actionRowWasListed && !stillListed) {
+            actionRowRevision++
+            actionBindingRevoked = true
+            freshActionHeader = null
+        }
+        if (stillListed) actionHadIndexedSource = true
+        actionRowWasListed = stillListed
+    }
+
+    private fun dispatchReaderAction(action: () -> Unit) {
+        val bound = message ?: return
+        val root = view ?: return
+        val pane = parentFragment as? MessageViewContainerFragment ?: return
+        val ref = messageReference
+        if (!pane.ownsReaderAction(this@MessageViewFragment) || bound.makeMessageReference() != ref || bound.isSet(Flag.DELETED)) return
+        val list = pane.currentMessageList
+        noteActionRow(list)
+        val row = list?.messageListItems?.getOrNull(list.readerMailbox.positionOf(ref))
+        if (row != null && (actionBindingRevoked || row.databaseId != bound.databaseId ||
+                !hasSameReaderAccount(account, row.account))) return
+
+        val current = accountManager.tryGetLoadedAccount(ref.accountId)
+        if (current != null && !hasSameReaderAccount(account, current)) return
+        // The normal indexed case needs no disk read or thread handoff.
+        val retained = row == null && actionHadIndexedSource
+        if (current != null && !retained) {
+            action()
+            return
+        }
+
+        val revision = actionRowRevision
+        val databaseId = bound.databaseId
+        val partId = bound.messagePartId
+        val headerOnly = mMessageViewInfo?.rootPart == null && partId <= 0
+        val token = root.windowToken
+        val boundAccount = account
+        viewLifecycleOwner.lifecycleScope.launch {
+            var waitMillis = 16L
+            while (view === root && root.windowToken === token && message === bound && pane.ownsReaderAction(this@MessageViewFragment) &&
+                actionRowRevision == revision) {
+                val valid = withContext(Dispatchers.IO) {
+                    try {
+                        if (!hasSameReaderAccount(boundAccount, accountManager.findById(ref.accountId))) false
+                        else if (!retained) true
+                        else {
+                            val folder = localStores.existingInstance(ref.accountId)?.getFolder(ref.folderId)
+                            when {
+                                folder == null -> false
+                                headerOnly -> folder.hasReaderActionHeader(ref.uid, databaseId)
+                                else -> folder.hasReaderActionSource(ref.uid, databaseId, partId)
+                            }
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        false
+                    }
+                }
+                if (!valid || view !== root || root.windowToken !== token || message !== bound ||
+                    !pane.ownsReaderAction(this@MessageViewFragment) || actionRowRevision != revision) return@launch
+                val updated = pane.currentMessageList
+                val item = updated?.messageListItems?.getOrNull(updated.readerMailbox.positionOf(ref))
+                if (retained != (item == null && actionHadIndexedSource)) return@launch
+                if (item != null && (actionBindingRevoked || item.databaseId != databaseId ||
+                        !hasSameReaderAccount(boundAccount, item.account))) return@launch
+                val published = accountManager.tryGetLoadedAccount(ref.accountId)
+                if (published != null) {
+                    if (hasSameReaderAccount(boundAccount, published)) action()
+                    return@launch
+                }
+                kotlinx.coroutines.delay(waitMillis)
+                waitMillis = (waitMillis * 2).coerceAtMost(250L)
+            }
+        }
+    }
+
     private fun bindDecodedMessageInfo(info: MessageViewInfo?) {
         if (mMessageViewInfo === info) return
         mMessageViewInfo = info
@@ -1899,8 +1993,8 @@ class MessageViewFragment :
     /**
      * Called from UI thread when user select Delete
      */
-    fun onDelete() {
-        val message = message ?: return
+    fun onDelete() = dispatchReaderAction {
+        val message = message ?: return@dispatchReaderAction
 
         if (interactionSettings.isConfirmDelete ||
             interactionSettings.isConfirmDeleteStarred &&
@@ -2045,8 +2139,8 @@ class MessageViewFragment :
         messagingController.moveMessage(reference.accountId, reference.folderId, reference, destinationFolderId)
     }
 
-    fun onReply(forceReplyAction: Boolean = false) {
-        val message = this.message ?: return
+    fun onReply(forceReplyAction: Boolean = false) = dispatchReaderAction {
+        val message = this.message ?: return@dispatchReaderAction
 
         val additionalActions = replyAllStrategy.getReplyActions(account, message).additionalActions
         if (!forceReplyAction && ReplyAction.REPLY_ALL in additionalActions) {
@@ -2059,8 +2153,8 @@ class MessageViewFragment :
         }
     }
 
-    fun onReplyAll() {
-        val message = this.message ?: return
+    fun onReplyAll() = dispatchReaderAction {
+        val message = this.message ?: return@dispatchReaderAction
 
         fragmentListener.onReplyAll(
             messageReference = message.makeMessageReference(),
@@ -2068,8 +2162,8 @@ class MessageViewFragment :
         )
     }
 
-    fun onForward() {
-        val message = this.message ?: return
+    fun onForward() = dispatchReaderAction {
+        val message = this.message ?: return@dispatchReaderAction
 
         fragmentListener.onForward(
             messageReference = message.makeMessageReference(),
@@ -2077,8 +2171,8 @@ class MessageViewFragment :
         )
     }
 
-    private fun onForwardAsAttachment() {
-        val message = this.message ?: return
+    private fun onForwardAsAttachment() = dispatchReaderAction {
+        val message = this.message ?: return@dispatchReaderAction
 
         fragmentListener.onForwardAsAttachment(
             messageReference = message.makeMessageReference(),
@@ -2086,19 +2180,19 @@ class MessageViewFragment :
         )
     }
 
-    private fun onEditAsNewMessage() {
-        val message = this.message ?: return
+    private fun onEditAsNewMessage() = dispatchReaderAction {
+        val message = this.message ?: return@dispatchReaderAction
 
         fragmentListener.onEditAsNewMessage(message.makeMessageReference())
     }
 
-    fun onMove() {
-        if (message == null) return
+    fun onMove() = dispatchReaderAction {
+        if (message == null) return@dispatchReaderAction
         check(messagingController.isMoveCapable(account.id))
 
         if (!messagingController.isMoveCapable(messageReference)) {
             Toast.makeText(activity, R.string.move_copy_cannot_copy_unsynced_message, Toast.LENGTH_LONG).show()
-            return
+            return@dispatchReaderAction
         }
 
         chooseFolderForMoveLauncher.launch(
@@ -2111,13 +2205,13 @@ class MessageViewFragment :
         )
     }
 
-    fun onCopy() {
-        if (message == null) return
+    fun onCopy() = dispatchReaderAction {
+        if (message == null) return@dispatchReaderAction
         check(messagingController.isCopyCapable(account.id))
 
         if (!messagingController.isCopyCapable(messageReference)) {
             Toast.makeText(activity, R.string.move_copy_cannot_copy_unsynced_message, Toast.LENGTH_LONG).show()
-            return
+            return@dispatchReaderAction
         }
 
         chooseFolderForCopyLauncher.launch(
@@ -2137,19 +2231,19 @@ class MessageViewFragment :
         }
     }
 
-    fun onArchive() {
-        if (message == null || !account.hasArchiveFolder()) return
+    fun onArchive() = dispatchReaderAction {
+        if (message == null || !account.hasArchiveFolder()) return@dispatchReaderAction
 
         if (!messagingController.isMoveCapable(messageReference)) {
             Toast.makeText(activity, R.string.move_copy_cannot_copy_unsynced_message, Toast.LENGTH_LONG).show()
-            return
+            return@dispatchReaderAction
         }
 
         fragmentListener.performNavigationAfterMessageRemoval()
         messagingController.archiveMessage(messageReference)
     }
 
-    private fun onSpam() {
+    private fun onSpam() = dispatchReaderAction {
         onRefile(account.spamFolderId)
     }
 
@@ -2292,10 +2386,10 @@ class MessageViewFragment :
         }
     }
 
-    private fun onSendAlternate() {
-        val message = message ?: return
+    private fun onSendAlternate() = dispatchReaderAction {
+        val message = message ?: return@dispatchReaderAction
 
-        val privacyAccount = accountManager.findById(account.id) ?: return
+        val privacyAccount = accountManager.findById(account.id) ?: return@dispatchReaderAction
         val shareIntent = shareIntentBuilder.createShareIntent(message, privacyAccount.isHideTimeZone)
         val shareTitle = getString(R.string.send_alternate_chooser_title)
         val chooserIntent = Intent.createChooser(shareIntent, shareTitle)
@@ -2303,8 +2397,8 @@ class MessageViewFragment :
         startActivity(chooserIntent)
     }
 
-    fun onToggleRead() {
-        val message = this.message ?: return
+    fun onToggleRead() = dispatchReaderAction {
+        val message = this.message ?: return@dispatchReaderAction
         val isMarkAsUnreadAction = message.isSet(Flag.SEEN)
 
         toggleFlag(Flag.SEEN)
@@ -2314,7 +2408,7 @@ class MessageViewFragment :
         }
     }
 
-    fun onToggleFlagged() {
+    fun onToggleFlagged() = dispatchReaderAction {
         toggleFlag(Flag.FLAGGED)
     }
 
@@ -2663,6 +2757,8 @@ class MessageViewFragment :
             readerQaTrace?.mark("header-bind-start")
             retireFailedReaderHeader()
             this@MessageViewFragment.message = message
+            noteActionRow((parentFragment as? MessageViewContainerFragment)?.currentMessageList)
+            if (actionBindingRevoked) freshActionHeader = message
 
             displayHeaderForLoadingMessage(message)
             readerQaTrace?.mark("header-bound")
@@ -2695,6 +2791,10 @@ class MessageViewFragment :
                     ) return
                     // A format result for the displayed partial body leaves the remote fetch outstanding.
                 }
+            }
+            if (actionBindingRevoked && freshActionHeader != null && messageViewInfo.message === freshActionHeader) {
+                actionBindingRevoked = false
+                freshActionHeader = null
             }
             readerQaTrace?.mark("extract-delivered")
             pendingPlainTextBody = null
