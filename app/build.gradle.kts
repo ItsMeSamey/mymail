@@ -1,6 +1,14 @@
 import com.android.build.api.artifact.ArtifactTransformationRequest
 import com.android.build.api.artifact.SingleArtifact
 import com.android.build.api.variant.FilterConfiguration
+import com.android.zipflinger.Entry
+import com.android.zipflinger.ZipArchive
+import com.android.zipflinger.ZipSource
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.ArrayDeque
+import java.util.TreeMap
+import java.util.zip.ZipEntry
 import javax.inject.Inject
 
 plugins {
@@ -23,6 +31,9 @@ abstract class CompressDeliveryApks : DefaultTask() {
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val zipalign: RegularFileProperty
 
+    @get:Classpath
+    abstract val archiveTools: ConfigurableFileCollection
+
     @get:OutputDirectory
     abstract val outputApks: DirectoryProperty
 
@@ -34,6 +45,57 @@ abstract class CompressDeliveryApks : DefaultTask() {
 
     @get:Inject
     abstract val processes: ExecOperations
+
+    private fun orderResourcesForAlignment(input: Path, output: Path) {
+        val source = ZipSource(input)
+        val original = source.entries().values.sortedBy { it.payloadLocation.first }
+        val resources = TreeMap<Long, ArrayDeque<Entry>>()
+        fun isMovable(entry: Entry) = entry.compressionFlag.toInt() == ZipEntry.DEFLATED && entry.name.startsWith("res/")
+        fun header(entry: Entry) = 30L + entry.name.toByteArray(Charsets.UTF_8).size
+        fun size(entry: Entry) = header(entry) + entry.compressedSize
+        for (entry in original.filter(::isMovable)) {
+            resources.getOrPut(size(entry)) { ArrayDeque() }.addLast(entry)
+        }
+
+        var offset = 0L
+        val moved = mutableSetOf<String>()
+        fun takeResource(length: Long): Entry {
+            val bucket = resources.getValue(length)
+            val resource = bucket.removeFirst()
+            if (bucket.isEmpty()) resources.remove(length)
+            return resource
+        }
+
+        for (entry in original) {
+            if (moved.remove(entry.name)) continue
+            val alignment = when {
+                entry.isCompressed -> 1
+                entry.name.endsWith(".so") -> 16_384
+                else -> 4
+            }
+            if (isMovable(entry)) {
+                check(takeResource(size(entry)) === entry)
+            } else if (alignment == 16_384) {
+                // Fill the estimated SDK alignment gap using resources already compressed by AGP.
+                // SDK Zopfli can change that estimate. zipalign is authoritative for every final offset.
+                var gap = Math.floorMod(-offset - header(entry), alignment)
+                while (true) {
+                    val length = resources.floorKey(gap.toLong()) ?: break
+                    val resource = takeResource(length)
+                    source.select(resource.name, resource.name)
+                    moved.add(resource.name)
+                    offset += length
+                    gap -= length.toInt()
+                }
+            }
+            source.select(entry.name, entry.name)
+            offset += size(entry) + Math.floorMod(-offset - header(entry), alignment)
+        }
+        ZipArchive(output).use { archive ->
+            archive.setComment(source.comment)
+            archive.add(source)
+        }
+    }
 
     @TaskAction
     fun compress() {
@@ -49,7 +111,15 @@ abstract class CompressDeliveryApks : DefaultTask() {
             val relative = input.relativeTo(inputApks.get().asFile)
             val output = outputApks.get().file(relative.path).asFile
             output.parentFile.mkdirs()
-            processes.exec { commandLine(align, "-z", "-P", "16", "4", input, output) }
+            val scratch = Files.createTempDirectory(temporaryDir.toPath(), "delivery-")
+            val ordered = scratch.resolve("ordered.apk")
+            try {
+                orderResourcesForAlignment(input.toPath(), ordered)
+                processes.exec { commandLine(align, "-z", "-P", "16", "4", ordered.toFile(), output) }
+            } finally {
+                Files.deleteIfExists(ordered)
+                Files.deleteIfExists(scratch)
+            }
             processes.exec { commandLine(align, "-c", "-P", "16", "4", output) }
             output
         }
@@ -352,6 +422,7 @@ androidComponents {
         val alignTool = sdkComponents.sdkDirectory.map { it.file(toolPath) }
         val compress = tasks.register<CompressDeliveryApks>(variant.computeTaskName("compress", "Apks")) {
             zipalign.set(alignTool)
+            archiveTools.from(ZipSource::class.java.protectionDomain.codeSource.location.toURI())
         }
         val request = variant.artifacts.use(compress)
             .wiredWithDirectories(CompressDeliveryApks::inputApks, CompressDeliveryApks::outputApks)
