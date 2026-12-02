@@ -12,11 +12,6 @@ import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.android.testing.MockHelper.mockBuilder
 import app.smallthings.email.core.android.testing.RobolectricTest
-import app.smallthings.email.core.preference.GeneralSettings
-import app.smallthings.email.core.preference.display.DisplaySettings
-import app.smallthings.email.core.preference.network.NetworkSettings
-import app.smallthings.email.core.preference.notification.NotificationPreference
-import app.smallthings.email.core.preference.privacy.PrivacySettings
 import app.smallthings.email.core.testing.TestClock
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.account.storage.profile.AvatarDto
@@ -87,8 +82,14 @@ class AuthenticationErrorNotificationControllerTest : RobolectricTest() {
         } doReturn NotificationId(OUTGOING_NOTIFICATION_ID)
     }
 
-    private val controller = TestAuthenticationErrorNotificationController()
     private val contentIntent = mock<PendingIntent>()
+    private val actions = mock<NotificationActionCreator> {
+        on { getEditIncomingServerSettingsIntent(account) } doReturn contentIntent
+        on { getEditOutgoingServerSettingsIntent(account) } doReturn contentIntent
+    }
+    private val controller = ServerErrorNotificationController(
+        notificationHelper, actions, resourceProvider, accountManager, notificationIdRegistry,
+    )
 
     @OptIn(ExperimentalTime::class)
     @Before
@@ -111,6 +112,8 @@ class AuthenticationErrorNotificationControllerTest : RobolectricTest() {
     fun showAuthenticationErrorNotification_withIncomingServer_shouldCreateNotification() {
         controller.showAuthenticationErrorNotification(account.id, INCOMING)
 
+        verify(actions).getEditIncomingServerSettingsIntent(account)
+
         verify(notificationHelper).notify(INCOMING_NOTIFICATION_ID, notification)
         assertAuthenticationErrorNotificationContents()
     }
@@ -125,6 +128,8 @@ class AuthenticationErrorNotificationControllerTest : RobolectricTest() {
     @Test
     fun showAuthenticationErrorNotification_withOutgoingServer_shouldCreateNotification() {
         controller.showAuthenticationErrorNotification(account.id, OUTGOING)
+
+        verify(actions).getEditOutgoingServerSettingsIntent(account)
 
         verify(notificationHelper).notify(OUTGOING_NOTIFICATION_ID, notification)
         assertAuthenticationErrorNotificationContents()
@@ -173,29 +178,6 @@ class AuthenticationErrorNotificationControllerTest : RobolectricTest() {
                 notificationBuilder,
                 lockScreenNotificationBuilder,
             )
-        }
-    }
-
-    internal inner class TestAuthenticationErrorNotificationController :
-        AuthenticationErrorNotificationController(
-            notificationHelper = notificationHelper,
-            actionCreator = mock(),
-            resourceProvider = resourceProvider,
-            generalSettingsManager = mock {
-                on { getSettings() } doReturn GeneralSettings(
-                    network = NetworkSettings(),
-                    display = DisplaySettings(),
-                    notification = NotificationPreference(),
-                    privacy = PrivacySettings(),
-                    platformConfigProvider = FakePlatformConfigProvider(),
-                )
-            },
-            accountManager = accountManager,
-            notificationIdRegistry = notificationIdRegistry,
-        ) {
-
-        override fun createContentIntent(account: LegacyAccount, incoming: Boolean): PendingIntent {
-            return contentIntent
         }
     }
 }

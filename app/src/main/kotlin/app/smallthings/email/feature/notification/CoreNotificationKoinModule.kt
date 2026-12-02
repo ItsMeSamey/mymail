@@ -12,8 +12,7 @@ import org.koin.dsl.module
 val coreNotificationModule = module {
     single {
         NotificationController(
-            certificateErrorNotificationController = get(),
-            authenticationErrorNotificationController = get(),
+            serverErrorNotificationController = get(),
             syncNotificationController = get(),
             sendFailedNotificationController = get(),
             newMailNotificationController = get(),
@@ -44,21 +43,10 @@ val coreNotificationModule = module {
         )
     }
     single {
-        CertificateErrorNotificationController(
+        ServerErrorNotificationController(
             notificationHelper = get(),
             actionCreator = get(),
             resourceProvider = get(),
-            generalSettingsManager = get(),
-            accountManager = get(),
-            notificationIdRegistry = get(),
-        )
-    }
-    single {
-        AuthenticationErrorNotificationController(
-            notificationHelper = get(),
-            actionCreator = get(),
-            resourceProvider = get(),
-            generalSettingsManager = get(),
             accountManager = get(),
             notificationIdRegistry = get(),
         )

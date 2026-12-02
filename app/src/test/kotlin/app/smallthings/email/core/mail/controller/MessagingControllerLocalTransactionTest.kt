@@ -1866,7 +1866,7 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         // This is the production synchronized monitor, not a test mutex.
         val newMailController = NewMailNotificationController(mock(), manager, mock(), mock())
         val notificationController = NotificationController(
-            mock(), mock(), mock(), mock(), newMailController, TestLogger(),
+            mock(), mock(), mock(), newMailController, TestLogger(),
         )
         controller.stop()
         controller = createController(notificationController)

@@ -12,11 +12,6 @@ import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.android.testing.MockHelper.mockBuilder
 import app.smallthings.email.core.android.testing.RobolectricTest
 import app.smallthings.email.core.common.appConfig.PlatformConfigProvider
-import app.smallthings.email.core.preference.GeneralSettings
-import app.smallthings.email.core.preference.display.DisplaySettings
-import app.smallthings.email.core.preference.network.NetworkSettings
-import app.smallthings.email.core.preference.notification.NotificationPreference
-import app.smallthings.email.core.preference.privacy.PrivacySettings
 import app.smallthings.email.core.testing.TestClock
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.AccountIdFactory
@@ -58,8 +53,14 @@ class CertificateErrorNotificationControllerTest : RobolectricTest() {
         on { findById(accountId) } doReturn account
     }
     private val notificationIdRegistry = DefaultAccountNotificationIdRegistry(accountManager)
-    private val controller = TestCertificateErrorNotificationController()
     private val contentIntent = mock<PendingIntent>()
+    private val actions = mock<NotificationActionCreator> {
+        on { getEditIncomingServerSettingsIntent(account) } doReturn contentIntent
+        on { getEditOutgoingServerSettingsIntent(account) } doReturn contentIntent
+    }
+    private val controller = ServerErrorNotificationController(
+        notificationHelper, actions, resourceProvider, accountManager, notificationIdRegistry,
+    )
 
     @OptIn(ExperimentalTime::class)
     @Before
@@ -84,6 +85,8 @@ class CertificateErrorNotificationControllerTest : RobolectricTest() {
 
         controller.showCertificateErrorNotification(accountId, INCOMING)
 
+        verify(actions).getEditIncomingServerSettingsIntent(account)
+
         verify(notificationHelper).notify(notificationId, notification)
         assertCertificateErrorNotificationContents()
     }
@@ -102,6 +105,8 @@ class CertificateErrorNotificationControllerTest : RobolectricTest() {
         val notificationId = NotificationIds.getCertificateErrorNotificationId(ACCOUNT_NUMBER, OUTGOING)
 
         controller.showCertificateErrorNotification(accountId, OUTGOING)
+
+        verify(actions).getEditOutgoingServerSettingsIntent(account)
 
         verify(notificationHelper).notify(notificationId, notification)
         assertCertificateErrorNotificationContents()
@@ -173,27 +178,6 @@ class CertificateErrorNotificationControllerTest : RobolectricTest() {
         identities = listOf(mock()),
         accountNumber = ACCOUNT_NUMBER,
     )
-
-    internal inner class TestCertificateErrorNotificationController : CertificateErrorNotificationController(
-        notificationHelper,
-        mock(),
-        resourceProvider,
-        mock {
-            on { getSettings() } doReturn GeneralSettings(
-                network = NetworkSettings(),
-                display = DisplaySettings(),
-                notification = NotificationPreference(),
-                privacy = PrivacySettings(),
-                platformConfigProvider = FakePlatformConfigProvider(),
-            )
-        },
-        accountManager,
-        notificationIdRegistry,
-    ) {
-        override fun createContentIntent(account: LegacyAccount, incoming: Boolean): PendingIntent {
-            return contentIntent
-        }
-    }
 }
 
 class FakePlatformConfigProvider : PlatformConfigProvider {

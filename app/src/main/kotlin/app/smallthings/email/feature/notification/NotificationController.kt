@@ -9,27 +9,26 @@ import app.smallthings.email.feature.account.AccountId
 private const val TAG = "NotificationController"
 
 class NotificationController internal constructor(
-    private val certificateErrorNotificationController: CertificateErrorNotificationController,
-    private val authenticationErrorNotificationController: AuthenticationErrorNotificationController,
+    private val serverErrorNotificationController: ServerErrorNotificationController,
     private val syncNotificationController: SyncNotificationController,
     private val sendFailedNotificationController: SendFailedNotificationController,
     private val newMailNotificationController: NewMailNotificationController,
     private val logger: Logger,
 ) {
     fun showCertificateErrorNotification(accountId: AccountId, incoming: Boolean) {
-        certificateErrorNotificationController.showCertificateErrorNotification(accountId, incoming)
+        serverErrorNotificationController.showCertificateErrorNotification(accountId, incoming)
     }
 
     fun clearCertificateErrorNotifications(accountId: AccountId, incoming: Boolean) {
-        certificateErrorNotificationController.clearCertificateErrorNotifications(accountId, incoming)
+        serverErrorNotificationController.clearCertificateErrorNotifications(accountId, incoming)
     }
 
     fun showAuthenticationErrorNotification(accountId: AccountId, incoming: Boolean) {
-        authenticationErrorNotificationController.showAuthenticationErrorNotification(accountId, incoming)
+        serverErrorNotificationController.showAuthenticationErrorNotification(accountId, incoming)
     }
 
     fun clearAuthenticationErrorNotification(accountId: AccountId, incoming: Boolean) {
-        authenticationErrorNotificationController.clearAuthenticationErrorNotification(accountId, incoming)
+        serverErrorNotificationController.clearAuthenticationErrorNotification(accountId, incoming)
     }
 
     fun showSendingNotification(accountId: AccountId) {
