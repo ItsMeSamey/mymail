@@ -1,5 +1,5 @@
 {
-  "scope": "Exact notices verified against the fresh RD f0e14a7 fossDebug runtime inventory: 160 external artifact entries, 158 selected components. Required license text bytes are preserved. Actual APK packaging verification remains pending.",
+  "scope": "Manual license records for the selected Mail runtime. The resolved fossDelivery graph contains 135 external artifacts. JZlib is maintained with the protocol tests.",
   "packaging_gap": "Inherited root META-INF LICENSE/NOTICE exclusions and binaries without bundled license text require these explicit legal assets. Existing root LICENSE, NOTICE, and native UI license bytes are unchanged.",
   "records": [
     {
@@ -133,18 +133,6 @@
       ]
     },
     {
-      "component": "org.checkerframework:checker-qual:3.43.0",
-      "artifact_sha256": "3fbc2e98f05854c3df16df9abaa955b91b15b3ecac33623208ed6424640ef0f6",
-      "archive_entry": "META-INF/LICENSE.txt",
-      "text_sha256": "e90eaa08dea089df10f2bf7f9dba63a5f6237c01562c4741e2e86773e78582d5",
-      "asset": "legal/dependencies/org.checkerframework/checker-qual/3.43.0/LICENSE.txt",
-      "evidence": [
-        "actual fossDebugRuntimeClasspath artifact inventory",
-        "exact selected binary archive legal entry",
-        "inherited root META-INF exclusion"
-      ]
-    },
-    {
       "component": "io.github.vinceglb:filekit-core-android:0.17.0",
       "artifact_sha256": "c568a3a56422b7018891e6622f7a75bbf43f91bc7bd1156e6061c6b944cee49a",
       "text_sha256": "5ceb0f372844932c328a4d34bfb6b1903b157d4b3467c5de484bfec8e5aea7ca",
@@ -262,22 +250,9 @@
       "source_license_url": "https://raw.githubusercontent.com/thunderbird/thunderbird-mobile-components/main/LICENSE",
       "source_archive_url": "https://repo.maven.apache.org/maven2/net/thunderbird/components/core/outcome-android/0.1.0/outcome-android-0.1.0-sources.jar",
       "source_archive_sha256": "e1d6f1fc2913d9be9c70e342fb87b7b4adfd4b30b69966a6df722631c353b040"
-    },
-    {
-      "component": "androidx.camera:camera-core:1.7.0",
-      "artifact_sha256": "049523079931c0e65438f8ce91fa29de0c2736ef80e76f624afbcba50738b159",
-      "text_sha256": "2b2cc1180c7e6988328ad2033b04b80117419db9c4c584918bbb3cfec7e9364f",
-      "asset": "legal/dependencies/androidx.camera/camera-core/1.6.1/libyuv-LICENSE.txt",
-      "evidence": [
-        "Google Maven camera-core 1.7.0 AAR SHA-256",
-        "publisher source notice absent from selected binary artifact"
-      ],
-      "source_license_url": "https://chromium.googlesource.com/libyuv/libyuv/+/refs/heads/main/LICENSE?format=TEXT",
-      "source_relationship": "https://raw.githubusercontent.com/androidx/androidx/androidx-main/external/libyuv/README.md",
-      "extraction": "exact base64-decoded Gitiles file bytes; camera POM declares BSD-3-Clause and AAR contains image processing native libraries"
     }
   ],
-  "resolved_inventory": "build/rd-build-handoff/f0e14a7-fossDebug-runtime-artifacts.json",
+  "resolved_inventory": "app/dependencies/fossReleaseRuntimeClasspath.txt",
   "supporting_assets": [
     {
       "asset": "legal/dependencies/net.thunderbird.components/0.1.0/SOURCES.txt",
@@ -286,11 +261,9 @@
     }
   ],
   "runtime_inventory": {
-    "source_commit": "f0e14a7d6ddda7e8f80e8a0a47a7b9bfa9649d94",
-    "sha256": "7b76677370d25afac9bf04461a80c845bd035cbc5987e54b96283924f9c2b72b",
-    "bytes": 92316,
-    "rd_path": "/mnt/downloads/dev/ai/email/.tmp/rd-build-f0e14a7/fossDebug-runtime-artifacts.json",
-    "cm_snapshot": "build/rd-build-handoff/f0e14a7-fossDebug-runtime-artifacts.json"
+    "configuration": "fossDeliveryRuntimeClasspath",
+    "artifact_count": 135,
+    "sha256": "cd92637ac770d62f5fdc572e83a18d69c9a2bd1217579ea2632850ac2424a85c"
   },
   "publisher_license_evidence": [
     {
@@ -304,6 +277,25 @@
       "embedded_legal_texts": 0,
       "source_archive_cached": false,
       "limit": "No additional notice text was observed in the selected binary; publisher POM and existing exact Apache license provide the recorded evidence."
+    },
+    {
+      "component": "com.google.guava:listenablefuture:1.0",
+      "artifact_sha256": "e4ad7607e5c0477c6f890ef26a49cb8d1bb4dffb650bab4502afee64644e3069",
+      "pom_sha256": "53873caf26bc1ed8a567ea6c939ab2aaa3f47a5e32d5cade95ddf5080d23238a",
+      "parent_pom": "com.google.guava:guava-parent:26.0-android",
+      "parent_pom_sha256": "f8698ab46ca996ce889c1afc8ca4f25eb8ac6b034dc898d4583742360016cc04",
+      "declared_license": "The Apache Software License, Version 2.0",
+      "license_url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+      "shared_license_asset": "legal/LICENSE",
+      "shared_license_sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "embedded_legal_texts": 0
     }
-  ]
+  ],
+  "historical_runtime_inventory": {
+    "source_commit": "f0e14a7d6ddda7e8f80e8a0a47a7b9bfa9649d94",
+    "sha256": "7b76677370d25afac9bf04461a80c845bd035cbc5987e54b96283924f9c2b72b",
+    "bytes": 92316,
+    "rd_path": "/mnt/downloads/dev/ai/email/.tmp/rd-build-f0e14a7/fossDebug-runtime-artifacts.json",
+    "cm_snapshot": "build/rd-build-handoff/f0e14a7-fossDebug-runtime-artifacts.json"
+  }
 }
