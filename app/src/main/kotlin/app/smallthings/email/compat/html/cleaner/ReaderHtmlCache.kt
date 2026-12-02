@@ -266,7 +266,12 @@ class ReaderHtmlCache internal constructor(
                 return@synchronized null
             }
             val queued = preparing[key]
-            val selected = queued ?: startPreparation(key, display, render) ?: return@synchronized null
+            val selected = queued ?: startPreparation(key, display) {
+                val restored = if (!generated && owner.canonicalRoot > 0) {
+                    RenderedMessageCache.readCanonical(owner, display, input, key.digest)
+                } else null
+                restored ?: render()
+            } ?: return@synchronized null
             joined = queued != null
             selected.authoritativeUsers++
             selected
@@ -422,7 +427,7 @@ class ReaderHtmlCache internal constructor(
         bytes = 0
     }
 
-    private fun contentDigest(input: String): String {
+    internal fun contentDigest(input: String): String {
         // Hash exact UTF-16 code units, including unmatched surrogates, without holding another full source copy.
         val hash = MessageDigest.getInstance("SHA-256")
         val buffer = ByteArray(minOf(8192, input.length * 2))

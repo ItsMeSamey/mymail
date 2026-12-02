@@ -105,19 +105,20 @@ internal object RenderedMessageCache {
         return Ticket(address, epoch, owner.epoch, fence)
     }
 
-    fun canonicalAddress(owner: ReaderHtmlCache.Message, policy: HtmlDisplayPolicy, raw: String): ProjectionRecord.Address? {
+    fun canonicalAddress(owner: ReaderHtmlCache.Message, policy: HtmlDisplayPolicy, raw: String, digest: String? = null): ProjectionRecord.Address? {
         val store = backend ?: return null
         if (!enabled || owner.canonicalRoot <= 0 || owner.generation != owner.cache.currentGeneration() ||
             raw.length !in ReaderHtmlCache.SELECTED_PROJECTION_MIN..ReaderHtmlCache.SELECTED_PROJECTION_MAX) return null
-        return ProjectionRecord.canonicalAddress(owner, owner.canonicalRoot, policy, raw, store.installedRevision)
+        return ProjectionRecord.canonicalAddress(owner, owner.canonicalRoot, policy, digest ?: owner.cache.contentDigest(raw), store.installedRevision)
     }
 
-    fun readCanonical(owner: ReaderHtmlCache.Message, policy: HtmlDisplayPolicy, raw: String): String? {
+    fun readCanonical(owner: ReaderHtmlCache.Message, policy: HtmlDisplayPolicy, raw: String, digest: String): String? {
+        if (raw.length !in ReaderHtmlCache.SELECTED_PROJECTION_MIN..ReaderHtmlCache.SELECTED_PROJECTION_MAX) return null
         val store = backend ?: return null
         val epoch = store.files.epoch
         val fence = revisionEpoch.get()
         if (!enabled || !hasRecord(owner.account, owner.folder, owner.id, owner.uid)) return null
-        val key = canonicalAddress(owner, policy, raw) ?: return null
+        val key = canonicalAddress(owner, policy, raw, digest) ?: return null
         return store.files.read(epoch, key, canonical = true)?.html?.takeIf {
             enabled && store.files.epoch == epoch && revisionEpoch.get() == fence && owner.generation == owner.cache.currentGeneration()
         }?.also { observeForQa?.invoke("canonical-hit") }

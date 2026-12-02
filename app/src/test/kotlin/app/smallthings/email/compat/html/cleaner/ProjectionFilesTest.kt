@@ -44,7 +44,7 @@ class ProjectionFilesTest {
         val selected = checkNotNull(ReaderHtmlCache.shared.message("synthetic", 1, 2, "42"))
         val policy = HtmlDisplayPolicy("head", null, listOf("reader", "dark"))
         fun canonical(raw: String = "source", display: HtmlDisplayPolicy = policy, root: Long = 11, version: Long = 9) =
-            ProjectionRecord.canonicalAddress(selected, root, display, raw, version)
+            ProjectionRecord.canonicalAddress(selected, root, display, selected.cache.contentDigest(raw), version)
         val html = ReaderHtmlCache.ProjectionResult("<p>verified résumé</p>", false)
         val projected = checkNotNull(ProjectionRecord.encode(key(), result))
         val sanitized = checkNotNull(ProjectionRecord.encode(canonical(), html))

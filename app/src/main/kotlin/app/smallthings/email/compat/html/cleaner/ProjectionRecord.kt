@@ -51,10 +51,10 @@ internal object ProjectionRecord {
 
     /** The canonical document is independent of the later selected window palette. */
     fun canonicalAddress(owner: ReaderHtmlCache.Message, root: Long, policy: HtmlDisplayPolicy,
-                         source: String, revision: Long): Address {
+                         sourceDigest: String, revision: Long): Address {
         val name = fileName(owner.account, owner.folder, owner.id, owner.uid)
         return Address(name, digest {
-            field("sanitized-reader-v1")
+            field("sanitized-reader-sha256-v2")
             number(revision)
             field(name)
             number(root)
@@ -63,7 +63,7 @@ internal object ProjectionRecord {
             policy.generatedPrefix?.let(::field)
             number(policy.classes.size.toLong())
             policy.classes.forEach(::field)
-            field(source)
+            field(sourceDigest)
         })
     }
 
