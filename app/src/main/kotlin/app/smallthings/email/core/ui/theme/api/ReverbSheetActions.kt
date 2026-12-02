@@ -29,7 +29,7 @@ fun reverbActionSheet(
 }
 
 fun Context.nativeSheetCloseIcon(label: String = getString(android.R.string.cancel)): NativeActionSheetIcon {
-    val image = ImageView(this).apply { setImageResource(R.drawable.native_ic_close) }
+    val image = ImageView(this).apply { setImageResource(R.drawable.ic_close) }
     val description = NativeActionDescriptionView(this, label)
     val glyph = FrameLayout(this).apply {
         addView(image, FrameLayout.LayoutParams(-1, -1))

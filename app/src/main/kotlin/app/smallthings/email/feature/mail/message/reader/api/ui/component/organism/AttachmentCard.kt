@@ -115,7 +115,7 @@ fun <TPart> AttachmentCard(
         null
     } else {
         val glyph = ImageView(context).apply {
-            setImageResource(if (attachment.encrypted) R.drawable.reader_lock else R.drawable.reader_download)
+            setImageResource(if (attachment.encrypted) R.drawable.ic_lock else R.drawable.ic_download)
         }
         NativeMaterialButtonView(
             context, ui.appearance.buttons.raisedIcon, ui.textDensity, ui.fontResolver, onClick = onDownloadClick,
@@ -135,7 +135,7 @@ fun <TPart> AttachmentCard(
             } else {
                 attachment.formattedSize
             },
-            icon = ContextCompat.getDrawable(context, if (isImage) R.drawable.reader_image else R.drawable.reader_description),
+            icon = ContextCompat.getDrawable(context, if (isImage) R.drawable.ic_image else R.drawable.ic_description),
             value = attachment.formattedSize.takeIf { attachment.isUnavailable },
             onClick = onClick.takeUnless { attachment.isUnavailable },
         )

@@ -124,8 +124,8 @@ class PasswordPromptDialogFragment : DialogFragment() {
                 action.contentDescription = getString(if (visible) R.string.settings_import_hide_password
                     else R.string.settings_import_show_password)
                 action.isSelected = visible
-                eye.setImageResource(if (visible) R.drawable.settings_import_ic_visibility_off
-                    else R.drawable.settings_import_ic_visibility)
+                eye.setImageResource(if (visible) R.drawable.ic_visibility_off
+                    else R.drawable.ic_visibility)
                 action.bindTypography(ui.textDensity, ui.fontResolver)
                 action.bind("", true, ui.colors.buttonPalette)
                 action.setLeadingImageTint(ui.colors.ink)

@@ -29,8 +29,8 @@ object DefaultMessageReaderBottomSheet : MessageReaderBottomSheet {
         actions.forEach { action ->
             val row = NativeSettingsRow(context, palette).apply {
                 val (label, icon) = when (action) {
-                    MessageReaderAction.Reply -> R.string.reader_action_reply to R.drawable.reader_reply
-                    MessageReaderAction.ReplyAll -> R.string.reader_action_reply_all to R.drawable.reader_reply_all
+                    MessageReaderAction.Reply -> R.string.reader_action_reply to R.drawable.ic_reply
+                    MessageReaderAction.ReplyAll -> R.string.reader_action_reply_all to R.drawable.ic_reply_all
                 }
                 bind(
                     title = context.getString(label),

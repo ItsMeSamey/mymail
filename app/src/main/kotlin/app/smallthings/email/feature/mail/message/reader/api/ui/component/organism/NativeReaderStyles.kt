@@ -41,7 +41,7 @@ fun showReaderSheet(
     val context = anchor.context
     val initial = context.reverbUiEnvironment()
     val closeDescription = NativeActionDescriptionView(context, context.getString(android.R.string.cancel))
-    val closeImage = ImageView(context).apply { setImageResource(R.drawable.reader_sheet_close) }
+    val closeImage = ImageView(context).apply { setImageResource(R.drawable.ic_close) }
     val closeGlyph = FrameLayout(context).apply {
         addView(closeImage, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         addView(closeDescription, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))

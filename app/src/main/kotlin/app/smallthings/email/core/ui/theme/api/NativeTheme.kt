@@ -60,10 +60,10 @@ fun Context.nativeTextStyle(@StyleRes textAppearance: Int): NativeTextStyle =
 fun Context.nativeOnSecondaryColor(): Int = nativeColorScheme().onSecondary
 
 /** The source back-arrow vector, including automatic mirroring in RTL layouts. */
-fun Context.nativeBackIcon(): Drawable = checkNotNull(getDrawable(R.drawable.native_ic_arrow_back)).mutate()
+fun Context.nativeBackIcon(): Drawable = checkNotNull(getDrawable(R.drawable.ic_arrow_back)).mutate()
 
 /** A crisp shared vector for native dropdown indicators. */
-fun Context.nativeExpandMoreIcon(): Drawable = checkNotNull(getDrawable(R.drawable.native_ic_expand_more)).mutate()
+fun Context.nativeExpandMoreIcon(): Drawable = checkNotNull(getDrawable(R.drawable.ic_expand_more)).mutate()
 
 fun Context.nativeButtonPalette(): NativeButtonPalette = nativeColorScheme().buttonPalette
 
