@@ -9,6 +9,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.xmlpull.v1.XmlPullParser
 
 @RunWith(AndroidJUnit4::class)
 class MailPackageContractTest {
@@ -47,7 +48,11 @@ class MailPackageContractTest {
             val resource = receiver.metaData.getInt(AppWidgetManager.META_DATA_APPWIDGET_PROVIDER)
             check(resource == metadata) { "$className declared metadata $resource, expected $metadata" }
             target.resources.getXml(resource).use { xml ->
-                xml.nextTag()
+                var event = xml.eventType
+                while (event != XmlPullParser.START_TAG && event != XmlPullParser.END_DOCUMENT) {
+                    event = xml.next()
+                }
+                check(event == XmlPullParser.START_TAG) { "Widget metadata has no root element" }
                 check(xml.name == "appwidget-provider") { "Unexpected widget metadata root: ${xml.name}" }
                 val androidNamespace = "http://schemas.android.com/apk/res/android"
                 val initialLayout = xml.getAttributeResourceValue(androidNamespace, "initialLayout", 0)
