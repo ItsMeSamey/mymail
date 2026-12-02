@@ -1,13 +1,25 @@
-# Visual and reader QA worktrees
+# Isolated native instrumentation
 
-Run `python3 tools/qa/prepare.py ../mail-qa` from the Mail clone. The script checks out the current commit in a new detached worktree and restores the historical fixtures from Git commit `44a313cc49671c7a10653888bd7e484b06f94bd4`. A shallow clone needs that commit in its local history. The script checks the reconstructed fixture paths, resource namespace and file bytes before applying the QA build configuration.
+From the Mail checkout, run:
 
-Run these Gradle tasks from the prepared worktree.
+```sh
+python3 tools/qa/prepare.py ../mail-native-qa
+cd ../mail-native-qa
+./gradlew :app:assembleFossDebug :app:assembleFossDebugAndroidTest
+```
 
-| QA package | Build |
-| --- | --- |
-| Reader launcher with 17 synthetic EMLs | `./gradlew -PreaderUiQa=true :app:assembleFossReaderUiQa` |
-| Visual fixtures and their instrumentation APK | `./gradlew -PvisualQa=true :app:assembleFossVisual :app:assembleFossVisualAndroidTest` |
-| Optimized reader benchmark candidate and companion | `./gradlew -PreleaseReaderCohort=true -PreaderPerfArm=c194candidate :app:assembleFossBenchmarkDelivery :app:assembleFossBenchmarkDeliveryAndroidTest` |
+The detached worktree uses the current commit and its checked-in Android tests. The target is `app.smallthings.email.nativeqa` and the companion is `app.smallthings.email.nativeqa.test`. Both packages have their own Android storage. The fixture removes network, contact, camera and notification permissions, OAuth activities and the external MCP service. The test suite covers native message rendering, accessibility, narrow rows, the launcher and widgets.
 
-The visual worktree uses its own test suite and manifest. Standard Mail instrumentation stays in the product checkout. For the diagnostic reader application with timing hooks and the cache fixture, see [reader validation](../reader-qa/README.md).
+For physical testing follow the [device instructions](../../AGENTS.md). The instrumentation component in this checkout is `app.smallthings.email.nativeqa.test/androidx.test.runner.AndroidJUnitRunner`.
+
+## Earlier synthetic captures and reader benchmarks
+
+The visual capture suite, 17-message reader launcher and optimized reader benchmark target the earlier reader implementation. To reproduce their setup, start from the revision that shipped the fixture recipe:
+
+```sh
+git worktree add --detach ../mail-historical-qa cda662e3d49ceee658d72a8f6a933e74bf7411ca
+cd ../mail-historical-qa
+python3 tools/qa/prepare.py ../mail-historical-fixtures
+```
+
+Run the build commands in that revision's `tools/qa/README.md` from the prepared fixture worktree. Its preparation script also needs fixture commit `44a313cc49671c7a10653888bd7e484b06f94bd4` in local Git history. For the historical 18-message diagnostic launcher, see [reader validation](../reader-qa/README.md).

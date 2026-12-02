@@ -11,11 +11,18 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class MailPackageContractTest {
-    private val target = InstrumentationRegistry.getInstrumentation().targetContext
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val target = instrumentation.targetContext
 
     @Test
     fun launcherResolvesToTheInstalledMailActivity() {
-        check(target.packageName == "app.smallthings.email.debug") { "Unexpected target package: ${target.packageName}" }
+        val targetPackage = target.packageName
+        check(targetPackage in setOf("app.smallthings.email.debug", "app.smallthings.email.nativeqa")) {
+            "Unexpected target package: $targetPackage"
+        }
+        check(instrumentation.context.packageName == "$targetPackage.test") {
+            "Unexpected instrumentation package: ${instrumentation.context.packageName}"
+        }
         val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(target.packageName)
         val activities = target.packageManager.queryIntentActivities(launcher, 0)
         check(activities.any {

@@ -1,7 +1,11 @@
-# Synthetic reader validation
+# Historical reader diagnostics
 
-From a Mail clone with Git history, run `python3 tools/reader-qa/prepare.py ../mail-reader-validation`. This prepares the current committed app and the diagnostic fixtures in a separate detached worktree. The preparation script obtains the published fixture sources from commit `44a313cc49671c7a10653888bd7e484b06f94bd4` and verifies the reconstructed files.
+The 18-message timing and cache fixture instruments the earlier WebView reader. From the historical checkout at `cda662e3d49ceee658d72a8f6a933e74bf7411ca` described in the [QA worktree guide](../qa/README.md), run:
 
-In the prepared worktree, run `./gradlew -PreaderUiQa=true -PreaderUiQaValidation832e=true :app:assembleFossReaderUiQa`. The resulting `app.smallthings.email.readerqa.validation832e` package includes the reader timing hooks and 18 synthetic EMLs. Its launcher exercises authored HTML, plain text, RTL, CID isolation, inline cards and cache replay. The manifest excludes Internet permission, the OAuth activities and the external MCP service.
+```sh
+python3 tools/reader-qa/prepare.py ../mail-historical-reader
+cd ../mail-historical-reader
+./gradlew -PreaderUiQa=true -PreaderUiQaValidation832e=true :app:assembleFossReaderUiQa
+```
 
-For the ordinary 17-fixture reader QA launcher, visual instrumentation and optimized reader benchmark, use the [QA worktree instructions](../qa/README.md).
+The resulting package is `app.smallthings.email.readerqa.validation832e`. For the current native reader, use the [isolated native instrumentation suite](../qa/README.md).

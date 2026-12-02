@@ -329,7 +329,7 @@ From the repository root, run Mail’s host tests on the Foss debug variant. Add
 ./gradlew :app:testFossDebugUnitTest --tests '*ImapServerSettingsValidatorTest'
 ```
 
-Build the standard instrumentation companion for Mail with `./gradlew :app:assembleFossDebugAndroidTest`. To build the isolated visual target and companion, first run `python3 tools/qa/prepare.py /path/to/new-qa-checkout`, then run `./gradlew :app:assembleFossVisual :app:assembleFossVisualAndroidTest` **inside that checkout**. The [reader QA guide](../../tools/reader-qa/README.md) describes the diagnostic reader overlay. Follow the [project instructions](../../AGENTS.md) before any device operation.
+Build the standard instrumentation companion for Mail with `./gradlew :app:assembleFossDebugAndroidTest`. For device tests, the [QA worktree guide](../../tools/qa/README.md) prepares the current native tests under a separate application ID. It also gives the source revision for replaying historical visual captures and reader diagnostics. Follow the [project instructions](../../AGENTS.md) before any device operation.
 
 ## Code coverage
 

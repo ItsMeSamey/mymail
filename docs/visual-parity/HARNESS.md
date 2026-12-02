@@ -1,6 +1,6 @@
 > Current verified result: native settings root and home captures passed and were reviewed. Actual Display leaf then crashed in production ReverbPreferenceCategory binding before capture; the settings owner is investigating, and Interaction remains held. Original-source comparison and broader UI/accessibility coverage remain pending. No inset defect or blanket parity is claimed.
 
-Prepare a disposable QA checkout with `python3 tools/qa/prepare.py /path/to/new-qa-checkout`. Run synthetic visual build commands in that checkout.
+This document records the historical visual capture harness. The [QA worktree guide](../../tools/qa/README.md) gives its exact source revision and the setup for current native instrumentation.
 
 # Visual verification and isolated capture plan
 
