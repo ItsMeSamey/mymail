@@ -1,9 +1,8 @@
 package app.smallthings.email.feature.widget.message.list
 
-import android.content.Intent
-import android.widget.RemoteViewsService
+import app.smallthings.email.compat.feature.widget.message.list.MessageListWidgetService as SharedMessageListWidgetService
 
-class MessageListWidgetService : RemoteViewsService() {
-    override fun onGetViewFactory(intent: Intent): RemoteViewsFactory =
-        MessageListRemoteViewsFactory(applicationContext)
+/** The launcher may still hold a service intent recorded before the provider publishes its update. */
+class MessageListWidgetService : SharedMessageListWidgetService() {
+    override val defaultMaxRows = SharedMessageListWidgetService.SECONDARY_MAX_ROWS
 }

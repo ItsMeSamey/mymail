@@ -8,7 +8,7 @@
         tools:ignore="MissingApplicationIcon"
         >
 
-        <!-- This component is disabled by default (if possible). It will be enabled programmatically if necessary. -->
+        <!-- Existing pins use this component. Its metadata hides it from supporting widget pickers. -->
         <!-- IMPORTANT: The component name must be -->
         <!-- `app.smallthings.email.feature.widget.message.list.MessageListWidgetReceiver` and can't be changed. -->
         <receiver

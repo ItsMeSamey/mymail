@@ -1,25 +1,9 @@
 package app.smallthings.email.feature.widget.message.list
 
-import android.appwidget.AppWidgetManager
-import android.appwidget.AppWidgetProvider
-import android.content.Context
-import android.os.Bundle
+import app.smallthings.email.compat.feature.widget.message.list.BaseMessageListWidgetProvider
+import app.smallthings.email.compat.feature.widget.message.list.MessageListWidgetService
 
-/**
- * Retains the installed widget's receiver identity while rendering using platform RemoteViews.
- */
-class MessageListWidgetReceiver : AppWidgetProvider() {
-    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        val widget = MessageListWidget()
-        appWidgetIds.forEach { id -> widget.update(context, appWidgetManager, id) }
-    }
-
-    override fun onAppWidgetOptionsChanged(
-        context: Context,
-        appWidgetManager: AppWidgetManager,
-        appWidgetId: Int,
-        newOptions: Bundle,
-    ) {
-        MessageListWidget().update(context, appWidgetManager, appWidgetId)
-    }
+/** Keep the receiver component used by already pinned widgets. */
+class MessageListWidgetReceiver : BaseMessageListWidgetProvider() {
+    override val maxRows = MessageListWidgetService.SECONDARY_MAX_ROWS
 }

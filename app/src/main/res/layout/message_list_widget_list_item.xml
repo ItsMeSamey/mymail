@@ -7,7 +7,7 @@
     android:layout_height="wrap_content"
     tools:background="#fff"
     android:orientation="vertical"
-    android:theme="@style/Theme2.Main.Light"
+    android:theme="@style/Theme2.Main.DayNight"
 >
     <LinearLayout
         android:layout_width="match_parent"

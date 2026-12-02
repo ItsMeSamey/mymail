@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <color name="native_message_widget_primary">#6750A4</color>
-    <color name="native_message_widget_primary_container">#EADDFF</color>
-    <color name="native_message_widget_surface">#FFFBFE</color>
-    <color name="native_message_widget_surface_variant">#E7E0EC</color>
-</resources>

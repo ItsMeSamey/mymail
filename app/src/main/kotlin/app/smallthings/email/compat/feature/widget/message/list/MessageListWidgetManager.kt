@@ -31,7 +31,7 @@ class MessageListWidgetManager(
             Log.v(TAG, "Message list widget is not supported on this device.")
         }
 
-        if (isAtLeastOneMessageListWidgetAdded()) {
+        if (config.providerClasses.any { getAppWidgetIds(it).isNotEmpty() }) {
             resetMessageListWidget()
             registerMessageListChangedListener()
         }
@@ -59,7 +59,7 @@ class MessageListWidgetManager(
     internal fun onWidgetRemoved() {
         Log.v(TAG, "Message list widget removed")
 
-        if (!isAtLeastOneMessageListWidgetAdded()) {
+        if (config.providerClasses.none { getAppWidgetIds(it).isNotEmpty() }) {
             unregisterMessageListChangedListener()
         }
     }
@@ -84,31 +84,27 @@ class MessageListWidgetManager(
         }
     }
 
-    private fun isAtLeastOneMessageListWidgetAdded(): Boolean {
-        return getAppWidgetIds().isNotEmpty()
-    }
-
+    @Suppress("DEPRECATION")
     private fun triggerMessageListWidgetUpdate() {
-        val appWidgetIds = getAppWidgetIds()
+        val appWidgetIds = config.providerClasses.flatMap { getAppWidgetIds(it).asIterable() }.toIntArray()
         if (appWidgetIds.isNotEmpty()) {
             appWidgetManager?.notifyAppWidgetViewDataChanged(appWidgetIds, R.id.listView)
         }
     }
 
     private fun resetMessageListWidget() {
-        val appWidgetIds = getAppWidgetIds()
-        if (appWidgetIds.isNotEmpty()) {
-            val intent = Intent(context, config.providerClass).apply {
-                action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
-                putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, appWidgetIds)
+        for (provider in config.providerClasses) {
+            val appWidgetIds = getAppWidgetIds(provider)
+            if (appWidgetIds.isNotEmpty()) {
+                context.sendBroadcast(Intent(context, provider).apply {
+                    action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
+                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, appWidgetIds)
+                })
             }
-
-            context.sendBroadcast(intent)
         }
     }
 
-    private fun getAppWidgetIds(): IntArray {
-        val componentName = ComponentName(context, config.providerClass)
-        return appWidgetManager?.getAppWidgetIds(componentName) ?: intArrayOf()
+    private fun getAppWidgetIds(provider: Class<out BaseMessageListWidgetProvider>): IntArray {
+        return appWidgetManager?.getAppWidgetIds(ComponentName(context, provider)) ?: intArrayOf()
     }
 }

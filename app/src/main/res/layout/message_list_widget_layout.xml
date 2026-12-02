@@ -4,7 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:id="@+id/message_list_widget_root"
-    android:theme="@style/Theme2.Main.Light"
+    android:theme="@style/Theme2.Main.DayNight"
     android:background="?attr/colorSurface"
     android:orientation="vertical"
     >
@@ -44,13 +44,24 @@
 
     </LinearLayout>
 
-    <ListView
-        android:id="@+id/listView"
+    <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:background="?attr/colorSurface"
-        android:divider="@android:color/transparent"
-        android:dividerHeight="0dp"
-        />
+        android:layout_height="0dp"
+        android:layout_weight="1">
+        <ListView
+            android:id="@+id/listView"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="?attr/colorSurface"
+            android:divider="@android:color/transparent"
+            android:dividerHeight="0dp" />
+
+        <TextView
+            android:id="@+id/message_list_widget_empty"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no"
+            android:visibility="gone" />
+    </FrameLayout>
 
 </LinearLayout>

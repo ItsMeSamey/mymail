@@ -4,19 +4,25 @@ import app.smallthings.email.android.R
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.os.Build
 import android.widget.RemoteViews
 import smallthingz.ui.components.NativeColorScheme
 import smallthingz.ui.components.NativeUiAppearance
 
-/** The original widget has a light body and no appearance preference. The library owns all roles. */
+/** Project the system color mode into launcher-owned views through the shared palette. */
 internal fun Context.messageListWidgetPalette(): NativeColorScheme =
-    NativeUiAppearance.Default.resolveColorScheme(this, darkTheme = false)
+    NativeUiAppearance.Default.resolveColorScheme(
+        this,
+        darkTheme = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+            Configuration.UI_MODE_NIGHT_YES,
+    )
 
 internal fun RemoteViews.bindMessageListWidgetHeader(colors: NativeColorScheme) {
     setInt(R.id.message_list_widget_root, "setBackgroundColor", colors.surface)
     setInt(R.id.top_controls, "setBackgroundColor", colors.surfaceContainerHighest)
     setInt(R.id.listView, "setBackgroundColor", colors.surface)
+    setInt(R.id.message_list_widget_empty, "setBackgroundColor", colors.surface)
     setTextColor(R.id.folder, colors.onSurface)
     setInt(R.id.new_message, "setColorFilter", colors.onSurface)
 }
@@ -32,6 +38,6 @@ internal fun RemoteViews.bindMessageListWidgetRow(colors: NativeColorScheme, isR
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         setColorStateList(R.id.thread_count, "setBackgroundTintList", ColorStateList.valueOf(colors.primaryContainer))
     }
-    // API 28–30 uses the existing common Light theme's proven native fallback role in XML.
+    // API 28–30 uses the matching DayNight fallback role in XML.
     // accountColor is data, not theme chrome; the caller retains its separate stripe binding.
 }

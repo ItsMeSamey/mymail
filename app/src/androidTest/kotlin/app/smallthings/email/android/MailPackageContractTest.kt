@@ -1,6 +1,7 @@
 package app.smallthings.email.android
 
 import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -32,21 +33,48 @@ class MailPackageContractTest {
 
     @Test
     fun existingWidgetsResolveTheirProviderMetadataAndLayout() {
-        fun assertProvider(className: String, metadata: Int, layout: Int) {
-            val component = ComponentName(target.packageName, "app.smallthings.email.android.widget.provider.$className")
+        fun assertProvider(
+            className: String,
+            metadata: Int,
+            layout: Int,
+            exported: Boolean = false,
+            hiddenFromPicker: Boolean = false,
+        ) {
+            val component = ComponentName(target.packageName, className)
             val flags = PackageManager.GET_META_DATA or PackageManager.MATCH_DISABLED_COMPONENTS
             val receiver = target.packageManager.getReceiverInfo(component, flags)
-            check(!receiver.exported) { "$className was exported" }
+            check(receiver.exported == exported) { "Unexpected export policy for $className" }
             val resource = receiver.metaData.getInt(AppWidgetManager.META_DATA_APPWIDGET_PROVIDER)
             check(resource == metadata) { "$className declared metadata $resource, expected $metadata" }
             target.resources.getXml(resource).use { xml ->
                 xml.nextTag()
                 check(xml.name == "appwidget-provider") { "Unexpected widget metadata root: ${xml.name}" }
-                val initialLayout = xml.getAttributeResourceValue("http://schemas.android.com/apk/res/android", "initialLayout", 0)
+                val androidNamespace = "http://schemas.android.com/apk/res/android"
+                val initialLayout = xml.getAttributeResourceValue(androidNamespace, "initialLayout", 0)
                 check(initialLayout == layout) { "$className declared layout $initialLayout, expected $layout" }
+                val features = xml.getAttributeIntValue(androidNamespace, "widgetFeatures", 0)
+                val hidden = features and AppWidgetProviderInfo.WIDGET_FEATURE_HIDE_FROM_PICKER != 0
+                check(hidden == hiddenFromPicker) { "Unexpected widget picker visibility for $className" }
             }
         }
-        assertProvider("MessageListWidgetProvider", R.xml.message_list_widget_info, R.layout.message_list_widget_loading)
-        assertProvider("UnreadWidgetProvider", R.xml.unread_widget_info, R.layout.unread_widget_layout)
+        assertProvider(
+            "app.smallthings.email.android.widget.provider.MessageListWidgetProvider",
+            R.xml.message_list_widget_info,
+            R.layout.message_list_widget_loading,
+        )
+        if (BuildConfig.BUILD_TYPE in setOf("debug", "delivery")) {
+            assertProvider(
+                "app.smallthings.email.feature.widget.message.list.MessageListWidgetReceiver",
+                R.xml.message_list_glance_widget_info,
+                R.layout.message_list_widget_loading,
+                exported = true,
+                hiddenFromPicker = true,
+            )
+        }
+        assertProvider(
+            "app.smallthings.email.android.widget.provider.UnreadWidgetProvider",
+            R.xml.unread_widget_info,
+            R.layout.unread_widget_layout,
+        )
     }
 }

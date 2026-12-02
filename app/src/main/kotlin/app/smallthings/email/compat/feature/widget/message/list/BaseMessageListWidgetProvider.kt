@@ -7,6 +7,7 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.widget.RemoteViews
 import androidx.core.app.PendingIntentCompat
@@ -22,6 +23,8 @@ abstract class BaseMessageListWidgetProvider : AppWidgetProvider(), KoinComponen
     private val messageListWidgetManager: MessageListWidgetManager by inject()
     private val coreResourceProvider: CoreResourceProvider by inject()
 
+    protected open val maxRows: Int = Int.MAX_VALUE
+
     override fun onEnabled(context: Context) {
         messageListWidgetManager.onWidgetAdded()
     }
@@ -30,6 +33,7 @@ abstract class BaseMessageListWidgetProvider : AppWidgetProvider(), KoinComponen
         messageListWidgetManager.onWidgetRemoved()
     }
 
+    @Suppress("DEPRECATION")
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         for (appWidgetId in appWidgetIds) {
             updateAppWidget(context, appWidgetManager, appWidgetId)
@@ -37,6 +41,7 @@ abstract class BaseMessageListWidgetProvider : AppWidgetProvider(), KoinComponen
         appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetIds, R.id.listView)
     }
 
+    @Suppress("DEPRECATION")
     override fun onAppWidgetOptionsChanged(
         context: Context,
         appWidgetManager: AppWidgetManager,
@@ -54,31 +59,37 @@ abstract class BaseMessageListWidgetProvider : AppWidgetProvider(), KoinComponen
 
         views.setTextViewText(R.id.folder, context.getString(R.string.message_list_widget_inbox_title))
 
-        val intent = Intent(context, MessageListWidgetService::class.java)
+        val intent = Intent(context, MessageListWidgetService::class.java).apply {
+            data = Uri.Builder().scheme("email-widget").authority(context.packageName)
+                .appendPath(appWidgetId.toString()).build()
+            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+            putExtra(MessageListWidgetService.EXTRA_MAX_ROWS, maxRows)
+        }
         views.setRemoteAdapter(R.id.listView, intent)
+        views.setEmptyView(R.id.listView, R.id.message_list_widget_empty)
 
-        val viewAction = viewActionTemplatePendingIntent(context)
+        val viewAction = viewActionTemplatePendingIntent(context, appWidgetId)
         views.setPendingIntentTemplate(R.id.listView, viewAction)
 
-        val composeAction = composeActionPendingIntent(context)
+        val composeAction = composeActionPendingIntent(context, appWidgetId)
         views.setOnClickPendingIntent(R.id.new_message, composeAction)
 
-        val headerClickAction = viewUnifiedFoldersPendingIntent(context)
+        val headerClickAction = viewUnifiedFoldersPendingIntent(context, appWidgetId)
         views.setOnClickPendingIntent(R.id.top_controls, headerClickAction)
 
         appWidgetManager.updateAppWidget(appWidgetId, views)
     }
 
-    private fun viewActionTemplatePendingIntent(context: Context): PendingIntent {
+    private fun viewActionTemplatePendingIntent(context: Context, appWidgetId: Int): PendingIntent {
         val intent = MessageHomeActivity.actionDisplayMessageTemplateIntent(
             context,
             openInUnifiedInbox = true,
             messageViewOnly = true,
         )
-        return createActivityPendingIntent(context, requestCode = 1, intent, isMutable = true)
+        return createActivityPendingIntent(context, requestCode = -appWidgetId - 1, intent, isMutable = true)
     }
 
-    private fun viewUnifiedFoldersPendingIntent(context: Context): PendingIntent {
+    private fun viewUnifiedFoldersPendingIntent(context: Context, appWidgetId: Int): PendingIntent {
         val unifiedFoldersSearch = createUnifiedInboxSearch(
             title = coreResourceProvider.unifiedInboxTitle(),
             detail = coreResourceProvider.unifiedInboxDetail(),
@@ -90,14 +101,14 @@ abstract class BaseMessageListWidgetProvider : AppWidgetProvider(), KoinComponen
             newTask = true,
             clearTop = true,
         )
-        return createActivityPendingIntent(context, requestCode = -1, intent, isMutable = false)
+        return createActivityPendingIntent(context, requestCode = appWidgetId, intent, isMutable = false)
     }
 
-    private fun composeActionPendingIntent(context: Context): PendingIntent {
+    private fun composeActionPendingIntent(context: Context, appWidgetId: Int): PendingIntent {
         val intent = Intent(context, MessageCompose::class.java).apply {
             action = MessageCompose.ACTION_COMPOSE
         }
-        return createActivityPendingIntent(context, requestCode = 0, intent, isMutable = false)
+        return createActivityPendingIntent(context, requestCode = appWidgetId, intent, isMutable = false)
     }
 
     private fun createActivityPendingIntent(

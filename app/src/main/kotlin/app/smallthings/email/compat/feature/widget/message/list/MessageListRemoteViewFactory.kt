@@ -4,6 +4,7 @@ import app.smallthings.email.android.R
 
 import android.content.Context
 import android.graphics.Typeface
+import android.os.Binder
 import android.text.SpannableString
 import android.text.style.StyleSpan
 import android.view.View
@@ -13,67 +14,72 @@ import app.smallthings.email.legacy.CoreResourceProvider
 import app.smallthings.email.legacy.activity.MessageHomeActivity
 import app.smallthings.email.core.android.account.SortType
 import app.smallthings.email.core.preference.GeneralSettingsManager
-import app.smallthings.email.feature.search.legacy.LocalMessageSearch
 import app.smallthings.email.feature.search.legacy.SearchAccount
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
+import smallthingz.ui.components.NativeColorScheme
 
 @Suppress("TooManyFunctions")
-internal class MessageListRemoteViewFactory(private val context: Context) : RemoteViewsFactory, KoinComponent {
+internal class MessageListRemoteViewFactory(
+    private val context: Context,
+    private val maxRows: Int = Int.MAX_VALUE,
+) : RemoteViewsFactory, KoinComponent {
     private val messageListLoader: MessageListLoader by inject()
     private val coreResourceProvider: CoreResourceProvider by inject()
     private val generalSettingsManager: GeneralSettingsManager by inject()
 
-    private lateinit var unifiedInboxFolders: LocalMessageSearch
+    private data class Rows(
+        val items: List<MessageListItem>,
+        val senderAboveSubject: Boolean,
+        val colors: NativeColorScheme,
+    )
 
-    private var messageListItems = emptyList<MessageListItem>()
-    private var senderAboveSubject = false
-    private var colors = context.messageListWidgetPalette()
+    @Volatile
+    private var rows = Rows(emptyList(), senderAboveSubject = false, colors = context.messageListWidgetPalette())
 
-    override fun onCreate() {
-        unifiedInboxFolders = SearchAccount.createUnifiedInboxSearch(
-            title = coreResourceProvider.unifiedInboxTitle(),
-            detail = coreResourceProvider.unifiedInboxDetail(),
-        ).relatedSearch
-
-        senderAboveSubject = generalSettingsManager.getConfig().display.inboxSettings.isMessageListSenderAboveSubject
-        colors = context.messageListWidgetPalette()
-    }
+    override fun onCreate() = Unit
 
     override fun onDataSetChanged() {
-        colors = context.messageListWidgetPalette()
-        loadMessageList()
+        val token = Binder.clearCallingIdentity()
+        try {
+            val search = SearchAccount.createUnifiedInboxSearch(
+                title = coreResourceProvider.unifiedInboxTitle(),
+                detail = coreResourceProvider.unifiedInboxDetail(),
+            ).relatedSearch
+            val settings = generalSettingsManager.getConfig().display.inboxSettings
+            val config = MessageListConfig(
+                search = search,
+                showingThreadedList = settings.isThreadedViewEnabled,
+                sortType = SortType.SORT_DATE,
+                sortAscending = false,
+                sortDateAscending = false,
+            )
+            val messages = messageListLoader.getMessageList(config)
+            rows = Rows(
+                items = if (messages.size > maxRows) messages.take(maxRows) else messages,
+                senderAboveSubject = settings.isMessageListSenderAboveSubject,
+                colors = context.messageListWidgetPalette(),
+            )
+        } finally {
+            Binder.restoreCallingIdentity(token)
+        }
     }
 
-    private fun loadMessageList() {
-        // TODO: Use same sort order that is used for the Unified Inbox inside the app
-        val messageListConfig = MessageListConfig(
-            search = unifiedInboxFolders,
-            showingThreadedList = generalSettingsManager.getConfig()
-                .display
-                .inboxSettings
-                .isThreadedViewEnabled,
-            sortType = SortType.SORT_DATE,
-            sortAscending = false,
-            sortDateAscending = false,
-        )
-
-        messageListItems = messageListLoader.getMessageList(messageListConfig)
+    override fun onDestroy() {
+        rows = rows.copy(items = emptyList())
     }
 
-    override fun onDestroy() = Unit
+    override fun getCount(): Int = rows.items.size
 
-    override fun getCount(): Int = messageListItems.size
-
-    override fun getViewAt(position: Int): RemoteViews {
+    override fun getViewAt(position: Int): RemoteViews? {
+        val current = rows
+        val item = current.items.getOrNull(position) ?: return null
         val remoteView = RemoteViews(context.packageName, R.layout.message_list_widget_list_item)
-
-        val item = messageListItems[position]
 
         val displayName = if (item.isRead) item.displayName else bold(item.displayName)
         val subject = if (item.isRead) item.subject else bold(item.subject)
 
-        if (senderAboveSubject) {
+        if (current.senderAboveSubject) {
             remoteView.setTextViewText(R.id.sender, displayName)
             remoteView.setTextViewText(R.id.mail_subject, subject)
         } else {
@@ -91,7 +97,7 @@ internal class MessageListRemoteViewFactory(private val context: Context) : Remo
             remoteView.setInt(R.id.thread_count, "setVisibility", View.GONE)
         }
 
-        remoteView.bindMessageListWidgetRow(colors, item.isRead)
+        remoteView.bindMessageListWidgetRow(current.colors, item.isRead)
 
         if (item.hasAttachments) {
             remoteView.setInt(R.id.attachment, "setVisibility", View.VISIBLE)
@@ -119,7 +125,7 @@ internal class MessageListRemoteViewFactory(private val context: Context) : Remo
 
     override fun getViewTypeCount(): Int = 2
 
-    override fun getItemId(position: Int): Long = messageListItems[position].uniqueId
+    override fun getItemId(position: Int): Long = rows.items.getOrNull(position)?.uniqueId ?: position.toLong()
 
     override fun hasStableIds(): Boolean = true
 
