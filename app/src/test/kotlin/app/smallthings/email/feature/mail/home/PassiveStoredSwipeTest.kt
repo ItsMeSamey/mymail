@@ -45,6 +45,64 @@ import org.robolectric.annotation.SQLiteMode
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class PassiveStoredSwipeTest : LegacyUiRobolectricTest() {
+    @Test fun regularFileFolderProjectionMatchesSelectedStoredMimeAndRejectsIneligibleBodies() {
+        val id = AccountIdFactory.create()
+        val accounts: LegacyAccountManager by inject()
+        val account = UiFakeLegacyAccount.create(id).copy(isFinishedSetup = true)
+        whenever(accounts.findById(id)).thenReturn(account)
+        val opened: LocalStoreProvider by inject()
+        val storage: MessageStoreManager by inject()
+        val messages: SaveMessageDataCreator by inject()
+        val attachments: AttachmentInfoExtractor by inject()
+        val store = opened.getInstance(id)
+        try {
+            val folderId = store.createLocalFolder("Synthetic projection folder", FolderType.REGULAR)
+            val folder = store.getFolder(folderId)
+            val html = "<html><body>" + "<p>Summer café</p>".repeat(1500) + "</body></html>"
+            fun insert(uid: String, state: MessageDownloadState, type: String, extra: String = "") {
+                val raw = "From: sender@example.invalid\r\nSubject: Synthetic\r\nMIME-Version: 1.0\r\n" +
+                    "Content-Type: $type\r\nContent-Transfer-Encoding: base64\r\n$extra\r\n" +
+                    java.util.Base64.getMimeEncoder().encodeToString(html.toByteArray(Charsets.ISO_8859_1))
+                val mime = raw.byteInputStream().use { MimeMessage.parseMimeMessage(it, false) }
+                storage.getMessageStore(id).saveRemoteMessage(folderId, uid, messages.createSaveMessageData(mime, state))
+            }
+            val type = "text/html; charset=iso-8859-1"
+            insert("good", MessageDownloadState.FULL, type)
+            val selected = checkNotNull(folder.getMessage("good"))
+            folder.fetch(listOf(selected), FetchProfile().apply { add(FetchProfile.Item.BODY) }, null)
+            assertTrue(selected.body is app.smallthings.email.legacy.mailstore.FileBackedBody)
+            assertNull(folder.getFolderProjectionRoot("good", selected.databaseId + 1))
+            val prepared = checkNotNull(folder.getFolderProjectionRoot("good", selected.databaseId))
+            val settings = HtmlSettings(useDarkMode = false, useFixedWidthFont = false)
+            val processors = mock<HtmlProcessorFactory>()
+            whenever(processors.create(settings)).thenReturn(HtmlProcessor(emptySet(), object : HtmlHeadProvider {
+                override val headHtml = ""
+            }))
+            val extractor = MessageViewInfoExtractorFactory(attachments, processors, UiTestCoreResourceProvider())
+                .create(settings).forHtmlDisplayOnly()
+            val owner = checkNotNull(ReaderHtmlCache.shared.messageAtGeneration(ReaderHtmlCache.shared.currentGeneration(),
+                id.toString(), folderId, selected.databaseId, "good"))
+            val warm = checkNotNull(extractor.passiveReaderDocumentHtml(prepared, owner) { true })
+            assertTrue(warm.contains("Summer café"))
+            assertEquals(extractor.extractMessageForView(selected, null, false).text, warm)
+            assertFalse(checkNotNull(folder.getMessage("good")).isSet(Flag.SEEN))
+
+            insert("partial", MessageDownloadState.PARTIAL, type)
+            insert("text", MessageDownloadState.FULL, "text/plain; charset=iso-8859-1")
+            insert("sensitive", MessageDownloadState.FULL, type, "Sensitivity: private\r\n")
+            insert("protected", MessageDownloadState.FULL, "$type; protected-headers=v1")
+            insert("attachment", MessageDownloadState.FULL, type, "Content-Disposition: attachment; filename=note.html\r\n")
+            for (uid in listOf("partial", "text", "sensitive", "protected", "attachment")) {
+                val row = checkNotNull(folder.getMessage(uid))
+                assertNull(uid, folder.getFolderProjectionRoot(uid, row.databaseId))
+                assertFalse(row.isSet(Flag.SEEN))
+            }
+        } finally {
+            store.delete()
+            opened.removeInstance(id)
+        }
+    }
+
     @Test fun ordinaryPlainAndHtmlMatchSelectedBody() {
         assertStoredSwipe("text/plain; charset=utf-8", "Plain control", "Plain control", false)
         assertStoredSwipe("text/html; charset=utf-8", "<p>HTML control</p>", "HTML control", false)

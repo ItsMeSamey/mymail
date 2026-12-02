@@ -108,9 +108,8 @@ class MessageLoaderHelperFactory(
             account.isFinishedSetup && !account.isOpenPgpProviderConfigured()
         if (!current()) return false
         val folder = localStoreProvider.existingInstance(reference.accountId)?.getFolder(reference.folderId) ?: return false
-        val part = folder.getFolderProjectionRoot(reference.uid) ?: return false
-        if (part.databaseId != databaseId || part.messagePartId <= 0 || part.readerBodyStamp == null ||
-            !app.smallthings.email.legacy.mailstore.MessageViewInfoExtractor.allowsPersistentReaderPart(part) || !current()) return false
+        val part = folder.getFolderProjectionRoot(reference.uid, databaseId) ?: return false
+        if (part.databaseId != databaseId || part.messagePartId <= 0 || !current()) return false
         val owner = cache.messageAtGeneration(generation, reference.accountId.toString(), reference.folderId,
             databaseId, reference.uid) ?: return false
         val extractor = messageViewInfoExtractorFactory.create(messageReaderHtmlSettingsProvider.create())

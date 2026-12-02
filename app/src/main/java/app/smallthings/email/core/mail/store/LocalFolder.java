@@ -600,27 +600,48 @@ public class LocalFolder {
     @Nullable
     private CachedReaderHtml getSmallCachedReaderBody(String uid, String firstMimeType, String secondMimeType)
             throws MessagingException {
-        return getSmallCachedReaderBody(uid, firstMimeType, secondMimeType, false, 1, 128 * 1024);
+        return getSmallCachedReaderBody(uid, firstMimeType, secondMimeType, false, 1, 128 * 1024, false);
     }
 
     /** One already-downloaded, small authored root, with no alternative or file-read fallback. */
     @Nullable
     public CachedReaderHtml getIdleInboxHtml(String uid) throws MessagingException {
-        return getSmallCachedReaderBody(uid, "text/html", "text/html", true, 1, 16 * 1024);
+        return getSmallCachedReaderBody(uid, "text/html", "text/html", true, 1, 16 * 1024, false);
     }
 
     /** Larger authored inline roots only. Folder preparation never fetches a message or resource. */
     @Nullable
-    public CachedReaderHtml getFolderProjectionRoot(String uid) throws MessagingException {
-        CachedReaderHtml part = getSmallCachedReaderBody(uid, "text/html", "text/html", true, 8 * 1024, 128 * 1024);
-        return part != null && isReaderBodyPart(part, "text/html") ? part : null;
+    public CachedReaderHtml getFolderProjectionRoot(String uid, long expectedId) throws MessagingException {
+        final int limit = 128 * 1024;
+        CachedReaderHtml part = getSmallCachedReaderBody(uid, "text/html", "text/html", true, 8 * 1024, limit, true);
+        if (part == null || part.databaseId != expectedId) return null;
+        if (!(part.getBody() instanceof FileBackedBody)) return part;
+
+        // The database lookup has released its cursor. Lease only this verified local root and cap
+        // the encoded bytes actually read. The selected loader verifies its own exact source digest.
+        FileBackedBody stored = (FileBackedBody) part.getBody();
+        java.nio.file.Path path = stored.getFile().toPath();
+        if (!java.nio.file.Files.isRegularFile(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return null;
+        try (java.nio.channels.SeekableByteChannel stream = java.nio.file.Files.newByteChannel(path,
+                java.nio.file.StandardOpenOption.READ, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            long size = stream.size();
+            if (size <= 0 || size > limit) return null;
+            byte[] data = new byte[(int) size];
+            java.io.DataInputStream input = new java.io.DataInputStream(java.nio.channels.Channels.newInputStream(stream));
+            input.readFully(data);
+            if (input.read() != -1) return null;
+            part.setBody(new BinaryMemoryBody(data, stored.getEncoding()));
+            return part;
+        } catch (IOException unavailable) {
+            return null;
+        }
     }
 
     @Nullable
     private CachedReaderHtml getSmallCachedReaderBody(String uid, String firstMimeType, String secondMimeType,
-            boolean requireComplete, int minBytes, int maxBytes) throws MessagingException {
+            boolean requireComplete, int minBytes, int maxBytes, boolean folderPreparation) throws MessagingException {
         if (databaseId <= 0 || uid == null || uid.isEmpty() || uid.length() > 1024) return null;
-        String query = "SELECT m.id, m.sender_list, p.header, p.encoding, p.data, p.id, m.mime_type, hex(rev.revision) FROM messages m " +
+        String query = "SELECT m.id, m.sender_list, p.header, p.encoding, p.data, p.id, m.mime_type, hex(rev.revision), p.data_location FROM messages m " +
                 "JOIN folders f ON f.id = m.folder_id JOIN message_parts p ON p.id = m.message_part_id " +
                 "LEFT JOIN reader_body_revisions rev ON rev.root = p.id " +
                 "WHERE m.folder_id = ? AND m.uid = ? AND (m.account_id IS NULL OR m.account_id = ?) " +
@@ -630,11 +651,16 @@ public class LocalFolder {
                 "AND length(CAST(m.flags AS BLOB)) <= 1024 " +
                 "AND instr(',' || m.flags || ',', ',X_DOWNLOADED_FULL,') > 0 " +
                 "AND (m.sender_list IS NULL OR length(CAST(m.sender_list AS BLOB)) <= 4096) " +
-                "AND p.root = p.id AND p.parent = -1 AND p.data_location = ? " +
+                "AND p.root = p.id AND p.parent = -1 " +
                 "AND length(CAST(p.header AS BLOB)) BETWEEN 1 AND 32768 " +
                 "AND length(CAST(p.encoding AS BLOB)) BETWEEN 1 AND 64 " +
                 "AND p.decoded_body_size BETWEEN " + minBytes + " AND " + maxBytes +
-                " AND typeof(p.data) = 'blob' AND length(p.data) BETWEEN 1 AND " + maxBytes + " " +
+                " AND ((p.data_location = " + DataLocation.IN_DATABASE + " AND typeof(p.data) = 'blob' AND length(p.data) BETWEEN 1 AND " + maxBytes + ")" +
+                (folderPreparation ? " OR (p.data_location = " + DataLocation.ON_DISK + " AND p.data IS NULL)" : "") + ") " +
+                (folderPreparation ? "AND m.encryption_type IS NULL AND coalesce(m.preview_type, '') != 'encrypted' " +
+                        "AND instr(m.flags, 'X_SUBJECT_DECRYPTED') = 0 AND instr(m.flags, 'X_DRAFT_OPENPGP_INLINE') = 0 " +
+                        "AND f.type NOT IN ('drafts', 'outbox') AND NOT EXISTS (SELECT 1 FROM messages alias " +
+                        "WHERE alias.message_part_id = p.id AND alias.id != m.id) " : "") +
                 (requireComplete ? "AND instr(',' || m.flags || ',', ',X_DOWNLOADED_PARTIAL,') = 0 " +
                         "AND instr(',' || m.flags || ',', ',DRAFT,') = 0 " : "") +
                 "AND NOT EXISTS (SELECT 1 FROM messages other WHERE other.folder_id = m.folder_id " +
@@ -646,17 +672,24 @@ public class LocalFolder {
                     " THEN NOT EXISTS (SELECT 1 FROM message_parts child WHERE child.parent > 0 AND child.parent = p.id) " +
                     "ELSE 0 END LIMIT 1";
         String account = getAccountId().toString();
-        String[] args = { Long.toString(databaseId), uid, account, account, firstMimeType, secondMimeType, Integer.toString(DataLocation.IN_DATABASE) };
+        String[] args = { Long.toString(databaseId), uid, account, account, firstMimeType, secondMimeType };
         return localStore.getDatabase().execute(false, db -> {
             try (Cursor cursor = db.rawQuery(query, args)) {
                 if (!cursor.moveToFirst()) return null;
-                ReaderBodyStamp stamp = readerStamp(db, uid, cursor.getLong(0), cursor.getLong(5),
+                boolean file = cursor.getInt(8) == DataLocation.ON_DISK;
+                ReaderBodyStamp stamp = file ? null : readerStamp(db, uid, cursor.getLong(0), cursor.getLong(5),
                         cursor.getString(1), cursor.getString(7));
                 CachedReaderHtml part = new CachedReaderHtml(cursor.getLong(0), cursor.getLong(5), cursor.getString(1), stamp);
                 parseHeaderBytes(part, cursor.getBlob(2));
                 // The parsed header must match this row, not merely either permitted root type.
                 if (!part.isMimeType(cursor.getString(6))) return null;
-                part.setBody(new BinaryMemoryBody(cursor.getBlob(4), cursor.getString(3)));
+                if (folderPreparation && (!isReaderBodyPart(part, "text/html") ||
+                        !MessageViewInfoExtractor.allowsPersistentReaderPart(part))) return null;
+                if (file) {
+                    part.setBody(new FileBackedBody(localStore.getAttachmentFile(Long.toString(part.messagePartId)), cursor.getString(3)));
+                } else {
+                    part.setBody(new BinaryMemoryBody(cursor.getBlob(4), cursor.getString(3)));
+                }
                 return part;
             }
         });
