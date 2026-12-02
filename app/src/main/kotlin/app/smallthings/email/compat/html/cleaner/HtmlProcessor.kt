@@ -15,7 +15,7 @@ class HtmlProcessor(
         const val MAX_ROOT_CLASS_ATTRIBUTE_LENGTH = 512
     }
 
-    private val htmlSanitizer = HtmlSanitizer()
+    private val htmlSanitizer by lazy { HtmlSanitizer() }
 
     fun processForDisplay(html: String): String = processForDisplay(html, false, null)
 
