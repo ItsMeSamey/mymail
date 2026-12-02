@@ -277,10 +277,13 @@ class MessageViewContainerFragment : Fragment() {
     internal fun ownsReaderDocument(reference: MessageReference): Boolean =
         isActive && (messageReference == reference || readerDocumentSource(reference)?.let(documentPreparation::owns) == true)
 
-    private fun readerDocumentSource(reference: MessageReference): ReaderPagePreparation.Source? {
+    internal fun currentReaderRow(reference: MessageReference): MessageListItem? {
         val info = currentMessageList ?: return null
-        val row = info.messageListItems.getOrNull(info.readerMailbox.positionOf(reference)) ?: return null
-        if (row.messageReference != reference) return null
+        return info.messageListItems.getOrNull(info.readerMailbox.positionOf(reference))?.takeIf { it.messageReference == reference }
+    }
+
+    private fun readerDocumentSource(reference: MessageReference): ReaderPagePreparation.Source? {
+        val row = currentReaderRow(reference) ?: return null
         return ReaderPagePreparation.Source(reference, row.databaseId, ReaderHtmlCache.shared.currentGeneration())
     }
 
@@ -529,6 +532,11 @@ class MessageViewContainerFragment : Fragment() {
             .mapNotNull(adapter::getMessageReference)
             .filter { it.accountId == reference.accountId && it.folderId == reference.folderId && !opensAsPlainText(it) }
             .mapNotNull(::readerDocumentSource)
+            .filterNot { source ->
+                val page = adapter.getPage(source.reference)
+                val child = page?.let { childFragmentManager.findFragmentByTag("f${it.itemId}") } as? MessageViewFragment
+                currentReaderRow(source.reference)?.let { child?.ownsDrawnNeighbor(it, source.generation) } == true
+            }
         neighborProjections.keys.retainAll(neighbors.toSet())
         documentPreparation.prepareNeighbors(neighbors) { fragmentListener.listOwnsPressedDocument(it.reference) }
     }
@@ -753,6 +761,9 @@ class MessageViewContainerFragment : Fragment() {
             }
         }
         keepSwipeTarget(page.reference)
+        val targetSource = readerDocumentSource(page.reference)
+        // A live return page can decline all gesture rendering. Drop the opposite read before that early exit.
+        if (targetSource == null) documentPreparation.clear() else documentPreparation.prioritizeSwipeRenderer(targetSource)
         val prediction = takeIdleNextPage()
         if (prediction != null && !prediction.claimIdleNextPreview(page.reference) { readyForIdleNext(allowGesture = true) }) {
             prediction.cancelIdleNextPreview()
@@ -760,7 +771,7 @@ class MessageViewContainerFragment : Fragment() {
         val child = childFragmentManager.findFragmentByTag("f${page.itemId}") as? MessageViewFragment
         child?.revalidatePendingImagePolicy()
         if (child?.prepareSwipeDocument() == true || child?.readerLoadStarted == true) return
-        readerDocumentSource(page.reference)?.let { preparePageDocument(it, swipeOwned = true) }
+        targetSource?.let { preparePageDocument(it, swipeOwned = true) }
     }
 
     internal fun prioritizeSwipeRenderer(source: ReaderPagePreparation.Source) {

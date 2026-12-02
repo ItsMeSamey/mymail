@@ -95,6 +95,9 @@ class MessageLoaderHelperFactory(
         return if (current() && html.length <= 16_384) IdleInboxHtml(stamp, html) else null
     }
 
+    internal fun folderProjectionRevisions(account: AccountId, folder: Long, ids: List<Long>): Map<Long, String> =
+        localStoreProvider.existingInstance(account)?.getFolder(folder)?.getFolderProjectionRevisions(ids).orEmpty()
+
     /** Called serially from a drawn, idle folder. The passive sanitizer only peeks at its RAM cache. */
     internal suspend fun prepareFolderProjection(
         reference: MessageReference, databaseId: Long, account: LegacyAccount, epoch: Long,

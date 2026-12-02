@@ -634,6 +634,33 @@ public class LocalFolder {
         return getSmallCachedReaderBody(uid, "text/html", "text/html", true, 1, 16 * 1024, false);
     }
 
+    /** Recheck only the currently considered row IDs when the displayed folder reloads. */
+    public Map<Long, String> getFolderProjectionRevisions(List<Long> ids) throws MessagingException {
+        if (ids.isEmpty() || ids.size() > 12) return Collections.emptyMap();
+        String marks = String.join(",", Collections.nCopies(ids.size(), "?"));
+        String[] args = new String[ids.size() + 1];
+        args[0] = Long.toString(databaseId);
+        for (int i = 0; i < ids.size(); i++) args[i + 1] = Long.toString(ids.get(i));
+        String query = "SELECT m.id,m.message_part_id,hex(r.revision)," +
+                "instr(','||coalesce(m.flags,'')||',',',X_DOWNLOADED_FULL,') > 0," +
+                "instr(','||coalesce(m.flags,'')||',',',X_DOWNLOADED_PARTIAL,') > 0," +
+                "instr(','||coalesce(m.flags,'')||',',',DRAFT,') > 0," +
+                "m.empty,m.deleted,m.encryption_type IS NOT NULL,coalesce(m.attachment_count,0) " +
+                "FROM messages m LEFT JOIN reader_body_revisions r ON r.root=m.message_part_id " +
+                "WHERE m.folder_id=? AND m.id IN (" + marks + ")";
+        return localStore.getDatabase().execute(false, db -> {
+            Map<Long, String> revisions = new HashMap<>();
+            try (Cursor cursor = db.rawQuery(query, args)) {
+                while (cursor.moveToNext()) {
+                    StringBuilder value = new StringBuilder();
+                    for (int i = 1; i < cursor.getColumnCount(); i++) value.append(cursor.getString(i)).append('/');
+                    revisions.put(cursor.getLong(0), value.toString());
+                }
+            }
+            return revisions;
+        });
+    }
+
     /** Larger authored inline roots only. Folder preparation never fetches a message or resource. */
     @Nullable
     public CachedReaderHtml getFolderProjectionRoot(String uid, long expectedId) throws MessagingException {

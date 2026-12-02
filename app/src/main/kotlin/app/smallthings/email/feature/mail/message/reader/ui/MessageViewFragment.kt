@@ -956,6 +956,17 @@ class MessageViewFragment :
     private var emptyWindowPresented = false
     internal var bodyPresented = false
         private set
+    private var drawnGeneration = -1L
+    private var drawnRow: MessageListItem? = null
+
+    internal fun ownsDrawnNeighbor(row: MessageListItem, generation: Long): Boolean {
+        val local = message ?: return false
+        return view != null && bodyPresented && readerLoadStarted && drawnGeneration == generation &&
+            drawnRow === row && messageReference == row.messageReference && row.account === account &&
+            local.databaseId == row.databaseId && local.messagePartId > 0 && mMessageViewInfo?.message === local &&
+            mMessageViewInfo?.isMessageIncomplete == false
+    }
+
     internal val holdsSwipeRenderer: Boolean get() = passiveBody != null
 
     internal fun ownsSwipeReference(reference: MessageReference?) = reference == messageReference
@@ -1394,6 +1405,7 @@ class MessageViewFragment :
         replacementHeader = null
         remainderDownloadPending = false
         bodyPresented = false
+        drawnRow = null
         emptyWindowPresented = false
         messageTopView.retirePendingBody()
         messageTopView.onNativeLoadingFeedback = null
@@ -1452,6 +1464,8 @@ class MessageViewFragment :
         messageTopView.onBodyDrawn = {
             emptyWindowPresented = false
             bodyPresented = true
+            drawnGeneration = ReaderHtmlCache.shared.currentGeneration()
+            drawnRow = parent?.currentReaderRow(messageReference)
             val colorOwner = messageTopView.colorMenuOwner()
             if (isActive && colorOwner != null && colorMenuOwners.values.none { it === colorOwner }) invalidateMenu()
             if (isResumed && isActive) parent?.prepareNextInFolder(messageReference)

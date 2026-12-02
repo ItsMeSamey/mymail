@@ -304,7 +304,7 @@ open class LegacyMessageListFragment :
             field = value
             if (!value) {
                 clearPressedDocument()
-                folderProjections?.interrupt()
+                folderProjections?.ownerLost()
             } else folderProjections?.schedule()
             resetActionMode()
             invalidateMenu()
@@ -1075,7 +1075,7 @@ open class LegacyMessageListFragment :
     }
 
     override fun onPause() {
-        folderProjections?.interrupt()
+        folderProjections?.ownerLost()
         super.onPause()
 
         messagingControllerRegistry.removeListener(activityListener)
@@ -2318,7 +2318,8 @@ open class LegacyMessageListFragment :
             networkSettings.getConfigFlow().map { it.storageLimits.value(StorageLimitKey.RENDERED_MESSAGES) }
                 .distinctUntilChanged().onEach { created.limitChanged(it * 1048576L) }.launchIn(viewLifecycleOwner.lifecycleScope)
         }
-        preparation.publish(info)
+        val folder = currentFolder?.databaseId?.takeIf { isSingleFolderMode }
+        preparation.publish(info, account?.id?.toString(), folder)
     }
 
     private fun showLoadFailure(failed: Boolean) {

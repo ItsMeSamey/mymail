@@ -115,6 +115,13 @@ class PassiveStoredSwipeTest : LegacyUiRobolectricTest() {
             folder.fetch(listOf(privateAlt), FetchProfile().apply { add(FetchProfile.Item.BODY) }, null)
             assertFalse(extractor.extractMessageForView(privateAlt, null, false, altOwner).hasReaderAlternativeProjection())
 
+            val prior = folder.getFolderProjectionRevisions(listOf(selected.databaseId)).getValue(selected.databaseId)
+            insert("good", MessageDownloadState.FULL, type)
+            val replacement = checkNotNull(folder.getMessage("good"))
+            assertEquals(selected.databaseId, replacement.databaseId)
+            val latest = folder.getFolderProjectionRevisions(listOf(replacement.databaseId)).getValue(replacement.databaseId)
+            assertNotEquals("Updated stored MIME for an unchanged row has its own revision", prior, latest)
+
             insert("partial", MessageDownloadState.PARTIAL, type)
             insert("text", MessageDownloadState.FULL, "text/plain; charset=iso-8859-1")
             insert("sensitive", MessageDownloadState.FULL, type, "Sensitivity: private\r\n")

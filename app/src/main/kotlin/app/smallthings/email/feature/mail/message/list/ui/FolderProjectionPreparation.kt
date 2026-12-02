@@ -51,9 +51,14 @@ internal class FolderProjectionPreparation(
     private val completed = mutableSetOf<Candidate>()
     private val stored = mutableSetOf<Candidate>()
     private var previousFolders = emptySet<Folder>()
+    private var prunedPlan: List<Candidate>? = null
     private var plan = emptyList<Candidate>()
     private var style: Style? = null
     private var info: MessageListInfo? = null
+    private var publication = 0L
+    private var checkedPublication = -1L
+    private var boundFolder: Folder? = null
+    private var revisions = emptyMap<Candidate, String>()
     private var enabled = false
     private var activeJob: Job? = null
     private var draw: OneShotPreDrawListener? = null
@@ -81,7 +86,11 @@ internal class FolderProjectionPreparation(
             return false
         }
     }
+    private val focus = android.view.ViewTreeObserver.OnWindowFocusChangeListener { focused ->
+        if (focused) schedule() else ownerLost()
+    }
     init {
+        list.viewTreeObserver.addOnWindowFocusChangeListener(focus)
         list.addOnScrollListener(movement)
         list.addOnItemTouchListener(input)
     }
@@ -101,9 +110,16 @@ internal class FolderProjectionPreparation(
         if (enabled) schedule()
     }
 
-    fun publish(value: MessageListInfo) {
+    fun publish(value: MessageListInfo, account: String?, folder: Long?) {
+        if (info !== value) publication++
+        boundFolder = if (account != null && folder != null) Folder(account, folder) else null
         info = value
         schedule()
+    }
+
+    fun ownerLost() {
+        touched = false
+        interrupt()
     }
 
     fun interrupt() {
@@ -155,7 +171,8 @@ internal class FolderProjectionPreparation(
         val appearance = Style(list.context.nativeColorScheme(), settings.createForMessageView(),
             ReaderHtmlCache.shared.currentProjectionEpoch())
         val changed = plan != candidates || style != appearance
-        if (!changed && (activeJob?.isActive == true || completed.containsAll(candidates))) return
+        val version = publication
+        if (!changed && (activeJob?.isActive == true || checkedPublication == version && completed.containsAll(candidates))) return
         activeJob?.cancel()
         if (style != appearance) {
             completed.clear()
@@ -166,6 +183,7 @@ internal class FolderProjectionPreparation(
             stored.retainAll(keep)
         }
         val folders = candidates.mapTo(mutableSetOf()) { Folder(it.reference.accountId.toString(), it.reference.folderId) }
+        boundFolder?.let(folders::add)
         val reconcileFolders = previousFolders + folders
         plan = candidates
         style = appearance
@@ -173,25 +191,49 @@ internal class FolderProjectionPreparation(
         activeJob = scope.launch {
             if (!RenderedMessageCache.awaitEnabled()) return@launch
             val earlierWrites = stored.toList()
+            val previousRevisions = revisions
+            val latest = withContext(Dispatchers.IO) {
+                buildMap {
+                    for ((group, rows) in candidates.groupBy { it.reference.accountId to it.reference.folderId }) {
+                        currentCoroutineContext().ensureActive()
+                        val actual = try {
+                            loader.folderProjectionRevisions(group.first, group.second, rows.map { it.id })
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            return@withContext null
+                        }
+                        for (row in rows) actual[row.id]?.let { put(row, it) }
+                    }
+                }
+            } ?: return@launch
+            val revised = candidates.filterTo(mutableSetOf()) { previousRevisions[it] != latest[it] && it in previousRevisions }
+            val prune = prunedPlan != candidates || previousFolders != folders || revised.isNotEmpty()
             val evicted = withContext(Dispatchers.IO) {
-                for (folder in reconcileFolders) {
+                for (folder in if (prune) reconcileFolders else emptySet()) {
                     currentCoroutineContext().ensureActive()
-                    val keep = candidates.filter { it.reference.accountId.toString() == folder.account && it.reference.folderId == folder.id }
+                    val keep = candidates.filter { it.reference.accountId.toString() == folder.account && it.reference.folderId == folder.id && it !in revised && it in latest }
                         .mapTo(mutableSetOf()) { ProjectionRecord.fileName(folder.account, folder.id, it.id, it.reference.uid) }
                     RenderedMessageCache.retainFolder(folder.account, folder.id, keep)
                 }
                 // Only revisit a previously validated write at a natural membership change. Quota
                 // eviction cannot start a refill loop, and a filename never proves source validity.
                 earlierWrites.filter { candidate ->
+                    changed &&
                     !RenderedMessageCache.hasRecord(candidate.reference.accountId.toString(),
                         candidate.reference.folderId, candidate.id, candidate.reference.uid)
                 }
             }
-            completed.removeAll(evicted.toSet())
-            stored.removeAll(evicted.toSet())
+            val refresh = revised + evicted
+            completed.removeAll(refresh)
+            stored.removeAll(refresh)
+            revisions = latest
+            checkedPublication = version
             previousFolders = folders
+            prunedPlan = candidates
             for (candidate in candidates) {
                 if (candidate in completed) continue
+                if (candidate !in latest) { completed.add(candidate); continue }
                 val job = coroutineContext[Job] ?: return@launch
                 val wrote = withContext(Dispatchers.IO) {
                     fun eligible() = job.isActive && RenderedMessageCache.enabled &&
@@ -213,11 +255,13 @@ internal class FolderProjectionPreparation(
                 if (wrote) stored.add(candidate)
                 completed.add(candidate)
             }
+            if (version != publication) schedule()
         }
     }
 
     fun close() {
         interrupt()
+        if (list.viewTreeObserver.isAlive) list.viewTreeObserver.removeOnWindowFocusChangeListener(focus)
         list.removeOnScrollListener(movement)
         list.removeOnItemTouchListener(input)
         info = null
