@@ -6,6 +6,7 @@ import java.util.Collections;
 import java.util.List;
 
 import app.smallthings.email.compat.html.cleaner.HtmlProcessor;
+import app.smallthings.email.compat.html.cleaner.MessageHtmlSource;
 import app.smallthings.email.legacy.LegacyMailRobolectricTest;
 import app.smallthings.email.legacy.TestCoreResourceProvider;
 import app.smallthings.email.legacy.mail.Part;
@@ -26,7 +27,9 @@ import static app.smallthings.email.legacy.mail.testing.message.TestMessageConst
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -38,6 +41,8 @@ import static org.mockito.Mockito.when;
 public class MessageViewInfoNativeDefaultsTest extends LegacyMailRobolectricTest {
     private HtmlProcessor processor() {
         HtmlProcessor processor = mock(HtmlProcessor.class);
+        when(processor.processAuthoredForDisplay(any(MessageHtmlSource.class), isNull()))
+                .thenAnswer(invocation -> ((MessageHtmlSource) invocation.getArguments()[0]).getHtml());
         when(processor.processForDisplay(anyString())).thenAnswer(invocation -> invocation.getArguments()[0]);
         when(processor.processGeneratedContentForDisplay(anyString()))
                 .thenAnswer(invocation -> invocation.getArguments()[0]);
@@ -67,13 +72,13 @@ public class MessageViewInfoNativeDefaultsTest extends LegacyMailRobolectricTest
     }
 
     @Test
-    public void senderBackgroundOnlyHtmlKeepsOriginalProcessorPath() throws Exception {
+    public void senderBackgroundOnlyHtmlUsesAuthoredProcessor() throws Exception {
         String source = "<html><body style=\"background:white\">" +
                 "<div style=\"background:white\">No foreground specified</div></body></html>";
         HtmlProcessor processor = processor();
         ViewableExtractedText result = extract(bodypart("text/html", source), processor);
         assertEquals(source, result.html);
-        verify(processor).processForDisplay(anyString());
+        verify(processor).processAuthoredForDisplay(any(MessageHtmlSource.class), isNull());
         verify(processor, never()).processGeneratedContentForDisplay(anyString());
     }
 

@@ -80,7 +80,10 @@ internal class BodyCleaner {
 
     fun clean(dirtyDocument: Document, identifyReaderProse: Boolean, displayBodyClasses: List<String>): Document {
         val stylesheets = dirtyDocument.getElementsByTag("style")
-        return cleanWithReaderFormatting(dirtyDocument, stylesheets.isNotEmpty()) { cleaned ->
+        // Head styles are copied separately. Only a stylesheet outside the head can survive inside a body link.
+        val head = dirtyDocument.head()
+        val hasBodyStyles = stylesheets.any { it.parent() !== head }
+        return cleanWithReaderFormatting(dirtyDocument, hasBodyStyles) { cleaned ->
             annotateReaderBody(dirtyDocument, cleaned, stylesheets, identifyReaderProse, displayBodyClasses)
         }
     }

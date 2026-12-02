@@ -16,12 +16,16 @@ enum class ReaderEmptyBody {
         private fun whitespace(text: String): Boolean = text.all { it in " \t\r\n\u000c" }
 
         @JvmStatic
-        fun classify(decoded: String, plain: Boolean): ReaderEmptyBody {
-            // This optional secondary parse runs on the extractor worker for a single small text part with files.
+        fun classify(decoded: String, plain: Boolean): ReaderEmptyBody = classify(decoded, plain) { Jsoup.parse(decoded) }
+
+        @JvmStatic
+        fun classify(source: MessageHtmlSource): ReaderEmptyBody = classify(source.html, false) { source.document }
+
+        private inline fun classify(decoded: String, plain: Boolean, parse: () -> Document): ReaderEmptyBody {
             if (decoded.length > 8192) return UNKNOWN
             if (whitespace(decoded)) return if (plain) EMPTY_PLAIN else EMPTY_HTML
             if (plain || !decoded.trimStart().startsWith("<")) return UNKNOWN
-            val document = Jsoup.parse(decoded)
+            val document = parse()
             // Authored styles, fallback text, local images and arbitrary markup retain normal body admission.
             var images = false
             val pending = ArrayDeque<Node>()

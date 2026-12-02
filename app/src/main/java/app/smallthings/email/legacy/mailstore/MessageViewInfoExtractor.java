@@ -28,6 +28,7 @@ import app.smallthings.email.legacy.mailstore.CryptoResultAnnotation.CryptoError
 import app.smallthings.email.legacy.message.extractors.AttachmentInfoExtractor;
 import app.smallthings.email.legacy.message.html.HtmlConverter;
 import app.smallthings.email.compat.html.cleaner.HtmlProcessor;
+import app.smallthings.email.compat.html.cleaner.MessageHtmlSource;
 import app.smallthings.email.compat.html.cleaner.ReaderEmptyBody;
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache;
 import kotlin.jvm.functions.Function0;
@@ -292,16 +293,24 @@ public class MessageViewInfoExtractor {
             @Nullable ReaderHtmlCache.Message owner, boolean hasFiles)
             throws MessagingException {
         try {
-            if (owner != null && viewables.size() == 1 && viewables.get(0) instanceof Textual) {
+            if (viewables.size() == 1 && viewables.get(0) instanceof Html) {
+                String decoded = getTextFromPart(((Html) viewables.get(0)).getPart());
+                MessageHtmlSource source = new MessageHtmlSource(decoded != null ? decoded : "");
+                ReaderEmptyBody evidence = hasFiles && decoded != null ?
+                        ReaderEmptyBody.classify(source) : ReaderEmptyBody.UNKNOWN;
+                String text = needPlainText && decoded != null ? HtmlConverter.htmlToText(source) : "";
+                String html = htmlProcessor.processAuthoredForDisplay(source, owner);
+                return new ViewableExtractedText(text, html, null, false, evidence);
+            }
+            if (owner != null && viewables.size() == 1 && viewables.get(0) instanceof Text) {
                 // A single textual viewable contributes no divider or other HTML around the body.
-                Textual viewable = (Textual) viewables.get(0);
+                Text viewable = (Text) viewables.get(0);
                 String decoded = getTextFromPart(viewable.getPart());
-                boolean generated = viewable instanceof Text;
-                ReaderEmptyBody emptyBodyEvidence = singlePartBodyEvidence(decoded, generated, hasFiles);
-                String text = needPlainText ? asPlainText(viewable, decoded) : "";
+                ReaderEmptyBody emptyBodyEvidence = singlePartBodyEvidence(decoded, true, hasFiles);
+                String text = needPlainText && decoded != null ? decoded : "";
                 String source = asHtml(viewable, decoded);
-                String html = htmlProcessor.processForDisplay(source, generated, owner);
-                String formattedPlainText = generated && decoded != null ? source : null;
+                String html = htmlProcessor.processForDisplay(source, true, owner);
+                String formattedPlainText = decoded != null ? source : null;
                 return new ViewableExtractedText(text, html, formattedPlainText, false, emptyBodyEvidence);
             }
 

@@ -22,10 +22,16 @@ class HtmlProcessor(
     /** Only for content generated entirely from escaped plain text or trusted app-owned markup. */
     fun processGeneratedContentForDisplay(html: String): String = processForDisplay(html, true, null)
 
-    fun processForDisplay(html: String, generatedContent: Boolean, owner: ReaderHtmlCache.Message?): String {
+    fun processForDisplay(html: String, generatedContent: Boolean, owner: ReaderHtmlCache.Message?): String =
+        processForDisplay(MessageHtmlSource(html), generatedContent, owner)
+
+    fun processAuthoredForDisplay(source: MessageHtmlSource, owner: ReaderHtmlCache.Message?): String =
+        processForDisplay(source, false, owner)
+
+    private fun processForDisplay(source: MessageHtmlSource, generatedContent: Boolean, owner: ReaderHtmlCache.Message?): String {
         val policy = displayPolicy()
-        fun render(): String = sanitizeForDisplay(html, generatedContent, policy)
-        return if (owner == null) render() else owner.cache.render(owner, html, policy, generatedContent, ::render)
+        fun render(): String = sanitizeForDisplay(source, generatedContent, policy)
+        return if (owner == null) render() else owner.cache.render(owner, source.html, policy, generatedContent, ::render)
     }
 
     /**
@@ -53,7 +59,7 @@ class HtmlProcessor(
         if (html.length > ReaderHtmlCache.MAX_INPUT_CHARS || !isStillEligible()) return null
         val policy = displayPolicy()
         return owner.cache.prepareDocument(owner, html, policy, generated, isStillEligible) {
-            sanitizeForDisplay(html, generated, policy)
+            sanitizeForDisplay(MessageHtmlSource(html), generated, policy)
         }
     }
 
@@ -68,7 +74,7 @@ class HtmlProcessor(
         val policy = displayPolicy()
         val cached = owner.cache.peekDocument(owner, html, policy, generated)
         if (!current()) return null
-        val result = cached ?: sanitizeForDisplay(html, generated, policy)
+        val result = cached ?: sanitizeForDisplay(MessageHtmlSource(html), generated, policy)
         return result.takeIf { current() }
     }
 
@@ -79,9 +85,9 @@ class HtmlProcessor(
         customClasses.toList(),
     )
 
-    private fun sanitizeForDisplay(html: String, generatedContent: Boolean, policy: HtmlDisplayPolicy): String =
+    private fun sanitizeForDisplay(source: MessageHtmlSource, generatedContent: Boolean, policy: HtmlDisplayPolicy): String =
         htmlSanitizer.sanitize(
-            html,
+            source.document,
             identifyReaderProse = !generatedContent && policy.generatedPrefix != null,
             displayBodyClasses = policy.classes,
         ).apply {

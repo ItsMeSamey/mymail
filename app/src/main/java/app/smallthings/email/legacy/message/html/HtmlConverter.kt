@@ -1,6 +1,8 @@
 package app.smallthings.email.legacy.message.html
 
+import app.smallthings.email.compat.html.cleaner.MessageHtmlSource
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
 
 /**
  * Contains common routines to convert html to text and vice versa.
@@ -25,8 +27,12 @@ object HtmlConverter {
      * Convert an HTML string to a plain text string.
      */
     @JvmStatic
-    fun htmlToText(html: String): String {
-        val document = Jsoup.parse(html)
+    fun htmlToText(html: String): String = htmlToText(Jsoup.parse(html))
+
+    @JvmStatic
+    fun htmlToText(source: MessageHtmlSource): String = htmlToText(source.document)
+
+    private fun htmlToText(document: Document): String {
         return HtmlToPlainText.toPlainText(document.body())
             .replace(PREVIEW_OBJECT_CHARACTER, PREVIEW_OBJECT_REPLACEMENT)
             .replace(NBSP_CHARACTER, NBSP_REPLACEMENT)

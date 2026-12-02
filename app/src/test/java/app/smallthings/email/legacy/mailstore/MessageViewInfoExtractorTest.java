@@ -44,7 +44,9 @@ import app.smallthings.email.legacy.mailstore.CryptoResultAnnotation.CryptoError
 import app.smallthings.email.legacy.mailstore.MessageViewInfoExtractor.ViewableExtractedText;
 import app.smallthings.email.legacy.message.extractors.AttachmentInfoExtractor;
 import app.smallthings.email.compat.html.cleaner.HtmlProcessor;
+import app.smallthings.email.compat.html.cleaner.MessageHtmlSource;
 import app.smallthings.email.compat.html.cleaner.HtmlHeadPrefixProvider;
+import app.smallthings.email.legacy.message.html.HtmlConverter;
 import app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot;
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache;
 import app.smallthings.email.legacy.logging.Log;
@@ -69,6 +71,8 @@ import static junit.framework.Assert.assertNull;
 import static junit.framework.Assert.assertSame;
 import static junit.framework.Assert.assertTrue;
 import static org.apache.james.mime4j.util.MimeUtil.ENC_8BIT;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -152,9 +156,34 @@ public class MessageViewInfoExtractorTest extends LegacyMailRobolectricTest {
         assertEquals(ordinary.text, selected.text);
         assertEquals(ordinary.textPlainFormatted, selected.textPlainFormatted);
         // The processor returns its exact argument so we can detect a full-source copy without timing.
-        assertNotSame(source, ordinary.text);
+        assertSame(source, ordinary.text);
         assertSame(source, selected.text);
-        verify(processor).processForDisplay(eq(source), eq(false), eq(owner));
+        verify(processor).processAuthoredForDisplay(any(MessageHtmlSource.class), eq(owner));
+    }
+
+    @Test
+    public void singleAuthoredPartUsesOriginalTextAndSameDisplayHtmlWithAttachment() throws Exception {
+        String source = "<html><head><style>p { color: navy }</style></head><body>" +
+                "<p>  Visit <a href='https://example.test/t'>the team</a>&nbsp;today.</p>" +
+                "<blockquote>Previous line<br>Second line</blockquote><img src='cid:logo'></body></html>";
+        MimeBodyPart file = bodypart("application/pdf", "fixture");
+        setupAttachmentInfoForPart(file, mock(AttachmentViewInfo.class));
+        Message message = messageFromBody(multipart("mixed", bodypart("text/html", source), file));
+        HtmlProcessor processor = new HtmlProcessor(Set.of("reader"), () -> "");
+        MessageViewInfoExtractor extractor = new MessageViewInfoExtractor(attachmentInfoExtractor, processor,
+                new TestCoreResourceProvider());
+
+        MessageViewInfo compose = extractor.extractMessageForView(message, null, false);
+        MessageViewInfo reader = extractor.forReader().forHtmlDisplayOnly().extractMessageForView(
+                message, null, false, readerSourceOwner());
+
+        String plain = HtmlConverter.htmlToText(source);
+        assertTrue(plain.contains("the team <https://example.test/t> today."));
+        assertEquals(HtmlConverter.textToHtml(plain), compose.textPlainFormatted);
+        assertEquals(processor.processForDisplay(source), compose.text);
+        assertEquals(compose.text, reader.text);
+        assertFalse(reader.hasExternalImages);
+        assertEquals(ReaderEmptyBody.UNKNOWN, reader.emptyBodyEvidence);
     }
 
     @Test
@@ -1113,6 +1142,8 @@ public class MessageViewInfoExtractorTest extends LegacyMailRobolectricTest {
     HtmlProcessor createFakeHtmlProcessor() {
         HtmlProcessor htmlProcessor = mock(HtmlProcessor.class);
 
+        when(htmlProcessor.processAuthoredForDisplay(any(MessageHtmlSource.class), nullable(ReaderHtmlCache.Message.class)))
+                .thenAnswer(invocation -> ((MessageHtmlSource) invocation.getArguments()[0]).getHtml());
         when(htmlProcessor.processForDisplay(anyString())).thenAnswer(new Answer<String>() {
             @Override
             public String answer(InvocationOnMock invocation) throws Throwable {
