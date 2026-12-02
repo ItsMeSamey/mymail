@@ -1,6 +1,6 @@
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
-@@ -399,35 +399,215 @@
+@@ -399,36 +399,213 @@
      }
  }
 
@@ -73,9 +73,6 @@
 +        applicationIdSuffix = visualPackageSuffix
 +        matchingFallbacks += listOf("debug")
 +        manifestPlaceholders["oauthRedirectScheme"] = "app.smallthings.email$visualPackageSuffix.disabled"
-+    }
-+    sourceSets.named("visual") {
-+        kotlin.directories += "src/debug/kotlin/app/smallthings/email/compat/feature/migration/qrcode"
 +    }
 +    if (readerUiQa) {
 +        buildTypes.create("readerUiQa") {
@@ -216,6 +213,7 @@
 +    androidTestImplementation(libs.androidx.test.core)
      androidTestImplementation(libs.androidx.test.ext.junit.ktx)
 -    androidTestImplementation(libs.junit)
+-    androidTestImplementation(libs.assertk)
 -}
 +    androidTestImplementation(libs.androidx.fragment)
 +    androidTestImplementation(libs.androidx.preference)
@@ -229,5 +227,6 @@
 +    androidTestImplementation(libs.kotlinx.collections.immutable)
 +    androidTestImplementation(libs.kotlinx.datetime)
 +    androidTestImplementation(libs.tb.mobile.components.core.logging.core)
++    androidTestImplementation(libs.assertk)
 +
 +}

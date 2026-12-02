@@ -2,7 +2,6 @@ package app.smallthings.email.compat.feature.settings.import.ui
 
 import android.app.Application
 import android.content.ContentResolver
-import android.net.Uri
 import android.os.Bundle
 import androidx.core.net.toUri
 import androidx.lifecycle.Observer
@@ -49,7 +48,6 @@ class SettingsImportViewModelTest {
     private val contentResolver = mock<ContentResolver>()
     private val settingsImporter = mock<SettingsImporter>()
     private val accountActivator = mock<AccountActivator>()
-    private val releasedHandoffs = mutableListOf<Uri>()
     private val viewModel = SettingsImportViewModel(
         contentResolver = contentResolver,
         settingsImporter = settingsImporter,
@@ -57,19 +55,10 @@ class SettingsImportViewModelTest {
         backgroundDispatcher = Dispatchers.Unconfined,
         viewModelScope = testScope,
         logger = TestLogger(),
-        qrCodeSettingsReleaser = { uri -> releasedHandoffs.add(uri) },
     )
 
     @Test
-    fun `scanQrCodeButton should be available for settings import`() {
-        viewModel.initialize()
-
-        val uiModel = viewModel.getUiModel().value!!
-        assertThat(uiModel.isScanQrCodeButtonVisible).isTrue()
-    }
-
-    @Test
-    fun `canceling picking a settings file should enable buttons`() {
+    fun `canceling the file picker enables it again`() {
         viewModel.initialize()
         val uiModelLiveData = viewModel.getUiModel()
 
@@ -77,7 +66,18 @@ class SettingsImportViewModelTest {
         viewModel.onDocumentPickCanceled()
 
         assertThat(uiModelLiveData.value!!.isPickDocumentButtonEnabled).isTrue()
-        assertThat(uiModelLiveData.value!!.isScanQrCodeButtonEnabled).isTrue()
+    }
+
+    @Test
+    fun `process recreation with an outstanding picker allows a new file selection`() {
+        val saved = Bundle().apply {
+            putBoolean("pickDocumentButtonVisible", true)
+            putBoolean("pickDocumentButtonEnabled", false)
+        }
+        viewModel.initialize(saved)
+        val model = viewModel.getUiModel().value!!
+        assertThat(model.isPickDocumentButtonVisible).isTrue()
+        assertThat(model.isPickDocumentButtonEnabled).isTrue()
     }
 
     @Test
@@ -90,7 +90,6 @@ class SettingsImportViewModelTest {
 
         assertThat(uiModelLiveData.value!!.isLoadingProgressVisible).isTrue()
         assertThat(uiModelLiveData.value!!.isPickDocumentButtonVisible).isFalse()
-        assertThat(uiModelLiveData.value!!.isScanQrCodeButtonVisible).isFalse()
         assertThat(uiModelLiveData.value!!.isSettingsListVisible).isFalse()
 
         val inputStream = "".byteInputStream()
@@ -112,7 +111,6 @@ class SettingsImportViewModelTest {
 
         assertThat(uiModelLiveData.value!!.isLoadingProgressVisible).isFalse()
         assertThat(uiModelLiveData.value!!.isPickDocumentButtonVisible).isFalse()
-        assertThat(uiModelLiveData.value!!.isScanQrCodeButtonVisible).isFalse()
         assertThat(uiModelLiveData.value!!.isSettingsListVisible).isTrue()
         assertThat(uiModelLiveData.value!!.settingsList).all {
             hasSize(2)
@@ -144,7 +142,6 @@ class SettingsImportViewModelTest {
 
         assertThat(uiModelLiveData.value!!.isLoadingProgressVisible).isFalse()
         assertThat(uiModelLiveData.value!!.isPickDocumentButtonVisible).isTrue()
-        assertThat(uiModelLiveData.value!!.isScanQrCodeButtonVisible).isTrue()
         assertThat(uiModelLiveData.value!!.isSettingsListVisible).isFalse()
         assertThat(uiModelLiveData.value!!.statusText).isEqualTo(StatusText.IMPORT_READ_FAILURE)
     }
@@ -246,32 +243,9 @@ class SettingsImportViewModelTest {
     }
 
     @Test
-    fun `QR source remains during selection and is released after committed import`() = testScope.runTest {
-        val uri = "content://fixture/scanner".toUri()
-        val inputStream = "".byteInputStream()
-        contentResolver.stub { on { openInputStream(uri) } doReturn inputStream }
-        settingsImporter.stub {
-            on { getImportStreamContents(inputStream) } doReturn ImportContents(true, emptyList())
-            on { importSettings(inputStream, true, emptyList()) } doAnswer {
-                assertThat(releasedHandoffs).isEqualTo(emptyList())
-                ImportResults(true, emptyList(), emptyList())
-            }
-        }
-
-        viewModel.initialize()
-        viewModel.onDocumentPicked(uri)
-        testScope.testScheduler.advanceUntilIdle()
-        assertThat(releasedHandoffs).isEqualTo(emptyList())
-
-        viewModel.onImportButtonClicked()
-        testScope.testScheduler.advanceUntilIdle()
-        assertThat(releasedHandoffs).isEqualTo(listOf(uri))
-    }
-
-    @Test
-    fun `failed read and canceled replacement retain source until another document is selected`() = testScope.runTest {
-        val first = "content://fixture/failed-qr".toUri()
-        val second = "content://fixture/replacement-qr".toUri()
+    fun `a file can be selected after a failed read and a canceled picker`() = testScope.runTest {
+        val first = "content://fixture/failed".toUri()
+        val second = "content://fixture/replacement".toUri()
         val stream = "".byteInputStream()
         contentResolver.stub {
             on { openInputStream(first) } doThrow IllegalStateException("Synthetic read error")
@@ -285,44 +259,33 @@ class SettingsImportViewModelTest {
         assertThat(viewModel.getUiModel().value!!.statusText).isEqualTo(StatusText.IMPORT_READ_FAILURE)
         viewModel.onPickDocumentButtonClicked()
         viewModel.onDocumentPickCanceled()
-        assertThat(releasedHandoffs).isEqualTo(emptyList())
 
         viewModel.onDocumentPicked(second)
         testScope.testScheduler.advanceUntilIdle()
-        assertThat(releasedHandoffs).isEqualTo(listOf(first))
         assertThat(viewModel.getUiModel().value!!.importButton).isEqualTo(ButtonState.ENABLED)
-
-        viewModel.onCloseButtonClicked()
-        viewModel.abandonSource()
-        testScope.testScheduler.advanceUntilIdle()
-        assertThat(releasedHandoffs).isEqualTo(listOf(first, second))
     }
 
     @Test
-    fun `abandon and late duplicate picker result both wait for the import second read`() = testScope.runTest {
-        val uri = "content://fixture/retained-qr".toUri()
+    fun `late picker result cannot replace a file being imported`() = testScope.runTest {
+        val uri = "content://fixture/selected-file".toUri()
         val firstRead = "".byteInputStream()
         val secondRead = "".byteInputStream()
         contentResolver.stub { on { openInputStream(uri) } doReturnConsecutively listOf(firstRead, secondRead) }
         settingsImporter.stub {
             on { getImportStreamContents(firstRead) } doReturn ImportContents(true, emptyList())
-            on { importSettings(secondRead, true, emptyList()) } doAnswer {
-                assertThat(releasedHandoffs).isEqualTo(emptyList())
-                ImportResults(false, emptyList(), emptyList())
-            }
+            on { importSettings(secondRead, true, emptyList()) } doReturn ImportResults(true, emptyList(), emptyList())
         }
 
         viewModel.initialize()
         viewModel.onDocumentPicked(uri)
         testScope.testScheduler.advanceUntilIdle()
         viewModel.onImportButtonClicked()
-        viewModel.abandonSource()
-        viewModel.onDocumentPicked(uri)
-        assertThat(releasedHandoffs).isEqualTo(emptyList())
+        val other = "content://fixture/late-result".toUri()
+        viewModel.onDocumentPicked(other)
         testScope.testScheduler.advanceUntilIdle()
 
+        verify(contentResolver, never()).openInputStream(other)
         verify(settingsImporter).importSettings(secondRead, true, emptyList())
-        assertThat(releasedHandoffs).isEqualTo(listOf(uri, uri))
     }
 
     @Test

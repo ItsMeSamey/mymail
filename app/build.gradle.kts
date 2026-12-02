@@ -404,11 +404,8 @@ androidComponents {
     }
     onVariants { variant ->
         if (variant.isMinifyEnabled && variant.buildType in setOf("release", "delivery")) {
-            // The release R8 rules verify that both native loaders are unused.
-            variant.packaging.jniLibs.excludes.addAll(
-                "**/libsurface_util_jni.so",
-                "**/libdatastore_shared_counter.so",
-            )
+            // The release R8 rule verifies that the native DataStore loader is unused.
+            variant.packaging.jniLibs.excludes.add("**/libdatastore_shared_counter.so")
         }
     }
     if (optimizeDebug) {
@@ -462,10 +459,6 @@ dependencies {
     implementation(libs.androidx.annotation)
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.biometric)
-    implementation(libs.androidx.camera.camera2)
-    implementation(libs.androidx.camera.core)
-    implementation(libs.androidx.camera.lifecycle)
-    implementation(libs.androidx.camera.view)
     implementation(libs.androidx.constraintlayout)
     implementation(libs.androidx.coordinatorlayout)
     implementation(libs.androidx.core.ktx)
@@ -517,7 +510,6 @@ dependencies {
     implementation(libs.tb.mobile.components.core.logging.file)
     implementation(libs.tb.mobile.components.core.outcome)
     implementation(libs.uri)
-    implementation(libs.zxing)
 
     testImplementation(libs.androidx.webkit)
     testImplementation(libs.androidx.test.core)

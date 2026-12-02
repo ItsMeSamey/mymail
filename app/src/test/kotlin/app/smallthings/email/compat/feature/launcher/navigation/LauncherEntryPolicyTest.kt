@@ -1,8 +1,11 @@
 package app.smallthings.email.compat.feature.launcher.navigation
 
 import android.os.Bundle
+import androidx.core.os.BundleCompat
+import app.smallthings.email.compat.feature.onboarding.main.navigation.restoreOnboardingRoutes
 import app.smallthings.email.core.ui.navigation.NativeRouteRegistry
 import assertk.assertThat
+import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isTrue
 import org.junit.Test
@@ -19,6 +22,17 @@ import org.robolectric.annotation.SQLiteMode
 @SQLiteMode(SQLiteMode.Mode.LEGACY)
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class LauncherEntryPolicyTest {
+    @Test
+    fun `onboarding resumes account setup below a retired transfer screen`() {
+        val routes = NativeRouteRegistry()
+        listOf("welcome", "account-setup").forEach { route ->
+            routes.register(route) { error("Validation must not construct the screen") }
+        }
+        val restored = restoreOnboardingRoutes(state("welcome", "account-setup", "settings-import-qr"), routes)
+        val entries = BundleCompat.getParcelableArrayList(restored, "entries", Bundle::class.java).orEmpty()
+        assertThat(entries.map { it.getString("route") }).isEqualTo(listOf("welcome", "account-setup"))
+    }
+
     @Test
     fun `release rejects direct debug target before constructing its screen`() {
         val registry = registry(isDebugBuild = false)

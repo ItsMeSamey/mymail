@@ -19,7 +19,6 @@ androidxActivity = "1.13.0"
 androidxAnnotation = "1.11.0"
 androidxAppCompat = "1.8.0"
 androidxBiometric = "1.1.0"
-androidxCamera = "1.7.0"
 androidxConstraintLayout = "2.2.2"
 androidxCoordinatorLayout = "1.3.0"
 androidxCore = "1.19.1"
@@ -85,7 +84,6 @@ tbMobileComponents = "0.1.0"
 turbine = "1.2.1"
 uri = "0.0.21"
 xmlpull = "1.0"
-zxing = "3.5.4"
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "androidGradlePlugin" }
@@ -102,10 +100,6 @@ androidx-activity = { module = "androidx.activity:activity", version.ref = "andr
 androidx-annotation = { module = "androidx.annotation:annotation", version.ref = "androidxAnnotation" }
 androidx-appcompat = { module = "androidx.appcompat:appcompat", version.ref = "androidxAppCompat" }
 androidx-biometric = { module = "androidx.biometric:biometric", version.ref = "androidxBiometric" }
-androidx-camera-core = { module = "androidx.camera:camera-core", version.ref = "androidxCamera" }
-androidx-camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "androidxCamera" }
-androidx-camera-view = { module = "androidx.camera:camera-view", version.ref = "androidxCamera" }
-androidx-camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "androidxCamera" }
 androidx-constraintlayout = { module = "androidx.constraintlayout:constraintlayout", version.ref = "androidxConstraintLayout" }
 androidx-coordinatorlayout = { module = "androidx.coordinatorlayout:coordinatorlayout", version.ref = "androidxCoordinatorLayout" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "androidxCore" }
@@ -187,7 +181,6 @@ tb-mobile-components-core-logging-testing = { module = "net.thunderbird.componen
 turbine = { module = "app.cash.turbine:turbine", version.ref = "turbine" }
 uri = { module = "com.eygraber:uri-kmp", version.ref = "uri" }
 xmlpull = { module = "com.github.cketti:xmlpull-extracted-from-android", version.ref = "xmlpull" }
-zxing = { module = "com.google.zxing:core", version.ref = "zxing" }
 
 [bundles]
 shared-tmc-components = [

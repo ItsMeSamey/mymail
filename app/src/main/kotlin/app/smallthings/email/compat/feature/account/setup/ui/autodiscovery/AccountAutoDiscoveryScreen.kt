@@ -29,7 +29,6 @@ internal fun AccountAutoDiscoveryScreen(
     lifecycleOwner: LifecycleOwner,
     onNext: (AutoDiscoveryUiResult) -> Unit,
     onBack: () -> Unit,
-    onScanQrCodeClick: () -> Unit,
     viewModel: ViewModel,
     brandNameProvider: BrandNameProvider,
 ): View {
@@ -45,15 +44,7 @@ internal fun AccountAutoDiscoveryScreen(
     ) {
         if (viewModel.state.value.error != null) viewModel.event(Event.OnEditConfigurationClicked)
     }.also { screen.add(it) }
-    lateinit var qrReveal: NativeDiscoveryReveal
-    val importQr = screen.button(context.getString(R.string.account_setup_native_import_qr)) {
-        if (qrReveal.acceptsNativeInput) onScanQrCodeClick()
-    }
     val initialState = viewModel.state.value
-    qrReveal = NativeDiscoveryReveal(context, lifecycleOwner,
-        !initialState.isLoading && initialState.error == null && initialState.emailAddress.value.isBlank(),
-        importQr, screen.dp(screen.appearance.settingsSelectors.recordingSection.bodyGapDp))
-        .also { screen.add(it, gap = 0) }
     val configurationTitle = screen.label("", 16f)
     val configurationSubtitle = screen.label("", 14f)
     val configurationDetails = screen.label("", 14f)
@@ -157,7 +148,6 @@ internal fun AccountAutoDiscoveryScreen(
         }, state.error != null)
         retry.visibility = if (state.error != null) View.VISIBLE else View.GONE
         manualSetup.visibility = retry.visibility
-        qrReveal.visible(ready && state.emailAddress.value.isBlank())
         email.view.visibility = if (!state.isLoading) View.VISIBLE else View.GONE
         email.bind(state.emailAddress.value, state.emailAddress.error?.toAutoDiscoveryValidationErrorString(context.resources))
         password.view.visibility = if (ready && state.configStep == ConfigStep.PASSWORD) View.VISIBLE else View.GONE

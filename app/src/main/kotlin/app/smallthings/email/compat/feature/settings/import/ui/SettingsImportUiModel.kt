@@ -3,8 +3,6 @@ package app.smallthings.email.compat.feature.settings.import.ui
 import app.smallthings.email.compat.feature.settings.import.ui.SettingsListItem.GeneralSettings
 
 internal class SettingsImportUiModel {
-    private var isQrCodeActionAvailable = false
-
     var settingsList: List<SettingsListItem> = emptyList()
     var isSettingsListVisible = false
     var isSettingsListEnabled = true
@@ -13,8 +11,6 @@ internal class SettingsImportUiModel {
     var closeButtonLabel: CloseButtonLabel = CloseButtonLabel.OK
     var isPickDocumentButtonVisible = true
     var isPickDocumentButtonEnabled = true
-    var isScanQrCodeButtonVisible = isQrCodeActionAvailable
-    var isScanQrCodeButtonEnabled = true
     var isLoadingProgressVisible = false
     var isImportProgressVisible = false
     var statusText = StatusText.HIDDEN
@@ -28,15 +24,9 @@ internal class SettingsImportUiModel {
     val wasAccountImportSuccessful
         get() = hasImportStarted && settingsList.any { it !is GeneralSettings && it.importStatus.isSuccess }
 
-    fun enablePickButtons() {
-        isPickDocumentButtonEnabled = true
-        isScanQrCodeButtonEnabled = true
-    }
-
-    fun disablePickButtons() {
+    fun disableDocumentPicker() {
         statusText = StatusText.HIDDEN
         isPickDocumentButtonEnabled = false
-        isScanQrCodeButtonEnabled = false
     }
 
     private fun enableImportButton() {
@@ -53,7 +43,6 @@ internal class SettingsImportUiModel {
     fun showLoadingProgress() {
         isLoadingProgressVisible = true
         isPickDocumentButtonVisible = false
-        isScanQrCodeButtonVisible = false
         isSettingsListEnabled = false
         statusText = StatusText.HIDDEN
     }
@@ -87,8 +76,6 @@ internal class SettingsImportUiModel {
         isLoadingProgressVisible = false
         isPickDocumentButtonVisible = true
         isPickDocumentButtonEnabled = true
-        isScanQrCodeButtonVisible = isQrCodeActionAvailable
-        isScanQrCodeButtonEnabled = true
         statusText = StatusText.IMPORT_READ_FAILURE
         importButton = ButtonState.DISABLED
     }
@@ -99,8 +86,6 @@ internal class SettingsImportUiModel {
         isSettingsListVisible = false
         isPickDocumentButtonVisible = true
         isPickDocumentButtonEnabled = true
-        isScanQrCodeButtonVisible = isQrCodeActionAvailable
-        isScanQrCodeButtonEnabled = true
         statusText = StatusText.IMPORT_FAILURE
         importButton = ButtonState.DISABLED
     }
@@ -119,7 +104,6 @@ internal class SettingsImportUiModel {
         isSettingsListVisible = true
         isLoadingProgressVisible = false
         isPickDocumentButtonVisible = false
-        isScanQrCodeButtonVisible = false
         updateImportButtonFromSelection()
     }
 
@@ -176,10 +160,6 @@ internal class SettingsImportUiModel {
         }
     }
 
-    fun showQrCodeAction() {
-        isQrCodeActionAvailable = true
-        isScanQrCodeButtonVisible = true
-    }
 }
 
 sealed class SettingsListItem {

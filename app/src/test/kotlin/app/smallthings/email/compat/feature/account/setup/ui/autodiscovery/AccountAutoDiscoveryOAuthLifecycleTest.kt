@@ -155,7 +155,7 @@ class AccountAutoDiscoveryOAuthLifecycleTest {
 
     private fun screen(context: Context, owner: ComponentActivity, model: SetupModel): View =
         AccountAutoDiscoveryScreen(
-            context, owner, onNext = {}, onBack = {}, onScanQrCodeClick = {},
+            context, owner, onNext = {}, onBack = {},
             viewModel = model,
             brandNameProvider = object : BrandNameProvider { override val brandName = "Email" },
         )

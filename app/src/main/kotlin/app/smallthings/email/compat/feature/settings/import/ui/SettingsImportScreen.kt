@@ -19,14 +19,12 @@ import smallthingz.ui.text.view.ParagraphView
 /** Native host for the compatible import workflow, including password and OAuth activation. */
 fun SettingsImportScreen(
     activity: FragmentActivity,
-    action: SettingsImportAction,
     onImportSuccess: () -> Unit,
     onBack: () -> Unit,
-): View = ImportScreenView(activity, action, onImportSuccess, onBack)
+): View = ImportScreenView(activity, onImportSuccess, onBack)
 
 private class ImportScreenView(
     private val activity: FragmentActivity,
-    action: SettingsImportAction,
     onImportSuccess: () -> Unit,
     private val onBack: () -> Unit,
 ) : LinearLayout(activity), AutoCloseable {
@@ -59,7 +57,7 @@ private class ImportScreenView(
         addView(toolbar, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val host = FragmentContainerView(activity).apply { id = R.id.settings_import_content_host }
         addView(host, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        bindImportFragmentHost(activity, host, action, onImportSuccess, onBack)
+        bindImportFragmentHost(activity, host, onImportSuccess, onBack)
     }
 
     override fun onAttachedToWindow() {
@@ -104,7 +102,6 @@ private const val IMPORT_FRAGMENT_TAG = "email-settings-import"
 internal fun View.bindImportFragmentHost(
     activity: FragmentActivity,
     host: FragmentContainerView,
-    action: SettingsImportAction,
     onImportSuccess: () -> Unit,
     onBack: () -> Unit,
     fragmentClass: Class<out androidx.fragment.app.Fragment> = SettingsImportFragment::class.java,
@@ -137,7 +134,7 @@ internal fun View.bindImportFragmentHost(
             if (activity.supportFragmentManager.findFragmentByTag(IMPORT_FRAGMENT_TAG) == null) {
                 activity.supportFragmentManager.beginTransaction()
                     .setReorderingAllowed(true)
-                    .replace(host.id, fragmentClass, action.toBundle(), IMPORT_FRAGMENT_TAG)
+                    .replace(host.id, fragmentClass, null, IMPORT_FRAGMENT_TAG)
                     .commitNow()
             }
         }

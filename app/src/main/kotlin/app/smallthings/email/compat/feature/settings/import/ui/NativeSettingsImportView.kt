@@ -34,7 +34,6 @@ import app.smallthings.email.android.R as BaseR
 internal class NativeSettingsImportView(
     context: Context,
     private val pickDocument: () -> Unit,
-    private val scanQrCode: () -> Unit,
     private val importSelected: () -> Unit,
     private val closeImport: () -> Unit,
     private val selectItem: (Int) -> Unit,
@@ -51,11 +50,9 @@ internal class NativeSettingsImportView(
     private var retired = false
 
     private val pick = button(R.string.settings_import_pick_document_button, false, pickDocument)
-    private val scan = button(R.string.settings_import_scan_qr_code_button, false, scanQrCode)
     private val apply: NativeMaterialButtonView = button(R.string.settings_import_button, true, importSelected)
     private val finish = button(BaseR.string.okay_action, true, closeImport)
     private val pickTarget = NativeButtonTouchTarget(pick)
-    private val scanTarget = NativeButtonTouchTarget(scan)
     private val applyTarget = NativeButtonTouchTarget(apply)
     private val finishTarget = NativeButtonTouchTarget(finish)
     private val loading = progress().apply { id = R.id.settings_import_loading_progress_bar }
@@ -82,7 +79,6 @@ internal class NativeSettingsImportView(
     init {
         orientation = VERTICAL
         pick.id = R.id.settings_import_pick_document_button
-        scan.id = R.id.settings_import_scan_qr_code_button
         apply.id = R.id.settings_import_import_button
         finish.id = R.id.settings_import_close_button
         addView(LinearLayout(context).apply {
@@ -90,7 +86,6 @@ internal class NativeSettingsImportView(
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(16), dp(12), dp(16), 0)
             addView(pickTarget)
-            addView(scanTarget)
             addView(loading, LayoutParams(dp(32), dp(32)))
         }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addView(list, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
@@ -111,9 +106,7 @@ internal class NativeSettingsImportView(
         if (retired) return
         currentModel = model
         pickTarget.isVisible = model.isPickDocumentButtonVisible
-        scanTarget.isVisible = model.isScanQrCodeButtonVisible
         pick.bind(context.getString(R.string.settings_import_pick_document_button), model.isPickDocumentButtonEnabled, ui.colors.buttonPalette)
-        scan.bind(context.getString(R.string.settings_import_scan_qr_code_button), model.isScanQrCodeButtonEnabled, ui.colors.buttonPalette)
         loading.isVisible = model.isLoadingProgressVisible
         importing.isVisible = model.isImportProgressVisible
         applyTarget.visibility = buttonVisibility(model.importButton)
@@ -158,7 +151,7 @@ internal class NativeSettingsImportView(
         status.setTypography(appearance.typography[NativeTypographyRole.BODY_MEDIUM], ui.textDensity, ui.fontResolver)
         loading.setColor(ui.colors.primary)
         importing.setColor(ui.colors.primary)
-        listOf(pick, scan, apply, finish).forEach { it.bindTypography(ui.textDensity, ui.fontResolver) }
+        listOf(pick, apply, finish).forEach { it.bindTypography(ui.textDensity, ui.fontResolver) }
         currentModel?.let(::render)
     }
 
@@ -179,7 +172,7 @@ internal class NativeSettingsImportView(
         list.adapter = null
         retainedHolders.forEach(ItemHolder::close)
         retainedHolders.clear()
-        listOf(pick, scan, apply, finish).forEach { it.close() }
+        listOf(pick, apply, finish).forEach { it.close() }
         loading.setPresentationActive(false)
         importing.setPresentationActive(false)
         scope.cancel()

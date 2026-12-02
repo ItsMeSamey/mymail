@@ -12,15 +12,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.setFragmentResult
 import androidx.navigation.fragment.findNavController
-import app.smallthings.email.compat.feature.settings.import.SettingsImportExternalContract.QrCodeScannerContractProvider
-import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.base.livedata.observeNotNull
-import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
 class SettingsImportFragment : Fragment() {
     private val viewModel: SettingsImportViewModel by viewModel()
-    private val qrCodeContractProvider: QrCodeScannerContractProvider by inject()
 
     private var nativeContent: NativeSettingsImportView? = null
 
@@ -36,10 +32,6 @@ class SettingsImportFragment : Fragment() {
         ActivityResultContracts.GetContent(),
         pickDocumentCallback,
     )
-    private val qrCodeScannerLauncher = registerForActivityResult(
-        qrCodeContractProvider.createContract(),
-        pickDocumentCallback,
-    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,7 +42,6 @@ class SettingsImportFragment : Fragment() {
         return NativeSettingsImportView(
             requireContext(),
             pickDocument = viewModel::onPickDocumentButtonClicked,
-            scanQrCode = viewModel::onScanQrCodeButtonClicked,
             importSelected = viewModel::onImportButtonClicked,
             closeImport = viewModel::onCloseButtonClicked,
             selectItem = viewModel::onSettingsListItemClicked,
@@ -62,11 +53,6 @@ class SettingsImportFragment : Fragment() {
 
         viewModel.getUiModel().observeNotNull(viewLifecycleOwner) { viewHolder.updateUi(it) }
         viewModel.getActionEvents().observeNotNull(viewLifecycleOwner) { handleActionEvents(it) }
-
-        arguments?.let { arguments ->
-            val action = SettingsImportAction.fromBundle(arguments)
-            viewModel.setAction(action)
-        }
     }
 
     private fun ViewHolder.updateUi(model: SettingsImportUiModel) {
@@ -84,19 +70,10 @@ class SettingsImportFragment : Fragment() {
         super.onDestroyView()
     }
 
-    override fun onDestroy() {
-        val host = activity
-        if (host?.isChangingConfigurations != true && (isRemoving || host?.isFinishing == true)) {
-            viewModel.abandonSource()
-        }
-        super.onDestroy()
-    }
-
     private fun handleActionEvents(action: Action) {
         when (action) {
             is Action.Close -> closeImportScreen(action)
             is Action.PickDocument -> pickDocument()
-            is Action.ScanQrCode -> scanQrCode()
             is Action.PasswordPrompt -> showPasswordPrompt(action)
             is Action.StartAuthorization -> startAuthorization(action)
         }
@@ -115,10 +92,6 @@ class SettingsImportFragment : Fragment() {
 
     private fun pickDocument() {
         pickDocumentLauncher.launch("*/*")
-    }
-
-    private fun scanQrCode() {
-        qrCodeScannerLauncher.launch(Unit)
     }
 
     private fun startAuthorization(action: Action.StartAuthorization) {

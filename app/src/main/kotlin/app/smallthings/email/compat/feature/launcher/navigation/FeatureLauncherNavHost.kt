@@ -11,8 +11,6 @@ import app.smallthings.email.compat.feature.launcher.FeatureLauncherExternalCont
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherExternalContract.MessageListLauncher
 import app.smallthings.email.compat.feature.onboarding.main.navigation.OnboardingNavigation
 import app.smallthings.email.compat.feature.onboarding.main.navigation.OnboardingRoute
-import app.smallthings.email.compat.feature.settings.import.ui.SettingsImportAction
-import app.smallthings.email.compat.feature.settings.import.ui.SettingsImportScreen
 import app.smallthings.email.core.ui.navigation.NativeNavigationHost
 import app.smallthings.email.core.ui.navigation.NativeRouteRegistry
 import app.smallthings.email.feature.account.settings.api.AccountSettingsNavigation
@@ -20,8 +18,6 @@ import app.smallthings.email.feature.account.settings.api.AccountSettingsRoute
 import app.smallthings.email.feature.debug.settings.navigation.SecretDebugSettingsNavigation
 import app.smallthings.email.feature.debug.settings.navigation.SecretDebugSettingsRoute
 import org.koin.core.context.GlobalContext
-
-private const val QR_IMPORT = "app://launcher/import-qr"
 
 fun FeatureLauncherNavHost(
     activity: FragmentActivity,
@@ -45,11 +41,7 @@ fun FeatureLauncherNavHost(
     koin.get<AccountSetupNavigation>().registerRoutes(routes, back) { route ->
         when (route) {
             is AccountSetupRoute.AccountSetup -> openMessages(route.accountId)
-            AccountSetupRoute.ScanQrCode -> host.navigate(QR_IMPORT)
         }
-    }
-    routes.register(QR_IMPORT) {
-        SettingsImportScreen(activity, SettingsImportAction.ScanQrCode, { openMessages(null) }, back)
     }
     koin.get<AccountEditNavigation>().registerRoutes(routes, back) { activity.finish() }
     koin.get<AccountSettingsNavigation>().registerRoutes(routes, back) { route ->

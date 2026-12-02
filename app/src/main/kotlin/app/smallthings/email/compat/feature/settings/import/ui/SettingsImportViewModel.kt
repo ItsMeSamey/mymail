@@ -1,7 +1,6 @@
 package app.smallthings.email.compat.feature.settings.import.ui
 
 import android.content.ContentResolver
-import app.smallthings.email.compat.feature.settings.import.SettingsImportExternalContract.QrCodeSettingsReleaser
 import android.net.Uri
 import android.os.Bundle
 import android.os.Parcelable
@@ -22,7 +21,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
@@ -45,21 +43,16 @@ internal class SettingsImportViewModel(
     private val backgroundDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val logger: Logger,
     viewModelScope: CoroutineScope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob()),
-    private val qrCodeSettingsReleaser: QrCodeSettingsReleaser? = null,
-    private val qrHandoffCleanupScope: CoroutineScope = viewModelScope,
 ) : ViewModel(viewModelScope) {
     private val uiModelLiveData = MutableLiveData<SettingsImportUiModel>()
     private val actionLiveData = SingleLiveEvent<Action>()
 
     private var isInitialized = false
-    private var action = SettingsImportAction.Overview
-    private var wasActionHandled = false
 
     private val uiModel = SettingsImportUiModel()
     private var accountsMap: MutableMap<AccountNumber, AccountUuid> = mutableMapOf()
     private val accountStateMap: MutableMap<AccountNumber, AccountState> = mutableMapOf()
     private var contentUri: Uri? = null
-    private var sourceOperation: Job? = null
     private var currentlyAuthorizingAccountUuid: String? = null
 
     private val containsGeneralSettings: Boolean
@@ -85,10 +78,6 @@ internal class SettingsImportViewModel(
     fun initialize(savedInstanceState: Bundle? = null) {
         if (isInitialized) return
 
-        updateUiModel {
-            showQrCodeAction()
-        }
-
         isInitialized = true
         savedInstanceState?.let(::initializeFromSavedState)
     }
@@ -105,7 +94,6 @@ internal class SettingsImportViewModel(
 
     @Suppress("LongMethod")
     private fun initializeFromSavedState(savedInstanceState: Bundle) {
-        wasActionHandled = true
         contentUri = BundleCompat.getParcelable(savedInstanceState, STATE_CONTENT_URI, Uri::class.java)
         // This fresh ViewModel cannot own the old process's asynchronous work. An interrupted
         // import may have written some accounts already, so only recover a usable screen.
@@ -129,9 +117,8 @@ internal class SettingsImportViewModel(
             closeButton = savedInstanceState.getEnum(STATE_CLOSE_BUTTON, ButtonState.DISABLED)
             closeButtonLabel = savedInstanceState.getEnum(STATE_CLOSE_BUTTON_LABEL, CloseButtonLabel.OK)
             isPickDocumentButtonVisible = savedInstanceState.getBoolean(STATE_PICK_DOCUMENT_BUTTON_VISIBLE)
-            isPickDocumentButtonEnabled = savedInstanceState.getBoolean(STATE_PICK_DOCUMENT_BUTTON_ENABLED)
-            isScanQrCodeButtonVisible = savedInstanceState.getBoolean(STATE_SCAN_QR_CODE_BUTTON_VISIBLE)
-            isScanQrCodeButtonEnabled = savedInstanceState.getBoolean(STATE_SCAN_QR_CODE_BUTTON_ENABLED)
+            // A picker from an older version may no longer deliver a result after process death.
+            isPickDocumentButtonEnabled = true
 
             isLoadingProgressVisible = savedInstanceState.getBoolean(STATE_LOADING_PROGRESS_VISIBLE)
             isImportProgressVisible = savedInstanceState.getBoolean(STATE_IMPORT_PROGRESS_VISIBLE)
@@ -199,9 +186,6 @@ internal class SettingsImportViewModel(
             outState.putEnum(STATE_CLOSE_BUTTON, closeButton)
             outState.putEnum(STATE_CLOSE_BUTTON_LABEL, closeButtonLabel)
             outState.putBoolean(STATE_PICK_DOCUMENT_BUTTON_VISIBLE, isPickDocumentButtonVisible)
-            outState.putBoolean(STATE_PICK_DOCUMENT_BUTTON_ENABLED, isPickDocumentButtonEnabled)
-            outState.putBoolean(STATE_SCAN_QR_CODE_BUTTON_VISIBLE, isScanQrCodeButtonVisible)
-            outState.putBoolean(STATE_SCAN_QR_CODE_BUTTON_ENABLED, isScanQrCodeButtonEnabled)
             outState.putBoolean(STATE_LOADING_PROGRESS_VISIBLE, isLoadingProgressVisible)
             outState.putBoolean(STATE_IMPORT_PROGRESS_VISIBLE, isImportProgressVisible)
             outState.putEnum(STATE_STATUS_TEXT, statusText)
@@ -221,57 +205,22 @@ internal class SettingsImportViewModel(
         outState.putParcelable(STATE_CONTENT_URI, contentUri)
     }
 
-    fun setAction(action: SettingsImportAction) {
-        this.action = action
-
-        if (!wasActionHandled) {
-            wasActionHandled = true
-
-            when (action) {
-                SettingsImportAction.Overview -> Unit
-                SettingsImportAction.ScanQrCode -> onScanQrCodeButtonClicked()
-            }
-        }
-    }
-
     fun onPickDocumentButtonClicked() {
         updateUiModel {
-            disablePickButtons()
+            disableDocumentPicker()
         }
 
         sendActionEvent(Action.PickDocument)
     }
 
-    fun onScanQrCodeButtonClicked() {
-        updateUiModel {
-            disablePickButtons()
-        }
-
-        sendActionEvent(Action.ScanQrCode)
-    }
-
     fun onDocumentPickCanceled() {
-        if (action == SettingsImportAction.ScanQrCode) {
-            abandonSource()
-            sendActionEvent(Action.Close(importSuccess = false))
-        } else {
-            updateUiModel {
-                enablePickButtons()
-            }
-        }
+        updateUiModel { isPickDocumentButtonEnabled = true }
     }
 
     fun onDocumentPicked(contentUri: Uri) {
         if (uiModel.isLoadingProgressVisible || uiModel.isImportProgressVisible) {
             // A duplicate result must not replace the source of a read or committing import.
-            if (this.contentUri?.isSameSource(contentUri) != true) {
-                retireQrCodeHandoff(contentUri, sourceOperation)
-            }
             return
-        }
-        val previousSource = this.contentUri
-        if (previousSource != null && !previousSource.isSameSource(contentUri)) {
-            retireQrCodeHandoff(previousSource, sourceOperation)
         }
         updateUiModel {
             showLoadingProgress()
@@ -291,22 +240,8 @@ internal class SettingsImportViewModel(
     }
 
     fun onCloseButtonClicked() {
-        abandonSource()
-        sendActionEvent(Action.Close(importSuccess = uiModel.wasAccountImportSuccessful))
-    }
-
-    fun abandonSource() {
-        val source = contentUri ?: return
         contentUri = null
-        retireQrCodeHandoff(source, sourceOperation)
-    }
-
-    private fun retireQrCodeHandoff(source: Uri, operation: Job? = null) {
-        if (qrCodeSettingsReleaser == null) return
-        qrHandoffCleanupScope.launch(backgroundDispatcher) {
-            operation?.join()
-            releaseQrCodeHandoff(source)
-        }
+        sendActionEvent(Action.Close(importSuccess = uiModel.wasAccountImportSuccessful))
     }
 
     fun onSettingsListItemClicked(position: Int) {
@@ -411,7 +346,7 @@ internal class SettingsImportViewModel(
     private fun startReadSettingsFile(contentUri: Uri) {
         this.contentUri = contentUri
 
-        sourceOperation = viewModelScope.launch {
+        viewModelScope.launch {
             try {
                 val (elapsed, contents) = measureRealtimeMillisWithResult {
                     withContext(backgroundDispatcher) {
@@ -452,7 +387,7 @@ internal class SettingsImportViewModel(
     }
 
     private fun startImportSettings(contentUri: Uri) {
-        sourceOperation = viewModelScope.launch {
+        viewModelScope.launch {
             try {
                 val containsGeneralSettings = this@SettingsImportViewModel.containsGeneralSettings
                 val importGeneralSettings = containsGeneralSettings && includeGeneralSettings
@@ -460,14 +395,7 @@ internal class SettingsImportViewModel(
 
                 val (elapsed, importResults) = measureRealtimeMillisWithResult {
                     withContext(backgroundDispatcher) {
-                        importSettings(contentUri, importGeneralSettings, importAccounts).also { results ->
-                            if ((!importGeneralSettings || results.globalSettings) &&
-                                results.importedAccounts.size == importAccounts.size &&
-                                results.erroneousAccounts.isEmpty()
-                            ) {
-                                releaseQrCodeHandoff(contentUri)
-                            }
-                        }
+                        importSettings(contentUri, importGeneralSettings, importAccounts)
                     }
                 }
 
@@ -492,16 +420,6 @@ internal class SettingsImportViewModel(
                     showImportErrorText()
                 }
             }
-        }
-    }
-
-    private fun releaseQrCodeHandoff(contentUri: Uri) {
-        try {
-            qrCodeSettingsReleaser?.release(contentUri)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            logger.warn(TAG) { "Unable to release QR settings handoff" }
         }
     }
 
@@ -642,9 +560,6 @@ internal class SettingsImportViewModel(
         private const val STATE_CLOSE_BUTTON = "closeButton"
         private const val STATE_CLOSE_BUTTON_LABEL = "closeButtonLabel"
         private const val STATE_PICK_DOCUMENT_BUTTON_VISIBLE = "pickDocumentButtonVisible"
-        private const val STATE_PICK_DOCUMENT_BUTTON_ENABLED = "pickDocumentButtonEnabled"
-        private const val STATE_SCAN_QR_CODE_BUTTON_VISIBLE = "scanQrCodeButtonVisible"
-        private const val STATE_SCAN_QR_CODE_BUTTON_ENABLED = "scanQrCodeButtonEnabled"
         private const val STATE_LOADING_PROGRESS_VISIBLE = "loadingProgressVisible"
         private const val STATE_IMPORT_PROGRESS_VISIBLE = "importProgressVisible"
         private const val STATE_STATUS_TEXT = "statusText"
@@ -660,7 +575,6 @@ internal class SettingsImportViewModel(
 sealed class Action {
     class Close(val importSuccess: Boolean) : Action()
     object PickDocument : Action()
-    object ScanQrCode : Action()
     class StartAuthorization(val accountUuid: String) : Action()
     class PasswordPrompt(
         val accountUuid: String,
@@ -692,7 +606,3 @@ private class SavedAccountState(
     val incomingServerPasswordNeeded: Boolean,
     val outgoingServerPasswordNeeded: Boolean,
 ) : Parcelable
-
-// FileProvider aliases have the same underlying file despite a different display query or fragment.
-private fun Uri.isSameSource(other: Uri): Boolean =
-    this == other || (scheme == "content" && other.scheme == scheme && authority == other.authority && path == other.path)

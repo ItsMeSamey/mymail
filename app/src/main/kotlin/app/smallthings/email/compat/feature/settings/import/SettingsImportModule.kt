@@ -3,7 +3,6 @@ package app.smallthings.email.compat.feature.settings.import
 import app.smallthings.email.compat.feature.settings.import.ui.AuthViewModel
 import app.smallthings.email.compat.feature.settings.import.ui.SettingsImportViewModel
 import org.koin.core.module.dsl.viewModel
-import org.koin.core.qualifier.named
 import org.koin.dsl.module
 
 val featureSettingsImportModule = module {
@@ -13,8 +12,6 @@ val featureSettingsImportModule = module {
             settingsImporter = get(),
             accountActivator = get(),
             logger = get(),
-            qrCodeSettingsReleaser = getOrNull(),
-            qrHandoffCleanupScope = get(named("AppCoroutineScope")),
         )
     }
 

@@ -19,7 +19,6 @@
     <item name="settings_import_oauth_sign_in_button" type="id"/>
     <item name="settings_import_outgoing_server_password" type="id"/>
     <item name="settings_import_pick_document_button" type="id"/>
-    <item name="settings_import_scan_qr_code_button" type="id"/>
     <item name="settings_import_list" type="id"/>
     <item name="settings_import_sign_in_progress" type="id"/>
     <item name="settings_import_status_text" type="id"/>

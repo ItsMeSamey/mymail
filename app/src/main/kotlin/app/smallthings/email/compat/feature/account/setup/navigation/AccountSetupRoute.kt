@@ -18,11 +18,6 @@ sealed interface AccountSetupRoute : Route {
         }
     }
 
-    data object ScanQrCode : AccountSetupRoute {
-        override val basePath: String = ACCOUNT_SETUP_BASE_PATH
-        override fun route(): String = "$basePath/scan-qr-code"
-    }
-
     companion object {
         const val ACCOUNT_SETUP_BASE_PATH = "app://account/setup"
     }

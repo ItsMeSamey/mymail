@@ -83,7 +83,6 @@ fun AccountSetupNavHost(
                 host.navigate(if (automatic) NESTED_NAVIGATION_INCOMING_SERVER_VALIDATION else INCOMING_CONFIG)
             },
             onBack = onBack,
-            onScanQrCodeClick = { onFinish(AccountSetupRoute.ScanQrCode) },
             viewModel = scope.setupViewModel<AccountAutoDiscoveryViewModel>(),
             brandNameProvider = brand,
         )

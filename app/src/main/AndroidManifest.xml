@@ -191,23 +191,6 @@
             </intent-filter>
         </activity>
 
-        <activity
-            android:name="app.smallthings.email.compat.feature.migration.qrcode.ui.QrCodeScannerActivity"
-            android:exported="false"
-            />
-
-        <provider
-            android:name="app.smallthings.email.compat.feature.migration.qrcode.settings.QrCodeSettingsFileProvider"
-            android:authorities="${applicationId}.qrcode.settings"
-            android:exported="false"
-            android:grantUriPermissions="true"
-            >
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/migration_qrcode_file_provider_paths"
-                />
-        </provider>
-
         <service
             android:name="app.smallthings.email.feature.widget.message.list.MessageListWidgetService"
             android:exported="false"

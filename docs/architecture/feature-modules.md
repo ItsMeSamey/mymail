@@ -402,7 +402,6 @@ The Migration module handles data migration between different email clients.
 #### Subfeatures:
 
 - **Provider** (`feature:migration:provider`): Migration data providers
-- **QR Code** (`feature:migration:qrcode`): QR code-based migration
 - **Launcher** (`feature:migration:launcher`): Migration launcher
   - **API** (`feature:migration:launcher:api`): Launcher interfaces
   - **Noop** (`feature:migration:launcher:noop`): No-operation implementation

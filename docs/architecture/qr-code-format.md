@@ -1,7 +1,6 @@
 # Email "Export for Mobile" QR code format (version 1)
 
-This specification describes the data format of the QR code payload used by Email desktop to export account to
-Email Mobile.
+This document records the former desktop-to-mobile account transfer format. Current Android releases import accounts from compatible settings files.
 
 ## Specification versions
 

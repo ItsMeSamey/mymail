@@ -36,7 +36,7 @@ class SettingsImportHostLifecycleTest {
             root.addView(host)
             val results = mutableListOf<String>()
             root.bindImportFragmentHost(
-                activity, host, SettingsImportAction.Overview,
+                activity, host,
                 onImportSuccess = { results += "success" },
                 onBack = { results += "back" },
                 fragmentClass = ReattachImportFragment::class.java,

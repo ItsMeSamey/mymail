@@ -37,15 +37,6 @@ class SharedMailLabelsTest {
             assertThat(published).isEqualTo(id)
             resources.getLayout(published).use { it.advanceToRoot() }
         }
-        val pathResource = R.xml.migration_qrcode_file_provider_paths
-        val provider = resources.getIdentifier(
-            "migration_qrcode_file_provider_paths", "xml", resources.getResourcePackageName(pathResource),
-        )
-        assertThat(provider).isEqualTo(pathResource)
-        resources.getXml(provider).use { parser ->
-            parser.advanceToRoot()
-            assertThat(parser.name).isEqualTo("paths")
-        }
     }
 
     @Test

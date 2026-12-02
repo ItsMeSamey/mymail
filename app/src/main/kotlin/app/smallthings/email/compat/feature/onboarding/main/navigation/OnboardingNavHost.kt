@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.os.Bundle
 import android.view.View
+import androidx.core.os.BundleCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -15,7 +16,6 @@ import app.smallthings.email.compat.feature.account.setup.navigation.AccountSetu
 import app.smallthings.email.compat.feature.onboarding.permissions.ui.PermissionsScreen
 import app.smallthings.email.compat.feature.onboarding.permissions.ui.PermissionsViewModel
 import app.smallthings.email.compat.feature.onboarding.welcome.ui.WelcomeScreen
-import app.smallthings.email.compat.feature.settings.import.ui.SettingsImportAction
 import app.smallthings.email.compat.feature.settings.import.ui.SettingsImportScreen
 import app.smallthings.email.core.common.provider.AppNameProvider
 import app.smallthings.email.core.common.provider.BrandNameProvider
@@ -27,7 +27,6 @@ const val NESTED_NAVIGATION_ROUTE_WELCOME = "welcome"
 const val NESTED_NAVIGATION_ROUTE_PERMISSIONS = "permissions"
 private const val ACCOUNT_SETUP = "account-setup"
 private const val SETTINGS_IMPORT = "settings-import"
-private const val QR_IMPORT = "settings-import-qr"
 private const val SAVED_STATE_KEY = "email.onboarding"
 
 fun OnboardingNavHost(
@@ -75,16 +74,12 @@ fun OnboardingNavHost(
                         accountUuid = route.accountId
                         permissions()
                     }
-                    AccountSetupRoute.ScanQrCode -> host.navigate(QR_IMPORT)
                 }
             },
         )
     }
     routes.register(SETTINGS_IMPORT) {
-        SettingsImportScreen(activity, SettingsImportAction.Overview, ::permissions, back)
-    }
-    routes.register(QR_IMPORT) {
-        SettingsImportScreen(activity, SettingsImportAction.ScanQrCode, ::permissions, back)
+        SettingsImportScreen(activity, ::permissions, back)
     }
     routes.register(NESTED_NAVIGATION_ROUTE_PERMISSIONS) { scope ->
         val factory = object : ViewModelProvider.Factory {
@@ -101,7 +96,7 @@ fun OnboardingNavHost(
     }
     host = NativeNavigationHost(
         context, routes, lifecycleOwner, NESTED_NAVIGATION_ROUTE_WELCOME, onBack,
-        restoredState = restored?.getBundle("navigation"),
+        restoredState = restored?.getBundle("navigation")?.let { restoreOnboardingRoutes(it, routes) },
     )
     savedState?.unregisterSavedStateProvider(SAVED_STATE_KEY)
     savedState?.registerSavedStateProvider(SAVED_STATE_KEY) {
@@ -111,6 +106,14 @@ fun OnboardingNavHost(
         }
     }
     return host
+}
+
+internal fun restoreOnboardingRoutes(state: Bundle, routes: NativeRouteRegistry): Bundle {
+    val entries = BundleCompat.getParcelableArrayList(state, "entries", Bundle::class.java) ?: return state
+    val available = entries.takeWhile { it.getString("route")?.let(routes::canResolve) == true }
+    return if (available.size == entries.size) state else Bundle(state).apply {
+        putParcelableArrayList("entries", ArrayList(available))
+    }
 }
 
 private fun Context.findActivity(): FragmentActivity {
