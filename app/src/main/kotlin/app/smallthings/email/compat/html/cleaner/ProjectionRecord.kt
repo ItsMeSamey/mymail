@@ -20,11 +20,11 @@ internal object ProjectionRecord {
 
     class Address(val fileName: String, val signature: ByteArray)
 
-    fun accountPrefix(account: String): String = digest { field(account) }.hex() + "-"
-    fun folderPrefix(account: String, folder: Long): String = accountPrefix(account) + digest { number(folder) }.hex() + "-"
+    fun accountPrefix(account: String): String = digest(account.length) { field(account) }.hex() + "-"
+    fun folderPrefix(account: String, folder: Long): String = accountPrefix(account) + digest(0) { number(folder) }.hex() + "-"
 
     fun fileName(account: String, folder: Long, id: Long, uid: String): String =
-        folderPrefix(account, folder) + digest { number(id); field(uid) }.hex()
+        folderPrefix(account, folder) + digest(uid.length) { number(id); field(uid) }.hex()
 
     fun address(owner: ReaderHtmlCache.ProjectionOwner, style: ReaderHtmlCache.ProjectionStyle,
                 source: String, installedRevision: Long): Address {
@@ -87,9 +87,9 @@ internal object ProjectionRecord {
         }
     }
 
-    private class Digest {
+    private class Digest(maxFieldLength: Int) {
         val hash: MessageDigest = MessageDigest.getInstance("SHA-256")
-        val buffer = ByteArray(8192)
+        val buffer = ByteArray(Math.max(4, Math.min(maxFieldLength, 4096)) * 2)
         fun number(value: Long) {
             for (i in 0..7) buffer[i] = (value ushr (56 - i * 8)).toByte()
             hash.update(buffer, 0, 8)
@@ -109,7 +109,7 @@ internal object ProjectionRecord {
             }
         }
     }
-    private inline fun digest(update: Digest.() -> Unit): ByteArray = Digest().run { update(); hash.digest() }
+    private inline fun digest(maxFieldLength: Int = 4096, update: Digest.() -> Unit): ByteArray = Digest(maxFieldLength).run { update(); hash.digest() }
 
     fun encode(address: Address, result: ReaderHtmlCache.ProjectionResult): ByteArray? {
         if (result.html.length > ReaderHtmlCache.SELECTED_PROJECTION_OUTPUT_MAX) return null

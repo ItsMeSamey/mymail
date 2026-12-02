@@ -95,4 +95,16 @@ class ProjectionFilesTest {
         assertThat(store.page(null, 5).isEmpty()).isTrue()
         assertThat(store.bytes()).isEqualTo(0L)
     }
+
+    @Test fun persistedNamesRemainCompatibleAcrossIdentityBufferSizes() {
+        val longIdentifier = "a🌊\uD800".repeat(1500)
+        val names = listOf(
+            ProjectionRecord.fileName("", 0, 0, ""),
+            ProjectionRecord.fileName("145", -1, 42, "00042"),
+            ProjectionRecord.fileName(longIdentifier, Long.MAX_VALUE, Long.MIN_VALUE, longIdentifier),
+        )
+        // Golden digest of the three complete names produced by the original 8192-byte buffer implementation.
+        val signature = java.security.MessageDigest.getInstance("SHA-256").digest(names.joinToString("\n").toByteArray())
+        assertThat(signature.toHexString()).isEqualTo("48fa4e586458415485387bc70417da14ed4b2dc90ff2cbfbb41aeb121d8cfabc")
+    }
 }

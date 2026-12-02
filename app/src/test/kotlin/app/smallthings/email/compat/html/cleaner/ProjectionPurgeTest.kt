@@ -96,4 +96,38 @@ class ProjectionPurgeTest {
         assertThat(failure is IOException).isTrue()
         assertThat(files.write(epoch, address, packed(address)) { true }).isFalse()
     }
+
+    @Test fun cancellationDuringProjectedEncodingSkipsCanonicalEncodingAndPreservesExistingRecord() {
+        val cache = RenderedMessageCache
+        val files = ProjectionFiles(temp.newFolder(), budget, 4096) {}
+        val backendField = cache.javaClass.getDeclaredField("backend").apply { isAccessible = true }
+        val previousBackend = backendField.get(cache)
+        val constructor = backendField.type.declaredConstructors.single().apply { isAccessible = true }
+        try {
+            backendField.set(cache, constructor.newInstance(files, 9L, { budget }))
+            val owner = ReaderHtmlCache.ProjectionOwner(
+                ReaderHtmlCache.shared.currentProjectionEpoch(), "A", 2, 3, "uid", 4, 100, true,
+            )
+            val ticket = checkNotNull(cache.ticket(owner, style, "source"))
+            check(cache.storeAhead(ticket, result, null, "") { true })
+            var eligible = true
+            val first = mock<ProjectionRecord.Address>()
+            whenever(first.fileName).thenReturn(ticket.address.fileName)
+            whenever(first.signature).thenAnswer {
+                // The first gzip is writing its header. Deterministically interrupt this preparation.
+                eligible = false
+                ticket.address.signature
+            }
+            val interruptible = RenderedMessageCache.Ticket(first, ticket.epoch, ticket.selectionEpoch, ticket.revisionEpoch)
+            val second = mock<ProjectionRecord.Address>()
+            whenever(second.fileName).thenReturn(ticket.address.fileName)
+            whenever(second.signature).thenAnswer { error("Cancelled canonical compression started") }
+            val replacement = ReaderHtmlCache.ProjectionResult("replacement", false)
+            assertThat(cache.storeAhead(interruptible, replacement, second, "canonical") { eligible }).isFalse()
+            assertThat(eligible).isFalse()
+            assertThat(cache.read(ticket)).isEqualTo(result)
+        } finally {
+            backendField.set(cache, previousBackend)
+        }
+    }
 }

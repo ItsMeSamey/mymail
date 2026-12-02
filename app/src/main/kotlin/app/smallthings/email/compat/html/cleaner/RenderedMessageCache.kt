@@ -138,6 +138,7 @@ internal object RenderedMessageCache {
         val store = backend ?: return false
         if (!current(ticket) || !eligible()) return false
         val projected = ProjectionRecord.encode(ticket.address, result) ?: return false
+        if (!current(ticket) || !eligible()) return false
         val canonical = canonicalAddress?.takeIf { it.fileName == ticket.address.fileName }?.let {
             ProjectionRecord.encode(it, ReaderHtmlCache.ProjectionResult(canonicalHtml, false))
         }
