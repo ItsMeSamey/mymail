@@ -83,6 +83,7 @@ class MessageTopView(
     private lateinit var progressEnvironment: ReverbUiEnvironment
     private var pageBackdrop: NativeBackdropBinding? = null
     private var pendingBackdrop: NativeBackdropBinding? = null
+    private lateinit var bodyCover: TextView
     private var pendingCover: View? = null
     private var attachmentSummaryInHeader = true
     private var attachmentSummaryInfo: MessageViewInfo? = null
@@ -101,7 +102,7 @@ class MessageTopView(
 
     internal fun presentPendingBody() {
         if (pendingCover == null) {
-            val cover = findViewById<View>(R.id.reader_pending_body_cover)
+            val cover = bodyCover
             pendingCover = cover
             previousBodyAccessibility = viewAnimator.importantForAccessibility
             previousBodyFocusability = viewAnimator.descendantFocusability
@@ -391,7 +392,7 @@ class MessageTopView(
         } else 0
         val measuredHeader = if (header.visibility == GONE) 0 else header.measuredHeight
         val headerRoom = maxOf(measuredHeader, titleRow + metadata + badgeRoom)
-        val line = findViewById<TextView>(R.id.reader_pending_body_cover).lineHeight
+        val line = bodyCover.lineHeight
         val minBody = maxOf((48 * resources.displayMetrics.density).toInt(), line * 3)
         val remainderHeight = when (incomplete) {
             true -> downloadRemainderButton?.measuredHeight ?: 0
@@ -511,6 +512,7 @@ class MessageTopView(
         }
         layoutInflater = LayoutInflater.from(context)
 
+        bodyCover = findViewById(R.id.reader_pending_body_cover)
         viewAnimator = findViewById(R.id.message_layout_animator)
         progressSlot = findViewById(R.id.message_progress)
 

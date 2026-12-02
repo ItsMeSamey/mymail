@@ -4040,6 +4040,65 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         }
     }
 
+    @Test fun compactMeasurementUsesTheLiveXmlCoverAcrossBodyReplacement() = exercise {
+        startReader()
+        callbacks.onMessageDataLoadFinished(localMessage)
+        val cover = top.findViewById<TextView>(R.id.reader_pending_body_cover)
+        val oldLeading = cover.lineHeight
+        val frame = top.findViewById<FrameLayout>(R.id.message_container)
+        val viewport = top.findViewById<View>(R.id.message_scrollview)
+        val materialized = mutableListOf<MessageContainerView>()
+        val lookupCounts = mutableListOf<Int>()
+        fun layoutPage() {
+            top.forceLayout()
+            top.measure(View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(1600, View.MeasureSpec.EXACTLY))
+            top.layout(0, 0, top.measuredWidth, top.measuredHeight)
+        }
+        for (incomplete in listOf(true, false)) {
+            callbacks.onMessageViewInfoLoadFinished(decodedBody(incomplete = incomplete))
+            top.setCompactActions(true)
+            val mounted = frame.getChildAt(0) as MessageContainerView
+            assertTrue(mounted.isAttachedToWindow && mounted !in materialized)
+            materialized += mounted
+            val leaf = spy(TextView(host).apply { text = "Mounted fixture body" })
+            mounted.addView(leaf)
+            fun coverSearches(): Int = org.mockito.Mockito.mockingDetails(leaf).invocations.count {
+                it.method.name == "findViewById" && it.arguments.singleOrNull() == R.id.reader_pending_body_cover
+            }
+            val initialSearches = coverSearches()
+            assertNull(mounted.findViewById<View>(R.id.reader_pending_body_cover))
+            assertEquals(initialSearches + 1, coverSearches())
+
+            top.retirePendingBody()
+            val accessibility = animator.importantForAccessibility
+            val focus = animator.descendantFocusability
+            val start = coverSearches()
+            top.presentPendingBody()
+            assertEquals(View.VISIBLE, cover.visibility)
+            assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, animator.importantForAccessibility)
+            assertEquals(android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS, animator.descendantFocusability)
+            top.retirePendingBody()
+            assertEquals(View.GONE, cover.visibility)
+            assertEquals(accessibility, animator.importantForAccessibility)
+            assertEquals(focus, animator.descendantFocusability)
+            cover.setLineHeight(oldLeading)
+            layoutPage()
+            val originalViewportHeight = viewport.height
+            assertTrue(top.findViewById<View>(R.id.reader_footer_forward)?.isShown == true)
+            cover.setLineHeight(1800)
+            layoutPage()
+            assertTrue(top.findViewById<View>(R.id.reader_footer_forward)?.isShown != true)
+            cover.setLineHeight(oldLeading)
+            layoutPage()
+            assertEquals(originalViewportHeight, viewport.height)
+            assertTrue(top.findViewById<View>(R.id.reader_footer_forward)?.isShown == true)
+            lookupCounts += coverSearches() - start
+        }
+        assertFalse(materialized.first().isAttachedToWindow)
+        assertEquals(listOf(0, 0), lookupCounts)
+    }
+
     @Test
     fun compactFooterKeepsLocalizedTargetsAndViewportAcrossImagePolicy() = exercise {
         for ((scale, language, paneWidth) in listOf(Triple(1f, "en", 360), Triple(2f, "ar", 240))) {
