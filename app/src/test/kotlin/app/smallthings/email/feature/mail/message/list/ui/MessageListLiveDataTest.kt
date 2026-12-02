@@ -40,6 +40,62 @@ import org.mockito.kotlin.whenever
 @OptIn(ExperimentalCoroutinesApi::class)
 class MessageListLiveDataTest : RobolectricTest() {
     @Test
+    fun exactFolderSwipeKeepsObservingRowsAndFilteredSelectionsStillReload() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val id = AccountIdFactory.create()
+        val account = mock<LegacyAccount>()
+        whenever(account.id).thenReturn(id)
+        val accounts = mock<LegacyAccountManager>()
+        whenever(accounts.findAll()).thenReturn(listOf(account))
+        val search = LocalMessageSearch().apply { addAccountId(id); addAllowedFolder(42L) }
+        val config = MessageListConfig(search, false, SortType.SORT_DATE, false, false, null, emptyMap())
+        val repository = mock<MessageListRepository>()
+        val loader = mock<MessageListLoader>()
+        whenever(loader.getMessageList(any())).thenReturn(MessageListInfo(emptyList(), false, false, true, false))
+        val factory = mock<MessageListLiveDataFactory>()
+        whenever(factory.create(any(), any())).thenAnswer { call ->
+            MessageListLiveData(loader, accounts, repository, backgroundScope, call.getArgument(1), dispatcher)
+        }
+        val model = MessageListViewModel(factory, mock())
+        val observer = Observer<MessageListInfo> {}
+        val list = model.getMessageListLiveData()
+        Dispatchers.setMain(dispatcher)
+        try {
+            list.observeForever(observer)
+            model.loadMessageList(config)
+            runCurrent()
+            for (uid in listOf("one", "two", "one")) {
+                model.loadMessageList(config.copy(activeMessage = MessageReference(id, 42L, uid)))
+                runCurrent()
+            }
+            verify(factory, times(1)).create(any(), any())
+            verify(loader, times(1)).getMessageList(any())
+            val listener = argumentCaptor<MessageListChangedListener>()
+            verify(repository).addListener(eq(id), listener.capture())
+            listener.firstValue.onMessageListChanged()
+            runCurrent()
+            verify(loader, times(2)).getMessageList(config)
+
+            val outside = config.copy(activeMessage = MessageReference(id, 43L, "other"))
+            model.loadMessageList(outside)
+            runCurrent()
+            verify(loader).getMessageList(outside)
+            val filtered = config.copy(search = LocalMessageSearch().apply {
+                addAccountId(id)
+                addAllowedFolder(42L)
+                and(MessageSearchField.SUBJECT, "receipt", SearchAttribute.CONTAINS)
+            }, activeMessage = MessageReference(id, 42L, "excluded"))
+            model.loadMessageList(filtered)
+            runCurrent()
+            verify(loader).getMessageList(filtered)
+        } finally {
+            list.removeObserver(observer)
+            runCurrent()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
     fun repositoryUpdatesCoalesceAndStopWhenListBecomesInactive() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)

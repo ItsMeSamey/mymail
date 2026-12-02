@@ -6,6 +6,9 @@ import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
+import app.smallthings.email.feature.search.legacy.LocalMessageSearchType
+import app.smallthings.email.feature.search.legacy.api.MessageSearchField
+import app.smallthings.email.feature.search.legacy.api.SearchAttribute
 import java.util.LinkedList
 import net.thunderbird.components.core.logging.Logger
 
@@ -28,11 +31,20 @@ class MessageListViewModel(
 
     fun loadMessageList(config: MessageListConfig, forceUpdate: Boolean = false) {
         logger.debug(TAG) { "Loading message list, forceUpdate = $forceUpdate" }
-        if (!forceUpdate && currentMessageListLiveData?.config == config) return
+        // A pure folder query already contains its selected UID. Keep its observer across
+        // reader swipes, so repository notifications still publish actual mailbox changes.
+        val active = config.activeMessage
+        val root = config.search.conditions
+        val condition = root.condition
+        val query = if (active != null && config.search.type == LocalMessageSearchType.Account &&
+            root.left == null && root.right == null && condition?.field == MessageSearchField.FOLDER && condition.attribute == SearchAttribute.EQUALS &&
+            condition.value == active.folderId.toString()
+        ) config.copy(activeMessage = null) else config
+        if (!forceUpdate && currentMessageListLiveData?.config == query) return
 
         removeCurrentMessageListLiveData()
 
-        val liveData = messageListLiveDataFactory.create(viewModelScope, config)
+        val liveData = messageListLiveDataFactory.create(viewModelScope, query)
         currentMessageListLiveData = liveData
 
         messageListLiveData.addSource(liveData) { result ->
