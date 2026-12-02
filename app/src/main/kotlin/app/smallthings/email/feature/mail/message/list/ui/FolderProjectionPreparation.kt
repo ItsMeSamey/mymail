@@ -192,20 +192,20 @@ internal class FolderProjectionPreparation(
             if (!RenderedMessageCache.awaitEnabled()) return@launch
             val earlierWrites = stored.toList()
             val previousRevisions = revisions
-            val latest = withContext(Dispatchers.IO) {
-                buildMap {
-                    for ((group, rows) in candidates.groupBy { it.reference.accountId to it.reference.folderId }) {
-                        currentCoroutineContext().ensureActive()
-                        val actual = try {
-                            loader.folderProjectionRevisions(group.first, group.second, rows.map { it.id })
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) {
-                            return@withContext null
-                        }
-                        for (row in rows) actual[row.id]?.let { put(row, it) }
+            val latest = withContext<Map<Candidate, String>?>(Dispatchers.IO) {
+                val result = mutableMapOf<Candidate, String>()
+                for ((group, groupRows) in candidates.groupBy { it.reference.accountId to it.reference.folderId }) {
+                    currentCoroutineContext().ensureActive()
+                    val actual = try {
+                        loader.folderProjectionRevisions(group.first, group.second, groupRows.map { it.id })
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        return@withContext null
                     }
+                    for (row in groupRows) actual[row.id]?.let { result[row] = it }
                 }
+                result
             } ?: return@launch
             val revised = candidates.filterTo(mutableSetOf()) { previousRevisions[it] != latest[it] && it in previousRevisions }
             val prune = prunedPlan != candidates || previousFolders != folders || revised.isNotEmpty()
