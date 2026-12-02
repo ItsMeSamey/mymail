@@ -203,7 +203,8 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
         activity.onBackPressedDispatcher.onBackPressed()
         val reopened = activity.screen()
         reopened.clickRow("storage_detail_select")
-        reopened.clickRow("item:rendered-layouts")
+        reopened.pref("item:rendered-layouts").performClick()
+        await { reopened.pref("storage_detail_remove").isVisible }
         reopened.clickRow("storage_detail_remove")
         focusedSheet().choose(activity.getString(R.string.storage_remove))
         await { owner.renderedMiB == 0 && reopened.findPreference<Preference>("item:rendered-layouts") == null }
