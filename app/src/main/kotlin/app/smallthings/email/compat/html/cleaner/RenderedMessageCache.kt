@@ -119,12 +119,12 @@ internal object RenderedMessageCache {
         if (!enabled || !hasRecord(owner.account, owner.folder, owner.id, owner.uid)) return null
         val key = canonicalAddress(owner, policy, raw) ?: return null
         return store.files.read(epoch, key, canonical = true)?.html?.takeIf {
-            enabled && revisionEpoch.get() == fence && owner.generation == owner.cache.currentGeneration()
+            enabled && store.files.epoch == epoch && revisionEpoch.get() == fence && owner.generation == owner.cache.currentGeneration()
         }?.also { observeForQa?.invoke("canonical-hit") }
     }
 
     private fun current(ticket: Ticket) = ticket.selectionEpoch == ReaderHtmlCache.shared.currentProjectionEpoch() &&
-        ticket.revisionEpoch == revisionEpoch.get() && enabled
+        ticket.revisionEpoch == revisionEpoch.get() && backend?.files?.epoch == ticket.epoch && enabled
 
     fun read(ticket: Ticket): ReaderHtmlCache.ProjectionResult? {
         val store = backend ?: return null

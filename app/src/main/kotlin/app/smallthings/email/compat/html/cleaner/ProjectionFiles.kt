@@ -143,6 +143,8 @@ internal class ProjectionFiles(
             indexed = false
             throw failure
         } finally {
+            // A reader can already hold an open descriptor, or a writer can be waiting on this lock.
+            invalidate()
             changed()
         }
     }
@@ -156,10 +158,17 @@ internal class ProjectionFiles(
     }
 
     @Synchronized fun removeMissingAccounts(known: Set<String>) {
+        var needsFence = true
         try {
             load()
-            names.values.filter { it.id.substringBefore('-') + "-" !in known }.forEach(::delete)
-        } catch (_: IOException) { indexed = false }
+            val missing = names.values.filter { it.id.substringBefore('-') + "-" !in known }
+            needsFence = missing.isNotEmpty()
+            missing.forEach(::delete)
+        } catch (_: IOException) {
+            indexed = false
+        } finally {
+            if (needsFence) invalidate()
+        }
     }
 
     @Synchronized fun bytes(): Long {
