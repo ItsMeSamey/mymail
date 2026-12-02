@@ -609,12 +609,21 @@ class NativeMailToolbar @JvmOverloads constructor(
     }
     override fun dismissPopupMenus() { hideOverflowMenu(); super.dismissPopupMenus() }
 
-    private fun expandedItem(): MenuItem? =
-        menuModel?.let { model ->
-            // Visibility is a presentation flag, not ownership of AppCompat's expanded view.
-            // A prepared menu may hide its active search while the owner keeps it expanded.
-            (0 until model.size()).map(model::getItem).firstOrNull { it.isActionViewExpanded }
+    private fun expandedItem(): MenuItem? {
+        val model = menuModel ?: return null
+        // In the toolbar's own AppCompat menu a presenter installs its expanded view before
+        // MenuBuilder publishes the owner. Check both so synchronous expansion callbacks still work.
+        if (model is MenuBuilder && model === super.getMenu() && !hasExpandedActionView() && model.expandedItem == null) {
+            return null
         }
+        // External menus and in-progress changes retain the top-level item semantics, including
+        // a prepared menu hiding its active search while the owner keeps it expanded.
+        for (index in 0 until model.size()) {
+            val item = model.getItem(index)
+            if (item.isActionViewExpanded) return item
+        }
+        return null
+    }
 
     private fun hideModelRenderers() {
         val actionView = expandedItem()?.actionView

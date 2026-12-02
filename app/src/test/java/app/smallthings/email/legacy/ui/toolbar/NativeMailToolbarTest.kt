@@ -172,6 +172,39 @@ class NativeMailToolbarTest {
         }
     }
 
+    @Test fun collapsedReaderToolbarMeasuresAndLaysOutWithoutWalkingTheCommandMenu() {
+        val model = toolbar.menu as androidx.appcompat.view.menu.MenuBuilder
+        activity.menuInflater.inflate(app.smallthings.email.android.R.menu.message_view_option_menu, model)
+        val sender = app.smallthings.email.legacy.view.ReaderSenderHeading(activity) {}
+        sender.bindSender("Ada", "ada@example.invalid")
+        toolbar.setHeadingView(sender)
+        toolbar.bindMenu(model)
+        drain()
+
+        val original = ReflectionHelpers.getField<ArrayList<androidx.appcompat.view.menu.MenuItemImpl>>(model, "mItems")
+        assertTrue("The real reader menu must contain its actions", original.size >= 15)
+        val observed = object : ArrayList<androidx.appcompat.view.menu.MenuItemImpl>(original) {
+            var visits = 0
+            override fun get(index: Int): androidx.appcompat.view.menu.MenuItemImpl {
+                visits++
+                return super.get(index)
+            }
+        }
+        ReflectionHelpers.setField(model, "mItems", observed)
+        try {
+            for (width in listOf(580, 600, 620)) {
+                toolbar.forceLayout()
+                toolbar.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.AT_MOST))
+                toolbar.layout(0, 0, toolbar.measuredWidth, toolbar.measuredHeight)
+                assertTrue(sender.isShown)
+            }
+            assertEquals("A retained collapsed toolbar can identify its empty expanded owner directly", 0, observed.visits)
+        } finally {
+            ReflectionHelpers.setField(model, "mItems", original)
+        }
+    }
+
     @Test fun narrowReaderMovesOriginalDeleteToOverflowAndRestoresItOnResize() {
         val sender = app.smallthings.email.legacy.view.ReaderSenderHeading(activity) {}
         toolbar.setHeadingView(sender)
