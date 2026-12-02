@@ -22,6 +22,12 @@ import org.smallthingz.blitz.UnsupportedDocumentException
 
 class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: android.util.AttributeSet? = null) : MessageBodyView(context, attrs) {
     override fun hasExtendedTableFallback() = true
+    internal var onWindowedNativeTableLost: ((UnsupportedDocumentException) -> Unit)? = null
+    internal var nativeTableSelected: (() -> Boolean)? = null
+    override fun useWindowedTables() = onWindowedNativeTableLost != null && nativeTableSelected?.invoke() == true
+    override fun onWindowedTableLost(error: UnsupportedDocumentException) {
+        onWindowedNativeTableLost?.invoke(error)
+    }
 
     private var imageResolver: ReaderImageResolver? = null
     private var extendedJob: Job? = null
@@ -308,6 +314,7 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
         projection: NativeReaderProjection?,
         onComplete: RenderListener,
     ) {
+        if (projection == null) onWindowedNativeTableLost = null
         editorRequest = null
         editorActive = false
         cancelExtended()
@@ -328,6 +335,8 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
     }
 
     fun retire() {
+        onWindowedNativeTableLost = null
+        nativeTableSelected = null
         nextSelectedProjectionTrace = null
         pressedLayout = null
         readerProjection = null

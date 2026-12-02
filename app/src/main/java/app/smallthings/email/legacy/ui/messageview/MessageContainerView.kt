@@ -716,26 +716,40 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             useReadable()
             return
         }
+        fun showUnsupportedTable(error: org.smallthingz.blitz.UnsupportedDocumentException) {
+            if (!isCurrent()) return
+            body.onWindowedNativeTableLost = null
+            body.nativeTableSelected = null
+            if (nativeDocumentGeneration == generation) {
+                pauseFrame()
+                armFrame = null
+                nativeDocumentGeneration = null
+                onDocumentInvalidated?.invoke()
+            }
+            // This native request cannot succeed on resize, even if the page is temporarily unselected.
+            body.clearMessage()
+            extendedRequest = {
+                extendedActive = true
+                body.displayExtended(
+                    htmlText, config, currentAttachmentResolver, { ReaderImageDocument.cacheKey(info) },
+                    allowSelectedRemoteImages, ::mayMountExtended, ::deferFallback, ::useReadable,
+                    boundedTable = error.isInteractiveTableBudget,
+                ) { failure ->
+                    when {
+                        failure == null -> finish(null)
+                        failure is java.io.IOException || failure is android.util.AndroidRuntimeException -> useReadable()
+                        else -> finish(failure)
+                    }
+                }
+            }
+            mountExtendedIfSelected()
+        }
+        body.nativeTableSelected = ::mayMountExtended
+        body.onWindowedNativeTableLost = ::showUnsupportedTable
         body.nextSelectedProjectionTrace = readerQaTrace
         body.display(htmlText, currentAttachmentResolver, { ReaderImageDocument.cacheKey(info) }, allowSelectedRemoteImages) { error ->
             if (isCurrent() && error is org.smallthingz.blitz.UnsupportedDocumentException) {
-                // This native request cannot succeed on resize, even if the page is temporarily unselected.
-                body.clearMessage()
-                extendedRequest = {
-                    extendedActive = true
-                    body.displayExtended(
-                        htmlText, config, currentAttachmentResolver, { ReaderImageDocument.cacheKey(info) },
-                        allowSelectedRemoteImages, ::mayMountExtended, ::deferFallback, ::useReadable,
-                        boundedTable = error.isInteractiveTableBudget,
-                    ) { failure ->
-                        when {
-                            failure == null -> finish(null)
-                            failure is java.io.IOException || failure is android.util.AndroidRuntimeException -> useReadable()
-                            else -> finish(failure)
-                        }
-                    }
-                }
-                mountExtendedIfSelected()
+                showUnsupportedTable(error)
             } else {
                 finish(error)
             }
