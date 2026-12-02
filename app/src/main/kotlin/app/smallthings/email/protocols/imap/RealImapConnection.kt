@@ -47,6 +47,7 @@ internal class RealImapConnection(
     override val connectionGeneration: Int,
     private val socketConnectTimeout: Int = SOCKET_CONNECT_TIMEOUT,
     private val socketReadTimeout: Int = SOCKET_READ_TIMEOUT,
+    private val resolveHost: (String) -> Array<InetAddress> = InetAddress::getAllByName,
 ) : ImapConnection {
     private var socket: Socket? = null
     private var inputStream: PeekableInputStream? = null
@@ -148,7 +149,13 @@ internal class RealImapConnection(
     }
 
     private fun connect(): Socket {
-        val inetAddresses = InetAddress.getAllByName(settings.host)
+        val host = settings.host
+        val inetAddresses = try {
+            resolveHost(host)
+        } catch (denied: SecurityException) {
+            // Android can report denied DNS access as SecurityException instead of UnknownHostException.
+            throw IOException("Network access denied during IMAP name resolution", denied)
+        }
 
         var connectException: Exception? = null
         for (address in inetAddresses) {
