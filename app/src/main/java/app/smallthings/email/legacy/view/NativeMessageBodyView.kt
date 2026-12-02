@@ -17,6 +17,7 @@ import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot
 import kotlinx.coroutines.ensureActive
 import org.smallthingz.blitz.PlainLayoutTransfer
+import org.smallthingz.blitz.EmailHtmlView.LayoutWire
 import org.smallthingz.blitz.MessageBodyView
 import org.smallthingz.blitz.UnsupportedDocumentException
 
@@ -41,11 +42,18 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
     private var readerProjection: NativeReaderProjection? = null
     internal var selectedProjectionOwner: ReaderHtmlCache.ProjectionOwner? = null
 
+    private var selectedWireEpoch = -1L
+
     internal fun rememberSelectedProjection() {
-        selectedProjectionOwner?.let { readerProjection?.rememberSelected(it) }
+        val owner = selectedProjectionOwner ?: return
+        val projection = readerProjection ?: return
+        projection.rememberSelected(owner, committingLayoutWire(projection.source), selectedWireEpoch)
     }
 
+    internal fun discardPendingWire() = discardLayoutHandoff()
+
     internal fun forgetSelectedProjection() {
+        discardPendingWire()
         selectedProjectionOwner?.let { ReaderHtmlCache.shared.forgetSelectedProjection(it) }
         selectedProjectionOwner = null
     }
@@ -325,6 +333,26 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
         imageResolver = resolver
         val pressed = pressedLayout?.takeIf { !allowRemoteImages && it.projection === projection && it.config == configured }
         pressedLayout = null
+        val owner = selectedProjectionOwner
+        val layoutSource: SourceProjection? = if (projection != null && owner != null && !allowRemoteImages) {
+            val epoch = ReaderHtmlCache.shared.currentWireEpoch()
+            selectedWireEpoch = epoch
+            object : LayoutProjection {
+                override fun layoutSource() = projection.compactSource()
+                override fun previousWire() = projection.previousWire(epoch, owner)
+                override fun beginHandoff(): LayoutHandoff? {
+                    if (projection.selectedOwner != owner) return null
+                    val cache = ReaderHtmlCache.shared
+                    val token = cache.beginWire(epoch, owner, html) ?: return null
+                    return object : LayoutHandoff {
+                        override fun stage(wire: LayoutWire) = cache.stageWire(token, wire)
+                        override fun take() = cache.takeWire(token)
+                    }
+                }
+            }
+        } else {
+            projection?.let { SourceProjection(it::compactSource) }
+        }
         displayPlainTransfer(
             html, !allowRemoteImages,
             { source ->
@@ -332,7 +360,7 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
                     ?.let { context.contentResolver.openInputStream(it) }
             },
             resolver::openNativePicture,
-            onComplete, projection?.let { SourceProjection(it::compactSource) }, pressed?.transfer, false,
+            onComplete, layoutSource, pressed?.transfer, false,
         )
     }
 
@@ -340,6 +368,7 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
         onWindowedNativeTableLost = null
         nativeTableSelected = null
         nextSelectedProjectionTrace = null
+        selectedWireEpoch = -1L
         pressedLayout = null
         readerProjection = null
         selectedProjectionOwner = null

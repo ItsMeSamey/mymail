@@ -8,6 +8,9 @@ import assertk.assertions.isNull
 import assertk.assertions.isSameInstanceAs
 import assertk.assertions.isTrue
 import org.junit.Test
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
+import org.smallthingz.blitz.EmailHtmlView.LayoutWire
 
 class SelectedProjectionCacheTest {
     private val source = "<html>" + "real local sanitized data ".repeat(850) + "</html>"
@@ -69,6 +72,40 @@ class SelectedProjectionCacheTest {
             assertThat(cache.selectedResult(current,style,source)).isSameInstanceAs(value)
         }
     }
+    @Test fun retiredPendingSlotCannotReplaceTheCurrentWireOrDropTheProjectedHtml() {
+        val cache = ReaderHtmlCache()
+        val owner = owner(cache)
+        val canonical = store(cache, owner)
+        cache.rememberSelectedResult(owner, style, canonical, value)
+        val publicBytes = cache.selectedProjectionBytes
+        val epoch = cache.currentWireEpoch()
+        val wire = mock<LayoutWire>()
+        whenever(wire.retainedBytes()).thenReturn(73_890L)
+        val stale = requireNotNull(cache.beginWire(epoch, owner, canonical))
+        val current = requireNotNull(cache.beginWire(epoch, owner, canonical))
+        cache.stageWire(current, wire)
+        assertThat(cache.selectedProjectionBytes).isEqualTo(publicBytes + 73_890L)
+        cache.stageWire(stale, wire)
+        assertThat(cache.takeWire(stale)).isNull()
+        assertThat(cache.takeWire(current)).isSameInstanceAs(wire)
+        cache.rememberSelectedWire(epoch, owner, style, canonical, value, wire)
+        assertThat(cache.selectedWire(epoch, owner, style, canonical, value)).isSameInstanceAs(wire)
+
+        val other = mock<LayoutWire>()
+        whenever(other.retainedBytes()).thenReturn(73_890L)
+        val wider = requireNotNull(cache.beginWire(epoch, owner, canonical))
+        cache.stageWire(wider, other)
+        assertThat(cache.takeWire(wider)).isNull()
+        assertThat(cache.selectedWire(epoch, owner, style, canonical, value)).isSameInstanceAs(wire)
+        assertThat(cache.selectedProjectionBytes).isEqualTo(publicBytes + 73_890L)
+
+        cache.retireSelectedWire()
+        cache.rememberSelectedWire(epoch, owner, style, canonical, value, wire)
+        assertThat(cache.selectedWire(epoch, owner, style, canonical, value)).isNull()
+        assertThat(cache.selectedProjectionBytes).isEqualTo(publicBytes)
+        assertThat(cache.selectedResult(owner, style, canonical)).isSameInstanceAs(value)
+    }
+
     @Test fun sanitizerPolicySizeGenerationAndBudgetEvictionLeaveNoRetainedDerivative() {
         val cache = ReaderHtmlCache(maxEntries=1)
         val key = owner(cache)

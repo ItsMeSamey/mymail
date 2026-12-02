@@ -522,7 +522,8 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         hideUnsignedTextDivider: Boolean,
         attachmentCallback: AttachmentViewCallback?,
         messageReaderViewModel: MessageReaderViewContract.ViewModel<Part>,
-    ) {
+        canStartAfterShowing: (() -> Boolean)? = null,
+    ): (() -> Unit)? {
         // Only this container may use its renderer until release completes.
         check(!released && currentHtmlText == null)
         displayedMessage = messageViewInfo
@@ -562,7 +563,21 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             section.findViewById<NativeXmlTextView>(R.id.message_unsigned_text).text = extraText
             bindUnsignedDividerPalette()
         }
+        // A premeasured returned body can otherwise submit while its animator still shows the loader.
+        if (canStartAfterShowing != null && !released && !extendedPaused && isAttachedToWindow &&
+            (nativeBody?.width ?: 0) > 0 && textToDisplay.length in ReaderHtmlCache.SELECTED_PROJECTION_MIN..ReaderHtmlCache.SELECTED_PROJECTION_MAX &&
+            canStartAfterShowing()
+        ) {
+            val owner = selectedProjectionOwner(messageViewInfo, textToDisplay, webViewConfigProvider.createForMessageView())
+            if (owner != null && ReaderHtmlCache.shared.hasCommittedWire(owner, textToDisplay)) {
+                val expected = documentGeneration
+                return {
+                    if (!released && displayedMessage === messageViewInfo && documentGeneration == expected) refreshDisplayedContent()
+                }
+            }
+        }
         refreshDisplayedContent()
+        return null
     }
 
     private fun bindUnsignedDividerPalette() {
@@ -590,6 +605,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     private var disarmFrame: (() -> Unit)? = null
 
     internal fun pauseFrame() {
+        nativeBody?.discardPendingWire()
         disarmFrame?.invoke()
         disarmFrame = null
     }

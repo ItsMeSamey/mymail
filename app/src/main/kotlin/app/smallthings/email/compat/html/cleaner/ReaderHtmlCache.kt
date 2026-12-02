@@ -1,5 +1,6 @@
 package app.smallthings.email.compat.html.cleaner
 
+import org.smallthingz.blitz.EmailHtmlView.LayoutWire
 import java.security.MessageDigest
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.FutureTask
@@ -34,6 +35,54 @@ class ReaderHtmlCache internal constructor(
     /** Ephemeral only. Database reopening, account removal and application trim invalidate this generation. */
     @Volatile private var projectionEpoch = 1L
     private var selectedProjection: StoredProjection? = null
+    @Volatile private var wireEpoch = 0L
+
+    private class PendingWire(val key: Key) {
+        val token = Any()
+        var wire: LayoutWire? = null
+    }
+    private var pending: PendingWire? = null
+
+    internal fun currentWireEpoch(): Long = wireEpoch
+
+    /** The receiver gets only the opaque token. Abandoned listeners never own output bytes. */
+    @Synchronized internal fun beginWire(epoch: Long, owner: ProjectionOwner, source: String): Any? {
+        if (epoch != wireEpoch || owner.epoch != projectionEpoch) return null
+        val entry = selectedEntry(owner, source) ?: return null
+        return PendingWire(entry.key).also { pending = it }.token
+    }
+
+    @Synchronized internal fun stageWire(token: Any, wire: LayoutWire) {
+        val active = pending?.takeIf { it.token === token } ?: return
+        val stored = selectedProjection
+        if (stored?.wire === wire) return
+        val charge = wire.retainedBytes()
+        if ((stored?.wire?.retainedBytes() ?: 0L) + charge > LayoutWire.MAX_RETAINED_BYTES) return
+        if (fitsSelectedBudget((stored?.bytes ?: 0L) + charge)) active.wire = wire
+    }
+
+    @Synchronized internal fun takeWire(token: Any): LayoutWire? {
+        val active = pending?.takeIf { it.token === token } ?: return null
+        pending = null
+        return active.wire
+    }
+
+    private fun fitsSelectedBudget(total: Long): Boolean {
+        val display = policy ?: return false
+        return total <= 672 * 1024L && bytes + total <= maxBytes - 2L * display.characters
+    }
+
+    private fun selectedEntry(owner: ProjectionOwner, source: String) = entries.entries.firstOrNull {
+        val id = it.key.identity
+        !it.key.generated && it.value.html === source && id.account == owner.account &&
+            id.folder == owner.folder && id.id == owner.id && id.uid == owner.uid
+    }
+
+    @Synchronized internal fun retireSelectedWire() {
+        wireEpoch++
+        pending = null
+        selectedProjection?.wire = null
+    }
 
     internal data class ProjectionOwner(
         val epoch: Long, val account: String, val folder: Long, val id: Long, val uid: String, val rootPart: Long,
@@ -46,13 +95,17 @@ class ReaderHtmlCache internal constructor(
     internal data class ProjectionResult(val html: String, val tableRowSpan: Boolean)
     private class StoredProjection(
         val key: Key, val owner: ProjectionOwner, val style: ProjectionStyle, val result: ProjectionResult,
-        val bytes: Long,
-    )
+        private val projectionBytes: Long,
+    ) {
+        var wire: LayoutWire? = null
+        val bytes: Long get() = projectionBytes + (wire?.retainedBytes() ?: 0L)
+    }
 
     fun currentProjectionEpoch(): Long = projectionEpoch
 
     @Synchronized fun invalidateSelectedProjection() {
         projectionEpoch++
+        pending = null
         selectedProjection = null
     }
 
@@ -74,20 +127,45 @@ class ReaderHtmlCache internal constructor(
         if (owner.epoch != projectionEpoch || selectedProjection?.result === result ||
             source.length !in SELECTED_PROJECTION_MIN..SELECTED_PROJECTION_MAX ||
             result.html.length > SELECTED_PROJECTION_OUTPUT_MAX) return
-        val entry = entries.entries.firstOrNull {
-            val id = it.key.identity
-            !it.key.generated && it.value.html === source && id.account == owner.account &&
-                id.folder == owner.folder && id.id == owner.id && id.uid == owner.uid
-        } ?: return
-        val display = policy ?: return
+        val entry = selectedEntry(owner, source) ?: return
         val retained = 512L + 2L * (result.html.length + style.quote.length + style.canvas.length +
             owner.account.length + owner.uid.length)
-        if (retained > 672 * 1024L || bytes + retained > maxBytes - 2L * display.characters) return
+        if (!fitsSelectedBudget(retained)) return
+        if (!fitsSelectedBudget(retained + (pending?.wire?.retainedBytes() ?: 0L))) pending = null
         selectedProjection = StoredProjection(entry.key, owner, style, result, retained)
     }
 
+    /** UI scheduling hint only. The worker still validates the exact result, appearance and viewport. */
+    @Synchronized internal fun hasCommittedWire(owner: ProjectionOwner, source: String): Boolean {
+        val stored = selectedProjection ?: return false
+        return stored.wire != null && stored.owner == owner && owner.epoch == projectionEpoch &&
+            selectedEntry(owner, source)?.key == stored.key
+    }
+
+    @Synchronized internal fun selectedWire(
+        epoch: Long, owner: ProjectionOwner, style: ProjectionStyle, source: String, result: ProjectionResult,
+    ): LayoutWire? {
+        if (epoch != wireEpoch || selectedResult(owner, style, source) !== result) return null
+        return selectedProjection?.wire
+    }
+
+    @Synchronized internal fun rememberSelectedWire(
+        epoch: Long, owner: ProjectionOwner, style: ProjectionStyle, source: String, result: ProjectionResult, wire: LayoutWire,
+    ) {
+        if (epoch != wireEpoch || selectedResult(owner, style, source) !== result) return
+        val entry = selectedProjection ?: return
+        if (entry.wire === wire) return
+        val pendingCharge = pending?.wire?.takeUnless { it === wire }?.retainedBytes() ?: 0L
+        val optional = wire.retainedBytes() + pendingCharge
+        val projectionBytes = entry.bytes - (entry.wire?.retainedBytes() ?: 0L)
+        if (optional <= LayoutWire.MAX_RETAINED_BYTES && fitsSelectedBudget(projectionBytes + optional)) {
+            entry.wire = wire
+            if (pending?.wire === wire) pending?.wire = null
+        }
+    }
+
     internal val selectedProjectionBytes: Long
-        @Synchronized get() = selectedProjection?.bytes ?: 0L
+        @Synchronized get() = (selectedProjection?.bytes ?: 0L) + (pending?.wire?.retainedBytes() ?: 0L)
 
     class Message internal constructor(
         internal val cache: ReaderHtmlCache,
@@ -290,11 +368,16 @@ class ReaderHtmlCache internal constructor(
         }
         entries[key] = Entry(html, weight)
         bytes += weight
-        selectedProjection?.let { if (it.key == key || bytes + it.bytes > documentBudget) selectedProjection = null }
+        if (pending?.key == key || bytes + selectedProjectionBytes > documentBudget) pending = null
+        selectedProjection?.let {
+            if (bytes + it.bytes > documentBudget) it.wire = null
+            if (it.key == key || bytes + it.bytes > documentBudget) selectedProjection = null
+        }
         while (entries.size > maxEntries || bytes > documentBudget) {
             val eldest = entries.entries.iterator()
             val removed = eldest.next()
             bytes -= removed.value.bytes
+            if (pending?.key == removed.key) pending = null
             if (selectedProjection?.key == removed.key) selectedProjection = null
             eldest.remove()
         }

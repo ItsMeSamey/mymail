@@ -495,6 +495,7 @@ class MessageTopView(
     internal var onDocumentInvalidated: (() -> Unit)? = null
     internal var onBodyDrawn: (() -> Unit)? = null
     internal var isSelectedReader: () -> Boolean = { false }
+    internal var ownsRegisteredReaderPage: () -> Boolean = { false }
 
     private var showAccountIndicator = false
 
@@ -753,7 +754,7 @@ class MessageTopView(
         if (!renderPlainFormat && !readableOnly) {
             takeSelectedTheme?.invoke(messageViewInfo)?.let(view::seedSelectedTheme)
         }
-        view.displayMessageViewContainer(
+        val startWhenShown = view.displayMessageViewContainer(
             messageViewInfo,
             renderPlainFormat,
             allowRemotePictures = {
@@ -762,6 +763,10 @@ class MessageTopView(
             hideUnsignedTextDivider,
             attachmentCallback,
             messageReaderViewModel,
+            canStartAfterShowing = {
+                viewAnimator.displayedChild in 0..1 && containerView.getChildAt(0) === view &&
+                    isShown && hasWindowFocus() && windowVisibility == VISIBLE && isSelectedReader() && ownsRegisteredReaderPage()
+            },
         )
 
         fun updateImageConsent() {
@@ -784,6 +789,7 @@ class MessageTopView(
 
         // Lay out the selected document while its resources are loading.
         showContent()
+        startWhenShown?.invoke()
         attachmentSummaryInfo = messageViewInfo
         bindAttachmentSummaryPlacement()
         footerBody = FooterBody(view, messageViewInfo, account)

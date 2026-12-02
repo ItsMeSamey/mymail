@@ -371,6 +371,9 @@ class MessageViewFragment :
         messageTopView.setCompactActions(usesFullscreenReaderToolbar())
         messageTopView.setShowAccountIndicator(showAccountIndicator)
         messageTopView.onNativeLoadingFeedback = { passiveBody?.hideUntilSelected() }
+        messageTopView.ownsRegisteredReaderPage = {
+            (parentFragment as? MessageViewContainerFragment)?.ownsReaderAction(this) == true
+        }
         messageTopView.isSelectedReader = {
             val pager = parentFragment as? MessageViewContainerFragment
             isActive && isResumed && pager != null && pager.isActive && pager.messageReference == messageReference

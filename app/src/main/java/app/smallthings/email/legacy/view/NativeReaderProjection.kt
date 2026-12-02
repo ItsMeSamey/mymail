@@ -3,6 +3,7 @@ package app.smallthings.email.legacy.view
 import android.content.Context
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
 import app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot
+import org.smallthingz.blitz.EmailHtmlView.LayoutWire
 import org.smallthingz.blitz.MailDom
 import org.smallthingz.blitz.UnsupportedDocumentException
 import smallthingz.ui.components.NativeColorScheme
@@ -30,9 +31,17 @@ internal class NativeReaderProjection(
         val result: ReaderHtmlCache.ProjectionResult)
     @Volatile private var completed: Completed? = null
 
-    internal fun rememberSelected(owner: ReaderHtmlCache.ProjectionOwner) {
+    internal fun previousWire(epoch: Long, binding: ReaderHtmlCache.ProjectionOwner): LayoutWire? {
+        val value = completed ?: return null
+        if (value.owner != binding) return null
+        return ReaderHtmlCache.shared.selectedWire(epoch, binding, value.key, source, value.result)
+    }
+
+    internal fun rememberSelected(owner: ReaderHtmlCache.ProjectionOwner, wire: LayoutWire? = null, epoch: Long = -1L) {
         val value = completed ?: return
-        if (value.owner == owner) ReaderHtmlCache.shared.rememberSelectedResult(owner, value.key, source, value.result)
+        if (value.owner != owner) return
+        ReaderHtmlCache.shared.rememberSelectedResult(owner, value.key, source, value.result)
+        if (wire != null) ReaderHtmlCache.shared.rememberSelectedWire(epoch, owner, value.key, source, value.result, wire)
     }
 
     @Synchronized fun compactSource(): String {

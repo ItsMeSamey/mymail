@@ -1,0 +1,296 @@
+package app.smallthings.email.legacy.activity
+
+import app.smallthings.email.readerdiagnostic.DigestCssLibrary
+import app.smallthings.email.readerdiagnostic.DigestCssHost
+import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
+import android.content.Context
+import android.os.Looper
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.InputEvent
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import androidx.core.view.descendants
+import androidx.recyclerview.widget.RecyclerView
+import androidx.test.core.app.ApplicationProvider
+import app.smallthings.email.android.R
+import app.smallthings.email.android.appModule
+import app.smallthings.email.app.common.FeatureFlagApplication
+import app.smallthings.email.backend.api.BackendFactory
+import app.smallthings.email.backend.api.BackendStorageFactory
+import app.smallthings.email.compat.legacy.mailstore.CreateFolderInfo
+import app.smallthings.email.compat.legacy.mailstore.FolderSettings
+import app.smallthings.email.compat.legacy.mailstore.MessageStoreManager
+import app.smallthings.email.core.android.account.AccountDefaultsProvider
+import app.smallthings.email.core.android.account.FolderMode
+import app.smallthings.email.core.android.account.Identity
+import app.smallthings.email.core.android.account.LegacyAccountManager
+import app.smallthings.email.core.android.account.ShowPictures
+import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
+import app.smallthings.email.feature.account.AccountId
+import app.smallthings.email.feature.mail.message.list.ui.component.organism.NativeMessageItemView
+import app.smallthings.email.feature.search.legacy.LocalMessageSearch
+import app.smallthings.email.legacy.UiFakeLegacyAccount
+import app.smallthings.email.legacy.backend.BackendManager
+import app.smallthings.email.legacy.backend.api.Backend
+import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.legacy.mail.MessageDownloadState
+import app.smallthings.email.legacy.mail.internet.MimeMessage
+import app.smallthings.email.legacy.ui.messagelist.item.NativeMessageViewHolder
+import app.smallthings.email.legacy.ui.messageview.MessageViewContainerFragment
+import app.smallthings.email.legacy.view.NativeMessageBodyView
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.runBlocking
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.koin.core.context.GlobalContext
+import org.koin.core.context.stopKoin
+import org.mockito.kotlin.mock
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.LooperMode
+import org.robolectric.annotation.SQLiteMode
+import org.robolectric.util.ReflectionHelpers
+
+
+/** The ordinary app graph opens a private local account. The synthetic transport supplies no messages. */
+class WireReopenApplication : FeatureFlagApplication() {
+    override val appName = "email"
+    override val appVersion = "0.1.0"
+    override val buildType = "debug"
+    override fun provideAppModule() = appModule
+
+    override fun attachBaseContext(base: Context?) {
+        super.attachBaseContext(base)
+        val koin = GlobalContext.get()
+        koin.declare<net.thunderbird.components.core.logging.Logger>(net.thunderbird.components.core.logging.testing.TestLogger(), allowOverride = true)
+        val factory = object : BackendFactory { override fun createBackend(accountId: AccountId): Backend = mock() }
+        koin.declare<BackendManager>(BackendManager(mapOf("imap" to factory), koin.get()), allowOverride = true)
+    }
+
+    override fun onTerminate() {
+        try { super.onTerminate() } finally { stopKoin() }
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = WireReopenApplication::class, sdk = [35], qualifiers = "w411dp-h820dp-mdpi",
+    instrumentedPackages = ["org.smallthingz.blitz"],
+    shadows = [DigestCssHost::class, DigestCssLibrary::class])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@SQLiteMode(SQLiteMode.Mode.NATIVE)
+@ConscryptMode(ConscryptMode.Mode.OFF)
+@LooperMode(LooperMode.Mode.PAUSED)
+class SelectedWireHomeTest {
+    private var ownerState = "before selection"
+    private val phases = CopyOnWriteArrayList<String>()
+    private val digestUid = "42"
+    private val otherUid = "43"
+    private val neighborMarker = "Independent neighboring receipt"
+
+    @Test fun ordinaryHomeReopenUsesThePreviousWire() = journey(background = false)
+    @Test fun ordinaryHomeStopExpiresWireBeforeTheNextOpen() = journey(background = true)
+
+    // A paused SDK must dispatch distinct vsync times for the real Inbox row color transition after Back.
+    private fun withNormalBackFrames(action: () -> Unit) {
+        val paused = org.robolectric.shadows.ShadowChoreographer.isPaused()
+        val delay = org.robolectric.shadows.ShadowChoreographer.getFrameDelay()
+        try {
+            org.robolectric.shadows.ShadowChoreographer.setPaused(true)
+            org.robolectric.shadows.ShadowChoreographer.setFrameDelay(java.time.Duration.ofMillis(16))
+            val clock = android.view.Choreographer.getInstance()
+            val frames = mutableListOf<Long>()
+            val tick = object : android.view.Choreographer.FrameCallback {
+                override fun doFrame(frameTimeNanos: Long) {
+                    frames += frameTimeNanos
+                    if (frames.size < 2) clock.postFrameCallback(this)
+                }
+            }
+            clock.postFrameCallback(tick)
+            try {
+                action()
+                check(frames.size == 2 && frames[1] > frames[0]) { "SDK vsync did not advance across normal Back: $frames" }
+                println("Natural Back SDK vsync delta ns=" + (frames[1] - frames[0]))
+            } finally {
+                clock.removeFrameCallback(tick)
+            }
+        } finally {
+            try { org.robolectric.shadows.ShadowChoreographer.setFrameDelay(delay) }
+            finally { org.robolectric.shadows.ShadowChoreographer.setPaused(paused) }
+        }
+    }
+
+    private fun await(stage: String, test: () -> Boolean) {
+        val stop = System.nanoTime() + TimeUnit.SECONDS.toNanos(24)
+        while (System.nanoTime() < stop) {
+            shadowOf(Looper.getMainLooper()).idleFor(16, TimeUnit.MILLISECONDS)
+            if (test()) return
+            Thread.sleep(4)
+        }
+        error("Missing $stage. Owner=$ownerState. Phases=$phases. Native events=" + DigestCssHost.parts.toList())
+    }
+
+    private fun tap(root: View, target: View) {
+        val xy = IntArray(2).also(target::getLocationInWindow)
+        val viewRoot = View::class.java.getDeclaredMethod("getViewRootImpl").invoke(root)
+        val dispatch = viewRoot.javaClass.getMethod("dispatchInputEvent", InputEvent::class.java,
+            Class.forName("android.view.InputEventReceiver"))
+        val down = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, xy[0] + target.width * .55f, xy[1] + target.height * .5f, 0)
+            e.source = InputDevice.SOURCE_TOUCHSCREEN
+            dispatch.invoke(viewRoot, e, null)
+            shadowOf(Looper.getMainLooper()).idleFor(16, TimeUnit.MILLISECONDS)
+        }
+    }
+
+    private fun journey(background: Boolean) {
+        val cache = ReaderHtmlCache.shared
+        cache.clear()
+        DigestCssHost.parts.clear()
+        val app = ApplicationProvider.getApplicationContext<WireReopenApplication>()
+        val koin = GlobalContext.get()
+        val manager = koin.get<LegacyAccountManager>()
+        val initial = koin.get<AccountDefaultsProvider>().applyDefaults(UiFakeLegacyAccount.create(
+            email = "fixture@example.invalid", identities = listOf(Identity(email = "fixture@example.invalid")),
+        )).copy(automaticCheckIntervalMinutes = -1, folderSyncMode = FolderMode.NONE, folderPushMode = FolderMode.NONE,
+            showPictures = ShowPictures.NEVER, isNotifyNewMail = false, isNotifySync = false, isFinishedSetup = false)
+        val folder = runBlocking {
+            manager.create(initial)
+            val store = koin.get<MessageStoreManager>().getMessageStore(initial.id)
+            val id = store.createFolders(listOf(CreateFolderInfo("INBOX", "Inbox", FolderType.INBOX,
+                FolderSettings(25, true, false, false, false, false)))).single()
+            val local = koin.get<BackendStorageFactory>().createBackendStorage(initial.id).getFolder("INBOX")
+            val digest = checkNotNull(javaClass.getResourceAsStream("/reader/wire-250.eml.gz"))
+                .let { java.util.zip.GZIPInputStream(it) }.use { MimeMessage.parseMimeMessage(it, false) }.apply { uid = digestUid }
+            local.saveMessage(digest, MessageDownloadState.FULL)
+            val hour = 11
+            val neighbor = "From: Sender <sender@example.invalid>\r\nTo: fixture@example.invalid\r\nSubject: Neighbor\r\n" +
+                "Date: Tue, 1 Jan 2030 ${hour}:00:00 +0000\r\nMessage-ID: <neighbor@example.invalid>\r\n" +
+                "MIME-Version: 1.0\r\nContent-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n" +
+                "<html><body><p>$neighborMarker</p></body></html>"
+            local.saveMessage(MimeMessage.parseMimeMessage(neighbor.byteInputStream(), false).apply { uid = otherUid }, MessageDownloadState.FULL)
+            checkNotNull(manager.update(initial.id) { it.copy(isFinishedSetup = true, inboxFolderId = id, autoExpandFolderId = id) })
+            id
+        }
+        val search = LocalMessageSearch().apply { addAccountId(initial.id); addAllowedFolder(folder) }
+        val intent = MessageHomeActivity.intentDisplaySearch(app, search, true, false, false)
+        ReaderOpenQaTrace.observeForQa { _, stage, _, _, _ -> phases += stage }
+        try {
+            Robolectric.buildActivity(MessageHomeActivity::class.java, intent).setup().visible().use { owner ->
+                owner.windowFocusChanged(true)
+                val home = owner.get()
+                val root = home.window.decorView as ViewGroup
+                fun list() = home.findViewById<RecyclerView>(R.id.message_list)
+                fun row(uid: String): NativeMessageItemView? = root.descendants.filterIsInstance<NativeMessageItemView>()
+                    .singleOrNull { it.isShown && (list()?.findContainingViewHolder(it) as? NativeMessageViewHolder)?.actionableItem?.messageUid == uid }
+                fun container() = home.supportFragmentManager.findFragmentById(R.id.message_view_container) as? MessageViewContainerFragment
+                fun selectedBody(uid: String): NativeMessageBodyView? {
+                    val pane = container()
+                    val page = pane?.readerForMcpFormat()
+                    val ownsPane = pane != null && home.ownsReaderPane(pane)
+                    val ownsPage = page != null && pane?.ownsReaderAction(page) == true
+                    val body = page?.view?.findViewById<NativeMessageBodyView>(R.id.message_content)
+                    val parent = body?.parent as? app.smallthings.email.legacy.ui.messageview.MessageContainerView
+                    val generation = parent?.let { ReflectionHelpers.getField<Long?>(it, "nativeDocumentGeneration") }
+                    val expected = parent?.let { ReflectionHelpers.getField<Long>(it, "documentGeneration") }
+                    val displayed = (page?.view as? ViewGroup)?.let { view ->
+                        (sequenceOf(view as View) + view.descendants).filterIsInstance<app.smallthings.email.legacy.ui.messageview.MessageTopView>()
+                            .firstOrNull()?.hasDisplayedMessageBody()
+                    } == true
+                    ownerState = "uid=${page?.messageReference?.uid} ownsPane=$ownsPane ownsPage=$ownsPage " +
+                        "topDisplayed=$displayed committed=$generation current=$expected drawn=${page?.bodyPresented} " +
+                        "view=${body?.width}x${body?.height} shown=${body?.isShown} attached=${body?.isAttachedToWindow} " +
+                        "bodyToken=${System.identityHashCode(body?.windowToken)} rootToken=${System.identityHashCode(root.windowToken)}"
+                    if (page?.messageReference?.uid != uid || !ownsPane || !ownsPage || !displayed ||
+                        generation == null || generation != expected) return null
+                    return body?.takeIf { it.isShown && it.isAttachedToWindow && it.windowToken === root.windowToken }
+                }
+
+                // Use the already measured, registered window; never advance the selected receiver by force-measuring it.
+                fun paintedWords(body: NativeMessageBodyView, words: String): Int {
+                    val label = body.descendants.filterIsInstance<TextView>().firstOrNull {
+                        it.text.toString().contains(words) && it.isShown && it.alpha == 1f && it.getLocalVisibleRect(android.graphics.Rect())
+                    } ?: error("No current fully attached words '$words': $ownerState")
+                    val crop = android.graphics.Rect()
+                    check(label.getLocalVisibleRect(crop))
+                    root.offsetDescendantRectToMyCoords(label, crop)
+                    check(crop.intersect(0, 0, root.width, root.height) && crop.width() > 0 && crop.height() > 0)
+                    fun capture(): IntArray {
+                        val bitmap = android.graphics.Bitmap.createBitmap(crop.width(), crop.height(), android.graphics.Bitmap.Config.ARGB_8888)
+                        try {
+                            val canvas = android.graphics.Canvas(bitmap)
+                            canvas.translate(-crop.left.toFloat(), -crop.top.toFloat())
+                            root.draw(canvas)
+                            return IntArray(crop.width() * crop.height()).also {
+                                bitmap.getPixels(it, 0, crop.width(), 0, 0, crop.width(), crop.height())
+                            }
+                        } finally { bitmap.recycle() }
+                    }
+                    val original = capture()
+                    val absent = try { label.alpha = 0f; capture() } finally { label.alpha = 1f }
+                    val restored = capture()
+                    val changed = original.indices.count { original[it] != absent[it] && original[it] == restored[it] }
+                    check(changed >= 16 && changed < original.size * 9 / 10) { "Unqualified '$words' pixels $changed/${original.size} at $crop; $ownerState" }
+                    println("Selected attached-window raster '$words' pixels=$changed roi=$crop $ownerState")
+                    return changed
+                }
+                await("visible first and second Inbox holders") { row(digestUid) != null && row(otherUid) != null }
+                fun retainedWire(): Any? {
+                    val selected = ReflectionHelpers.getField<Any?>(cache, "selectedProjection") ?: return null
+                    return ReflectionHelpers.getField(selected, "wire")
+                }
+                fun fullNativeCalls() = DigestCssHost.parts.count { it.second > 600 }
+                fun open(): Any {
+                    tap(root, checkNotNull(row(digestUid)))
+                    var leaf: NativeMessageBodyView? = null
+                    await("current registered digest with actual visible first heading") {
+                        selectedBody(digestUid)?.let { body ->
+                            leaf = body.takeIf {
+                                it.descendants.any { view -> view.javaClass.simpleName == "TableViewport" } &&
+                                    it.descendants.filterIsInstance<TextView>().any { view ->
+                                        "Preview deployment" in view.text && view.getGlobalVisibleRect(android.graphics.Rect())
+                                    }
+                            }
+                        }
+                        leaf != null
+                    }
+                    val body = requireNotNull(leaf)
+                    check(paintedWords(body, "Preview deployment") >= 16)
+                    val layout = ReflectionHelpers.getField<Any>(body, "activeLayout")
+                    return ReflectionHelpers.getField(layout, "documentId")
+                }
+                withNormalBackFrames {
+                    val first = open()
+                    val cold = fullNativeCalls()
+                    check(cold > 0)
+                    home.onBackPressedDispatcher.onBackPressed()
+                    await("Back to same authenticated row") { row(digestUid) != null && selectedBody(digestUid) == null }
+                    val stored = checkNotNull(retainedWire()) { "No wire after the first actual Home commit: $ownerState" }
+                    if (background) {
+                        owner.pause().stop()
+                        check(retainedWire() == null) { "Real Home.onStop kept the output" }
+                        owner.restart().start().resume().visible().windowFocusChanged(true)
+                        await("focused returned Inbox") { root.hasWindowFocus() && row(digestUid) != null }
+                    } else check(retainedWire() === stored)
+                    val second = open()
+                    check(first !== second)
+                    val total = fullNativeCalls()
+                    println("REAL_HOME_WIRE background=$background calls=$cold..$total $ownerState")
+                    if (background) check(total > cold) { "Real Home retained the stopped wire" }
+                    else check(total == cold) { "Actual MessageTopView reopen recomputed the wire: $cold -> $total; $ownerState" }
+                }
+            }
+        } finally {
+            cache.clear()
+            ReaderOpenQaTrace.observeForQa(null)
+        }
+    }
+}
