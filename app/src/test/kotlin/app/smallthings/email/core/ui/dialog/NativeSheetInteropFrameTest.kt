@@ -4,7 +4,8 @@ import android.content.Context
 import android.content.res.Configuration
 import android.widget.FrameLayout
 import app.smallthings.email.core.android.testing.RobolectricTest
-import org.junit.Assert.assertEquals
+import assertk.assertThat
+import assertk.assertions.isEqualTo
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
 
@@ -28,14 +29,14 @@ class NativeSheetInteropFrameTest : RobolectricTest() {
         try {
             frame.requestDisallowInterceptTouchEvent(true)
             frame.requestDisallowInterceptTouchEvent(false)
-            assertEquals(listOf(true, false), nativeRequests)
-            assertEquals(nativeRequests, parentRequests)
+            assertThat(nativeRequests).isEqualTo(listOf(true, false))
+            assertThat(parentRequests).isEqualTo(nativeRequests)
             frame.onWindowFocusChanged(true)
-            assertEquals(0, interruptions)
+            assertThat(interruptions).isEqualTo(0)
             frame.onWindowFocusChanged(false)
-            assertEquals(1, interruptions)
+            assertThat(interruptions).isEqualTo(1)
             frame.dispatchConfigurationChanged(Configuration(context.resources.configuration))
-            assertEquals(1, rebounds)
+            assertThat(rebounds).isEqualTo(1)
         } finally {
             registration.close()
         }
