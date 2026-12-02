@@ -148,6 +148,7 @@ class MessageDetailsFragment : DialogFragment() {
             addEventHook(cryptoStatusClickEventHook)
             addEventHook(participantClickEventHook)
             addEventHook(addToContactsClickEventHook)
+            addEventHook(composeToSenderClickEventHook)
             addEventHook(overflowClickEventHook)
         }
     }
@@ -158,8 +159,8 @@ class MessageDetailsFragment : DialogFragment() {
 
             addCryptoStatus(details)
 
-            addParticipants(details.from, R.string.message_details_from_section_title, appearance)
-            addParticipants(details.sender, R.string.message_details_sender_section_title, appearance)
+            addParticipants(details.from, R.string.message_details_from_section_title, appearance, composeOnCard = true)
+            addParticipants(details.sender, R.string.message_details_sender_section_title, appearance, composeOnCard = true)
             addParticipants(details.replyTo, R.string.message_details_replyto_section_title, appearance)
 
             add(MessageDetailsDividerItem())
@@ -192,6 +193,7 @@ class MessageDetailsFragment : DialogFragment() {
         participants: List<Participant>,
         @StringRes title: Int,
         appearance: MessageDetailsAppearance,
+        composeOnCard: Boolean = false,
     ) {
         if (participants.isNotEmpty()) {
             val extraText = if (participants.size > 1) participants.size.toString() else null
@@ -204,6 +206,7 @@ class MessageDetailsFragment : DialogFragment() {
                         appearance.showContactPicture,
                         appearance.alwaysHideAddToContactsButton,
                         participant,
+                        composeOnCard,
                     ),
                 )
             }
@@ -289,6 +292,15 @@ class MessageDetailsFragment : DialogFragment() {
         }
     }
 
+    private val composeToSenderClickEventHook = object : ClickEventHook<ParticipantItem>() {
+        override fun onBind(viewHolder: RecyclerView.ViewHolder): View? =
+            (viewHolder as? ParticipantItem.ViewHolder)?.composeToSender
+
+        override fun onClick(v: View, position: Int, fastAdapter: FastAdapter<ParticipantItem>, item: ParticipantItem) {
+            if (item.composeOnCard && v.isShown) composeMessageToAddress(item.participant.address)
+        }
+    }
+
     private val overflowClickEventHook = object : ClickEventHook<ParticipantItem>() {
         override fun onBind(viewHolder: RecyclerView.ViewHolder): View? {
             return if (viewHolder is ParticipantItem.ViewHolder) {
@@ -299,16 +311,19 @@ class MessageDetailsFragment : DialogFragment() {
         }
 
         override fun onClick(v: View, position: Int, fastAdapter: FastAdapter<ParticipantItem>, item: ParticipantItem) {
-            showOverflowMenu(v, item.participant)
+            showOverflowMenu(v, item)
         }
     }
 
-    private fun showOverflowMenu(view: View, participant: Participant) {
+    private fun showOverflowMenu(view: View, item: ParticipantItem) {
         participantMenu?.close()
+        val participant = item.participant
         val entries = buildList {
-            add(NativeReaderMenu.Entry(
-                R.id.compose_to, getString(R.string.action_compose_message_to), Icons.Outlined.Edit,
-            ))
+            if (!item.composeOnCard) {
+                add(NativeReaderMenu.Entry(
+                    R.id.compose_to, getString(R.string.action_compose_message_to), Icons.Outlined.Edit,
+                ))
+            }
             add(NativeReaderMenu.Entry(
                 R.id.copy_email_address, getString(R.string.action_copy_email_address), Icons.Outlined.ContentCopy,
             ))

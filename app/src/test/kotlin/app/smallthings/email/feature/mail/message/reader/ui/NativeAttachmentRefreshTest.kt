@@ -8,21 +8,26 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
+import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import app.smallthings.email.core.android.account.LegacyAccount
+import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.core.android.testing.RobolectricTest
 import app.smallthings.email.core.android.testing.shadows.WeightAwareTypefaceShadow
 import app.smallthings.email.core.common.mail.html.HtmlSettings
 import app.smallthings.email.core.android.webkit.WebViewConfig
+import app.smallthings.email.core.preference.interaction.ReaderReplyForwardMode
 import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.android.R as ThemeR
 import app.smallthings.email.core.ui.theme.api.nativeColorScheme
 import app.smallthings.email.feature.mail.message.reader.api.css.CssClassNameProvider
+import app.smallthings.email.feature.mail.message.reader.api.domain.ReplyAction
 import app.smallthings.email.feature.mail.message.reader.api.ui.MessageReaderViewContract
 import app.smallthings.email.feature.mail.message.reader.api.ui.attachment.AttachmentUiItem
 import app.smallthings.email.legacy.logging.Log
@@ -39,7 +44,12 @@ import app.smallthings.email.legacy.ui.helper.SizeFormatter
 import app.smallthings.email.legacy.view.WebViewConfigProvider
 import app.smallthings.email.legacy.view.NativeMessageBodyView
 import app.smallthings.email.legacy.view.submission
-import app.smallthings.email.legacy.view.ReaderHeaderFooter
+import assertk.assertThat
+import assertk.assertions.isEqualTo
+import assertk.assertions.isFalse
+import assertk.assertions.isNotNull
+import assertk.assertions.isNull
+import assertk.assertions.isTrue
 import app.smallthings.email.legacy.view.ToolableViewAnimator
 import com.bumptech.glide.request.target.DrawableImageViewTarget
 import java.io.ByteArrayInputStream
@@ -77,6 +87,7 @@ import org.robolectric.annotation.SQLiteMode
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.shadows.ShadowChoreographer
 import java.time.Duration
+import kotlin.math.roundToInt
 import smallthingz.ui.components.NativeForeground
 import smallthingz.ui.graphics.NoiseDrawable
 import org.robolectric.util.ReflectionHelpers.ClassParameter
@@ -920,7 +931,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         ReflectionHelpers.setField(top, "containerView", frame)
         ReflectionHelpers.setField(top, "viewAnimator", animator)
         ReflectionHelpers.setField(top, "downloadRemainderButton", View(activity))
-        attachImageConsentFooter(top)
+        attachHeaderActions(top)
         top.messageHeaderView = mock()
         top.setMessageReaderViewModel(model)
         top.setAttachmentCallback(callback)
@@ -1066,39 +1077,104 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         ReflectionHelpers.setField(top, "viewAnimator", animator)
         ReflectionHelpers.setField(top, "progressSlot", FrameLayout(activity))
         ReflectionHelpers.setField(top, "downloadRemainderButton", downloadRemainder)
-        val showPictures = attachImageConsentFooter(top)
+        val actions = attachHeaderActions(top)
         top.messageHeaderView = mock()
 
-        showPictures.visibility = View.VISIBLE
+        fun pendingImageAction(): ImageButton {
+            top.presentPendingImageConsent(hasExternalImages = true, showPictures = ShowPictures.NEVER)
+            return actions.findViewById<ImageButton>(R.id.show_pictures).also {
+                assertThat(it.visibility).isEqualTo(View.VISIBLE)
+                assertThat(it.drawable).isNotNull()
+                assertThat(it.contentDescription.toString()).isEqualTo(
+                    activity.getString(R.string.message_view_show_remote_images_action),
+                )
+                assertThat(it.isEnabled || it.isClickable || it.isFocusable).isFalse()
+            }
+        }
+
+        fun assertConsentRetired(previous: View) {
+            val current = actions.findViewById<ImageButton>(R.id.show_pictures)
+            assertThat(previous.parent).isNull()
+            assertThat(previous.performClick()).isFalse()
+            assertThat(current.visibility).isEqualTo(View.INVISIBLE)
+            assertThat(current.isEnabled || current.isClickable || current.isFocusable).isFalse()
+            assertThat(current.importantForAccessibility).isEqualTo(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS)
+        }
+
+        val beforeLoad = pendingImageAction()
         top.setToLoadingState()
-        assertEquals(View.GONE, showPictures.visibility)
+        assertConsentRetired(beforeLoad)
         assertEquals(0, animator.displayedChild)
         verify(top.messageHeaderView).hideAttachmentSummary()
 
-        showPictures.visibility = View.VISIBLE
+        val beforeLock = pendingImageAction()
         val locked = MessageViewInfo.createForMetadataOnly(mock(), true)
         top.showCryptoProviderNotConfigured(locked)
-        assertEquals(View.GONE, showPictures.visibility)
+        assertConsentRetired(beforeLock)
         assertEquals(View.VISIBLE, downloadRemainder.visibility)
         assertEquals(2, animator.displayedChild)
         assertNotNull(frame.findViewById<View>(R.id.crypto_settings))
         verify(top.messageHeaderView, times(2)).hideAttachmentSummary()
     }
 
-    private fun attachImageConsentFooter(top: MessageTopView): View {
-        val footer = activity.resources.getLayout(R.layout.message_view_header).use { layout ->
+    private fun attachHeaderActions(top: MessageTopView): ReaderHeaderActions {
+        val actions = activity.resources.getLayout(R.layout.message_view_header).use { layout ->
+            while (layout.eventType != XmlPullParser.START_TAG || layout.depth != 2 ||
+                layout.getAttributeResourceValue("http://schemas.android.com/apk/res/android", "id", View.NO_ID) != R.id.subject
+            ) {
+                check(layout.next() != XmlPullParser.END_DOCUMENT) { "Missing reader subject" }
+            }
             do {
-                val event = layout.next()
-                check(event != XmlPullParser.END_DOCUMENT) { "Missing reader_header_footer in message_view_header" }
-            } while (event != XmlPullParser.START_TAG || layout.getAttributeResourceValue("http://schemas.android.com/apk/res/android", "id", View.NO_ID) != R.id.reader_header_footer)
-            check(layout.name == ReaderHeaderFooter::class.java.name)
-            ReaderHeaderFooter(activity, layout)
+                check(layout.next() != XmlPullParser.END_DOCUMENT) { "Incomplete reader subject" }
+            } while (layout.eventType != XmlPullParser.END_TAG || layout.depth != 2)
+            // LayoutInflater advances to the next opening tag, which must be the actual subject action row.
+            LayoutInflater.from(activity).inflate(layout, top, false) as ReaderHeaderActions
         }
-        LayoutInflater.from(activity).inflate(R.layout.reader_show_pictures, footer)
-        val consentRow = requireNotNull(footer.findViewById<View>(R.id.extra_header_container))
-        ReflectionHelpers.setField(top, "headerFooter", footer)
-        ReflectionHelpers.setField(top, "extraHeaderContainer", consentRow)
-        return consentRow
+        assertThat(actions.id).isEqualTo(R.id.reader_header_actions)
+        top.addView(actions)
+        return actions
+    }
+
+    @Test
+    fun subjectActionsWrapWithFullTouchTargetsAndMirrorInNarrowReaderPanes() {
+        val group = attachHeaderActions(MessageTopView(activity, null))
+        group.bindMessages(true, listOf(ReplyAction.REPLY, ReplyAction.REPLY_ALL), ReaderReplyForwardMode.Menu) { _, _ -> }
+        group.bindImages(true, true) {}
+        val controls = (0 until group.childCount).map(group::getChildAt)
+        val labels = listOf(
+            R.id.reader_header_reply to R.string.reply_action,
+            R.id.reader_header_forward to R.string.forward_action,
+            R.id.reader_header_compose to R.string.compose_action,
+        )
+        assertThat(controls.map { it.id }.toSet()).isEqualTo(labels.map { it.first }.toSet() + setOf(R.id.flagged, R.id.show_pictures))
+        assertThat(controls.size).isEqualTo(5)
+        for ((id, label) in labels) {
+            assertThat(group.findViewById<Button>(id).text.toString()).isEqualTo(activity.getString(label))
+        }
+
+        val density = activity.resources.displayMetrics.density
+        val minimum = (48 * density).roundToInt()
+        for (widthDp in listOf(420, 192)) {
+            val width = (widthDp * density).roundToInt()
+            fun positions(direction: Int): List<android.graphics.Rect> {
+                group.layoutDirection = direction
+                group.forceLayout()
+                group.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
+                group.layout(0, 0, width, group.measuredHeight)
+                return controls.map { child -> android.graphics.Rect().also(child::getHitRect) }
+            }
+
+            val ltr = positions(View.LAYOUT_DIRECTION_LTR)
+            val rtl = positions(View.LAYOUT_DIRECTION_RTL)
+            assertThat(ltr.map { it.top }.distinct().size > 1).isEqualTo(widthDp == 192)
+            for (i in controls.indices) {
+                val rect = ltr[i]
+                assertThat(rect.width() >= minimum && rect.height() >= minimum).isTrue()
+                assertThat(rect.left >= 0 && rect.right <= width).isTrue()
+                assertThat(rtl[i]).isEqualTo(android.graphics.Rect(width - rect.right, rect.top, width - rect.left, rect.bottom))
+                for (j in 0 until i) assertThat(android.graphics.Rect.intersects(rect, ltr[j])).isFalse()
+            }
+        }
     }
 
     @Test

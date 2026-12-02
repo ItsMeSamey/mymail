@@ -32,6 +32,7 @@ import androidx.viewpager2.adapter.FragmentStateAdapter
 import androidx.viewpager2.widget.MarginPageTransformer
 import androidx.viewpager2.widget.ViewPager2
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
+import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.base.extensions.withArguments
@@ -66,6 +67,7 @@ class MessageViewContainerFragment : Fragment() {
                 retireSelectedPreparation()
             }
             (requireActivity() as MenuHost).invalidateMenu()
+            (activity as? MessageHomeActivity)?.refreshSplitComposeActions()
         }
 
     private var showAccountIndicator: Boolean = true
@@ -549,6 +551,16 @@ class MessageViewContainerFragment : Fragment() {
             child.isAttachedToWindow && child.isShown && child.windowToken === activity?.window?.decorView?.windowToken
     }
 
+    private var navigationActionEpoch = 0L
+
+    internal fun stableReaderActionEpoch(page: MessageViewFragment): Long? =
+        navigationActionEpoch.takeIf {
+            mountedPagerView?.scrollState == ViewPager2.SCROLL_STATE_IDLE && ownsReaderAction(page)
+        }
+
+    internal fun inlineComposeAccountId(): AccountId? =
+        messageViewFragment?.takeIf { stableReaderActionEpoch(it) != null }?.inlineComposeAccountId()
+
     internal fun readerForMcpFormat(): MessageViewFragment? {
         val pagerView = mountedPagerView ?: return null
         if (!isActive || !viewStateRestored || replacingPages || view?.isShown != true ||
@@ -633,8 +645,14 @@ class MessageViewContainerFragment : Fragment() {
         override fun onPageScrollStateChanged(state: Int) {
             lastDragTarget = RecyclerView.NO_POSITION
             if (replacingPages || !viewStateRestored) return
-            if (state == ViewPager2.SCROLL_STATE_IDLE) setActiveMessage(viewPager.currentItem, pagerIdle = true)
+            if (state == ViewPager2.SCROLL_STATE_IDLE) {
+                setActiveMessage(viewPager.currentItem, pagerIdle = true)
+            } else {
+                navigationActionEpoch++
+                messageViewFragment?.retireReaderActionMenu()
+            }
             pager?.setScrolling(state != ViewPager2.SCROLL_STATE_IDLE)
+            (activity as? MessageHomeActivity)?.refreshSplitComposeActions()
         }
 
         override fun onPageScrolled(position: Int, positionOffset: Float, positionOffsetPixels: Int) {

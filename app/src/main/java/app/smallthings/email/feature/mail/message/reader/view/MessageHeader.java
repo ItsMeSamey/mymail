@@ -23,10 +23,8 @@ import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
-import androidx.annotation.DrawableRes;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.appcompat.widget.TooltipCompat;
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons;
 import app.smallthings.email.compat.legacy.di.DI;
 import app.smallthings.email.legacy.FontSizes;
@@ -46,7 +44,6 @@ import app.smallthings.email.legacy.ui.messageview.MessageHeaderClickListener;
 import app.smallthings.email.legacy.ui.messageview.MessageViewRecipientFormatter;
 import app.smallthings.email.legacy.ui.messageview.RecipientNamesView;
 import app.smallthings.email.legacy.ui.messageview.ReaderHeaderNames;
-import app.smallthings.email.legacy.ui.messageview.NativeReaderMenu;
 import android.widget.TextView;
 import app.smallthings.email.core.android.account.LegacyAccount;
 import app.smallthings.email.core.common.mail.Flag;
@@ -77,7 +74,6 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
     private ImageView cryptoStatusIcon;
     private RecipientNamesView recipientNamesView;
     private TextView dateView;
-    private ImageView menuPrimaryActionView;
     private ViewGroup attachmentSummaryContainer;
     private TextView attachmentSummaryText;
     private TextView viewAllAttachmentsButton;
@@ -90,8 +86,6 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
     private BooleanSupplier pendingGesture;
     private ReplyActions replyActions;
     private MessageHeaderChrome reverbChrome;
-    private NativeReaderMenu overflowMenu;
-    private View menuOverflowView;
     private ReaderSenderHeading senderHeading;
     private boolean senderInToolbar;
     private Address boundSender;
@@ -133,15 +127,6 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
         subjectView.setOnClickListener(this);
         subjectView.setOnLongClickListener(this);
 
-        menuPrimaryActionView = findViewById(R.id.menu_primary_action);
-        menuPrimaryActionView.setOnClickListener(this);
-
-        menuOverflowView = findViewById(R.id.menu_overflow);
-        menuOverflowView.setOnClickListener(this);
-        String menuOverflowDescription =
-            getContext().getString(androidx.appcompat.R.string.abc_action_menu_overflow_description);
-        TooltipCompat.setTooltipText(menuOverflowView, menuOverflowDescription);
-
         findViewById(R.id.participants_container).setOnClickListener(this);
 
         reverbChrome = new MessageHeaderChrome(this, fontSizes);
@@ -156,7 +141,6 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
     @Override
     protected void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        closeOverflowMenu();
         if (reverbChrome != null) reverbChrome.bind(senderInToolbar);
         if (contactPictureView != null) bindSenderAvatar();
     }
@@ -167,10 +151,6 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
         int id = view.getId();
         if (id == R.id.subject) {
             toggleSubjectViewMaxLines();
-        } else if (id == R.id.menu_primary_action) {
-            performPrimaryReplyAction();
-        } else if (id == R.id.menu_overflow) {
-            showOverflowMenu(view);
         } else if (id == R.id.participants_container) {
             messageHeaderClickListener.onParticipantsContainerClick();
         } else if (id == R.id.view_all_attachments || id == R.id.attachment_summary_container) {
@@ -178,45 +158,9 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
         }
     }
 
-    private void performPrimaryReplyAction() {
-        ReplyAction defaultAction = replyActions.getDefaultAction();
-        if (defaultAction == null) {
-            return;
-        }
-
-        switch (defaultAction) {
-            case REPLY: {
-                messageHeaderClickListener.onMenuItemClick(R.id.reply);
-                break;
-            }
-            case REPLY_ALL: {
-                messageHeaderClickListener.onMenuItemClick(R.id.reply_all);
-                break;
-            }
-            default: {
-                throw new IllegalStateException("Unknown reply action: " + defaultAction);
-            }
-        }
-    }
-
-    private void showOverflowMenu(View view) {
-        closeOverflowMenu();
-        overflowMenu = NativeReaderMenu.messageActions(view, replyActions.getAdditionalActions(),
-            itemId -> messageHeaderClickListener.onMenuItemClick(itemId));
-        overflowMenu.show();
-    }
-
-    private void closeOverflowMenu() {
-        if (overflowMenu != null) {
-            overflowMenu.close();
-            overflowMenu = null;
-        }
-    }
-
     @Override
     protected void onDetachedFromWindow() {
         pendingGesture = null;
-        closeOverflowMenu();
         super.onDetachedFromWindow();
     }
 
@@ -388,24 +332,7 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
     }
 
     private void setReplyActions(Message message, LegacyAccount account) {
-        ReplyActions replyActions = replyActionStrategy.getReplyActions(account, message);
-        this.replyActions = replyActions;
-
-        setDefaultReplyAction(replyActions.getDefaultAction());
-    }
-
-    private void setDefaultReplyAction(ReplyAction defaultAction) {
-        if (defaultAction == null || senderInToolbar) {
-            menuPrimaryActionView.setVisibility(View.GONE);
-        } else {
-            int replyIconResource = getReplyImageResource(defaultAction);
-            menuPrimaryActionView.setImageResource(replyIconResource);
-
-            String replyActionName = getReplyActionName(defaultAction);
-            TooltipCompat.setTooltipText(menuPrimaryActionView, replyActionName);
-
-            menuPrimaryActionView.setVisibility(View.VISIBLE);
-        }
+        replyActions = replyActionStrategy.getReplyActions(account, message);
     }
 
     public void setSenderInToolbar(boolean enabled) {
@@ -415,12 +342,8 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
         fromView.setVisibility(enabled ? View.GONE : View.VISIBLE);
         fromAddressView.setVisibility(!enabled && fromAddressView.length() > 0 ? View.VISIBLE : View.GONE);
         View participants = findViewById(R.id.participants_container);
-        if (!enabled && isAttachedToWindow()) reverbChrome.showPaneControls();
         participants.setClickable(!enabled);
         participants.setFocusable(!enabled);
-        menuOverflowView.setVisibility(enabled ? View.GONE : View.VISIBLE);
-        setDefaultReplyAction(replyActions == null ? null : replyActions.getDefaultAction());
-        if (enabled) closeOverflowMenu();
         bindSenderAvatar();
     }
 
@@ -492,37 +415,6 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
             else ContactPicture.getContactPictureLoader().setReaderMonogram(target, boundSender);
         } else {
             target.setImageResource(Icons.Outlined.AccountCircle);
-        }
-    }
-
-    @DrawableRes
-    private int getReplyImageResource(@NonNull ReplyAction replyAction) {
-        switch (replyAction) {
-            case REPLY: {
-                return Icons.Outlined.Reply;
-            }
-            case REPLY_ALL: {
-                return Icons.Outlined.ReplyAll;
-            }
-            default: {
-                throw new IllegalStateException("Unknown reply action: " + replyAction);
-            }
-        }
-    }
-
-    @NonNull
-    private String getReplyActionName(@NonNull ReplyAction replyAction) {
-        Context context = getContext();
-        switch (replyAction) {
-            case REPLY: {
-                return context.getString(R.string.reply_action);
-            }
-            case REPLY_ALL: {
-                return context.getString(R.string.reply_all_action);
-            }
-            default: {
-                throw new IllegalStateException("Unknown reply action: " + replyAction);
-            }
         }
     }
 

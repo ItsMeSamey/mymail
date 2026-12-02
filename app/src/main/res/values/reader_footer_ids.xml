@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <item type="id" name="reader_footer_reply" />
-    <item type="id" name="reader_footer_forward" />
-    <item type="id" name="reader_footer_images" />
-</resources>

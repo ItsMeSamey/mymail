@@ -48,7 +48,7 @@ class MessageHeaderChrome(private val header: MessageHeader, private val fonts: 
         star.imageTintList = starControls.foregroundStates(normal = ui.colors.ink, selected = ui.colors.primary)
         bindControl(star, starControls)
         paneControlsBound = false
-        if (!senderInToolbar) bindPaneControls(ui, controls)
+        if (!senderInToolbar) bindPaneControls(controls)
         header.findViewById<ViewGroup>(R.id.attachment_summary_container)?.let { bindAttachmentSummary(it, ui) }
         // Account chip and crypto icon retain their existing semantic colors.
     }
@@ -56,15 +56,10 @@ class MessageHeaderChrome(private val header: MessageHeader, private val fonts: 
     fun showPaneControls() {
         if (paneControlsBound) return
         val ui = header.context.reverbUiEnvironment()
-        bindPaneControls(ui, ControlStyle(header.context, ui.colors.pageControls))
+        bindPaneControls(ControlStyle(header.context, ui.colors.pageControls))
     }
 
-    private fun bindPaneControls(ui: ReverbUiEnvironment, controls: ControlStyle) {
-        for (id in intArrayOf(R.id.menu_primary_action, R.id.menu_overflow)) {
-            val action = header.findViewById<ImageView>(id)
-            action.setColorFilter(ui.colors.ink)
-            bindControl(action, controls)
-        }
+    private fun bindPaneControls(controls: ControlStyle) {
         header.findViewById<View>(R.id.participants_container).foreground = controls.background(radius = 0)
         paneControlsBound = true
     }

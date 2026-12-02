@@ -2,7 +2,6 @@ package app.smallthings.email.legacy.ui.messageview
 
 import android.content.Context
 import android.content.res.Configuration
-import android.graphics.Paint
 import android.graphics.drawable.Drawable
 import android.os.Parcel
 import android.os.Parcelable
@@ -31,7 +30,7 @@ import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.helper.SizeFormatter
 import app.smallthings.email.legacy.view.NativeMessageBodyView
 import app.smallthings.email.legacy.view.MessageHeader
-import app.smallthings.email.legacy.view.ReaderHeaderFooter
+import app.smallthings.email.core.preference.interaction.ReaderReplyForwardMode
 import app.smallthings.email.legacy.view.ThemeUtils
 import app.smallthings.email.legacy.view.ToolableViewAnimator
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
@@ -168,44 +167,45 @@ class MessageTopView(
     private var downloadClickListener: OnClickListener? = null
     private lateinit var attachmentCallback: AttachmentViewCallback
     private lateinit var messageReaderViewModel: MessageReaderViewContract.ViewModel<Part>
-    private var extraHeaderContainer: View? = null
     private var pendingPictureConsent = false
-    private class FooterBody(val view: MessageContainerView, val info: MessageViewInfo, val account: LegacyAccount)
-    private var footerBody: FooterBody? = null
-    private var footerPaused = true
-    private var bindingFooterBody = false
-    private var compactRequested = false
-    private var compactActions = false
-    private val headerFontMetrics = Paint.FontMetricsInt()
-    private var measuredFooterWidth = -1
-    private var measuredActionStripHeight = 0
-    private var pendingRemainderHeight = -1
-    private var footer: ReaderActionStrip? = null
-    private var footerConsent: ImageConsent? = null
-    private val footerAccountDispatcher = Dispatchers.IO
-    private val footerCommands = mutableMapOf<Any, Job>()
+    private class HeaderBody(val view: MessageContainerView, val account: LegacyAccount)
+    private var headerBody: HeaderBody? = null
+    private var actionsPaused = true
+    private var bindingHeaderBody = false
+    private var actionMode = ReaderReplyForwardMode.Menu
+    private var headerActionOwner: LocalMessage? = null
+    private data class HeaderBinding(
+        val owner: LocalMessage?,
+        val replies: List<ReplyAction>,
+        val mode: ReaderReplyForwardMode,
+    )
+    private var actionBinding: HeaderBinding? = null
+    private data class ImageBinding(val body: HeaderBody?, val consent: ImageConsent?, val show: Boolean)
+    private var imageBinding: ImageBinding? = null
+    private val headerAccountDispatcher = Dispatchers.IO
+    private val headerCommands = mutableMapOf<Any, Job>()
 
-    private fun cancelFooterCommands() {
-        if (footerCommands.isEmpty()) return
-        val jobs = footerCommands.values.toList()
-        footerCommands.clear()
+    private fun cancelHeaderCommands() {
+        if (headerCommands.isEmpty()) return
+        val jobs = headerCommands.values.toList()
+        headerCommands.clear()
         jobs.forEach { it.cancel() }
     }
 
-    private fun validateFooterCommand(
+    private fun validateHeaderCommand(
         key: Any,
-        body: FooterBody,
+        body: HeaderBody,
         ownsAction: () -> Boolean,
         activate: () -> Unit,
     ): Boolean {
-        if (!ownsFooterBody(body) || !ownsAction()) return false
+        if (!ownsHeaderBody(body) || !ownsAction()) return false
         val scope = findViewTreeLifecycleOwner()?.lifecycleScope ?: return false
-        if (footerCommands[key]?.isActive == true) return true
+        if (headerCommands[key]?.isActive == true) return true
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 var retryDelay = 16L
-                while (ownsFooterBody(body) && ownsAction()) {
-                    val matches = withContext(footerAccountDispatcher) {
+                while (ownsHeaderBody(body) && ownsAction()) {
+                    val matches = withContext(headerAccountDispatcher) {
                         try {
                             hasSameReaderAccount(body.account, accountManager.findById(body.account.id))
                         } catch (cancelled: CancellationException) {
@@ -214,7 +214,7 @@ class MessageTopView(
                             false
                         }
                     }
-                    if (!matches || !ownsFooterBody(body) || !ownsAction()) return@launch
+                    if (!matches || !ownsHeaderBody(body) || !ownsAction()) return@launch
 
                     // Publication can change between the IO read and this main turn. A contended
                     // nonblocking read cannot authorize the action or definitively reject it.
@@ -227,28 +227,22 @@ class MessageTopView(
                     retryDelay = (retryDelay * 2).coerceAtMost(250L)
                 }
             } finally {
-                if (footerCommands[key] === coroutineContext[Job]) footerCommands.remove(key)
+                if (headerCommands[key] === coroutineContext[Job]) headerCommands.remove(key)
             }
         }
-        footerCommands[key] = job
+        headerCommands[key] = job
         return job.start()
     }
-    internal var onFooterNavigation: ((MessageViewInfo, Int) -> Unit)? = null
+    internal var onHeaderAction: ((LocalMessage, View, Boolean) -> Unit)? = null
 
-    internal fun setCompactActions(enabled: Boolean) {
-        if (compactRequested == enabled) return
-        compactRequested = enabled
-        setFooterPlacement(enabled)
-        if (imageConsent != null || pendingPictureConsent) showShowPicturesButton(pendingPictureConsent)
-        requestLayout()
+    internal fun setReaderHeaderActionOwner(owner: LocalMessage?) {
+        headerActionOwner = owner
+        refreshHeaderActions()
     }
 
-    private fun setFooterPlacement(show: Boolean) {
-        if (compactActions == show) return
-        cancelFooterCommands()
-        compactActions = show
-        refreshFooter()
-        refreshImageConsentMenu()
+    internal fun setReaderActionMode(mode: ReaderReplyForwardMode) {
+        actionMode = mode
+        refreshHeaderActions()
     }
 
     private class FirstGeometryTrace(
@@ -299,13 +293,13 @@ class MessageTopView(
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val geometry = selectedFirstGeometryTrace()
         if (geometry == null || geometry.measured) {
-            measureReader(widthMeasureSpec, heightMeasureSpec, null)
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
             return
         }
         geometry.measured = true
         if (geometry.laidOut) clearFirstGeometryTrace()
         geometry.geometryPhase("selected-first-measure-start", "selected-first-measure-complete") {
-            measureReader(widthMeasureSpec, heightMeasureSpec, geometry)
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
         }
     }
 
@@ -331,137 +325,43 @@ class MessageTopView(
         }
     }
 
-    private fun measureReader(widthMeasureSpec: Int, heightMeasureSpec: Int, geometry: FirstGeometryTrace?) {
-        if (!compactRequested || MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED ||
-            MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) {
-            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-            return
-        }
-        val width = (MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight).coerceAtLeast(0)
-        val height = MeasureSpec.getSize(heightMeasureSpec) - paddingTop - paddingBottom
-        val natural = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
-        val exactWidth = MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY)
-        if (width != measuredFooterWidth) {
-            val mountedFooter = footer
-            measuredActionStripHeight = geometry.geometryPhase(
-                if (mountedFooter == null) "reader-detached-action-strip-probe-start" else "reader-mounted-action-strip-probe-start",
-                if (mountedFooter == null) "reader-detached-action-strip-probe-complete" else "reader-mounted-action-strip-probe-complete",
-            ) {
-                val probe = mountedFooter ?: ReaderActionStrip(context, null, false, false) {}
-                probe.group.measure(exactWidth, natural)
-                probe.group.measuredHeight
-            }
-            measuredFooterWidth = width
-            pendingRemainderHeight = -1
-        }
-        val incomplete = footerBody?.info?.isMessageIncomplete
-        if (incomplete == null && pendingRemainderHeight < 0) {
-            // Until the MIME result arrives, account for a possible download action.
-            pendingRemainderHeight = geometry.geometryPhase(
-                "reader-detached-remainder-probe-start", "reader-detached-remainder-probe-complete",
-            ) {
-                val remainder = LayoutInflater.from(context).inflate(R.layout.reader_download_remainder, this, false)
-                val margin = (32 * resources.displayMetrics.density).toInt()
-                remainder.measure(MeasureSpec.makeMeasureSpec((width - margin).coerceAtLeast(0), MeasureSpec.EXACTLY), natural)
-                remainder.measuredHeight
-            }
-        }
-        // The weighted scroll viewport measures the real header, including an expanded subject.
-        geometry.geometryPhase("reader-parent-first-measure-start", "reader-parent-first-measure-complete") {
-            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-        }
-        val header = findViewById<MessageHeader>(R.id.header_container)
-        val subject = header.findViewById<TextView>(R.id.subject)
-        val from = header.findViewById<TextView>(R.id.from)
-        val date = header.findViewById<TextView>(R.id.date)
-        val recipients = header.findViewById<TextView>(R.id.recipient_names)
-        fun textHeight(text: TextView, lines: Int): Int {
-            text.paint.getFontMetricsInt(headerFontMetrics)
-            return headerFontMetrics.bottom - headerFontMetrics.top + (lines - 1) * text.lineHeight +
-                text.compoundPaddingTop + text.compoundPaddingBottom
-        }
-        // Allow the full collapsed subject and stacked metadata before the index or envelope arrives.
-        // The measured header also covers an explicitly expanded subject and any current badge.
-        val measuredTitle = if (header.visibility == GONE) 0 else (subject.parent as View).measuredHeight
-        val titleRow = maxOf(measuredTitle, textHeight(subject, 3))
-        val metadata = maxOf(textHeight(from, 1), textHeight(recipients, 1)) + textHeight(date, 2)
-        val badgeRoom = if (showAccountIndicator) {
-            val badge = header.findViewById<View>(R.id.account_name)
-            maxOf(badge?.measuredHeight ?: 0, textHeight(recipients, 1)) +
-                (20 * resources.displayMetrics.density).toInt()
-        } else 0
-        val measuredHeader = if (header.visibility == GONE) 0 else header.measuredHeight
-        val headerRoom = maxOf(measuredHeader, titleRow + metadata + badgeRoom)
-        val line = bodyCover.lineHeight
-        val minBody = maxOf((48 * resources.displayMetrics.density).toInt(), line * 3)
-        val remainderHeight = when (incomplete) {
-            true -> downloadRemainderButton?.measuredHeight ?: 0
-            false -> 0
-            null -> pendingRemainderHeight
-        }
-        val show = height - measuredActionStripHeight - remainderHeight - headerRoom >= minBody
-        if (show != compactActions) {
-            geometry.geometryPhase("reader-footer-placement-change-start", "reader-footer-placement-change-complete") {
-                setFooterPlacement(show)
-            }
-            geometry.geometryPhase("reader-parent-second-measure-start", "reader-parent-second-measure-complete") {
-                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-            }
-        }
-    }
-
-    private fun ownsFooterBody(body: FooterBody): Boolean = !footerPaused && isAttachedToWindow &&
-        isSelectedReader() && !pendingPictureConsent && footerBody === body && hasDisplayedMessageBody() &&
+    private fun ownsHeaderBody(body: HeaderBody): Boolean = !actionsPaused && isAttachedToWindow &&
+        isSelectedReader() && !pendingPictureConsent && headerBody === body && hasDisplayedMessageBody() &&
         containerView.getChildAt(0) === body.view
 
-    private fun refreshFooter() {
-        if (bindingFooterBody) return
-        if (!compactActions) {
-            footer?.retire()
-            footer = null
-            footerConsent = null
-            return
-        }
-        val body = footerBody?.takeIf { !pendingPictureConsent && ownsFooterBody(it) }
+    private fun refreshHeaderActions() {
+        if (bindingHeaderBody) return
+        val row = findViewById<ReaderHeaderActions>(R.id.reader_header_actions) ?: return
+        val owner = headerActionOwner?.takeIf { !actionsPaused && isAttachedToWindow && isSelectedReader() }
+        val body = headerBody?.takeIf(::ownsHeaderBody)
         val consent = imageConsent
-        val blocked = consent != null || pendingPictureConsent
-        val canReply = body != null && ReplyAction.REPLY in
-            messageHeaderView.readerReplyActions()
-        val old = footer
-        if (old != null && old.owner === body?.view && old.blocked == blocked && old.canReply == canReply && footerConsent === consent) return
-        val restoreFocus = old?.group?.findFocus()?.id
-        if (old != null) cancelFooterCommands()
-        old?.retire()
-        lateinit var bound: ReaderActionStrip
-        bound = ReaderActionStrip(context, body?.view, blocked, canReply) { id ->
-            if (body != null) {
-                val key = bound.group.findViewById<View>(id)
-                validateFooterCommand(key, body, ownsAction = { footer === bound && key.isEnabled }) {
-                    when (id) {
-                        R.id.reader_footer_images -> if (consent != null && consent.body === body.view) {
-                            showValidatedImages(consent)
-                        }
-                        R.id.reader_footer_forward -> if (!blocked) onFooterNavigation?.invoke(body.info, id)
-                        R.id.reader_footer_reply -> if (canReply) onFooterNavigation?.invoke(body.info, id)
-                    }
+        val replies = if (owner == null) emptyList() else messageHeaderView.readerReplyActions()
+        val binding = HeaderBinding(owner, replies, actionMode)
+        if (actionBinding?.owner !== owner || actionBinding != binding) {
+            actionBinding = binding
+            row.bindMessages(owner != null, replies, actionMode) { anchor, longPress ->
+                if (actionBinding === binding && owner != null && headerActionOwner === owner &&
+                    anchor.isEnabled && isSelectedReader() && !actionsPaused
+                ) {
+                    onHeaderAction?.invoke(owner, anchor, longPress)
                 }
             }
         }
-        footer = bound
-        footerConsent = consent
-        addView(bound.group, indexOfChild(findViewById<View>(R.id.message_scrollview)) + 1,
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        if (restoreFocus != null && body != null) {
-            val target = if (restoreFocus == R.id.reader_footer_reply) bound.reply
-                else if (blocked) bound.images else bound.forward
-            if (target.isEnabled) target.requestFocus()
+        val images = ImageBinding(body, consent, pendingPictureConsent || consent != null)
+        if (imageBinding == images) return
+        imageBinding = images
+        cancelHeaderCommands()
+        row.bindImages(images.show, body != null && consent?.body === body.view) { anchor ->
+            if (body != null && consent != null) {
+                validateHeaderCommand(anchor, body, ownsAction = { imageBinding === images && ownsImageConsent(consent) }) {
+                    showValidatedImages(consent)
+                }
+            }
         }
     }
-    private lateinit var headerFooter: ReaderHeaderFooter
+
     private data class ImageConsent(val body: MessageContainerView, val account: LegacyAccount)
     private var imageConsent: ImageConsent? = null
-    internal var onImageConsentMenuChanged: (() -> Unit)? = null
-    private val publishImageConsentMenu = Runnable { onImageConsentMenuChanged?.invoke() }
 
     private var loadFailurePane: View? = null
     private var remainderError: View? = null
@@ -505,12 +405,6 @@ class MessageTopView(
         super.onFinishInflate()
 
         messageHeaderView = findViewById(R.id.header_container)
-        headerFooter = findViewById<ReaderHeaderFooter>(R.id.reader_header_footer).apply {
-            onOverflowPlacementChanged = {
-                // An inert pending footer has no action to publish to the activity menu.
-                if (imageConsent != null) refreshImageConsentMenu()
-            }
-        }
         layoutInflater = LayoutInflater.from(context)
 
         bodyCover = findViewById(R.id.reader_pending_body_cover)
@@ -539,10 +433,9 @@ class MessageTopView(
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         earlyPress?.close()
-        measuredFooterWidth = -1
-        footer?.retire()
-        footer = null
-        refreshFooter()
+        actionBinding = null
+        imageBinding = null
+        refreshHeaderActions()
         bindNativePalette()
     }
 
@@ -575,45 +468,9 @@ class MessageTopView(
         this.showAccountIndicator = showAccountIndicator
     }
 
-    private fun refreshImageConsentMenu() {
-        removeCallbacks(publishImageConsentMenu)
-        post(publishImageConsentMenu)
-    }
-
-    internal fun imageConsentMenuOwner(): MessageContainerView? = imageConsent?.takeIf { consent ->
-        if (compactRequested) {
-            !compactActions && footerBody?.takeIf { it.view === consent.body }?.let(::ownsFooterBody) == true &&
-                ownsImageConsent(consent)
-        } else {
-            headerFooter.isConsentInOverflow && hasDisplayedMessageBody() && canConsentToImages(consent)
-        }
-    }?.body
-
-    internal fun consentToImagesFromMenu(
-        owner: MessageContainerView,
-        menuOwner: Any = owner,
-        ownsMenu: () -> Boolean = { true },
-    ): Boolean {
-        if (imageConsentMenuOwner() !== owner) return false
-        val consent = imageConsent ?: return false
-        if (!compactRequested) return consentToImages(consent)
-        val body = footerBody ?: return false
-        return validateFooterCommand(menuOwner, body, ownsAction = {
-            ownsMenu() && compactRequested && !compactActions && imageConsent === consent && ownsImageConsent(consent)
-        }) { showValidatedImages(consent) }
-    }
-
     private fun ownsImageConsent(consent: ImageConsent): Boolean = imageConsent === consent &&
         !pendingPictureConsent && !showPicturesButtonClicked && isSelectedReader() &&
         containerView.getChildAt(0) === consent.body
-
-    private fun canConsentToImages(consent: ImageConsent): Boolean = ownsImageConsent(consent) &&
-        hasSameReaderAccount(consent.account, accountManager.findById(consent.account.id))
-
-    private fun consentToImages(consent: ImageConsent): Boolean {
-        if (!canConsentToImages(consent)) return false
-        return showValidatedImages(consent)
-    }
 
     private fun showValidatedImages(consent: ImageConsent): Boolean {
         if (!ownsImageConsent(consent)) return false
@@ -642,14 +499,15 @@ class MessageTopView(
         // The summary owns the decoded body too; a fragment can retain this view after release.
         attachmentSummaryInfo = null
         if (keep == null) earlyPress?.close()
-        footerBody = null
-        cancelFooterCommands()
-        refreshFooter()
+        headerBody = null
+        cancelHeaderCommands()
+        refreshHeaderActions()
         stopLoadingFeedback()
         bindNumericProgress(terminal = true)
         clearLoadFailure()
         contactImageGate.clear()
-        clearImageConsentMenuOwner()
+        imageConsent = null
+        refreshHeaderActions()
         // Even an empty removeAllViews() requests a new layout before swipe renderer adoption.
         if (containerView.childCount == 0) return
         val content = containerView.getChildAt(0) as? MessageContainerView
@@ -680,15 +538,15 @@ class MessageTopView(
     ) {
         // Reject the old owner before any renderer or hierarchy callback. Publish the new
         // physical buttons once this synchronous bind has either succeeded or unwound.
-        val alreadyBinding = bindingFooterBody
-        bindingFooterBody = true
-        cancelFooterCommands()
-        footerBody = null
+        val alreadyBinding = bindingHeaderBody
+        bindingHeaderBody = true
+        cancelHeaderCommands()
+        headerBody = null
         try {
             bindMessageBody(account, messageViewInfo, earlyOwner, selectedRenderer)
         } finally {
-            bindingFooterBody = alreadyBinding
-            refreshFooter()
+            bindingHeaderBody = alreadyBinding
+            refreshHeaderActions()
         }
     }
 
@@ -698,7 +556,6 @@ class MessageTopView(
         earlyOwner: PressedReaderDocument?,
         selectedRenderer: ((ReaderBodyPool, Context) -> NativeMessageBodyView?)?,
     ) {
-        val wasPendingConsent = pendingPictureConsent
         showPendingCover(true)
         val prepared = if (earlyOwner != null && earlyPress === earlyOwner && isSelectedReader()) {
             containerView.getChildAt(0) as? MessageContainerView
@@ -774,9 +631,8 @@ class MessageTopView(
                 val contactBased = account.showPictures == ShowPictures.ONLY_FROM_CONTACTS
                 imageConsent = ImageConsent(view, account)
                 showShowPicturesButton()
-                refreshImageConsentMenu()
                 if (contactBased) {
-                    deferContactPictures(account, messageViewInfo.message, view, wasPendingConsent)
+                    deferContactPictures(account, messageViewInfo.message, view)
                 }
             } else if (imageConsent?.body === view) {
                 // A late image-plan refresh can arrive after automatic consent retired this action.
@@ -792,7 +648,7 @@ class MessageTopView(
         startWhenShown?.invoke()
         attachmentSummaryInfo = messageViewInfo
         bindAttachmentSummaryPlacement()
-        footerBody = FooterBody(view, messageViewInfo, account)
+        headerBody = HeaderBody(view, account)
     }
 
     internal fun setAttachmentSummaryInHeader(show: Boolean) {
@@ -1033,45 +889,19 @@ class MessageTopView(
 
     private fun showShowPicturesButton(pending: Boolean = false) {
         pendingPictureConsent = pending
-        if (compactRequested) {
-            if (extraHeaderContainer != null) headerFooter.placeConsent(GONE)
-            refreshFooter()
-            return
-        }
-        val header = extraHeaderContainer ?: findViewById<ViewStub>(R.id.reader_show_pictures_stub)
-            .inflate().also {
-                it.findViewById<View>(R.id.show_pictures).setOnClickListener {
-                    if (headerFooter.isConsentInOverflow) return@setOnClickListener
-                    imageConsent?.let(::consentToImages)
-                }
-                extraHeaderContainer = it
-            }
-        header.findViewById<View>(R.id.show_pictures).apply {
-            isEnabled = !pending
-            isClickable = !pending
-            importantForAccessibility = if (pending) IMPORTANT_FOR_ACCESSIBILITY_NO else IMPORTANT_FOR_ACCESSIBILITY_AUTO
-        }
-        headerFooter.placeConsent(VISIBLE)
+        refreshHeaderActions()
     }
 
-    private fun hideShowPicturesButton(keepInlineSlot: Boolean = false) {
-        if (extraHeaderContainer != null) headerFooter.placeConsent(if (keepInlineSlot) INVISIBLE else GONE)
+    private fun hideShowPicturesButton() {
         pendingPictureConsent = false
-        clearImageConsentMenuOwner()
-        refreshFooter()
-    }
-
-    private fun clearImageConsentMenuOwner() {
-        if (imageConsent == null) return
         imageConsent = null
-        refreshImageConsentMenu()
+        refreshHeaderActions()
     }
 
     private fun deferContactPictures(
         account: LegacyAccount,
         message: Message,
         container: MessageContainerView,
-        wasPendingConsent: Boolean,
     ) {
         val sender = getSenderEmailAddress(message) ?: return
         contactImageGate.defer(
@@ -1087,18 +917,16 @@ class MessageTopView(
                     allowsAutomaticContactImages(account, accountManager.findById(account.id))
             },
             allow = {
-                val keepInlineSlot = wasPendingConsent && headerFooter.isConsentInline
                 container.showPictures()
-                hideShowPicturesButton(keepInlineSlot)
+                hideShowPicturesButton()
             },
         )
         resolveContactPictures()
     }
 
     internal fun resumeReaderPresentation() {
-        footerPaused = false
-        refreshFooter()
-        if (compactRequested && !compactActions && imageConsent != null) refreshImageConsentMenu()
+        actionsPaused = false
+        refreshHeaderActions()
         if (::messageHeaderView.isInitialized) messageHeaderView.setSenderPhotoSelected(isSelectedReader())
         (containerView.getChildAt(0) as? MessageContainerView)?.let {
             it.resumeExtendedDocument()
@@ -1115,10 +943,9 @@ class MessageTopView(
     }
 
     internal fun pauseSelectedFrame() {
-        footerPaused = true
-        cancelFooterCommands()
-        refreshFooter()
-        if (compactRequested && !compactActions && imageConsent != null) refreshImageConsentMenu()
+        actionsPaused = true
+        cancelHeaderCommands()
+        refreshHeaderActions()
         if (::messageHeaderView.isInitialized) messageHeaderView.setSenderPhotoSelected(false)
         (containerView.getChildAt(0) as? MessageContainerView)?.let {
             it.pauseExtendedDocument()
@@ -1199,7 +1026,7 @@ class MessageTopView(
         contactImageGate.clear()
         hideContentActions(keepPendingImageConsent)
         viewAnimator.displayedChild = 0
-        refreshFooter()
+        refreshHeaderActions()
         showPendingCover(loadingIndicator?.visibility != VISIBLE)
         numericFraction = 0f
         bindNumericProgress(terminal = true)

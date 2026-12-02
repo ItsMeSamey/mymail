@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<merge xmlns:android="http://schemas.android.com/apk/res/android">
+    <Button
+        android:id="@+id/reader_header_reply"
+        style="@style/ReaderHeaderTextAction"
+        android:text="@string/reply_action" />
+    <Button
+        android:id="@+id/reader_header_forward"
+        style="@style/ReaderHeaderTextAction"
+        android:text="@string/forward_action" />
+    <Button
+        android:id="@+id/reader_header_compose"
+        style="@style/ReaderHeaderTextAction"
+        android:text="@string/compose_action" />
+</merge>

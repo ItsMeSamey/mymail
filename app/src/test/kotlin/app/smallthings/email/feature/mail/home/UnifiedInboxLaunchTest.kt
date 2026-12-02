@@ -2,6 +2,7 @@ package app.smallthings.email.legacy.activity
 
 import android.app.Activity
 import android.content.Intent
+import android.view.Menu
 import android.view.View
 import android.widget.PopupMenu
 import app.smallthings.email.android.R
@@ -21,16 +22,20 @@ import app.smallthings.email.legacy.ReaderTestApp
 import app.smallthings.email.legacy.UiFakeLegacyAccount
 import app.smallthings.email.legacy.search.isUnified
 import app.smallthings.email.legacy.ui.base.AppLanguageManager
+import app.smallthings.email.legacy.ui.fab.NativeComposeButton
 import app.smallthings.email.legacy.ui.messagelist.DefaultFolderProvider
 import app.smallthings.email.legacy.ui.messagelist.LegacyMessageListFragment
+import app.smallthings.email.legacy.ui.messageview.MessageViewContainerFragment
 import assertk.assertThat
 import assertk.assertions.isEqualTo
+import assertk.assertions.isFalse
 import assertk.assertions.isTrue
 import org.junit.Test
 import org.koin.core.context.loadKoinModules
 import org.koin.dsl.module
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -81,33 +86,49 @@ class UnifiedInboxLaunchTest : LegacyUiRobolectricTest() {
     }
 
     @Test
-    fun splitComposeKeepsTheReaderActionUnlessTheListOffersTheSameAccount() {
+    fun splitHidesOnlyTheMatchingListComposeAndRestoresBothListPresentations() {
         loadKoinModules(module { single<AppLanguageManager> { mock() } })
         val home = Robolectric.buildActivity(MessageHomeActivity::class.java).get()
         val list = LegacyMessageListFragment()
-        val selectedAccount = UiFakeLegacyAccount.create()
-        val otherAccount = UiFakeLegacyAccount.create(id = AccountIdFactory.create())
+        val reader = mock<MessageViewContainerFragment>()
+        val account = UiFakeLegacyAccount.create()
+        val different = AccountIdFactory.create()
+        val fab = NativeComposeButton(home)
         ReflectionHelpers.setField(home, "messageListFragment", list)
+        ReflectionHelpers.setField(home, "messageViewContainerFragment", reader)
         ReflectionHelpers.setField(home, "displayMode", MessageHomeActivity.DisplayMode.SPLIT_VIEW)
-        ReflectionHelpers.setField(list, "isActive", true)
-        ReflectionHelpers.setField(list, "account", selectedAccount)
+        ReflectionHelpers.setField(list, "account", account)
         ReflectionHelpers.setField(list, "isSingleAccountMode", true)
-        val menu = PopupMenu(home, View(home)).menu
+        ReflectionHelpers.setField(list, "floatingActionButton", fab)
 
-        assertThat(home.splitListOffersCompose(menu, selectedAccount.id)).isEqualTo(false)
-        val compose = menu.add(0, R.id.compose, 0, R.string.compose_action)
-        for (showInMenu in listOf(true, false)) {
-            compose.isVisible = showInMenu
-            assertThat(home.splitListOffersCompose(menu, selectedAccount.id)).isTrue()
-            assertThat(home.splitListOffersCompose(menu, otherAccount.id)).isEqualTo(false)
+        val menu = PopupMenu(home, View(home)).menu
+        val compose = menu.add(Menu.NONE, R.id.compose, Menu.NONE, R.string.compose_action)
+        fun hasMenuCompose(): Boolean {
+            ReflectionHelpers.setField(list, "isShowFloatingActionButton", false)
+            ReflectionHelpers.callInstanceMethod<Unit>(list, "prepareComposeMenu", ClassParameter.from(Menu::class.java, menu))
+            return compose.isVisible
         }
+
+        whenever(reader.inlineComposeAccountId()).thenReturn(account.id)
+        home.refreshSplitComposeActions()
+        assertThat(fab.visibility).isEqualTo(View.GONE)
+        assertThat(hasMenuCompose()).isFalse()
+
+        whenever(reader.inlineComposeAccountId()).thenReturn(different)
+        home.refreshSplitComposeActions()
+        assertThat(fab.visibility).isEqualTo(View.VISIBLE)
+        assertThat(hasMenuCompose()).isTrue()
+
         ReflectionHelpers.setField(list, "isSingleAccountMode", false)
-        assertThat(home.splitListOffersCompose(menu, selectedAccount.id)).isEqualTo(false)
+        whenever(reader.inlineComposeAccountId()).thenReturn(account.id)
+        home.refreshSplitComposeActions()
+        assertThat(fab.visibility).isEqualTo(View.VISIBLE)
+        assertThat(hasMenuCompose()).isTrue()
+
         ReflectionHelpers.setField(list, "isSingleAccountMode", true)
-        ReflectionHelpers.setField(home, "displayMode", MessageHomeActivity.DisplayMode.MESSAGE_VIEW)
-        assertThat(home.splitListOffersCompose(menu, selectedAccount.id)).isEqualTo(false)
-        ReflectionHelpers.setField(home, "displayMode", MessageHomeActivity.DisplayMode.SPLIT_VIEW)
-        ReflectionHelpers.setField(list, "isActive", false)
-        assertThat(home.splitListOffersCompose(menu, selectedAccount.id)).isEqualTo(false)
+        ReflectionHelpers.setField(home, "messageViewContainerFragment", null)
+        home.refreshSplitComposeActions()
+        assertThat(fab.visibility).isEqualTo(View.VISIBLE)
+        assertThat(hasMenuCompose()).isTrue()
     }
 }

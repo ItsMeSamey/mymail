@@ -214,6 +214,8 @@ open class LegacyMessageListFragment :
     private var homeRefreshInProgress = false
     private var swipeRefreshLayout: SwipeRefreshLayout? = null
     private var floatingActionButton: NativeComposeButton? = null
+    private var composeFabRequested = true
+    private var splitReaderComposeAccountId: AccountId? = null
     private var emptyView: View? = null
     private var isShowingUnsyncedFolders = false
 
@@ -632,10 +634,11 @@ open class LegacyMessageListFragment :
         }
 
         floatingActionButton.setOnClickListener {
-            onCompose()
+            if (offersDistinctCompose) onCompose()
         }
 
         this.floatingActionButton = floatingActionButton
+        updateComposeFabVisibility()
     }
 
     private fun disableFloatingActionButton(view: View) {
@@ -1068,8 +1071,18 @@ open class LegacyMessageListFragment :
         fragmentListener.goBack()
     }
 
-    internal val composeAccountId: AccountId?
+    private val composeAccountId: AccountId?
         get() = if (isSingleAccountMode) account?.id else null
+
+    private val offersDistinctCompose: Boolean
+        get() = splitReaderComposeAccountId == null || splitReaderComposeAccountId != composeAccountId
+
+    internal fun setSplitReaderComposeAccount(accountId: AccountId?) {
+        if (splitReaderComposeAccountId == accountId) return
+        splitReaderComposeAccountId = accountId
+        updateComposeFabVisibility()
+        invalidateMenu()
+    }
 
     fun onCompose() {
         fragmentListener.onCompose(composeAccountId)
@@ -1328,8 +1341,12 @@ open class LegacyMessageListFragment :
         this.searchView = searchView
     }
 
+    private fun prepareComposeMenu(menu: Menu) {
+        menu.findItem(R.id.compose).isVisible = !isShowFloatingActionButton && offersDistinctCompose
+    }
+
     private fun prepareMenu(menu: Menu) {
-        menu.findItem(R.id.compose).isVisible = !isShowFloatingActionButton
+        prepareComposeMenu(menu)
         prepareSortMenu(menu)
         menu.findItem(R.id.select_all).isVisible = true
         menu.findItem(R.id.mark_all_as_read).isVisible = isMarkAllAsReadSupported
@@ -1384,7 +1401,10 @@ open class LegacyMessageListFragment :
         when (item.itemId) {
             R.id.search_remote -> onRemoteSearch()
             R.id.home_settings -> SettingsActivity.launch(requireActivity())
-            R.id.compose -> onCompose()
+            R.id.compose -> {
+                if (!offersDistinctCompose) return false
+                onCompose()
+            }
             R.id.set_sort_date -> changeSort(SortType.SORT_DATE)
             R.id.set_sort_arrival -> changeSort(SortType.SORT_ARRIVAL)
             R.id.set_sort_subject -> changeSort(SortType.SORT_SUBJECT)
@@ -2373,11 +2393,17 @@ open class LegacyMessageListFragment :
     }
 
     private fun maybeShowFloatingActionButton() {
-        floatingActionButton?.isVisible = true
+        composeFabRequested = true
+        updateComposeFabVisibility()
     }
 
     private fun maybeHideFloatingActionButton() {
-        floatingActionButton?.isGone = true
+        composeFabRequested = false
+        updateComposeFabVisibility()
+    }
+
+    private fun updateComposeFabVisibility() {
+        floatingActionButton?.isVisible = composeFabRequested && offersDistinctCompose
     }
 
     // For the last N displayed messages we remember the original 'read' and 'starred' state of the messages. We pass

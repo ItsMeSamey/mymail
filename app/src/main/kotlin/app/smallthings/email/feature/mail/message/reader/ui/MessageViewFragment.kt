@@ -55,6 +55,7 @@ import app.smallthings.email.compat.core.android.common.activity.CreateDocumentR
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.android.R as DesignSystemR
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
+import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
 import app.smallthings.email.core.ui.nativeui.inflateWithNativeTextColors
 import com.eygraber.uri.toKmpUri
@@ -122,6 +123,7 @@ import app.smallthings.email.core.preference.GeneralSettingsManager
 import app.smallthings.email.core.preference.interaction.InteractionSettings
 import app.smallthings.email.core.ui.theme.manager.ThemeManager
 import app.smallthings.email.feature.mail.message.export.MessageFileNameSuggester
+import app.smallthings.email.core.preference.interaction.ReaderReplyForwardMode
 import app.smallthings.email.feature.mail.message.reader.api.domain.ReplyAction
 import app.smallthings.email.feature.mail.message.reader.api.strategy.ReplyActionStrategy
 import app.smallthings.email.feature.mail.message.reader.api.ui.MessageReaderViewContract
@@ -302,19 +304,9 @@ class MessageViewFragment :
         androidx.lifecycle.ViewModelProvider(requireActivity())[ReaderColorChoices::class.java]
     }
     private val colorMenuOwners = WeakHashMap<MenuItem, MessageContainerView>()
-    private val imageConsentMenuOwners = WeakHashMap<MenuItem, MessageContainerView>()
     private class AttachmentMenuAction(val menu: Menu, val item: MenuItem, val owner: MessageViewInfo)
 
     private var attachmentMenuAction: AttachmentMenuAction? = null
-    private class CompactImageMenu(val menu: Menu, val item: MenuItem, val body: MessageContainerView)
-    private var compactImageMenu: CompactImageMenu? = null
-
-    private fun retireCompactImageMenu() {
-        val old = compactImageMenu ?: return
-        compactImageMenu = null
-        if (old.menu.findItem(old.item.itemId) === old.item) old.menu.removeItem(old.item.itemId)
-    }
-
     private fun prepareColorMenu(menu: Menu) {
         val item = menu.findItem(R.id.toggle_message_colors) ?: return
         val body = messageTopView.colorMenuOwner()
@@ -338,38 +330,13 @@ class MessageViewFragment :
         return true
     }
 
-    private fun prepareCompactImageMenu(menu: Menu) {
-        val template = menu.findItem(R.id.show_remote_images_from_menu) ?: return
-        if (!usesFullscreenReaderToolbar()) {
-            retireCompactImageMenu()
-            prepareImageConsentMenu(template)
-            return
-        }
-        template.isVisible = false
-        val body = messageTopView.imageConsentMenuOwner()
-        val old = compactImageMenu
-        if (body != null && old?.body === body && old.menu === menu && menu.findItem(old.item.itemId) === old.item) return
-        retireCompactImageMenu()
-        if (body == null) return
-        val item = menu.add(template.groupId, View.generateViewId(), template.order, template.title)
-        item.setIcon(template.icon)
-        item.setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
-        val binding = CompactImageMenu(menu, item, body)
-        compactImageMenu = binding
-        item.setOnMenuItemClickListener {
-            messageTopView.consentToImagesFromMenu(body, item) {
-                compactImageMenu === binding && menu.findItem(item.itemId) === item && usesFullscreenReaderToolbar()
-            }
-        }
-    }
-
     private fun initializeMessageTopView(messageTopView: MessageTopView) {
         messageTopView.takeSelectedTheme = { info ->
             (parentFragment as? MessageViewContainerFragment)?.takeSelectedTheme(this, info, activity?.window?.decorView?.windowToken, account)
         }
-        messageTopView.onImageConsentMenuChanged = ::invalidateMenu
-        messageTopView.onFooterNavigation = ::onFooterNavigation
-        messageTopView.setCompactActions(usesFullscreenReaderToolbar())
+        rebindReaderActionMode(readerActionMode())
+        messageTopView.onHeaderAction = ::onHeaderAction
+        messageTopView.setReaderHeaderActionOwner(message)
         messageTopView.setShowAccountIndicator(showAccountIndicator)
         messageTopView.onNativeLoadingFeedback = { passiveBody?.hideUntilSelected() }
         messageTopView.ownsRegisteredReaderPage = {
@@ -413,6 +380,14 @@ class MessageViewFragment :
         refreshLoadingHeader(parent?.currentMessageList)
         prepareSwipeDocument()
         observeReaderSheets()
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                generalSettingsManager.getConfigFlow()
+                    .map { it.interaction.readerReplyForwardMode }
+                    .distinctUntilChanged()
+                    .collect(::rebindReaderActionMode)
+            }
+        }
         completePendingDocument()
 
         val menuHost: MenuHost = requireActivity()
@@ -421,7 +396,7 @@ class MessageViewFragment :
                 override fun onCreateMenu(menu: Menu, menuInflater: MenuInflater) {
                     if (!isActive || readerAccountJob != null) return
                     menuInflater.inflate(R.menu.message_view_option_menu, menu)
-                    if (usesFullscreenReaderToolbar()) addFullscreenReaderCommands(menu)
+                    addReaderCommands(menu)
                 }
 
                 override fun onPrepareMenu(menu: Menu) {
@@ -474,8 +449,8 @@ class MessageViewFragment :
 
     private fun disablePendingHeaderControls(header: View) {
         if (pendingControls.isEmpty()) {
-            pendingControls = listOf(R.id.subject, R.id.flagged, R.id.participants_container, R.id.menu_primary_action,
-                R.id.menu_overflow).map { PendingControl(header.findViewById(it)) }
+            pendingControls = listOf(R.id.subject, R.id.flagged, R.id.participants_container)
+                .map { PendingControl(header.findViewById(it)) }
         }
         pendingControls.forEach { it.disable() }
     }
@@ -1297,7 +1272,8 @@ class MessageViewFragment :
         val root = view ?: return
         val pane = parentFragment as? MessageViewContainerFragment ?: return
         val ref = messageReference
-        if (!pane.ownsReaderAction(this@MessageViewFragment) || bound.makeMessageReference() != ref || bound.isSet(Flag.DELETED)) return
+        val epoch = pane.stableReaderActionEpoch(this) ?: return
+        if (bound.makeMessageReference() != ref || bound.isSet(Flag.DELETED)) return
         val list = pane.currentMessageList
         noteActionRow(list)
         val row = list?.messageListItems?.getOrNull(list.readerMailbox.positionOf(ref))
@@ -1321,7 +1297,7 @@ class MessageViewFragment :
         val boundAccount = account
         viewLifecycleOwner.lifecycleScope.launch {
             var waitMillis = 16L
-            while (view === root && root.windowToken === token && message === bound && pane.ownsReaderAction(this@MessageViewFragment) &&
+            while (view === root && root.windowToken === token && message === bound && pane.stableReaderActionEpoch(this@MessageViewFragment) == epoch &&
                 actionRowRevision == revision) {
                 val valid = withContext(Dispatchers.IO) {
                     try {
@@ -1342,7 +1318,7 @@ class MessageViewFragment :
                     }
                 }
                 if (!valid || view !== root || root.windowToken !== token || message !== bound ||
-                    !pane.ownsReaderAction(this@MessageViewFragment) || actionRowRevision != revision) return@launch
+                    pane.stableReaderActionEpoch(this@MessageViewFragment) != epoch || actionRowRevision != revision) return@launch
                 val updated = pane.currentMessageList
                 val item = updated?.messageListItems?.getOrNull(updated.readerMailbox.positionOf(ref))
                 if (retained != (item == null && actionHadIndexedSource)) return@launch
@@ -1384,7 +1360,7 @@ class MessageViewFragment :
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (::messageTopView.isInitialized) messageTopView.setCompactActions(usesFullscreenReaderToolbar())
+        retireReaderActionMenu()
         retirePendingImagePolicy()
     }
 
@@ -1393,13 +1369,13 @@ class MessageViewFragment :
         cancelPendingReaderStart()
         if (::messageTopView.isInitialized) {
             messageTopView.clearFirstGeometryTrace()
-            messageTopView.onImageConsentMenuChanged = null
-            messageTopView.onFooterNavigation = null
-            messageTopView.setCompactActions(false)
+            messageTopView.onHeaderAction = null
+            messageTopView.setReaderHeaderActionOwner(null)
         }
-        retireCompactImageMenu()
+        publishInlineComposeAvailability()
+        retireReaderActionMenu()
+        presentedReaderActionMode = null
         colorMenuOwners.clear()
-        imageConsentMenuOwners.clear()
         retireAttachmentPresentation()
         (parentFragment as? MessageViewContainerFragment)?.retireSwipeDocumentFallback(messageReference, this)
         retireSwipeDocument()
@@ -1543,6 +1519,7 @@ class MessageViewFragment :
             onReaderSelected()
             messageLoaderHelper.resumeCryptoOperationIfNecessary()
         } else {
+            retireReaderActionMenu()
             mcpFormatRevision = null
             // When the menu is hidden, the message associated with this fragment is no longer active. If the user
             // returns to it, we want to mark the message as opened again.
@@ -1552,20 +1529,24 @@ class MessageViewFragment :
             retireAttachmentPresentation()
             clearSenderHeading()
             if (::messageTopView.isInitialized) messageTopView.pauseReaderPresentation()
+            publishInlineComposeAvailability()
         }
     }
 
     override fun onResume() {
         super.onResume()
+        rebindReaderActionMode(readerActionMode())
         onReaderSelected()
         messageCryptoPresenter.onResume()
     }
 
     override fun onPause() {
+        retireReaderActionMenu()
         mcpFormatRevision = null
         retireAttachmentPresentation()
         clearSenderHeading()
         if (::messageTopView.isInitialized) messageTopView.pauseReaderPresentation()
+        publishInlineComposeAvailability()
         super.onPause()
     }
 
@@ -1586,7 +1567,6 @@ class MessageViewFragment :
         if (view == null) return
         val fullscreen = usesFullscreenReaderToolbar()
         messageTopView.messageHeaderView.setSenderInToolbar(fullscreen)
-        messageTopView.setCompactActions(fullscreen)
         messageTopView.setAttachmentSummaryInHeader(!fullscreen)
         if (!fullscreen) retireAttachmentMenu()
         val provisional = message == null
@@ -1608,15 +1588,16 @@ class MessageViewFragment :
         mountedSenderHeading = null
     }
 
-    private fun addFullscreenReaderCommands(menu: Menu) {
-        for (entry in NativeReaderMenu.messageEntries(requireView(), ReplyAction.entries)) {
+    private fun addReaderCommands(menu: Menu) {
+        for (entry in NativeReaderMenu.overflowEntries(requireContext())) {
             menu.add(Menu.NONE, entry.id, Menu.NONE, entry.label).apply {
                 setIcon(entry.icon)
                 setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
             }
         }
-        menu.findItem(R.id.toggle_unread).setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
-        menu.findItem(R.id.view_compose).setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+        if (usesFullscreenReaderToolbar()) {
+            menu.findItem(R.id.toggle_unread).setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+        }
     }
 
     @Suppress("LongMethod")
@@ -1653,7 +1634,6 @@ class MessageViewFragment :
         )
 
         prepareColorMenu(menu)
-        prepareCompactImageMenu(menu)
         prepareAttachmentMenu(menu)
         menu.findItem(R.id.set_format_plain).isVisible = !isRenderPlainFormat()
         menu.findItem(R.id.set_format_html).isVisible = isRenderPlainFormat()
@@ -1667,17 +1647,8 @@ class MessageViewFragment :
         menu.findItem(R.id.export_eml).isVisible =
             featureFlagProvider.provide(GeneratedFeatureFlagKey.MESSAGE_VIEW_ACTION_EXPORT_EML).isEnabled()
         menu.findItem(R.id.print)?.isVisible = true
-        menu.findItem(R.id.view_compose).isVisible =
-            (activity as? MessageHomeActivity)?.splitListOffersCompose(menu, account.id) != true
-
-        if (fullscreen) {
-            val replyActions = messageTopView.messageHeaderView.readerReplyActions()
-            menu.findItem(R.id.reply)?.isVisible = message != null && ReplyAction.REPLY in replyActions
-            menu.findItem(R.id.reply_all)?.isVisible = message != null && ReplyAction.REPLY_ALL in replyActions
-            for (id in listOf(R.id.forward, R.id.forward_as_attachment, R.id.edit_as_new_message, R.id.share)) {
-                menu.findItem(id)?.isVisible = message != null
-            }
-        }
+        menu.findItem(R.id.edit_as_new_message)?.isVisible = message != null
+        menu.findItem(R.id.share)?.isVisible = message != null
     }
 
     private fun retireAttachmentMenu() {
@@ -1718,24 +1689,88 @@ class MessageViewFragment :
         }
     }
 
-    private fun onFooterNavigation(owner: MessageViewInfo, action: Int) {
-        if (!usesFullscreenReaderToolbar() || !messageTopView.isSelectedReader() ||
-            mMessageViewInfo !== owner || message !== owner.message) return
-        when (action) {
-            R.id.reader_footer_reply -> if (ReplyAction.REPLY in messageTopView.messageHeaderView.readerReplyActions()) onReply()
-            R.id.reader_footer_forward -> onForward()
-        }
+    private var readerActionMenu: NativeReaderMenu? = null
+    private var presentedReaderActionMode: ReaderReplyForwardMode? = null
+
+    private fun rebindReaderActionMode(mode: ReaderReplyForwardMode) {
+        if (presentedReaderActionMode == mode) return
+        retireReaderActionMenu()
+        presentedReaderActionMode = mode
+        messageTopView.setReaderActionMode(mode)
     }
 
-    private fun prepareImageConsentMenu(item: MenuItem) {
-        val owner = messageTopView.imageConsentMenuOwner()
-        if (owner != null && !imageConsentMenuOwners.containsKey(item)) {
-            imageConsentMenuOwners[item] = owner
-            val issuingReader = messageTopView
-            // Keep the issuing body bound to this menu item for its entire lifetime.
-            item.setOnMenuItemClickListener { issuingReader.consentToImagesFromMenu(owner) }
+    private fun readerActionMode(): ReaderReplyForwardMode =
+        generalSettingsManager.getConfig().interaction.readerReplyForwardMode
+
+    private fun ownsHeaderAction(owner: LocalMessage, anchor: View): Boolean =
+        (parentFragment as? MessageViewContainerFragment)?.stableReaderActionEpoch(this) != null &&
+            messageTopView.isSelectedReader() && message === owner && anchor.isAttachedToWindow && anchor.isShown && anchor.isEnabled && anchor.windowToken === view?.windowToken
+
+    internal fun inlineComposeAccountId(): AccountId? {
+        val owner = message ?: return null
+        val button = view?.findViewById<View>(R.id.reader_header_compose) ?: return null
+        if (!ownsHeaderAction(owner, button) || owner.isSet(Flag.DELETED)) return null
+        return owner.accountId
+    }
+
+    private fun publishInlineComposeAvailability() {
+        (activity as? MessageHomeActivity)?.refreshSplitComposeActions()
+    }
+
+    private fun headerEntries(actionId: Int): List<NativeReaderMenu.Entry> = when (actionId) {
+        R.id.reader_header_reply -> NativeReaderMenu.replyEntries(
+            requireContext(),
+            messageTopView.messageHeaderView.readerReplyActions(),
+        )
+        R.id.reader_header_forward -> NativeReaderMenu.forwardEntries(requireContext())
+        else -> emptyList()
+    }
+
+    private fun onHeaderAction(owner: LocalMessage, anchor: View, isLongPress: Boolean) {
+        if (!ownsHeaderAction(owner, anchor)) return
+        retireReaderActionMenu()
+        if (anchor.id == R.id.reader_header_compose) {
+            if (!isLongPress) dispatchReaderAction { MessageActions.actionCompose(requireActivity(), account.id) }
+            return
         }
-        item.isVisible = owner != null && owner === imageConsentMenuOwners[item]
+
+        val mode = readerActionMode()
+        if (presentedReaderActionMode != mode) return
+        val entries = headerEntries(anchor.id)
+        if (mode == ReaderReplyForwardMode.TapPrimaryHoldAlternate) {
+            entries.getOrNull(if (isLongPress) 1 else 0)?.let { runReaderMessageAction(it.id) }
+            return
+        }
+        if (isLongPress || entries.isEmpty()) return
+
+        val revision = actionRowRevision
+        lateinit var popup: NativeReaderMenu
+        popup = NativeReaderMenu(anchor, entries) { action ->
+            if (readerActionMenu === popup) {
+                readerActionMenu = null
+                if (revision == actionRowRevision && ownsHeaderAction(owner, anchor) &&
+                    readerActionMode() == ReaderReplyForwardMode.Menu && headerEntries(anchor.id).any { it.id == action }
+                ) {
+                    runReaderMessageAction(action)
+                }
+            }
+        }
+        readerActionMenu = popup
+        popup.show()
+    }
+
+    internal fun retireReaderActionMenu() {
+        readerActionMenu?.close()
+        readerActionMenu = null
+    }
+
+    private fun runReaderMessageAction(action: Int) {
+        when (action) {
+            R.id.reply -> onReply(forceReplyAction = true)
+            R.id.reply_all -> onReplyAll()
+            R.id.forward -> onForward()
+            R.id.forward_as_attachment -> onForwardAsAttachment()
+        }
     }
 
     @Suppress("CyclomaticComplexMethod", "ReturnCount")
@@ -1744,10 +1779,6 @@ class MessageViewFragment :
 
         when (item.itemId) {
             R.id.delete -> onDelete()
-            R.id.reply -> onReply()
-            R.id.reply_all -> onReplyAll()
-            R.id.forward -> onForward()
-            R.id.forward_as_attachment -> onForwardAsAttachment()
             R.id.edit_as_new_message -> onEditAsNewMessage()
             R.id.share -> onSendAlternate()
             R.id.toggle_unread -> onToggleRead()
@@ -1774,7 +1805,6 @@ class MessageViewFragment :
             R.id.toggle_message_colors -> return changeMessageColors(item)
             R.id.set_format_plain -> onDisplayPlainText()
             R.id.set_format_html -> onDisplayHTML()
-            R.id.view_compose -> MessageActions.actionCompose(requireActivity(), account.id)
             else -> return false
         }
 
@@ -1889,6 +1919,8 @@ class MessageViewFragment :
         val showStar = !isOutbox
         messageTopView.messageHeaderView.setSenderInToolbar(fullscreen)
         messageTopView.setHeaders(message, account, showStar)
+        messageTopView.setReaderHeaderActionOwner(message)
+        publishInlineComposeAvailability()
         bindSenderHeading()
 
         if (account.isOpenPgpProviderConfigured()) {
@@ -1910,19 +1942,6 @@ class MessageViewFragment :
             val messageDetailsFragment = MessageDetailsFragment.create(messageReference)
             messageDetailsFragment.cryptoResult = messageCryptoPresenter.cryptoResultAnnotation
             messageDetailsFragment.show(parentFragmentManager, "message_details")
-        }
-
-        override fun onMenuItemClick(itemId: Int) {
-            if (message == null || !messageTopView.isSelectedReader()) return
-            when (itemId) {
-                R.id.reply -> onReply()
-                R.id.reply_all -> onReplyAll()
-                R.id.forward -> onForward()
-                R.id.forward_as_attachment -> onForwardAsAttachment()
-                R.id.edit_as_new_message -> onEditAsNewMessage()
-                R.id.share -> onSendAlternate()
-                else -> error("Missing handler for reply menu item $itemId")
-            }
         }
 
         override fun onViewAllAttachmentsClick() {
@@ -2535,6 +2554,7 @@ class MessageViewFragment :
     }
 
     internal fun pauseSelectedFrame() {
+        retireReaderActionMenu()
         mcpFormatRevision = null
         cancelPendingReaderStart()
         retireFailedReaderHeader()
@@ -2563,6 +2583,7 @@ class MessageViewFragment :
             preparePressedLayout()
         }
         bindSenderHeading()
+        publishInlineComposeAvailability()
         markMessageAsOpened()
         if (bodyPresented || emptyWindowPresented) parent.prepareNextInFolder(messageReference)
     }
@@ -2664,6 +2685,9 @@ class MessageViewFragment :
         replacementHeader = null
         remainderDownloadPending = false
         message = null
+        messageTopView.setReaderHeaderActionOwner(null)
+        publishInlineComposeAvailability()
+        retireReaderActionMenu()
         if (!keepHeader) clearSenderHeading()
         pendingPlainTextBody = null
         bindDecodedMessageInfo(null)
