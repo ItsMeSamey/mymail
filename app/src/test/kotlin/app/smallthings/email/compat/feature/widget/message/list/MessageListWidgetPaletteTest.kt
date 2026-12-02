@@ -15,11 +15,40 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import smallthingz.ui.components.NativeUiAppearance
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 30])
 class MessageListWidgetPaletteTest {
     private val context: Context get() = RuntimeEnvironment.getApplication()
+
+    @Test
+    @Config(qualifiers = "notnight")
+    fun `light widget uses shared colors and pre31 badge tint`() = assertWidgetPalette(darkTheme = false)
+
+    @Test
+    @Config(qualifiers = "night")
+    fun `dark widget uses shared colors and pre31 badge tint`() = assertWidgetPalette(darkTheme = true)
+
+    private fun assertWidgetPalette(darkTheme: Boolean) {
+        val expected = NativeUiAppearance.Default.resolveColorScheme(context, darkTheme)
+        val colors = context.messageListWidgetPalette()
+        val widget = RemoteViews(context.packageName, R.layout.message_list_widget_layout).apply {
+            bindMessageListWidgetHeader(colors)
+        }.apply(context, FrameLayout(context))
+        fun fill(id: Int) = (widget.findViewById<View>(id).background as ColorDrawable).color
+        assertEquals(expected.surface, fill(R.id.message_list_widget_root))
+        assertEquals(expected.surfaceContainerHighest, fill(R.id.top_controls))
+        assertEquals(expected.surface, fill(R.id.message_list_widget_empty))
+        assertEquals(expected.onSurface, widget.findViewById<TextView>(R.id.folder).currentTextColor)
+
+        val row = RemoteViews(context.packageName, R.layout.message_list_widget_list_item).apply {
+            bindMessageListWidgetRow(colors, isRead = false)
+        }.apply(context, FrameLayout(context))
+        val badge = row.findViewById<TextView>(R.id.thread_count)
+        assertEquals(expected.primaryContainer, badge.backgroundTintList!!.defaultColor)
+        assertEquals(expected.onPrimaryContainer, badge.currentTextColor)
+    }
 
     @Test
     fun `real RemoteViews keeps account data and selector transparency while using native roles`() {
