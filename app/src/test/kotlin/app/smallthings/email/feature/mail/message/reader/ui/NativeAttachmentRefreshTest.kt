@@ -1096,7 +1096,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
             val current = actions.findViewById<ImageButton>(R.id.show_pictures)
             assertThat(previous.parent).isNull()
             assertThat(previous.performClick()).isFalse()
-            assertThat(current.visibility).isEqualTo(View.INVISIBLE)
+            assertThat(current.visibility).isEqualTo(View.GONE)
             assertThat(current.isEnabled || current.isClickable || current.isFocusable).isFalse()
             assertThat(current.importantForAccessibility).isEqualTo(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS)
         }
@@ -1146,8 +1146,9 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
             R.id.reader_header_forward to R.string.forward_action,
             R.id.reader_header_compose to R.string.compose_action,
         )
-        assertThat(controls.map { it.id }.toSet()).isEqualTo(labels.map { it.first }.toSet() + setOf(R.id.flagged, R.id.show_pictures))
-        assertThat(controls.size).isEqualTo(5)
+        assertThat(controls.map { it.id }).isEqualTo(listOf(
+            R.id.flagged, R.id.reader_header_compose, R.id.reader_header_reply, R.id.reader_header_forward, R.id.show_pictures,
+        ))
         for ((id, label) in labels) {
             assertThat(group.findViewById<Button>(id).text.toString()).isEqualTo(activity.getString(label))
         }

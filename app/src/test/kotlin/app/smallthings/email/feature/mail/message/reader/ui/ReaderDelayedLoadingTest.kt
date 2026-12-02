@@ -4788,6 +4788,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
     fun compactHeaderRendersInLightAndDarkWithNarrowRtlGeometry() = exercise {
         renderCompactHeader(ContextThemeWrapper(host, ThemeR.style.Theme2_Main_Light), "light", 344, false)
         renderCompactHeader(ContextThemeWrapper(host, ThemeR.style.Theme2_Main_Dark), "dark", 344, false)
+        renderCompactHeader(ContextThemeWrapper(host, ThemeR.style.Theme2_Main_Light), "narrow", 192, false)
         val configuration = Configuration(host.resources.configuration).apply {
             fontScale = 2f
             setLocale(Locale.forLanguageTag("ar"))
@@ -4817,13 +4818,18 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         row.bindMessages(true, listOf(app.smallthings.email.feature.mail.message.reader.api.domain.ReplyAction.REPLY),
             app.smallthings.email.core.preference.interaction.ReaderReplyForwardMode.Menu) { _, _ -> }
         row.bindImages(true, true) { }
-        header.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
-        header.layout(0, 0, width, header.measuredHeight)
+        fun layout() {
+            header.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            header.layout(0, 0, width, header.measuredHeight)
+        }
+        layout()
         val subject = header.findViewById<View>(R.id.subject)
         val metadata = header.findViewById<View>(R.id.participants_container)
         assertTrue(subject.bottom <= row.top && row.bottom <= metadata.top)
         val controls = (0 until row.childCount).map(row::getChildAt)
+        assertEquals(listOf(R.id.flagged, R.id.reader_header_compose, R.id.reader_header_reply,
+            R.id.reader_header_forward, R.id.show_pictures), controls.map { it.id })
         val area = mutableListOf<Rect>()
         for (control in controls) {
             val rect = Rect(control.left, control.top, control.right, control.bottom)
@@ -4845,6 +4851,16 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
             else image.left > star.left || image.top > star.top)
         if (width == 168) assertTrue(area.map { it.top }.distinct().size > 1)
         recordCompactHeader(header, "actions", mode)
+        row.bindImages(false, false) { }
+        layout()
+        assertEquals(View.GONE, row.findViewById<View>(R.id.show_pictures).visibility)
+        val stable = controls.dropLast(1)
+        for ((index, control) in stable.withIndex()) {
+            assertSame(control, row.getChildAt(index))
+            assertEquals(area[index], Rect(control.left, control.top, control.right, control.bottom))
+        }
+        assertEquals(stable.maxOf { it.bottom } + row.paddingBottom, row.height)
+        recordCompactHeader(header, "plain-actions", mode)
     }
 
     private fun assertPaperclipTint(label: TextView, expected: Int) {
