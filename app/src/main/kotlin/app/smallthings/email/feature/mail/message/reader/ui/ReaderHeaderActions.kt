@@ -40,6 +40,7 @@ class ReaderHeaderActions(context: Context, attrs: AttributeSet?) : ViewGroup(co
             if (old is Button) retire(old)
         }
         LayoutInflater.from(context).inflate(R.layout.reader_header_message_actions, this, true)
+        findViewById<View>(R.id.show_pictures)?.let(::bringChildToFront)
         val ui = context.reverbUiEnvironment()
         val controls = ControlStyle(context, ui.colors.pageControls)
         val label = ui.appearance.typography[NativeTypographyRole.LABEL_LARGE]
@@ -74,14 +75,14 @@ class ReaderHeaderActions(context: Context, attrs: AttributeSet?) : ViewGroup(co
         val wasFocused = old?.hasFocus() == true
         if (old != null) retire(old)
         val button = LayoutInflater.from(context).inflate(R.layout.reader_header_images, this, false) as ImageButton
-        addView(button, 1)
+        addView(button)
         val ui = context.reverbUiEnvironment()
         val controls = ControlStyle(context, ui.colors.pageControls)
         button.backgroundTintList = null
         button.background = controls.background()
         button.imageTintList = controls.foregroundStates(normal = ui.colors.primary, selected = ui.colors.primary)
         TooltipCompat.setTooltipText(button, button.contentDescription)
-        button.visibility = if (show) VISIBLE else INVISIBLE
+        button.visibility = if (show) VISIBLE else GONE
         button.enableAction(enabled, activate)
         if (enabled && wasFocused) button.requestFocus()
     }
@@ -123,14 +124,12 @@ class ReaderHeaderActions(context: Context, attrs: AttributeSet?) : ViewGroup(co
         var used = 0
         var top = paddingTop
         var rowHeight = 0
-        var visibleInRow = false
         for (index in 0 until childCount) {
             val child = getChildAt(index)
             if (child.visibility == GONE) continue
             val childWidth = child.measuredWidth
             if (used > 0 && used + childWidth > available) {
-                if (visibleInRow) top += rowHeight
-                visibleInRow = false
+                top += rowHeight
                 used = 0
                 rowHeight = 0
             }
@@ -139,10 +138,9 @@ class ReaderHeaderActions(context: Context, attrs: AttributeSet?) : ViewGroup(co
                     else paddingStart + used
                 child.layout(left, top, left + childWidth, top + child.measuredHeight)
             }
-            if (child.visibility == VISIBLE) visibleInRow = true
             used += childWidth
             rowHeight = maxOf(rowHeight, child.measuredHeight)
         }
-        return top + (if (visibleInRow) rowHeight else 0) + paddingBottom
+        return top + rowHeight + paddingBottom
     }
 }
