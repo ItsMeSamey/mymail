@@ -12,6 +12,14 @@ class FolderProjectionPreparationTest {
         assertThat(folderProjectionPositions(0, listOf(3))).isEqualTo(emptyList<Int>())
     }
 
+    @Test fun previouslyUnavailableCompletedRowIsRetriedWhenItsLocalBodyAppears() {
+        val completed = setOf("unavailable", "updated", "removed", "stable", "still missing")
+        val previous = mapOf("updated" to "old", "removed" to "old", "stable" to "same")
+        val current = mapOf("new" to "first", "unavailable" to "first", "updated" to "new", "stable" to "same")
+        assertThat(changedFolderProjectionRows(completed, previous, current))
+            .isEqualTo(setOf("unavailable", "updated", "removed"))
+    }
+
     @Test fun newMailDisplacesTheLastHeadRowAndKeepsTheTail() {
         val original = (0 until 40).toList()
         fun ids(rows: List<Int>) = folderProjectionPositions(rows.size, emptyList()).map(rows::get)

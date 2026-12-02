@@ -34,6 +34,11 @@ internal fun folderProjectionPositions(count: Int, visible: List<Int>): List<Int
     for (position in maxOf(0, count - 2) until count) add(position)
 }.toList()
 
+/** Includes a previously unavailable row when its first usable revision is published. */
+internal fun <T> changedFolderProjectionRows(
+    completed: Set<T>, previous: Map<T, String>, current: Map<T, String>,
+): Set<T> = completed.filterTo(mutableSetOf()) { previous[it] != current[it] }
+
 internal class FolderProjectionPreparation(
     private val list: RecyclerView,
     private val activity: FragmentActivity,
@@ -207,7 +212,7 @@ internal class FolderProjectionPreparation(
                 }
                 result
             } ?: return@launch
-            val revised = candidates.filterTo(mutableSetOf()) { previousRevisions[it] != latest[it] && it in previousRevisions }
+            val revised = changedFolderProjectionRows(completed, previousRevisions, latest)
             val prune = prunedPlan != candidates || previousFolders != folders || revised.isNotEmpty()
             val evicted = withContext(Dispatchers.IO) {
                 for (folder in if (prune) reconcileFolders else emptySet()) {
