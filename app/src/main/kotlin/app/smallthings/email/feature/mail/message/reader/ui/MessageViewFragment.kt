@@ -1667,7 +1667,8 @@ class MessageViewFragment :
         menu.findItem(R.id.export_eml).isVisible =
             featureFlagProvider.provide(GeneratedFeatureFlagKey.MESSAGE_VIEW_ACTION_EXPORT_EML).isEnabled()
         menu.findItem(R.id.print)?.isVisible = true
-        menu.findItem(R.id.view_compose).isVisible = true
+        menu.findItem(R.id.view_compose).isVisible =
+            (activity as? MessageHomeActivity)?.splitListOffersCompose(menu, account.id) != true
 
         if (fullscreen) {
             val replyActions = messageTopView.messageHeaderView.readerReplyActions()

@@ -14,6 +14,7 @@ import android.os.Looper
 import android.os.MessageQueue
 import android.os.Parcelable
 import android.view.KeyEvent
+import android.view.Menu
 import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
@@ -1641,6 +1642,13 @@ open class MessageHomeActivity :
     }
 
     internal fun usesFullscreenReaderToolbar() = displayMode == DisplayMode.MESSAGE_VIEW
+
+    internal fun splitListOffersCompose(menu: Menu, accountId: AccountId): Boolean {
+        val list = messageListFragment ?: return false
+        // The list supplies this item even when its floating button takes over Compose.
+        return displayMode == DisplayMode.SPLIT_VIEW && list.isActive && menu.findItem(R.id.compose) != null &&
+            list.composeAccountId == accountId
+    }
 
     private fun showMessageTitleView() {
         setActionBarTitle("")

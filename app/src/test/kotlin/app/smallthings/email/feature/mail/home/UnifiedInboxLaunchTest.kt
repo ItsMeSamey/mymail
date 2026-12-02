@@ -2,6 +2,9 @@ package app.smallthings.email.legacy.activity
 
 import android.app.Activity
 import android.content.Intent
+import android.view.View
+import android.widget.PopupMenu
+import app.smallthings.email.android.R
 import app.smallthings.email.app.common.feature.account.usecase.DefaultGetDefaultAccountId
 import app.smallthings.email.app.common.startup.DefaultStartupRouter
 import app.smallthings.email.core.android.account.LegacyAccount
@@ -19,6 +22,7 @@ import app.smallthings.email.legacy.UiFakeLegacyAccount
 import app.smallthings.email.legacy.search.isUnified
 import app.smallthings.email.legacy.ui.base.AppLanguageManager
 import app.smallthings.email.legacy.ui.messagelist.DefaultFolderProvider
+import app.smallthings.email.legacy.ui.messagelist.LegacyMessageListFragment
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isTrue
@@ -74,5 +78,36 @@ class UnifiedInboxLaunchTest : LegacyUiRobolectricTest() {
         ReflectionHelpers.callInstanceMethod<Unit>(home, "initializeFromLocalSearch", ClassParameter.from(LocalMessageSearch::class.java, savedFolder))
         assertThat(active().id).isEqualTo(second.id)
         assertThat(search().folderIds.single()).isEqualTo(42L)
+    }
+
+    @Test
+    fun splitComposeKeepsTheReaderActionUnlessTheListOffersTheSameAccount() {
+        loadKoinModules(module { single<AppLanguageManager> { mock() } })
+        val home = Robolectric.buildActivity(MessageHomeActivity::class.java).get()
+        val list = LegacyMessageListFragment()
+        val selectedAccount = UiFakeLegacyAccount.create()
+        val otherAccount = UiFakeLegacyAccount.create(id = AccountIdFactory.create())
+        ReflectionHelpers.setField(home, "messageListFragment", list)
+        ReflectionHelpers.setField(home, "displayMode", MessageHomeActivity.DisplayMode.SPLIT_VIEW)
+        ReflectionHelpers.setField(list, "isActive", true)
+        ReflectionHelpers.setField(list, "account", selectedAccount)
+        ReflectionHelpers.setField(list, "isSingleAccountMode", true)
+        val menu = PopupMenu(home, View(home)).menu
+
+        assertThat(home.splitListOffersCompose(menu, selectedAccount.id)).isEqualTo(false)
+        val compose = menu.add(0, R.id.compose, 0, R.string.compose_action)
+        for (showInMenu in listOf(true, false)) {
+            compose.isVisible = showInMenu
+            assertThat(home.splitListOffersCompose(menu, selectedAccount.id)).isTrue()
+            assertThat(home.splitListOffersCompose(menu, otherAccount.id)).isEqualTo(false)
+        }
+        ReflectionHelpers.setField(list, "isSingleAccountMode", false)
+        assertThat(home.splitListOffersCompose(menu, selectedAccount.id)).isEqualTo(false)
+        ReflectionHelpers.setField(list, "isSingleAccountMode", true)
+        ReflectionHelpers.setField(home, "displayMode", MessageHomeActivity.DisplayMode.MESSAGE_VIEW)
+        assertThat(home.splitListOffersCompose(menu, selectedAccount.id)).isEqualTo(false)
+        ReflectionHelpers.setField(home, "displayMode", MessageHomeActivity.DisplayMode.SPLIT_VIEW)
+        ReflectionHelpers.setField(list, "isActive", false)
+        assertThat(home.splitListOffersCompose(menu, selectedAccount.id)).isEqualTo(false)
     }
 }

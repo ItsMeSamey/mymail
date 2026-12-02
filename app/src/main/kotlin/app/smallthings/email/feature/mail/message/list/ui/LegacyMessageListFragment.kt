@@ -1068,12 +1068,11 @@ open class LegacyMessageListFragment :
         fragmentListener.goBack()
     }
 
+    internal val composeAccountId: AccountId?
+        get() = if (isSingleAccountMode) account?.id else null
+
     fun onCompose() {
-        if (!isSingleAccountMode) {
-            fragmentListener.onCompose(null)
-        } else {
-            fragmentListener.onCompose(account?.id)
-        }
+        fragmentListener.onCompose(composeAccountId)
     }
 
     private fun changeSort(sortType: SortType) {
