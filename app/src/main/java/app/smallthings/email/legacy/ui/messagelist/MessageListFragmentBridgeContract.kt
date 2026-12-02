@@ -3,6 +3,7 @@ package app.smallthings.email.legacy.ui.messagelist
 import kotlinx.coroutines.Deferred
 import androidx.appcompat.view.ActionMode
 import androidx.fragment.app.FragmentActivity
+import androidx.recyclerview.widget.RecyclerView
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.legacy.ui.messageview.MessageViewContainerFragment
 import app.smallthings.email.feature.account.AccountId
@@ -59,7 +60,7 @@ interface MessageListFragmentBridgeContract {
         fun openMessage(messageReference: MessageReference)
         fun openMessageAsPlainText(messageReference: MessageReference)
         fun canStageRowDocument(): Boolean = false
-        fun readerOwnsDocument(reference: MessageReference): Boolean = false
+        fun readerOwnsDocument(reference: MessageReference, item: MessageListItem, list: RecyclerView?): Boolean = false
         fun setMessageListTitle(title: String, subtitle: String? = null)
         fun onCompose(accountId: AccountId?)
         fun startSearch(query: String, accountId: AccountId?, folderId: Long?): Boolean

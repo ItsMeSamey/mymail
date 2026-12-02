@@ -1,5 +1,8 @@
 package app.smallthings.email.legacy.activity
 
+import assertk.assertThat
+import assertk.assertions.isFalse
+import assertk.assertions.isTrue
 import android.graphics.Rect
 import android.net.Uri
 import android.webkit.WebResourceRequest
@@ -362,8 +365,11 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
             fun touch(action: Int) = touch(action, 0, down)
             val pool = window.readerBodyPool
             if (authored == AuthoredInput.IDLE) {
-                val idle = app.smallthings.email.legacy.ui.messageview.InboxThemePreparation()
+                val idle = ReflectionHelpers.getField<app.smallthings.email.legacy.ui.messageview.InboxThemePreparation>(
+                    route, "inboxThemes",
+                )
                 try {
+                    pool.warm()
                     idle.start(window, list) { factory }
                     pumpUntil("Visible authored Inbox row was not prepared before input") {
                         val work = ReflectionHelpers.getField<kotlinx.coroutines.Job?>(idle, "job")
@@ -373,7 +379,16 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
                     assertEquals(setOf(row.messageReference, idleSiblings.first().messageReference), admitted.keys)
                     assertFalse(admitted.containsKey(idleSiblings.last().messageReference))
                     assertFalse(contentViews(window).any { it is NativeMessageBodyView })
+                    // Other rows, including a replacement with the same folder and UID, still start normal press work.
+                    for (changed in listOf(row.copy(databaseId = row.databaseId + 9999), row.copy(account = row.account.copy()),
+                        idleSiblings.last())) {
+                        val cancel = checkNotNull(fragment.onMessageRowDown(changed))
+                        assertThat(fragment.ownsPressedDocument(changed.messageReference)).isTrue()
+                        cancel()
+                    }
                     touch(MotionEvent.ACTION_DOWN)
+                    assertThat(fragment.ownsPressedDocument(row.messageReference)).isFalse()
+                    assertThat(pool.hasReady).isTrue()
                     assertEquals(setOf(row.messageReference), admitted.keys)
                     val direct = checkNotNull(idle.take(row.messageReference))
                     assertNull(idle.take(row.messageReference.copy(uid = "absent")))
@@ -389,6 +404,16 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
                     assertTrue(updated.text.contains("Edited deployment receipt"))
                     assertNull(direct.take(updated, row.account, token))
                     touch(MotionEvent.ACTION_CANCEL)
+                    // A held ticket never authorizes stale content. A fresh generation also permits normal press work.
+                    idle.start(window, list) { factory }
+                    pumpUntil("Changed row was not prepared") {
+                        ReflectionHelpers.getField<kotlinx.coroutines.Job?>(idle, "job")?.isCompleted == true
+                    }
+                    assertThat(admitted.containsKey(row.messageReference)).isTrue()
+                    ReaderHtmlCache.shared.clear()
+                    val retry = checkNotNull(fragment.onMessageRowDown(row))
+                    assertThat(fragment.ownsPressedDocument(row.messageReference)).isTrue()
+                    retry()
                     gate.release()
                 } finally {
                     idle.clear()

@@ -55,6 +55,7 @@ import app.smallthings.email.legacy.ui.base.BaseActivity
 import app.smallthings.email.legacy.ui.messagelist.DefaultFolderProvider
 import app.smallthings.email.legacy.ui.messagelist.MessageListFragmentBridgeContract
 import app.smallthings.email.legacy.ui.messagelist.MessageListFragmentBridgeContract.MessageListFragmentListener
+import app.smallthings.email.legacy.ui.messagelist.MessageListItem
 import app.smallthings.email.legacy.ui.messageview.MessageViewContainerFragment
 import app.smallthings.email.legacy.ui.messageview.MessageViewFragment
 import app.smallthings.email.legacy.ui.messageview.ReaderBodyPool
@@ -1319,8 +1320,8 @@ open class MessageHomeActivity :
         messageViewContainerFragment == null && warmupResumed && !routeMotion.isRunning &&
         navigationDrawer?.isOpen != true
 
-    override fun readerOwnsDocument(reference: MessageReference): Boolean =
-        messageViewContainerFragment?.ownsReaderDocument(reference) == true
+    override fun readerOwnsDocument(reference: MessageReference, item: MessageListItem, list: RecyclerView?): Boolean =
+        messageViewContainerFragment?.ownsReaderDocument(reference) == true || inboxThemes.coversPress(reference, item, list)
 
     override fun listOwnsPressedDocument(reference: MessageReference): Boolean =
         messageListFragment?.ownsPressedDocument(reference) == true

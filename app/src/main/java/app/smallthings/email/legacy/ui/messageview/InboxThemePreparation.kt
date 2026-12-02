@@ -32,11 +32,16 @@ import kotlinx.coroutines.withContext
 internal class InboxReaderTheme(
     val reference: MessageReference,
     private val account: LegacyAccount,
+    private val databaseId: Long,
     private val stamp: ReaderBodyStamp,
     private val generation: Long,
     private val window: IBinder,
     private val projection: NativeReaderProjection,
 ) {
+    fun coversPress(item: MessageListItem, token: IBinder?): Boolean =
+        token === window && item.account === account && item.databaseId == databaseId &&
+            generation == ReaderHtmlCache.shared.currentGeneration()
+
     fun matchesSelected(body: app.smallthings.email.legacy.activity.SelectedReaderBody, theme: SelectedReaderTheme): Boolean =
         body.matchesAuthored(account, stamp, projection.source) && theme.matches(window, projection)
 
@@ -125,7 +130,7 @@ internal class InboxThemePreparation {
                         if (!lease.isActive) return@withContext null
                         val projection = NativeReaderProjection(result.source, colors, dark, quote, original)
                         if (projection.layoutSource().length > 48 * 1024) return@withContext null
-                        InboxReaderTheme(ref, item.account, result.stamp, generation, window, projection)
+                        InboxReaderTheme(ref, item.account, item.databaseId, result.stamp, generation, window, projection)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
@@ -155,6 +160,10 @@ internal class InboxThemePreparation {
         job = null
         if (selected == null) ready.clear() else ready.keys.retainAll(setOf(selected))
     }
+
+    // A current authored row already has both products of the optional press: sanitized HTML and its theme.
+    fun coversPress(reference: MessageReference, item: MessageListItem, visible: RecyclerView?): Boolean =
+        visible != null && visible === list && ready[reference]?.coversPress(item, visible.windowToken) == true
 
     fun take(reference: MessageReference): InboxReaderTheme? = ready[reference].also { clear() }
 

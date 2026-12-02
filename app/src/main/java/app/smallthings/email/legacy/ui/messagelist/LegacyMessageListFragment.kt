@@ -889,9 +889,9 @@ open class LegacyMessageListFragment :
             SystemClock.elapsedRealtime() - lastMessageClick < MINIMUM_CLICK_INTERVAL
         ) return null
         val reference = item.messageReference
-        if (fragmentListener.readerOwnsDocument(reference)) return null
-        val generation = ReaderHtmlCache.shared.currentGeneration()
         val list = recyclerView
+        if (fragmentListener.readerOwnsDocument(reference, item, list)) return null
+        val generation = ReaderHtmlCache.shared.currentGeneration()
         val pool = if (list != null && list.isShown && list.hasWindowFocus() && !item.isInOutbox &&
             list.width > 0 && list.height > 0 && fragmentListener.canStageRowDocument()
         ) ReaderBodyPool.from(list.context)?.takeIf { it.hasReady } else null
