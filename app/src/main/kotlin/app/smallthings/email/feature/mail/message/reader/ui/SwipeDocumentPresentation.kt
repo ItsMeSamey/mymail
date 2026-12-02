@@ -53,6 +53,9 @@ internal class SwipeDocumentPresentation(
 
     private var stopViewportWatch: (() -> Unit)? = null
 
+    fun hasRevealedFrame(): Boolean = !released && !nativeFeedbackShown && renderer.parent === slot &&
+        renderer.visibility == View.VISIBLE && stagedTicket != null && renderer.committedPreview == stagedTicket
+
     fun stopWatchingViewport() {
         stopViewportWatch?.invoke()
         stopViewportWatch = null

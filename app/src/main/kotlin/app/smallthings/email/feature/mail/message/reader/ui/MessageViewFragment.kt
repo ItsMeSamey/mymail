@@ -967,6 +967,12 @@ class MessageViewFragment :
             mMessageViewInfo?.isMessageIncomplete == false
     }
 
+    internal fun hasReadySnapFrame(row: MessageListItem, generation: Long): Boolean {
+        if (ownsDrawnNeighbor(row, generation)) return true
+        val owner = passiveOwner ?: return false
+        return owner.row === row && owner.generation == generation && passiveBody?.hasRevealedFrame() == true
+    }
+
     internal val holdsSwipeRenderer: Boolean get() = passiveBody != null
 
     internal fun ownsSwipeReference(reference: MessageReference?) = reference == messageReference

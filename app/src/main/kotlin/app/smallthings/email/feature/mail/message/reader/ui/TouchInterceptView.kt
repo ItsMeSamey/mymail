@@ -37,6 +37,8 @@ class TouchInterceptView(context: Context, attrs: AttributeSet?) : FrameLayout(c
     private var bodyParent: View? = null
     internal var onHorizontalIntent: ((Int) -> Unit)? = null
     internal var onHorizontalEnd: ((Boolean) -> Unit)? = null
+    internal var isSinglePointerGesture = false
+        private set
     private var intentDirection = 0
     private var startedOnBody = false
     private lateinit var pager: ViewPager2
@@ -80,16 +82,23 @@ class TouchInterceptView(context: Context, attrs: AttributeSet?) : FrameLayout(c
     }
 
     override fun onDetachedFromWindow() {
+        isSinglePointerGesture = false
         clearGesture()
         super.onDetachedFromWindow()
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) beginGesture(event)
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            beginGesture(event)
+            isSinglePointerGesture = true
+        } else if (event.pointerCount > 1 || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            isSinglePointerGesture = false
+        }
         val handled = super.dispatchTouchEvent(event)
         if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
             if (intentDirection != 0) onHorizontalEnd?.invoke(event.actionMasked == MotionEvent.ACTION_CANCEL)
             clearGesture()
+            isSinglePointerGesture = false
         }
         return handled
     }

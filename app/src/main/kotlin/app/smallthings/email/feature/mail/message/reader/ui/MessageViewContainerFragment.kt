@@ -31,6 +31,11 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.koin.core.context.GlobalContext
 import androidx.recyclerview.widget.DiffUtil
+import android.animation.ValueAnimator
+import android.provider.Settings
+import android.view.accessibility.AccessibilityManager
+import android.view.animation.DecelerateInterpolator
+import androidx.recyclerview.widget.PagerSnapHelper
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.adapter.FragmentStateAdapter
@@ -691,7 +696,51 @@ class MessageViewContainerFragment : Fragment() {
             velocityThreshold = VIEW_PAGER_SWIPE_VELOCITY_THRESHOLD,
         )
 
+        recyclerView?.let(::installDrawnPageSnap)
         return view
+    }
+
+    private var restorePageSnap: (() -> Unit)? = null
+
+    /** Keep AndroidX destination selection and scroll callbacks. A verified neighbor can finish
+     * the remaining fling at its release velocity without waiting for another body. */
+    private fun installDrawnPageSnap(list: RecyclerView) {
+        val snap = list.onFlingListener as? PagerSnapHelper ?: return
+        val interpolator = DecelerateInterpolator()
+        val listener = object : RecyclerView.OnFlingListener() {
+            override fun onFling(velocityX: Int, velocityY: Int): Boolean =
+                finishReadyFling(velocityX, velocityY) || snap.onFling(velocityX, velocityY)
+
+            private fun finishReadyFling(velocityX: Int, velocityY: Int): Boolean {
+                val pager = mountedPagerView ?: return false
+                val entries = mountedAdapter ?: return false
+                if (!isActive || replacingPages || !viewStateRestored || pager.isFakeDragging ||
+                    pager.scrollState != ViewPager2.SCROLL_STATE_DRAGGING ||
+                    (pager.parent as? TouchInterceptView)?.isSinglePointerGesture != true || velocityX == 0
+                ) return false
+                val layout = list.layoutManager ?: return false
+                val position = snap.findTargetSnapPosition(layout, velocityX, velocityY)
+                val page = entries.mailbox.pages.getOrNull(position) ?: return false
+                if (kotlin.math.abs(position - entries.mailbox.positionOf(messageReference)) != 1 ||
+                    !isReadySnapPage(page) || !ValueAnimator.areAnimatorsEnabled() ||
+                    list.context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
+                ) return false
+                val target = layout.findViewByPosition(position) ?: return false
+                val dx = snap.calculateDistanceToFinalSnap(layout, target)?.get(0) ?: return false
+                val scale = Settings.Global.getFloat(list.context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+                val duration = readerReadySnapDuration(dx, list.width, velocityX, scale) ?: return false
+                list.smoothScrollBy(dx, 0, interpolator, duration)
+                return true
+            }
+        }
+        list.onFlingListener = listener
+        restorePageSnap = { if (list.onFlingListener === listener) list.onFlingListener = snap }
+    }
+
+    private fun isReadySnapPage(page: MessageReaderPage): Boolean {
+        val row = currentReaderRow(page.reference) ?: return false
+        val child = childFragmentManager.findFragmentByTag("f${page.itemId}") as? MessageViewFragment ?: return false
+        return child.hasReadySnapFrame(row, ReaderHtmlCache.shared.currentGeneration())
     }
 
     private val pageChangeCallback = object : ViewPager2.OnPageChangeCallback() {
@@ -833,6 +882,8 @@ class MessageViewContainerFragment : Fragment() {
             onHorizontalIntent = null
             onHorizontalEnd = null
         }
+        restorePageSnap?.invoke()
+        restorePageSnap = null
         viewPager.unregisterOnPageChangeCallback(pageChangeCallback)
         viewPager.adapter = null
         mountedAdapter = null
@@ -1144,4 +1195,14 @@ private fun RecyclerView.reduceHorizontalDragSensitivity(
         },
     )
     itemTouchHelper.attachToRecyclerView(this)
+}
+
+
+/** A constant-deceleration estimate (distance = speed × time / 2) for an already moving page. */
+internal fun readerReadySnapDuration(dx: Int, width: Int, velocity: Int, animationScale: Float): Int? {
+    if (width <= 0 || kotlin.math.abs(dx.toLong()) < width / 8 || dx.toLong() * velocity <= 0 ||
+        !animationScale.isFinite() || animationScale <= 0f || animationScale > 1f
+    ) return null
+    val duration = ((2000L * dx / velocity).coerceIn(80L, 180L) * animationScale).toInt()
+    return duration.takeIf { it >= 32 }
 }

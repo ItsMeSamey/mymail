@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.ui.messageview
 
+import assertk.assertions.isEqualTo
 import android.app.Activity
 import android.content.Context
 import android.os.SystemClock
@@ -20,6 +21,22 @@ import org.junit.Test
 import org.robolectric.Robolectric
 
 class ReaderScrollGestureTest : RobolectricTest() {
+    @Test
+    fun readySnapUsesTheSameDistanceAndUserScaleInBothDirections() {
+        fun duration(dx: Int, velocity: Int, scale: Float) = readerReadySnapDuration(dx, 1000, velocity, scale)
+        assertk.assertThat(duration(400, 5000, 1f)).isEqualTo(160)
+        assertk.assertThat(duration(-400, -5000, .5f)).isEqualTo(80)
+        assertk.assertThat(duration(400, 100, .5f)).isEqualTo(90)
+        assertk.assertThat(duration(-400, -20000, .5f)).isEqualTo(40)
+        for (scale in listOf(0f, -.2f, .1f, 2f, Float.NaN)) {
+            assertk.assertThat(duration(400, 5000, scale)).isEqualTo(null)
+        }
+        assertk.assertThat(duration(100, 5000, 1f)).isEqualTo(null)
+        assertk.assertThat(duration(400, -5000, 1f)).isEqualTo(null)
+        assertk.assertThat(duration(0, 5000, 1f)).isEqualTo(null)
+        assertk.assertThat(duration(400, 0, 1f)).isEqualTo(null)
+    }
+
     @Test
     fun readerScrollViewHandlesVerticalDragsOverHeaderAndNativeBody() {
         Robolectric.buildActivity(Activity::class.java).setup().visible().use { activity ->
@@ -65,6 +82,33 @@ class ReaderScrollGestureTest : RobolectricTest() {
             assertTrue(checkNotNull(pages[1]).probes > 0)
             assertTrue(pages.filterKeys { it != 1 }.values.all { it.probes == 0 })
             event(down, MotionEvent.ACTION_CANCEL, 140) { root.dispatchTouchEvent(it) }
+        }
+    }
+
+    @Test
+    fun aSecondPointerDisablesReadySnapUntilTheNextGesture() {
+        Robolectric.buildActivity(Activity::class.java).setup().visible().use { controller ->
+            val root = controller.get().layoutInflater.inflate(R.layout.message_view_container, null) as TouchInterceptView
+            controller.get().setContentView(root)
+            val down = SystemClock.uptimeMillis()
+            event(down, MotionEvent.ACTION_DOWN, 100) { root.dispatchTouchEvent(it) }
+            assertTrue(root.isSinglePointerGesture)
+            val props = Array(2) { i -> MotionEvent.PointerProperties().apply { id = i; toolType = MotionEvent.TOOL_TYPE_FINGER } }
+            val coords = Array(2) { i -> MotionEvent.PointerCoords().apply { x = 100f + i * 50; y = 100f } }
+            for (action in listOf(MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP)) {
+                val both = MotionEvent.obtain(down, down + 10, action or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT),
+                    2, props, coords, 0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN, 0)
+                try { root.dispatchTouchEvent(both) } finally { both.recycle() }
+                assertFalse(root.isSinglePointerGesture)
+            }
+            event(down, MotionEvent.ACTION_MOVE, 120) { root.dispatchTouchEvent(it) }
+            assertFalse(root.isSinglePointerGesture)
+            event(down, MotionEvent.ACTION_CANCEL, 140) { root.dispatchTouchEvent(it) }
+            assertFalse(root.isSinglePointerGesture)
+            event(down + 100, MotionEvent.ACTION_DOWN, 140) { root.dispatchTouchEvent(it) }
+            assertTrue(root.isSinglePointerGesture)
+            event(down + 100, MotionEvent.ACTION_UP, 140) { root.dispatchTouchEvent(it) }
+            assertFalse(root.isSinglePointerGesture)
         }
     }
 
