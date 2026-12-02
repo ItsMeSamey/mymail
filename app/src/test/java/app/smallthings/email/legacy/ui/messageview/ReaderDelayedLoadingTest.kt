@@ -183,7 +183,7 @@ import org.robolectric.util.ReflectionHelpers
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @LooperMode(LooperMode.Mode.PAUSED)
 class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
-    class Host : FragmentActivity(),
+    open class Host : FragmentActivity(),
         MessageViewFragment.MessageViewFragmentListener by mock<MessageViewFragment.MessageViewFragmentListener>(),
         MessageViewContainerFragment.MessageViewContainerListener {
         val selectedPages = mutableListOf<MessageReference>()
@@ -1133,6 +1133,272 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         assertNotSame(account, replacement)
         whenever(accounts.tryGetLoadedAccount(account.id)).thenReturn(replacement)
         assertNull("An equal account object from another publication cannot claim the staged lease", adopt())
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "en-rUS-w411dp-h891dp-notnight-420dpi", instrumentedPackages = ["org.smallthingz.blitz"],
+        shadows = [org.smallthingz.blitz.PressedMessageLayout::class, org.smallthingz.blitz.PressedMessageLayout.OrdinaryWorker::class])
+    fun releasedHiddenListLeaseRendersActualLocalNoticeAndReturnsToOrigin() = exerciseSoftwareReaderWindow {
+        checkUnusedInboxStage(false)
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "en-rUS-w411dp-h891dp-notnight-420dpi", instrumentedPackages = ["org.smallthingz.blitz"],
+        shadows = [org.smallthingz.blitz.PressedMessageLayout::class, org.smallthingz.blitz.PressedMessageLayout.OrdinaryWorker::class])
+    fun changedIndexedRowCannotRetireAListStageThroughAnotherSource() = exerciseSoftwareReaderWindow {
+        checkUnusedInboxStage(true)
+    }
+
+    class PressedMessageHost : Host(), ReaderBodyPool.Owner {
+        override val readerBodyPool by lazy { ReaderBodyPool(this) }
+    }
+
+    private fun exerciseSoftwareReaderWindow(block: Session.() -> Unit) {
+        val application = org.robolectric.RuntimeEnvironment.getApplication()
+        val pm = shadowOf(application.packageManager)
+        val component = android.content.ComponentName(application, PressedMessageHost::class.java)
+        val registered = android.content.pm.ActivityInfo(pm.addActivityIfNotPresent(component))
+        val software = android.content.pm.ActivityInfo(registered).apply {
+            flags = flags and android.content.pm.ActivityInfo.FLAG_HARDWARE_ACCELERATED.inv()
+        }
+        // Activity.attach reads this test component's manifest flags before creating its window.
+        pm.addOrUpdateActivity(software)
+        try {
+            exercise(focusWindow = true, isFinishedSetup = true, activityClass = PressedMessageHost::class.java, useStartupAccounts = true) {
+                check(host.window.decorView.isAttachedToWindow && !host.window.decorView.isHardwareAccelerated) {
+                    "Synthetic software activity did not receive a software window"
+                }
+                block()
+            }
+        } finally {
+            pm.addOrUpdateActivity(registered)
+        }
+    }
+
+    private fun Session.checkUnusedInboxStage(changedRow: Boolean) {
+        val theme = app.smallthings.email.android.provider.TbThemeProvider()
+        host.setTheme(theme.appThemeResourceId)
+        host.window.decorView.context.setTheme(theme.appThemeResourceId)
+        loadKoinModules(module {
+            single<app.smallthings.email.legacy.controller.MessagingController> { mock() }
+            single<ContactPictureLoader> { mock() }
+            single<ThemeProvider> { theme }
+        })
+        val koin = org.koin.core.context.GlobalContext.get()
+        val opened = koin.get<app.smallthings.email.legacy.mailstore.LocalStoreProvider>()
+        val local = opened.getInstance(account.id)
+        val folderId = local.createLocalFolder("Swipe QA", app.smallthings.email.legacy.mail.FolderType.REGULAR)
+        val store = koin.get<app.smallthings.email.compat.legacy.mailstore.MessageStoreManager>().getMessageStore(account.id)
+        val creator = koin.get<app.smallthings.email.legacy.mailstore.SaveMessageDataCreator>()
+        val options = HtmlSettings(useDarkMode = false, useFixedWidthFont = false)
+        val settings = mock<app.smallthings.email.feature.mail.message.reader.api.html.MessageReaderHtmlSettingsProvider>()
+        whenever(settings.create()).thenReturn(options)
+        val processors = mock<app.smallthings.email.legacy.message.html.HtmlProcessorFactory>()
+        whenever(processors.create(options)).thenReturn(app.smallthings.email.compat.html.cleaner.HtmlProcessor(setOf("reader"),
+            object : app.smallthings.email.compat.html.cleaner.HtmlHeadProvider { override val headHtml = "" }))
+        val extractors = app.smallthings.email.legacy.mailstore.MessageViewInfoExtractorFactory(
+            koin.get(), processors, app.smallthings.email.legacy.UiTestCoreResourceProvider())
+        val accounts = koin.get<LegacyAccountManager>()
+        val factory = MessageLoaderHelperFactory(extractors, settings, mock(), accounts, opened)
+
+        fun saveLocal(uid: String, name: String): LocalMessage {
+            val stream = checkNotNull(javaClass.getResourceAsStream("/reader/swipe/$name.gz"))
+            val mime = java.util.zip.GZIPInputStream(stream).use { MimeMessage.parseMimeMessage(it, false) }
+            store.saveRemoteMessage(folderId, uid, creator.createSaveMessageData(mime, app.smallthings.email.legacy.mail.MessageDownloadState.FULL))
+            val folder = local.getFolder(folderId)
+            return checkNotNull(folder.getReaderMessage(uid)).also { check(folder.fetchReaderBody(it)) }
+        }
+        val originUid = "reader-qa-plain"
+        val destUid = "reader-qa-recovery-c4938e2e-c1fc-486c-959d-45ada2c5206a"
+        val originMail = saveLocal(originUid, "qa-plain.eml")
+        val destMail = saveLocal(destUid, "qa-deployment.eml")
+        val mailRows = indexedForecastRow().copy(account=account,folderId=folderId)
+        val origin = mailRows.copy(messageUid=originUid, uniqueId=43, databaseId=originMail.databaseId)
+        val target = mailRows.copy(messageUid=destUid, uniqueId=44, databaseId=destMail.databaseId)
+        val publication = MessageListInfo(listOf(target, origin), false, false, false, false)
+        val mailbox = mock<app.smallthings.email.legacy.ui.messagelist.MessageListViewModel>()
+        val published = androidx.lifecycle.MutableLiveData(publication)
+        whenever(mailbox.getMessageListLiveData()).thenReturn(published)
+        host.setContentView(R.layout.message_list)
+        val slot = host.findViewById<android.widget.ViewAnimator>(R.id.container)
+        val pane = host.findViewById<View>(R.id.message_view_container)
+        val parent = MessageViewContainerFragment.newInstance(origin.messageReference, true)
+        val pool = (host as PressedMessageHost).readerBodyPool
+        val stage = host.findViewById<FrameLayout>(R.id.reader_pressed_document_stage)
+        advance(80)
+        check(stage.isAttachedToWindow && stage.visibility == View.INVISIBLE)
+        val generation = app.smallthings.email.compat.html.cleaner.ReaderHtmlCache.shared.currentGeneration()
+        val originDocument = checkNotNull(runBlocking { factory.neighborDocument(origin.messageReference,origin.databaseId,generation) })
+        val destination = checkNotNull(runBlocking { factory.neighborDocument(target.messageReference,target.databaseId,generation) })
+        val policy = checkNotNull(originDocument.imagePolicy)
+        val destPolicy = checkNotNull(destination.imagePolicy)
+        check(destination.bodyStamp != null && !destPolicy.hasExternalImages && "Deployment is ready" in destination.html)
+        runBlocking { whenever(loaderFactory.neighborDocument(target.messageReference,target.databaseId,generation)).thenReturn(destination) }
+        whenever(loaderFactory.currentPressedAccount(destPolicy)).thenReturn(account)
+        val config = mock<WebViewConfigProvider>()
+        whenever(config.createForMessageView()).thenReturn(app.smallthings.email.legacy.view.WebViewConfig(false,false,100))
+        whenever(loaderFactory.currentPressedAccount(policy)).thenReturn(account)
+        val press = PressedReaderDocument(pool,origin,generation)
+        pool.warm()
+        press.stage(stage,stage.width,stage.height,originDocument.html,policy,config)
+        val held = stage.getChildAt(0) as NativeMessageBodyView
+        check(press.hasLease && pool.pressedDocument === press && !held.isShown)
+        val initial = app.smallthings.email.legacy.ui.message.LocalMessageLoader.InitialRead(generation) { originMail }
+        whenever(loaderFactory.selectedReaderRead(eq(origin.messageReference), eq(generation), any(), anyOrNull(), any()))
+            .thenReturn(initial)
+        // Home establishes the selected preparation before transferring the press; otherwise initial page publication retires it.
+        parent.startSelectedMessageLoad(origin.messageReference, kotlinx.coroutines.CompletableDeferred(generation))
+        parent.holdPressedRenderer(press)
+        parent.setViewModel(mailbox)
+        val manager = host.supportFragmentManager
+        val backEntry = "pressed-message"
+        manager.beginTransaction().replace(pane.id, parent)
+            .setMaxLifecycle(parent, Lifecycle.State.STARTED)
+            .addToBackStack(backEntry).commit()
+        manager.executePendingTransactions()
+        parent.isActive = true
+        slot.displayedChild = 1
+        advance(80)
+        val checked = ReflectionHelpers.getField<Set<NativeMessageBodyView>>(pool, "checkedOut")
+        fun showOrigin(): NativeMessageBodyView {
+            val page = parent.childFragmentManager.fragments.filterIsInstance<MessageViewFragment>().single { it.messageReference == origin.messageReference }
+            check(!page.isResumed)
+            val callback = ReflectionHelpers.getField<MessageLoaderHelper.MessageLoaderCallbacks>(page, "messageLoaderCallbacks")
+            callback.onMessageDataLoadFinished(originMail)
+            val info = extractors.create(options).forHtmlDisplayOnly().extractMessageForView(originMail, null, false)
+            check(info.text == originDocument.html)
+            callback.onMessageViewInfoLoadFinished(info)
+            // Both genuine loader callbacks completed at STARTED. The selected page resumes afterwards.
+            manager.beginTransaction().setMaxLifecycle(parent, Lifecycle.State.RESUMED).commitNow()
+            val root = page.requireView() as ViewGroup
+            val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(12)
+            while (System.nanoTime() < end) {
+                advance(32)
+                val body = root.findViewById<NativeMessageBodyView>(R.id.message_content)
+                if (body != null && body.isShown && body.descendants.filterIsInstance<TextView>().any {
+                        "The first paragraph" in it.text.toString() && it.width > 0 && it.getGlobalVisibleRect(Rect())
+                    }) return body
+                Thread.sleep(3)
+            }
+            error("Selected body did not produce its text")
+        }
+        try {
+            val current = showOrigin()
+            val currentPage = checkNotNull(parent.readerForMcpFormat())
+            val root = currentPage.requireView() as ViewGroup
+            val label = current.descendants.filterIsInstance<TextView>().first { "The first paragraph" in it.text }
+            val selection = android.os.Bundle().apply {
+                putInt(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
+                putInt(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, 3)
+            }
+            val scroll = root.findViewById<View>(R.id.message_scrollview)
+            check(current !== held && stage.getChildAt(0) === held && pool.pressedDocument === press && parent.pressedRenderer === press)
+            check(checked.size == 2 && held in checked && current in checked && !pool.hasReady && !pool.canWarmForSwipe)
+            val decor = host.window.decorView
+            // The activity fixture pauses Choreographer. Render the attached window and drain its posted frame completion.
+            repeat(3) {
+                if (!currentPage.bodyPresented) {
+                    decor.invalidate()
+                    advance(32)
+                }
+                if (!currentPage.bodyPresented && !current.isHardwareAccelerated) {
+                    val observer = decor.viewTreeObserver
+                    if (!observer.dispatchOnPreDraw()) {
+                        val bitmap = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+                        try {
+                            observer.dispatchOnDraw()
+                            decor.draw(Canvas(bitmap))
+                        } finally {
+                            bitmap.recycle()
+                        }
+                        advance(32)
+                    }
+                }
+            }
+            check(currentPage.bodyPresented && label.isShown && label.getGlobalVisibleRect(Rect()))
+            var adjacent: MessageViewFragment? = null
+            fun attachedAdjacent(): MessageViewFragment? =
+                parent.childFragmentManager.fragments.filterIsInstance<MessageViewFragment>().singleOrNull {
+                    val window = it.view
+                    it.messageReference == target.messageReference && window != null && window.isAttachedToWindow &&
+                        window.isLaidOut && !window.isLayoutRequested && window.width > 0 && window.height > 0
+                }
+            // Initial selected-body presentation requests offscreenPageLimit=1. Let its RecyclerView perform that layout.
+            if (changedRow) {
+                published.value = MessageListInfo(listOf(target, origin.copy(databaseId = origin.databaseId + 101)), false, false, false, false)
+            }
+            advance(48)
+            for (frame in 1..12) {
+                adjacent = attachedAdjacent()
+                if (adjacent != null) break
+                advance(16)
+            }
+            val dest = checkNotNull(adjacent) { "The pager never laid out its adjacent destination" }
+            fun hiddenLeaseAvailable() = current !== held && stage.childCount == 1 && stage.getChildAt(0) === held &&
+                !held.isShown && pool.pressedDocument === press && parent.pressedRenderer === press &&
+                checked.size == 2 && held in checked && current in checked && !pool.hasReady && !pool.canWarmForSwipe
+            fun ownsOrigin() = parent.readerForMcpFormat() === currentPage && currentPage.bodyPresented &&
+                label.isAttachedToWindow && label.isShown && label.getGlobalVisibleRect(Rect()) && current.parent != null
+            check(ownsOrigin() && hiddenLeaseAvailable() && !dest.readerLoadStarted && !dest.requireView().hasFocus())
+            val observed = checkNotNull(published.value).messageListItems.single { it.messageReference == origin.messageReference }
+            check(observed.account === origin.account && observed.databaseId == (if (changedRow) origin.databaseId + 101 else origin.databaseId))
+            check(label.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_SELECTION, selection))
+            val oldScroll = scroll.scrollY
+            val receiver = parent.requireView() as ViewGroup
+            val t = SystemClock.uptimeMillis()
+            val x = receiver.width * .25f
+            val y = receiver.height * .5f
+            fun pointer(action: Int, dx: Float) {
+                val event = android.view.MotionEvent.obtain(t, SystemClock.uptimeMillis(), action, x + dx, y, 0)
+                event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+                try { receiver.dispatchTouchEvent(event) } finally { event.recycle() }
+            }
+            repeat(2) { attempt ->
+                check(ownsOrigin() && attachedAdjacent() === dest && !dest.readerLoadStarted && (attempt != 0 || hiddenLeaseAvailable()))
+                check(label.selectionStart == 0 && label.selectionEnd == 3 && scroll.scrollY == oldScroll)
+                pointer(android.view.MotionEvent.ACTION_DOWN, 0f)
+                advance(16)
+                pointer(android.view.MotionEvent.ACTION_MOVE, receiver.width * .17f)
+                check(parent.isSwipeTarget(target.messageReference) && !dest.readerLoadStarted)
+                if (changedRow) {
+                    assertThat(held in checked && parent.pressedRenderer === press && stage.getChildAt(0) === held).isTrue()
+                } else {
+                    assertThat(parent.pressedRenderer == null && pool.pressedDocument == null && stage.childCount == 0).isTrue()
+                    val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(12)
+                    fun hasActualNotice() = held.committedPreview != null && held.isAttachedToWindow && held.isShown &&
+                        (dest.requireView() as ViewGroup).descendants.any { it === held } &&
+                        held.descendants.filterIsInstance<TextView>().any { it.isLaidOut && it.width > 0 && "Deployment is ready" in it.text }
+                    while (!hasActualNotice() && System.nanoTime() < end) {
+                        advance(16)
+                        Thread.sleep(3)
+                    }
+                    assertThat(hasActualNotice() && held in checked && !dest.readerLoadStarted).isTrue()
+                    assertThat(checkNotNull(local.getFolder(folderId).getMessage(destUid)).isSet(Flag.SEEN)).isFalse()
+                }
+                assertThat(current in checked && checked.size <= 2).isTrue()
+                // Crossing the DOWN position reverses intent. The opposite neighbor is absent in this two-row mailbox.
+                if (attempt == 1) {
+                    pointer(android.view.MotionEvent.ACTION_MOVE, -receiver.width * .15f)
+                    assertThat(parent.isSwipeTarget(target.messageReference)).isFalse()
+                }
+                pointer(android.view.MotionEvent.ACTION_CANCEL, 0f)
+                advance(32)
+                assertThat(parent.isSwipeTarget(target.messageReference)).isFalse()
+                assertThat(label.isAttachedToWindow && label.isShown && current.parent != null && currentPage === parent.readerForMcpFormat()).isTrue()
+                assertThat(label.selectionStart).isEqualTo(0)
+                assertThat(label.selectionEnd).isEqualTo(3)
+                assertThat(scroll.scrollY).isEqualTo(oldScroll)
+            }
+            host.onBackPressedDispatcher.onBackPressed()
+            manager.executePendingTransactions()
+            advance(32)
+            assertThat(parent.isAdded).isFalse()
+            assertThat(stage.childCount).isEqualTo(0)
+            assertThat(pool.pressedDocument == null && !held.isAttachedToWindow && !current.isAttachedToWindow).isTrue()
+        } finally {
+            if (parent.isAdded) manager.popBackStackImmediate(backEntry, androidx.fragment.app.FragmentManager.POP_BACK_STACK_INCLUSIVE)
+            pool.close()
+        }
     }
 
     private fun Session.indexedForecastRow() = MessageListItem(account = account, subject = "Old", threadCount = 1,
@@ -6655,11 +6921,13 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         contactRepository: ContactRepository? = null,
         showPictures: ShowPictures = ShowPictures.NEVER,
         isFinishedSetup: Boolean = false,
+        useStartupAccounts: Boolean = false,
+        activityClass: Class<out Host> = Host::class.java,
         testBody: Session.() -> Unit,
     ) {
         val loader = mock<MessageLoaderHelper>()
         val factory = mock<MessageLoaderHelperFactory>()
-        val accounts = mock<LegacyAccountManager>()
+        val accounts: LegacyAccountManager = if (useStartupAccounts) org.koin.core.context.GlobalContext.get().get() else mock()
         val account = UiFakeLegacyAccount.create().copy(showPictures = showPictures, isFinishedSetup = isFinishedSetup)
         val readerModel = FixtureReaderViewModel()
         val reference = MessageReference(account.id, 9L, "reader-loading-fixture")
@@ -6692,7 +6960,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         try {
             ShadowChoreographer.setPaused(true)
             ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
-            Robolectric.buildActivity(Host::class.java).setup().visible().use { controller ->
+            Robolectric.buildActivity(activityClass).setup().visible().use { controller ->
                 val host = controller.get()
                 val reader = MessageViewFragment.newInstance(reference, false)
                 if (withRetainedPages) {
@@ -6734,7 +7002,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
     }
 
     private class Session(
-        val activityController: org.robolectric.android.controller.ActivityController<Host>,
+        val activityController: org.robolectric.android.controller.ActivityController<out Host>,
         val reader: MessageViewFragment,
         private val loader: MessageLoaderHelper,
         val loaderFactory: MessageLoaderHelperFactory,

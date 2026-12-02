@@ -678,6 +678,15 @@ class MessageViewContainerFragment : Fragment() {
             keepSwipeTarget(null)
             return
         }
+        pressedRenderer?.let { press ->
+            if (press.reference == messageReference && messageViewFragment?.bodyPresented == true) {
+                val source = currentMessageList?.let { list ->
+                    list.messageListItems.getOrNull(list.readerMailbox.positionOf(messageReference))
+                }
+                val stage = activity?.findViewById<View>(R.id.reader_pressed_document_stage)
+                if (source != null && press.isUnusedListStage(source, stage)) releasePressedRenderer(press)
+            }
+        }
         keepSwipeTarget(page.reference)
         val prediction = takeIdleNextPage()
         if (prediction != null && !prediction.claimIdleNextPreview(page.reference) { readyForIdleNext(allowGesture = true) }) {

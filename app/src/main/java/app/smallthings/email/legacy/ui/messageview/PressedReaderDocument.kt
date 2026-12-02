@@ -118,6 +118,14 @@ internal class PressedReaderDocument(
         }
     }
 
+    // A plain list-stage lease has no user state after another renderer has presented this row.
+    // A staged early reader parent may already own selection and scroll; only the invisible list stage qualifies.
+    fun isUnusedListStage(current: MessageListItem, stage: View?): Boolean =
+        stage != null && stage.visibility == View.INVISIBLE && !closed && earlyBody == null &&
+            renderer?.parent === stage && pool.pressedDocument === this && pool.pressEpoch == poolEpoch &&
+            current.account === row.account && current.messageReference == reference && current.databaseId == row.databaseId &&
+            !current.isMessageEncrypted && !current.hasAttachments && generation == ReaderHtmlCache.shared.currentGeneration()
+
     private fun sameRoute(message: LocalMessage) = message.accountId == reference.accountId &&
         message.folder.databaseId == reference.folderId && message.uid == reference.uid
 
