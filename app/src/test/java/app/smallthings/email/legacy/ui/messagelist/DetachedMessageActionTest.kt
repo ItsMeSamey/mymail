@@ -12,7 +12,6 @@ import app.smallthings.email.core.android.testing.RobolectricTest
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.legacy.controller.MessagingControllerWrapper
 import app.smallthings.email.android.R
-import app.smallthings.email.legacy.ui.messagelist.MessageListFragmentBridgeContract.MessageListFragmentListener
 import java.lang.reflect.InvocationTargetException
 import org.junit.After
 import org.junit.Assert.assertEquals

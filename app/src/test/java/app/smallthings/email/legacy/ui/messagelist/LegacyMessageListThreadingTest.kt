@@ -153,7 +153,7 @@ class LegacyMessageListThreadingTest : RobolectricTest() {
         initiallyThreaded: Boolean = false,
     ): LegacyMessageListFragment {
         val search = LocalMessageSearch().apply { addAccountId(accountId) }
-        return LegacyMessageListFragment.Factory.newInstance(
+        return LegacyMessageListFragment.newInstance(
             search = search,
             isThreadDisplay = isThreadDisplay,
             threadedList = initiallyThreaded,

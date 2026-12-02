@@ -8,9 +8,7 @@ import app.smallthings.email.core.preference.display.inboxSettings.DisplayInboxS
 import app.smallthings.email.core.preference.display.visualSettings.message.list.DisplayMessageListSettingKey
 import app.smallthings.email.core.preference.getPreferenceScope
 import app.smallthings.email.core.preference.interaction.InteractionSettingKey
-import app.smallthings.email.core.preference.storage.StorageEditor
 import app.smallthings.email.core.preference.storage.StorageProvider
-import app.smallthings.email.feature.account.storage.legacy.LegacyAccountStorageHandler
 import app.smallthings.email.legacy.logging.Log
 
 private const val TAG = "GeneralSettingsWriter"
@@ -65,30 +63,4 @@ internal fun globalSettingStorageKey(backupKey: String): String = when (backupKe
     "threadedView" -> DisplayInboxSettingKey.ThreadViewEnabled.value
     "useBackgroundAsUnreadIndicator" -> DisplayMessageListSettingKey.UseBackgroundAsUnreadIndicator.value
     else -> backupKey
-}
-
-/**
- * Write to a [StorageEditor] while logging what is written if debug logging is enabled.
- */
-internal fun StorageEditor.putStringWithLogging(
-    key: String,
-    value: String?,
-    isDebugLoggingEnabled: Boolean,
-    isSensitiveDebugLoggingEnabled: Boolean,
-) {
-    if (isDebugLoggingEnabled) {
-        var outputValue = value
-        if (!isSensitiveDebugLoggingEnabled &&
-            (
-                key.endsWith("." + LegacyAccountStorageHandler.OUTGOING_SERVER_SETTINGS_KEY) ||
-                    key.endsWith("." + LegacyAccountStorageHandler.INCOMING_SERVER_SETTINGS_KEY)
-                )
-        ) {
-            outputValue = "*sensitive*"
-        }
-
-        Log.v(TAG, "Setting %s=%s", key, outputValue)
-    }
-
-    putString(key, value)
 }

@@ -146,8 +146,6 @@ class AccountSettingsWriterTest : LegacyMailRobolectricTest() {
             importedAccountPublisher = publisherFor(accountManager, FailingCommitStorageProvider(get())),
             localFoldersCreator = get(),
             clock = get(),
-            generalSettingsManager = get(),
-            serverSettingsDtoSerializer = get(),
             avatarImageRepository = get(),
             context = get(),
         )
@@ -386,8 +384,6 @@ class AccountSettingsWriterTest : LegacyMailRobolectricTest() {
         importedAccountPublisher = publisher,
         localFoldersCreator = localFoldersCreator,
         clock = get(),
-        generalSettingsManager = get(),
-        serverSettingsDtoSerializer = get(),
         avatarImageRepository = images,
         context = get(),
         activateServices = activateServices,

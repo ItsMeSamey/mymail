@@ -31,7 +31,6 @@ import android.view.ViewGroup
 import android.widget.Toast
 import android.widget.FrameLayout
 import androidx.activity.result.ActivityResultLauncher
-import androidx.annotation.Discouraged
 import androidx.annotation.StringRes
 import androidx.appcompat.view.ActionMode
 import app.smallthings.email.legacy.ui.base.toolbar.NativeSearchView
@@ -48,7 +47,6 @@ import androidx.core.view.setPadding
 import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePadding
 import androidx.fragment.app.Fragment
-import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.setFragmentResultListener
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.Observer
@@ -85,8 +83,7 @@ import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.choosefolder.ChooseFolderActivity
 import app.smallthings.email.legacy.ui.choosefolder.ChooseFolderResultContract
 import app.smallthings.email.legacy.ui.helper.RelativeDateTimeFormatter
-import app.smallthings.email.legacy.ui.messagelist.MessageListFragmentBridgeContract.MessageListFragmentListener
-import app.smallthings.email.legacy.ui.messagelist.MessageListFragmentBridgeContract.MessageListFragmentListener.Companion.MAX_PROGRESS
+import app.smallthings.email.legacy.ui.messagelist.MessageListFragmentListener.Companion.MAX_PROGRESS
 import app.smallthings.email.legacy.ui.messagelist.debug.AuthDebugActions
 import app.smallthings.email.feature.mail.message.list.ui.component.organism.NativeMessageItemView
 import app.smallthings.email.legacy.ui.messagelist.item.NativeMessageViewHolder
@@ -156,21 +153,14 @@ private const val TAG = "BaseMessageListFragment"
     "ReturnCount",
     "ForbiddenComment",
 )
-@Discouraged(
-    message = "This class is in maintenance mode. DO NOT introduce any new features in this class. " +
-        "Only bugfixes are allowed. New features must be introduced in the new MessageListFragment, " +
-        "following the MVI principle.",
-)
 open class LegacyMessageListFragment :
     Fragment(),
-    MessageListFragmentBridgeContract,
     ConfirmationDialogFragmentListener,
     MessageListItemActionListener,
     ErrorNotificationsDialogFragmentActionListener {
     val logTag: String = TAG
-    override val fragmentActivity: FragmentActivity? get() = activity
 
-    override val legacyViewModel: MessageListViewModel by viewModel()
+    val legacyViewModel: MessageListViewModel by viewModel()
 
     private val generalSettingsManager: GeneralSettingsManager by inject()
     private val featureThemeProvider: FeatureThemeProvider by inject()
@@ -269,7 +259,7 @@ open class LegacyMessageListFragment :
     private var rememberedSelected: Set<Long>? = null
     private var lastMessageClick = 0L
 
-    final override lateinit var localSearch: LocalMessageSearch
+    lateinit var localSearch: LocalMessageSearch
         private set
     var isSingleAccountMode = false
         private set
@@ -301,7 +291,7 @@ open class LegacyMessageListFragment :
      * the toolbar. When inactive, the fragment won't add its actions to the toolbar, even it is still visible, e.g. as
      * part of an animation.
      */
-    override var isActive: Boolean = false
+    var isActive: Boolean = false
         set(value) {
             field = value
             if (!value) clearPressedDocument()
@@ -310,15 +300,15 @@ open class LegacyMessageListFragment :
             maybeHideFloatingActionButton()
         }
 
-    override fun isSearchViewCollapsed(): Boolean {
+    fun isSearchViewCollapsed(): Boolean {
         return searchView?.isIconified != false
     }
 
-    override fun expandSearchView() {
+    fun expandSearchView() {
         searchView?.isIconified = false
     }
 
-    override val isShowAccountIndicator: Boolean
+    val isShowAccountIndicator: Boolean
         get() = isUnifiedFoldersView || !isSingleAccountMode
 
     override fun onAttach(context: Context) {
@@ -771,7 +761,7 @@ open class LegacyMessageListFragment :
         legacyViewModel.loadMessageList(config, forceUpdate)
     }
 
-    override fun folderLoading(folderId: Long, loading: Boolean) {
+    fun folderLoading(folderId: Long, loading: Boolean) {
         currentFolder?.let {
             if (it.databaseId == folderId) {
                 it.loading = loading
@@ -780,7 +770,7 @@ open class LegacyMessageListFragment :
         }
     }
 
-    override fun updateTitle() {
+    fun updateTitle() {
         if (error != null) {
             fragmentListener.setMessageListTitle(getString(R.string.message_list_error_title))
             return
@@ -828,7 +818,7 @@ open class LegacyMessageListFragment :
         fragmentListener.setMessageListTitle(title, subtitle)
     }
 
-    override fun progress(progress: Boolean) {
+    fun progress(progress: Boolean) {
         if (!progress) {
             if (!homeRefreshInProgress) swipeRefreshLayout?.isRefreshing = false
 
@@ -945,9 +935,9 @@ open class LegacyMessageListFragment :
         heldPressCancellation = null
     }
 
-    override fun ownsPressedDocument(reference: MessageReference): Boolean = pressedDocument?.first == reference
+    fun ownsPressedDocument(reference: MessageReference): Boolean = pressedDocument?.first == reference
 
-    override fun takePressedDocument(reference: MessageReference): Deferred<Long?>? {
+    fun takePressedDocument(reference: MessageReference): Deferred<Long?>? {
         val pending = pressedDocument ?: return null
         if (pending.first != reference) {
             clearPressedDocument()
@@ -957,7 +947,7 @@ open class LegacyMessageListFragment :
         return pending.second
     }
 
-    override fun retirePressedRenderer() {
+    fun retirePressedRenderer() {
         heldPressCancellation = null
         pressedRenderer?.close()
         pressedRenderer = null
@@ -965,7 +955,7 @@ open class LegacyMessageListFragment :
 
 
 
-    override fun transferPressedRenderer(reference: MessageReference, target: MessageViewContainerFragment) {
+    fun transferPressedRenderer(reference: MessageReference, target: MessageViewContainerFragment) {
         heldPressCancellation = null
         val press = pressedRenderer ?: return
         pressedRenderer = null
@@ -1078,7 +1068,7 @@ open class LegacyMessageListFragment :
         fragmentListener.goBack()
     }
 
-    override fun onCompose() {
+    fun onCompose() {
         if (!isSingleAccountMode) {
             fragmentListener.onCompose(null)
         } else {
@@ -1167,7 +1157,7 @@ open class LegacyMessageListFragment :
         loadMessageList()
     }
 
-    override fun onCycleSort() {
+    fun onCycleSort() {
         val sortTypes = SortType.entries
         val currentIndex = sortTypes.indexOf(sortType)
         val newIndex = if (currentIndex == sortTypes.lastIndex) 0 else currentIndex + 1
@@ -1384,7 +1374,7 @@ open class LegacyMessageListFragment :
         menu.findItem(R.id.debug_feature_flags).isVisible = true
     }
 
-    override fun collapseSearchView() {
+    fun collapseSearchView() {
         searchView?.let { searchView ->
             searchView.setQuery(null, false)
             searchView.isIconified = true
@@ -1600,7 +1590,7 @@ open class LegacyMessageListFragment :
         updateFooterText(footerText)
     }
 
-    override fun updateFooterText(text: String?) {
+    fun updateFooterText(text: String?) {
         adapter.updateFooter(text)
     }
 
@@ -2084,7 +2074,7 @@ open class LegacyMessageListFragment :
         fragmentListener.openMessage(messageReference)
     }
 
-    override fun onReverseSort() {
+    fun onReverseSort() {
         changeSort(sortType)
     }
 
@@ -2105,43 +2095,43 @@ open class LegacyMessageListFragment :
     private val selectedMessagesCount
         get() = adapter.selectedCount
 
-    override fun onDelete() {
+    fun onDelete() {
         selectedMessage?.let { message ->
             onDelete(listOf(message), selectedMessagesCount)
         }
     }
 
-    override fun toggleMessageSelect() {
+    fun toggleMessageSelect() {
         selectedMessageListItem?.let { messageListItem ->
             toggleMessageSelect(messageListItem)
         }
     }
 
-    override fun onToggleFlagged() {
+    fun onToggleFlagged() {
         selectedMessageListItem?.let { messageListItem ->
             setFlag(messageListItem, Flag.FLAGGED, !messageListItem.isStarred)
         }
     }
 
-    override fun onToggleRead() {
+    fun onToggleRead() {
         selectedMessageListItem?.let { messageListItem ->
             setFlag(messageListItem, Flag.SEEN, !messageListItem.isRead)
         }
     }
 
-    override fun onMove() {
+    fun onMove() {
         selectedMessage?.let { message ->
             onMove(message)
         }
     }
 
-    override fun onArchive() {
+    fun onArchive() {
         selectedMessage?.let { message ->
             onArchive(message)
         }
     }
 
-    override fun onCopy() {
+    fun onCopy() {
         selectedMessage?.let { message ->
             onCopy(message)
         }
@@ -2338,16 +2328,16 @@ open class LegacyMessageListFragment :
         actionMode?.invalidate()
     }
 
-    override fun finishActionMode() {
+    fun finishActionMode() {
         actionMode?.finish()
     }
 
-    override fun remoteSearchFinished() {
+    fun remoteSearchFinished() {
         remoteSearchFuture = null
         legacyViewModel.getMessageListLiveData().value?.let(::updateEmptyState)
     }
 
-    override fun setActiveMessage(messageReference: MessageReference?) {
+    fun setActiveMessage(messageReference: MessageReference?) {
         activeMessage = messageReference
 
         rememberSortOverride(messageReference)
@@ -2367,7 +2357,7 @@ open class LegacyMessageListFragment :
         }
     }
 
-    override fun onFullyActive() {
+    fun onFullyActive() {
         maybeShowFloatingActionButton()
         val origin = keyboardReaderOrigin ?: return
         keyboardReaderOrigin = null
@@ -2972,12 +2962,12 @@ open class LegacyMessageListFragment :
         FolderNotFound(R.string.message_list_error_folder_not_found),
     }
 
-    object Factory : MessageListFragmentBridgeContract.Factory {
-        override fun newInstance(
+    companion object {
+        fun newInstance(
             search: LocalMessageSearch,
             isThreadDisplay: Boolean,
             threadedList: Boolean,
-            allowThreading: Boolean,
+            allowThreading: Boolean = !isThreadDisplay,
         ): LegacyMessageListFragment {
             val searchBytes = LocalMessageSearchSerializer.serialize(search)
 
@@ -2990,25 +2980,23 @@ open class LegacyMessageListFragment :
                 }
             }
         }
-    }
 
-    companion object {
-        protected const val ARG_SEARCH = "searchObject"
-        protected const val ARG_THREADED_LIST = "showingThreadedList"
+        private const val ARG_SEARCH = "searchObject"
+        private const val ARG_THREADED_LIST = "showingThreadedList"
         private const val ARG_ALLOW_THREADING = "allowThreading"
-        protected const val ARG_IS_THREAD_DISPLAY = "isThreadedDisplay"
+        private const val ARG_IS_THREAD_DISPLAY = "isThreadedDisplay"
 
-        protected const val STATE_SELECTED_MESSAGES = "selectedMessages"
+        private const val STATE_SELECTED_MESSAGES = "selectedMessages"
         private const val ARG_EMPTY_SCOPE = "emptyMailboxScope"
         private const val ARG_EMPTY_ACCOUNT = "emptyAccount"
         private const val ARG_EMPTY_FOLDER = "emptyFolder"
         private const val ARG_EMPTY_SERVER_ID = "emptyServerId"
-        protected const val STATE_ACTIVE_MESSAGES = "activeMessages"
+        private const val STATE_ACTIVE_MESSAGES = "activeMessages"
         private const val STATE_ACTION_THREADED = "activeMessagesThreaded"
         private const val STATE_SELECTION_THREADED = "selectedMessagesThreaded"
-        protected const val STATE_ACTIVE_MESSAGE = "activeMessage"
-        protected const val STATE_REMOTE_SEARCH_PERFORMED = "remoteSearchPerformed"
-        protected const val STATE_SEARCH_VIEW_QUERY = "searchViewQuery"
-        protected const val STATE_SEARCH_VIEW_ICONIFIED = "searchViewIconified"
+        private const val STATE_ACTIVE_MESSAGE = "activeMessage"
+        private const val STATE_REMOTE_SEARCH_PERFORMED = "remoteSearchPerformed"
+        private const val STATE_SEARCH_VIEW_QUERY = "searchViewQuery"
+        private const val STATE_SEARCH_VIEW_ICONIFIED = "searchViewIconified"
     }
 }

@@ -7,8 +7,6 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.TreeMap;
 
-import app.smallthings.email.legacy.CoreResourceProvider;
-import app.smallthings.email.compat.legacy.di.DI;
 import app.smallthings.email.legacy.EmailAddressValidator;
 import app.smallthings.email.legacy.preferences.Settings.BooleanSetting;
 import app.smallthings.email.legacy.preferences.Settings.InvalidSettingValueException;
@@ -52,10 +50,6 @@ class IdentitySettingsDescriptions {
 
     static Map<String, Object> validate(int version, Map<String, String> importedSettings, boolean useDefaultValues) {
         return Settings.validate(version, SETTINGS, importedSettings, useDefaultValues);
-    }
-
-    public static Map<String, String> convert(Map<String, Object> settings) {
-        return Settings.convert(settings, SETTINGS);
     }
 
     static boolean isEmailAddressValid(String email) {

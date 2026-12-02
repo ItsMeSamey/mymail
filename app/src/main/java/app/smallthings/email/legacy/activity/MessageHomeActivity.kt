@@ -26,7 +26,6 @@ import androidx.annotation.VisibleForTesting
 import androidx.appcompat.app.ActionBar
 import androidx.appcompat.view.ActionMode
 import androidx.core.view.isGone
-import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
 import androidx.fragment.app.commit
 import androidx.fragment.app.commitNow
@@ -54,8 +53,8 @@ import app.smallthings.email.android.BuildConfig
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.base.BaseActivity
 import app.smallthings.email.legacy.ui.messagelist.DefaultFolderProvider
-import app.smallthings.email.legacy.ui.messagelist.MessageListFragmentBridgeContract
-import app.smallthings.email.legacy.ui.messagelist.MessageListFragmentBridgeContract.MessageListFragmentListener
+import app.smallthings.email.legacy.ui.messagelist.LegacyMessageListFragment
+import app.smallthings.email.legacy.ui.messagelist.MessageListFragmentListener
 import app.smallthings.email.legacy.ui.messagelist.MessageListItem
 import app.smallthings.email.legacy.ui.messageview.MessageViewContainerFragment
 import app.smallthings.email.legacy.ui.messageview.MessageViewFragment
@@ -106,7 +105,7 @@ private const val TAG = "MainActivity"
  * "View Message" notification.
  *
  * `MainActivity` manages the overall layout, including the navigation drawer and the main content area,
- * which currently displays either a [MessageListFragmentBridgeContract] or a [MessageViewContainerFragment].
+ * which currently displays either a [LegacyMessageListFragment] or a [MessageViewContainerFragment].
  * It orchestrates the interactions between these fragments and handles the back stack. The responsibilities for
  * managing the action bar, search functionality, and single-pane/split-view layout logic are currently handled
  * here but are intended to be refactored into more dedicated components over time.
@@ -136,8 +135,7 @@ open class MessageHomeActivity :
     private var navigationDrawer: DropDownDrawer? = null
     private var progressBar: ProgressBar? = null
     private var messageViewPlaceHolder: PlaceholderFragment? = null
-    private val messageListFragmentFactory: MessageListFragmentBridgeContract.Factory by inject()
-    private var messageListFragment: MessageListFragmentBridgeContract? = null
+    private var messageListFragment: LegacyMessageListFragment? = null
     private var messageViewContainerFragment: MessageViewContainerFragment? = null
     private var account: LegacyAccount? = null
     private var search: LocalMessageSearch? = null
@@ -360,7 +358,7 @@ open class MessageHomeActivity :
         val fragmentManager = supportFragmentManager
         messageListFragment = fragmentManager.findFragmentById(
             R.id.message_list_container,
-        ) as? MessageListFragmentBridgeContract
+        ) as? LegacyMessageListFragment
         messageViewContainerFragment =
             fragmentManager.findFragmentByTag(FRAGMENT_TAG_MESSAGE_VIEW_CONTAINER) as? MessageViewContainerFragment
 
@@ -376,7 +374,7 @@ open class MessageHomeActivity :
         val hasMessageListFragment = messageListFragment != null
         if (!hasMessageListFragment) {
             val fragmentTransaction = fragmentManager.beginTransaction()
-            val messageListFragment = messageListFragmentFactory.newInstance(
+            val messageListFragment = LegacyMessageListFragment.newInstance(
                 search = search!!,
                 isThreadDisplay = false,
                 threadedList = generalSettingsManager.getConfig()
@@ -385,7 +383,7 @@ open class MessageHomeActivity :
                     .isThreadedViewEnabled,
                 allowThreading = !noThreading,
             )
-            fragmentTransaction.add(R.id.message_list_container, messageListFragment as Fragment)
+            fragmentTransaction.add(R.id.message_list_container, messageListFragment)
             fragmentTransaction.commitNow()
 
             this.messageListFragment = messageListFragment
@@ -793,7 +791,7 @@ open class MessageHomeActivity :
     }
 
     private fun currentWarmupList(): RecyclerView? =
-        (messageListFragment as? Fragment)?.view?.findViewById<RecyclerView>(R.id.message_list)
+        messageListFragment?.view?.findViewById<RecyclerView>(R.id.message_list)
 
     private fun canWarmReader(): Boolean {
         // The inbox may be idle while a retained reader is rendering in the other pane.
@@ -1040,13 +1038,13 @@ open class MessageHomeActivity :
         }
 
         val openFolderTransaction = fragmentManager.beginTransaction().withRouteMotion()
-        val messageListFragment = messageListFragmentFactory.newInstance(
+        val messageListFragment = LegacyMessageListFragment.newInstance(
             search = search,
             isThreadDisplay = false,
             threadedList = generalSettingsManager.getConfig().display.inboxSettings.isThreadedViewEnabled,
             allowThreading = true,
         )
-        openFolderTransaction.replace(R.id.message_list_container, messageListFragment as Fragment)
+        openFolderTransaction.replace(R.id.message_list_container, messageListFragment)
 
         this.messageListFragment = messageListFragment
         openFolderTransaction.commit()
@@ -1412,13 +1410,13 @@ open class MessageHomeActivity :
         }
     }
 
-    private fun addMessageListFragment(fragment: MessageListFragmentBridgeContract) {
+    private fun addMessageListFragment(fragment: LegacyMessageListFragment) {
         inboxThemes.clear()
         messageListFragment?.isActive = false
 
         supportFragmentManager.commit {
             withRouteMotion()
-            replace(R.id.message_list_container, fragment as Fragment)
+            replace(R.id.message_list_container, fragment)
 
             setReorderingAllowed(true)
 
@@ -1484,7 +1482,7 @@ open class MessageHomeActivity :
 
         initializeFromLocalSearch(tmpSearch)
 
-        val fragment = messageListFragmentFactory.newInstance(
+        val fragment = LegacyMessageListFragment.newInstance(
             search = tmpSearch,
             isThreadDisplay = true,
             threadedList = false,
@@ -1523,7 +1521,7 @@ open class MessageHomeActivity :
 
     private fun removeMessageListFragment() {
         val fragmentTransaction = supportFragmentManager.beginTransaction()
-        fragmentTransaction.remove(messageListFragment!! as Fragment)
+        fragmentTransaction.remove(messageListFragment!!)
         messageListFragment = null
         fragmentTransaction.commit()
     }
@@ -1727,7 +1725,7 @@ open class MessageHomeActivity :
         }
     }
 
-    private fun MessageListFragmentBridgeContract.setFullyActive() {
+    private fun LegacyMessageListFragment.setFullyActive() {
         isActive = true
         onFullyActive()
     }

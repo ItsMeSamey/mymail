@@ -22,8 +22,6 @@ class SettingsImporterPrivacyInitializationTest : LegacyMailRobolectricTest() {
         importedAccountPublisher = mock(),
         localFoldersCreator = mock(),
         clock = mock(),
-        generalSettingsManager = mock(),
-        serverSettingsDtoSerializer = mock(),
         avatarImageRepository = mock(),
         context = mock(),
     )

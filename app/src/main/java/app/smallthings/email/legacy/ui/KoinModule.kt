@@ -7,8 +7,6 @@ import app.smallthings.email.compat.legacy.message.controller.MessagingControlle
 import app.smallthings.email.legacy.controller.MessagingController
 import app.smallthings.email.legacy.ui.helper.DisplayHtmlUiFactory
 import app.smallthings.email.legacy.ui.helper.SizeFormatter
-import app.smallthings.email.legacy.ui.messagelist.LegacyMessageListFragment
-import app.smallthings.email.legacy.ui.messagelist.MessageListFragmentBridgeContract
 import app.smallthings.email.legacy.ui.share.ShareIntentBuilder
 import app.smallthings.email.core.common.inject.getList
 import org.koin.core.qualifier.named
@@ -30,5 +28,4 @@ val uiModule = module {
     factory { (activity: Activity) ->
         FoldableStateObserver(activity = activity, logger = get())
     }
-    factory<MessageListFragmentBridgeContract.Factory> { LegacyMessageListFragment.Factory }
 }

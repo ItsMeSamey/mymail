@@ -210,9 +210,7 @@ val preferencesModule = module {
             importedAccountPublisher = get(),
             localFoldersCreator = get(),
             clock = get(),
-            serverSettingsDtoSerializer = get(),
             context = get(),
-            generalSettingsManager = get(),
             avatarImageRepository = get()
         )
     }

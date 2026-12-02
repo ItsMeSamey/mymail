@@ -26,11 +26,9 @@ import app.smallthings.email.core.android.account.MessageFormat
 import app.smallthings.email.core.android.account.QuoteStyle
 import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.core.android.account.SortType
-import app.smallthings.email.core.preference.GeneralSettingsManager
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.account.avatar.AvatarImageRepository
-import app.smallthings.email.feature.account.storage.legacy.serializer.ServerSettingsDtoSerializer
 import app.smallthings.email.feature.account.storage.profile.AvatarDto
 import app.smallthings.email.feature.account.storage.profile.AvatarTypeDto
 import app.smallthings.email.feature.account.storage.profile.ProfileDto
@@ -58,14 +56,10 @@ internal class AccountSettingsWriter(
     private val importedAccountPublisher: ImportedAccountPublisher,
     private val localFoldersCreator: SpecialLocalFoldersCreator,
     private val clock: Clock,
-    private val generalSettingsManager: GeneralSettingsManager,
-    serverSettingsDtoSerializer: ServerSettingsDtoSerializer,
     private val avatarImageRepository: AvatarImageRepository,
     private val context: Context,
     private val activateServices: () -> Unit = { Core.setServicesEnabled(context) },
 ) {
-    private val serverSettingsWriter = ServerSettingsWriter(serverSettingsDtoSerializer, generalSettingsManager)
-
     /** Persist inherited privacy defaults before an import can replace application settings. */
     fun prepareForImport() {
         accountManager.findAll()
@@ -163,8 +157,8 @@ internal class AccountSettingsWriter(
             name = name,
             email = identities.first().email.orEmpty(),
             profile = ProfileDto(accountId, name, int("chipColor"), avatar),
-            incomingServerSettings = serverSettingsWriter.createServerSettings(account.incoming),
-            outgoingServerSettings = serverSettingsWriter.createServerSettings(account.outgoing),
+            incomingServerSettings = account.incoming.toServerSettings(),
+            outgoingServerSettings = account.outgoing.toServerSettings(),
             identities = identities,
             senderName = identities.first().name,
             alwaysBcc = string("alwaysBcc"),

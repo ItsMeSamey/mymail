@@ -350,10 +350,6 @@ class AccountSettingsDescriptions {
         return Settings.validate(version, SETTINGS, importedSettings, useDefaultValues);
     }
 
-    public static Map<String, String> convert(Map<String, Object> settings) {
-        return Settings.convert(settings, SETTINGS);
-    }
-
     private static class IntegerResourceSetting extends PseudoEnumSetting<Integer> {
         private final Context context = DI.get(Context.class);
         private final Map<Integer, String> mapping;
