@@ -85,6 +85,7 @@ import app.smallthings.email.legacy.provider.RawMessageProvider
 import app.smallthings.email.legacy.activity.MessageHomeActivity
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
 import app.smallthings.email.android.R
+import app.smallthings.email.feature.mail.message.reader.ui.prepareRefileActions
 import app.smallthings.email.legacy.ui.helper.DisplayAddressHelper
 import app.smallthings.email.legacy.ui.base.extensions.withArguments
 import app.smallthings.email.legacy.ui.choosefolder.ChooseFolderActivity
@@ -1640,53 +1641,22 @@ class MessageViewFragment :
             menu.findItem(R.id.toggle_unread).icon = readToggleIcons?.forMessage(isMessageRead)
         }
 
-        if (isMoveCapable) {
-            val canMessageBeArchived = canMessageBeArchived()
-            val canMessageBeMovedToSpam = canMessageBeMovedToSpam()
-            menu.findItem(R.id.move).isVisible =
-                generalSettingsManager.getConfig().display.visualSettings.isMessageViewMoveActionVisible
-
-            menu.findItem(R.id.archive).isVisible =
-                canMessageBeArchived &&
-                    generalSettingsManager.getConfig()
-                        .display
-                        .visualSettings
-                        .isMessageViewArchiveActionVisible
-
-            menu.findItem(R.id.spam).isVisible =
-                canMessageBeMovedToSpam &&
-                    generalSettingsManager.getConfig()
-                        .display
-                        .visualSettings
-                        .isMessageViewSpamActionVisible
-
-            menu.findItem(R.id.refile_move).isVisible = true
-            menu.findItem(R.id.refile_archive).isVisible = canMessageBeArchived
-            menu.findItem(R.id.refile_spam).isVisible = canMessageBeMovedToSpam
-
-            menu.findItem(R.id.refile).isVisible = true
-        } else {
-            menu.findItem(R.id.move).isVisible = false
-            menu.findItem(R.id.archive).isVisible = false
-            menu.findItem(R.id.spam).isVisible = false
-
-            menu.findItem(R.id.refile).isVisible = false
-        }
+        val fullscreen = usesFullscreenReaderToolbar()
+        val canMove = isMoveCapable
+        menu.prepareRefileActions(
+            settings = generalSettingsManager.getConfig().display.visualSettings,
+            fullscreen = fullscreen,
+            canMove = canMove,
+            canArchive = canMove && canMessageBeArchived(),
+            canSpam = canMove && canMessageBeMovedToSpam(),
+            canCopy = isCopyCapable,
+        )
 
         prepareColorMenu(menu)
         prepareCompactImageMenu(menu)
         prepareAttachmentMenu(menu)
         menu.findItem(R.id.set_format_plain).isVisible = !isRenderPlainFormat()
         menu.findItem(R.id.set_format_html).isVisible = isRenderPlainFormat()
-
-        if (isCopyCapable) {
-            menu.findItem(R.id.copy).isVisible = generalSettingsManager.getConfig()
-                .display.visualSettings.isMessageViewCopyActionVisible
-            menu.findItem(R.id.refile_copy).isVisible = true
-        } else {
-            menu.findItem(R.id.copy).isVisible = false
-            menu.findItem(R.id.refile_copy).isVisible = false
-        }
 
         menu.findItem(R.id.move_to_drafts).apply {
             isVisible = isOutbox
@@ -1699,11 +1669,7 @@ class MessageViewFragment :
         menu.findItem(R.id.print)?.isVisible = true
         menu.findItem(R.id.view_compose).isVisible = true
 
-        if (usesFullscreenReaderToolbar()) {
-            for (id in listOf(R.id.move, R.id.archive, R.id.spam, R.id.copy)) {
-                // These commands already live in the overflow's Refile submenu.
-                menu.findItem(id).isVisible = false
-            }
+        if (fullscreen) {
             val replyActions = messageTopView.messageHeaderView.readerReplyActions()
             menu.findItem(R.id.reply)?.isVisible = message != null && ReplyAction.REPLY in replyActions
             menu.findItem(R.id.reply_all)?.isVisible = message != null && ReplyAction.REPLY_ALL in replyActions
