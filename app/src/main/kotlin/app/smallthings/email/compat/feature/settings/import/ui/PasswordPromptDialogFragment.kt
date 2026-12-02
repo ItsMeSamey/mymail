@@ -8,6 +8,7 @@ import android.text.InputType
 import android.text.method.HideReturnsTransformationMethod
 import android.text.method.PasswordTransformationMethod
 import android.view.View
+import app.smallthings.email.core.ui.theme.api.bindPasswordGlyph
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -124,8 +125,7 @@ class PasswordPromptDialogFragment : DialogFragment() {
                 action.contentDescription = getString(if (visible) R.string.settings_import_hide_password
                     else R.string.settings_import_show_password)
                 action.isSelected = visible
-                eye.setImageResource(if (visible) R.drawable.ic_visibility_off
-                    else R.drawable.ic_visibility)
+                eye.bindPasswordGlyph(visible = visible)
                 action.bindTypography(ui.textDensity, ui.fontResolver)
                 action.bind("", true, ui.colors.buttonPalette)
                 action.setLeadingImageTint(ui.colors.ink)

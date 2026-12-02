@@ -13,6 +13,7 @@ import android.text.TextWatcher
 import android.text.method.PasswordTransformationMethod
 import android.view.Gravity
 import android.view.View
+import app.smallthings.email.core.ui.theme.api.bindPasswordGlyph
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -277,8 +278,7 @@ internal class NativeServerForm(
                 selectionEnd.coerceIn(0, field.editor.length()))
             if (shown) activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             else if (!wasSecure) activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            eye.setImageResource(if (shown) R.drawable.ic_visibility
-                else R.drawable.ic_visibility_off)
+            eye.bindPasswordGlyph(visible = shown)
             revealButton.bindTypography(ui.textDensity, ui.fontResolver)
             revealButton.bind("", field.editor.isEnabled, ui.colors.buttonPalette)
             revealButton.contentDescription = context.getString(if (shown)
