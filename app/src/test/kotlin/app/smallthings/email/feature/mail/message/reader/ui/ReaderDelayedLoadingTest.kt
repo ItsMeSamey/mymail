@@ -4161,11 +4161,21 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         whenever(top.messageHeaderView.readerReplyActions()).thenReturn(replies)
         val events = mutableListOf<Pair<LocalMessage, Int>>()
         top.onHeaderAction = { owner, anchor, _ -> events += owner to anchor.id }
-        top.setReaderHeaderActionOwner(localMessage)
+        // LocalFolder can materialize two distinct envelopes for the same store, folder and UID.
+        val store = mock<app.smallthings.email.legacy.mailstore.LocalStore>()
+        val folder = mock<app.smallthings.email.legacy.mailstore.LocalFolder>()
+        val constructor = LocalMessage::class.java.declaredConstructors.single { it.parameterTypes[1] == String::class.java }
+        constructor.isAccessible = true
+        fun envelope() = constructor.newInstance(store, reference.uid, folder, null, null) as LocalMessage
+        val initial = envelope()
+        val fresh = envelope()
+        assertNotSame(initial, fresh)
+        assertEquals(initial, fresh)
+        top.setReaderHeaderActionOwner(initial)
         val reply = top.findViewById<View>(R.id.reader_header_reply)
         val forward = top.findViewById<View>(R.id.reader_header_forward)
         reply.performClick()
-        assertSame(localMessage, events.single().first)
+        assertSame(initial, events.single().first)
         assertFalse(top.hasDisplayedMessageBody())
         top.showMessage(account, decodedBody(html = "<img src='https://fixture.invalid/anchor.png'>"))
         assertSame(reply, top.findViewById(R.id.reader_header_reply))
@@ -4174,8 +4184,6 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         top.findViewById<View>(R.id.show_pictures).performClick()
         click()
         assertSame(forward, top.findViewById(R.id.reader_header_forward))
-        val fresh = mock<LocalMessage>()
-        whenever(fresh.makeMessageReference()).thenReturn(reference)
         top.setReaderHeaderActionOwner(fresh)
         assertFalse(forward.isAttachedToWindow)
         forward.performClick()
