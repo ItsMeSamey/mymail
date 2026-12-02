@@ -14,6 +14,8 @@ internal object ProjectionRecord {
     private const val MAX_UTF8 = 3 * ReaderHtmlCache.SELECTED_PROJECTION_OUTPUT_MAX
     private const val HEADER = 4 + 32 + 1 + 4
     private const val MAX_MEMBER = MAX_UTF8 + HEADER + 4096
+    private const val PORTABLE = 0x52435731
+    const val MAX_WIRE = 96 * 1024 + 128
     const val MAX_FILE = 2 * MAX_MEMBER + 8
     private const val COMBINED = 0x52434e32
     private const val FORMAT = 1
@@ -126,11 +128,35 @@ internal object ProjectionRecord {
         return packed.toByteArray().takeIf { it.size <= MAX_FILE }
     }
 
+    // The unmodified legacy projection/canonical record follows the optional member.
+    fun wrapWire(base: ByteArray, wire: ByteArray): ByteArray? {
+        if (wire.size !in 1..MAX_WIRE || base.size > MAX_FILE - 8 - wire.size) return null
+        return java.nio.ByteBuffer.allocate(8 + wire.size + base.size)
+            .putInt(PORTABLE).putInt(wire.size).put(wire).put(base).array()
+    }
+
+    fun wireLength(input: DataInputStream): Int {
+        if (input.readInt() != PORTABLE) return 0
+        val n = input.readInt()
+        if (n !in 1..MAX_WIRE) throw IOException("Invalid stored layout length")
+        return n
+    }
+
     fun decode(input: InputStream, address: Address, canonical: Boolean = false): ReaderHtmlCache.ProjectionResult? {
         val buffered = input.buffered()
         return try {
             buffered.mark(8)
             val header = DataInputStream(buffered)
+            val wireBytes = wireLength(header)
+            if (wireBytes != 0) {
+                var left = wireBytes
+                while (left > 0) {
+                    val skipped = header.skipBytes(left)
+                    if (skipped == 0) return null
+                    left -= skipped
+                }
+                buffered.mark(8)
+            } else buffered.reset()
             if (header.readInt() == COMBINED) {
                 val projectedSize = header.readInt()
                 if (projectedSize !in 1..MAX_MEMBER) return null

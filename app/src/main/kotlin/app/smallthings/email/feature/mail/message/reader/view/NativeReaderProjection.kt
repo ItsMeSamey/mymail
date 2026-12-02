@@ -41,8 +41,9 @@ internal class NativeReaderProjection(
     internal var selectedOwner: ReaderHtmlCache.ProjectionOwner? = null
     // Volatile publication lets an attached, owned UI pane remember without waiting on a worker.
     private class Completed(val owner: ReaderHtmlCache.ProjectionOwner, val key: ReaderHtmlCache.ProjectionStyle,
-        val result: ReaderHtmlCache.ProjectionResult)
+        val result: ReaderHtmlCache.ProjectionResult, val ticket: RenderedMessageCache.Ticket?)
     @Volatile private var completed: Completed? = null
+    @Volatile private var restoredWire: java.lang.ref.WeakReference<LayoutWire>? = null
 
     internal fun previousWire(epoch: Long, binding: ReaderHtmlCache.ProjectionOwner): LayoutWire? {
         val value = completed ?: return null
@@ -50,11 +51,29 @@ internal class NativeReaderProjection(
         return ReaderHtmlCache.shared.selectedWire(epoch, binding, value.key, source, value.result)
     }
 
-    internal fun rememberSelected(owner: ReaderHtmlCache.ProjectionOwner, wire: LayoutWire? = null, epoch: Long = -1L) {
+    internal fun portableWire(epoch: Long, owner: ReaderHtmlCache.ProjectionOwner, width: Int, height: Int,
+                              density: Float, scale: Float): LayoutWire? {
+        val value = completed ?: return null
+        val ticket = value.ticket ?: return null
+        val cache = ReaderHtmlCache.shared
+        if (value.owner != owner || epoch != cache.currentWireEpoch() || !cache.ownsSelectedSource(owner,source)) return null
+        return RenderedMessageCache.readWire(ticket,width,height,density,scale,dark)?.takeIf {
+            epoch == cache.currentWireEpoch() && cache.ownsSelectedSource(owner,source)
+        }?.also {
+            restoredWire = java.lang.ref.WeakReference(it)
+        }
+    }
+
+    internal fun rememberSelected(owner: ReaderHtmlCache.ProjectionOwner, wire: LayoutWire? = null, epoch: Long = -1L, scale: Float = 1f) {
         val value = completed ?: return
         if (value.owner != owner) return
         ReaderHtmlCache.shared.rememberSelectedResult(owner, value.key, source, value.result)
-        if (wire != null) ReaderHtmlCache.shared.rememberSelectedWire(epoch, owner, value.key, source, value.result, wire)
+        if (wire != null) {
+            ReaderHtmlCache.shared.rememberSelectedWire(epoch, owner, value.key, source, value.result, wire)
+            if (restoredWire?.get() !== wire && epoch == ReaderHtmlCache.shared.currentWireEpoch() && ReaderHtmlCache.shared.ownsSelectedSource(owner,source)) {
+                value.ticket?.let { RenderedMessageCache.offerWire(it,wire,scale) }
+            }
+        }
     }
 
     @Synchronized fun compactSource(): String {
@@ -91,7 +110,7 @@ internal class NativeReaderProjection(
                 aheadStored = true
                 requiresExtendedTable = cached.tableRowSpan
                 resolved = cached.html
-                completed = Completed(owner, style, cached)
+                completed = Completed(owner, style, cached, diskTicket)
                 return cached.html
             }
         }
@@ -104,7 +123,7 @@ internal class NativeReaderProjection(
             resolved = html
             if (owner != null && style != null && html.length <= ReaderHtmlCache.SELECTED_PROJECTION_OUTPUT_MAX) {
                 val result = ReaderHtmlCache.ProjectionResult(html, requiresExtendedTable)
-                completed = Completed(owner, style, result)
+                completed = Completed(owner, style, result, diskTicket)
                 diskTicket?.let { ticket ->
                     val eligible = aheadEligible
                     if (eligible == null) RenderedMessageCache.offer(ticket, result)

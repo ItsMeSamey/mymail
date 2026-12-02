@@ -44,6 +44,36 @@ internal class ProjectionFiles(
         } catch (_: IOException) { null }
     }
 
+    fun readWire(ownerEpoch: Long, address: ProjectionRecord.Address): ByteArray? {
+        if (!enabled || epoch != ownerEpoch) return null
+        val path = file(address.fileName).takeIf { it.isFile } ?: file(address.fileName + AHEAD)
+        return try {
+            if (!Files.isRegularFile(path.toPath(), LinkOption.NOFOLLOW_LINKS) || path.length() !in 1L..ProjectionRecord.MAX_FILE.toLong()) return null
+            path.inputStream().buffered().use { stream ->
+                val input = java.io.DataInputStream(stream)
+                val size = ProjectionRecord.wireLength(input)
+                if (size == 0) null else ByteArray(size).also(input::readFully).takeIf { enabled && epoch == ownerEpoch }
+            }
+        } catch (_: IOException) { null }
+    }
+
+    @Synchronized fun attachWire(ownerEpoch: Long, address: ProjectionRecord.Address, wire: ByteArray, current: () -> Boolean): Boolean {
+        if (ownerEpoch != epoch || !enabled || !current()) return false
+        // Only augment an already verified record. Preserve its admission class and canonical member.
+        val ahead = !file(address.fileName).isFile
+        val path = file(address.fileName + if (ahead) AHEAD else "")
+        return try {
+            if (!Files.isRegularFile(path.toPath(), LinkOption.NOFOLLOW_LINKS) || path.length() !in 1L..ProjectionRecord.MAX_FILE.toLong()) return false
+            val stored = path.readBytes()
+            if (ProjectionRecord.decode(stored.inputStream(), address) == null) return false
+            val prior = ProjectionRecord.wireLength(java.io.DataInputStream(stored.inputStream()))
+            if (prior == wire.size && wire.indices.all { stored[8 + it] == wire[it] }) return false
+            val base = if (prior > 0) stored.copyOfRange(8 + prior, stored.size) else stored
+            val updated = ProjectionRecord.wrapWire(base, wire) ?: return false
+            writeLocked(ownerEpoch, address, updated, ahead, preserveExisting = true, current = current)
+        } catch (_: IOException) { false }
+    }
+
     fun hasRecord(id: String): Boolean = enabled && (file(id).isFile || file(id + AHEAD).isFile)
 
     private fun add(item: Item) {
@@ -91,7 +121,11 @@ internal class ProjectionFiles(
         }
     }
 
-    @Synchronized fun write(ownerEpoch: Long, address: ProjectionRecord.Address, record: ByteArray, ahead: Boolean = false, current: () -> Boolean): Boolean {
+    @Synchronized fun write(ownerEpoch: Long, address: ProjectionRecord.Address, record: ByteArray, ahead: Boolean = false, current: () -> Boolean): Boolean =
+        writeLocked(ownerEpoch, address, record, ahead, preserveExisting = false, current = current)
+
+    private fun writeLocked(ownerEpoch: Long, address: ProjectionRecord.Address, record: ByteArray, ahead: Boolean,
+                            preserveExisting: Boolean, current: () -> Boolean): Boolean {
         fun valid() = ownerEpoch == epoch && enabled && current()
         if (!valid() || record.size > ProjectionRecord.MAX_FILE || charge(record.size.toLong()) > limit) return false
         val temp = file(STAGING)
@@ -100,7 +134,10 @@ internal class ProjectionFiles(
             if (!valid()) return false
             Files.createDirectories(directory.toPath())
             val name = if (ahead && address.fileName !in names) address.fileName + AHEAD else address.fileName
-            makeRoom(charge(record.size.toLong()), if (name in names) 0 else 1)
+            if (preserveExisting) {
+                val old = names[name] ?: return false
+                if (charged - charge(old.bytes) + charge(record.size.toLong()) > limit) return false
+            } else makeRoom(charge(record.size.toLong()), if (name in names) 0 else 1)
             if (!valid()) return false
             temp.writeBytes(record)
             if (!valid()) return false

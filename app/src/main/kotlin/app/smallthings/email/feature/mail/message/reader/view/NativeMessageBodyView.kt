@@ -42,12 +42,25 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
     private var readerProjection: NativeReaderProjection? = null
     internal var selectedProjectionOwner: ReaderHtmlCache.ProjectionOwner? = null
 
+    // Native render rechecks this viewport from its own work request before using a restored wire.
+    private data class PortableViewport(val width: Int, val height: Int, val density: Float, val scale: Float)
+    @Volatile private var portableViewport: PortableViewport? = null
+    private fun capturePortableViewport(w: Int) {
+        val metrics = resources.displayMetrics
+        portableViewport = if (w <= 0) null else PortableViewport(w,metrics.heightPixels,metrics.density,resources.configuration.fontScale)
+    }
+
+    override fun onSizeChanged(w: Int,h: Int,oldw: Int,oldh: Int) {
+        capturePortableViewport(w)
+        super.onSizeChanged(w,h,oldw,oldh)
+    }
+
     private var selectedWireEpoch = -1L
 
     internal fun rememberSelectedProjection() {
         val owner = selectedProjectionOwner ?: return
         val projection = readerProjection ?: return
-        projection.rememberSelected(owner, committingLayoutWire(projection.source), selectedWireEpoch)
+        projection.rememberSelected(owner, committingLayoutWire(projection.source), selectedWireEpoch, resources.configuration.fontScale)
     }
 
     internal fun discardPendingWire() = discardLayoutHandoff()
@@ -344,9 +357,12 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
         val layoutSource: SourceProjection? = if (projection != null && owner != null && !allowRemoteImages) {
             val epoch = ReaderHtmlCache.shared.currentWireEpoch()
             selectedWireEpoch = epoch
+            capturePortableViewport(width)
             object : LayoutProjection {
                 override fun layoutSource() = projection.compactSource()
-                override fun previousWire() = projection.previousWire(epoch, owner)
+                override fun previousWire() = projection.previousWire(epoch, owner) ?: portableViewport?.let {
+                    projection.portableWire(epoch,owner,it.width,it.height,it.density,it.scale)
+                }
                 override fun beginHandoff(): LayoutHandoff? {
                     if (projection.selectedOwner != owner) return null
                     val cache = ReaderHtmlCache.shared
