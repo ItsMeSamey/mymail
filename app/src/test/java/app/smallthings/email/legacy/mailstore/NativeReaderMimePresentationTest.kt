@@ -242,6 +242,116 @@ class NativeReaderMimePresentationTest : LegacyMailRobolectricTest() {
         }
     }
 
+    @Test fun consentReloadMainDocumentErrorRecoversOnlyTheCurrentNewsletter() {
+        val source = "<table><tr><td rowspan='2'>Rewards summary</td><td>First offer</td></tr>" +
+            "<tr><td>Final offer</td></tr></table><a href='https://example.invalid/offers'>Open offers</a>" +
+            "<img src='https://example.invalid/card.png' alt='Offer artwork'>"
+        Robolectric.buildActivity(Activity::class.java).setup().use { owner ->
+            val host = FrameLayout(owner.get())
+            owner.get().setContentView(host)
+            val (pane, body) = page(owner.get(), message("text/html; charset=utf-8", source), false)
+            host.addView(pane, FrameLayout.LayoutParams(0, 0))
+            var ready = 0
+            var failures = 0
+            pane.onDocumentReadyForDraw = { ready++ }
+            pane.onDocumentLoadFailed = { failures++ }
+            val native = checkNotNull(body.submission())
+            native.finish(checkNotNull(nativeParserFailure(native.html)))
+            awaitBody { body.descendants.any { it is WebView } }
+            val web = body.descendants.filterIsInstance<WebView>().single()
+            val client = web.webViewClient
+            val first = checkNotNull(shadowOf(web).lastLoadDataWithBaseURL)
+            client.onPageCommitVisible(web, first.baseUrl)
+            assertThat(ready).isEqualTo(1)
+            pane.showPictures()
+            val reload = checkNotNull(shadowOf(web).lastLoadDataWithBaseURL)
+            assertThat(reload.data).isEqualTo(first.data)
+            assertThat(web.settings.blockNetworkLoads).isTrue()
+            fun error(url: String, main: Boolean, target: WebView = web,
+                targetClient: android.webkit.WebViewClient = client) {
+                val request = mock<android.webkit.WebResourceRequest>()
+                whenever(request.url).thenReturn(android.net.Uri.parse(url))
+                whenever(request.isForMainFrame).thenReturn(main)
+                targetClient.onReceivedError(target, request, mock())
+            }
+            error(first.baseUrl, true)
+            error("data:text/html;charset=utf-8;base64,", true)
+            error(reload.baseUrl, false)
+            error("https://example.invalid/card.png", false)
+            error("https://other.invalid/", true)
+            client.onPageCommitVisible(web, first.baseUrl)
+            assertThat(pane.readableOnly).isFalse()
+            assertThat(ready).isEqualTo(1)
+            error(reload.baseUrl, true)
+            awaitBody { body.descendants.filterIsInstance<android.widget.TextView>().any { it.text.contains("Final offer") } }
+            val text = body.descendants.filterIsInstance<android.widget.TextView>().single { it.text.contains("Final offer") }
+            assertThat(text.text.contains("First offer") && text.text.contains("Open offers") && text.text.contains("Offer artwork")).isTrue()
+            val spans = text.text as android.text.Spanned
+            assertThat(spans.getSpans(0, spans.length, android.text.style.ClickableSpan::class.java).size).isEqualTo(1)
+            assertThat(pane.readableOnly).isTrue()
+            assertThat(body.descendants.any { it is WebView }).isFalse()
+            assertThat(ready).isEqualTo(2)
+            assertThat(failures).isEqualTo(0)
+            pane.release()
+            val (later, nextBody) = page(owner.get(), message("text/html; charset=utf-8", source), false)
+            host.addView(later, FrameLayout.LayoutParams(0, 0))
+            val nextNative = checkNotNull(nextBody.submission())
+            nextNative.finish(checkNotNull(nativeParserFailure(nextNative.html)))
+            awaitBody { nextBody.descendants.any { it is WebView } }
+            val next = nextBody.descendants.filterIsInstance<WebView>().single()
+            val nextClient = next.webViewClient
+            val nextLoad = checkNotNull(shadowOf(next).lastLoadDataWithBaseURL)
+            nextClient.onPageCommitVisible(next, nextLoad.baseUrl)
+            later.showPictures()
+            val nextReload = checkNotNull(shadowOf(next).lastLoadDataWithBaseURL)
+            nextClient.onPageCommitVisible(next, nextReload.baseUrl)
+            error(reload.baseUrl, true)
+            client.onPageCommitVisible(web, reload.baseUrl)
+            error(nextReload.baseUrl, true, next, nextClient)
+            assertThat(nextBody.descendants.filterIsInstance<WebView>().single() === next).isTrue()
+            assertThat(later.readableOnly).isFalse()
+            assertThat(ready).isEqualTo(2)
+            later.release()
+        }
+    }
+
+    @Test fun consentReloadEmptyDataCommitDisarmsALateExactMainFrameError() {
+        val source = "<table><tr><td rowspan='2'>Newsletter</td><td>Early item</td></tr>" +
+            "<tr><td>Final item</td></tr></table><img alt='Artwork' src='https://example.invalid/card.png'>"
+        Robolectric.buildActivity(Activity::class.java).setup().use { owner ->
+            val host = FrameLayout(owner.get())
+            owner.get().setContentView(host)
+            val (pane, body) = page(owner.get(), message("text/html; charset=utf-8", source), false)
+            host.addView(pane, FrameLayout.LayoutParams(0, 0))
+            var ready = 0
+            var failures = 0
+            pane.onDocumentReadyForDraw = { ready++ }
+            pane.onDocumentLoadFailed = { failures++ }
+            val native = checkNotNull(body.submission())
+            native.finish(checkNotNull(nativeParserFailure(native.html)))
+            awaitBody { body.descendants.any { it is WebView } }
+            val web = body.descendants.filterIsInstance<WebView>().single()
+            val client = web.webViewClient
+            val alias = "data:text/html;charset=utf-8;base64,"
+            client.onPageCommitVisible(web, alias)
+            assertThat(ready).isEqualTo(1)
+
+            pane.showPictures()
+            val reload = checkNotNull(shadowOf(web).lastLoadDataWithBaseURL)
+            assertThat(checkNotNull(reload.data).contains("Final item")).isTrue()
+            client.onPageCommitVisible(web, alias)
+            val failed = mock<android.webkit.WebResourceRequest>()
+            whenever(failed.url).thenReturn(android.net.Uri.parse(reload.baseUrl))
+            whenever(failed.isForMainFrame).thenReturn(true)
+            client.onReceivedError(web, failed, mock())
+            assertThat(pane.readableOnly).isFalse()
+            assertThat(body.descendants.filterIsInstance<WebView>().single() === web).isTrue()
+            assertThat(ready).isEqualTo(1)
+            assertThat(failures).isEqualTo(0)
+            pane.release()
+        }
+    }
+
     @Test fun explicitPlainOpenNeverSubmitsRichBodyAndOnlyRoutesLinksOnTheCurrentPage() {
         val source = "<p>Start <a href='https://example.invalid/schedule'>schedule</a></p>" +
             "<p hidden>hidden duplicate</p><p style='display: none'>hidden preheader</p>" +

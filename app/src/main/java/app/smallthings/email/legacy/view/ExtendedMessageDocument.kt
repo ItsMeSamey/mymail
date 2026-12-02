@@ -252,6 +252,8 @@ internal class ExtendedMessageView(
     @Volatile private var remoteAllowed = allowRemote
     private val openInline = mutableSetOf<InputStream>()
     private val notifiedBlocked = java.util.concurrent.atomic.AtomicBoolean()
+    private var mainDocumentUrl = document.origin
+    private var awaitingPictureCommit = false
     private var remainingBytes = 16L * 1024 * 1024
 
     private fun finish(error: Throwable?) {
@@ -300,7 +302,11 @@ internal class ExtendedMessageView(
             }
 
             override fun onPageCommitVisible(view: WebView, url: String) {
-                if (!forPrint && isDocumentUrl(url)) finish(null)
+                if (!forPrint && isDocumentUrl(url)) {
+                    // The provider can confirm either the base URL or its empty-data alias.
+                    awaitingPictureCommit = false
+                    finish(null)
+                }
             }
 
             override fun onPageFinished(view: WebView, url: String) {
@@ -308,7 +314,12 @@ internal class ExtendedMessageView(
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
-                if (request.isForMainFrame && isDocumentUrl(request.url.toString())) {
+                if (retired || !request.isForMainFrame) return
+                val url = request.url.toString()
+                if (awaitingPictureCommit && url == mainDocumentUrl) {
+                    awaitingPictureCommit = false
+                    onLostAfterCommit?.invoke()
+                } else if (isDocumentUrl(url)) {
                     finish(IOException("Unable to render the extended message"))
                 }
             }
@@ -352,15 +363,20 @@ internal class ExtendedMessageView(
     }
 
     private fun isDocumentUrl(url: String): Boolean =
-        url == document.origin || url.equals("data:text/html;charset=utf-8;base64,", ignoreCase = true)
+        url == mainDocumentUrl || url.equals("data:text/html;charset=utf-8;base64,", ignoreCase = true)
 
     fun loadDocument() {
-        loadDataWithBaseURL(document.origin, document.html, "text/html", "UTF-8", null)
+        loadDataWithBaseURL(mainDocumentUrl, document.html, "text/html", "UTF-8", null)
     }
 
     fun showRemotePictures() {
         if (!retired && !remoteAllowed) {
             remoteAllowed = true
+            if (onReady == null && onLostAfterCommit != null) {
+                // Keep the same origin and path. Only the new navigation can identify a failed consent reload.
+                mainDocumentUrl = document.origin + "?pictures=1"
+                awaitingPictureCommit = true
+            }
             loadDocument()
         }
     }
