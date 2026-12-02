@@ -73,7 +73,7 @@ import app.smallthings.email.legacy.CoreResourceProvider;
 import app.smallthings.email.feature.account.AccountIdFactory;
 import app.smallthings.email.feature.mail.message.composer.signature.HtmlSignatureSanitizer;
 import app.smallthings.email.legacy.ui.helper.DisplayHtmlUiFactory;
-import app.smallthings.email.legacy.ui.compose.NativeComposerMenu;
+import app.smallthings.email.legacy.ui.base.toolbar.NativeMailMenu;
 import app.smallthings.email.legacy.ui.compose.NativeComposerIdentityDropdown;
 import app.smallthings.email.legacy.ui.compose.NativeComposerToolbar;
 import app.smallthings.email.legacy.ui.identity.IdentityFormatter;
@@ -359,7 +359,7 @@ public class MessageCompose extends BaseActivity implements
     private boolean isSending() {
         return buildingSend != null || pendingSend != null;
     }
-    private NativeComposerMenu nativeAttachmentMenu;
+    private NativeMailMenu nativeAttachmentMenu;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -1469,7 +1469,7 @@ public class MessageCompose extends BaseActivity implements
             return false;
         });
         if (nativeAttachmentMenu != null) nativeAttachmentMenu.close();
-        nativeAttachmentMenu = new NativeComposerMenu(view, popup.getMenu());
+        nativeAttachmentMenu = new NativeMailMenu(view, popup.getMenu());
         nativeAttachmentMenu.show();
     }
 

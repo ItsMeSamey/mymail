@@ -15,12 +15,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import app.smallthings.email.core.ui.theme.api.nativeBackIcon
+import app.smallthings.email.core.ui.theme.api.nativeColorScheme
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.android.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import smallthingz.ui.components.NativeColorScheme
 import smallthingz.ui.components.NativeMenuAction
 import smallthingz.ui.components.NativeMenuActionRole
 import smallthingz.ui.components.NativeMenuCheckState
@@ -46,6 +48,7 @@ class NativeMailMenu @JvmOverloads constructor(
     private val path = mutableListOf<MenuItem>().apply { initialSubmenu?.let(::add) }
     private val rootDepth = path.size
     private val ui by lazy(LazyThreadSafetyMode.NONE) { anchor.context.reverbUiEnvironment() }
+    private var presentedColors: NativeColorScheme? = null
     private var presentedRows: List<MenuRow> = emptyList()
     private var presentedBack: String? = null
 
@@ -114,6 +117,7 @@ class NativeMailMenu @JvmOverloads constructor(
             onTerminal = { close() },
         )
         popup = window
+        presentedColors = ui.colors
         rebind()
         if (closed) return
         anchor.addOnAttachStateChangeListener(attachment)
@@ -148,6 +152,11 @@ class NativeMailMenu @JvmOverloads constructor(
         // A submenu opened directly from its toolbar action is the top of this popup.
         // Back is shown only when this popup itself navigated deeper.
         val back = if (path.size > rootDepth) path.last().title?.toString().orEmpty() else null
+        val colors = anchor.context.nativeColorScheme()
+        if (colors != presentedColors) {
+            current.bindTheme(colors)
+            presentedColors = colors
+        }
         if (rows == presentedRows && back == presentedBack) return
         presentedRows = rows
         presentedBack = back

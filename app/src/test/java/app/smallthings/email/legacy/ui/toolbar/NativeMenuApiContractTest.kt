@@ -10,6 +10,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.view.ActionMode
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
@@ -19,7 +20,6 @@ import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailMenu
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
 import app.smallthings.email.legacy.ui.base.toolbar.NativeSearchView
-import app.smallthings.email.legacy.ui.compose.NativeComposerMenu
 import app.smallthings.email.legacy.ui.compose.NativeComposerToolbar
 import java.time.Duration
 import org.junit.After
@@ -39,7 +39,9 @@ import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import org.robolectric.annotation.SQLiteMode
+import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowChoreographer
+import org.robolectric.shadows.ShadowViewRootImpl
 import org.robolectric.util.ReflectionHelpers
 import smallthingz.ui.components.NativeCenteredTopBarLayout
 import smallthingz.ui.text.view.ParagraphView
@@ -181,33 +183,66 @@ class NativeMenuApiContractTest {
     }
 
     @Test
-    fun composerPopupRetiresOnCloseOrAnchorDetachAndRejectsDetachedShow() {
+    fun composerOverflowDispatchesTheExistingMenuItemAndOmitsDirectActions() {
         val menu = toolbar.menu
-        menu.add(Menu.NONE, 902, Menu.NONE, "Synthetic lifecycle option")
-        val closedPopup = NativeComposerMenu(toolbar, menu)
-        val detachedPopup = NativeComposerMenu(toolbar, menu)
-        val rejectedPopup = NativeComposerMenu(toolbar, menu)
-        try {
-            closedPopup.show()
-            assertTrue(closedPopup.isShowing)
-            closedPopup.close()
-            closedPopup.close()
-            assertFalse(closedPopup.isShowing)
-            closedPopup.show()
-            assertFalse(closedPopup.isShowing)
+        menu.add(Menu.NONE, R.id.add_attachment, Menu.NONE, "Attach")
+        menu.add(Menu.NONE, R.id.send, Menu.NONE, "Send")
+        var selected: MenuItem? = null
+        val save = menu.add(Menu.NONE, R.id.save, Menu.NONE, "Save draft").setOnMenuItemClickListener {
+            selected = it
+            true
+        }
+        toolbar.bindMenu(menu)
+        layout(toolbar)
 
-            detachedPopup.show()
-            assertTrue(detachedPopup.isShowing)
-            activity.setContentView(FrameLayout(activity))
-            assertFalse(toolbar.isAttachedToWindow)
-            assertFalse(detachedPopup.isShowing)
+        assertTrue(toolbar.showOverflowMenu())
+        val popup = visiblePopup(ReflectionHelpers.getField(toolbar, "popup"))
+        assertEquals(listOf(save.title), popupLabels(popup).map { it.getText() }.toList())
+        assertTrue((popupLabels(popup).single().parent as View).performClick())
+        assertSame(save, selected)
+        assertFalse(toolbar.isOverflowMenuShowing())
+    }
 
-            rejectedPopup.show()
-            assertFalse(rejectedPopup.isShowing)
-        } finally {
-            closedPopup.close()
-            detachedPopup.close()
-            rejectedPopup.close()
+    @Test
+    fun attachmentMenuDispatchesTheFileActionFromTheFrameworkMenuModel() {
+        toolbar.menu.add(Menu.NONE, R.id.add_attachment, Menu.NONE, "Attach")
+        toolbar.bindMenu(toolbar.menu)
+        layout(toolbar)
+        val anchor = toolbar.findViewById<View>(R.id.add_attachment)
+        val model = PopupMenu(activity, anchor)
+        model.menuInflater.inflate(R.menu.message_attachment_option, model.menu)
+        model.menu.findItem(R.id.open_camera).isVisible = false
+        var selected: MenuItem? = null
+        model.setOnMenuItemClickListener {
+            selected = it
+            true
+        }
+
+        NativeMailMenu(anchor, model.menu).use { menu ->
+            menu.show()
+            val popup = visiblePopup(menu)
+            val attachFile = model.menu.findItem(R.id.attach_file)
+            assertEquals(listOf(attachFile.title), popupLabels(popup).map { it.getText() }.toList())
+            assertTrue((popupLabels(popup).single().parent as View).performClick())
+            assertSame(attachFile, selected)
+            assertFalse(menu.isShowing)
+        }
+    }
+
+    private fun visiblePopup(menu: NativeMailMenu): View {
+        val popup = ReflectionHelpers.getField<View>(menu, "popup")
+        layout(popup)
+        val viewRoot = checkNotNull(ReflectionHelpers.callInstanceMethod<Any>(popup, "getViewRootImpl"))
+        Shadow.extract<ShadowViewRootImpl>(viewRoot).callWindowFocusChanged(true)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+        assertTrue(popup.hasWindowFocus())
+        return popup
+    }
+
+    private fun popupLabels(view: View): Sequence<ParagraphView> = sequence {
+        if (view is ParagraphView) yield(view)
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) yieldAll(popupLabels(view.getChildAt(index)))
         }
     }
 

@@ -21,6 +21,7 @@ import app.smallthings.email.core.ui.theme.api.ReverbStartTopBarLayout
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.android.R
+import app.smallthings.email.legacy.ui.base.toolbar.NativeMailMenu
 import smallthingz.ui.components.NativeTopBarAction
 import smallthingz.ui.components.NativeToolbarActionTone
 import smallthingz.ui.components.NativeToolbarBackground
@@ -44,7 +45,7 @@ class NativeComposerToolbar @JvmOverloads constructor(
     private var nativeContent: ReverbStartTopBarLayout? = null
     private var navigationListener: OnClickListener? = null
     private var currentMenu: Menu? = null
-    private var popup: NativeComposerMenu? = null
+    private var popup: NativeMailMenu? = null
     private var lifecycle: Lifecycle? = null
     private var closed = false
     private var ui = context.reverbUiEnvironment()
@@ -230,7 +231,7 @@ class NativeComposerToolbar @JvmOverloads constructor(
     override fun showOverflowMenu(): Boolean {
         if (!admitted() || !canShowNativeOverflow()) return false
         popup?.close()
-        popup = NativeComposerMenu(overflow, checkNotNull(currentMenu), setOf(R.id.add_attachment, R.id.send))
+        popup = NativeMailMenu(overflow, checkNotNull(currentMenu), setOf(R.id.add_attachment, R.id.send))
             .also { it.show() }
         return popup?.isShowing == true
     }
