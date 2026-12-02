@@ -46,10 +46,7 @@ internal class HomeAccountMenu(
     internal fun populate(menu: Menu, state: DrawerContract.State) {
         selection = state
         for ((index, account) in state.accounts.withIndex()) {
-            val label = when (account) {
-                is UnifiedDisplayAccount -> anchor.context.getString(R.string.integrated_inbox_title)
-                is MailDisplayAccount -> anchor.context.accountLabel(account, state.accounts)
-            }
+            val label = anchor.context.menuAccountLabel(account, state.accounts)
             menu.add(R.id.native_menu_single_choice, index + 1, Menu.NONE, label).apply {
                 isCheckable = true
                 isChecked = state.selectedAccountId == account.id
@@ -95,4 +92,12 @@ internal fun Context.accountLabel(account: MailDisplayAccount, accounts: List<Di
     } else {
         account.name
     }
+}
+
+internal fun Context.selectedAccountLabel(state: DrawerContract.State): String? =
+    state.accounts.find { it.id == state.selectedAccountId }?.let { menuAccountLabel(it, state.accounts) }
+
+private fun Context.menuAccountLabel(account: DisplayAccount, accounts: List<DisplayAccount>): String = when (account) {
+    is UnifiedDisplayAccount -> getString(R.string.integrated_inbox_title)
+    is MailDisplayAccount -> accountLabel(account, accounts)
 }

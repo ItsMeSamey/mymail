@@ -52,6 +52,16 @@ import org.robolectric.shadows.ShadowViewRootImpl
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.annotation.ConscryptMode
 import smallthingz.ui.animation.view.ViewColorTransition
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
+import app.smallthings.email.feature.account.AccountIdFactory
+import app.smallthings.email.feature.navigation.drawer.dropdown.DropDownDrawer
+import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayAccount
+import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.UnifiedDisplayAccount
+import app.smallthings.email.feature.navigation.drawer.dropdown.ui.DrawerContract
+import app.smallthings.email.feature.navigation.drawer.dropdown.ui.DrawerViewModel
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import smallthingz.ui.components.NativeTopBarAction
 import smallthingz.ui.text.view.ParagraphView
 
@@ -66,6 +76,9 @@ class NativeMailToolbarTest {
     val visibleWindow = RobolectricVisibleWindowRule()
 
     private var previousChoreographerState: Pair<Boolean, Duration>? = null
+    @get:org.junit.Rule val testName = org.junit.rules.TestName()
+    private val homeFixture get() = testName.methodName.startsWith("homeChooser")
+    private var originalScale: Float? = null
     private lateinit var controller: ActivityController<AppCompatActivity>
     private lateinit var activity: AppCompatActivity
     private lateinit var toolbar: NativeMailToolbar
@@ -74,9 +87,14 @@ class NativeMailToolbarTest {
         // Own virtual frames before native controls schedule their recurring work.
         previousChoreographerState = ShadowChoreographer.isPaused() to ShadowChoreographer.getFrameDelay()
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+        if (homeFixture) {
+            originalScale = org.robolectric.RuntimeEnvironment.getApplication().resources.configuration.fontScale
+            org.robolectric.RuntimeEnvironment.setFontScale(2f)
+        }
         controller = Robolectric.buildActivity(AppCompatActivity::class.java)
         activity = controller.get()
-        activity.setTheme(androidx.appcompat.R.style.Theme_AppCompat_Light_NoActionBar)
+        activity.setTheme(if (homeFixture) app.smallthings.email.android.provider.TbThemeProvider().appThemeResourceId
+            else androidx.appcompat.R.style.Theme_AppCompat_Light_NoActionBar)
         // Bootstrap the empty window, then keep native frame time under test control.
         try {
             ShadowChoreographer.setPaused(false)
@@ -84,14 +102,155 @@ class NativeMailToolbarTest {
         } finally {
             ShadowChoreographer.setPaused(true)
         }
-        toolbar = NativeMailToolbar(activity)
-        activity.setContentView(toolbar)
+        if (homeFixture) {
+            activity.setContentView(R.layout.message_list)
+            toolbar = activity.findViewById(R.id.toolbar)
+        } else {
+            toolbar = NativeMailToolbar(activity)
+            activity.setContentView(toolbar)
+        }
         activity.setSupportActionBar(toolbar)
-        drain()
+        if (homeFixture) repeat(4) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)) } else drain()
         assertTrue("Toolbar must be attached", toolbar.isAttachedToWindow)
         assertTrue("Toolbar ancestors must be shown", toolbar.isShown)
         assertEquals("Toolbar window must be visible", View.VISIBLE, toolbar.windowVisibility)
         assertTrue("Toolbar window must have focus", toolbar.hasWindowFocus())
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "notnight")
+    @Test fun homeChooserKeyboardTraversesFromInboxAndReturnsToOpener() = exerciseHomeChooser(false)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "night")
+    @Test fun homeChooserReportsCurrentIndividualUnifiedAndExpandedState() = exerciseHomeChooser(true)
+
+    private fun exerciseHomeChooser(semantics: Boolean) {
+        assertEquals(2f, activity.resources.configuration.fontScale, 0f)
+        assertEquals(semantics, activity.reverbUiEnvironment().darkTheme)
+        val unified = UnifiedDisplayAccount(0, 0, false)
+        val first = MailDisplayAccount(AccountIdFactory.create(), "Work", "one@example.invalid", 0,
+            hasAutoExpandFolder = false, unreadMessageCount = 0, starredMessageCount = 0, hasError = false)
+        val second = first.copy(id = AccountIdFactory.create(), email = "two@example.invalid")
+        val data = MutableStateFlow(DrawerContract.State(accounts = persistentListOf(unified, first, second),
+            selectedAccountId = second.id))
+        val vm = org.mockito.kotlin.mock<DrawerViewModel>()
+        org.mockito.kotlin.whenever(vm.state).thenReturn(data)
+        org.mockito.kotlin.whenever(vm.effect).thenReturn(MutableSharedFlow())
+        org.koin.core.context.startKoin {
+            modules(org.koin.dsl.module { single { vm } })
+        }
+        try {
+            val drawer = DropDownDrawer(activity, {}, { _, _ -> }, {}, {}, {}, toolbar)
+            val bar = checkNotNull(activity.supportActionBar)
+            bar.setDisplayHomeAsUpEnabled(true)
+            bar.setHomeAsUpIndicator(android.R.drawable.ic_menu_revert)
+            toolbar.navigationContentDescription = activity.getString(R.string.mcp_select_account)
+            toolbar.setNavigationOnClickListener { drawer.open() }
+            toolbar.title = "Synthetic folder"
+            drawer.selectAccount(second.id)
+            drawer.unlock()
+            repeat(4) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)) }
+            val account = (toolbar.navigationAnchor as NativeTopBarAction).accessibilityAction
+            val folder = toolbar.folderAnchor
+            fun node(v: View) = AccessibilityNodeInfoCompat.wrap(v.createAccessibilityNodeInfo())
+            fun checkMenu(v: View, expanded: Boolean) {
+                val info = node(v)
+                assertTrue(info.canOpenPopup())
+                assertEquals(if (expanded) AccessibilityNodeInfoCompat.EXPANDED_STATE_FULL
+                    else AccessibilityNodeInfoCompat.EXPANDED_STATE_COLLAPSED, info.expandedState)
+            }
+            fun key(rootView: View, keyCode: Int, shift: Boolean = false) {
+                val inputRoot = checkNotNull(ReflectionHelpers.callInstanceMethod<Any>(rootView, "getViewRootImpl"))
+                val down = SystemClock.uptimeMillis()
+                for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+                    val event = KeyEvent(down, SystemClock.uptimeMillis(), action, keyCode, 0,
+                        if (shift) KeyEvent.META_SHIFT_ON else 0, android.view.KeyCharacterMap.VIRTUAL_KEYBOARD,
+                        0, 0, android.view.InputDevice.SOURCE_KEYBOARD)
+                    ReflectionHelpers.callInstanceMethod<Unit>(inputRoot, "dispatchInputEvent",
+                        ReflectionHelpers.ClassParameter.from(android.view.InputEvent::class.java, event))
+                    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+                }
+            }
+            val decor = activity.window.decorView
+            fun tabTo(view: View, backwards: Boolean = false) {
+                repeat(12) {
+                    if (decor.findFocus() === view) return
+                    key(decor, KeyEvent.KEYCODE_TAB, backwards)
+                }
+                assertSame("Home Tab reaches requested anchor", view, decor.findFocus())
+            }
+            fun popup(owner: String): View {
+                val chooser = ReflectionHelpers.getField<Any>(drawer, owner)
+                val menu = ReflectionHelpers.getField<NativeMailMenu>(chooser, "popup")
+                return ReflectionHelpers.getField(menu, "popup")
+            }
+            fun dismiss(panel: View, opener: View, rowTitle: Int) {
+                fun awaitWindow(description: String, ready: () -> Boolean) {
+                    repeat(32) {
+                        if (ready()) return
+                        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+                    }
+                    assertTrue(description, ready())
+                }
+                awaitWindow("Popup must attach and lay out") { panel.isAttachedToWindow && panel.isLaidOut }
+                val inputRoot = checkNotNull(ReflectionHelpers.callInstanceMethod<Any>(panel, "getViewRootImpl"))
+                Shadow.extract<ShadowViewRootImpl>(inputRoot).callWindowFocusChanged(true)
+                awaitWindow("Popup must receive its window focus grant") { panel.hasWindowFocus() }
+                val row = descendants(panel).filterIsInstance<ParagraphView>()
+                    .single { it.getText() == activity.getString(rowTitle) }.parent as View
+                var steps = 0
+                while (panel.findFocus() !== row && steps++ < 12) key(panel, KeyEvent.KEYCODE_TAB)
+                assertSame("Keyboard reaches final menu action", row, panel.findFocus())
+                assertTrue(row.isShown && row.getGlobalVisibleRect(Rect()))
+                key(panel, KeyEvent.KEYCODE_ESCAPE)
+                repeat(24) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)) }
+                controller.windowFocusChanged(true)
+                awaitWindow("Home must regain window focus") { decor.hasWindowFocus() }
+                assertFalse(drawer.isOpen)
+                assertSame(opener, decor.findFocus())
+            }
+            try {
+                if (semantics) {
+                    assertEquals(activity.getString(R.string.home_manage_account_label, second.name, second.email),
+                        node(account).stateDescription?.toString())
+                    checkMenu(account, false)
+                    checkMenu(folder, false)
+                }
+                assertFalse("Home toolbar should allow keyboard focus", toolbar.touchscreenBlocksFocus)
+                assertFalse(toolbar.isKeyboardNavigationCluster)
+                val listPage = androidx.fragment.app.Fragment(android.R.layout.simple_list_item_1)
+                activity.supportFragmentManager.beginTransaction().replace(R.id.message_list_container, listPage).commitNow()
+                val row = listPage.requireView().apply { isFocusableInTouchMode = true }
+                repeat(4) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)) }
+                assertTrue(row.requestFocusFromTouch())
+                assertSame(row, decor.findFocus())
+                tabTo(account)
+                key(decor, KeyEvent.KEYCODE_ENTER)
+                val accounts = popup("accountMenu")
+                if (semantics) { checkMenu(account, true); checkMenu(folder, false) }
+                dismiss(accounts, account, R.string.add_account_action)
+                if (semantics) checkMenu(account, false)
+                tabTo(folder)
+                key(decor, KeyEvent.KEYCODE_ENTER)
+                val folders = popup("folderMenu")
+                if (semantics) { checkMenu(folder, true); checkMenu(account, false) }
+                dismiss(folders, folder, R.string.navigation_drawer_dropdown_action_manage_folders)
+                drawer.selectAccount(unified.id)
+                data.value = data.value.copy(selectedAccountId = unified.id)
+                repeat(4) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)) }
+                if (semantics) {
+                    assertEquals(activity.getString(R.string.integrated_inbox_title), node(account).stateDescription)
+                    checkMenu(folder, false)
+                }
+                drawer.lock()
+                if (semantics) {
+                    assertNull(node(account).stateDescription)
+                    assertFalse(node(folder).canOpenPopup())
+                }
+            } finally { drawer.lock() }
+        } finally {
+            org.koin.core.context.stopKoin()
+        }
     }
 
     @After fun tearDown() {
@@ -101,6 +260,7 @@ class NativeMailToolbarTest {
             try {
                 if (::controller.isInitialized) controller.pause().stop().destroy()
             } finally {
+                originalScale?.let { org.robolectric.RuntimeEnvironment.setFontScale(it) }
                 previousChoreographerState?.let { (paused, frameDelay) ->
                     try { ShadowChoreographer.setFrameDelay(frameDelay) }
                     finally { ShadowChoreographer.setPaused(paused) }

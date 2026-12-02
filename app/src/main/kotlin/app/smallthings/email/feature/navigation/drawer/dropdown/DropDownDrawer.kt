@@ -1,5 +1,9 @@
 package app.smallthings.email.feature.navigation.drawer.dropdown
 
+import android.view.View
+import androidx.core.view.AccessibilityDelegateCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.appcompat.app.AppCompatActivity
 import app.smallthings.email.feature.account.avatar.ui.Avatar
 import app.smallthings.email.feature.account.avatar.ui.AvatarSize
@@ -8,6 +12,7 @@ import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.Ma
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
 import app.smallthings.email.feature.navigation.drawer.dropdown.ui.HomeFolderMenu
 import app.smallthings.email.feature.navigation.drawer.dropdown.ui.HomeAccountMenu
+import app.smallthings.email.feature.navigation.drawer.dropdown.ui.selectedAccountLabel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -47,6 +52,8 @@ class DropDownDrawer(
     private val viewModel: DrawerViewModel = parent.getViewModel()
     private val accountMenu = HomeAccountMenu(toolbar.navigationAnchor, { viewModel.state.value }, viewModel::event)
     private val folderMenu = HomeFolderMenu(toolbar.folderAnchor, viewModel)
+    private val accountAnchor = HomeMenuAnchor(toolbar.accountAccessibilityAnchor) { accountMenu.isShowing }
+    private val folderAnchor = HomeMenuAnchor(toolbar.folderAnchor) { folderMenu.isShowing }
     private var homeActive = false
     private var presentedAccount: MailDisplayAccount? = null
     private var avatar: NativeAvatarView? = null
@@ -137,6 +144,7 @@ class DropDownDrawer(
     }
 
     private fun bindAvatar(state: DrawerContract.State) {
+        accountAnchor.setSelection(parent.selectedAccountLabel(state))
         val mail = state.accounts.firstOrNull { it.id == state.selectedAccountId } as? MailDisplayAccount
         if (mail?.avatar == presentedAccount?.avatar && mail?.color == presentedAccount?.color) return
         presentedAccount = mail
@@ -156,6 +164,8 @@ class DropDownDrawer(
 
     override fun lock() {
         homeActive = false
+        accountAnchor.unbind()
+        folderAnchor.unbind()
         toolbar.setNavigationAvatar(null)
         presentedAccount = null
         avatar = null
@@ -165,6 +175,8 @@ class DropDownDrawer(
 
     override fun unlock() {
         homeActive = true
+        accountAnchor.bind()
+        folderAnchor.bind()
         bindAvatar(viewModel.state.value)
         toolbar.setFolderClickListener {
             val requestedAccount = drawerState.value.selectedAccountId
@@ -173,5 +185,37 @@ class DropDownDrawer(
                 folderMenu.show()
             }
         }
+    }
+}
+
+/** Adds menu state to the existing node, retaining its native role and click action. */
+internal class HomeMenuAnchor(private val view: View, private val isShowing: () -> Boolean) {
+    private var delegate: AccessibilityDelegateCompat? = null
+    private var original: AccessibilityDelegateCompat? = null
+
+    fun bind() {
+        if (delegate != null) return
+        original = ViewCompat.getAccessibilityDelegate(view)
+        val native = (view as? smallthingz.ui.text.view.NativeMergedRowAccessibilityHost)?.mergedRowAccessibility
+        delegate = object : AccessibilityDelegateCompat(native ?: View.AccessibilityDelegate()) {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfoCompat) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.setCanOpenPopup(true)
+                info.expandedState = if (isShowing()) AccessibilityNodeInfoCompat.EXPANDED_STATE_FULL
+                    else AccessibilityNodeInfoCompat.EXPANDED_STATE_COLLAPSED
+            }
+        }.also { ViewCompat.setAccessibilityDelegate(view, it) }
+    }
+
+    fun setSelection(label: String?) {
+        if (ViewCompat.getStateDescription(view) != label) ViewCompat.setStateDescription(view, label)
+    }
+
+    fun unbind() {
+        if (delegate == null) return
+        setSelection(null)
+        ViewCompat.setAccessibilityDelegate(view, original)
+        delegate = null
+        original = null
     }
 }

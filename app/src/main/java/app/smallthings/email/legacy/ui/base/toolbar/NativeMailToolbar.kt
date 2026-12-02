@@ -111,6 +111,7 @@ class NativeMailToolbar @JvmOverloads constructor(
             ContextCompat.getDrawable(context, value.resourceId) else null
     }
     internal val navigationAnchor: View get() = navigation
+    internal val accountAccessibilityAnchor: View get() = navigation.accessibilityAction
     internal val folderAnchor: View get() = headingHost
     private var folderClick: (() -> Unit)? = null
 
