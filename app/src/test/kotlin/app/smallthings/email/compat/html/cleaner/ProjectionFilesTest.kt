@@ -1,0 +1,70 @@
+package app.smallthings.email.compat.html.cleaner
+
+import java.io.File
+import assertk.assertThat
+import assertk.assertions.isEqualTo
+import assertk.assertions.isFalse
+import assertk.assertions.isNull
+import assertk.assertions.isTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class ProjectionFilesTest {
+    @get:Rule val temp = TemporaryFolder()
+    private val owner = ReaderHtmlCache.ProjectionOwner(7, "synthetic", 1, 2, "42", 11, 100, true)
+    private val style = ReaderHtmlCache.ProjectionStyle(true, false, 1, 2, 3, 4, "quote", "canvas")
+    private val result = ReaderHtmlCache.ProjectionResult("<p>再見 🌊</p>", true)
+    private fun key(id: Long = 2, source: String = "synthetic") =
+        ProjectionRecord.address(owner.copy(id = id), style, source, 1)
+    private fun open(dir: File = temp.root, bytes: Long = 8192) = ProjectionFiles(dir, bytes, 4096) {}
+    private fun ProjectionFiles.put(address: ProjectionRecord.Address, ahead: Boolean = false, valid: () -> Boolean = { true }): Boolean =
+        write(epoch, address, checkNotNull(ProjectionRecord.encode(address, result)), ahead, valid)
+
+    @Test fun exactChecksSurviveRestartAndCorruptRecordsMiss() {
+        val store = open()
+        val address = key()
+        assertThat(store.put(address)).isTrue()
+        val reopened = open()
+        assertThat(reopened.read(reopened.epoch, address)).isEqualTo(result)
+        assertThat(reopened.read(reopened.epoch, key(source = "replacement"))).isNull()
+        assertThat(reopened.read(reopened.epoch, ProjectionRecord.address(owner.copy(account = "another"), style, "synthetic", 1))).isNull()
+        assertThat(reopened.read(reopened.epoch, ProjectionRecord.address(owner, style.copy(original = true), "synthetic", 1))).isNull()
+        assertThat(reopened.read(reopened.epoch, ProjectionRecord.address(owner, style, "synthetic", 2))).isNull()
+        val data = File(temp.root, address.fileName)
+        val bytes = data.readBytes()
+        bytes[bytes.size - 5] = (bytes[bytes.size - 5].toInt() xor 1).toByte()
+        data.writeBytes(bytes)
+        assertThat(reopened.read(reopened.epoch, address)).isNull()
+        assertThat(ProjectionRecord.encode(address, result.copy(html = "\uD800"))).isNull()
+    }
+
+    @Test fun onlyDisplacedAheadRowsAreRetiredAndZeroFencesQueuedWrites() {
+        val store = open(bytes = 12288)
+        assertThat(store.put(key(1))).isTrue()
+        assertThat(store.put(key(2), ahead = true)).isTrue()
+        assertThat(store.put(key(3), ahead = true)).isTrue()
+        store.retainAhead(ProjectionRecord.folderPrefix("synthetic", 1), setOf(key(3).fileName))
+        assertThat(store.read(store.epoch, key(1))).isEqualTo(result)
+        assertThat(store.read(store.epoch, key(2))).isNull()
+        assertThat(store.read(store.epoch, key(3))).isEqualTo(result)
+        val old = store.epoch
+        store.trim(0)
+        assertThat(store.bytes()).isEqualTo(0L)
+        store.trim(4096)
+        assertThat(store.write(old, key(), checkNotNull(ProjectionRecord.encode(key(), result))) { true }).isFalse()
+        assertThat(store.put(key())).isTrue()
+        assertThat(store.put(key(5), ahead = true)).isTrue()
+        assertThat(store.page(null, 10).size).isEqualTo(1)
+    }
+
+    @Test fun storageReflectsSystemEvictionAndNeverListsUnexpectedNames() {
+        val store = open()
+        assertThat(store.put(key())).isTrue()
+        File(temp.root, "private-looking-name").writeText("discard")
+        assertThat(store.page(null, 5).map { it.id }).isEqualTo(listOf(key().fileName))
+        assertThat(File(temp.root, key().fileName).delete()).isTrue()
+        assertThat(store.page(null, 5).isEmpty()).isTrue()
+        assertThat(store.bytes()).isEqualTo(0L)
+    }
+}
