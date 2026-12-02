@@ -1,4 +1,4 @@
-package app.smallthings.email.compat.feature.account.setup.ui
+package app.smallthings.email.compat.feature.account.common.ui
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -17,10 +17,10 @@ import smallthingz.ui.unit.IntSize
 import kotlin.math.roundToInt
 
 /**
- * Retains the live setup body. Outgoing actors are viewport-bounded, memory-only pixels: they
+ * Retains the live account form or save status. Outgoing actors are viewport-bounded, memory-only pixels: they
  * cannot keep an OAuth launcher, click listener, editor, or accessibility node alive.
  */
-internal class NativeSetupStateContent(
+internal class NativeAccountStatusContent(
     context: Context,
     private val body: ViewGroup,
 ) : FrameLayout(context), AutoCloseable {
@@ -30,9 +30,9 @@ internal class NativeSetupStateContent(
         val width: Int,
         val height: Int,
     )
-    private val motion = SetupStatusMotion()
+    private val motion = AccountStatusMotion()
     private val runtime = NativeModalWindowRuntime(context)
-    private val snapshots = mutableMapOf<SetupStatusContentKey, Snapshot>()
+    private val snapshots = mutableMapOf<AccountStatusContentKey, Snapshot>()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private var owner: LifecycleOwner? = null
     private var closed = false
@@ -74,7 +74,7 @@ internal class NativeSetupStateContent(
         loop.durationScale > 0f
 
     /** Called before the existing renderer mutates any retained controls. */
-    fun begin(key: SetupStatusContentKey) {
+    fun begin(key: AccountStatusContentKey) {
         if (closed || motion.current?.key == key) return
         val previous = motion.current
         val animate = previous != null && canAnimateTransition()
@@ -212,12 +212,17 @@ internal class NativeSetupStateContent(
 
     override fun onDetachedFromWindow() {
         runtime.setStarted(false)
+        settleTransition()
+        super.onDetachedFromWindow()
+    }
+
+    /** Outgoing pixels cannot rebind to a new palette, font scale or geometry. */
+    fun settleTransition() {
         loop.cancel()
         motion.finish()
         waitingForLayout = false
         clearSnapshots()
         applyPresentation()
-        super.onDetachedFromWindow()
     }
 
     override fun close() {

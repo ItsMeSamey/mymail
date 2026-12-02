@@ -1,5 +1,7 @@
 package app.smallthings.email.compat.feature.account.setup.ui
 
+import app.smallthings.email.compat.feature.account.common.ui.AccountStatusMotion
+import app.smallthings.email.compat.feature.account.common.ui.AccountStatusContentKey
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryContract
 import app.smallthings.email.compat.feature.account.setup.ui.createaccount.CreateAccountContract
 import app.smallthings.email.compat.feature.account.setup.ui.specialfolders.SpecialFoldersContract
@@ -12,8 +14,8 @@ import org.junit.Test
 import smallthingz.ui.unit.IntSize
 
 class SetupStatusMotionTest {
-    private val content = SetupStatusContentKey(false, null)
-    private val loading = SetupStatusContentKey(true, null)
+    private val content = AccountStatusContentKey(false, null)
+    private val loading = AccountStatusContentKey(true, null)
 
     @Test
     fun `source key ignores form and success changes but keeps actual error identity`() {
@@ -35,7 +37,7 @@ class SetupStatusMotionTest {
 
     @Test
     fun `same key updates never create a new actor or animate an ordinary resize`() {
-        val motion = SetupStatusMotion()
+        val motion = AccountStatusMotion()
         motion.target(content, animate = false)
         motion.measured(IntSize(300, 200))
         val retained = motion.current
@@ -123,7 +125,7 @@ class SetupStatusMotionTest {
         assertFalse(motion.target(loading, animate = true))
     }
 
-    private fun transition() = SetupStatusMotion().apply {
+    private fun transition() = AccountStatusMotion().apply {
         target(content, animate = false)
         measured(IntSize(300, 200))
         target(loading, animate = true)

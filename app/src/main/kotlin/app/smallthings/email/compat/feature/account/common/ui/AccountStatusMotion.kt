@@ -1,4 +1,4 @@
-package app.smallthings.email.compat.feature.account.edit.ui.server.settings.save
+package app.smallthings.email.compat.feature.account.common.ui
 
 import smallthingz.ui.animation.TransitionValue
 import smallthingz.ui.animation.core.AnimationVector1D
@@ -9,17 +9,14 @@ import smallthingz.ui.animation.core.VectorConverter
 import smallthingz.ui.unit.IntSize
 
 /** Same key as the original ContentLoadingErrorView; form edits are deliberately excluded. */
-internal data class SaveStatusContentKey(val isLoading: Boolean, val error: SaveServerSettingsContract.Failure?)
-
-internal fun saveStatusContentKey(state: SaveServerSettingsContract.State) =
-    SaveStatusContentKey(state.isLoading, state.error)
+internal data class AccountStatusContentKey(val isLoading: Boolean, val error: Any?)
 
 /**
  * Sampling is delegated to the pinned native Transition implementation, including raw-velocity
  * interruption. These are the upstream AnimatedContent defaults, not a new easing/clock engine.
  */
-internal class SaveStatusMotion {
-    internal class Layer(val key: SaveStatusContentKey, entering: Boolean) {
+internal class AccountStatusMotion {
+    internal class Layer(val key: AccountStatusContentKey, entering: Boolean) {
         val alpha = TransitionValue(
             if (entering) 0f else 1f, Float.VectorConverter,
             SpringSpec<Float>(stiffness = 1500f, visibilityThreshold = 0.01f),
@@ -47,7 +44,7 @@ internal class SaveStatusMotion {
     private var changing = false
     val running get() = layers.any { it.alpha.running || it.scale.running } || size.running
 
-    fun target(key: SaveStatusContentKey, animate: Boolean): Boolean {
+    fun target(key: AccountStatusContentKey, animate: Boolean): Boolean {
         if (current?.key == key) return false
         val previous = current
         if (!animate || previous == null) {

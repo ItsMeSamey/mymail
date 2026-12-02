@@ -1,6 +1,11 @@
 package app.smallthings.email.compat.feature.account.setup.ui
 
+import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryContract
+import app.smallthings.email.compat.feature.account.setup.ui.createaccount.CreateAccountContract
+import app.smallthings.email.compat.feature.account.setup.ui.specialfolders.SpecialFoldersContract
 import app.smallthings.email.core.ui.theme.api.ImmediateToolbarBackdrop
+import app.smallthings.email.compat.feature.account.common.ui.AccountStatusContentKey
+import app.smallthings.email.compat.feature.account.common.ui.NativeAccountStatusContent
 import android.content.Context
 import android.content.res.Configuration
 import android.view.Choreographer
@@ -65,7 +70,7 @@ internal class NativeSetupScreen(
     internal val uiScope = CoroutineScope(scopeJob + Dispatchers.Main.immediate)
     internal val frames = AndroidUiFrameClock(Choreographer.getInstance())
     private var closed = false
-    private var stateContent: NativeSetupStateContent? = null
+    private var stateContent: NativeAccountStatusContent? = null
     internal var routeOwner: LifecycleOwner? = null
         private set
     internal val dropdowns = ReverbDropdownOwner(this) {
@@ -243,7 +248,7 @@ internal class NativeSetupScreen(
             val index = parent.indexOfChild(content)
             val params = content.layoutParams
             parent.removeView(content)
-            val host = NativeSetupStateContent(context, content)
+            val host = NativeAccountStatusContent(context, content)
             stateContent = host
             parent.addView(host, index, params)
             routeOwner?.let(host::bindOwner)
@@ -425,4 +430,11 @@ internal fun View.setupBack(owner: LifecycleOwner, action: () -> Unit) {
     (current as? OnBackPressedDispatcherOwner)?.onBackPressedDispatcher?.addCallback(
         owner, object : OnBackPressedCallback(true) { override fun handleOnBackPressed() = action() },
     )
+}
+
+internal fun setupStatusContentKey(state: Any?): AccountStatusContentKey? = when (state) {
+    is AccountAutoDiscoveryContract.State -> AccountStatusContentKey(state.isLoading, state.error)
+    is CreateAccountContract.State -> AccountStatusContentKey(state.isLoading, state.error)
+    is SpecialFoldersContract.State -> AccountStatusContentKey(state.isLoading, state.error)
+    else -> null
 }

@@ -1,5 +1,7 @@
 package app.smallthings.email.compat.feature.account.edit.ui.server.settings.save
 
+import app.smallthings.email.compat.feature.account.common.ui.AccountStatusContentKey
+import app.smallthings.email.compat.feature.account.common.ui.NativeAccountStatusContent
 import android.content.Context
 import android.content.res.Configuration
 import android.view.Gravity
@@ -23,7 +25,7 @@ internal class SaveServerSettingsContent(context: Context, lifecycleOwner: Lifec
     }
     private val progress = NativeIndeterminateProgressView(context).apply { bindOwner(lifecycleOwner) }
 
-    private val stateContent: NativeSaveStateContent
+    private val stateContent: NativeAccountStatusContent
 
     init {
         val density = ui.textDensity.density
@@ -38,7 +40,7 @@ internal class SaveServerSettingsContent(context: Context, lifecycleOwner: Lifec
                 topMargin = (16 * density).toInt()
             })
         }
-        stateContent = NativeSaveStateContent(context, column).apply { bindOwner(lifecycleOwner) }
+        stateContent = NativeAccountStatusContent(context, column).apply { bindOwner(lifecycleOwner) }
         addView(stateContent, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
     }
 
@@ -61,6 +63,9 @@ internal class SaveServerSettingsContent(context: Context, lifecycleOwner: Lifec
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        stateContent.settleTransition()
+        stateContent.requestLayout()
+        stateContent.invalidate()
         ui = context.reverbUiEnvironment()
         bindMessage()
     }
@@ -71,3 +76,6 @@ internal class SaveServerSettingsContent(context: Context, lifecycleOwner: Lifec
         message.setTextColor(if (failed) ui.colors.error else ui.colors.pageControls.content)
     }
 }
+
+internal fun saveStatusContentKey(state: SaveServerSettingsContract.State) =
+    AccountStatusContentKey(state.isLoading, state.error)

@@ -1,5 +1,7 @@
 package app.smallthings.email.compat.feature.account.setup.ui
 
+import app.smallthings.email.compat.feature.account.common.ui.AccountStatusContentKey
+import app.smallthings.email.compat.feature.account.common.ui.NativeAccountStatusContent
 import android.app.Activity
 import android.graphics.Canvas
 import android.provider.Settings
@@ -37,7 +39,7 @@ class SetupSnapshotFailureTest {
         val numericScale = Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
         val paused = ShadowChoreographer.isPaused()
         val controller = Robolectric.buildActivity(Activity::class.java)
-        var host: NativeSetupStateContent? = null
+        var host: NativeAccountStatusContent? = null
         var failDrawing = false
         try {
             Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
@@ -56,7 +58,7 @@ class SetupSnapshotFailureTest {
                     super.draw(canvas)
                 }
             }
-            val content = NativeSetupStateContent(activity, body).also { host = it }
+            val content = NativeAccountStatusContent(activity, body).also { host = it }
             val owner = object : LifecycleOwner {
                 val registry = LifecycleRegistry(this)
                 override val lifecycle: Lifecycle = registry
@@ -64,13 +66,13 @@ class SetupSnapshotFailureTest {
             owner.registry.currentState = Lifecycle.State.STARTED
             content.bindOwner(owner)
             activity.setContentView(content)
-            content.begin(SetupStatusContentKey(false, null))
+            content.begin(AccountStatusContentKey(false, null))
             content.rendered()
             content.measure(View.MeasureSpec.makeMeasureSpec(200, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(100, View.MeasureSpec.EXACTLY))
             content.layout(0, 0, 200, 100)
             failDrawing = true
-            content.begin(SetupStatusContentKey(true, null))
+            content.begin(AccountStatusContentKey(true, null))
             failDrawing = false
             content.rendered()
             assertTrue(captureAttempted)

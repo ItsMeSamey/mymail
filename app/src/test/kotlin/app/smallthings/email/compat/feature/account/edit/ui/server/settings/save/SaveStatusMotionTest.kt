@@ -1,5 +1,7 @@
 package app.smallthings.email.compat.feature.account.edit.ui.server.settings.save
 
+import app.smallthings.email.compat.feature.account.common.ui.AccountStatusMotion
+import app.smallthings.email.compat.feature.account.common.ui.AccountStatusContentKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -9,8 +11,8 @@ import org.junit.Test
 import smallthingz.ui.unit.IntSize
 
 class SaveStatusMotionTest {
-    private val content = SaveStatusContentKey(false, null)
-    private val loading = SaveStatusContentKey(true, null)
+    private val content = AccountStatusContentKey(false, null)
+    private val loading = AccountStatusContentKey(true, null)
 
     @Test
     fun `key retains loading and actual typed error identity`() {
@@ -27,7 +29,7 @@ class SaveStatusMotionTest {
 
     @Test
     fun `same key updates never create a new actor or animate an ordinary resize`() {
-        val motion = SaveStatusMotion()
+        val motion = AccountStatusMotion()
         motion.target(content, animate = false)
         motion.measured(IntSize(300, 200))
         val retained = motion.current
@@ -115,7 +117,7 @@ class SaveStatusMotionTest {
         assertFalse(motion.target(loading, animate = true))
     }
 
-    private fun transition() = SaveStatusMotion().apply {
+    private fun transition() = AccountStatusMotion().apply {
         target(content, animate = false)
         measured(IntSize(300, 200))
         target(loading, animate = true)

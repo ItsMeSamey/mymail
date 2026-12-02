@@ -1,5 +1,8 @@
 package app.smallthings.email.compat.feature.account.edit.ui.server.settings.save
 
+import app.smallthings.email.compat.feature.account.common.ui.AccountStatusMotion
+import app.smallthings.email.compat.feature.account.common.ui.AccountStatusContentKey
+import app.smallthings.email.compat.feature.account.common.ui.NativeAccountStatusContent
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Rect
@@ -68,28 +71,28 @@ class SaveServerSettingsContentTest {
         try {
             content.bind(SaveServerSettingsContract.State(isLoading = true))
             val spinner = content.descendants().filterIsInstance<NativeIndeterminateProgressView>().single()
-            val host = content.descendants().filterIsInstance<NativeSaveStateContent>().single()
+            val host = content.descendants().filterIsInstance<NativeAccountStatusContent>().single()
             // Seed the real native sampler directly; no Robolectric frame-loop idling is required.
-            val field = NativeSaveStateContent::class.java.getDeclaredField("motion").apply { isAccessible = true }
-            val motion = field.get(host) as SaveStatusMotion
-            motion.target(SaveStatusContentKey(false, null), animate = true)
+            val field = NativeAccountStatusContent::class.java.getDeclaredField("motion").apply { isAccessible = true }
+            val motion = field.get(host) as AccountStatusMotion
+            motion.target(AccountStatusContentKey(false, null), animate = true)
             assertTrue(motion.running)
             val current = motion.current
             val body = host.getChildAt(0)
             val bitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
-            val snapshotType = NativeSaveStateContent::class.java.declaredClasses.single {
+            val snapshotType = NativeAccountStatusContent::class.java.declaredClasses.single {
                 it.simpleName == "Snapshot"
             }
             val constructor = snapshotType.getDeclaredConstructor(
                 Bitmap::class.java, Rect::class.java,
                 Int::class.javaPrimitiveType!!, Int::class.javaPrimitiveType!!,
             ).apply { isAccessible = true }
-            val snapshotsField = NativeSaveStateContent::class.java.getDeclaredField("snapshots").apply {
+            val snapshotsField = NativeAccountStatusContent::class.java.getDeclaredField("snapshots").apply {
                 isAccessible = true
             }
             @Suppress("UNCHECKED_CAST")
-            val snapshots = snapshotsField.get(host) as MutableMap<SaveStatusContentKey, Any>
-            snapshots[SaveStatusContentKey(true, null)] =
+            val snapshots = snapshotsField.get(host) as MutableMap<AccountStatusContentKey, Any>
+            snapshots[AccountStatusContentKey(true, null)] =
                 constructor.newInstance(bitmap, Rect(0, 0, 2, 2), 2, 2)
             assertEquals(1, snapshots.size)
             content.dispatchConfigurationChanged(Configuration(content.resources.configuration).apply {
