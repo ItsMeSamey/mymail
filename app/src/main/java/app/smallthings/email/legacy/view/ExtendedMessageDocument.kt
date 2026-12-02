@@ -18,7 +18,9 @@ import java.util.UUID
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.TextNode
 import org.jsoup.parser.Parser
@@ -32,7 +34,19 @@ internal class ExtendedMessageDocument private constructor(
     val html: String,
     private val sources: Map<String, String>,
     val origin: String,
+    private val blockedAlternativePrefix: String?,
+    val needsGrantedMarkup: Boolean,
 ) {
+    fun isBlockedAlternative(handle: String): Boolean = blockedAlternativePrefix?.let { handle.startsWith(it) } == true
+
+    /** Called on a worker, only after permission for this binding. Both documents share the exact handle map. */
+    fun forGrantedPictures(): ExtendedMessageDocument {
+        if (!needsGrantedMarkup) return this
+        val prefix = checkNotNull(blockedAlternativePrefix)
+        val authorized = html.replace(prefix, prefix.removeSuffix("b-"))
+        return ExtendedMessageDocument(authorized, sources, origin, prefix, false)
+    }
+
     fun image(handle: String) = sources[handle]
 
     companion object {
@@ -41,13 +55,29 @@ internal class ExtendedMessageDocument private constructor(
         private val dataImage = Regex("^data:image/(?:png|jpeg|gif|webp|avif);base64,", RegexOption.IGNORE_CASE)
 
         private const val MAX_IMAGE_HANDLES = 4096
+        private const val MAX_ALTERNATIVE_DOCUMENT = 384 * 1024
+        private const val MAX_ALTERNATIVES = 128
+        private val inlineRadius = Regex("""(?:^|;)\s*border-(?:(?:top|bottom)-(?:left|right)-|(?:start|end)-(?:start|end)-)?radius\s*:""", RegexOption.IGNORE_CASE)
         private val canvasInk = Regex("#[0-9a-f]{8}")
         private const val POLICY = "default-src 'none'; img-src cid:; style-src 'unsafe-inline'; " +
             "base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'"
 
+        private fun hasSimpleInlineRadius(style: String): Boolean =
+            style.length <= 1024 && style.none { it == '"' || it == '\'' || it == '(' || it == '\\' || it == '/' } &&
+                inlineRadius.containsMatchIn(style)
+
         /** Rewrite only original image attributes. Discard completed elements while scanning the source. */
-        fun prepare(html: String, readerCss: String = "", checkActive: () -> Unit = {}): ExtendedMessageDocument {
+        fun prepare(
+            html: String,
+            readerCss: String = "",
+            blockedReader: Boolean = false,
+            checkActive: () -> Unit = {},
+        ): ExtendedMessageDocument {
             val id = UUID.randomUUID().toString()
+            val prefix = "cid:$id-"
+            val blockedPrefix = "${prefix}b-"
+            val canMark = blockedReader && html.length <= MAX_ALTERNATIVE_DOCUMENT
+            var alternatives = 0
             val sources = mutableMapOf<String, String>()
             val handles = mutableMapOf<String, String>()
             val edits = java.util.TreeMap<Int, Pair<Int, String>>()
@@ -94,9 +124,16 @@ internal class ExtendedMessageDocument private constructor(
                                 (source.length <= MAX_DATA_URI && dataImage.containsMatchIn(source))
                             if (allowed) {
                                 val handle = handles.getOrPut(source) {
-                                    "cid:$id-${sources.size}".also { sources[it] = source }
+                                    "$prefix${handles.size}".also { sources[it] = source }
                                 }
-                                edits[range.startPos()] = range.endPos() to handle
+                                val mark = canMark && alternatives < MAX_ALTERNATIVES && source.startsWith("https:", true) &&
+                                    element.hasAttr("style") && element.attr("alt").isNotBlank() &&
+                                    hasSimpleInlineRadius(element.attr("style"))
+                                val emitted = if (mark) {
+                                    alternatives++
+                                    (blockedPrefix + handle.removePrefix(prefix)).also { sources[it] = source }
+                                } else handle
+                                edits[range.startPos()] = range.endPos() to emitted
                                 imageEdits++
                             }
                         }
@@ -107,18 +144,29 @@ internal class ExtendedMessageDocument private constructor(
             if (paper.ownsCanvas && rootTagEnd in html.indices && html[rootTagEnd] == '>') {
                 edits[rootTagEnd] = rootTagEnd to " data-email-extended-paper"
             }
-            val headers = "<meta http-equiv=\"Content-Security-Policy\" content=\"$POLICY\"><style>$readerCss</style>"
+            val headerStart = "<meta http-equiv=\"Content-Security-Policy\" content=\"$POLICY\"><style>"
+            val headerEnd = "</style>"
+            // The stylesheet matches the blocked prefix without embedding the full grant substitution token.
+            val rule = if (alternatives == 0) "" else """img[src^="${blockedPrefix.dropLast(1)}"]{border-radius:0!important}"""
+            val corrected = alternatives > 0 && id !in html && id !in readerCss &&
+                html.length.toLong() + headerStart.length + readerCss.length + rule.length + headerEnd.length +
+                    edits.entries.sumOf { (start, edit) -> edit.second.length.toLong() - (edit.first - start) } <= MAX_ALTERNATIVE_DOCUMENT
+            val activeRule = if (corrected) rule else ""
+            val headers = "$headerStart$readerCss$activeRule$headerEnd"
             edits[headStart] = headStart to headers
             val projected = buildString(html.length + headers.length) {
                 var offset = 0
                 for ((start, replacement) in edits) {
                     append(html, offset, start)
-                    append(replacement.second)
+                    if (!corrected && alternatives > 0 && replacement.second.startsWith(blockedPrefix)) {
+                        append(prefix).append(replacement.second, blockedPrefix.length, replacement.second.length)
+                    } else append(replacement.second)
                     offset = replacement.first
                 }
                 append(html, offset, html.length)
             }
-            return ExtendedMessageDocument(projected, sources, "https://$id.invalid/")
+            if (!corrected && alternatives > 0) sources.keys.removeAll { it.startsWith(blockedPrefix) }
+            return ExtendedMessageDocument(projected, sources, "https://$id.invalid/", blockedPrefix.takeIf { corrected }, corrected)
         }
     }
 }
@@ -236,7 +284,7 @@ private class ExtendedPaperCoverage {
 /** Lives only while the selected rare document or its print job owns this instance. */
 internal class ExtendedMessageView(
     context: Context,
-    private val document: ExtendedMessageDocument,
+    @Volatile private var document: ExtendedMessageDocument,
     config: WebViewConfig,
     private val attachments: AttachmentResolver?,
     private val remote: ReaderImageResolver?,
@@ -252,6 +300,7 @@ internal class ExtendedMessageView(
     @Volatile private var remoteAllowed = allowRemote
     private val openInline = mutableSetOf<InputStream>()
     private val notifiedBlocked = java.util.concurrent.atomic.AtomicBoolean()
+    private var grantJob: Job? = null
     private var mainDocumentUrl = document.origin
     private var awaitingPictureCommit = false
     private var remainingBytes = 16L * 1024 * 1024
@@ -298,7 +347,8 @@ internal class ExtendedMessageView(
                     // empty data URL before committing the document under its per-message base URL.
                     return if (isDocumentUrl(url)) null else emptyResponse()
                 }
-                return responseFor(document.image(url))
+                val active = document
+                return responseFor(active.image(url), active.isBlockedAlternative(url))
             }
 
             override fun onPageCommitVisible(view: WebView, url: String) {
@@ -365,12 +415,33 @@ internal class ExtendedMessageView(
     private fun isDocumentUrl(url: String): Boolean =
         url == mainDocumentUrl || url.equals("data:text/html;charset=utf-8;base64,", ignoreCase = true)
 
+    private fun prepareGrant(ready: () -> Unit) {
+        if (retired || grantJob != null) return
+        val source = document
+        grantJob = CoroutineScope(Dispatchers.Main.immediate).launch {
+            val next = withContext(Dispatchers.Default) { source.forGrantedPictures() }
+            if (!retired && document === source) {
+                document = next
+                grantJob = null
+                ready()
+            }
+        }
+    }
+
     fun loadDocument() {
+        if (remoteAllowed && document.needsGrantedMarkup) {
+            prepareGrant(::loadDocument)
+            return
+        }
         loadDataWithBaseURL(mainDocumentUrl, document.html, "text/html", "UTF-8", null)
     }
 
     fun showRemotePictures() {
         if (!retired && !remoteAllowed) {
+            if (document.needsGrantedMarkup) {
+                prepareGrant(::showRemotePictures)
+                return
+            }
             remoteAllowed = true
             if (onReady == null && onLostAfterCommit != null) {
                 // Keep the same origin and path. Only the new navigation can identify a failed consent reload.
@@ -381,7 +452,7 @@ internal class ExtendedMessageView(
         }
     }
 
-    private fun responseFor(source: String?): WebResourceResponse {
+    private fun responseFor(source: String?, blockedAlternative: Boolean): WebResourceResponse {
         if (retired || source == null) return emptyResponse()
         var opened: BufferedInputStream? = null
         try {
@@ -394,7 +465,7 @@ internal class ExtendedMessageView(
                     val encoded = source.substringAfter(',')
                     Base64InputStream(encoded.byteInputStream(Charsets.US_ASCII), Base64.DEFAULT)
                 }
-                remoteAllowed -> remote?.openNativePicture(source)
+                remoteAllowed && !blockedAlternative -> remote?.openNativePicture(source)
                 else -> {
                     if (notifiedBlocked.compareAndSet(false, true)) {
                         post { if (!retired && !remoteAllowed) onBlocked() }
@@ -456,6 +527,8 @@ internal class ExtendedMessageView(
     fun retireDocument(processGone: Boolean = false) {
         if (retired) return
         retired = true
+        grantJob?.cancel()
+        grantJob = null
         onReady = null
         onLostAfterCommit = null
         val streams = synchronized(openInline) { openInline.toList().also { openInline.clear() } }

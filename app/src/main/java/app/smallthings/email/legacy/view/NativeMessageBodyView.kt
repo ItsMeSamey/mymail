@@ -125,7 +125,9 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
                         html, NativeMessageHtmlTheme.css(colors, quoteVariable),
                     )
                     val defaults = if (themed === html) NativeMessageHtmlTheme.readerCanvas(colors, dark) else ""
-                    ExtendedMessageDocument.prepare(themed, defaults) { ensureActive() }
+                    ExtendedMessageDocument.prepare(themed, defaults, blockedReader = selected != null && !allowRemoteImages) {
+                        ensureActive()
+                    }
                 }
                 if (ticket != previewTicket || imageResolver !== resolver) return@launch
                 if (!mayMount()) {

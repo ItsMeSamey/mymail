@@ -82,6 +82,122 @@ class ExtendedMessageDocumentTest : RobolectricTest() {
     }
 
     @Test
+    fun onlyAnExplicitlyBlockedRoundedRemoteAlternativeGetsTheReaderRule() {
+        val gif = "data:image/gif;base64,R0lGODlhAQABAAAAACw="
+        val source = """<!doctype html><html><head></head><body><p>First</p><table><tr><td rowspan="2">Rewards</td></tr></table>
+            <a href="https://example.invalid/account"><img src="$remoteUrl" alt="Remote portrait" style="border-radius:50%;color:#663311"></a>
+            <img alt="CID portrait" style="border-radius:50%" src="cid:part">
+            <img alt="Data portrait" style="border-radius:50%" src="$gif">
+            <img alt="Arrow" src="$remoteUrl"><img alt="" style="border-radius:50%" src="$remoteUrl"><p>Last</p></body></html>"""
+        fun handles(doc: ExtendedMessageDocument) = Jsoup.parse(doc.html).select("img").map { it.attr("src") }
+        val initial = ExtendedMessageDocument.prepare(source, blockedReader = true)
+        val blocked = handles(initial)
+        assertThat(initial.needsGrantedMarkup).isTrue()
+        assertThat(blocked.map(initial::isBlockedAlternative)).isEqualTo(listOf(true, false, false, false, false))
+        assertThat(blocked.map(initial::image)).isEqualTo(listOf(remoteUrl, "cid:part", gif, remoteUrl, remoteUrl))
+        val granted = initial.forGrantedPictures()
+        val permitted = handles(granted)
+        assertThat(permitted.map(granted::isBlockedAlternative)).isEqualTo(List(5) { false })
+        assertThat(permitted.map(granted::image)).isEqualTo(blocked.map(initial::image))
+        assertThat(permitted.drop(1)).isEqualTo(blocked.drop(1))
+        assertThat(granted.html).isEqualTo(initial.html.replace(blocked.first(), permitted.first()))
+        assertThat(granted.needsGrantedMarkup).isFalse()
+        assertThat(granted.forGrantedPictures()).isSameInstanceAs(granted)
+        assertThat(initial.image(blocked.first() + "-forged")).isNull()
+        val misleading = source.replace("border-radius:50%", "--sample:'x;border-radius:50%'")
+        assertThat(ExtendedMessageDocument.prepare(misleading, blockedReader = true).needsGrantedMarkup).isFalse()
+        assertThat(ExtendedMessageDocument.prepare(source).needsGrantedMarkup).isFalse()
+        assertThat(ExtendedMessageDocument.prepare(source.replace("First", "x".repeat(384 * 1024)), blockedReader = true).needsGrantedMarkup).isFalse()
+        val repeated = ExtendedMessageDocument.prepare("<html><head></head><body>" +
+            """<img alt="Avatar" style="border-radius:50%" src="$remoteUrl">""".repeat(160) + "</body></html>", blockedReader = true)
+        assertThat(handles(repeated).count(repeated::isBlockedAlternative)).isEqualTo(128)
+        assertThat(handles(repeated).all { repeated.image(it) == remoteUrl }).isTrue()
+    }
+
+    @Test
+    fun grantedReloadUsesAuthoredPicturesAndNeverOpensTheOldAlternativeHandle() {
+        val source = """<html><head></head><body><img src="$remoteUrl" alt="Avatar" style="border-radius:50%"></body></html>"""
+        val doc = ExtendedMessageDocument.prepare(source, blockedReader = true)
+        val blocked = Jsoup.parse(doc.html).selectFirst("img")!!.attr("src")
+        val remote = mock<ReaderImageResolver>()
+        whenever(remote.openNativePicture(remoteUrl)).thenAnswer { pngHeader.inputStream() }
+        Robolectric.buildActivity(Activity::class.java).setup().use { owner ->
+            var ready = 0
+            var lost = 0
+            val view = ExtendedMessageView(owner.get(), doc, WebViewConfig(false, true, 170), null, remote, false, {}, {}) { ready++ }
+            view.onLostAfterCommit = { lost++ }
+            view.loadDocument()
+            val client = view.webViewClient
+            fun request(handle: String): java.io.InputStream? {
+                val request = mock<WebResourceRequest>()
+                whenever(request.url).thenReturn(Uri.parse(handle))
+                whenever(request.method).thenReturn("GET")
+                return client.shouldInterceptRequest(view, request)?.data
+            }
+            val first = org.robolectric.Shadows.shadowOf(view).lastLoadDataWithBaseURL
+            client.onPageCommitVisible(view, first.baseUrl)
+            assertThat(request(blocked)).isNull()
+            verify(remote, never()).openNativePicture(remoteUrl)
+            view.showRemotePictures()
+            val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5)
+            while (org.robolectric.Shadows.shadowOf(view).lastLoadDataWithBaseURL.baseUrl == first.baseUrl && System.nanoTime() < deadline) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                Thread.sleep(4)
+            }
+            val reload = org.robolectric.Shadows.shadowOf(view).lastLoadDataWithBaseURL
+            assertThat(reload.baseUrl).isNotEqualTo(first.baseUrl)
+            val permitted = Jsoup.parse(checkNotNull(reload.data)).selectFirst("img")!!.attr("src")
+            assertThat(permitted).isNotEqualTo(blocked)
+            assertThat(request(blocked)).isNull()
+            verify(remote, never()).openNativePicture(remoteUrl)
+            assertThat(checkNotNull(request(permitted)).use { it.read() }).isEqualTo(137)
+            verify(remote).openNativePicture(remoteUrl)
+            client.onPageCommitVisible(view, "data:text/html;charset=utf-8;base64,")
+            val failure = mock<WebResourceRequest>()
+            whenever(failure.url).thenReturn(Uri.parse(reload.baseUrl))
+            whenever(failure.isForMainFrame).thenReturn(true)
+            client.onReceivedError(view, failure, mock())
+            assertThat(ready).isEqualTo(1)
+            assertThat(lost).isEqualTo(0)
+            view.retireDocument()
+            assertThat(request(permitted)).isNull()
+        }
+    }
+
+    @Test
+    fun permissionGrantedBeforeMountUsesTheFirstNavigationAndRetirementCancelsPendingMarkup() {
+        val doc = ExtendedMessageDocument.prepare(
+            """<html><head></head><body><img src="$remoteUrl" alt="A portrait" style="border-radius:50%"></body></html>""",
+            blockedReader = true,
+        )
+        Robolectric.buildActivity(Activity::class.java).setup().use { owner ->
+            var staleReady = 0
+            val stale = ExtendedMessageView(owner.get(), doc, WebViewConfig(false, true, 100), null, null, true, {}, {}) { staleReady++ }
+            stale.loadDocument()
+            stale.retireDocument()
+            var ready = 0
+            val view = ExtendedMessageView(owner.get(), doc, WebViewConfig(false, true, 100), null, null, true, {}, {}) { ready++ }
+            view.loadDocument()
+            val shadow = org.robolectric.Shadows.shadowOf(view)
+            val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5)
+            while (shadow.lastLoadDataWithBaseURL == null && System.nanoTime() < deadline) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                Thread.sleep(4)
+            }
+            val first = checkNotNull(shadow.lastLoadDataWithBaseURL)
+            assertThat(first.baseUrl).isEqualTo(doc.origin)
+            val permitted = Jsoup.parse(checkNotNull(first.data)).selectFirst("img")!!.attr("src")
+            assertThat(doc.image(permitted)).isEqualTo(remoteUrl)
+            assertThat(doc.isBlockedAlternative(permitted)).isFalse()
+            assertThat(org.robolectric.Shadows.shadowOf(stale).lastLoadDataWithBaseURL).isNull()
+            assertThat(staleReady).isEqualTo(0)
+            view.webViewClient.onPageCommitVisible(view, first.baseUrl)
+            assertThat(ready).isEqualTo(1)
+            view.retireDocument()
+        }
+    }
+
+    @Test
     fun webViewLoadsItsPreparedMainDocumentAndReportsLocalLoadFailure() {
         Robolectric.buildActivity(Activity::class.java).setup().use { activity ->
             val document = ExtendedMessageDocument.prepare(
