@@ -22,6 +22,8 @@ import app.smallthings.email.core.validation.input.StringInputField
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isTrue
+import java.time.Duration
+import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -29,12 +31,32 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
+import org.robolectric.shadows.ShadowChoreographer
 import smallthingz.ui.components.NativeMaterialButtonView
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 @LooperMode(LooperMode.Mode.PAUSED)
 class AccountAutoDiscoveryOAuthLifecycleTest {
+    private val frameInterval = Duration.ofMillis(16)
+    private var previousFrameDelay: Duration? = null
+    private var previouslyPaused = false
+
+    private fun paceFrames() {
+        previouslyPaused = ShadowChoreographer.isPaused()
+        previousFrameDelay = ShadowChoreographer.getFrameDelay()
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(frameInterval)
+    }
+
+    @After
+    fun restoreFrameClock() {
+        previousFrameDelay?.let { delay ->
+            ShadowChoreographer.setFrameDelay(delay)
+            ShadowChoreographer.setPaused(previouslyPaused)
+        }
+    }
+
     @Test
     fun `edited email launches under its current key and receives the result after registry restoration`() {
         val firstController = Robolectric.buildActivity(ComponentActivity::class.java).setup().visible()
@@ -45,20 +67,21 @@ class AccountAutoDiscoveryOAuthLifecycleTest {
         val oauthModel = OAuthModel()
         val setupModel = SetupModel(oauthModel)
         try {
+            paceFrames()
             setupModel.showOAuth("first@example.test")
             val firstScreen = screen(RegistryContext(firstActivity, firstRegistry), firstActivity, setupModel)
             firstActivity.setContentView(firstScreen)
-            idle()
+            advanceFrame()
             val firstChild = firstScreen.findViewWithTag<View>("AccountOAuthContent")
             assertThat(firstChild.isAttachedToWindow).isTrue()
 
             setupModel.initState(AccountAutoDiscoveryContract.State())
-            idle()
+            advanceFrame()
             assertThat(firstChild.parent == null).isTrue()
             assertThat(!firstChild.isAttachedToWindow).isTrue()
 
             setupModel.showOAuth("second@example.test")
-            idle()
+            advanceFrame()
             val secondChild = firstScreen.findViewWithTag<View>("AccountOAuthContent")
             assertThat(secondChild !== firstChild).isTrue()
             // The renderer retains retry and provider controls under GONE ancestors.
@@ -68,7 +91,7 @@ class AccountAutoDiscoveryOAuthLifecycleTest {
             assertThat(signIn.isEnabled).isTrue()
             assertThat(firstRegistry.launches).isEqualTo(emptyList<Int>())
             assertThat(signIn.performClick()).isTrue()
-            idle()
+            advanceFrame()
             val requestCode = firstRegistry.launches.single()
 
             // Persist the real registry's key/request-code and in-flight-launch mappings.
@@ -76,17 +99,17 @@ class AccountAutoDiscoveryOAuthLifecycleTest {
             val savedRegistry = Bundle()
             firstRegistry.onSaveInstanceState(savedRegistry)
             firstActivity.setContentView(FrameLayout(firstActivity))
-            idle()
+            advanceFrame()
             val restoredRegistry = RecordingRegistry()
             restoredRegistry.onRestoreInstanceState(savedRegistry)
             secondActivity.setContentView(screen(
                 RegistryContext(secondActivity, restoredRegistry), secondActivity, setupModel,
             ))
-            idle()
+            advanceFrame()
 
             val result = Intent("test.synthetic.oauth.result").putExtra("marker", "second")
             assertThat(restoredRegistry.dispatchResult(requestCode, Activity.RESULT_OK, result)).isTrue()
-            idle()
+            advanceFrame()
             assertThat(oauthModel.deliveries).isEqualTo(listOf("second@example.test:second"))
 
             // Reattaching the restored screen cannot replay an already delivered result.
@@ -94,7 +117,7 @@ class AccountAutoDiscoveryOAuthLifecycleTest {
             secondActivity.setContentView(screen(
                 RegistryContext(secondActivity, restoredRegistry), secondActivity, setupModel,
             ))
-            idle()
+            advanceFrame()
             assertThat(oauthModel.deliveries).isEqualTo(listOf("second@example.test:second"))
             assertThat(firstRegistry.launches).isEqualTo(listOf(requestCode))
             assertThat(restoredRegistry.launches).isEqualTo(emptyList<Int>())
@@ -114,38 +137,39 @@ class AccountAutoDiscoveryOAuthLifecycleTest {
         val oauth = OAuthModel()
         val setup = SetupModel(oauth)
         try {
+            paceFrames()
             setup.showOAuth("a@example.test")
             val root = screen(RegistryContext(activity, registry), activity, setup)
             activity.setContentView(root)
-            idle()
+            advanceFrame()
             root.findViewWithTag<View>("AccountOAuthContent").buttons().single { it.isShown }.performClick()
-            idle()
+            advanceFrame()
             val oldRequest = registry.launches.single()
 
             setup.initState(AccountAutoDiscoveryContract.State())
-            idle()
+            advanceFrame()
             setup.showOAuth("b@example.test")
-            idle()
+            advanceFrame()
             setup.initState(AccountAutoDiscoveryContract.State())
-            idle()
+            advanceFrame()
             setup.showOAuth("a@example.test")
-            idle()
+            advanceFrame()
             assertThat(registry.dispatchResult(
                 oldRequest, Activity.RESULT_CANCELED,
                 Intent("test.synthetic.old").putExtra("marker", "obsolete"),
             )).isTrue()
-            idle()
+            advanceFrame()
             assertThat(oauth.deliveries).isEqualTo(emptyList<String>())
 
             root.findViewWithTag<View>("AccountOAuthContent").buttons().single { it.isShown }.performClick()
-            idle()
+            advanceFrame()
             val currentRequest = registry.launches.last()
             assertThat(currentRequest != oldRequest).isTrue()
             assertThat(registry.dispatchResult(
                 currentRequest, Activity.RESULT_OK,
                 Intent("test.synthetic.current").putExtra("marker", "current"),
             )).isTrue()
-            idle()
+            advanceFrame()
             assertThat(oauth.deliveries).isEqualTo(listOf("a@example.test:current"))
         } finally {
             activity.setContentView(FrameLayout(activity))
@@ -219,7 +243,7 @@ class AccountAutoDiscoveryOAuthLifecycleTest {
         }
     }
 
-    private fun idle() = shadowOf(Looper.getMainLooper()).idle()
+    private fun advanceFrame() = shadowOf(Looper.getMainLooper()).idleFor(frameInterval)
 
     private fun View.buttons(): List<NativeMaterialButtonView> = buildList {
         if (this@buttons is NativeMaterialButtonView) add(this@buttons)
