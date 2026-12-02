@@ -118,7 +118,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import app.smallthings.email.legacy.contacts.ContactImageBitmapDecoderFactory
-import app.smallthings.email.legacy.contacts.ContactLetterBitmapConfig
 import app.smallthings.email.legacy.contacts.ContactLetterBitmapCreator
 import app.smallthings.email.legacy.contacts.ContactLetterExtractor
 import app.smallthings.email.legacy.contacts.ContactPhotoLoader
@@ -5026,11 +5025,8 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         header.setSenderInToolbar(previousFullscreen)
         val preferences = org.koin.core.context.GlobalContext.get().get<MessageListPreferencesManager>()
         val saved = preferences.getConfig()
-        val glyphConfig = mock<ContactLetterBitmapConfig> {
-            on { hasDefaultBackgroundColor }.thenReturn(true)
-            on { defaultBackgroundColor }.thenReturn(Color.rgb(50, 69, 160))
-        }
-        val pictures = spy(ContactPictureLoader(host, ContactLetterBitmapCreator(ContactLetterExtractor(), glyphConfig)))
+        val backgroundColors = intArrayOf(Color.rgb(50, 69, 160))
+        val pictures = spy(ContactPictureLoader(host, ContactLetterBitmapCreator(ContactLetterExtractor(), backgroundColors)))
         val photos = mock<ContactPhotoLoader>()
         loadKoinModules(module {
             single<ContactPictureLoader> { pictures }
@@ -5193,11 +5189,8 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun readerGeneratedSenderAvatarDrawsSharedGrainAcrossPaletteReloads() = exercise {
         val fallbackColor = Color.rgb(50, 69, 160)
-        val config = mock<ContactLetterBitmapConfig> {
-            on { hasDefaultBackgroundColor }.thenReturn(true)
-            on { defaultBackgroundColor }.thenReturn(fallbackColor)
-        }
-        val pictures = ContactPictureLoader(host, ContactLetterBitmapCreator(ContactLetterExtractor(), config))
+        val backgroundColors = intArrayOf(fallbackColor)
+        val pictures = ContactPictureLoader(host, ContactLetterBitmapCreator(ContactLetterExtractor(), backgroundColors))
         // The generated app registry captures its decoder dependencies at first use.
         // Install this fixture's recording photo lookup before that registry is created.
         Glide.tearDown()

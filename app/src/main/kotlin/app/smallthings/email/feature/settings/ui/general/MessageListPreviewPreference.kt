@@ -17,7 +17,6 @@ import app.smallthings.email.feature.mail.message.list.ui.state.Avatar
 import app.smallthings.email.feature.mail.message.list.ui.state.ComposedAddressUi
 import app.smallthings.email.feature.mail.message.list.ui.state.MessageItemUi
 import app.smallthings.email.legacy.FontSizes
-import app.smallthings.email.legacy.contacts.ContactLetterBitmapConfig
 import app.smallthings.email.legacy.contacts.ContactLetterBitmapCreator
 import app.smallthings.email.legacy.contacts.ContactLetterExtractor
 import app.smallthings.email.legacy.helper.MessageHelper
@@ -59,8 +58,7 @@ class MessageListPreviewPreference(context: Context, attrs: AttributeSet) : Pref
             address,
             names.isShowCorrespondentNames, names.isChangeContactNameColor, names.contactNameColor, null,
         )
-        val avatarConfig = ContactLetterBitmapConfig(context, names.isColorizeMissingContactPictures)
-        val color = ContactLetterBitmapCreator(letters, avatarConfig).calcUnknownContactColor(address)
+        val color = ContactLetterBitmapCreator(letters, context).calcUnknownContactColor(address)
         val next = MessageListSample(
             options, ComposedAddressUi(sender.toString(), avatar = Avatar.Monogram(letters.extractContactLetter(address)), color = color),
             formatter.formatDate(receivedAt, options.dateTimeFormat),

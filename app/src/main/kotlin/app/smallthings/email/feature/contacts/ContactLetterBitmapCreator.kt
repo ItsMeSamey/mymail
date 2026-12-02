@@ -1,20 +1,26 @@
 package app.smallthings.email.legacy.contacts
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
 import androidx.core.graphics.ColorUtils
+import app.smallthings.email.android.R
 import app.smallthings.email.legacy.mail.Address
+import app.smallthings.email.legacy.ui.getIntArray
 
 /**
  * Draw a `Bitmap` containing the "contact letter" obtained by [ContactLetterExtractor].
  */
-class ContactLetterBitmapCreator(
+class ContactLetterBitmapCreator internal constructor(
     private val letterExtractor: ContactLetterExtractor,
-    val config: ContactLetterBitmapConfig,
+    private val backgroundColors: IntArray,
 ) {
+    constructor(letterExtractor: ContactLetterExtractor, context: Context) :
+        this(letterExtractor, context.theme.getIntArray(R.attr.contactPictureFallbackBackgroundColors))
+
     fun drawBitmap(bitmap: Bitmap, pictureSizeInPx: Int, address: Address): Bitmap =
         drawBitmap(bitmap, pictureSizeInPx, address, drawBackground = true)
 
@@ -50,12 +56,7 @@ class ContactLetterBitmapCreator(
     }
 
     fun calcUnknownContactColor(address: Address): Int {
-        if (config.hasDefaultBackgroundColor) {
-            return config.defaultBackgroundColor
-        }
-
         val hash = address.hashCode()
-        val backgroundColors = config.backgroundColors
         val colorIndex = (hash and Integer.MAX_VALUE) % backgroundColors.size
         return backgroundColors[colorIndex]
     }

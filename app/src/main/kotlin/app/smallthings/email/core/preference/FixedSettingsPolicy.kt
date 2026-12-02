@@ -67,6 +67,7 @@ object FixedSettingsPolicy {
         put("showComposeButtonOnMessageList", "true")
         put("showStarredCount", "true")
         put("messageListStars", "true")
+        put("colorizeMissingContactPictures", "true")
         put("messageViewFixedWidthFont", "false")
         put("messageViewBodyContentType", BodyContentType.TEXT_HTML.name)
         put("changeRegisteredNameColor", "false")

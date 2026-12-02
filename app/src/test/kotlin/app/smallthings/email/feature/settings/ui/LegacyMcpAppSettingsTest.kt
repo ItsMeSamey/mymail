@@ -292,6 +292,19 @@ class LegacyMcpAppSettingsTest {
     }
 
     @Test
+    fun `contact initial colors stay on while photo visibility remains writable`() {
+        val key = "messagelist_colorize_missing_contact_pictures"
+        val definition = settings.describe(null, key)
+        assertFalse(definition.writable)
+        assertEquals(listOf("true"), definition.choices)
+        val result = runCatching { settings.write(null, key, "false") { error("Unexpected commit") } }
+        assertEquals(Reason.FIXED_SETTING, (result.exceptionOrNull() as McpSettingException).reason)
+        assertEquals("true", settings.read(null, key))
+        assertEquals("true", settings.write(null, key, "true") { it() })
+        assertTrue(settings.describe(null, "messagelist_show_contact_picture").writable)
+    }
+
+    @Test
     fun `fixed mark on open rejects false before commit and accepts its effective value`() {
         val key = "mark_message_as_read_on_view"
         val result = runCatching { settings.write(id, key, "false") { error("Unexpected commit") } }

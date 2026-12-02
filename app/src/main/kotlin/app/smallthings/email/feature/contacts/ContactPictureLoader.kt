@@ -23,9 +23,6 @@ class ContactPictureLoader(
     private val contactLetterBitmapCreator: ContactLetterBitmapCreator,
 ) {
     private val pictureSizeInPx: Int = PICTURE_SIZE.toDip(context)
-    private val backgroundCacheId: String = with(contactLetterBitmapCreator.config) {
-        if (hasDefaultBackgroundColor) defaultBackgroundColor.toString() else "*"
-    }
 
     /** Creates a Glide model without querying contacts or decoding a bitmap on the calling thread. */
     fun contactImageModel(address: Address): ContactImage = createContactImage(address, contactLetterOnly = false)
@@ -140,7 +137,6 @@ class ContactPictureLoader(
     private fun createContactImage(address: Address, contactLetterOnly: Boolean): ContactImage {
         return ContactImage(
             contactLetterOnly = contactLetterOnly,
-            backgroundCacheId = backgroundCacheId,
             contactLetterBitmapCreator = contactLetterBitmapCreator,
             address = address,
         )

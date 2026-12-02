@@ -72,7 +72,6 @@ import smallthingz.ui.graphics.NoiseDrawable
 import smallthingz.ui.graphics.NoiseTexture
 import app.smallthings.email.legacy.contacts.ContactImage
 import app.smallthings.email.legacy.contacts.ContactImageBitmapDecoderFactory
-import app.smallthings.email.legacy.contacts.ContactLetterBitmapConfig
 import app.smallthings.email.legacy.contacts.ContactLetterBitmapCreator
 import app.smallthings.email.legacy.contacts.ContactLetterExtractor
 import app.smallthings.email.legacy.contacts.ContactPhotoLoader
@@ -1293,11 +1292,8 @@ class MessageListAdapterTest : RobolectricTest() {
             setImageBitmap(bitmap)
         })
         for (probe in edgeProbes) assertThat(stretched[probe]).isEqualTo(Color.MAGENTA)
-        val config = mock<ContactLetterBitmapConfig> {
-            on { hasDefaultBackgroundColor }.thenReturn(true)
-            on { defaultBackgroundColor }.thenReturn(Color.BLUE)
-        }
-        val model = ContactImage(false, "message-list-photo", ContactLetterBitmapCreator(ContactLetterExtractor(), config), address)
+        val backgroundColors = intArrayOf(Color.BLUE)
+        val model = ContactImage(false, ContactLetterBitmapCreator(ContactLetterExtractor(), backgroundColors), address)
         whenever(contactsPictureLoader.contactImageModel(address)).thenReturn(model)
         val photos = mock<ContactPhotoLoader>()
         whenever(photos.loadContactPhoto(address.address)).thenReturn(bitmap)

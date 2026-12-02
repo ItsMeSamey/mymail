@@ -157,6 +157,8 @@ class SettingsImporterTest : LegacyMailRobolectricTest() {
                 <value key="showComposeButtonOnMessageList">false</value>
                 <value key="showStarredCount">false</value>
                 <value key="messageListStars">false</value>
+                <value key="colorizeMissingContactPictures">false</value>
+                <value key="showContactPicture">false</value>
                 <value key="messageViewFixedWidthFont">true</value>
                 <value key="messageViewBodyContentType">TEXT_PLAIN</value>
                 <value key="changeRegisteredNameColor">true</value>
@@ -173,6 +175,8 @@ class SettingsImporterTest : LegacyMailRobolectricTest() {
         assertThat(values["showComposeButtonOnMessageList"]).isEqualTo("true")
         assertThat(values["showStarredCount"]).isEqualTo("true")
         assertThat(values["messageListStars"]).isEqualTo("true")
+        assertThat(values["colorizeMissingContactPictures"]).isEqualTo("true")
+        assertThat(values["showContactPicture"]).isEqualTo("false")
         assertThat(values["messageViewFixedWidthFont"]).isEqualTo("false")
         assertThat(values["messageViewBodyContentType"]).isEqualTo("TEXT_HTML")
         assertThat(values["changeRegisteredNameColor"]).isEqualTo("false")

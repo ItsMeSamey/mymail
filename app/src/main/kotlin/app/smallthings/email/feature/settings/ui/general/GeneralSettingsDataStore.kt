@@ -41,7 +41,6 @@ class GeneralSettingsDataStore(
             "messagelist_sender_above_subject" -> inboxSettings.isMessageListSenderAboveSubject
             "messagelist_show_contact_name" -> messageListSettings.isShowContactName
             "messagelist_show_contact_picture" -> messageListSettings.isShowContactPicture
-            "messagelist_colorize_missing_contact_pictures" -> messageListSettings.isColorizeMissingContactPictures
             "messagelist_background_as_unread_indicator" -> messageListSettings.isUseBackgroundAsUnreadIndicator
             "threaded_view" -> inboxSettings.isThreadedViewEnabled
             "messageview_autofit_width" -> visualSettings.isAutoFitWidth
@@ -61,9 +60,6 @@ class GeneralSettingsDataStore(
 
             "messagelist_show_contact_name" -> setIsShowContactName(isShowContactName = value)
             "messagelist_show_contact_picture" -> setIsShowContactPicture(isShowContactPicture = value)
-            "messagelist_colorize_missing_contact_pictures" -> setIsColorizeMissingContactPictures(
-                isColorizeMissingContactPictures = value,
-            )
 
             "messagelist_background_as_unread_indicator" -> setIsUseBackgroundAsUnreadIndicator(
                 isUseBackgroundAsUnreadIndicator = value,
@@ -343,22 +339,6 @@ class GeneralSettingsDataStore(
                     visualSettings = displaySettings.visualSettings.copy(
                         messageListSettings = displaySettings.visualSettings.messageListSettings.copy(
                             isShowContactPicture = isShowContactPicture,
-                        ),
-                    ),
-                ),
-            )
-        }
-    }
-
-    private fun setIsColorizeMissingContactPictures(isColorizeMissingContactPictures: Boolean) {
-        skipSaveSettings = true
-        generalSettingsManager.update { settings ->
-            val displaySettings = settings.display
-            settings.copy(
-                display = displaySettings.copy(
-                    visualSettings = displaySettings.visualSettings.copy(
-                        messageListSettings = displaySettings.visualSettings.messageListSettings.copy(
-                            isColorizeMissingContactPictures = isColorizeMissingContactPictures,
                         ),
                     ),
                 ),

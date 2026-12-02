@@ -92,6 +92,19 @@ class FixedSettingsPolicyTest {
     }
 
     @Test
+    fun `old monochrome choice is repaired without turning contact photos back on`() = runTest {
+        val provider = TestStorageProvider(mapOf("colorizeMissingContactPictures" to "false", "showContactPicture" to "false"))
+        val manager = DefaultMessageListPreferencesManager(
+            TestLogger(), provider, DefaultPreferenceChangeBroker(), StandardTestDispatcher(testScheduler), this,
+        )
+        assertFalse(manager.getConfig().isShowContactPicture)
+        manager.save(manager.getConfig())
+        testScheduler.runCurrent()
+        assertEquals("true", provider.values["colorizeMissingContactPictures"])
+        assertEquals("false", provider.values["showContactPicture"])
+    }
+
+    @Test
     fun `contact name color follows theme without losing inactive backup color or other choices`() = runTest {
         val provider = TestStorageProvider(mapOf("changeRegisteredNameColor" to "true", "registeredNameColor" to "-65536"))
         val manager = DefaultMessageListPreferencesManager(

@@ -63,6 +63,8 @@ class SettingsSearchIndexTest {
         assertFalse(index.entries.any {
             it.key in setOf("show_starred_count", "messagelist_stars", "messageview_fixedwidth_font", "messageview_body_content_type")
         })
+        assertFalse(index.entries.any { it.key == "messagelist_colorize_missing_contact_pictures" })
+        assertTrue(index.entries.any { it.key == "messagelist_show_contact_picture" })
         assertNull(index.find("drawerExpandAllFolder", "display_preferences"))
         assertEquals(before, preferences.all)
     }

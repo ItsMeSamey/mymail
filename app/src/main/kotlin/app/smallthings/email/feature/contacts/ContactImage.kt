@@ -9,7 +9,6 @@ import java.security.MessageDigest
  */
 class ContactImage(
     val contactLetterOnly: Boolean,
-    val backgroundCacheId: String,
     val contactLetterBitmapCreator: ContactLetterBitmapCreator,
     val address: Address,
 ) : Key {
@@ -26,7 +25,6 @@ class ContactImage(
         other as ContactImage
 
         if (contactLetterOnly != other.contactLetterOnly) return false
-        if (backgroundCacheId != other.backgroundCacheId) return false
         if (address != other.address) return false
         if (contactLetterSignature != other.contactLetterSignature) return false
 
@@ -35,7 +33,6 @@ class ContactImage(
 
     override fun hashCode(): Int {
         var result = contactLetterOnly.hashCode()
-        result = 31 * result + backgroundCacheId.hashCode()
         result = 31 * result + address.hashCode()
         result = 31 * result + contactLetterSignature.hashCode()
         return result
@@ -44,7 +41,6 @@ class ContactImage(
     override fun toString(): String {
         return "ContactImage(" +
             "contactLetterOnly=$contactLetterOnly, " +
-            "backgroundCacheId='$backgroundCacheId', " +
             "address=$address, " +
             "contactLetterSignature='$contactLetterSignature'" +
             ")"

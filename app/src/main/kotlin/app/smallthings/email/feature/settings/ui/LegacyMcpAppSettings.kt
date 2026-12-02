@@ -139,7 +139,7 @@ private val generalSettings = StorageLimitKey.entries.associate { key ->
     "messagelist_sender_above_subject" to Setting.Toggle,
     "messagelist_show_contact_name" to Setting.Toggle,
     "messagelist_show_contact_picture" to Setting.Toggle,
-    "messagelist_colorize_missing_contact_pictures" to Setting.Toggle,
+    "messagelist_colorize_missing_contact_pictures" to Setting.FixedOn,
     "messagelist_background_as_unread_indicator" to Setting.Toggle,
     "threaded_view" to Setting.Toggle,
     "messageview_autofit_width" to Setting.Toggle,

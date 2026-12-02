@@ -11,7 +11,9 @@ import android.os.Looper
 import android.view.ContextThemeWrapper
 import android.view.View
 import android.widget.FrameLayout
+import androidx.core.graphics.ColorUtils
 import androidx.test.core.app.ApplicationProvider
+import app.smallthings.email.android.R
 import app.smallthings.email.core.android.testing.RobolectricTest
 import app.smallthings.email.core.ui.theme.api.nativePalette
 import app.smallthings.email.legacy.mail.Address
@@ -51,13 +53,22 @@ class NativeContactAvatarDecoderTest : RobolectricTest() {
     )
     private val photos = mock<ContactPhotoLoader>()
     private val address = Address("reader-avatar@example.invalid", "Q")
-    private val config = mock<ContactLetterBitmapConfig> {
-        on { hasDefaultBackgroundColor }.thenReturn(true)
-        on { defaultBackgroundColor }.thenReturn(Color.rgb(50, 69, 160))
-    }
-    private val model = ContactImage(false, "reader-avatar", ContactLetterBitmapCreator(ContactLetterExtractor(), config), address)
+    private val backgroundColors = intArrayOf(Color.rgb(50, 69, 160))
+    private val model = ContactImage(false, ContactLetterBitmapCreator(ContactLetterExtractor(), backgroundColors), address)
     private val decoder = NativeContactAvatarDecoder(context.resources, photos, BitmapPoolAdapter())
     private val options = Options().apply { set(NativeContactAvatarDecoder.PALETTE, context.nativePalette()) }
+
+    @Test
+    fun senderInitialsUseStableColorsWithReadableGlyphsInBothThemes() {
+        val senders = ('a'..'z').map { Address("$it@example.invalid", it.toString()) }
+        for (theme in listOf(R.style.Theme_Email_Light, R.style.Theme_Email_Dark)) {
+            val creator = ContactLetterBitmapCreator(ContactLetterExtractor(), ContextThemeWrapper(context, theme))
+            val colors = senders.map(creator::calcUnknownContactColor)
+            assertTrue(colors.toSet().size > 1)
+            assertEquals(colors, senders.map(creator::calcUnknownContactColor))
+            assertTrue(colors.all { ColorUtils.calculateContrast(contactLetterForegroundColor(it), it) >= 4.5 })
+        }
+    }
 
     @Test
     fun retainedMonogramRefreshesAfterSharedTileRetirementAndKeepsTargetCallbacksSeparate() {

@@ -50,11 +50,8 @@ class NativeComposeContactAvatarTest : RobolectricTest() {
         androidx.appcompat.R.style.Theme_AppCompat_Light,
     )
     private val photos = mock<ContactPhotoLoader>()
-    private val config = mock<ContactLetterBitmapConfig> {
-        on { hasDefaultBackgroundColor }.thenReturn(true)
-        on { defaultBackgroundColor }.thenReturn(Color.rgb(50, 69, 160))
-    }
-    private val loader = ContactPictureLoader(context, ContactLetterBitmapCreator(ContactLetterExtractor(), config))
+    private val backgroundColors = intArrayOf(Color.rgb(50, 69, 160))
+    private val loader = ContactPictureLoader(context, ContactLetterBitmapCreator(ContactLetterExtractor(), backgroundColors))
     private val recipient = Recipient(Address("compose-avatar@example.invalid", "Q"))
 
     @Before

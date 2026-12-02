@@ -57,10 +57,7 @@ class DefaultMessageListPreferencesManager(
             DisplayMessageListSettingKey.ChangeRegisteredNameColor.value,
             config.isChangeContactNameColor,
         )
-        storageEditor.putBoolean(
-            DisplayMessageListSettingKey.ColorizeMissingContactPicture.value,
-            config.isColorizeMissingContactPictures,
-        )
+        storageEditor.putBoolean(DisplayMessageListSettingKey.ColorizeMissingContactPicture.value, true)
         storageEditor.putBoolean(
             DisplayMessageListSettingKey.ShowContactPicture.value,
             config.isShowContactPicture,
@@ -81,10 +78,6 @@ class DefaultMessageListPreferencesManager(
     }
 
     private fun loadPreferences(storage: Storage = writes.snapshot()): DisplayMessageListSettings = DisplayMessageListSettings(
-        isColorizeMissingContactPictures = storage.getBoolean(
-            DisplayMessageListSettingKey.ColorizeMissingContactPicture.value,
-            MESSAGE_LIST_SETTINGS_DEFAULT_IS_COLORIZE_MISSING_CONTACT_PICTURE,
-        ),
         isChangeContactNameColor = storage.getBoolean(
             DisplayMessageListSettingKey.ChangeRegisteredNameColor.value,
             MESSAGE_LIST_SETTINGS_DEFAULT_IS_CHANGE_CONTACT_NAME_COLOR,
