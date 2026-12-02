@@ -63,4 +63,9 @@
     <string name="storage_group_explanation">File details are read-only. Mail or Android manages cleanup for this group.</string>
     <string name="storage_cache_group_browse">View files</string>
     <string name="storage_group_browse">View files · Protected</string>
+    <string name="storage_rendered_messages">Rendered messages</string>
+    <string name="storage_rendered_explanation">Saved layouts help messages open faster. Mail can rebuild them when you open a message again.</string>
+    <string name="storage_rendered_file">Layout %1$s</string>
+    <string name="storage_rendered_files">Saved message layouts</string>
+    <string name="storage_remove_rendered">Mail will rebuild saved layouts when you open these messages again.</string>
 </resources>

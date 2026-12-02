@@ -266,8 +266,8 @@ class StorageCategoryFragment : PreferenceFragmentCompat() {
                     StorageItemPreference(context) {
                         if (isResumed) {
                             when {
-                                it.browsable && groupId == null -> (activity as? GeneralSettingsActivity)?.openStorageCategory(category, it)
                                 model.state.value.selecting && it.removable -> model.select(it.id)
+                                it.browsable && groupId == null -> (activity as? GeneralSettingsActivity)?.openStorageCategory(category, it)
                                 else -> inspect(it.id)
                             }
                         }
@@ -328,6 +328,7 @@ class StorageCategoryFragment : PreferenceFragmentCompat() {
         val title = resources.getQuantityString(R.plurals.storage_remove_count, selected.size, selected.size)
         val explanation = getString(when (category) {
             StorageCategory.OTHER_CACHE -> R.string.storage_remove_temp_explanation
+            StorageCategory.RENDERED_MESSAGES -> R.string.storage_remove_rendered
             StorageCategory.REMOTE_IMAGES -> R.string.storage_remove_images_explanation
             else -> R.string.storage_remove_explanation
         })

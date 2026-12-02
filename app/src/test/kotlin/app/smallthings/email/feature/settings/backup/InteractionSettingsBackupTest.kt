@@ -285,6 +285,20 @@ class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
         assertThat(notifications.messageActionsCutoff).isEqualTo(1)
     }
 
+    @Test
+    fun `older backup and invalid capacity preserve disabled rendered cache`() = runTest {
+        val stored = get<StorageProvider>()
+        val key = "renderedMessageCacheSizeMiB"
+        assertThat(stored.createStorageEditor().putInt(key, 0).commit()).isTrue()
+        for (input in listOf(backup(118), backup(Settings.VERSION, """<value key="$key">511</value>"""))) {
+            assertThat(importer().importSettings(input, globalSettings = true, accountUuids = emptyList()).globalSettings).isTrue()
+            assertThat(stored.storage.getInt(key, -1)).isEqualTo(0)
+        }
+        val input = backup(Settings.VERSION, """<value key="$key">1024</value>""")
+        assertThat(importer().importSettings(input, globalSettings = true, accountUuids = emptyList()).globalSettings).isTrue()
+        assertThat(stored.storage.getInt(key, -1)).isEqualTo(1024)
+    }
+
     private fun importer() = SettingsImporter(
         settingsFileParser = get(),
         generalSettingsValidator = get(),
@@ -305,6 +319,7 @@ class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
     """.trimIndent().byteInputStream()
 
     private val nondefaults = mapOf(
+        "renderedMessageCacheSizeMiB" to "0",
         "incognitoKeyboard" to "true",
         "messageActionsOrder" to "spam,archive,star,delete,mark_as_read,reply",
         "messageActionsCutoff" to "1",

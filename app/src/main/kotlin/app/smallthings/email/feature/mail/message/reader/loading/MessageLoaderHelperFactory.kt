@@ -95,6 +95,32 @@ class MessageLoaderHelperFactory(
         return if (current() && html.length <= 16_384) IdleInboxHtml(stamp, html) else null
     }
 
+    /** Called serially from a drawn, idle folder. The passive sanitizer only peeks at its RAM cache. */
+    internal suspend fun prepareFolderProjection(
+        reference: MessageReference, databaseId: Long, account: LegacyAccount, epoch: Long,
+        colors: smallthingz.ui.components.NativeColorScheme, config: app.smallthings.email.core.android.webkit.WebViewConfig,
+        quote: String, original: Boolean, eligible: () -> Boolean,
+    ): Boolean {
+        val cache = ReaderHtmlCache.shared
+        val generation = cache.currentGeneration()
+        fun current() = eligible() && epoch == cache.currentProjectionEpoch() && generation == cache.currentGeneration() &&
+            accountManager.tryGetLoadedAccount(reference.accountId) === account &&
+            account.isFinishedSetup && !account.isOpenPgpProviderConfigured()
+        if (!current()) return false
+        val folder = localStoreProvider.existingInstance(reference.accountId)?.getFolder(reference.folderId) ?: return false
+        val part = folder.getFolderProjectionRoot(reference.uid) ?: return false
+        if (part.databaseId != databaseId || part.messagePartId <= 0 || part.readerBodyStamp == null ||
+            !app.smallthings.email.legacy.mailstore.MessageViewInfoExtractor.allowsPersistentReaderPart(part) || !current()) return false
+        val owner = cache.messageAtGeneration(generation, reference.accountId.toString(), reference.folderId,
+            databaseId, reference.uid) ?: return false
+        val extractor = messageViewInfoExtractorFactory.create(messageReaderHtmlSettingsProvider.create())
+        val html = extractor.passiveReaderDocumentHtml(part, owner, ::current) ?: return false
+        if (html.length !in ReaderHtmlCache.SELECTED_PROJECTION_MIN..ReaderHtmlCache.SELECTED_PROJECTION_MAX || !current()) return false
+        val selected = ReaderHtmlCache.ProjectionOwner(epoch, reference.accountId.toString(), reference.folderId,
+            databaseId, reference.uid, part.messagePartId, config.textZoom, config.autoFitWidth)
+        return NativeReaderProjection(html, colors, config.useDarkMode, quote, original).preparePersistent(selected, ::current)
+    }
+
     internal data class PreparedReaderImagePolicy(
         val reference: MessageReference,
         val databaseId: Long,

@@ -371,6 +371,18 @@ class GeneralSettingsDescriptions {
             new V(118, new EnumSetting<>(ReaderReplyForwardMode.class, ReaderReplyForwardMode.Menu))
         ));
 
+        s.put("renderedMessageCacheSizeMiB", Settings.versions(
+            new V(119, new IntegerRangeSetting(0, 4096, 512) {
+                @Override public Integer fromString(String value) throws InvalidSettingValueException {
+                    Integer mib = super.fromString(value);
+                    if (!app.smallthings.email.core.preference.network.StorageLimits.Companion.getCHOICES_MIB().contains(mib)) {
+                        throw new InvalidSettingValueException();
+                    }
+                    return mib;
+                }
+            })
+        ));
+
         SETTINGS = Collections.unmodifiableMap(s);
 
         Map<Integer, SettingsUpgrader> u = new HashMap<>();

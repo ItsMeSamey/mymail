@@ -232,10 +232,14 @@ class LegacyMcpAppSettingsTest {
             if (limit.isMailCacheTarget) {
                 assertTrue(owner.describe(null, limit.key).description.orEmpty().contains("only while the server retains them"))
             }
-            assertEquals("0", owner.read(null, limit.key))
+            assertEquals(limit.defaultMiB.toString(), owner.read(null, limit.key))
             assertEquals("512", owner.write(null, limit.key, "512") { it() })
             assertEquals(512, admitted.network.storageLimits.value(limit))
             assertEquals("512", owner.read(null, limit.key))
+            if (limit == StorageLimitKey.RENDERED_MESSAGES) {
+                assertEquals("0", owner.write(null, limit.key, "0") { it() })
+                assertEquals("0", owner.read(null, limit.key))
+            }
         }
     }
 

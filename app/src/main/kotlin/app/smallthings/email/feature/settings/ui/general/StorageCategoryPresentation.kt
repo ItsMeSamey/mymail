@@ -12,6 +12,7 @@ internal val StorageCategory.titleRes: Int get() = when (this) {
     StorageCategory.MAIL_DATABASES -> R.string.email_storage_mail_database
     StorageCategory.ATTACHMENTS -> R.string.email_storage_attachments
     StorageCategory.OFFLINE_MESSAGES -> R.string.storage_offline_messages
+    StorageCategory.RENDERED_MESSAGES -> R.string.storage_rendered_messages
     StorageCategory.REMOTE_IMAGES -> R.string.email_storage_remote_images
     StorageCategory.OTHER_CACHE -> R.string.storage_other_cache
     StorageCategory.OTHER_DATA -> R.string.storage_other_data
@@ -21,13 +22,14 @@ internal val StorageCategory.explanationRes: Int get() = when (this) {
     StorageCategory.MAIL_DATABASES -> R.string.storage_database_explanation
     StorageCategory.ATTACHMENTS -> R.string.storage_attachment_explanation
     StorageCategory.OFFLINE_MESSAGES -> R.string.storage_offline_explanation
+    StorageCategory.RENDERED_MESSAGES -> R.string.storage_rendered_explanation
     StorageCategory.REMOTE_IMAGES -> R.string.storage_image_explanation
     StorageCategory.OTHER_CACHE -> R.string.storage_other_cache_explanation
     StorageCategory.OTHER_DATA -> R.string.storage_other_data_explanation
 }
 internal val StorageCategory.targetsCopies: Boolean
     get() = this == StorageCategory.ATTACHMENTS || this == StorageCategory.OFFLINE_MESSAGES
-internal val StorageCategory.warningOnly: Boolean get() = !targetsCopies && this != StorageCategory.REMOTE_IMAGES
+internal val StorageCategory.warningOnly: Boolean get() = !targetsCopies && this != StorageCategory.REMOTE_IMAGES && this != StorageCategory.RENDERED_MESSAGES
 internal val StorageCategory.policyLabel: Int get() = when {
     warningOnly -> R.string.storage_warning_label
     targetsCopies -> R.string.storage_target_label
@@ -64,7 +66,8 @@ internal fun Context.limitLabel(value: Int): String =
 internal fun Context.storagePolicy(category: StorageCategory, mib: Int, bytes: Long?): String {
     val label = limitLabel(mib)
     return when {
-        category == StorageCategory.REMOTE_IMAGES -> getString(R.string.storage_limit_at, label)
+        category == StorageCategory.RENDERED_MESSAGES && mib == 0 -> getString(R.string.storage_off)
+        !category.warningOnly && !category.targetsCopies -> getString(R.string.storage_limit_at, label)
         category.targetsCopies && mib == 0 -> getString(R.string.storage_target_off)
         category.targetsCopies -> getString(R.string.storage_target_at, label)
         mib == 0 -> getString(R.string.storage_warning_off)

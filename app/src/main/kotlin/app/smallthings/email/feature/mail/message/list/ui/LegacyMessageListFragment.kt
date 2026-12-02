@@ -1,5 +1,9 @@
 package app.smallthings.email.legacy.ui.messagelist
 
+import app.smallthings.email.core.preference.network.NetworkSettingsPreferenceManager
+import app.smallthings.email.core.preference.network.StorageLimitKey
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
 import app.smallthings.email.legacy.ui.messageview.PressedReaderDocument
 import app.smallthings.email.legacy.ui.messageview.ReaderBodyPool
@@ -180,6 +184,8 @@ open class LegacyMessageListFragment :
     private val logger: Logger by inject()
     private val readerLoaderFactory: MessageLoaderHelperFactory by inject()
     private val pressedConfig: WebViewConfigProvider by inject()
+    private val networkSettings: NetworkSettingsPreferenceManager by inject()
+    private var folderProjections: FolderProjectionPreparation? = null
     private var pressedRenderer: PressedReaderDocument? = null
     private var pressedDocument: Pair<MessageReference, Deferred<Long?>>? = null
     private val authDebugActions: AuthDebugActions get() = get()
@@ -296,7 +302,10 @@ open class LegacyMessageListFragment :
     var isActive: Boolean = false
         set(value) {
             field = value
-            if (!value) clearPressedDocument()
+            if (!value) {
+                clearPressedDocument()
+                folderProjections?.interrupt()
+            } else folderProjections?.schedule()
             resetActionMode()
             invalidateMenu()
             maybeHideFloatingActionButton()
@@ -875,6 +884,7 @@ open class LegacyMessageListFragment :
     }
 
     override fun onMessageRowDown(item: MessageListItem): (() -> Unit)? {
+        folderProjections?.interrupt()
         clearPressedDocument()
         if (!isActive || adapter.selectedCount != 0 || showingThreadedList && item.threadCount > 1 ||
             item.folderId == item.account.draftsFolderId || item.isMessageEncrypted || item.hasAttachments ||
@@ -994,6 +1004,8 @@ open class LegacyMessageListFragment :
 
     override fun onDestroyView() {
         keyboardReaderOrigin = null
+        folderProjections?.close()
+        folderProjections = null
         clearPressedDocument()
         listUpdate?.cancel()
         listUpdate = null
@@ -1046,6 +1058,7 @@ open class LegacyMessageListFragment :
 
     override fun onResume() {
         super.onResume()
+        folderProjections?.resume()
         // Legacy font settings can change independently of the general settings flow.
         if (::rowSettings.isInitialized && rowSettings.update(generalSettingsManager.getConfig().display)) {
             adapter.refreshRowAppearance()
@@ -1062,6 +1075,7 @@ open class LegacyMessageListFragment :
     }
 
     override fun onPause() {
+        folderProjections?.interrupt()
         super.onPause()
 
         messagingControllerRegistry.removeListener(activityListener)
@@ -2262,6 +2276,7 @@ open class LegacyMessageListFragment :
         }
 
         updateEmptyState(messageListInfo)
+        publishFolderProjections(messageListInfo)
 
         rememberedSelected?.let {
             rememberedSelected = null
@@ -2289,6 +2304,21 @@ open class LegacyMessageListFragment :
             currentFolder.moreMessages = messageListInfo.hasMoreMessages
             updateFooterText()
         }
+    }
+
+    private fun publishFolderProjections(info: MessageListInfo) {
+        if (isManualSearch || isThreadDisplay || isRemoteSearch || (!isSingleFolderMode && !isUnifiedFoldersView)) return
+        val list = recyclerView ?: return
+        val preparation = folderProjections ?: FolderProjectionPreparation(list, requireActivity(),
+            viewLifecycleOwner.lifecycleScope, readerLoaderFactory, pressedConfig) {
+            isResumed && isActive && activeMessage == null && recyclerView === list &&
+                adapter.selectedCount == 0 && heldPressCancellation == null && isSearchViewCollapsed() && !homeRefreshInProgress
+        }.also { created ->
+            folderProjections = created
+            networkSettings.getConfigFlow().map { it.storageLimits.value(StorageLimitKey.RENDERED_MESSAGES) }
+                .distinctUntilChanged().onEach { created.limitChanged(it * 1048576L) }.launchIn(viewLifecycleOwner.lifecycleScope)
+        }
+        preparation.publish(info)
     }
 
     private fun showLoadFailure(failed: Boolean) {
@@ -2358,6 +2388,7 @@ open class LegacyMessageListFragment :
 
     fun setActiveMessage(messageReference: MessageReference?) {
         activeMessage = messageReference
+        if (messageReference == null) folderProjections?.schedule() else folderProjections?.interrupt()
 
         rememberSortOverride(messageReference)
 

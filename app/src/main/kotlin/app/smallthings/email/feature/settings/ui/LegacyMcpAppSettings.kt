@@ -42,6 +42,9 @@ internal class LegacyMcpAppSettings(
                 Kind.MULTI_CHOICE, writable = true, choices = resources.getStringArray(field.array).toList(),
             )
         }
+        if (accountId == null && key == StorageLimitKey.RENDERED_MESSAGES.key) {
+            return definition.copy(description = "Maximum disk use in MiB for saved message layouts. Zero clears the cache and disables future writes.")
+        }
         return if (accountId == null && StorageLimitKey.fromKey(key)?.isMailCacheTarget == true) {
             definition.copy(description = "A nonzero target in MiB allows cleanup of existing cached IMAP copies. " +
                 "They can be downloaded again only while the server retains them. Zero turns cleanup off.")

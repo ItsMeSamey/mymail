@@ -39,7 +39,7 @@ internal data class StorageUsageReport(
 ) {
     fun complete(measurement: StorageOverview, completedAtMillis: Long): StorageUsageReport {
         val localCategories = listOf(StorageCategory.MAIL_DATABASES, StorageCategory.ATTACHMENTS,
-            StorageCategory.OFFLINE_MESSAGES, StorageCategory.REMOTE_IMAGES)
+            StorageCategory.OFFLINE_MESSAGES, StorageCategory.REMOTE_IMAGES, StorageCategory.RENDERED_MESSAGES)
         // Android may withhold its totals or account in allocated blocks. Those are valid partial reports.
         if (measurement.totalBytes != null && localCategories.all { measurement.categories[it] != null }) {
             return StorageUsageReport(measurement, completedAtMillis)
@@ -74,14 +74,16 @@ internal class StorageUsageRefresh {
 
     suspend fun collect(
         cacheRevisions: StateFlow<Long>,
+        renderedRevisions: StateFlow<Long> = MutableStateFlow(0L),
         read: suspend () -> StorageOverview,
         show: (report: StorageUsageReport, calculating: Boolean) -> Unit,
     ) = collection.withLock {
-        combine(cacheRevisions, StorageQuotaMaintenance.revisions, requests, hidden) { images, mail, request, hidden ->
-            if (hidden) null else Triple(images, mail, request)
+        data class Stamp(val images: Long, val rendered: Long, val mail: Long, val request: Long)
+        combine(cacheRevisions, renderedRevisions, StorageQuotaMaintenance.revisions, requests, hidden) { images, rendered, mail, request, hidden ->
+            if (hidden) null else Stamp(images, rendered, mail, request)
         }.collectLatest { stamp ->
             if (stamp == null) return@collectLatest
-            val (images, mail, request) = stamp
+            val (images, rendered, mail, request) = stamp
             show(report, true)
             val usage = try {
                 read()
@@ -92,7 +94,8 @@ internal class StorageUsageRefresh {
             }
             coroutineContext.ensureActive()
             // A newer state can arrive before combine has dispatched it to collectLatest.
-            if (!hidden.value && images == cacheRevisions.value && mail == StorageQuotaMaintenance.revisions.value && request == requests.value) {
+            if (!hidden.value && images == cacheRevisions.value && rendered == renderedRevisions.value &&
+                mail == StorageQuotaMaintenance.revisions.value && request == requests.value) {
                 report = usage?.let { report.complete(it, System.currentTimeMillis()) } ?: report.copy(refreshFailed = true)
                 show(report, false)
             }

@@ -1,7 +1,7 @@
 package app.smallthings.email.legacy.ui.settings.general
 
 internal enum class StorageCategory {
-    APP_CODE, MAIL_DATABASES, ATTACHMENTS, OFFLINE_MESSAGES, REMOTE_IMAGES, OTHER_CACHE, OTHER_DATA,
+    APP_CODE, MAIL_DATABASES, ATTACHMENTS, OFFLINE_MESSAGES, REMOTE_IMAGES, OTHER_CACHE, OTHER_DATA, RENDERED_MESSAGES,
 }
 
 internal data class StorageOverview(

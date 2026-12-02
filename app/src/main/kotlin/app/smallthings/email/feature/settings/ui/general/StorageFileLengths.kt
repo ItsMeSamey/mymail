@@ -13,18 +13,19 @@ import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.ensureActive
 
 /** Never follow links. Only multiply linked files need identities retained during this scan. */
-internal suspend fun measureLocalFiles(roots: List<File>, excluded: File? = null): Long {
+internal suspend fun measureLocalFiles(roots: List<File>, vararg excluded: File): Long {
+    val excludedPaths = excluded.map { it.toPath() }.toSet()
     val active = coroutineContext
     val links = mutableSetOf<Any>()
     var total = 0L
     val visitor = object : SimpleFileVisitor<Path>() {
         override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
             active.ensureActive()
-            return if (dir == excluded?.toPath()) FileVisitResult.SKIP_SUBTREE else FileVisitResult.CONTINUE
+            return if (dir in excludedPaths) FileVisitResult.SKIP_SUBTREE else FileVisitResult.CONTINUE
         }
         override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
             active.ensureActive()
-            if (attrs.isRegularFile && file != excluded?.toPath()) {
+            if (attrs.isRegularFile && file !in excludedPaths) {
                 if (storageLinkCount(file) == 1L || links.add(attrs.fileKey() ?: throw IOException("File identity unavailable"))) {
                     total = Math.addExact(total, attrs.size())
                 }

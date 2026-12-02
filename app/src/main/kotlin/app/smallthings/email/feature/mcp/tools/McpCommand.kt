@@ -87,5 +87,6 @@ class McpToolInputException(val code: String = "invalid_arguments") : IllegalArg
 internal fun MailCommand.Application.changesGlobalMailCacheTarget(): Boolean {
     val setting = action as? MailCommand.AppAction.Set ?: return false
     if (accountId != null) return false
-    return StorageLimitKey.fromKey(setting.key)?.isMailCacheTarget == true
+    val key = StorageLimitKey.fromKey(setting.key)
+    return key?.isMailCacheTarget == true || key == StorageLimitKey.RENDERED_MESSAGES
 }

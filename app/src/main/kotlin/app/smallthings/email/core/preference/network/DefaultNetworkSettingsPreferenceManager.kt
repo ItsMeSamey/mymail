@@ -68,7 +68,7 @@ class DefaultNetworkSettingsPreferenceManager(
 
     private fun loadConfig(storage: Storage = writes.snapshot()): NetworkSettings = NetworkSettings(
         storageLimits = StorageLimitKey.entries.fold(StorageLimits()) { limits, key ->
-            val value = storage.getInt(key.key, 0)
+            val value = storage.getInt(key.key, key.defaultMiB)
             if (value in StorageLimits.CHOICES_MIB) limits.withValue(key, value) else limits
         },
         backgroundOps = storage.getEnumOrDefault(

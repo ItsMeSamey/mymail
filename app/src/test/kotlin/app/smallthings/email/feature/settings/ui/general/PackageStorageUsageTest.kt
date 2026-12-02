@@ -28,6 +28,15 @@ class PackageStorageUsageTest {
         assertThat(snapshot.categories.values.filterNotNull().sum()).isEqualTo(740*m)
     }
 
+    @Test fun renderedMessagesAreActualBytesDeductedFromOtherCache() {
+        val overview = reconcileStorage(PackageBytes(4, 30, 15), 4, 5, 2, 3, 4, emptyMap(), rendered = 7)
+        assertThat(overview.categories[StorageCategory.RENDERED_MESSAGES]).isEqualTo(7L)
+        assertThat(overview.categories[StorageCategory.OTHER_CACHE]).isEqualTo(4L)
+        assertThat(overview.categories.values.filterNotNull().sum()).isEqualTo(34L)
+        val raced = reconcileStorage(PackageBytes(4, 30, 10), 4, 5, 2, 3, 4, emptyMap(), rendered = 7)
+        assertThat(raced.categories[StorageCategory.OTHER_CACHE]).isNull()
+    }
+
     @Test fun sharedExternalAndInternalVolumeCountsOnceAndMissingSecondaryIsNotZero() {
         val primary = java.util.UUID.randomUUID()
         val external = java.util.UUID.randomUUID()
@@ -89,7 +98,10 @@ class PackageStorageUsageTest {
         images.resolve("image").writeBytes(ByteArray(11))
         Files.createSymbolicLink(root.resolve("alias").toPath(), images.toPath())
         assertThat(measureLocalFiles(listOf(root), images)).isEqualTo(7L)
-        assertThat(measureLocalFiles(listOf(root))).isEqualTo(18L)
+        val layouts = root.resolve("layouts").apply { mkdir() }
+        layouts.resolve("layout").writeBytes(ByteArray(13))
+        assertThat(measureLocalFiles(listOf(root), images, layouts)).isEqualTo(7L)
+        assertThat(measureLocalFiles(listOf(root))).isEqualTo(31L)
         assertThat(measureLocalFiles(listOf(root.resolve("missing")))).isEqualTo(0L)
     }
 }

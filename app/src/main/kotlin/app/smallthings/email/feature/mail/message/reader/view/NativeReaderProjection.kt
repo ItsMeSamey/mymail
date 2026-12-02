@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.view
 
+import app.smallthings.email.compat.html.cleaner.RenderedMessageCache
 import android.content.Context
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
 import app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot
@@ -25,6 +26,17 @@ internal class NativeReaderProjection(
 
     private var requiresExtendedTable = false
     private var resolved: String? = null
+    private var aheadOwner: ReaderHtmlCache.ProjectionOwner? = null
+    private var aheadEligible: (() -> Boolean)? = null
+    private var aheadStored = false
+
+    /** Worker-only. Source is a verified, complete, local authored root under the same bound as selection. */
+    @Synchronized internal fun preparePersistent(owner: ReaderHtmlCache.ProjectionOwner, eligible: () -> Boolean): Boolean {
+        if (!eligible() || source.length !in ReaderHtmlCache.SELECTED_PROJECTION_MIN..ReaderHtmlCache.SELECTED_PROJECTION_MAX) return false
+        aheadOwner = owner
+        aheadEligible = eligible
+        try { layoutSource(); return aheadStored } finally { aheadOwner = null; aheadEligible = null }
+    }
     internal var selectedOwner: ReaderHtmlCache.ProjectionOwner? = null
     // Volatile publication lets an attached, owned UI pane remember without waiting on a worker.
     private class Completed(val owner: ReaderHtmlCache.ProjectionOwner, val key: ReaderHtmlCache.ProjectionStyle,
@@ -59,11 +71,23 @@ internal class NativeReaderProjection(
             } else ""
             surface + NativeMessageHtmlTheme.readerCanvas(colors, dark && !generated)
         }
-        val owner = selectedOwner?.takeUnless { generated }
+        val owner = (selectedOwner ?: aheadOwner)?.takeUnless { generated }
         val style = owner?.let { ReaderHtmlCache.ProjectionStyle(dark, originalColors, colors.background,
             colors.onSurface, colors.onSurfaceVariant, colors.primary, quoteVariable, canvas) }
+        var diskTicket: RenderedMessageCache.Ticket? = null
         if (owner != null && style != null) {
-            ReaderHtmlCache.shared.selectedResult(owner, style, source)?.let { cached ->
+            val memory = selectedOwner?.let { ReaderHtmlCache.shared.selectedResult(it, style, source) }
+            if (memory == null && (aheadOwner != null || ReaderHtmlCache.shared.ownsSelectedSource(owner, source))) {
+                diskTicket = RenderedMessageCache.ticket(owner, style, source)
+            }
+            val cached = memory ?: diskTicket?.let(RenderedMessageCache::read)
+            cached?.let {
+                RenderedMessageCache.observeForQa?.invoke(when {
+                    memory != null -> "memory-hit"
+                    aheadOwner != null -> "ahead-hit"
+                    else -> "disk-hit"
+                })
+                aheadStored = true
                 requiresExtendedTable = cached.tableRowSpan
                 resolved = cached.html
                 completed = Completed(owner, style, cached)
@@ -78,7 +102,13 @@ internal class NativeReaderProjection(
         }.also { html ->
             resolved = html
             if (owner != null && style != null && html.length <= ReaderHtmlCache.SELECTED_PROJECTION_OUTPUT_MAX) {
-                completed = Completed(owner, style, ReaderHtmlCache.ProjectionResult(html, requiresExtendedTable))
+                val result = ReaderHtmlCache.ProjectionResult(html, requiresExtendedTable)
+                completed = Completed(owner, style, result)
+                diskTicket?.let { ticket ->
+                    val eligible = aheadEligible
+                    if (eligible == null) RenderedMessageCache.offer(ticket, result)
+                    else aheadStored = RenderedMessageCache.storeAhead(ticket, result, eligible)
+                }
             }
         }
     }

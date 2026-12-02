@@ -64,6 +64,7 @@ import kotlin.math.sin
 class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
     private val mb = 1_048_576L
     private val owner = object : LocalStorageManager {
+        var renderedMiB = 4
         var expiredPreview = false
         var failNextPage = true
         val removed = mutableListOf<String>()
@@ -74,12 +75,17 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
         )
         override suspend fun readApprovedOverview(accounts: Set<String>): StorageOverview = error("Unexpected protocol read in UI test")
         override suspend fun overview(): StorageOverview {
-            val sizes = listOf(80, 440, 100 - 2 * removed.size, 0, 60, 8, 52).map { it * mb }
+            val sizes = listOf(80, 440, 100 - 2 * removed.size, 0, 60, 4, 52, renderedMiB).map { it * mb }
             return StorageOverview(sizes.sum(), false, StorageCategory.entries.zip(sizes).toMap(),
                 cacheBytes = 68 * mb, eligibleBytes = mapOf(StorageCategory.ATTACHMENTS to rows.filter { it.removable }.sumOf { it.bytes!! }),
                 appBytes = 80 * mb, dataBytes = sizes.sum() - 80 * mb, breakdownMatchesTotal = true)
         }
         override suspend fun list(category: StorageCategory, after: String?): StoragePage {
+            if (category == StorageCategory.RENDERED_MESSAGES) return StoragePage(
+                if (renderedMiB == 0) emptyList() else listOf(StorageItem("rendered-layouts", "Saved message layouts", null,
+                    renderedMiB * mb, removable = true, browsable = true)),
+                null,
+            )
             if (category == StorageCategory.OTHER_CACHE) return StoragePage(listOf(
                 StorageItem(ProtectedStorageFiles.CACHE, "Application cache", null, 8 * mb, removable = false, browsable = true)
             ), null)
@@ -92,6 +98,9 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
             else StoragePage(rows.drop(2), null)
         }
         override suspend fun listGroup(category: StorageCategory, id: String, after: String?): StoragePage {
+            if (category == StorageCategory.RENDERED_MESSAGES && id == "rendered-layouts") {
+                return StoragePage(listOf(StorageItem("opaque", "Layout 123456abcdef", null, renderedMiB * mb, false)), null)
+            }
             require(category == StorageCategory.OTHER_CACHE && id == ProtectedStorageFiles.CACHE)
             val expired = if (expiredPreview) listOf(
                 StorageItem("expired", "Expired temporary attachment copy", null, 1024, true),
@@ -100,6 +109,10 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
             else StoragePage(listOf(StorageItem("page2", "Rendered thumbnail", null, 5 * mb, false)), null)
         }
         override suspend fun remove(category: StorageCategory, id: String): Boolean {
+            if (category == StorageCategory.RENDERED_MESSAGES && id == "rendered-layouts" && renderedMiB > 0) {
+                renderedMiB = 0
+                return true
+            }
             if (category == StorageCategory.OTHER_CACHE && id == "expired" && expiredPreview) {
                 expiredPreview = false
                 removed += id
@@ -119,7 +132,7 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
         StorageCategory.entries.forEach { category ->
             val row = checkNotNull(home.findPreference<Preference>("storage_${category.name}"))
             assertThat(row.isSelectable && row.onPreferenceClickListener != null).isTrue()
-            assertThat(row.summary.toString().contains(activity.storageSize(listOf(80, 440, 100, 0, 60, 8, 52)[category.ordinal] * mb))).isTrue()
+            assertThat(row.summary.toString().contains(activity.storageSize(listOf(80, 440, 100, 0, 60, 4, 52, 4)[category.ordinal] * mb))).isTrue()
         }
         capture("light-overview", activity.window.decorView)
         home.clickRow("storage_ATTACHMENTS")
@@ -178,6 +191,28 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
     }
 
     @Test
+    fun renderedLayoutsCanBeInspectedClearedAndDisabled() = withScreen { activity ->
+        activity.screen().clickRow("storage_RENDERED_MESSAGES")
+        val detail = activity.screen() as StorageCategoryFragment
+        val limit = detail.pref(StorageCategory.RENDERED_MESSAGES.policyKey) as ReverbDropdownPreference
+        assertThat(limit.value).isEqualTo("512")
+        await { detail.findPreference<Preference>("item:rendered-layouts") != null }
+        detail.clickRow("item:rendered-layouts")
+        val group = activity.screen()
+        await { group.findPreference<Preference>("item:opaque") != null }
+        activity.onBackPressedDispatcher.onBackPressed()
+        val reopened = activity.screen()
+        reopened.clickRow("storage_detail_select")
+        reopened.clickRow("item:rendered-layouts")
+        reopened.clickRow("storage_detail_remove")
+        focusedSheet().choose(activity.getString(R.string.storage_remove))
+        await { owner.renderedMiB == 0 && reopened.findPreference<Preference>("item:rendered-layouts") == null }
+        val setting = reopened.pref(StorageCategory.RENDERED_MESSAGES.policyKey) as ReverbDropdownPreference
+        setting.callChangeListener("0")
+        await { setting.value == "0" }
+    }
+
+    @Test
     fun protectedCacheGroupPagesItsFilesAndBackReturnsToItsCategory() = withScreen { activity ->
         activity.screen().clickRow("storage_OTHER_CACHE")
         val category = activity.screen()
@@ -230,7 +265,7 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
 
     @Test
     fun chartRoutesOnlyPaintedSlicesAndRowsAlsoOpenZeroByteGroups() = withScreen { activity ->
-        val sizes = listOf(80L, 440L, 100L, 0L, 60L, 8L, 52L)
+        val sizes = listOf(80L, 440L, 100L, 0L, 60L, 4L, 52L, 4L)
         fun chart(): MailStorageChart {
             val home = activity.screen()
             await { home.findPreference<StorageUsagePreference>("storage_usage")?.usage?.breakdownMatchesTotal == true }

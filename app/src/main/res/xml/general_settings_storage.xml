@@ -43,6 +43,10 @@
             android:key="storage_OTHER_DATA"
             android:title="@string/storage_other_data"
             android:persistent="false" />
+        <app.smallthings.email.legacy.ui.settings.general.StorageCategoryPreference
+            android:key="storage_RENDERED_MESSAGES"
+            android:title="@string/storage_rendered_messages"
+            android:persistent="false" />
         <app.smallthings.email.legacy.ui.settings.general.ReverbActionPreference
             android:key="refresh_storage_usage"
             android:persistent="false"

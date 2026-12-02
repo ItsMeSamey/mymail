@@ -8,6 +8,8 @@ import android.content.res.Configuration
 import android.content.res.Resources
 import android.os.Process
 import androidx.lifecycle.ProcessLifecycleOwner
+import app.smallthings.email.compat.html.cleaner.RenderedMessageCache
+import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
 import app.smallthings.email.compat.feature.widget.message.list.MessageListWidgetManager
 import app.smallthings.email.compat.legacy.di.DI
@@ -76,6 +78,9 @@ abstract class BaseApplication : Application(), WorkManagerConfiguration.Provide
         updateNotificationChannelsOnAppLanguageChanges()
         themeManager.init()
         initializeReaderImageStore(this)
+        RenderedMessageCache.start(this, { getKoin().get() }) {
+            getKoin().get<LegacyAccountManager>().findAll().mapTo(mutableSetOf()) { it.id.toString() }
+        }
         StorageQuotaMaintenance.start(appCoroutineScope, { getKoin().get() }) { getKoin().get() }
         messageListWidgetManager.init()
 

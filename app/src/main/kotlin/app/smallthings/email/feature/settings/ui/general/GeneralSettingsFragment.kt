@@ -436,6 +436,7 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
                 try {
                     storageUsageRefresh.collect(
                         cacheRevisions = ReaderImageStore.from(appContext).cacheRevisions,
+                        renderedRevisions = app.smallthings.email.compat.html.cleaner.RenderedMessageCache.revisions,
                         read = { localStorage.overview() },
                     ) { report, calculating ->
                         preference.usage = report.usage

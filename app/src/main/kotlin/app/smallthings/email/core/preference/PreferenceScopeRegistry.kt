@@ -8,6 +8,7 @@ import app.smallthings.email.core.preference.display.visualSettings.DisplayVisua
 import app.smallthings.email.core.preference.display.visualSettings.message.list.DisplayMessageListSettingKey
 import app.smallthings.email.core.preference.interaction.InteractionSettingKey
 import app.smallthings.email.core.preference.network.NetworkSettingKey
+import app.smallthings.email.core.preference.network.StorageLimitKey
 import app.smallthings.email.core.preference.notification.NotificationSettingKey
 import app.smallthings.email.core.preference.privacy.PrivacySettingKey
 
@@ -17,6 +18,7 @@ object PreferenceScopeRegistry {
 
         DebugSettingKey.entries.forEach { put(it.value, PreferenceScope.DEBUGGING) }
         InteractionSettingKey.entries.forEach { put(it.value, PreferenceScope.INTERACTION) }
+        put(StorageLimitKey.RENDERED_MESSAGES.key, PreferenceScope.NETWORK)
         NetworkSettingKey.entries.forEach { put(it.value, PreferenceScope.NETWORK) }
         NotificationSettingKey.entries.forEach { put(it.value, PreferenceScope.NOTIFICATION) }
         PrivacySettingKey.entries.forEach { put(it.value, PreferenceScope.PRIVACY) }

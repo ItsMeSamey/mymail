@@ -1,13 +1,14 @@
 package app.smallthings.email.core.preference.network
 
 /** Zero disables the target or warning. All other choices are binary mebibytes. */
-enum class StorageLimitKey(val key: String) {
+enum class StorageLimitKey(val key: String, val defaultMiB: Int = 0) {
     APP_CODE("appCodeWarningMiB"),
     MAIL_DATABASES("mailDatabasesWarningMiB"),
     ATTACHMENTS("attachmentCacheTargetMiB"),
     OFFLINE_MESSAGES("offlineMessageCacheTargetMiB"),
     OTHER_CACHE("otherCacheWarningMiB"),
-    OTHER_DATA("otherDataWarningMiB");
+    OTHER_DATA("otherDataWarningMiB"),
+    RENDERED_MESSAGES("renderedMessageCacheSizeMiB", 512);
 
     val isMailCacheTarget: Boolean get() = this == ATTACHMENTS || this == OFFLINE_MESSAGES
 
@@ -20,11 +21,11 @@ enum class StorageLimitKey(val key: String) {
 class StorageLimits private constructor(private val values: Map<StorageLimitKey, Int>) {
     constructor() : this(emptyMap())
 
-    fun value(key: StorageLimitKey): Int = values[key] ?: 0
+    fun value(key: StorageLimitKey): Int = values[key] ?: key.defaultMiB
 
     fun withValue(key: StorageLimitKey, mib: Int): StorageLimits {
         require(mib in CHOICES_MIB)
-        return StorageLimits(if (mib == 0) values - key else values + (key to mib))
+        return StorageLimits(if (mib == key.defaultMiB) values - key else values + (key to mib))
     }
 
     override fun equals(other: Any?): Boolean = other is StorageLimits && values == other.values

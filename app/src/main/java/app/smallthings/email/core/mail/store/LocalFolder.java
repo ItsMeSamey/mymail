@@ -600,19 +600,25 @@ public class LocalFolder {
     @Nullable
     private CachedReaderHtml getSmallCachedReaderBody(String uid, String firstMimeType, String secondMimeType)
             throws MessagingException {
-        return getSmallCachedReaderBody(uid, firstMimeType, secondMimeType, false);
+        return getSmallCachedReaderBody(uid, firstMimeType, secondMimeType, false, 1, 128 * 1024);
     }
 
     /** One already-downloaded, small authored root, with no alternative or file-read fallback. */
     @Nullable
     public CachedReaderHtml getIdleInboxHtml(String uid) throws MessagingException {
-        return getSmallCachedReaderBody(uid, "text/html", "text/html", true);
+        return getSmallCachedReaderBody(uid, "text/html", "text/html", true, 1, 16 * 1024);
+    }
+
+    /** Larger authored inline roots only. Folder preparation never fetches a message or resource. */
+    @Nullable
+    public CachedReaderHtml getFolderProjectionRoot(String uid) throws MessagingException {
+        CachedReaderHtml part = getSmallCachedReaderBody(uid, "text/html", "text/html", true, 8 * 1024, 128 * 1024);
+        return part != null && isReaderBodyPart(part, "text/html") ? part : null;
     }
 
     @Nullable
-    private CachedReaderHtml getSmallCachedReaderBody(String uid, String firstMimeType, String secondMimeType, boolean idle)
-            throws MessagingException {
-        final int maxBytes = idle ? 16 * 1024 : 128 * 1024;
+    private CachedReaderHtml getSmallCachedReaderBody(String uid, String firstMimeType, String secondMimeType,
+            boolean requireComplete, int minBytes, int maxBytes) throws MessagingException {
         if (databaseId <= 0 || uid == null || uid.isEmpty() || uid.length() > 1024) return null;
         String query = "SELECT m.id, m.sender_list, p.header, p.encoding, p.data, p.id, m.mime_type, hex(rev.revision) FROM messages m " +
                 "JOIN folders f ON f.id = m.folder_id JOIN message_parts p ON p.id = m.message_part_id " +
@@ -627,9 +633,9 @@ public class LocalFolder {
                 "AND p.root = p.id AND p.parent = -1 AND p.data_location = ? " +
                 "AND length(CAST(p.header AS BLOB)) BETWEEN 1 AND 32768 " +
                 "AND length(CAST(p.encoding AS BLOB)) BETWEEN 1 AND 64 " +
-                "AND p.decoded_body_size BETWEEN 1 AND " + maxBytes +
+                "AND p.decoded_body_size BETWEEN " + minBytes + " AND " + maxBytes +
                 " AND typeof(p.data) = 'blob' AND length(p.data) BETWEEN 1 AND " + maxBytes + " " +
-                (idle ? "AND instr(',' || m.flags || ',', ',X_DOWNLOADED_PARTIAL,') = 0 " +
+                (requireComplete ? "AND instr(',' || m.flags || ',', ',X_DOWNLOADED_PARTIAL,') = 0 " +
                         "AND instr(',' || m.flags || ',', ',DRAFT,') = 0 " : "") +
                 "AND NOT EXISTS (SELECT 1 FROM messages other WHERE other.folder_id = m.folder_id " +
                 "AND other.uid = m.uid AND other.id != m.id) " +

@@ -78,6 +78,9 @@ class ReaderHtmlCache internal constructor(
             id.folder == owner.folder && id.id == owner.id && id.uid == owner.uid
     }
 
+    @Synchronized internal fun ownsSelectedSource(owner: ProjectionOwner, source: String): Boolean =
+        owner.epoch == projectionEpoch && selectedEntry(owner, source) != null
+
     @Synchronized internal fun retireSelectedWire() {
         wireEpoch++
         pending = null
@@ -246,6 +249,7 @@ class ReaderHtmlCache internal constructor(
         val preparation = synchronized(this) {
             if (generation != owner.generation) return@synchronized null
             if (policy != display) {
+                if (policy != null && this === shared) RenderedMessageCache.invalidateDisplayPolicy()
                 val coldPreparation = preparing[key]?.takeIf { policy == null && it.display == display }
                 discardDocuments()
                 policy = display

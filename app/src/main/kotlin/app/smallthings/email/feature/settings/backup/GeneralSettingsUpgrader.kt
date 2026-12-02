@@ -9,7 +9,7 @@ internal class GeneralSettingsUpgrader {
         val upgradedSettings = GeneralSettingsDescriptions.upgrade(contentVersion, internalSettings).toMutableMap()
         // An older backup can predate these choices. Preserve the destination's values when
         // the generic schema upgrader would otherwise synthesize defaults.
-        for (key in OPTIONAL_INTERACTION_SETTINGS) {
+        for (key in OPTIONAL_SETTINGS) {
             if (key !in internalSettings) upgradedSettings.remove(key)
         }
         // Version 31 introduced the percentage key. The generic upgrader inserts its
@@ -23,7 +23,8 @@ internal class GeneralSettingsUpgrader {
 
 private const val FONT_PERCENT_VERSION = 31
 
-private val OPTIONAL_INTERACTION_SETTINGS = setOf(
+private val OPTIONAL_SETTINGS = setOf(
+    "renderedMessageCacheSizeMiB",
     "incognitoKeyboard",
     "messageActionsOrder",
     "messageActionsCutoff",

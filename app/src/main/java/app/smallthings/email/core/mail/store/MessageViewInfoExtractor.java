@@ -93,6 +93,18 @@ public class MessageViewInfoExtractor {
                 message.getDatabaseId(), message.getUid());
     }
 
+    /** Only the ordinary unprotected local source can authorize a persistent display derivative. */
+    public static boolean allowsPersistentReaderPart(Part part) throws MessagingException {
+        if (getHeaderParameter(part.getContentType(), "protected-headers") != null) return false;
+        String[] sensitivity = part.getHeader("Sensitivity");
+        if (sensitivity != null) {
+            for (String value : sensitivity) {
+                if (!"normal".equalsIgnoreCase(value.trim())) return false;
+            }
+        }
+        return true;
+    }
+
     @WorkerThread
     public void prepareSelectedReaderHtml(String html, ReaderHtmlCache.Message owner,
             Function0<Boolean> isStillEligible) {
@@ -169,7 +181,8 @@ public class MessageViewInfoExtractor {
                 Log.e(TAG, "Got crypto message cryptoContentAnnotations but no crypto root part!");
             }
             MessageViewInfo messageViewInfo = extractSimpleMessageForView(message, message,
-                    cryptoAnnotations == null || cryptoAnnotations.isEmpty() ? owner : null);
+                    owner != null && (cryptoAnnotations == null || cryptoAnnotations.isEmpty()) &&
+                            allowsPersistentReaderPart(message) ? owner : null);
             return messageViewInfo.withSubject(message.getSubject(), false, messageViewInfo.hasDecodedDraftAttachmentList);
         }
 

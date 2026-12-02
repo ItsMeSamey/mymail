@@ -222,6 +222,7 @@ internal class DefaultLegacyAccountManager(
         overviewChoices.value -= accountId
         accountCache.delete(accountId)
         ReaderHtmlCache.shared.removeAccount(accountId.toString())
+        app.smallthings.email.compat.html.cleaner.RenderedMessageCache.removeAccount(accountId.toString())
     }
 
     private fun ensureAssignedAccountNumber(account: LegacyAccount): LegacyAccount {
