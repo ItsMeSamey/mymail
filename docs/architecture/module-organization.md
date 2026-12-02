@@ -1,6 +1,17 @@
 # App source layout
 
-The root Gradle build includes one project, `:app`. It produces the Email APK. Mail protocols, backends, account and message storage, navigation, screens, widgets and dependency injection compile together. The existing Java and Kotlin packages still identify those areas.
+The root Gradle build includes one project, `:app`. It produces the Email APK. Mail protocols, backends, account and message storage, navigation, screens, widgets and dependency injection compile together. Under `app/smallthings/email`, the Java and Kotlin source trees group code by responsibility. The test source sets follow the same layout.
+
+| Directory | Owners |
+| --- | --- |
+| `feature/mail/home`, `feature/mail/folder` | Inbox navigation, account selection on the home screen, folder browsing and management. |
+| `feature/mail/message` | Message list, reader, composer, attachments and content providers. |
+| `feature/account`, `feature/settings`, `feature/search`, `feature/notification` | Account storage and setup, settings and backup, local search and notifications. |
+| `core/mail` | MIME processing, message storage, mail operations and scheduled sync. |
+| `protocols`, `backend` | IMAP, POP3, SMTP and mail backend implementations. |
+| `core/android`, `core/ui`, `app` | Platform services, shared Android views and application wiring. |
+
+Some classes retain a historical `package` declaration after moving. Android uses qualified class names for activities, providers, XML views, workers and restored fragments. Source files for those classes live with their feature, and their compiled names continue to resolve for installed apps. The search SQL builder and preference-backed account storage implementation use their current feature package names.
 
 | Source set | Contents |
 | --- | --- |

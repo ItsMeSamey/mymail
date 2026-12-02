@@ -25,7 +25,7 @@ import app.smallthings.email.feature.account.avatar.AvatarMonogramCreator
 import app.smallthings.email.feature.account.avatar.DefaultAvatarIconCatalog
 import app.smallthings.email.feature.account.avatar.DefaultAvatarMonogramCreator
 import app.smallthings.email.feature.account.core.AccountCoreExternalContract.AccountProfileLocalDataSource
-import app.smallthings.email.feature.account.storage.legacy.featureAccountStorageLegacyModule
+import app.smallthings.email.feature.account.storage.featureAccountStorageLegacyModule
 import app.smallthings.email.legacy.preferences.ImportedAccountPublisher
 import org.koin.android.ext.koin.androidApplication
 import org.koin.android.ext.koin.androidContext

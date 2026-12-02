@@ -8,7 +8,7 @@ import app.smallthings.email.compat.legacy.message.controller.MessageCounts
 import app.smallthings.email.compat.legacy.message.controller.MessageCountsProvider
 import app.smallthings.email.core.android.account.fake.FakeLegacyAccountManager
 import app.smallthings.email.feature.account.AccountIdFactory
-import app.smallthings.email.feature.account.storage.legacy.mapper.DefaultAvatarDataMapper
+import app.smallthings.email.feature.account.storage.mapper.DefaultAvatarDataMapper
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayAccount
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.UnifiedDisplayAccount
 import app.smallthings.email.legacy.UiFakeLegacyAccount

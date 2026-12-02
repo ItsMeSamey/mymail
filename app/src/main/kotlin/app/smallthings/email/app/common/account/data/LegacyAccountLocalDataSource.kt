@@ -5,7 +5,7 @@ import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.preference.storage.StorageProvider
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.AccountIdFactory
-import app.smallthings.email.feature.account.storage.legacy.AccountStorageHandler
+import app.smallthings.email.feature.account.storage.AccountStorageHandler
 
 internal class LegacyAccountLocalDataSource(
     private val storageProvider: StorageProvider,

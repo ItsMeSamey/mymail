@@ -19,7 +19,7 @@ import app.smallthings.email.core.preference.storage.StorageEditor
 import app.smallthings.email.core.preference.storage.StorageProvider
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.AccountIdFactory
-import app.smallthings.email.feature.account.storage.legacy.AccountStorageHandler
+import app.smallthings.email.feature.account.storage.AccountStorageHandler
 import app.smallthings.email.feature.account.storage.profile.AvatarDto
 import app.smallthings.email.feature.account.storage.profile.AvatarTypeDto
 import app.smallthings.email.feature.account.storage.profile.ProfileDto

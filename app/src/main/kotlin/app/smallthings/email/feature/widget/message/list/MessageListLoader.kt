@@ -11,7 +11,7 @@ import app.smallthings.email.core.android.account.SortType
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListPreferencesManager
 import app.smallthings.email.feature.mail.folder.api.OutboxFolderManager
 import app.smallthings.email.feature.search.legacy.SearchConditionTreeNode
-import app.smallthings.email.feature.search.legacy.sql.SqlWhereClause
+import app.smallthings.email.feature.search.sql.SqlWhereClause
 import app.smallthings.email.legacy.logging.Log
 
 private const val TAG = "MessageListLoader"

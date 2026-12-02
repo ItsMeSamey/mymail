@@ -18,8 +18,8 @@ import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.account.avatar.Avatar
 import app.smallthings.email.feature.account.profile.AccountProfile
-import app.smallthings.email.feature.account.storage.legacy.mapper.DefaultAccountProfileDataMapper
-import app.smallthings.email.feature.account.storage.legacy.mapper.DefaultAvatarDataMapper
+import app.smallthings.email.feature.account.storage.mapper.DefaultAccountProfileDataMapper
+import app.smallthings.email.feature.account.storage.mapper.DefaultAvatarDataMapper
 import app.smallthings.email.feature.account.storage.profile.AvatarDto
 import app.smallthings.email.feature.account.storage.profile.AvatarTypeDto
 import app.smallthings.email.feature.account.storage.profile.ProfileDto

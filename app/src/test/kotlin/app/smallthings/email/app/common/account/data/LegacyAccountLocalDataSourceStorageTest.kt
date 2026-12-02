@@ -41,10 +41,10 @@ import app.smallthings.email.core.preference.storage.StorageProvider
 import app.smallthings.email.core.preference.storage.StorageEditor
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.AccountIdFactory
-import app.smallthings.email.feature.account.storage.legacy.LegacyAccountStorageHandler
-import app.smallthings.email.feature.account.storage.legacy.LegacyAvatarDtoStorageHandler
-import app.smallthings.email.feature.account.storage.legacy.LegacyProfileDtoStorageHandler
-import app.smallthings.email.feature.account.storage.legacy.serializer.ServerSettingsDtoSerializer
+import app.smallthings.email.feature.account.storage.LegacyAccountStorageHandler
+import app.smallthings.email.feature.account.storage.LegacyAvatarDtoStorageHandler
+import app.smallthings.email.feature.account.storage.LegacyProfileDtoStorageHandler
+import app.smallthings.email.feature.account.storage.serializer.ServerSettingsDtoSerializer
 import app.smallthings.email.feature.account.storage.profile.AvatarDto
 import app.smallthings.email.feature.account.storage.profile.AvatarTypeDto
 import app.smallthings.email.feature.account.storage.profile.ProfileDto
