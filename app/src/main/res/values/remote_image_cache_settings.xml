@@ -7,7 +7,6 @@
     <string name="email_storage_remote_images">Remote image cache</string>
     <string name="email_storage_calculating">Calculating…</string>
     <string name="email_storage_unavailable">Unavailable</string>
-    <string name="email_storage_size_and_share">%1$s · %2$s</string>
     <string name="email_storage_refresh">Refresh storage usage</string>
     <string name="email_storage_updated">Updated %1$s, %2$s</string>
     <string name="email_storage_refresh_failed">Couldn’t refresh storage usage</string>

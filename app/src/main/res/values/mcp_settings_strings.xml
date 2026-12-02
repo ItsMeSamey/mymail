@@ -1,5 +1,4 @@
 <resources>
-    <string name="mcp_allow_connections">Allow connections</string>
     <string name="mcp_connection_settings">Connection settings</string>
     <string name="mcp_start_connection">Request a connection from your agent app.</string>
     <string name="mcp_available_apps">Available apps</string>

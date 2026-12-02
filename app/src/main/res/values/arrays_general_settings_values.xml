@@ -152,24 +152,6 @@
         <item>follow_system</item>
     </string-array>
 
-    <string-array name="animation_values" translatable="false">
-        <item>ON</item>
-        <item>OFF</item>
-        <item>FOLLOW_SYSTEM</item>
-    </string-array>
-
-    <string-array name="message_theme_values" translatable="false">
-        <item>light</item>
-        <item>dark</item>
-        <item>global</item>
-    </string-array>
-
-    <string-array name="background_ops_values" translatable="false">
-        <item>WHEN_CHECKED_AUTO_SYNC</item>
-        <item>ALWAYS</item>
-        <item>NEVER</item>
-    </string-array>
-
     <string-array name="preview_lines_values" translatable="false">
         <item>0</item>
         <item>1</item>
@@ -179,13 +161,6 @@
         <item>5</item>
         <item>6</item>
     </string-array>
-
-    <string-array name="notification_quick_delete_values" translatable="false">
-        <item name="1">NEVER</item>
-        <item name="2">FOR_SINGLE_MSG</item>
-        <item name="3">ALWAYS</item>
-    </string-array>
-
 
     <string-array name="splitview_mode_values" translatable="false">
         <item>ALWAYS</item>
@@ -231,11 +206,6 @@
     <string-array name="post_mark_as_unread_navigation_values" translatable="false">
         <item>StayOnCurrentMessage</item>
         <item>ReturnToMessageList</item>
-    </string-array>
-
-    <string-array name="messageview_body_content_type_values" translatable="false">
-        <item>TEXT_HTML</item>
-        <item>TEXT_PLAIN</item>
     </string-array>
 
 </resources>
