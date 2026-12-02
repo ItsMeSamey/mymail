@@ -13,9 +13,11 @@ import app.smallthings.email.android.widget.TbMessageListWidgetConfig
 import app.smallthings.email.android.widget.provider.MessageListWidgetProvider
 import app.smallthings.email.compat.legacy.mailstore.MessageListRepository
 import app.smallthings.email.feature.widget.message.list.MessageListWidgetReceiver
+import app.smallthings.email.legacy.CoreResourceProvider
 import app.smallthings.email.legacy.LegacyUiRobolectricTest
 import app.smallthings.email.legacy.activity.MessageCompose
 import app.smallthings.email.legacy.activity.MessageHomeActivity
+import app.smallthings.email.legacy.resources.LegacyMailCoreResourceProvider
 import assertk.assertThat
 import assertk.assertions.containsExactlyInAnyOrder
 import assertk.assertions.isEqualTo
@@ -44,6 +46,7 @@ class MessageListWidgetCompatibilityTest : LegacyUiRobolectricTest() {
     @Before
     fun setUp() {
         loadKoinModules(module {
+            single<CoreResourceProvider> { LegacyMailCoreResourceProvider(context) }
             single { MessageListWidgetManager(context, repository, config) }
         })
     }
