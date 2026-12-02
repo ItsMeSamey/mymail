@@ -14,12 +14,20 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = json.loads((ROOT / 'third_party/native-ui/source.json').read_text(encoding='utf-8'))
 URL = SOURCE['repository']
 REVISION = SOURCE['base_commit']
-ADAPTER_ROOT = 'src/main/adapters/kotlin/smallthingz/ui/'
+APPLICATIONS = 'applications/'
 ADAPTERS = SOURCE['artifact']['adapters']
-EXCLUDED_SOURCES = tuple(ADAPTER_ROOT + name + '/' for name in ADAPTERS['exclude'])
 EXCLUDED_CLASSES = tuple('smallthingz/ui/' + name + '/' for name in ADAPTERS['exclude'])
-REVERB_ROOT = ADAPTER_ROOT + 'reverb/'
+REVERB_ROOT = 'applications/reverb/src/main/kotlin/smallthingz/ui/reverb/'
 REVERB_SOURCES = {REVERB_ROOT + name for name in ADAPTERS['reverb_files']}
+
+
+def producer_input(name):
+    if not name.startswith(APPLICATIONS):
+        return True
+    if '/src/main/res/' in name:
+        return True
+    return (name.startswith('applications/email/src/main/kotlin/') or name in REVERB_SOURCES or
+            name == 'applications/reverb/scripts/generate_reverb_brand_plate.py')
 
 
 def git(path, *args):
@@ -36,16 +44,13 @@ def verify_checkout(path):
 
 def verify_inputs(checkout):
     # The original upstream release script is executed during regeneration.
-    tracked = set(git(checkout, 'ls-files', 'src').splitlines())
-    pinned = {name for name in SOURCE['files'] if name.startswith('src/')}
+    tracked = set(git(checkout, 'ls-files', 'src', 'applications').splitlines())
+    pinned = {name for name in SOURCE['files'] if name.startswith(('src/', APPLICATIONS))}
     if tracked != pinned:
-        raise SystemExit('Native UI source pin does not cover the upstream src tree.')
-    families = {name.removeprefix(ADAPTER_ROOT).partition('/')[0] for name in tracked
-                if name.startswith(ADAPTER_ROOT)}
-    included, excluded = set(ADAPTERS['include']), set(ADAPTERS['exclude'])
-    if (included & excluded or 'reverb' in included | excluded or
-            families != included | excluded | {'reverb'} or not REVERB_SOURCES <= tracked):
-        raise SystemExit('Review the included and excluded upstream adapter families.')
+        raise SystemExit('Native UI source pin does not cover the shared and application trees.')
+    families = {name.split('/')[1] for name in tracked if name.startswith(APPLICATIONS)}
+    if families != set(ADAPTERS['applications']) or not REVERB_SOURCES <= tracked:
+        raise SystemExit('Review the upstream application families and selected Reverb sources.')
     for name, expected in SOURCE['files'].items():
         path = checkout / name
         if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
@@ -96,7 +101,7 @@ def rebuild(checkout, output):
         root = Path(temp)
         module = root / 'native-ui'
         for name in SOURCE['files']:
-            if name.startswith(EXCLUDED_SOURCES) or (name.startswith(REVERB_ROOT) and name not in REVERB_SOURCES):
+            if not producer_input(name):
                 continue
             destination = module / name
             destination.parent.mkdir(parents=True, exist_ok=True)
