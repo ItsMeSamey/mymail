@@ -2053,6 +2053,7 @@ open class LegacyMessageListFragment :
         if (homeRefreshInProgress) return
         val surface = swipeRefreshLayout ?: return
         homeRefreshInProgress = true
+        folderProjections?.interrupt()
         homeMailSynchronizer.synchronize(
             accountIds = accountIds.toSet(),
             role = localSearch.unifiedFolderRole,
@@ -2063,6 +2064,7 @@ open class LegacyMessageListFragment :
                 if (surface === swipeRefreshLayout) {
                     homeRefreshInProgress = false
                     surface.isRefreshing = false
+                    folderProjections?.schedule()
                     if (!success) {
                         Toast.makeText(surface.context, R.string.message_list_sync_failed, Toast.LENGTH_LONG).show()
                     }
@@ -2409,6 +2411,7 @@ open class LegacyMessageListFragment :
     }
 
     fun onFullyActive() {
+        folderProjections?.schedule()
         maybeShowFloatingActionButton()
         val origin = keyboardReaderOrigin ?: return
         keyboardReaderOrigin = null

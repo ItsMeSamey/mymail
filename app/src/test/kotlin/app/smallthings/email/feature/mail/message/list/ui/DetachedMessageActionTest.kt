@@ -71,6 +71,44 @@ class DetachedMessageActionTest : RobolectricTest() {
     }
 
     @Test
+    fun returningToFullyActiveMailboxRearmsIdleProjectionWithoutAnotherListPublication() {
+        val fragment = LegacyMessageListFragment()
+        val projections = mock<FolderProjectionPreparation>()
+        org.robolectric.util.ReflectionHelpers.setField(fragment, "folderProjections", projections)
+        fragment.onFullyActive()
+        verify(projections).schedule()
+    }
+
+    @Test
+    fun syncCompletionRearmsMailboxAfterLastPublicationDuringRefresh() {
+        val owner = Robolectric.buildActivity(ActionHostActivity::class.java).setup()
+        try {
+            val fragment = LegacyMessageListFragment()
+            val projections = mock<FolderProjectionPreparation>()
+            val sync = mock<app.smallthings.email.legacy.controller.HomeMailSynchronizer>()
+            val surface = androidx.swiperefreshlayout.widget.SwipeRefreshLayout(owner.get())
+            owner.get().setContentView(surface)
+            org.robolectric.util.ReflectionHelpers.setField(fragment, "folderProjections", projections)
+            org.robolectric.util.ReflectionHelpers.setField(fragment, "swipeRefreshLayout", surface)
+            org.robolectric.util.ReflectionHelpers.setField(fragment, "accountIds", arrayOf(accountId))
+            org.robolectric.util.ReflectionHelpers.setField(fragment, "homeMailSynchronizer\$delegate", lazyOf(sync))
+            org.robolectric.util.ReflectionHelpers.setField(fragment, "localSearch", mock<app.smallthings.email.feature.search.legacy.LocalMessageSearch>())
+            org.robolectric.util.ReflectionHelpers.callInstanceMethod<Unit>(fragment, "checkMail")
+            val finish = org.mockito.kotlin.argumentCaptor<(Boolean) -> Unit>()
+            verify(sync).synchronize(org.mockito.kotlin.eq(setOf(accountId)), org.mockito.kotlin.isNull(),
+                org.mockito.kotlin.eq(emptyMap()), org.mockito.kotlin.any(), finish.capture())
+            verify(projections).interrupt()
+            projections.publish(mock(), accountId.toString(), 1L)
+            verify(projections, never()).schedule()
+            finish.firstValue(true)
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            verify(projections).schedule()
+        } finally {
+            owner.pause().stop().destroy()
+        }
+    }
+
+    @Test
     fun singleMessageOverflowOpensTheExactPlainTargetAndRejectsStaleOrAmbiguousSelections() {
         val owner = Robolectric.buildActivity(ActionHostActivity::class.java).setup()
         try {
