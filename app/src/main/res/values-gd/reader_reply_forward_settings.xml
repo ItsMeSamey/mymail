@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_reply_forward_mode_title">Putanan freagairt is cur air adhart</string>
+    <string name="reader_reply_forward_mode_menu">Seall clàr-taice</string>
+    <string name="reader_reply_forward_mode_direct">Thoir gnogag airson a’ phrìomh ghnìomha, cùm sìos airson an fhir eile</string>
+</resources>

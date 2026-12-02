@@ -7,6 +7,7 @@ import app.smallthings.email.core.preference.display.inboxSettings.DisplayInboxS
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListPreferencesManager
 import app.smallthings.email.core.preference.interaction.InteractionSettingsPreferenceManager
 import app.smallthings.email.core.preference.interaction.PostMarkAsUnreadNavigation
+import app.smallthings.email.core.preference.interaction.ReaderReplyForwardMode
 import app.smallthings.email.core.preference.notification.NotificationPreferenceManager
 import app.smallthings.email.core.preference.privacy.PrivacySettingsPreferenceManager
 import app.smallthings.email.core.preference.storage.InMemoryStorage
@@ -107,6 +108,7 @@ class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
             Settings.VERSION,
             """
             <value key="messageViewPostMarkAsUnreadAction">ReturnToMessageList</value>
+            <value key="readerReplyForwardMode">Menu</value>
             <value key="threadedView">true</value>
             <value key="useBackgroundAsUnreadIndicator">false</value>
             """.trimIndent(),
@@ -119,6 +121,7 @@ class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
         assertThat(stored.getString("messageViewPostMarkAsReadAction"))
             .isEqualTo(PostMarkAsUnreadNavigation.ReturnToMessageList.name)
         assertThat(stored.getStringOrNull("messageViewPostMarkAsUnreadAction")).isNull()
+        assertThat(stored.getString("readerReplyForwardMode")).isEqualTo(ReaderReplyForwardMode.Menu.name)
         assertThat(stored.getBoolean("isThreadedViewEnabled", false)).isTrue()
         assertThat(stored.getStringOrNull("threadedView")).isNull()
         assertThat(stored.getString("isUseBackgroundAsUnreadIndicator")).isEqualTo("false")
@@ -127,6 +130,7 @@ class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
         assertThat(inbox.getConfig().isThreadedViewEnabled).isTrue()
         assertThat(interaction.getConfig().messageViewPostMarkAsUnreadNavigation)
             .isEqualTo(PostMarkAsUnreadNavigation.ReturnToMessageList)
+        assertThat(interaction.getConfig().readerReplyForwardMode).isEqualTo(ReaderReplyForwardMode.Menu)
     }
 
     @Test
@@ -194,13 +198,15 @@ class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
     }
 
     @Test
-    fun `previous fork backup without interaction fields preserves current choices`() = runTest {
+    fun `older fork backups without interaction fields preserve current choices`() = runTest {
         seedNondefaults()
 
-        val result = importer().importSettings(backup(version = 115), globalSettings = true, accountUuids = emptyList())
+        for (version in listOf(115, 117)) {
+            val result = importer().importSettings(backup(version), globalSettings = true, accountUuids = emptyList())
 
-        assertThat(result.globalSettings).isTrue()
-        assertNondefaults()
+            assertThat(result.globalSettings).isTrue()
+            assertNondefaults()
+        }
     }
 
     @Test
@@ -224,6 +230,7 @@ class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
               <value key="messageActionsOrder">delete,delete</value>
               <value key="messageActionsCutoff">-1</value>
               <value key="messageViewPostMarkAsUnreadAction">invalid</value>
+              <value key="readerReplyForwardMode">invalid</value>
               <value key="threadedView">invalid</value>
               <value key="useBackgroundAsUnreadIndicator">invalid</value>
             """.trimIndent(),
@@ -270,6 +277,7 @@ class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
         val interaction = get<InteractionSettingsPreferenceManager>().getConfig()
         assertThat(interaction.messageViewPostMarkAsUnreadNavigation)
             .isEqualTo(PostMarkAsUnreadNavigation.StayOnCurrentMessage)
+        assertThat(interaction.readerReplyForwardMode).isEqualTo(ReaderReplyForwardMode.TapPrimaryHoldAlternate)
         val privacy = get<PrivacySettingsPreferenceManager>().getConfig()
         val notifications = get<NotificationPreferenceManager>().getConfig()
         assertThat(privacy.isIncognitoKeyboardEnabled).isTrue()
@@ -301,6 +309,7 @@ class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
         "messageActionsOrder" to "spam,archive,star,delete,mark_as_read,reply",
         "messageActionsCutoff" to "1",
         "messageViewPostMarkAsReadAction" to PostMarkAsUnreadNavigation.StayOnCurrentMessage.name,
+        "readerReplyForwardMode" to ReaderReplyForwardMode.TapPrimaryHoldAlternate.name,
         "isThreadedViewEnabled" to "false",
         "isUseBackgroundAsUnreadIndicator" to "true",
     )

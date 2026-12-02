@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_reply_forward_mode_title">Cnaipí freagartha agus cur ar aghaidh</string>
+    <string name="reader_reply_forward_mode_menu">Taispeáin roghchlár</string>
+    <string name="reader_reply_forward_mode_direct">Tapáil don phríomhghníomh, coinnigh síos don rogha eile</string>
+</resources>

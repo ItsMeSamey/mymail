@@ -27,6 +27,14 @@
         app:useSimpleSummaryProvider="true"
         />
 
+    <app.smallthings.email.legacy.ui.settings.general.ReverbDropdownPreference
+        android:entries="@array/reader_reply_forward_mode_entries"
+        android:entryValues="@array/reader_reply_forward_mode_values"
+        android:key="reader_reply_forward_mode"
+        android:title="@string/reader_reply_forward_mode_title"
+        app:useSimpleSummaryProvider="true"
+        />
+
     <app.smallthings.email.legacy.ui.settings.general.ReverbMultiSelectPreference
         android:dialogTitle="@string/global_settings_confirm_actions_title"
         android:entries="@array/confirm_action_entries"

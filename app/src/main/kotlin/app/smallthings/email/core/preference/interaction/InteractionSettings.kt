@@ -30,7 +30,17 @@ data class InteractionSettings(
     val isConfirmSpam: Boolean = INTERACTION_SETTINGS_DEFAULT_CONFIRM_SPAM,
     val isConfirmDiscardMessage: Boolean = INTERACTION_SETTINGS_DEFAULT_CONFIRM_DISCARD_MESSAGE,
     val isConfirmMarkAllRead: Boolean = INTERACTION_SETTINGS_DEFAULT_CONFIRM_MARK_ALL_READ,
+    val readerReplyForwardMode: ReaderReplyForwardMode = ReaderReplyForwardMode.Menu,
 )
+
+enum class ReaderReplyForwardMode {
+    Menu,
+    TapPrimaryHoldAlternate;
+
+    companion object {
+        fun fromValue(value: String?): ReaderReplyForwardMode? = entries.firstOrNull { it.name == value }
+    }
+}
 
 /**
  * The navigation actions that can be to performed after the user has deleted or moved a message from the message

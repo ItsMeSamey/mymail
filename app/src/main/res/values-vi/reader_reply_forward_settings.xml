@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_reply_forward_mode_title">Nút trả lời và chuyển tiếp</string>
+    <string name="reader_reply_forward_mode_menu">Hiện trình đơn</string>
+    <string name="reader_reply_forward_mode_direct">Chạm để thực hiện thao tác chính, nhấn giữ để thực hiện thao tác phụ</string>
+</resources>

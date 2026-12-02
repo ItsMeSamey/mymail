@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_reply_forward_mode_title">Reply and forward buttons</string>
+    <string name="reader_reply_forward_mode_menu">Show a menu</string>
+    <string name="reader_reply_forward_mode_direct">Tap for primary action, hold for alternate</string>
+
+    <string-array name="reader_reply_forward_mode_entries" translatable="false">
+        <item>@string/reader_reply_forward_mode_menu</item>
+        <item>@string/reader_reply_forward_mode_direct</item>
+    </string-array>
+    <string-array name="reader_reply_forward_mode_values" translatable="false">
+        <item>Menu</item>
+        <item>TapPrimaryHoldAlternate</item>
+    </string-array>
+</resources>

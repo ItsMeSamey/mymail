@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_reply_forward_mode_title">Кнопки відповіді й пересилання</string>
+    <string name="reader_reply_forward_mode_menu">Показувати меню</string>
+    <string name="reader_reply_forward_mode_direct">Торкніться для основної дії, утримуйте для альтернативної</string>
+</resources>

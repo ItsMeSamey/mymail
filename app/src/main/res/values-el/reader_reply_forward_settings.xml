@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_reply_forward_mode_title">Κουμπιά απάντησης και προώθησης</string>
+    <string name="reader_reply_forward_mode_menu">Εμφάνιση μενού</string>
+    <string name="reader_reply_forward_mode_direct">Πατήστε για την κύρια ενέργεια, κρατήστε πατημένο για την εναλλακτική</string>
+</resources>

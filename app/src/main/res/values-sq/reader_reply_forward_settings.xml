@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_reply_forward_mode_title">Butonat e përgjigjes dhe përcjelljes</string>
+    <string name="reader_reply_forward_mode_menu">Shfaq një menu</string>
+    <string name="reader_reply_forward_mode_direct">Prekni për veprimin kryesor, mbajeni shtypur për tjetrin</string>
+</resources>

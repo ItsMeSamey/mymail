@@ -28,6 +28,7 @@ private val OPTIONAL_INTERACTION_SETTINGS = setOf(
     "messageActionsOrder",
     "messageActionsCutoff",
     "messageViewPostMarkAsUnreadAction",
+    "readerReplyForwardMode",
     "threadedView",
     "useBackgroundAsUnreadIndicator",
 )

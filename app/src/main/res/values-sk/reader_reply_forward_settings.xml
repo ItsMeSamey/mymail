@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_reply_forward_mode_title">Tlačidlá na odpoveď a preposlanie</string>
+    <string name="reader_reply_forward_mode_menu">Zobraziť ponuku</string>
+    <string name="reader_reply_forward_mode_direct">Ťuknite pre hlavnú akciu, podržte pre alternatívnu</string>
+</resources>

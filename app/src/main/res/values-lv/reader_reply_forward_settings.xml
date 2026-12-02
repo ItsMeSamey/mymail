@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_reply_forward_mode_title">Atbildēšanas un pārsūtīšanas pogas</string>
+    <string name="reader_reply_forward_mode_menu">Rādīt izvēlni</string>
+    <string name="reader_reply_forward_mode_direct">Pieskarieties pamatdarbībai, turiet nospiestu otrai darbībai</string>
+</resources>

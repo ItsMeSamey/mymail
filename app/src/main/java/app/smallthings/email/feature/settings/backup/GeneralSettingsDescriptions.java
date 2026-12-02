@@ -49,6 +49,7 @@ import app.smallthings.email.core.preference.display.visualSettings.DisplayVisua
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListDateTimeFormat;
 import app.smallthings.email.core.preference.interaction.PostMarkAsUnreadNavigation;
 import app.smallthings.email.core.preference.interaction.PostRemoveNavigation;
+import app.smallthings.email.core.preference.interaction.ReaderReplyForwardMode;
 import app.smallthings.email.core.preference.network.NetworkSettingsKt;
 import app.smallthings.email.core.preference.storage.Storage;
 import app.smallthings.email.core.preference.display.visualSettings.message.list.UiDensity;
@@ -365,6 +366,9 @@ class GeneralSettingsDescriptions {
         s.put("messageActionsCutoff", Settings.versions(
             new V(116, new IntegerRangeSetting(0, NOTIFICATION_PREFERENCE_MAX_MESSAGE_ACTIONS_SHOWN,
                 NOTIFICATION_PREFERENCE_DEFAULT_MESSAGE_ACTIONS_CUTOFF))
+        ));
+        s.put("readerReplyForwardMode", Settings.versions(
+            new V(118, new EnumSetting<>(ReaderReplyForwardMode.class, ReaderReplyForwardMode.Menu))
         ));
 
         SETTINGS = Collections.unmodifiableMap(s);

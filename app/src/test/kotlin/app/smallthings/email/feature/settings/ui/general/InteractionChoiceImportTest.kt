@@ -6,10 +6,14 @@ import app.smallthings.email.core.preference.PreferenceChangePublisher
 import app.smallthings.email.core.preference.PreferenceScope
 import app.smallthings.email.core.preference.interaction.InteractionSettingKey
 import app.smallthings.email.core.preference.interaction.PostRemoveNavigation
+import app.smallthings.email.core.preference.interaction.ReaderReplyForwardMode
 import app.smallthings.email.core.preference.storage.StorageProvider
 import app.smallthings.email.legacy.LegacyUiRobolectricTest
 import app.smallthings.email.legacy.LegacyUiTestApp
 import app.smallthings.email.legacy.notification.NotificationController
+import assertk.assertThat
+import assertk.assertions.isEqualTo
+import assertk.assertions.isTrue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.After
@@ -55,6 +59,26 @@ class InteractionChoiceImportTest : LegacyUiRobolectricTest() {
 
         store.commitInteractionChoice(field, imported, requested)
         assertEquals(requested, store.getString(field, null))
+    }
+
+    @Test
+    fun unknownStoredReaderModeDefaultsToMenuAndCanBeReplaced() {
+        val journal: PendingPreferenceWrites by inject()
+        val storage: StorageProvider by inject()
+        val broker: PreferenceChangePublisher by inject()
+        val store: GeneralSettingsDataStore by inject()
+        val key = InteractionSettingKey.ReaderReplyForwardMode.value
+        val choice = READER_REPLY_FORWARD_MODE_PREFERENCE
+        val menu = ReaderReplyForwardMode.Menu.name
+        val direct = ReaderReplyForwardMode.TapPrimaryHoldAlternate.name
+
+        val editor = storage.createStorageEditor().putString(key, "future-mode")
+        assertThat(journal.commitImport(setOf(key), editor::commit) {}).isTrue()
+        broker.publish(PreferenceScope.INTERACTION)
+        assertThat(store.getString(choice, null)).isEqualTo(menu)
+
+        store.commitInteractionChoice(choice, menu, direct)
+        assertThat(store.getString(choice, null)).isEqualTo(direct)
     }
 }
 

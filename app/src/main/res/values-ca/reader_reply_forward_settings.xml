@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_reply_forward_mode_title">Botons de resposta i reenviament</string>
+    <string name="reader_reply_forward_mode_menu">Mostra un menú</string>
+    <string name="reader_reply_forward_mode_direct">Toca per a l’acció principal i mantén premut per a l’alternativa</string>
+</resources>

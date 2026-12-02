@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_reply_forward_mode_title">Botymau ateb ac anfon ymlaen</string>
+    <string name="reader_reply_forward_mode_menu">Dangos dewislen</string>
+    <string name="reader_reply_forward_mode_direct">Tapiwch am y prif weithred, daliwch am y dewis arall</string>
+</resources>

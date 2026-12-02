@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_reply_forward_mode_title">返信と転送のボタン</string>
+    <string name="reader_reply_forward_mode_menu">メニューを表示</string>
+    <string name="reader_reply_forward_mode_direct">タップで主操作、長押しで別の操作</string>
+</resources>

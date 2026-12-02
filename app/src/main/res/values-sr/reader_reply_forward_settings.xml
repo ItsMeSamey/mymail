@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_reply_forward_mode_title">Дугмад за одговор и прослеђивање</string>
+    <string name="reader_reply_forward_mode_menu">Прикажи мени</string>
+    <string name="reader_reply_forward_mode_direct">Додирните за главну радњу, задржите за другу</string>
+</resources>

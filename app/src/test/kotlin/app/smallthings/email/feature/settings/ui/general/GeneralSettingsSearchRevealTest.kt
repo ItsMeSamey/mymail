@@ -14,8 +14,12 @@ import androidx.preference.PreferenceGroup.PreferencePositionCallback
 import androidx.test.core.app.ApplicationProvider
 import app.smallthings.email.core.featureflag.FeatureFlagProvider
 import app.smallthings.email.core.featureflag.FeatureFlagResult
+import app.smallthings.email.core.preference.interaction.InteractionSettingsPreferenceManager
+import app.smallthings.email.core.preference.interaction.ReaderReplyForwardMode
 import app.smallthings.email.core.preference.network.NetworkSettingsPreferenceManager
 import app.smallthings.email.core.ui.theme.manager.ThemeManager
+import app.smallthings.email.feature.mcp.api.McpSettingDefinition.Kind
+import app.smallthings.email.feature.mcp.api.McpSettingException
 import app.smallthings.email.legacy.ui.settings.LegacyMcpAppSettings
 import app.smallthings.email.legacy.LegacyUiRobolectricTest
 import app.smallthings.email.legacy.ReaderTestApp
@@ -174,6 +178,40 @@ class GeneralSettingsSearchRevealTest : LegacyUiRobolectricTest() {
         assertEquals("16", api.write(null, key, "16") { commit -> commit() })
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(64))
         assertEquals("16", choice.value)
+    }
+
+    @Test
+    fun readerReplyForwardChoiceSharesItsOwnerWithMcp() = withExpandedSettingsSearch { activity ->
+        val key = READER_REPLY_FORWARD_MODE_PREFERENCE
+        activity.openSettingsSearchResult(key, "interaction_preferences")
+        activity.supportFragmentManager.executePendingTransactions()
+        val target = activity.supportFragmentManager.findFragmentById(R.id.generalSettingsContainer) as GeneralSettingsFragment
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(64))
+        val choice = checkNotNull(target.findPreference<ReverbDropdownPreference>(key))
+        val owner = GlobalContext.get().get<InteractionSettingsPreferenceManager>()
+        val menu = ReaderReplyForwardMode.Menu
+        val direct = ReaderReplyForwardMode.TapPrimaryHoldAlternate
+        val values = listOf(menu.name, direct.name)
+        assertEquals(values, choice.entryValues.map(CharSequence::toString))
+        assertEquals(menu.name, choice.value)
+
+        // This is the activation callback of the bound dropdown. The owner rebinds the field
+        // and suppresses a second AndroidX write.
+        assertFalse(choice.callChangeListener(direct.name))
+        assertEquals(direct, owner.getConfig().readerReplyForwardMode)
+        assertEquals(direct.name, choice.value)
+
+        val api = LegacyMcpAppSettings({ GlobalContext.get().get() }, mock(), mock(), activity.resources)
+        assertTrue(key in api.keys(null))
+        val definition = api.describe(null, key)
+        assertEquals(Kind.CHOICE, definition.kind)
+        assertEquals(values, definition.choices)
+        assertEquals(direct.name, api.read(null, key))
+        val invalid = runCatching { api.write(null, key, "invalid") { error("Unexpected commit") } }
+        assertEquals(McpSettingException.Reason.INVALID_VALUE, (invalid.exceptionOrNull() as McpSettingException).reason)
+        assertEquals(menu.name, api.write(null, key, menu.name) { commit -> commit() })
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(64))
+        assertEquals(menu.name, choice.value)
     }
 
     @Test

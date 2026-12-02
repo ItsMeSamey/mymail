@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_reply_forward_mode_title">Knoppen foar beäntwurdzjen en trochstjoeren</string>
+    <string name="reader_reply_forward_mode_menu">In menu sjen litte</string>
+    <string name="reader_reply_forward_mode_direct">Tik foar de haadaksje, hâld yndrukt foar de oare aksje</string>
+</resources>

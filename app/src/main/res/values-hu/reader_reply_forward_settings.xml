@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_reply_forward_mode_title">Válasz és továbbítás gombok</string>
+    <string name="reader_reply_forward_mode_menu">Menü megjelenítése</string>
+    <string name="reader_reply_forward_mode_direct">Koppintás az elsődleges, nyomva tartás a másik művelethez</string>
+</resources>

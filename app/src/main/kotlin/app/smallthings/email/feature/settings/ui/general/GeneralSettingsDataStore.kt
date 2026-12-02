@@ -13,10 +13,13 @@ import app.smallthings.email.core.preference.interaction.InteractionSettings
 import app.smallthings.email.core.preference.interaction.InteractionSettingKey
 import app.smallthings.email.core.preference.interaction.InteractionSettingsPreferenceManager
 import app.smallthings.email.core.preference.interaction.PostMarkAsUnreadNavigation
+import app.smallthings.email.core.preference.interaction.ReaderReplyForwardMode
 import app.smallthings.email.core.preference.network.NETWORK_SETTINGS_REMOTE_IMAGE_CACHE_SIZES_MIB
 import app.smallthings.email.core.preference.network.StorageLimitKey
 import app.smallthings.email.core.preference.network.StorageLimits
 import app.smallthings.email.core.preference.network.NetworkSettingKey
+
+internal const val READER_REPLY_FORWARD_MODE_PREFERENCE = "reader_reply_forward_mode"
 
 @Suppress("LargeClass")
 class GeneralSettingsDataStore(
@@ -163,8 +166,12 @@ class GeneralSettingsDataStore(
             "message_view_subject_font" -> LegacyMail.fontSizes.messageViewSubject = value.toInt()
             "message_view_date_font" -> LegacyMail.fontSizes.messageViewDate = value.toInt()
             "message_compose_input_font" -> LegacyMail.fontSizes.messageComposeInput = value.toInt()
-            "swipe_action_right", "swipe_action_left", "post_remove_navigation", "post_mark_as_unread_navigation" ->
-                return updateInteractionChoice(key, value)
+            "swipe_action_right",
+            "swipe_action_left",
+            "post_remove_navigation",
+            "post_mark_as_unread_navigation",
+            READER_REPLY_FORWARD_MODE_PREFERENCE,
+            -> return updateInteractionChoice(key, value)
             else -> return
         }
 
@@ -431,6 +438,7 @@ class GeneralSettingsDataStore(
             "swipe_action_left" -> InteractionSettingKey.SwipeActionLeft
             "post_remove_navigation" -> InteractionSettingKey.MessageViewPostDeleteAction
             "post_mark_as_unread_navigation" -> InteractionSettingKey.MessageViewPostMarkAsRead
+            READER_REPLY_FORWARD_MODE_PREFERENCE -> InteractionSettingKey.ReaderReplyForwardMode
             else -> error("Unknown interaction choice: $key")
         }
         interactionOwner.updateChoice(storageKey) { current ->
@@ -448,6 +456,8 @@ class GeneralSettingsDataStore(
         "post_remove_navigation" -> copy(messageViewPostRemoveNavigation = value)
         "post_mark_as_unread_navigation" ->
             copy(messageViewPostMarkAsUnreadNavigation = PostMarkAsUnreadNavigation.valueOf(value))
+        READER_REPLY_FORWARD_MODE_PREFERENCE ->
+            ReaderReplyForwardMode.fromValue(value)?.let { copy(readerReplyForwardMode = it) } ?: this
         else -> error("Unknown interaction choice: $key")
     }
 
@@ -456,6 +466,7 @@ class GeneralSettingsDataStore(
         "swipe_action_left" -> swipeActionToString(swipeActions.leftAction)
         "post_remove_navigation" -> messageViewPostRemoveNavigation
         "post_mark_as_unread_navigation" -> messageViewPostMarkAsUnreadNavigation.name
+        READER_REPLY_FORWARD_MODE_PREFERENCE -> readerReplyForwardMode.name
         else -> null
     }
 

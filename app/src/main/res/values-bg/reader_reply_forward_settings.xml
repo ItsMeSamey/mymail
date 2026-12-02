@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_reply_forward_mode_title">Бутони за отговор и препращане</string>
+    <string name="reader_reply_forward_mode_menu">Показване на меню</string>
+    <string name="reader_reply_forward_mode_direct">Докоснете за основното действие, задръжте за алтернативното</string>
+</resources>

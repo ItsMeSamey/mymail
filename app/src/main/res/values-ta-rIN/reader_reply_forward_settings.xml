@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_reply_forward_mode_title">பதிலளி மற்றும் முன்னனுப்பு பொத்தான்கள்</string>
+    <string name="reader_reply_forward_mode_menu">மெனுவைக் காட்டு</string>
+    <string name="reader_reply_forward_mode_direct">முதன்மைச் செயலுக்குத் தட்டவும், மாற்றுச் செயலுக்கு அழுத்திப் பிடிக்கவும்</string>
+</resources>

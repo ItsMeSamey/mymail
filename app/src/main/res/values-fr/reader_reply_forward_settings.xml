@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_reply_forward_mode_title">Boutons de réponse et de transfert</string>
+    <string name="reader_reply_forward_mode_menu">Afficher un menu</string>
+    <string name="reader_reply_forward_mode_direct">Touchez pour l’action principale, maintenez pour l’autre</string>
+</resources>

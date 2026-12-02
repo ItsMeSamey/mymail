@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_reply_forward_mode_title">Gumbi za odgovor i prosljeđivanje</string>
+    <string name="reader_reply_forward_mode_menu">Prikaži izbornik</string>
+    <string name="reader_reply_forward_mode_direct">Dodirnite za glavnu radnju, zadržite za alternativnu</string>
+</resources>

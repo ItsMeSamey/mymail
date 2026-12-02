@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_reply_forward_mode_title">Knapper for svar og videresending</string>
+    <string name="reader_reply_forward_mode_menu">Vis en meny</string>
+    <string name="reader_reply_forward_mode_direct">Trykk for hovedhandlingen, hold inne for alternativet</string>
+</resources>
