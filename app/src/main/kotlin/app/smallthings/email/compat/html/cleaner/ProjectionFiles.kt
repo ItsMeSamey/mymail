@@ -33,13 +33,13 @@ internal class ProjectionFiles(
     private fun charge(bytes: Long) = ((bytes + blockSize - 1) / blockSize).coerceAtLeast(1) * blockSize
     private fun file(id: String) = File(directory, id)
 
-    fun read(ownerEpoch: Long, address: ProjectionRecord.Address): ReaderHtmlCache.ProjectionResult? {
+    fun read(ownerEpoch: Long, address: ProjectionRecord.Address, canonical: Boolean = false): ReaderHtmlCache.ProjectionResult? {
         if (!enabled || epoch != ownerEpoch || !directory.isDirectory) return null
         val record = file(address.fileName).takeIf { it.isFile } ?: file(address.fileName + AHEAD)
         return try {
             if (record.length() !in 1L..ProjectionRecord.MAX_FILE.toLong() ||
                 !Files.isRegularFile(record.toPath(), LinkOption.NOFOLLOW_LINKS)) return null
-            val decoded = record.inputStream().use { ProjectionRecord.decode(it, address) }
+            val decoded = record.inputStream().use { ProjectionRecord.decode(it, address, canonical) }
             decoded.takeIf { enabled && ownerEpoch == epoch }
         } catch (_: IOException) { null }
     }

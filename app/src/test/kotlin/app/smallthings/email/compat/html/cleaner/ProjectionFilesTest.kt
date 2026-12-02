@@ -39,6 +39,34 @@ class ProjectionFilesTest {
         assertThat(ProjectionRecord.encode(address, result.copy(html = "\uD800"))).isNull()
     }
 
+    @Test fun canonicalMemberChecksExactSourcePolicyAndRoot() {
+        val store = open()
+        val selected = checkNotNull(ReaderHtmlCache.shared.message("synthetic", 1, 2, "42"))
+        val policy = HtmlDisplayPolicy("head", null, listOf("reader", "dark"))
+        fun canonical(raw: String = "source", display: HtmlDisplayPolicy = policy, root: Long = 11, version: Long = 9) =
+            ProjectionRecord.canonicalAddress(selected, root, display, raw, version)
+        val html = ReaderHtmlCache.ProjectionResult("<p>verified résumé</p>", false)
+        val projected = checkNotNull(ProjectionRecord.encode(key(), result))
+        val sanitized = checkNotNull(ProjectionRecord.encode(canonical(), html))
+        val combined = ProjectionRecord.combine(projected, sanitized)
+        assertThat(store.write(store.epoch, key(), combined, ahead = true) { true }).isTrue()
+        val reopened = open()
+        assertThat(reopened.read(reopened.epoch, key())).isEqualTo(result)
+        assertThat(reopened.read(reopened.epoch, canonical(), canonical = true)).isEqualTo(html)
+        for (mismatch in listOf(canonical(raw = "Source"), canonical(root = 12), canonical(version = 10),
+                canonical(display = policy.copy(generatedPrefix = "")), canonical(display = policy.copy(head = "HEAD")),
+                canonical(display = policy.copy(classes = policy.classes.reversed())))) {
+            assertThat(reopened.read(reopened.epoch, mismatch, canonical = true)).isNull()
+        }
+        combined[combined.lastIndex - 4] = (combined[combined.lastIndex - 4].toInt() xor 1).toByte()
+        File(temp.root, key().fileName + ".ahead").writeBytes(combined)
+        assertThat(reopened.read(reopened.epoch, canonical(), canonical = true)).isNull()
+        assertThat(reopened.read(reopened.epoch, key())).isEqualTo(result)
+        File(temp.root, key().fileName + ".ahead").writeBytes(projected)
+        assertThat(reopened.read(reopened.epoch, canonical(), canonical = true)).isNull()
+        assertThat(reopened.read(reopened.epoch, key())).isEqualTo(result)
+    }
+
     @Test fun onlyDisplacedAheadRowsAreRetiredAndZeroFencesQueuedWrites() {
         val store = open(bytes = 12288)
         assertThat(store.put(key(1))).isTrue()

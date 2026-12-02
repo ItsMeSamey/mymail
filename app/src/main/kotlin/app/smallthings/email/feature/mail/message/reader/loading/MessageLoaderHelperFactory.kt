@@ -114,13 +114,15 @@ class MessageLoaderHelperFactory(
         val part = folder.getFolderProjectionRoot(reference.uid, databaseId) ?: return false
         if (part.databaseId != databaseId || part.messagePartId <= 0 || !current()) return false
         val owner = cache.messageAtGeneration(generation, reference.accountId.toString(), reference.folderId,
-            databaseId, reference.uid) ?: return false
+            databaseId, reference.uid)?.authorizeCanonicalRoot(part.messagePartId) ?: return false
         val extractor = messageViewInfoExtractorFactory.create(messageReaderHtmlSettingsProvider.create())
         val html = extractor.passiveReaderDocumentHtml(part, owner, ::current) ?: return false
         if (html.length !in ReaderHtmlCache.SELECTED_PROJECTION_MIN..ReaderHtmlCache.SELECTED_PROJECTION_MAX || !current()) return false
         val selected = ReaderHtmlCache.ProjectionOwner(epoch, reference.accountId.toString(), reference.folderId,
             databaseId, reference.uid, part.messagePartId, config.textZoom, config.autoFitWidth)
-        return NativeReaderProjection(html, colors, config.useDarkMode, quote, original).preparePersistent(selected, ::current)
+        return NativeReaderProjection(html, colors, config.useDarkMode, quote, original).also {
+            it.canonicalAddress = owner.canonicalAddress
+        }.preparePersistent(selected, ::current)
     }
 
     internal data class PreparedReaderImagePolicy(

@@ -199,9 +199,16 @@ public class MessageViewInfoExtractor {
             }
             boolean ordinary = owner != null && (cryptoAnnotations == null || cryptoAnnotations.isEmpty()) &&
                     allowsPersistentReaderPart(message);
-            MessageViewInfo messageViewInfo = extractSimpleMessageForView(message, message, ordinary ? owner : null);
+            boolean simpleAlternative = ordinary && !openPgpProviderConfigured && simpleProjectionAlternative(message);
+            ReaderHtmlCache.Message displayOwner = ordinary ? owner : null;
+            if (ordinary && !openPgpProviderConfigured && message instanceof LocalMessage &&
+                    message.isSet(Flag.X_DOWNLOADED_FULL) && !message.isSet(Flag.DELETED) && !message.isSet(Flag.DRAFT) &&
+                    (message.isMimeType("text/html") || simpleAlternative) && !MessageExtractor.hasMissingParts(message)) {
+                displayOwner = owner.authorizeCanonicalRoot(((LocalMessage) message).getMessagePartId());
+            }
+            MessageViewInfo messageViewInfo = extractSimpleMessageForView(message, message, displayOwner);
             MessageViewInfo result = messageViewInfo.withSubject(message.getSubject(), false, messageViewInfo.hasDecodedDraftAttachmentList);
-            if (ordinary && !openPgpProviderConfigured && simpleProjectionAlternative(message)) result.allowReaderAlternativeProjection();
+            if (simpleAlternative) result.allowReaderAlternativeProjection();
             return result;
         }
 

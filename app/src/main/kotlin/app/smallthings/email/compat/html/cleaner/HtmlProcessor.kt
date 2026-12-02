@@ -30,7 +30,12 @@ class HtmlProcessor(
 
     private fun processForDisplay(source: MessageHtmlSource, generatedContent: Boolean, owner: ReaderHtmlCache.Message?): String {
         val policy = displayPolicy()
-        fun render(): String = sanitizeForDisplay(source, generatedContent, policy)
+        fun render(): String {
+            if (!generatedContent && owner != null && owner.canonicalRoot > 0) {
+                RenderedMessageCache.readCanonical(owner, policy, source.html)?.let { return it }
+            }
+            return sanitizeForDisplay(source, generatedContent, policy)
+        }
         return if (owner == null) render() else owner.cache.render(owner, source.html, policy, generatedContent, ::render)
     }
 
@@ -75,6 +80,9 @@ class HtmlProcessor(
         val cached = owner.cache.peekDocument(owner, html, policy, generated)
         if (!current()) return null
         val result = cached ?: sanitizeForDisplay(MessageHtmlSource(html), generated, policy)
+        if (!generated && owner.canonicalRoot > 0 && current()) {
+            owner.canonicalAddress = RenderedMessageCache.canonicalAddress(owner, policy, html)
+        }
         return result.takeIf { current() }
     }
 

@@ -180,6 +180,11 @@ class ReaderHtmlCache internal constructor(
         internal val qaObserver: ((String) -> Unit)? = null,
         internal val preparationCurrent: (() -> Boolean)? = null,
     ) {
+        internal var canonicalRoot = 0L
+        internal var canonicalAddress: ProjectionRecord.Address? = null
+        fun authorizeCanonicalRoot(root: Long): Message =
+            Message(cache, generation, account, folder, id, uid, qaObserver, preparationCurrent).also { it.canonicalRoot = root }
+
         /** Associate fixed phase receipts with this extraction, without exposing its cache identity. */
         fun withQaObserver(observer: (String) -> Unit): Message =
             Message(cache, generation, account, folder, id, uid, observer, preparationCurrent)

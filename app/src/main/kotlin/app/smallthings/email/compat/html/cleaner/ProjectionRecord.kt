@@ -13,7 +13,9 @@ import java.util.zip.GZIPOutputStream
 internal object ProjectionRecord {
     private const val MAX_UTF8 = 3 * ReaderHtmlCache.SELECTED_PROJECTION_OUTPUT_MAX
     private const val HEADER = 4 + 32 + 1 + 4
-    const val MAX_FILE = MAX_UTF8 + HEADER + 4096
+    private const val MAX_MEMBER = MAX_UTF8 + HEADER + 4096
+    const val MAX_FILE = 2 * MAX_MEMBER + 8
+    private const val COMBINED = 0x52434e32
     private const val FORMAT = 1
 
     class Address(val fileName: String, val signature: ByteArray)
@@ -45,6 +47,35 @@ internal object ProjectionRecord {
             field(source)
         }
         return Address(name, signature)
+    }
+
+    /** The canonical document is independent of the later selected window palette. */
+    fun canonicalAddress(owner: ReaderHtmlCache.Message, root: Long, policy: HtmlDisplayPolicy,
+                         source: String, revision: Long): Address {
+        val name = fileName(owner.account, owner.folder, owner.id, owner.uid)
+        return Address(name, digest {
+            field("sanitized-reader-v1")
+            number(revision)
+            field(name)
+            number(root)
+            field(policy.head)
+            number(if (policy.generatedPrefix == null) 0 else 1)
+            policy.generatedPrefix?.let(::field)
+            number(policy.classes.size.toLong())
+            policy.classes.forEach(::field)
+            field(source)
+        })
+    }
+
+    fun combine(projected: ByteArray, canonical: ByteArray): ByteArray {
+        val bytes = ByteArrayOutputStream(8 + projected.size + canonical.size)
+        DataOutputStream(bytes).use {
+            it.writeInt(COMBINED)
+            it.writeInt(projected.size)
+            it.write(projected)
+            it.write(canonical)
+        }
+        return bytes.toByteArray()
     }
 
     private fun ByteArray.hex() = buildString(size * 2) {
@@ -95,7 +126,35 @@ internal object ProjectionRecord {
         return packed.toByteArray().takeIf { it.size <= MAX_FILE }
     }
 
-    fun decode(input: InputStream, address: Address): ReaderHtmlCache.ProjectionResult? {
+    fun decode(input: InputStream, address: Address, canonical: Boolean = false): ReaderHtmlCache.ProjectionResult? {
+        val buffered = input.buffered()
+        return try {
+            buffered.mark(8)
+            val header = DataInputStream(buffered)
+            if (header.readInt() == COMBINED) {
+                val projectedSize = header.readInt()
+                if (projectedSize !in 1..MAX_MEMBER) return null
+                // Keep each gzip stream independent, including its CRC and complete decoded length.
+                if (canonical) {
+                    var remaining = projectedSize.toLong()
+                    while (remaining > 0) {
+                        val skipped = header.skip(remaining)
+                        if (skipped == 0L) return null
+                        remaining -= skipped
+                    }
+                    decodeMember(header, address)
+                } else {
+                    val bytes = ByteArray(projectedSize).also(header::readFully)
+                    decodeMember(bytes.inputStream(), address)
+                }
+            } else if (canonical) null else {
+                buffered.reset()
+                decodeMember(buffered, address)
+            }
+        } catch (_: IOException) { null }
+    }
+
+    private fun decodeMember(input: InputStream, address: Address): ReaderHtmlCache.ProjectionResult? {
         return try {
             DataInputStream(GZIPInputStream(input.buffered()).buffered()).use { stream ->
                 if (stream.readInt() != FORMAT) return null

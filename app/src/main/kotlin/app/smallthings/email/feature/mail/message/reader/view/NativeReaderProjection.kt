@@ -29,6 +29,7 @@ internal class NativeReaderProjection(
     private var aheadOwner: ReaderHtmlCache.ProjectionOwner? = null
     private var aheadEligible: (() -> Boolean)? = null
     private var aheadStored = false
+    internal var canonicalAddress: app.smallthings.email.compat.html.cleaner.ProjectionRecord.Address? = null
 
     /** Worker-only. Source is a verified, complete, local authored root under the same bound as selection. */
     @Synchronized internal fun preparePersistent(owner: ReaderHtmlCache.ProjectionOwner, eligible: () -> Boolean): Boolean {
@@ -107,7 +108,7 @@ internal class NativeReaderProjection(
                 diskTicket?.let { ticket ->
                     val eligible = aheadEligible
                     if (eligible == null) RenderedMessageCache.offer(ticket, result)
-                    else aheadStored = RenderedMessageCache.storeAhead(ticket, result, eligible)
+                    else aheadStored = RenderedMessageCache.storeAhead(ticket, result, canonicalAddress, source, eligible)
                 }
             }
         }
