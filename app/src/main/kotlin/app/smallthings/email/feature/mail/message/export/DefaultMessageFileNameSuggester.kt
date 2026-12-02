@@ -1,7 +1,9 @@
 package app.smallthings.email.feature.mail.message.export
 
+import java.util.Locale
 import kotlinx.datetime.LocalDateTime
-import kotlinx.datetime.format.char
+import java.time.format.DateTimeFormatter
+import kotlinx.datetime.toJavaLocalDateTime
 
 /**
  * Default, format-agnostic implementation for [MessageFileNameSuggester].
@@ -15,21 +17,11 @@ class DefaultMessageFileNameSuggester : MessageFileNameSuggester {
             .trim('-')
             .ifEmpty { "message" }
 
-        return "${fileNameDateFormat.format(sentDateTime)}_$normalizedSubject.$extension"
+        return "${fileNameDateFormat.format(sentDateTime.toJavaLocalDateTime())}_$normalizedSubject.$extension"
     }
 
     private companion object {
-        val fileNameDateFormat = LocalDateTime.Format {
-            year()
-            char('-')
-            monthNumber()
-            char('-')
-            day()
-            char('_')
-            hour()
-            char('-')
-            minute()
-        }
+        val fileNameDateFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("uuuu-MM-dd_HH-mm", Locale.ROOT)
 
         val nonAlphanumericRegex = Regex("[^a-z0-9-]+")
         val consecutiveDashesRegex = Regex("-+")

@@ -19,7 +19,8 @@ import kotlin.time.Instant
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.daysUntil
-import kotlinx.datetime.format.char
+import java.time.format.DateTimeFormatter
+import kotlinx.datetime.toJavaLocalDateTime
 import kotlinx.datetime.toLocalDateTime
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListDateTimeFormat
 
@@ -61,7 +62,7 @@ class RelativeDateTimeFormatter(
 
         val timeZone = TimeZone.currentSystemDefault()
         val date = Instant.fromEpochMilliseconds(timestamp).toLocalDateTime(timeZone)
-        if (dateTimeFormat == MessageListDateTimeFormat.ISO) return isoDateTimeFormat.format(date)
+        if (dateTimeFormat == MessageListDateTimeFormat.ISO) return isoDateTimeFormat.format(date.toJavaLocalDateTime())
 
         val now = clock.now().toLocalDateTime(timeZone)
         val flags = when {
@@ -94,16 +95,6 @@ class RelativeDateTimeFormatter(
     private companion object {
         private const val DAYS_PER_WEEK = 7
 
-        val isoDateTimeFormat = LocalDateTime.Format {
-            year()
-            char('-')
-            monthNumber()
-            char('-')
-            day()
-            char(' ')
-            hour()
-            char(':')
-            minute()
-        }
+        val isoDateTimeFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm", Locale.ROOT)
     }
 }
