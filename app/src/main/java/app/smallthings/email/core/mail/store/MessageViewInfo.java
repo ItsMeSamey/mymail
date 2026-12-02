@@ -16,6 +16,11 @@ import app.smallthings.email.legacy.mail.internet.TextBody;
 
 
 public class MessageViewInfo {
+    // Set by the authoritative MIME worker before publication of this specific view result.
+    private boolean readerAlternativeProjection;
+    void allowReaderAlternativeProjection() { readerAlternativeProjection = true; }
+    public boolean hasReaderAlternativeProjection() { return readerAlternativeProjection; }
+
     public final Message message;
     public final boolean isMessageIncomplete;
     public final Part rootPart;

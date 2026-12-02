@@ -58,7 +58,7 @@ class PassiveStoredSwipeTest : LegacyUiRobolectricTest() {
         try {
             val folderId = store.createLocalFolder("Synthetic projection folder", FolderType.REGULAR)
             val folder = store.getFolder(folderId)
-            val html = "<html><body>" + "<p>Summer café</p>".repeat(1500) + "</body></html>"
+            val html = "<html><body>" + "<p>Summer café</p>".repeat(8000) + "</body></html>"
             fun insert(uid: String, state: MessageDownloadState, type: String, extra: String = "") {
                 val raw = "From: sender@example.invalid\r\nSubject: Synthetic\r\nMIME-Version: 1.0\r\n" +
                     "Content-Type: $type\r\nContent-Transfer-Encoding: base64\r\n$extra\r\n" +
@@ -86,6 +86,34 @@ class PassiveStoredSwipeTest : LegacyUiRobolectricTest() {
             assertTrue(warm.contains("Summer café"))
             assertEquals(extractor.extractMessageForView(selected, null, false).text, warm)
             assertFalse(checkNotNull(folder.getMessage("good")).isSet(Flag.SEEN))
+
+            fun insertAlternative(uid: String, htmlHeader: String = "") {
+                val encoded = java.util.Base64.getMimeEncoder().encodeToString(html.toByteArray(Charsets.ISO_8859_1))
+                val raw = "From: sender@example.invalid\r\nSubject: Synthetic alternate\r\nMIME-Version: 1.0\r\n" +
+                    "Content-Type: multipart/alternative; boundary=alt\r\n\r\n--alt\r\n" +
+                    "Content-Type: text/plain; charset=utf-8\r\n\r\nPlain sibling\r\n--alt\r\n" +
+                    "Content-Type: $type\r\nContent-Transfer-Encoding: base64\r\n$htmlHeader\r\n$encoded\r\n--alt--\r\n"
+                val mime = raw.byteInputStream().use { MimeMessage.parseMimeMessage(it, false) }
+                storage.getMessageStore(id).saveRemoteMessage(folderId, uid, messages.createSaveMessageData(mime, MessageDownloadState.FULL))
+            }
+            insertAlternative("alt")
+            val alt = checkNotNull(folder.getMessage("alt"))
+            folder.fetch(listOf(alt), FetchProfile().apply { add(FetchProfile.Item.BODY) }, null)
+            val rich = (alt.body as app.smallthings.email.legacy.mail.Multipart).getBodyPart(1)
+            assertTrue(rich.body is app.smallthings.email.legacy.mailstore.FileBackedBody)
+            val altOwner = checkNotNull(ReaderHtmlCache.shared.messageAtGeneration(ReaderHtmlCache.shared.currentGeneration(),
+                id.toString(), folderId, alt.databaseId, "alt"))
+            val altWarm = checkNotNull(extractor.passiveReaderDocumentHtml(checkNotNull(folder.getFolderProjectionRoot("alt", alt.databaseId)), altOwner) { true })
+            val authoritative = extractor.extractMessageForView(alt, null, false, altOwner)
+            assertTrue(authoritative.hasReaderAlternativeProjection())
+            assertEquals(authoritative.text, altWarm)
+            assertTrue(altWarm.contains("Summer café"))
+            assertFalse(alt.isSet(Flag.SEEN))
+            insertAlternative("private-alt", "Sensitivity: private\r\n")
+            val privateAlt = checkNotNull(folder.getMessage("private-alt"))
+            assertNull(folder.getFolderProjectionRoot("private-alt", privateAlt.databaseId))
+            folder.fetch(listOf(privateAlt), FetchProfile().apply { add(FetchProfile.Item.BODY) }, null)
+            assertFalse(extractor.extractMessageForView(privateAlt, null, false, altOwner).hasReaderAlternativeProjection())
 
             insert("partial", MessageDownloadState.PARTIAL, type)
             insert("text", MessageDownloadState.FULL, "text/plain; charset=iso-8859-1")

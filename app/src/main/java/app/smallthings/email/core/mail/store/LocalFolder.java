@@ -532,9 +532,14 @@ public class LocalFolder {
 
     @Nullable
     private CachedReaderHtml getSmallCachedAlternative(String uid) throws MessagingException {
+        return getSmallCachedAlternative(uid, false);
+    }
+
+    @Nullable
+    private CachedReaderHtml getSmallCachedAlternative(String uid, boolean folderPreparation) throws MessagingException {
         if (databaseId <= 0 || uid == null || uid.isEmpty() || uid.length() > 1024) return null;
         String query = "SELECT m.id, r.id, m.sender_list, r.header, r.boundary, " +
-                "t.header, t.encoding, t.data, h.header, h.encoding, h.data, hex(rev.revision) FROM messages m " +
+                "t.header, t.encoding, t.data, h.header, h.encoding, h.data, hex(rev.revision), t.data_location, h.data_location, t.id, h.id FROM messages m " +
                 "JOIN folders f ON f.id = m.folder_id JOIN message_parts r ON r.id = m.message_part_id " +
                 "LEFT JOIN reader_body_revisions rev ON rev.root = r.id " +
                 "CROSS JOIN message_parts t ON t.root = r.id AND t.parent = r.id AND t.mime_type = 'text/plain' COLLATE NOCASE " +
@@ -547,11 +552,23 @@ public class LocalFolder {
                 "AND instr(',' || m.flags || ',', ',X_DOWNLOADED_PARTIAL,') = 0 " +
                 "AND (m.sender_list IS NULL OR length(CAST(m.sender_list AS BLOB)) <= 4096) " +
                 "AND r.root = r.id AND r.parent = -1 AND r.data_location = ? AND r.seq < t.seq AND t.seq < h.seq " +
-                "AND t.data_location = ? AND h.data_location = ? AND length(CAST(r.boundary AS BLOB)) BETWEEN 1 AND 70 " +
-                "AND typeof(t.data) = 'blob' AND typeof(h.data) = 'blob' " +
-                "AND length(t.data) > 0 AND length(h.data) > 0 AND length(t.data) + length(h.data) <= 131072 " +
-                "AND t.decoded_body_size > 0 AND h.decoded_body_size > 0 " +
-                "AND t.decoded_body_size + h.decoded_body_size <= 131072 " +
+                "AND length(CAST(r.boundary AS BLOB)) BETWEEN 1 AND 70 " +
+                (folderPreparation ?
+                    "AND ((t.data_location = " + DataLocation.IN_DATABASE + " AND typeof(t.data) = 'blob' AND length(t.data) BETWEEN 1 AND 262144) " +
+                    "OR (t.data_location = " + DataLocation.ON_DISK + " AND t.data IS NULL)) " +
+                    "AND ((h.data_location = " + DataLocation.IN_DATABASE + " AND typeof(h.data) = 'blob' AND length(h.data) BETWEEN 1 AND 262144) " +
+                    "OR (h.data_location = " + DataLocation.ON_DISK + " AND h.data IS NULL)) " +
+                    "AND coalesce(length(t.data),0) + coalesce(length(h.data),0) <= 262144 " +
+                    "AND h.decoded_body_size >= 8192 AND t.decoded_body_size > 0 AND t.decoded_body_size+h.decoded_body_size <= 196608 " +
+                    "AND instr(',' || m.flags || ',', ',DRAFT,') = 0 AND m.encryption_type IS NULL AND coalesce(m.preview_type, '') != 'encrypted' " +
+                    "AND instr(m.flags, 'X_SUBJECT_DECRYPTED') = 0 AND instr(m.flags, 'X_DRAFT_OPENPGP_INLINE') = 0 " +
+                    "AND f.type NOT IN ('drafts', 'outbox') AND NOT EXISTS (SELECT 1 FROM messages alias WHERE alias.message_part_id = r.id AND alias.id != m.id) " +
+                    "AND CASE WHEN " + ReaderPartIndex.CAN_CHECK_PARENTS + " THEN NOT EXISTS (SELECT 1 FROM message_parts child " +
+                    "WHERE child.parent > 0 AND child.parent IN (r.id,t.id,h.id) AND child.id NOT IN (t.id,h.id)) ELSE 0 END " :
+                    "AND t.data_location = " + DataLocation.IN_DATABASE + " AND h.data_location = " + DataLocation.IN_DATABASE + " " +
+                    "AND typeof(t.data) = 'blob' AND typeof(h.data) = 'blob' " +
+                    "AND length(t.data) > 0 AND length(h.data) > 0 AND length(t.data) + length(h.data) <= 131072 " +
+                    "AND t.decoded_body_size > 0 AND h.decoded_body_size > 0 AND t.decoded_body_size + h.decoded_body_size <= 131072 ") +
                 "AND length(CAST(t.encoding AS BLOB)) BETWEEN 1 AND 64 AND length(CAST(h.encoding AS BLOB)) BETWEEN 1 AND 64 " +
                 "AND length(r.header) > 0 AND length(t.header) > 0 AND length(h.header) > 0 " +
                 "AND length(CAST(r.header AS BLOB)) + length(CAST(t.header AS BLOB)) + length(CAST(h.header AS BLOB)) <= 32768 " +
@@ -560,24 +577,32 @@ public class LocalFolder {
                 "AND NOT EXISTS (SELECT 1 FROM message_parts x WHERE x.root = r.id LIMIT 1 OFFSET 3) " +
                 "LIMIT 1";
         String account = getAccountId().toString();
-        String inDatabase = Integer.toString(DataLocation.IN_DATABASE);
         String[] args = { Long.toString(databaseId), uid, account, account,
-                Integer.toString(DataLocation.CHILD_PART_CONTAINS_DATA), inDatabase, inDatabase };
+                Integer.toString(DataLocation.CHILD_PART_CONTAINS_DATA) };
         return localStore.getDatabase().execute(false, db -> {
             try (Cursor cursor = db.rawQuery(query, args)) {
                 if (!cursor.moveToFirst()) return null;
-                ReaderBodyStamp stamp = readerStamp(db, uid, cursor.getLong(0), cursor.getLong(1),
+                ReaderBodyStamp stamp = folderPreparation ? null : readerStamp(db, uid, cursor.getLong(0), cursor.getLong(1),
                         cursor.getString(2), cursor.getString(11));
                 CachedReaderHtml message = new CachedReaderHtml(cursor.getLong(0), cursor.getLong(1), cursor.getString(2), stamp);
                 parseHeaderBytes(message, cursor.getBlob(3));
-                if (!isReaderBodyPart(message, "multipart/alternative")) return null;
+                if (!isReaderBodyPart(message, "multipart/alternative") ||
+                        (folderPreparation && !MessageViewInfoExtractor.allowsPersistentReaderPart(message))) return null;
                 MimeMultipart body = new MimeMultipart("multipart/alternative", cursor.getString(4));
                 message.setBody(body);
                 for (int offset : new int[] { 5, 8 }) {
                     MimeBodyPart leaf = new MimeBodyPart();
                     parseHeaderBytes(leaf, cursor.getBlob(offset));
-                    if (!isReaderBodyPart(leaf, offset == 5 ? "text/plain" : "text/html")) return null;
-                    leaf.setBody(new BinaryMemoryBody(cursor.getBlob(offset + 2), cursor.getString(offset + 1)));
+                    boolean plain = offset == 5;
+                    if (!isReaderBodyPart(leaf, plain ? "text/plain" : "text/html") ||
+                            (folderPreparation && !MessageViewInfoExtractor.allowsPersistentReaderPart(leaf))) return null;
+                    String encoding = cursor.getString(offset + 1);
+                    if (cursor.getInt(plain ? 12 : 13) == DataLocation.ON_DISK) {
+                        long id = cursor.getLong(plain ? 14 : 15);
+                        leaf.setBody(new FileBackedBody(localStore.getAttachmentFile(Long.toString(id)), encoding));
+                    } else {
+                        leaf.setBody(new BinaryMemoryBody(cursor.getBlob(offset + 2), encoding));
+                    }
                     body.addBodyPart(leaf);
                 }
                 return message;
@@ -612,28 +637,46 @@ public class LocalFolder {
     /** Larger authored inline roots only. Folder preparation never fetches a message or resource. */
     @Nullable
     public CachedReaderHtml getFolderProjectionRoot(String uid, long expectedId) throws MessagingException {
-        final int limit = 128 * 1024;
-        CachedReaderHtml part = getSmallCachedReaderBody(uid, "text/html", "text/html", true, 8 * 1024, limit, true);
+        final int limit = 256 * 1024;
+        CachedReaderHtml part = getSmallCachedReaderBody(uid, "text/html", "text/html", true, 8 * 1024, 192 * 1024, true);
+        if (part == null) part = getSmallCachedAlternative(uid, true);
         if (part == null || part.databaseId != expectedId) return null;
-        if (!(part.getBody() instanceof FileBackedBody)) return part;
+        if (part.getBody() instanceof Multipart) {
+            int remaining = limit;
+            Multipart alternative = (Multipart) part.getBody();
+            for (int i = 0; i < alternative.getCount(); i++) {
+                int size = leaseFolderProjectionBody(alternative.getBodyPart(i), remaining);
+                if (size < 0) return null;
+                remaining -= size;
+            }
+        } else if (leaseFolderProjectionBody(part, limit) < 0) return null;
+        return part;
+    }
+
+    private int leaseFolderProjectionBody(Part part, int limit) throws MessagingException {
+        if (part.getBody() instanceof BinaryMemoryBody) {
+            long size = ((BinaryMemoryBody) part.getBody()).getSize();
+            return size > 0 && size <= limit ? (int) size : -1;
+        }
+        if (!(part.getBody() instanceof FileBackedBody)) return -1;
 
         // The database lookup has released its cursor. Lease only this verified local root and cap
         // the encoded bytes actually read. The selected loader verifies its own exact source digest.
         FileBackedBody stored = (FileBackedBody) part.getBody();
         java.nio.file.Path path = stored.getFile().toPath();
-        if (!java.nio.file.Files.isRegularFile(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return null;
+        if (!java.nio.file.Files.isRegularFile(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return -1;
         try (java.nio.channels.SeekableByteChannel stream = java.nio.file.Files.newByteChannel(path,
                 java.nio.file.StandardOpenOption.READ, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
             long size = stream.size();
-            if (size <= 0 || size > limit) return null;
+            if (size <= 0 || size > limit) return -1;
             byte[] data = new byte[(int) size];
             java.io.DataInputStream input = new java.io.DataInputStream(java.nio.channels.Channels.newInputStream(stream));
             input.readFully(data);
-            if (input.read() != -1) return null;
+            if (input.read() != -1) return -1;
             part.setBody(new BinaryMemoryBody(data, stored.getEncoding()));
-            return part;
+            return data.length;
         } catch (IOException unavailable) {
-            return null;
+            return -1;
         }
     }
 
@@ -655,7 +698,7 @@ public class LocalFolder {
                 "AND length(CAST(p.header AS BLOB)) BETWEEN 1 AND 32768 " +
                 "AND length(CAST(p.encoding AS BLOB)) BETWEEN 1 AND 64 " +
                 "AND p.decoded_body_size BETWEEN " + minBytes + " AND " + maxBytes +
-                " AND ((p.data_location = " + DataLocation.IN_DATABASE + " AND typeof(p.data) = 'blob' AND length(p.data) BETWEEN 1 AND " + maxBytes + ")" +
+                " AND ((p.data_location = " + DataLocation.IN_DATABASE + " AND typeof(p.data) = 'blob' AND length(p.data) BETWEEN 1 AND " + (folderPreparation ? 256 * 1024 : maxBytes) + ")" +
                 (folderPreparation ? " OR (p.data_location = " + DataLocation.ON_DISK + " AND p.data IS NULL)" : "") + ") " +
                 (folderPreparation ? "AND m.encryption_type IS NULL AND coalesce(m.preview_type, '') != 'encrypted' " +
                         "AND instr(m.flags, 'X_SUBJECT_DECRYPTED') = 0 AND instr(m.flags, 'X_DRAFT_OPENPGP_INLINE') = 0 " +

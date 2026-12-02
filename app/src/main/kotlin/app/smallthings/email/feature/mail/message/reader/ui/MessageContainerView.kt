@@ -656,7 +656,8 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             !info.attachments.isNullOrEmpty() || !info.extraAttachments.isNullOrEmpty() || !info.extraText.isNullOrEmpty()
         ) return null
         val message = info.message as? LocalMessage ?: return null
-        if (message.databaseId <= 0 || message.messagePartId <= 0 || !message.isMimeType("text/html") ||
+        if (message.databaseId <= 0 || message.messagePartId <= 0 ||
+            (!message.isMimeType("text/html") && !info.hasReaderAlternativeProjection()) ||
             !message.isSet(Flag.X_DOWNLOADED_FULL) || message.isSet(Flag.DELETED) || message.isSet(Flag.DRAFT)
         ) return null
         val ref = message.makeMessageReference()

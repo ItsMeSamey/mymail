@@ -95,12 +95,29 @@ public class MessageViewInfoExtractor {
 
     /** Only the ordinary unprotected local source can authorize a persistent display derivative. */
     public static boolean allowsPersistentReaderPart(Part part) throws MessagingException {
+        if (part instanceof Message && (((Message) part).isSet(Flag.X_SUBJECT_DECRYPTED) ||
+                ((Message) part).isSet(Flag.X_DRAFT_OPENPGP_INLINE))) return false;
         if (getHeaderParameter(part.getContentType(), "protected-headers") != null) return false;
         String[] sensitivity = part.getHeader("Sensitivity");
         if (sensitivity != null) {
             for (String value : sensitivity) {
                 if (!"normal".equalsIgnoreCase(value.trim())) return false;
             }
+        }
+        return true;
+    }
+
+    /** Only the exact two direct inline representations are eligible for a multipart disk record. */
+    private static boolean simpleProjectionAlternative(Part root) throws MessagingException {
+        if (!root.isMimeType("multipart/alternative") || !(root.getBody() instanceof app.smallthings.email.legacy.mail.Multipart)) return false;
+        app.smallthings.email.legacy.mail.Multipart body = (app.smallthings.email.legacy.mail.Multipart) root.getBody();
+        if (body.getCount() != 2) return false;
+        for (int i = 0; i < 2; i++) {
+            Part leaf = body.getBodyPart(i);
+            String disposition = leaf.getDisposition();
+            if (!leaf.isMimeType(i == 0 ? "text/plain" : "text/html") || leaf.getBody() == null ||
+                    disposition != null && !"inline".equalsIgnoreCase(disposition.trim()) ||
+                    getHeaderParameter(leaf.getContentType(), "name") != null || !allowsPersistentReaderPart(leaf)) return false;
         }
         return true;
     }
@@ -180,10 +197,12 @@ public class MessageViewInfoExtractor {
             if (cryptoAnnotations != null && !cryptoAnnotations.isEmpty()) {
                 Log.e(TAG, "Got crypto message cryptoContentAnnotations but no crypto root part!");
             }
-            MessageViewInfo messageViewInfo = extractSimpleMessageForView(message, message,
-                    owner != null && (cryptoAnnotations == null || cryptoAnnotations.isEmpty()) &&
-                            allowsPersistentReaderPart(message) ? owner : null);
-            return messageViewInfo.withSubject(message.getSubject(), false, messageViewInfo.hasDecodedDraftAttachmentList);
+            boolean ordinary = owner != null && (cryptoAnnotations == null || cryptoAnnotations.isEmpty()) &&
+                    allowsPersistentReaderPart(message);
+            MessageViewInfo messageViewInfo = extractSimpleMessageForView(message, message, ordinary ? owner : null);
+            MessageViewInfo result = messageViewInfo.withSubject(message.getSubject(), false, messageViewInfo.hasDecodedDraftAttachmentList);
+            if (ordinary && !openPgpProviderConfigured && simpleProjectionAlternative(message)) result.allowReaderAlternativeProjection();
+            return result;
         }
 
         boolean multipartEncrypted = MessageCryptoStructureDetector.isPartMultipartEncrypted(cryptoContentPart);
