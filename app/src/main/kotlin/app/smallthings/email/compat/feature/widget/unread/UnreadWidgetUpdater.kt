@@ -15,7 +15,9 @@ class UnreadWidgetUpdater(
         val thisWidget = ComponentName(context, config.providerClass)
         val widgetIds = appWidgetManager.getAppWidgetIds(thisWidget)
 
-        updateWidgets(context, widgetIds)
+        if (widgetIds.isNotEmpty()) {
+            updateWidgets(context, widgetIds)
+        }
     }
 
     fun update(widgetId: Int) {
