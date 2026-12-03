@@ -520,8 +520,11 @@ androidComponents {
         }
 
         variant.packaging.dex.useLegacyPackaging.set(true)
-        // R8 removes Apache's unused PSL loader. OkHttp uses its own packaged list.
-        variant.packaging.resources.excludes.add("org/publicsuffix/list/effective_tld_names.dat")
+        variant.packaging.resources.excludes.addAll(
+            "META-INF/*.version",
+            // R8 removes Apache's unused PSL loader. OkHttp uses its own packaged list.
+            "org/publicsuffix/list/effective_tld_names.dat",
+        )
     }
     onVariants(selector().withBuildType("release")) { variant ->
         // Compress standalone release APK code; app-bundle delivery is configured separately.
