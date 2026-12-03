@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.backend.imap
 
+import app.smallthings.email.legacy.mail.store.imap.IdleRefreshTimer
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
@@ -135,6 +136,25 @@ class BackendIdleRefreshManagerTest {
 
         assertThat(alarmManager.triggerTime).isEqualTo(NO_TRIGGER_TIME)
         assertThat(callback.wasCalled).isFalse()
+    }
+
+    @Test
+    fun `a due timer can cancel another before its callback runs`() {
+        val timeout = 24 * 60 * 1000L
+        var deliveries = 0
+        lateinit var second: IdleRefreshTimer
+        val first = idleRefreshManager.startTimer(timeout) {
+            deliveries++
+            second.cancel()
+        }
+        second = idleRefreshManager.startTimer(timeout) {
+            deliveries++
+            first.cancel()
+        }
+
+        alarmManager.advanceTime(timeout)
+
+        assertThat(deliveries).isEqualTo(1)
     }
 }
 

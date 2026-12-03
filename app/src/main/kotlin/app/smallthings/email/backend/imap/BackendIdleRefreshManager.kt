@@ -127,6 +127,7 @@ class BackendIdleRefreshManager(private val alarmManager: SystemAlarmManager) : 
 
         internal fun onTimeout() {
             synchronized(this) {
+                if (!isWaiting) return
                 isWaiting = false
             }
 

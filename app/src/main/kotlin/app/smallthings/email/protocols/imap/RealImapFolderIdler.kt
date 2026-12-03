@@ -26,22 +26,29 @@ internal class RealImapFolderIdler(
     private var idleRefreshTimer: IdleRefreshTimer? = null
 
     @Volatile
-    private var stopIdle = false
+    private var stopRequested = false
 
-    private var idleSent = false
+    private var continuationReceived = false
     private var doneSent = false
 
     override fun idle(): IdleResult {
         Log.v(TAG, "%s.idle()", logTag)
 
-        val folder = imapStore.getFolder(folderServerId).also { this.folder = it }
+        if (stopRequested) return IdleResult.STOPPED
+        val folder = imapStore.getFolder(folderServerId)
         folder.open(OpenMode.READ_ONLY)
+        synchronized(this) { this.folder = folder }
 
         try {
+            if (stopRequested) return IdleResult.STOPPED
             return folder.idle().also { idleResult ->
                 Log.v(TAG, "%s.idle(): result=%s", logTag, idleResult)
             }
         } finally {
+            synchronized(this) {
+                continuationReceived = false
+                this.folder = null
+            }
             folder.close()
         }
     }
@@ -55,12 +62,12 @@ internal class RealImapFolderIdler(
     @Synchronized
     override fun stop() {
         Log.v(TAG, "%s.stop()", logTag)
-        stopIdle = true
+        stopRequested = true
         endIdle()
     }
 
     private fun endIdle() {
-        if (idleSent && !doneSent) {
+        if (continuationReceived && !doneSent) {
             idleRefreshTimer?.cancel()
 
             try {
@@ -80,20 +87,17 @@ internal class RealImapFolderIdler(
             return IdleResult.NOT_SUPPORTED
         }
 
-        stopIdle = false
+        var stopIdle = false
         do {
-            synchronized(this) {
-                idleSent = false
+            synchronized(this@RealImapFolderIdler) {
+                if (stopRequested) return IdleResult.STOPPED
+                continuationReceived = false
                 doneSent = false
             }
 
             connection.setSocketDefaultReadTimeout()
 
             val tag = connection.sendCommand("IDLE", false)
-
-            synchronized(this) {
-                idleSent = true
-            }
 
             var receivedRelevantResponse = false
             do {
@@ -106,13 +110,14 @@ internal class RealImapFolderIdler(
                 }
             } while (!response.isContinuationRequested)
 
-            if (receivedRelevantResponse) {
-                Log.v(TAG, "%s.idle(): Received a relevant untagged response right after sending IDLE command", logTag)
-                result = IdleResult.SYNC
-                stopIdle = true
-                sendDone()
-            } else {
-                connection.setSocketIdleReadTimeout()
+            synchronized(this@RealImapFolderIdler) {
+                continuationReceived = true
+                if (receivedRelevantResponse && !stopRequested) {
+                    Log.v(TAG, "%s.idle(): Received a relevant untagged response right after sending IDLE command", logTag)
+                    result = IdleResult.SYNC
+                    stopIdle = true
+                }
+                if (stopRequested || stopIdle) sendDone() else connection.setSocketIdleReadTimeout()
             }
 
             var response: ImapResponse
@@ -131,7 +136,7 @@ internal class RealImapFolderIdler(
                     idleRefreshTimer?.cancel()
                 }
 
-                if (response.isRelevant && !stopIdle) {
+                if (response.isRelevant && !stopIdle && !stopRequested) {
                     Log.v(TAG, "%s.idle(): Received a relevant untagged response during IDLE", logTag)
                     result = IdleResult.SYNC
                     stopIdle = true
@@ -144,18 +149,19 @@ internal class RealImapFolderIdler(
             if (!response.isOk) {
                 throw MessagingException("Received non-OK response to IDLE command")
             }
-        } while (!stopIdle)
+            synchronized(this@RealImapFolderIdler) { continuationReceived = false }
+        } while (!stopIdle && !stopRequested)
 
         connection.setSocketDefaultReadTimeout()
 
-        return result
+        return if (stopRequested) IdleResult.STOPPED else result
     }
 
     @Synchronized
     private fun idleRefresh() {
         Log.v(TAG, "%s.idleRefresh()", logTag)
 
-        if (!idleSent || doneSent) {
+        if (!continuationReceived || doneSent) {
             Log.v(TAG, "%s: Connection is not in a state where it can be refreshed.", logTag)
             return
         }
@@ -169,6 +175,7 @@ internal class RealImapFolderIdler(
 
     @Synchronized
     private fun sendDone() {
+        if (!continuationReceived || doneSent) return
         val folder = folder ?: return
         val connection = connectionProvider.getConnection(folder) ?: return
 
