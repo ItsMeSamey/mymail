@@ -25,7 +25,7 @@ internal object NativeMessageHtmlTheme {
         :where(body:not([vlink]) a:visited:not(:active)) { color: #551a8b; }
         :where(body:not([alink]) a:active) { color: #ff0000; }
         :where(body:not([marginwidth]):not([leftmargin]):not([rightmargin])) { margin: 0; }
-        :where([data-email-reader-prose]) { margin-inline: 0; box-sizing: border-box; padding-inline: $READER_GUTTER; overflow-wrap: anywhere; }
+        :where([data-email-reader-prose]) { --smallthings-email-reader-prose-gutter: $READER_GUTTER; margin-inline: 0; box-sizing: border-box; padding-inline: $READER_GUTTER; overflow-wrap: anywhere; }
     """.trimIndent()
 
     val originalGeneratedCss = """

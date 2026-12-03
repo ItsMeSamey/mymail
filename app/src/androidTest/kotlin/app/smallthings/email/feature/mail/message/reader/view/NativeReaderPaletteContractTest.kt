@@ -97,7 +97,32 @@ class NativeReaderPaletteContractTest {
         }
     }
 
-    private fun renderBoth(source: String, dark: Boolean, frameName: String, verify: (EmailHtmlView, Bitmap) -> Unit) {
+    @Test fun originalColorsKeepReaderGutterForInlineZeroPadding() {
+        val label = "Gutter witness"
+        val source = cleaner.processForDisplay("<body style='margin:0;padding:0'>$label</body>")
+        renderBoth(source, dark = true, frameName = "original-zero", originalColors = true) { view, frame ->
+            val text = rectFor(view, label)
+            val density = view.resources.displayMetrics.density
+            val gutter = (16 * density).roundToInt()
+            assertThat(abs(text.left - gutter) <= 1, "Original left gutter").isTrue()
+            assertThat(abs(view.width - text.right - gutter) <= 1, "Original right gutter").isTrue()
+            val firstInk = (0 until frame.width).first { x ->
+                (text.top until text.bottom).any { y ->
+                    val color = frame.getPixel(x, y)
+                    Color.red(color) < 128 && Color.green(color) < 128 && Color.blue(color) < 128
+                }
+            }
+            assertThat(firstInk in (gutter - 1)..(gutter + (3 * density).roundToInt()), "First painted glyph").isTrue()
+        }
+    }
+
+    private fun renderBoth(
+        source: String,
+        dark: Boolean,
+        frameName: String,
+        originalColors: Boolean = false,
+        verify: (EmailHtmlView, Bitmap) -> Unit,
+    ) {
         val base = instrumentation.targetContext
         val config = Configuration(base.resources.configuration).apply {
             uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
@@ -111,7 +136,7 @@ class NativeReaderPaletteContractTest {
             // Unattached views record the normal production request without launching an activity.
             val request = onMain {
                 val view = NativeMessageBodyView(context)
-                view.configure(WebViewConfig(dark, true, 100))
+                view.configure(WebViewConfig(dark, true, 100), originalColors)
                 if (preview) view.displayPreview(source) {} else view.display(source, null, { null }, false) {}
                 val field = MessageBodyView::class.java.getDeclaredField("message").apply { isAccessible = true }
                 checkNotNull(field.get(view)).also { view.retire() }
