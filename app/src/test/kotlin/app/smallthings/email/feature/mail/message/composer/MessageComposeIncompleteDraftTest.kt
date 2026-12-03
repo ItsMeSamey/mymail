@@ -26,13 +26,16 @@ import app.smallthings.email.feature.notification.api.sender.NotificationSender
 import app.smallthings.email.legacy.controller.push.PushController
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import android.net.Uri
 import android.os.AsyncTask
 import android.os.Bundle
 import android.os.Looper
 import android.view.View
+import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
+import android.widget.TextView
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -62,6 +65,8 @@ import app.smallthings.email.core.android.testing.shadows.WeightAwareTypefaceSha
 import app.smallthings.email.legacy.controller.MessagingController
 import app.smallthings.email.legacy.helper.RetainFragment
 import app.smallthings.email.legacy.mail.Message
+import app.smallthings.email.legacy.mail.Multipart
+import app.smallthings.email.legacy.message.Attachment.LoadingState
 import app.smallthings.email.legacy.mail.internet.MimeMessage
 import app.smallthings.email.legacy.mail.internet.TextBody
 import app.smallthings.email.legacy.mailstore.LocalMessage
@@ -1046,6 +1051,70 @@ class MessageComposeIncompleteDraftTest : LegacyUiRobolectricTest() {
             assertEquals("keep this draft", body(activity).text.toString())
             assertEquals(listOf("é@example.invalid"), to.addresses.map { it.address })
             assertNoWrites()
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun recreatingSharedComposeKeepsOnlyAttachmentsStillInTheDraft() {
+        scheduleRecoveryOnTestWorker()
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val removed = Uri.parse("content://shared-compose-fixture/removed.bin")
+        val retained = Uri.parse("content://shared-compose-fixture/retained.bin")
+        val retainedBytes = byteArrayOf(4, 2, 1, 3)
+        val resolver = shadowOf(context.contentResolver)
+        resolver.registerInputStreamSupplier(removed) { byteArrayOf(9, 8, 7).inputStream() }
+        resolver.registerInputStreamSupplier(retained) { retainedBytes.inputStream() }
+        val intent = Intent(context, MessageCompose::class.java).setAction(Intent.ACTION_SEND_MULTIPLE)
+            .setType("application/octet-stream")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            .putParcelableArrayListExtra(Intent.EXTRA_STREAM, arrayListOf(removed, retained))
+            .putExtra(Intent.EXTRA_TEXT, "keep the body")
+            .putExtra(MessageCompose.EXTRA_ACCOUNT, accountId.toString())
+        val controller = Robolectric.buildActivity(MessageCompose::class.java, intent).setup().visible()
+        fun attachments(activity: MessageCompose) =
+            ReflectionHelpers.getField<AttachmentPresenter>(activity, "attachmentPresenter").createAttachmentList()
+        fun attachmentRows(activity: MessageCompose) = activity.findViewById<ViewGroup>(R.id.attachments)
+        fun attachmentNames(activity: MessageCompose): List<String> {
+            val rows = attachmentRows(activity)
+            return (0 until rows.childCount).map { index ->
+                rows.getChildAt(index).findViewById<TextView>(R.id.attachment_name).text.toString()
+            }
+        }
+        try {
+            val original = controller.get()
+            for (attempt in 1..200) {
+                drainTasks()
+                val files = attachments(original)
+                if (files.size == 2 && files.all { it.state == LoadingState.COMPLETE }) break
+                Thread.sleep(10)
+            }
+            assertEquals(listOf(removed, retained), attachments(original).map { it.uri })
+            assertEquals(listOf(LoadingState.COMPLETE, LoadingState.COMPLETE), attachments(original).map { it.state })
+            assertEquals(listOf("removed.bin", "retained.bin"), attachmentNames(original))
+            assertTrue(attachmentRows(original).getChildAt(0).findViewById<View>(R.id.attachment_delete).performClick())
+            assertEquals(listOf(retained), attachments(original).map { it.uri })
+
+            controller.recreate()
+            val restored = controller.get()
+            assertNotSame(original, restored)
+            assertEquals(listOf("retained.bin"), attachmentNames(restored))
+            assertEquals(listOf(retained), attachments(restored).map { it.uri })
+            assertEquals(LoadingState.COMPLETE, attachments(restored).single().state)
+            assertEquals("keep the body", body(restored).text.toString())
+
+            shadowOf(Looper.getMainLooper()).runPaused {
+                restored.onOptionsItemSelected(menuItem(R.id.save))
+                drainTasks()
+            }
+            val saved = argumentCaptor<Message>()
+            verify(mail).saveComposerDraft(eq(accountId), saved.capture(), isNull(), isNull(), any())
+            val parts = saved.firstValue.body as Multipart
+            assertEquals(2, parts.count)
+            assertArrayEquals(retainedBytes, parts.getBodyPart(1).body.inputStream.use { it.readBytes() })
+            assertTrue(restored.isFinishing)
+            verify(mail, never()).queueComposerSend(any(), any(), any(), any(), anyOrNull())
         } finally {
             controller.pause().stop().destroy()
         }

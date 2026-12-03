@@ -546,11 +546,10 @@ public class MessageCompose extends BaseActivity implements
             messageContentView.setText(CrLfConverter.toLf(intentData.getExtraText()));
         }
 
-        List<Uri> uriList = intentData.getExtraStream();
         String intentType = intentData.getIntentType();
-
-        if (intentType != null) {
-            for (Uri uri : uriList) {
+        // Restored state owns the current attachments, including any files the user removed.
+        if (savedInstanceState == null && intentType != null) {
+            for (Uri uri : intentData.getExtraStream()) {
                 attachmentPresenter.addExternalAttachment(uri, intentType);
             }
         }
