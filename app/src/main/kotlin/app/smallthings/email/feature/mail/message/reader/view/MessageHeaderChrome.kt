@@ -1,6 +1,5 @@
 package app.smallthings.email.legacy.view
 
-import android.graphics.Color
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.Typeface
@@ -8,7 +7,6 @@ import android.view.View
 import android.os.Build
 import android.util.TypedValue
 import android.view.ViewGroup
-import android.widget.ImageView
 import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.widget.TextViewCompat
@@ -43,10 +41,6 @@ class MessageHeaderChrome(private val header: MessageHeader, private val fonts: 
         val subject = header.findViewById<View>(R.id.subject)
         ViewCompat.setAccessibilityHeading(subject, true)
         bindControl(subject, controls)
-        val star = header.findViewById<ImageView>(R.id.flagged)
-        val starControls = ControlStyle(header.context, ui.colors.pageControls.copy(selection = Color.TRANSPARENT))
-        star.imageTintList = starControls.foregroundStates(normal = ui.colors.ink, selected = ui.colors.primary)
-        bindControl(star, starControls)
         paneControlsBound = false
         if (!senderInToolbar) bindPaneControls(controls)
         header.findViewById<ViewGroup>(R.id.attachment_summary_container)?.let { bindAttachmentSummary(it, ui) }

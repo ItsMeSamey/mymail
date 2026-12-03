@@ -1,5 +1,7 @@
 package app.smallthings.email.legacy.ui.settings.account
 
+import app.smallthings.email.core.ui.theme.api.hasReverbActionFooter
+
 import android.content.Context
 import android.content.DialogInterface
 import android.content.res.Configuration
@@ -9,7 +11,6 @@ import android.widget.FrameLayout
 import android.widget.SeekBar
 import app.smallthings.email.core.ui.theme.api.reverbActionSheet
 import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
-import app.smallthings.email.core.ui.theme.api.nativeSheetCloseIcon
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.feature.notification.VibratePattern
 import app.smallthings.email.android.R
@@ -56,7 +57,6 @@ internal class VibrationNativeSheet(
         initial.appearance.actionSheetStyle(initial.textDensity, initial.fontResolver, initial.colors),
         title,
         onDismiss = onDismissRequest,
-        closeIcon = anchor.context.nativeSheetCloseIcon(anchor.context.getString(BaseR.string.cancel_action)),
     )
     private val body = InteropFrame(dialog.context) { bindAppearance() }
     private val actions = InteropFrame(dialog.context) { bindAppearance() }
@@ -231,7 +231,8 @@ internal class VibrationNativeSheet(
     }
 
     private class InteropFrame(context: Context, private val changed: () -> Unit) :
-        FrameLayout(context), NativeAndroidInteropHost {
+        FrameLayout(context), smallthingz.ui.components.NativeActionFooter, NativeAndroidInteropHost {
+    override val isActionFooter: Boolean get() = hasReverbActionFooter()
         override val nativeInteropRequests = NativeAndroidInteropRequests()
         init { filterTouchesWhenObscured = true }
         override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {

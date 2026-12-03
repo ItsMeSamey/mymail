@@ -88,7 +88,7 @@ internal class ReaderSenderHeading(context: Context, onDetails: OnClickListener)
     fun bindSender(value: CharSequence, subtitle: CharSequence = "") {
         sender.text = value
         address.text = subtitle
-        address.visibility = if (subtitle.isEmpty()) GONE else VISIBLE
+        address.visibility = GONE
         contentDescription = if (subtitle.isEmpty()) value else "$value, $subtitle"
     }
 

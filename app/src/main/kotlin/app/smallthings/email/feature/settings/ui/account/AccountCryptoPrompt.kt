@@ -1,5 +1,7 @@
 package app.smallthings.email.legacy.ui.settings.account
 
+import app.smallthings.email.core.ui.theme.api.hasReverbActionFooter
+
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Typeface
@@ -8,16 +10,13 @@ import android.text.method.LinkMovementMethod
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
-import android.widget.LinearLayout
 import android.widget.RadioButton
 import app.smallthings.email.core.ui.theme.api.reverbActionSheet
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
-import app.smallthings.email.core.ui.theme.api.nativeSheetCloseIcon
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import java.util.function.Consumer
 import kotlin.math.roundToInt
 import smallthingz.ui.components.NativeActionSheet
-import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.components.NativeMaterialSwitchView
@@ -49,13 +48,11 @@ class AccountCryptoPrompt(anchor: View, title: String, onDismiss: Runnable) : Au
         initial.appearance.actionSheetStyle(initial.textDensity, initial.fontResolver, initial.colors),
         title,
         onDismiss = { if (!closed) onDismiss.run() },
-        closeIcon = anchor.context.nativeSheetCloseIcon(),
     )
     private val body = InteropFrame(dialog.context) { bindAppearance() }
     private val actions = InteropFrame(dialog.context) { bindAppearance() }
     private val groupRecipe = initial.appearance.groupSurfaces.settingsGroup
     private val group = groupRecipe.create(dialog.context)
-    private val actionColumn = LinearLayout(dialog.context).apply { orientation = LinearLayout.VERTICAL }
     private val bodyInput = NativeAndroidInteropNode(body, body.nativeInteropRequests)
     private val actionInput = NativeAndroidInteropNode(actions, actions.nativeInteropRequests)
     private val messages = mutableListOf<ParagraphView>()
@@ -68,7 +65,6 @@ class AccountCryptoPrompt(anchor: View, title: String, onDismiss: Runnable) : Au
 
     init {
         body.addView(group, FrameLayout.LayoutParams(-1, -2))
-        actions.addView(actionColumn, FrameLayout.LayoutParams(-1, -2))
     }
 
     fun addMessage(text: CharSequence, links: Boolean) {
@@ -173,12 +169,13 @@ class AccountCryptoPrompt(anchor: View, title: String, onDismiss: Runnable) : Au
             button.bindTypography(ui.textDensity, ui.fontResolver)
             button.bind(label, true, ui.colors.buttonPalette)
         }
-        actionColumn.addView(NativeButtonTouchTarget(button), LinearLayout.LayoutParams(-1, -2))
     }
 
     fun build(): NativeActionSheet {
         check(!built)
         built = true
+        if (buttons.isNotEmpty()) actions.addView(
+            app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow(dialog.context, buttons), FrameLayout.LayoutParams(-1, -2))
         dialog.setContent(
             body, actions,
             listOf(
@@ -271,7 +268,8 @@ class AccountCryptoPrompt(anchor: View, title: String, onDismiss: Runnable) : Au
     }
 
     private class InteropFrame(context: Context, private val changed: () -> Unit) :
-        FrameLayout(context), NativeAndroidInteropHost {
+        FrameLayout(context), smallthingz.ui.components.NativeActionFooter, NativeAndroidInteropHost {
+    override val isActionFooter: Boolean get() = hasReverbActionFooter()
         override val nativeInteropRequests = NativeAndroidInteropRequests()
         override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
             nativeInteropRequests.request(disallowIntercept)

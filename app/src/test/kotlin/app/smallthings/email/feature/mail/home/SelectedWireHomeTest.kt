@@ -1,8 +1,14 @@
 package app.smallthings.email.legacy.activity
 
+import app.smallthings.email.core.ui.nativeui.NativeNoticeHost
+import app.smallthings.email.core.common.mail.Flag
+import app.smallthings.email.legacy.mailstore.LocalStoreProvider
+import smallthingz.ui.components.NativeMaterialButtonView
 import app.smallthings.email.readerdiagnostic.DigestCssLibrary
 import app.smallthings.email.readerdiagnostic.DigestCssHost
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
+import app.smallthings.email.legacy.mailstore.MessageListCache
+import app.smallthings.email.legacy.mailstore.LocalMessage
 import android.content.Context
 import android.os.Looper
 import android.os.SystemClock
@@ -137,21 +143,26 @@ class SelectedWireHomeTest {
         error("Missing $stage. Owner=$ownerState. Phases=$phases. Native events=" + DigestCssHost.parts.toList())
     }
 
-    private fun tap(root: View, target: View) {
+    private fun tap(root: View, target: View, visible: android.graphics.Rect? = null) {
         val xy = IntArray(2).also(target::getLocationInWindow)
+        val x = xy[0] + (visible?.exactCenterX() ?: (target.width * .55f))
+        val y = xy[1] + (visible?.exactCenterY() ?: (target.height * .5f))
         val viewRoot = View::class.java.getDeclaredMethod("getViewRootImpl").invoke(root)
         val dispatch = viewRoot.javaClass.getMethod("dispatchInputEvent", InputEvent::class.java,
             Class.forName("android.view.InputEventReceiver"))
         val down = SystemClock.uptimeMillis()
         for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-            val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, xy[0] + target.width * .55f, xy[1] + target.height * .5f, 0)
+            val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0)
             e.source = InputDevice.SOURCE_TOUCHSCREEN
             dispatch.invoke(viewRoot, e, null)
             shadowOf(Looper.getMainLooper()).idleFor(16, TimeUnit.MILLISECONDS)
         }
     }
 
-    private fun journey(background: Boolean) {
+    @Test fun confirmedReaderDeleteCanUndoBeforeTheOriginalRowChanges() =
+        journey(background = false, deleteUndo = true)
+
+    private fun journey(background: Boolean, deleteUndo: Boolean = false) {
         val cache = ReaderHtmlCache.shared
         cache.clear()
         DigestCssHost.parts.clear()
@@ -243,6 +254,66 @@ class SelectedWireHomeTest {
                     return changed
                 }
                 await("visible first and second Inbox holders") { row(digestUid) != null && row(otherUid) != null }
+                if (deleteUndo) {
+                    val local = koin.get<LocalStoreProvider>().getInstance(initial.id)
+                    val original = checkNotNull(local.getFolder(folder).getMessage(otherUid)).databaseId
+                    withNormalBackFrames {
+                        tap(root, checkNotNull(row(otherUid)))
+                        await("current actionable reader for the original neighbor row") {
+                            val pane = container() ?: return@await false
+                            val page = pane.readerForMcpFormat() ?: return@await false
+                            val bound = ReflectionHelpers.getField<LocalMessage?>(page, "message") ?: return@await false
+                            pane.stableReaderActionEpoch(page) != null && page.messageReference.uid == otherUid &&
+                                bound.databaseId == original && bound.uid == otherUid && !bound.isSet(Flag.DELETED)
+                        }
+                        val page = checkNotNull(container()?.readerForMcpFormat())
+                        page.onDelete()
+                        val projection = MessageListCache.getCache(initial.id)
+                        fun exactSource(): Boolean {
+                            val stored = local.getFolder(folder).getMessage(original)
+                            return stored?.uid == otherUid && !stored.isSet(Flag.DELETED)
+                        }
+                        fun activeReader() = container()?.let { pane ->
+                            pane.readerForMcpFormat()?.takeIf(pane::ownsReaderAction)
+                        }
+                        fun hosts() = root.descendants.filterIsInstance<NativeNoticeHost>()
+                        val hit = android.graphics.Rect()
+                        var action: NativeMaterialButtonView? = null
+                        await("hittable native Undo action before the source row changes") {
+                            check(exactSource()) { "Reader Delete changed the original row before presenting Undo" }
+                            val host = hosts().singleOrNull {
+                                it.isShown && it.hasWindowFocus() && it.acceptsNativeInput && it.width > 0 && it.height > 0 &&
+                                    it.alpha >= .99f && kotlin.math.abs(it.translationY) < 1f
+                            }
+                            action = host?.descendants?.filterIsInstance<NativeMaterialButtonView>()?.singleOrNull {
+                                it.isEnabled && it.isShown && it.width > 0 && it.height > 0 &&
+                                    it.getLocalVisibleRect(hit) && !hit.isEmpty
+                            }
+                            ownerState = "ready=${action != null} hidden=${projection.isMessageHidden(original, folder)} " +
+                                "reader=${activeReader()?.messageReference?.uid} list=${list()?.isShown}"
+                            action != null && projection.isMessageHidden(original, folder) && activeReader() == null && list()?.isShown == true
+                        }
+                        tap(root, checkNotNull(action), hit)
+                        await("Undo released its projection and left the same SQLite row intact") {
+                            val hidden = projection.isMessageHidden(original, folder)
+                            val activeNotice = hosts().any { it.isShown && it.acceptsNativeInput }
+                            val intact = exactSource()
+                            ownerState = "notice=$activeNotice hidden=$hidden intact=$intact " +
+                                "reader=${activeReader()?.messageReference?.uid} list=${list()?.isShown}"
+                            check(intact) { "Original row changed while waiting for Undo: $ownerState" }
+                            !hidden && !activeNotice
+                        }
+                        println("Reader Delete after Undo: $ownerState")
+                        await("restored ordinary Inbox row") {
+                            val visible = row(otherUid) != null
+                            ownerState = "row=$visible hidden=${projection.isMessageHidden(original, folder)} " +
+                                "reader=${activeReader()?.messageReference?.uid} list=${list()?.isShown}"
+                            visible
+                        }
+                        check(exactSource())
+                    }
+                    return@use
+                }
                 fun retainedWire(): Any? {
                     val selected = ReflectionHelpers.getField<Any?>(cache, "selectedProjection") ?: return null
                     return ReflectionHelpers.getField(selected, "wire")

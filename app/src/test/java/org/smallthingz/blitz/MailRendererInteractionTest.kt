@@ -365,6 +365,7 @@ class MailRendererInteractionTest {
      * The inner body uses the same link, mixed-script text and asynchronous CID as the selected reader. */
     private fun nestedItinerary(
         document: ByteArray, ink: Int, paper: Int, extraRows: Int = 0, lastRowCells: Int = 2,
+        multirowWrapper: Boolean = false,
     ): ByteArray {
         val trailer = java.nio.ByteBuffer.wrap(document, 1, 4).int
         val nodes = ByteArrayOutputStream()
@@ -379,7 +380,7 @@ class MailRendererInteractionTest {
                         out.writeShort(0); out.writeShort(0)
                         out.writeInt(ink); out.writeInt(paper); out.writeInt(0)
                         listOf(16f, 400f, Float.NaN, 0f, 0f, 0f, 0f, 2f, 1f, 2f, 1f,
-                            Float.NaN, Float.NaN, 0f).forEach(out::writeFloat)
+                            if (multirowWrapper) -1f else Float.NaN, Float.NaN, 0f).forEach(out::writeFloat)
                     }
                     width != null -> {
                         // Style mask 1 << 14 supplies only the cell's width.
@@ -394,8 +395,8 @@ class MailRendererInteractionTest {
                 val bytes = value.toByteArray()
                 out.writeByte(1); out.writeInt(bytes.size); out.write(bytes)
             }
-            node(ViewTree.TABLE, 1, root = true)
-            node(ViewTree.TABLE_ROW, 1); node(ViewTree.TABLE_CELL, 1)
+            node(ViewTree.TABLE, if (multirowWrapper) 2 else 1, root = true)
+            node(ViewTree.TABLE_ROW, 1); node(ViewTree.TABLE_CELL, 1, width = if (multirowWrapper) Float.NaN else null)
             node(ViewTree.TABLE, 1); node(ViewTree.TABLE_ROW, 1); node(ViewTree.TABLE_CELL, 1)
             node(ViewTree.TABLE, 2 + extraRows); node(ViewTree.TABLE_ROW, 2)
             node(ViewTree.TABLE_CELL, 1, width = 145f); label("Date")
@@ -407,6 +408,9 @@ class MailRendererInteractionTest {
                 node(ViewTree.TABLE_ROW, cells)
                 repeat(cells) { node(ViewTree.TABLE_CELL, 1); label("Deployment check") }
             }
+            if (multirowWrapper) {
+                node(ViewTree.TABLE_ROW, 1); node(ViewTree.TABLE_CELL, 1, width = Float.NaN); label("Last row")
+            }
         }
         return ByteArrayOutputStream().also { bytes ->
             DataOutputStream(bytes).use {
@@ -414,6 +418,60 @@ class MailRendererInteractionTest {
                 it.write(document, trailer, document.size - trailer)
             }
         }.toByteArray()
+    }
+
+    @Test fun latePictureInMultirowTableMatchesAMountWithThatPictureAlreadyAvailable() {
+        val wire = nestedItinerary(projectedFixture(Color.BLACK, Color.WHITE, icons = 2),
+            Color.BLACK, Color.WHITE, multirowWrapper = true)
+        val document = EmailHtmlView.Document(ViewTree.read(wire), 320, "")
+        val replacement = EmailHtmlView.Document(ViewTree.read(wire), 320, "")
+        val bitmap = Bitmap.createBitmap(32, 96, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.GREEN) }
+        val pictures = arrayOfNulls<MailImageBatch.Picture>(document.images.size).apply {
+            this[1] = MailImageBatch.Picture(bitmap, bitmap.width, bitmap.height)
+        }
+        Robolectric.buildActivity(Activity::class.java).setup().use { owner ->
+            val view = EmailHtmlView(owner.get())
+            owner.get().setContentView(view)
+            fun label() = view.descendants.filterIsInstance<TextView>().single { "Tuesday" in it.text }
+            fun spans(): Int {
+                val value = label().text as Spanned
+                return value.getSpans(0, value.length, ImageSpan::class.java).size
+            }
+            fun geometry(): List<android.graphics.Rect> {
+                view.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
+                view.layout(0, 0, 320, view.measuredHeight)
+                return view.descendants.map { child ->
+                    android.graphics.Rect(0, 0, child.width, child.height).also {
+                        view.offsetDescendantRectToMyCoords(child, it)
+                    }
+                }.toList()
+            }
+            try {
+                view.displayDocument(document, null)
+                val outer = view.descendants.filterIsInstance<TableLayout>().first()
+                assertThat(outer.childCount).isEqualTo(2)
+                assertThat(outer.isColumnStretchable(0) && outer.isShrinkAllColumns).isTrue()
+                assertThat((outer.getChildAt(0) as TableRow).childCount).isEqualTo(1)
+                val text = label()
+                val empty = geometry()
+                view.updatePictures(document, pictures)
+                val late = geometry()
+                assertThat(label()).isSameInstanceAs(text)
+                assertThat(spans()).isEqualTo(1)
+                assertThat(late != empty).isTrue()
+                assertThat(label().createAccessibilityNodeInfo().text.toString().contains("Stop 2")).isTrue()
+                view.displayDocument(replacement, null)
+                view.updatePictures(document, pictures)
+                assertThat(spans()).isEqualTo(0)
+                assertThat(geometry()).isEqualTo(empty)
+                view.displayDocument(replacement, pictures)
+                assertThat(spans()).isEqualTo(1)
+                assertThat(geometry()).isEqualTo(late)
+            } finally {
+                view.clearDocument()
+                bitmap.recycle()
+            }
+        }
     }
 
     @Test fun interactiveBudgetCountsOnlyResolvedRowsAndCellsAcrossNestedTables() {

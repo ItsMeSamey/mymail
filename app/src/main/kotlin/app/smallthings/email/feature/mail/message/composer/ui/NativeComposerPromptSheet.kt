@@ -2,7 +2,6 @@ package app.smallthings.email.legacy.ui.compose
 
 import app.smallthings.email.core.ui.dialog.NativeSheetInteropFrame
 import android.app.Dialog
-import android.content.Context
 import android.content.DialogInterface
 import android.content.res.ColorStateList
 import android.view.Gravity
@@ -12,14 +11,12 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import app.smallthings.email.core.ui.theme.api.reverbActionSheet
 import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
-import app.smallthings.email.core.ui.theme.api.nativeSheetCloseIcon
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.android.R
 import app.smallthings.email.android.R as DesignSystemR
 import smallthingz.ui.components.NativeActionSheet
 import smallthingz.ui.components.NativeIndeterminateLinearProgress
 import smallthingz.ui.components.NativeMaterialButtonView
-import smallthingz.ui.components.NativeStandardIconButtonView
 import smallthingz.ui.geometry.Size
 import smallthingz.ui.input.phase.NativeAndroidInteropNode
 import smallthingz.ui.interaction.view.readCachedAnimatorDurationScale
@@ -38,7 +35,8 @@ internal class NativeComposerPromptSheet private constructor(
     private val onCancel: (Dialog) -> Unit,
 ) : AutoCloseable {
     private data class Part(val text: String = "", val icon: Int = 0, val tint: Int = 0, val diagram: Boolean = false)
-    private data class Action(val label: Int, val which: Int, val listener: DialogInterface.OnClickListener?)
+    private data class Action(val label: Int, val which: Int, val listener: DialogInterface.OnClickListener?,
+        val cancelsOperation: Boolean = false)
 
     private var ui = anchor.context.reverbUiEnvironment()
     private var closed = false
@@ -47,12 +45,10 @@ internal class NativeComposerPromptSheet private constructor(
     private var ownerResumed = false
     private var inputReady = false
     private var ownedSheet: NativeActionSheet? = null
-    private val closeIcon = anchor.context.nativeSheetCloseIcon()
-    private val closeGlyph = closeIcon.view
 
     val dialog = reverbActionSheet(
         anchor, ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
-        title.orEmpty(), ::requestAdmittedCancellation, closeIcon,
+        title.orEmpty(), ::requestAdmittedCancellation,
     ).also { ownedSheet = it }
     private val context = dialog.context
     private val paragraphs = ArrayList<ParagraphView>()
@@ -88,16 +84,21 @@ internal class NativeComposerPromptSheet private constructor(
     private val body = NativeSheetInteropFrame(context, ::rebindEnvironment, ::cancelPendingNativeInput).apply {
         addView(column, FrameLayout.LayoutParams(-1, -2))
     }
+    private val cancellationButtons = mutableListOf<NativeMaterialButtonView>()
     private val buttons = actions.map { action ->
         NativeMaterialButtonView(context,
             if (action.which == DialogInterface.BUTTON_NEGATIVE) ui.appearance.buttons.neutralText
             else ui.appearance.buttons.filled,
             ui.textDensity, ui.fontResolver,
-            onClick = { requestAction {
-                action.listener?.onClick(dialog, action.which)
-                dialog.dismiss()
-            } },
-        ) to action.label
+            onClick = {
+                if (action.cancelsOperation) {
+                    if (interactiveWindow() && canCancel()) dialog.requestAnimatedDismiss()
+                } else requestAction {
+                    action.listener?.onClick(dialog, action.which)
+                    dialog.dismiss()
+                }
+            },
+        ).also { if (action.cancelsOperation) cancellationButtons += it } to action.label
     }
     private val footer = NativeSheetInteropFrame(context, ::rebindEnvironment, ::cancelPendingNativeInput).apply {
         if (buttons.isNotEmpty()) addView(ReverbSheetActionRow(context, buttons.map { it.first }),
@@ -186,16 +187,12 @@ internal class NativeComposerPromptSheet private constructor(
     fun refreshCancellation() {
         if (closed) return
         dialog.refreshDismissalAdmission()
-        // Pinned NativeStandardIconButtonView owns the supplied glyph inside its public ActionVisual.
-        val target = (closeGlyph.parent?.parent as? NativeStandardIconButtonView)
-            ?: error("Native sheet close target missing")
         val allowed = canCancel()
-        target.bindAction(ui.textDensity.density, context.getString(android.R.string.cancel),
-            allowed, ui.colors.onSurface, ::requestDirectCancellation)
-        target.visibility = if (allowed) View.VISIBLE else View.INVISIBLE
-        target.importantForAccessibility = if (allowed) View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        if (!allowed) target.cancelInput()
+        cancellationButtons.forEach { button ->
+            button.bind(context.getString(android.R.string.cancel), allowed, ui.colors.buttonPalette)
+            button.visibility = if (allowed) View.VISIBLE else View.GONE
+            if (!allowed) button.cancelInput()
+        }
     }
 
     fun setOwnerResumed(resumed: Boolean) {
@@ -214,12 +211,6 @@ internal class NativeComposerPromptSheet private constructor(
         if (actionRequested) actionInterrupted = true
         dialog.contentContext.inputRoot.cancelPointerInput()
         buttons.forEach { it.first.cancelInput() }
-        (closeGlyph.parent?.parent as? NativeStandardIconButtonView)?.cancelInput()
-    }
-
-    private fun requestDirectCancellation() {
-        if (!interactiveWindow() || !closeGlyph.isShown || closeGlyph.windowVisibility != View.VISIBLE) return
-        dialog.requestAnimatedDismiss()
     }
 
     /** The native owner invokes this after an admitted hide gesture/Back animation finishes.
@@ -265,7 +256,8 @@ internal class NativeComposerPromptSheet private constructor(
     companion object {
         fun progress(anchor: View, title: String?, message: String?, canCancel: () -> Boolean,
             onCancel: (Dialog) -> Unit): NativeComposerPromptSheet =
-            NativeComposerPromptSheet(anchor, title, listOf(Part(message.orEmpty())), emptyList(),
+            NativeComposerPromptSheet(anchor, title, listOf(Part(message.orEmpty())),
+                listOf(Action(android.R.string.cancel, DialogInterface.BUTTON_NEGATIVE, null, cancelsOperation = true)),
                 true, canCancel, onCancel)
 
         fun crypto(anchor: View, prompt: NativeCryptoPrompt, positiveLabel: Int,

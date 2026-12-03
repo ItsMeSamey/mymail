@@ -14,6 +14,7 @@ import android.widget.LinearLayout
 import app.smallthings.email.core.common.mail.Flag
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
 import app.smallthings.email.legacy.activity.MessageLoaderHelperFactory.PreparedReaderImagePolicy
+import app.smallthings.email.legacy.mailstore.LocalFolder.ReaderBodyStamp
 import app.smallthings.email.legacy.mailstore.LocalMessage
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
 import app.smallthings.email.legacy.ui.messagelist.MessageListItem
@@ -33,6 +34,11 @@ internal class PressedReaderDocument(
     private var closed = false
     private var earlyBody: MessageContainerView? = null
     private var onEarlyRetired: (() -> Unit)? = null
+    internal sealed interface AuthoredBody {
+        data object Html : AuthoredBody
+        data class AlternativeHtml(val stamp: ReaderBodyStamp) : AuthoredBody
+    }
+    private var authoredBody: AuthoredBody = AuthoredBody.Html
     private var authoredProjection: NativeReaderProjection? = null
     private var authoredWindow: PressWindow? = null
     val hasLease: Boolean get() = renderer != null || authoredProjection != null
@@ -49,7 +55,8 @@ internal class PressedReaderDocument(
 
     suspend fun stageAuthored(host: FrameLayout, html: String, source: PreparedReaderImagePolicy,
                               config: WebViewConfigProvider, original: Boolean,
-                              resolve: suspend (NativeReaderProjection) -> Boolean, eligible: () -> Boolean) {
+                              resolve: suspend (NativeReaderProjection) -> Boolean, eligible: () -> Boolean,
+                              body: AuthoredBody = AuthoredBody.Html) {
         if (closed || !pool.hasReady || !eligible() || pool.pressEpoch != poolEpoch || !host.isAttachedToWindow ||
             html.length > 16384 || source.reference != reference || source.databaseId != row.databaseId ||
             source.generation != generation) return
@@ -58,6 +65,7 @@ internal class PressedReaderDocument(
         if (!resolve(prepared) || closed || !pool.hasReady || !eligible() || pool.pressEpoch != poolEpoch ||
             !window.current() || ReaderHtmlCache.shared.currentGeneration() != generation) return
         policy = source
+        authoredBody = body
         authoredProjection = prepared
         authoredWindow = window
         pool.pressedDocument = this
@@ -146,7 +154,7 @@ internal class PressedReaderDocument(
         if (authored != null) {
             if (source == null || currentAccount?.invoke(source) !== row.account || authoredWindow?.current() != true ||
                 message.databaseId != source.databaseId || message.messagePartId != source.messagePartId ||
-                !message.isMimeType("text/html") || !message.isSet(Flag.X_DOWNLOADED_FULL) ||
+                !matchesAuthoredBody(message, info) || !message.isSet(Flag.X_DOWNLOADED_FULL) ||
                 message.isSet(Flag.DELETED) || message.hasAttachments() || info.isMessageIncomplete ||
                 info.hasExternalImages != source.hasExternalImages || info.cryptoResultAnnotation != null || info.text !== authored.source ||
                 ReaderHtmlCache.shared.currentGeneration() != generation) return null
@@ -180,11 +188,19 @@ internal class PressedReaderDocument(
         return adopted
     }
 
+    private fun matchesAuthoredBody(message: LocalMessage, info: MessageViewInfo): Boolean =
+        when (val body = authoredBody) {
+            AuthoredBody.Html -> message.isMimeType("text/html")
+            is AuthoredBody.AlternativeHtml -> message.isMimeType("multipart/alternative") &&
+                info.hasReaderAlternativeProjection() && message.readerBodyStamp == body.stamp
+        }
+
     private fun detach(): NativeMessageBodyView? {
         if (closed) return null
         closed = true
         authoredProjection = null
         authoredWindow = null
+        authoredBody = AuthoredBody.Html
         if (pool.pressedDocument === this) pool.pressedDocument = null
         val view = renderer ?: return null
         renderer = null

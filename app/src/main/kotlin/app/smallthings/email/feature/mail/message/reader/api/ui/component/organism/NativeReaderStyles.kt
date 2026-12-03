@@ -1,28 +1,26 @@
 package app.smallthings.email.feature.mail.message.reader.api.ui.component.organism
 
+import app.smallthings.email.core.ui.theme.api.hasReverbActionFooter
+
 import android.app.Activity
 import android.app.Dialog
 import android.content.Context
 import android.content.ContextWrapper
-import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
-import android.widget.ImageView
 import app.smallthings.email.core.ui.theme.api.reverbActionSheet
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.android.R
 import smallthingz.ui.components.NativeActionSheet
-import smallthingz.ui.components.NativeActionSheetIcon
 import smallthingz.ui.controls.ControlPalette
 import smallthingz.ui.geometry.Size
 import smallthingz.ui.input.NativeAndroidInteropHost
 import smallthingz.ui.input.NativeAndroidInteropRequests
 import smallthingz.ui.input.phase.NativeAndroidInteropNode
-import smallthingz.ui.text.view.NativeActionDescriptionView
 
 fun readerControlPalette(context: Context): ControlPalette = context.reverbUiEnvironment().colors.settingsControls
 
@@ -40,23 +38,12 @@ fun showReaderSheet(
 ): Dialog {
     val context = anchor.context
     val initial = context.reverbUiEnvironment()
-    val closeDescription = NativeActionDescriptionView(context, context.getString(android.R.string.cancel))
-    val closeImage = ImageView(context).apply { setImageResource(R.drawable.ic_close) }
-    val closeGlyph = FrameLayout(context).apply {
-        addView(closeImage, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        addView(closeDescription, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-    }
     lateinit var sheet: NativeActionSheet
     sheet = reverbActionSheet(
         anchor,
         initial.appearance.actionSheetStyle(initial.textDensity, initial.fontResolver, initial.colors),
         title.ifBlank { context.getString(R.string.reader_actions_title) },
         { sheet.dismiss() },
-        NativeActionSheetIcon(
-            closeGlyph,
-            { cursor, node -> closeDescription.bindAccessibility(cursor) { node(closeGlyph) } },
-            { tint -> closeImage.imageTintList = ColorStateList.valueOf(tint) },
-        ),
     )
     val body = ReaderInteropFrame(sheet.context).apply {
         addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -113,7 +100,8 @@ private tailrec fun Context.readerActivity(): Activity? = when (this) {
     else -> null
 }
 
-private class ReaderInteropFrame(context: Context) : FrameLayout(context), NativeAndroidInteropHost {
+private class ReaderInteropFrame(context: Context) : FrameLayout(context), smallthingz.ui.components.NativeActionFooter, NativeAndroidInteropHost {
+    override val isActionFooter: Boolean get() = hasReverbActionFooter()
     override val nativeInteropRequests = NativeAndroidInteropRequests()
     var onConfiguration: () -> Unit = {}
     override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {

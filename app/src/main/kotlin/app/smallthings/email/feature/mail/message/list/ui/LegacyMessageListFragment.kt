@@ -94,6 +94,8 @@ import app.smallthings.email.legacy.ui.messagelist.item.NativeMessageViewHolder
 import app.smallthings.email.legacy.ui.messageview.LastSelectedFolderStore
 import app.smallthings.email.legacy.ui.fab.NativeComposeButton
 import app.smallthings.email.core.ui.nativeui.NativeNotice
+import app.smallthings.email.legacy.activity.MessageHomeActivity
+import app.smallthings.email.legacy.controller.UiDeleteRow
 import android.widget.TextView
 import java.util.concurrent.Future
 import kotlin.time.ExperimentalTime
@@ -221,7 +223,6 @@ open class LegacyMessageListFragment :
     private var swipeRefreshLayout: SwipeRefreshLayout? = null
     private var floatingActionButton: NativeComposeButton? = null
     private var composeFabRequested = true
-    private var splitReaderComposeAccountId: AccountId? = null
     private var emptyView: View? = null
     private var isShowingUnsyncedFolders = false
 
@@ -256,7 +257,9 @@ open class LegacyMessageListFragment :
      * Relevant messages for the current context when we have to remember the chosen messages
      * between user interactions (e.g. selecting a folder for move operation).
      */
-    private data class PendingMessageAction(val messages: List<MessageReference>, val threaded: Boolean)
+    private data class PendingMessageAction(
+        val messages: List<MessageReference>, val threaded: Boolean, val deleteRowIds: List<Long>? = null,
+    )
     private var activeMessages: PendingMessageAction? = null
     private var requestedThreading = false
     private var restoredSelectionThreading: Boolean? = null
@@ -368,6 +371,7 @@ open class LegacyMessageListFragment :
                 PendingMessageAction(
                     messages = identities.map { MessageReference.parse(it)!! },
                     threaded = savedInstanceState.getBoolean(STATE_ACTION_THREADED),
+                    deleteRowIds = savedInstanceState.getLongArray(STATE_DELETE_ROW_IDS)?.toList(),
                 )
             }
         restoreSelectedMessages(savedInstanceState)
@@ -643,7 +647,7 @@ open class LegacyMessageListFragment :
         }
 
         floatingActionButton.setOnClickListener {
-            if (offersDistinctCompose) onCompose()
+            onCompose()
         }
 
         this.floatingActionButton = floatingActionButton
@@ -910,11 +914,16 @@ open class LegacyMessageListFragment :
         } else viewLifecycleOwner.lifecycleScope.async {
             var prepared: String? = null
             var authored = false
+            var authoredBody: PressedReaderDocument.AuthoredBody = PressedReaderDocument.AuthoredBody.Html
             var policy: MessageLoaderHelperFactory.PreparedReaderImagePolicy? = null
             val result = readerLoaderFactory.prepareLocalReaderDocument(
                 reference, generation, item.databaseId, includePlainText = true,
                 onPressedPlain = { html, imagePolicy -> prepared = html; policy = imagePolicy },
                 onPressedHtml = { html, imagePolicy -> prepared = html; policy = imagePolicy; authored = true },
+                onPressedAlternativeHtml = { html, imagePolicy, stamp ->
+                    prepared = html; policy = imagePolicy; authored = true
+                    authoredBody = PressedReaderDocument.AuthoredBody.AlternativeHtml(stamp)
+                },
                 onImagePolicy = null,
             )
             val html = prepared
@@ -931,7 +940,7 @@ open class LegacyMessageListFragment :
                     } == true
                     if (authored) {
                         press.stageAuthored(stage, html, imagePolicy, pressedConfig, original,
-                            readerLoaderFactory::resolvePressedProjection, ::eligible)
+                            readerLoaderFactory::resolvePressedProjection, ::eligible, authoredBody)
                     } else {
                         press.stage(stage, list.width, list.height, html, imagePolicy, pressedConfig, original)
                     }
@@ -1043,7 +1052,10 @@ open class LegacyMessageListFragment :
             STATE_ACTIVE_MESSAGES,
             activeMessages?.messages?.map(MessageReference::toIdentityString)?.toTypedArray(),
         )
-        activeMessages?.let { outState.putBoolean(STATE_ACTION_THREADED, it.threaded) }
+        activeMessages?.let {
+            outState.putBoolean(STATE_ACTION_THREADED, it.threaded)
+            it.deleteRowIds?.let { ids -> outState.putLongArray(STATE_DELETE_ROW_IDS, ids.toLongArray()) }
+        }
         if (activeMessage != null) {
             outState.putString(STATE_ACTIVE_MESSAGE, activeMessage!!.toIdentityString())
         }
@@ -1087,16 +1099,6 @@ open class LegacyMessageListFragment :
 
     private val composeAccountId: AccountId?
         get() = if (isSingleAccountMode) account?.id else null
-
-    private val offersDistinctCompose: Boolean
-        get() = splitReaderComposeAccountId == null || splitReaderComposeAccountId != composeAccountId
-
-    internal fun setSplitReaderComposeAccount(accountId: AccountId?) {
-        if (splitReaderComposeAccountId == accountId) return
-        splitReaderComposeAccountId = accountId
-        updateComposeFabVisibility()
-        invalidateMenu()
-    }
 
     fun onCompose() {
         fragmentListener.onCompose(composeAccountId)
@@ -1192,28 +1194,32 @@ open class LegacyMessageListFragment :
     }
 
     private fun onDelete(messages: List<MessageReference>, count: Int) {
+        val pending = PendingMessageAction(messages, showingThreadedList,
+            messages.map { adapter.getItem(it)?.databaseId ?: return })
         if (interactionSettings.isConfirmDelete) {
-            // remember the message selection for #onCreateDialog(int)
-            activeMessages = PendingMessageAction(messages, showingThreadedList)
+            activeMessages = pending
             showDialog(R.id.dialog_confirm_delete, count)
         } else {
-            onDeleteConfirmed(messages)
+            stagePendingDelete(pending)
         }
     }
 
-    internal fun onDeleteConfirmed(messages: List<MessageReference>, threaded: Boolean = showingThreadedList) {
+    private fun stagePendingDelete(pending: PendingMessageAction) {
+        val ids = pending.deleteRowIds?.takeIf { it.size == pending.messages.size } ?: return
+        val rows = pending.messages.zip(ids, ::UiDeleteRow)
+        onDeleteConfirmed(pending.messages, pending.threaded) { _, threaded ->
+            (activity as? MessageHomeActivity)?.stageUiDeletion(rows, threaded)
+        }
+    }
+
+    internal fun onDeleteConfirmed(
+        messages: List<MessageReference>, threaded: Boolean = showingThreadedList,
+        stage: (List<MessageReference>, Boolean) -> Unit,
+    ) {
         if (isOutbox) {
-            performOutboxDeleteIfAvailable(messagingController, messages) { deleteConfirmedMessages(messages, threaded) }
+            performOutboxDeleteIfAvailable(messagingController, messages) { stage(messages, threaded) }
         } else {
-            deleteConfirmedMessages(messages, threaded)
-        }
-    }
-
-    private fun deleteConfirmedMessages(messages: List<MessageReference>, threaded: Boolean) {
-        if (threaded) {
-            messagingController.deleteThreads(messages)
-        } else {
-            messagingController.deleteMessages(messages)
+            stage(messages, threaded)
         }
     }
 
@@ -1302,6 +1308,11 @@ open class LegacyMessageListFragment :
             }
         }
 
+        // These three requests originate only in the list toolbar menu.
+        if (dialogId == R.id.dialog_confirm_mark_all_as_read || dialogId == R.id.dialog_confirm_empty_spam ||
+            dialogId == R.id.dialog_confirm_empty_trash) {
+            dialogFragment.setEntryEdge(smallthingz.ui.components.NativeDialogEdge.TOP)
+        }
         if (dialogId == R.id.dialog_confirm_empty_spam || dialogId == R.id.dialog_confirm_empty_trash) {
             val folder = currentFolder ?: return
             val confirmedAccount = account ?: return
@@ -1356,7 +1367,7 @@ open class LegacyMessageListFragment :
     }
 
     private fun prepareComposeMenu(menu: Menu) {
-        menu.findItem(R.id.compose).isVisible = !isShowFloatingActionButton && offersDistinctCompose
+        menu.findItem(R.id.compose).isVisible = !isShowFloatingActionButton
     }
 
     private fun prepareMenu(menu: Menu) {
@@ -1416,7 +1427,6 @@ open class LegacyMessageListFragment :
             R.id.search_remote -> onRemoteSearch()
             R.id.home_settings -> SettingsActivity.launch(requireActivity())
             R.id.compose -> {
-                if (!offersDistinctCompose) return false
                 onCompose()
             }
             R.id.set_sort_date -> changeSort(SortType.SORT_DATE)
@@ -2008,7 +2018,7 @@ open class LegacyMessageListFragment :
 
             R.id.dialog_confirm_delete -> {
                 val pending = activeMessages ?: return
-                onDeleteConfirmed(pending.messages, pending.threaded)
+                stagePendingDelete(pending)
                 activeMessages = null
                 activeMessage = null
                 adapter.activeMessage = null
@@ -2438,7 +2448,7 @@ open class LegacyMessageListFragment :
     }
 
     private fun updateComposeFabVisibility() {
-        floatingActionButton?.isVisible = composeFabRequested && offersDistinctCompose
+        floatingActionButton?.isVisible = composeFabRequested
     }
 
     // For the last N displayed messages we remember the original 'read' and 'starred' state of the messages. We pass
@@ -3052,6 +3062,7 @@ open class LegacyMessageListFragment :
         private const val ARG_EMPTY_FOLDER = "emptyFolder"
         private const val ARG_EMPTY_SERVER_ID = "emptyServerId"
         private const val STATE_ACTIVE_MESSAGES = "activeMessages"
+        private const val STATE_DELETE_ROW_IDS = "deleteRowIds"
         private const val STATE_ACTION_THREADED = "activeMessagesThreaded"
         private const val STATE_SELECTION_THREADED = "selectedMessagesThreaded"
         private const val STATE_ACTIVE_MESSAGE = "activeMessage"

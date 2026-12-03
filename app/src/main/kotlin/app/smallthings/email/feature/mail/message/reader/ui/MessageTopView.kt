@@ -30,7 +30,6 @@ import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.helper.SizeFormatter
 import app.smallthings.email.legacy.view.NativeMessageBodyView
 import app.smallthings.email.legacy.view.MessageHeader
-import app.smallthings.email.core.preference.interaction.ReaderReplyForwardMode
 import app.smallthings.email.legacy.view.ThemeUtils
 import app.smallthings.email.legacy.view.ToolableViewAnimator
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
@@ -172,15 +171,13 @@ class MessageTopView(
     private var headerBody: HeaderBody? = null
     private var actionsPaused = true
     private var bindingHeaderBody = false
-    private var actionMode = ReaderReplyForwardMode.Menu
     private var headerActionOwner: LocalMessage? = null
     private data class HeaderBinding(
         val owner: LocalMessage?,
         val replies: List<ReplyAction>,
-        val mode: ReaderReplyForwardMode,
     )
     private var actionBinding: HeaderBinding? = null
-    private data class ImageBinding(val body: HeaderBody?, val consent: ImageConsent?, val show: Boolean)
+    private data class ImageBinding(val body: HeaderBody?, val consent: ImageConsent?, val show: Boolean, val showing: Boolean = false)
     private var imageBinding: ImageBinding? = null
     private val headerAccountDispatcher = Dispatchers.IO
     private val headerCommands = mutableMapOf<Any, Job>()
@@ -233,15 +230,10 @@ class MessageTopView(
         headerCommands[key] = job
         return job.start()
     }
-    internal var onHeaderAction: ((LocalMessage, View, Boolean) -> Unit)? = null
+    internal var onHeaderAction: ((LocalMessage, View) -> Unit)? = null
 
     internal fun setReaderHeaderActionOwner(owner: LocalMessage?) {
         headerActionOwner = owner
-        refreshHeaderActions()
-    }
-
-    internal fun setReaderActionMode(mode: ReaderReplyForwardMode) {
-        actionMode = mode
         refreshHeaderActions()
     }
 
@@ -336,25 +328,25 @@ class MessageTopView(
         val body = headerBody?.takeIf(::ownsHeaderBody)
         val consent = imageConsent
         val replies = if (owner == null) emptyList() else messageHeaderView.readerReplyActions()
-        val binding = HeaderBinding(owner, replies, if (owner == null) ReaderReplyForwardMode.Menu else actionMode)
+        val binding = HeaderBinding(owner, replies)
         if (actionBinding?.owner !== owner || actionBinding != binding) {
             actionBinding = binding
-            row.bindMessages(owner != null, replies, actionMode) { anchor, longPress ->
+            row.bindMessages(owner != null, replies) { anchor ->
                 if (actionBinding === binding && owner != null && headerActionOwner === owner &&
                     anchor.isEnabled && isSelectedReader() && !actionsPaused
                 ) {
-                    onHeaderAction?.invoke(owner, anchor, longPress)
+                    onHeaderAction?.invoke(owner, anchor)
                 }
             }
         }
-        val images = ImageBinding(body, consent, pendingPictureConsent || consent != null)
+        val images = ImageBinding(body, consent, pendingPictureConsent || consent != null, consent?.body?.showingRemoteImages == true)
         if (imageBinding == images) return
         imageBinding = images
         cancelHeaderCommands()
-        row.bindImages(images.show, body != null && consent?.body === body.view) { anchor ->
+        row.bindImages(images.show, body != null && consent?.body === body.view, images.showing) { anchor ->
             if (body != null && consent != null) {
                 validateHeaderCommand(anchor, body, ownsAction = { imageBinding === images && ownsImageConsent(consent) }) {
-                    showValidatedImages(consent)
+                    toggleValidatedImages(consent, images.showing)
                 }
             }
         }
@@ -376,7 +368,7 @@ class MessageTopView(
         }
     }
     private var isShowingProgress = false
-    private var showPicturesButtonClicked = false
+    private var remoteImageOverride: Boolean? = null
     private var headerBinding = 0L
     private var pendingHeaderNames: PendingHeaderNames? = null
     private var headerNamesJob: Job? = null
@@ -405,7 +397,7 @@ class MessageTopView(
         super.onFinishInflate()
 
         // ReaderHeaderActions has already inflated and styled its initial disabled controls.
-        actionBinding = HeaderBinding(null, emptyList(), ReaderReplyForwardMode.Menu)
+        actionBinding = HeaderBinding(null, emptyList())
         imageBinding = ImageBinding(null, null, false)
         messageHeaderView = findViewById(R.id.header_container)
         layoutInflater = LayoutInflater.from(context)
@@ -472,15 +464,16 @@ class MessageTopView(
     }
 
     private fun ownsImageConsent(consent: ImageConsent): Boolean = imageConsent === consent &&
-        !pendingPictureConsent && !showPicturesButtonClicked && isSelectedReader() &&
+        !pendingPictureConsent && isSelectedReader() && !consent.body.readableOnly && consent.body.containsRemoteImages &&
         containerView.getChildAt(0) === consent.body
 
-    private fun showValidatedImages(consent: ImageConsent): Boolean {
+    private fun toggleValidatedImages(consent: ImageConsent, showing: Boolean): Boolean {
         if (!ownsImageConsent(consent)) return false
-        showPicturesButtonClicked = true
+        if (consent.body.showingRemoteImages != showing) return false
+        remoteImageOverride = !showing
         contactImageGate.clear()
-        consent.body.showPictures()
-        hideShowPicturesButton()
+        if (showing) consent.body.hidePictures() else consent.body.showPictures()
+        refreshHeaderActions()
         return true
     }
 
@@ -618,7 +611,7 @@ class MessageTopView(
             messageViewInfo,
             renderPlainFormat,
             allowRemotePictures = {
-                showPicturesButtonClicked || account.showPictures == ShowPictures.ALWAYS
+                remoteImageOverride ?: (account.showPictures == ShowPictures.ALWAYS)
             },
             hideUnsignedTextDivider,
             attachmentCallback,
@@ -630,11 +623,11 @@ class MessageTopView(
         )
 
         fun updateImageConsent() {
-            if (view.hasHiddenExternalImages && !showPicturesButtonClicked) {
+            if (view.containsRemoteImages && !view.readableOnly) {
                 val contactBased = account.showPictures == ShowPictures.ONLY_FROM_CONTACTS
-                imageConsent = ImageConsent(view, account)
+                if (imageConsent?.body !== view) imageConsent = ImageConsent(view, account)
                 showShowPicturesButton()
-                if (contactBased) {
+                if (contactBased && view.hasHiddenExternalImages && remoteImageOverride == null) {
                     deferContactPictures(account, messageViewInfo.message, view)
                 }
             } else if (imageConsent?.body === view) {
@@ -825,10 +818,6 @@ class MessageTopView(
         messageHeaderView.setSubject(subject)
     }
 
-    fun setOnToggleFlagClickListener(listener: OnClickListener?) {
-        messageHeaderView.setOnFlagListener(listener)
-    }
-
     fun setMessageHeaderClickListener(listener: MessageHeaderClickListener?) {
         messageHeaderView.setMessageHeaderClickListener(listener)
     }
@@ -879,7 +868,7 @@ class MessageTopView(
 
     internal fun presentPendingImageConsent(hasExternalImages: Boolean, showPictures: ShowPictures) {
         // Contact-based accounts start blocked. Selection alone owns the later contact lookup.
-        if (hasExternalImages && showPictures != ShowPictures.ALWAYS && !showPicturesButtonClicked && !renderPlainFormat) {
+        if (hasExternalImages && showPictures != ShowPictures.ALWAYS && remoteImageOverride != true && !renderPlainFormat) {
             showShowPicturesButton(pending = true)
         } else {
             retirePendingImageConsent()
@@ -912,7 +901,7 @@ class MessageTopView(
                 contactPermissionResolver.hasContactPermission() && contactRepository.hasContactFor(sender)
             },
             isCurrent = {
-                isAttachedToWindow && isSelectedReader() && !showPicturesButtonClicked &&
+                isAttachedToWindow && isSelectedReader() && remoteImageOverride == null &&
                     containerView.getChildAt(0) === container
             },
             canAllow = {
@@ -921,7 +910,7 @@ class MessageTopView(
             },
             allow = {
                 container.showPictures()
-                hideShowPicturesButton()
+                refreshHeaderActions()
             },
         )
         resolveContactPictures()
@@ -1119,14 +1108,14 @@ class MessageTopView(
     public override fun onSaveInstanceState(): Parcelable {
         val superState = super.onSaveInstanceState()
         val savedState = SavedState(superState)
-        savedState.showPicturesButtonClicked = showPicturesButtonClicked
+        savedState.remoteImageOverride = remoteImageOverride
         return savedState
     }
 
     public override fun onRestoreInstanceState(state: Parcelable) {
         val savedState = state as SavedState
         super.onRestoreInstanceState(savedState.superState)
-        showPicturesButtonClicked = savedState.showPicturesButtonClicked
+        remoteImageOverride = savedState.remoteImageOverride
     }
 
     fun refreshAttachmentThumbnail(attachment: AttachmentViewInfo) {
@@ -1139,17 +1128,17 @@ class MessageTopView(
     private class PendingHeaderNames(val account: LegacyAccount, val lookup: Supplier<ReaderHeaderNames>)
 
     private class SavedState : BaseSavedState {
-        var showPicturesButtonClicked = false
+        var remoteImageOverride: Boolean? = null
 
         constructor(superState: Parcelable?) : super(superState)
 
         private constructor(`in`: Parcel) : super(`in`) {
-            showPicturesButtonClicked = `in`.readInt() != 0
+            remoteImageOverride = when (`in`.readInt()) { 1 -> true; -1 -> false; else -> null }
         }
 
         override fun writeToParcel(out: Parcel, flags: Int) {
             super.writeToParcel(out, flags)
-            out.writeInt(if (showPicturesButtonClicked) 1 else 0)
+            out.writeInt(when (remoteImageOverride) { true -> 1; false -> -1; null -> 0 })
         }
 
         companion object {

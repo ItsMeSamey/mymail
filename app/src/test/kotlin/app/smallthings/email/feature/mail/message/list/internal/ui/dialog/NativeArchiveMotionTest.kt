@@ -45,7 +45,6 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowChoreographer
 import smallthingz.ui.MotionDurationScale
-import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeTextField
 import smallthingz.ui.runtime.MonotonicFrameClock
 import java.time.Duration
@@ -516,7 +515,17 @@ class NativeArchiveMotionTest {
             })
             view.setStarted(true)
         }
-        fun action(index: Int) = ((view.actions.getChildAt(0) as ViewGroup).getChildAt(index) as NativeButtonTouchTarget).button
+        fun action(index: Int): smallthingz.ui.components.NativeMaterialButtonView {
+            fun buttons(parent: ViewGroup): List<smallthingz.ui.components.NativeMaterialButtonView> =
+                (0 until parent.childCount).flatMap { childIndex ->
+                    when (val child = parent.getChildAt(childIndex)) {
+                        is smallthingz.ui.components.NativeMaterialButtonView -> listOf(child)
+                        is ViewGroup -> buttons(child)
+                        else -> emptyList()
+                    }
+                }
+            return buttons(view.actions)[index]
+        }
         fun show(state: State) { view.render(state); measure(view) }
         fun tick(time: Long) { clock.send(time); measure(view) }
         override fun close() { view.close(); super.close() }

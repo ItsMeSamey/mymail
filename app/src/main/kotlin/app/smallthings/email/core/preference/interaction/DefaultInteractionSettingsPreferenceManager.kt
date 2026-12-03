@@ -83,7 +83,6 @@ class DefaultInteractionSettingsPreferenceManager(
             InteractionSettingKey.MessageViewPostMarkAsRead.value,
             config.messageViewPostMarkAsUnreadNavigation,
         )
-        storageEditor.putEnum(InteractionSettingKey.ReaderReplyForwardMode.value, config.readerReplyForwardMode)
         storageEditor.putEnum(InteractionSettingKey.SwipeActionLeft.value, config.swipeActions.leftAction)
         storageEditor.putEnum(InteractionSettingKey.SwipeActionRight.value, config.swipeActions.rightAction)
         storageEditor.putBoolean(InteractionSettingKey.ConfirmDelete.value, config.isConfirmDelete)
@@ -116,9 +115,6 @@ class DefaultInteractionSettingsPreferenceManager(
             InteractionSettingKey.MessageViewPostMarkAsRead.value,
             INTERACTION_SETTINGS_DEFAULT_MESSAGE_VIEW_POST_MARK_AS_UNREAD_NAVIGATION,
         ),
-        readerReplyForwardMode = ReaderReplyForwardMode.fromValue(
-            storage.getStringOrNull(InteractionSettingKey.ReaderReplyForwardMode.value),
-        ) ?: ReaderReplyForwardMode.Menu,
         swipeActions = SwipeActions(
             leftAction = storage.getEnumOrDefault(
                 key = InteractionSettingKey.SwipeActionLeft.value,

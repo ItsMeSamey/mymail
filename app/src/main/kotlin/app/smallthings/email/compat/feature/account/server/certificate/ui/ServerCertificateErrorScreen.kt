@@ -15,7 +15,6 @@ import app.smallthings.email.compat.feature.account.server.certificate.ui.Server
 import app.smallthings.email.compat.feature.account.server.certificate.ui.ServerCertificateErrorContract.ViewModel
 import app.smallthings.email.core.ui.theme.api.reverbActionSheet
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import app.smallthings.email.core.ui.theme.api.nativeSheetCloseIcon
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -111,7 +110,7 @@ private class CertificateScreen(
         val dialog = reverbActionSheet(this@CertificateScreen,
             ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
             context.getString(R.string.account_server_certificate_warning_title), dismiss,
-            context.nativeSheetCloseIcon())
+        )
         private val window = dialog.contentContext
         private val inheritedClip = window.accessibility.extraClip
         private val body = CertificateContent(context, window)

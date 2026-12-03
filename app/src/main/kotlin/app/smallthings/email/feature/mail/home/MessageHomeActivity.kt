@@ -1,5 +1,11 @@
 package app.smallthings.email.legacy.activity
 
+import androidx.lifecycle.ViewModelProvider
+import app.smallthings.email.legacy.controller.UiDeleteRow
+import app.smallthings.email.legacy.controller.UiMessageDeletion
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.app.SearchManager
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -119,6 +125,10 @@ open class MessageHomeActivity :
     FragmentManager.OnBackStackChangedListener,
     ReaderBodyPool.Owner {
 
+    private val deleteUndo by lazy { ViewModelProvider(this)[DeleteUndoViewModel::class.java] }
+    private val deleteNotice by lazy { DeleteUndoNotice(findViewById(android.R.id.content), deleteUndo) }
+    private var deleteWindowGeneration = 0L
+    private val preparingDeletions = mutableSetOf<Pair<Boolean, Set<UiDeleteRow>>>()
     private val accountManager: LegacyAccountManager by inject()
     private val defaultFolderProvider: DefaultFolderProvider by inject()
     private val generalSettingsManager: GeneralSettingsManager by inject()
@@ -236,6 +246,7 @@ open class MessageHomeActivity :
     @Suppress("ReturnCount")
     public override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        deleteUndo.failures.observe(this) { if (it > 0) deleteNotice.showFailures() }
 
         if (useSplitView()) {
             setLayout(R.layout.split_message_list)
@@ -784,6 +795,7 @@ open class MessageHomeActivity :
 
     override fun onStart() {
         super.onStart()
+        deleteNotice.show()
 
         if (contactRepository is CachingRepository) {
             (contactRepository as CachingRepository).clearCache()
@@ -930,6 +942,9 @@ open class MessageHomeActivity :
     }
 
     override fun onStop() {
+        deleteWindowGeneration++
+        deleteNotice.detach()
+        deleteUndo.hostStopped(isChangingConfigurations)
         ReaderHtmlCache.shared.retireSelectedWire()
         super.onStop()
         // A retained reader has a one-shot swipe warmup. Keep its working set on an in-app return.
@@ -1428,7 +1443,6 @@ open class MessageHomeActivity :
         }
 
         messageListFragment = fragment
-        refreshSplitComposeActions()
         fragment.setFullyActive()
 
         if (isDrawerEnabled) {
@@ -1506,12 +1520,6 @@ open class MessageHomeActivity :
         messageListFragment!!.setActiveMessage(null)
     }
 
-    internal fun refreshSplitComposeActions() {
-        val readerAccount = messageViewContainerFragment?.takeIf { displayMode == DisplayMode.SPLIT_VIEW }
-            ?.inlineComposeAccountId()
-        messageListFragment?.setSplitReaderComposeAccount(readerAccount)
-    }
-
     internal fun ownsReaderPane(pane: MessageViewContainerFragment): Boolean = messageViewContainerFragment === pane
 
     private fun removeMessageViewContainerFragment() {
@@ -1520,7 +1528,6 @@ open class MessageHomeActivity :
             val fragmentTransaction = supportFragmentManager.beginTransaction()
             fragmentTransaction.remove(messageViewContainerFragment!!)
             messageViewContainerFragment = null
-            refreshSplitComposeActions()
             fragmentTransaction.commit()
 
             showDefaultTitleView()
@@ -1542,6 +1549,35 @@ open class MessageHomeActivity :
         val messageListFragment = checkNotNull(messageListFragment)
 
         messageListFragment.setActiveMessage(messageReference)
+    }
+
+    internal fun stageUiDeletion(rows: List<UiDeleteRow>, threaded: Boolean, beforeHide: () -> Unit = {}) {
+        if (rows.isEmpty() || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+        val selection = threaded to rows.toSet()
+        if ((!threaded && deleteUndo.current?.entries?.any { selection.second.all(it.rows::contains) } == true) ||
+            !preparingDeletions.add(selection)
+        ) return
+        val window = deleteWindowGeneration
+        lifecycleScope.launch {
+            var prepared: UiMessageDeletion? = null
+            try {
+                withContext(Dispatchers.IO) { prepared = messagingController.prepareUiDeletion(rows, threaded) }
+                if (window != deleteWindowGeneration || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@launch
+                beforeHide()
+                deleteUndo.add(checkNotNull(prepared))
+                prepared = null
+                deleteNotice.show()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (window == deleteWindowGeneration && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                    deleteUndo.recordFailures(rows.distinct().size)
+                }
+            } finally {
+                preparingDeletions.remove(selection)
+                prepared?.undo()
+            }
+        }
     }
 
     override fun performNavigationAfterMessageRemoval() {

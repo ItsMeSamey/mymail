@@ -34,11 +34,23 @@ class NativeReaderMenu(
     }
     private val popup = NativeMailMenu(anchor, menu)
 
+    internal val isShowing get() = popup.isShowing
+
     fun show() = popup.show()
 
     override fun close() = popup.close()
 
     companion object {
+        internal fun choose(anchor: View, entries: List<Entry>, onAction: Action): NativeReaderMenu? {
+            if (entries.isEmpty()) return null
+            if (entries.size == 1) {
+                onAction.onAction(entries.single().id)
+                return null
+            }
+            return NativeReaderMenu(anchor, entries, onAction)
+        }
+
+
         internal fun replyEntries(context: Context, actions: List<ReplyAction>): List<Entry> = buildList {
             if (ReplyAction.REPLY in actions) {
                 add(Entry(R.id.reply, context.getString(R.string.reply_action), Icons.Outlined.Reply))

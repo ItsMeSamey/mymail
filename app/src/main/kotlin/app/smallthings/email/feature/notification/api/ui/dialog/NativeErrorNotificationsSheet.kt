@@ -15,7 +15,6 @@ import app.smallthings.email.feature.notification.api.ui.action.NotificationActi
 import app.smallthings.email.feature.notification.api.ui.host.visual.BannerInlineVisual
 import app.smallthings.email.feature.notification.resources.api.notificationString
 import kotlinx.collections.immutable.ImmutableSet
-import smallthingz.ui.components.NativeActionSheetIcon
 import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeMaterialButtonView
@@ -24,7 +23,6 @@ import smallthingz.ui.input.NativeAndroidInteropHost
 import smallthingz.ui.input.NativeAndroidInteropRequests
 import smallthingz.ui.input.phase.NativeAndroidInteropNode
 import smallthingz.ui.text.NativeTypographyRole
-import smallthingz.ui.text.view.NativeActionDescriptionView
 import smallthingz.ui.text.view.ParagraphView
 import kotlin.math.roundToInt
 
@@ -36,26 +34,11 @@ class NativeErrorNotificationsSheet(
 ) : AutoCloseable {
     private val initial = anchor.context.reverbUiEnvironment()
     private var closed = false
-    private val closeGlyph = object : NativeActionDescriptionView(
-        anchor.context, anchor.context.getString(android.R.string.cancel),
-    ) {
-        private val glyph = context.getDrawable(R.drawable.email_notification_close)!!.mutate()
-        override fun onDraw(canvas: android.graphics.Canvas) {
-            glyph.setBounds(0, 0, width, height)
-            glyph.draw(canvas)
-        }
-        fun tint(color: Int) { glyph.setTint(color); invalidate() }
-    }
     private val sheet = reverbActionSheet(
         anchor,
         initial.appearance.actionSheetStyle(initial.textDensity, initial.fontResolver, initial.colors),
         anchor.context.getString(R.string.email_notification_errors_title),
         onDismiss = ::requestOwnerDismissal,
-        closeIcon = NativeActionSheetIcon(
-            closeGlyph,
-            { cursor, node -> closeGlyph.bindAccessibility(cursor) { node(closeGlyph) } },
-            closeGlyph::tint,
-        ),
     )
     /** Android window handle; native implementation types stay inside this module. */
     val dialog: android.app.Dialog get() = sheet

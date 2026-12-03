@@ -361,7 +361,6 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
         val choices = listOf(
             "post_remove_navigation",
             "post_mark_as_unread_navigation",
-            READER_REPLY_FORWARD_MODE_PREFERENCE,
             "swipe_action_left",
             "swipe_action_right",
         ).mapNotNull { findPreference<ListPreference>(it) }

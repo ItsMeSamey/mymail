@@ -16,6 +16,7 @@
         android:layout_marginEnd="16dp"
         android:minWidth="48dp"
         android:minHeight="48dp"
+        android:gravity="center_vertical"
         android:paddingTop="8dp"
         android:paddingBottom="8dp"
         android:ellipsize="end"
@@ -24,40 +25,26 @@
         tools:text="Message subject"
         />
 
+    <LinearLayout
+        android:id="@+id/reader_metadata"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+        <include layout="@layout/message_view_participants" />
+    </LinearLayout>
+
     <app.smallthings.email.legacy.ui.messageview.ReaderHeaderActions
         android:id="@+id/reader_header_actions"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:paddingStart="4dp"
-        android:paddingEnd="4dp">
-
-        <ImageButton
-            android:id="@+id/flagged"
-            style="@style/ReaderHeaderIcon"
-            android:src="@drawable/btn_select_star" />
-    </app.smallthings.email.legacy.ui.messageview.ReaderHeaderActions>
-
-    <app.smallthings.email.legacy.view.NativeReaderMetadataLayout
-        android:id="@+id/reader_metadata"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:baselineAligned="false"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-        <include
-            layout="@layout/message_view_participants"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1" />
-
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp">
         <ViewStub
             android:id="@+id/reader_account_badge_stub"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_gravity="end|center_vertical"
-            android:layout_marginEnd="16dp"
             android:layout="@layout/reader_account_badge" />
-    </app.smallthings.email.legacy.view.NativeReaderMetadataLayout>
+    </app.smallthings.email.legacy.ui.messageview.ReaderHeaderActions>
 
     <LinearLayout
         android:id="@+id/reader_header_footer"

@@ -24,6 +24,7 @@ class NativeReaderParticipantsLayout @JvmOverloads constructor(
     private var fullscreen = false
     private var metadataOnOneLine: Boolean? = null
     private var inlineRecipientMinimumHeight = 0
+    private var inlineAddressParams: LayoutParams? = null
     private var inlineDateParams: LayoutParams? = null
     private var inlineRecipientParams: LayoutParams? = null
     override fun onFinishInflate() {
@@ -37,7 +38,20 @@ class NativeReaderParticipantsLayout @JvmOverloads constructor(
     fun setFullscreenMetadata(enabled: Boolean) {
         if (fullscreen == enabled) return
         fullscreen = enabled
-        if (!enabled) {
+        val address = findViewById<TextView>(R.id.reader_sender_address)
+        if (enabled) {
+            inlineAddressParams = LayoutParams(address.layoutParams as LayoutParams)
+            address.layoutParams = LayoutParams(address.layoutParams as LayoutParams).apply {
+                startToStart = PARENT_ID
+                endToEnd = PARENT_ID
+                topToBottom = LayoutParams.UNSET
+                topToTop = PARENT_ID
+                marginStart = dp(16)
+                marginEnd = dp(16)
+            }
+        } else {
+            inlineAddressParams?.let { address.layoutParams = it }
+            inlineAddressParams = null
             recipients.minimumHeight = inlineRecipientMinimumHeight
             inlineDateParams?.let { date.layoutParams = it }
             inlineRecipientParams?.let { recipients.layoutParams = it }
@@ -70,8 +84,8 @@ class NativeReaderParticipantsLayout @JvmOverloads constructor(
         recipients.layoutParams = (recipients.layoutParams as LayoutParams).apply {
             endToStart = if (oneLine) R.id.date else LayoutParams.UNSET
             endToEnd = if (oneLine) LayoutParams.UNSET else PARENT_ID
-            topToBottom = LayoutParams.UNSET
-            topToTop = PARENT_ID
+            topToBottom = R.id.reader_sender_address
+            topToTop = LayoutParams.UNSET
             bottomToBottom = LayoutParams.UNSET
             topMargin = 0
             bottomMargin = 0

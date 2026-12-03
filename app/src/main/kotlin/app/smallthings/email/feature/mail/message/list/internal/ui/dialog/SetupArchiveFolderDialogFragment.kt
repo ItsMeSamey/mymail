@@ -1,11 +1,12 @@
 package app.smallthings.email.feature.mail.message.list.internal.ui.dialog
 
+import app.smallthings.email.core.ui.theme.api.hasReverbActionFooter
+
 import android.app.Dialog
 import android.content.Context
 import android.content.res.Configuration
 import android.widget.FrameLayout
 import app.smallthings.email.core.ui.theme.api.reverbActionSheet
-import app.smallthings.email.core.ui.theme.api.nativeSheetCloseIcon
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import kotlinx.coroutines.Job
 import smallthingz.ui.components.NativeActionSheet
@@ -51,7 +52,8 @@ internal class SetupArchiveFolderDialogFragment : DialogFragment() {
         val anchor = requireActivity().window.decorView
         val ui = anchor.context.reverbUiEnvironment()
         val dialog = reverbActionSheet(anchor, ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
-            "", ::requestDismissal, anchor.context.nativeSheetCloseIcon())
+            "", ::requestDismissal,
+        )
         sheet = dialog
         dialog.setDismissalAdmission { canDismiss() }
         val view = NativeArchiveFolderDialogView(dialog.context, dialog.contentContext.runtime.scope, { event ->
@@ -177,8 +179,8 @@ internal class SetupArchiveFolderDialogFragment : DialogFragment() {
     }
 }
 
-
-private class SheetSlot(context: Context, content: View) : FrameLayout(context), NativeAndroidInteropHost {
+private class SheetSlot(context: Context, content: View) : FrameLayout(context), smallthingz.ui.components.NativeActionFooter, NativeAndroidInteropHost {
+    override val isActionFooter: Boolean get() = hasReverbActionFooter()
     override val nativeInteropRequests = NativeAndroidInteropRequests()
 
     init { addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)) }

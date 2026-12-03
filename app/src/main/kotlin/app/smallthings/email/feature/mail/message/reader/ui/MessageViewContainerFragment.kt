@@ -78,7 +78,6 @@ class MessageViewContainerFragment : Fragment() {
                 retireSelectedPreparation()
             }
             (requireActivity() as MenuHost).invalidateMenu()
-            (activity as? MessageHomeActivity)?.refreshSplitComposeActions()
         }
 
     private var showAccountIndicator: Boolean = true
@@ -622,9 +621,6 @@ class MessageViewContainerFragment : Fragment() {
             mountedPagerView?.scrollState == ViewPager2.SCROLL_STATE_IDLE && ownsReaderAction(page)
         }
 
-    internal fun inlineComposeAccountId(): AccountId? =
-        messageViewFragment?.takeIf { stableReaderActionEpoch(it) != null }?.inlineComposeAccountId()
-
     internal fun readerForMcpFormat(): MessageViewFragment? {
         val pagerView = mountedPagerView ?: return null
         if (!isActive || !viewStateRestored || replacingPages || view?.isShown != true ||
@@ -760,7 +756,6 @@ class MessageViewContainerFragment : Fragment() {
                 messageViewFragment?.retireReaderActionMenu()
             }
             pager?.setScrolling(state != ViewPager2.SCROLL_STATE_IDLE)
-            (activity as? MessageHomeActivity)?.refreshSplitComposeActions()
         }
 
         override fun onPageScrolled(position: Int, positionOffset: Float, positionOffsetPixels: Int) {

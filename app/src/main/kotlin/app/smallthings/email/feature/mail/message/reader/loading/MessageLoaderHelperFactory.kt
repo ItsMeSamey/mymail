@@ -222,6 +222,7 @@ class MessageLoaderHelperFactory(
         includePlainText: Boolean = false,
         onPressedPlain: ((String, PreparedReaderImagePolicy) -> Unit)? = null,
         onPressedHtml: ((String, PreparedReaderImagePolicy) -> Unit)? = null,
+        onPressedAlternativeHtml: ((String, PreparedReaderImagePolicy, ReaderBodyStamp) -> Unit)? = null,
         onImagePolicy: ((PreparedReaderImagePolicy) -> Unit)?,
     ): Long? {
         return withContext(readerPreparation) {
@@ -247,7 +248,11 @@ class MessageLoaderHelperFactory(
                 val offerPlain = onPressedPlain != null && message.isMimeType("text/plain") && html.length <= 16384
                 val offerHtml = onPressedHtml != null && message.isMimeType("text/html") &&
                     html.length <= 16384
-                if (onImagePolicy != null || offerPlain || offerHtml) {
+                // Only an explicit row-press callback admits the bounded alternative proof.
+                val alternativeStamp = message.readerBodyStamp?.takeIf {
+                    onPressedAlternativeHtml != null && message.isMimeType("multipart/alternative") && html.length <= 16384
+                }
+                if (onImagePolicy != null || offerPlain || offerHtml || alternativeStamp != null) {
                     job.ensureActive()
                     val showPictures = accountManager.findById(reference.accountId)?.showPictures
                     if (showPictures != null) {
@@ -259,8 +264,10 @@ class MessageLoaderHelperFactory(
                             onImagePolicy?.invoke(imagePolicy)
                             if (offerPlain && !imagePolicy.hasExternalImages) onPressedPlain?.invoke(html, imagePolicy)
                             // Authored preparation transforms a string. The selected renderer owns all asset access.
-                            if (offerHtml && (imagePolicy.hasExternalImages || resourceFreePressedHtml(html))) {
-                                onPressedHtml?.invoke(html, imagePolicy)
+                            if ((offerHtml || alternativeStamp != null) &&
+                                (imagePolicy.hasExternalImages || resourceFreePressedHtml(html))) {
+                                if (offerHtml) onPressedHtml?.invoke(html, imagePolicy)
+                                if (alternativeStamp != null) onPressedAlternativeHtml?.invoke(html, imagePolicy, alternativeStamp)
                             }
                         }
                     }

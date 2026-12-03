@@ -19,12 +19,10 @@ import app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
 import android.widget.TextView
 import androidx.core.widget.TextViewCompat
 import androidx.recyclerview.widget.RecyclerView
-import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.android.R
 import smallthingz.ui.components.NativeActionSheet
-import smallthingz.ui.components.NativeActionSheetIcon
 import smallthingz.ui.components.NativeForeground
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.controls.ControlStyle
@@ -34,24 +32,16 @@ import smallthingz.ui.input.NativeAndroidInteropHost
 import smallthingz.ui.input.NativeAndroidInteropRequests
 import smallthingz.ui.input.phase.NativeAndroidInteropNode
 import smallthingz.ui.text.NativeTypographyRole
-import smallthingz.ui.text.view.NativeActionDescriptionView
 import kotlin.math.roundToInt
 
 /** One native modal around the retained details list and its authoritative app models. */
-internal class MessageDetailsSheet(anchor: View, onDismiss: () -> Unit) : AutoCloseable {
+internal class MessageDetailsSheet(anchor: View, onDismiss: () -> Unit,
+    entryEdge: smallthingz.ui.components.NativeDialogEdge = smallthingz.ui.components.NativeDialogEdge.BOTTOM,
+) : AutoCloseable {
     private var closed = false
     private var dismissRequested = false
     private var ownedDialog: NativeActionSheet? = null
     private val initial = anchor.context.reverbUiEnvironment()
-    private val closeDescription = NativeActionDescriptionView(
-        anchor.context, anchor.context.getString(android.R.string.cancel),
-    )
-    private val closeImage = ImageView(anchor.context).apply { setImageResource(Icons.Outlined.Close) }
-    private val closeGlyph = FrameLayout(anchor.context).apply {
-        addView(closeImage, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        addView(closeDescription, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-    }
-
     val dialog = reverbActionSheet(
         anchor,
         initial.appearance.actionSheetStyle(initial.textDensity, initial.fontResolver, initial.colors),
@@ -62,11 +52,7 @@ internal class MessageDetailsSheet(anchor: View, onDismiss: () -> Unit) : AutoCl
                 onDismiss()
             }
         },
-        NativeActionSheetIcon(
-            closeGlyph,
-            { cursor, node -> closeDescription.bindAccessibility(cursor) { node(closeGlyph) } },
-            { tint -> closeImage.imageTintList = ColorStateList.valueOf(tint) },
-        ),
+        entryEdge = entryEdge,
     ).also { ownedDialog = it }
 
     val content: View = LayoutInflater.from(dialog.context).inflate(R.layout.message_bottom_sheet, null, false)

@@ -3,6 +3,12 @@
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     >
+    <item
+        android:id="@+id/reader_toggle_star"
+        android:icon="@drawable/ic_star"
+        android:title="@string/flag_action"
+        app:showAsAction="always" />
+
     <group android:id="@id/native_menu_destructive">
         <item
             android:id="@+id/delete"

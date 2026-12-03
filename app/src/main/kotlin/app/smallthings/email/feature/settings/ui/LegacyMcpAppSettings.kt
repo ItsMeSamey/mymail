@@ -18,7 +18,6 @@ import app.smallthings.email.android.R
 import app.smallthings.email.android.R as UiR
 import app.smallthings.email.legacy.ui.settings.account.AccountSettingsDataStoreFactory
 import app.smallthings.email.legacy.ui.settings.general.GeneralSettingsDataStore
-import app.smallthings.email.legacy.ui.settings.general.READER_REPLY_FORWARD_MODE_PREFERENCE
 
 internal class LegacyMcpAppSettings(
     private val general: () -> GeneralSettingsDataStore,
@@ -176,7 +175,6 @@ private val generalSettings = StorageLimitKey.entries.filterNot { it == StorageL
     "swipe_action_right" to Setting.Choice.Resource(R.array.swipe_action_values),
     "post_remove_navigation" to Setting.Choice.Resource(R.array.post_remove_navigation_values),
     "post_mark_as_unread_navigation" to Setting.Choice.Resource(R.array.post_mark_as_unread_navigation_values),
-    READER_REPLY_FORWARD_MODE_PREFERENCE to Setting.Choice.Resource(R.array.reader_reply_forward_mode_values),
 )
 
 private fun fixed(kind: Kind, storedKey: String) =

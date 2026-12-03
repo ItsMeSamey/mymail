@@ -12,6 +12,16 @@ import org.junit.Test
 
 class ComposerDraftDialogTest {
     @Test
+    fun toolbarOriginsUseTopAndSystemBackKeepsBottom() {
+        val top = smallthingz.ui.components.NativeDialogEdge.TOP
+        val bottom = smallthingz.ui.components.NativeDialogEdge.BOTTOM
+        Kind.values().forEach { assertEquals(top, it.entryEdge(true)) }
+        assertEquals(top, Kind.CONFIRM_DISCARD.entryEdge(false))
+        assertEquals(bottom, Kind.SAVE_OR_DISCARD.entryEdge(false))
+        assertEquals(bottom, Kind.DISCARD_WITHOUT_DRAFT_FOLDER.entryEdge(false))
+    }
+
+    @Test
     fun discardChangesOnAnExistingDraftPreservesTheSavedMessage() {
         val kind = Kind.SAVE_OR_DISCARD
         assertEquals(R.string.save_or_discard_draft_message_changes, kind.message(41L))

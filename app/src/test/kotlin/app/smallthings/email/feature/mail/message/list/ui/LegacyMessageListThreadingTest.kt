@@ -25,6 +25,7 @@ import org.mockito.kotlin.whenever
 
 class LegacyMessageListThreadingTest : RobolectricTest() {
     private val messagingController = mock<MessagingControllerWrapper>()
+    private val stage = mock<(List<MessageReference>, Boolean) -> Unit>()
     private val settingsManager = mock<GeneralSettingsManager>()
     private var threadedViewEnabled = false
     private val accountId = AccountIdFactory.create()
@@ -57,13 +58,13 @@ class LegacyMessageListThreadingTest : RobolectricTest() {
         val fragment = createFragment(allowThreading = false)
 
         assertFalse(fragment.applyThreadingPreference(true))
-        fragment.onDeleteConfirmed(messages)
+        fragment.onDeleteConfirmed(messages, stage = stage)
         fragment.archiveAfterValidation(messages)
 
         val restored = recreateFromArguments(fragment.requireArguments())
         assertFalse(restored.applyThreadingPreference(false))
         assertFalse(restored.applyThreadingPreference(true))
-        restored.onDeleteConfirmed(messages)
+        restored.onDeleteConfirmed(messages, stage = stage)
         restored.archiveAfterValidation(messages)
 
         verifyIndividualActions(count = 2)
@@ -74,7 +75,7 @@ class LegacyMessageListThreadingTest : RobolectricTest() {
         val fragment = createFragment(allowThreading = true, isThreadDisplay = true)
 
         assertFalse(fragment.applyThreadingPreference(true))
-        fragment.onDeleteConfirmed(messages)
+        fragment.onDeleteConfirmed(messages, stage = stage)
         fragment.archiveAfterValidation(messages)
 
         verifyIndividualActions()
@@ -87,16 +88,16 @@ class LegacyMessageListThreadingTest : RobolectricTest() {
 
         assertTrue(fragment.applyThreadingPreference(true))
         assertFalse(fragment.applyThreadingPreference(true))
-        fragment.onDeleteConfirmed(messages)
+        fragment.onDeleteConfirmed(messages, stage = stage)
         fragment.archiveAfterValidation(messages)
 
         assertTrue(fragment.applyThreadingPreference(false))
-        fragment.onDeleteConfirmed(messages)
+        fragment.onDeleteConfirmed(messages, stage = stage)
         fragment.archiveAfterValidation(messages)
 
-        verify(messagingController).deleteThreads(messages)
+        verify(stage).invoke(messages, true)
         verify(messagingController).archiveThreads(messages)
-        verify(messagingController).deleteMessages(messages)
+        verify(stage).invoke(messages, false)
         verify(messagingController).archiveMessages(messages)
     }
 
@@ -105,10 +106,10 @@ class LegacyMessageListThreadingTest : RobolectricTest() {
         val fragment = createFragment(allowThreading = true)
         assertTrue(fragment.applyThreadingPreference(true))
 
-        fragment.onDeleteConfirmed(messages, threaded = false)
+        fragment.onDeleteConfirmed(messages, threaded = false, stage = stage)
 
-        verify(messagingController).deleteMessages(messages)
-        verify(messagingController, never()).deleteThreads(messages)
+        verify(stage).invoke(messages, false)
+        verify(stage, never()).invoke(messages, true)
     }
 
     @Test
@@ -119,18 +120,18 @@ class LegacyMessageListThreadingTest : RobolectricTest() {
         threadedViewEnabled = true
         val restoredGrouped = recreateFromArguments(oldFlat.requireArguments())
         restoredGrouped.applyCurrentThreadingPreference()
-        restoredGrouped.onDeleteConfirmed(messages)
+        restoredGrouped.onDeleteConfirmed(messages, stage = stage)
         restoredGrouped.archiveAfterValidation(messages)
 
         threadedViewEnabled = false
         val restoredFlat = recreateFromArguments(oldGrouped.requireArguments())
         restoredFlat.applyCurrentThreadingPreference()
-        restoredFlat.onDeleteConfirmed(messages)
+        restoredFlat.onDeleteConfirmed(messages, stage = stage)
         restoredFlat.archiveAfterValidation(messages)
 
-        verify(messagingController).deleteThreads(messages)
+        verify(stage).invoke(messages, true)
         verify(messagingController).archiveThreads(messages)
-        verify(messagingController).deleteMessages(messages)
+        verify(stage).invoke(messages, false)
         verify(messagingController).archiveMessages(messages)
     }
 
@@ -141,7 +142,7 @@ class LegacyMessageListThreadingTest : RobolectricTest() {
         val restored = recreateFromArguments(olderArguments)
 
         assertFalse(restored.applyThreadingPreference(true))
-        restored.onDeleteConfirmed(messages)
+        restored.onDeleteConfirmed(messages, stage = stage)
         restored.archiveAfterValidation(messages)
 
         verifyIndividualActions()
@@ -175,9 +176,9 @@ class LegacyMessageListThreadingTest : RobolectricTest() {
     }
 
     private fun verifyIndividualActions(count: Int = 1) {
-        verify(messagingController, times(count)).deleteMessages(messages)
+        verify(stage, times(count)).invoke(messages, false)
         verify(messagingController, times(count)).archiveMessages(messages)
-        verify(messagingController, never()).deleteThreads(messages)
+        verify(stage, never()).invoke(messages, true)
         verify(messagingController, never()).archiveThreads(messages)
     }
 }

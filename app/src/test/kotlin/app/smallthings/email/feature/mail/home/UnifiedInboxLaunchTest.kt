@@ -86,7 +86,7 @@ class UnifiedInboxLaunchTest : LegacyUiRobolectricTest() {
     }
 
     @Test
-    fun splitHidesOnlyTheMatchingListComposeAndRestoresBothListPresentations() {
+    fun splitKeepsListComposeInSingleAndUnifiedAccountModes() {
         loadKoinModules(module { single<AppLanguageManager> { mock() } })
         val home = Robolectric.buildActivity(MessageHomeActivity::class.java).get()
         val list = LegacyMessageListFragment()
@@ -109,26 +109,10 @@ class UnifiedInboxLaunchTest : LegacyUiRobolectricTest() {
             return compose.isVisible
         }
 
-        whenever(reader.inlineComposeAccountId()).thenReturn(account.id)
-        home.refreshSplitComposeActions()
-        assertThat(fab.visibility).isEqualTo(View.GONE)
-        assertThat(hasMenuCompose()).isFalse()
-
-        whenever(reader.inlineComposeAccountId()).thenReturn(different)
-        home.refreshSplitComposeActions()
-        assertThat(fab.visibility).isEqualTo(View.VISIBLE)
-        assertThat(hasMenuCompose()).isTrue()
-
-        ReflectionHelpers.setField(list, "isSingleAccountMode", false)
-        whenever(reader.inlineComposeAccountId()).thenReturn(account.id)
-        home.refreshSplitComposeActions()
-        assertThat(fab.visibility).isEqualTo(View.VISIBLE)
-        assertThat(hasMenuCompose()).isTrue()
-
-        ReflectionHelpers.setField(list, "isSingleAccountMode", true)
-        ReflectionHelpers.setField(home, "messageViewContainerFragment", null)
-        home.refreshSplitComposeActions()
-        assertThat(fab.visibility).isEqualTo(View.VISIBLE)
-        assertThat(hasMenuCompose()).isTrue()
+        for (single in listOf(true, false)) {
+            ReflectionHelpers.setField(list, "isSingleAccountMode", single)
+            ReflectionHelpers.callInstanceMethod<Unit>(list, "updateComposeFabVisibility")
+            assertThat(hasMenuCompose()).isTrue()
+        }
     }
 }

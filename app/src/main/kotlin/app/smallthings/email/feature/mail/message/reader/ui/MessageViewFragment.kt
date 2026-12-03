@@ -67,7 +67,6 @@ import app.smallthings.email.legacy.activity.MessageLoaderHelper
 import app.smallthings.email.legacy.activity.MessageLoaderHelper.MessageLoaderCallbacks
 import app.smallthings.email.legacy.activity.MessageLoaderHelperFactory
 import app.smallthings.email.legacy.activity.MessageLoaderHelperFactory.PreparedReaderImagePolicy
-import app.smallthings.email.legacy.activity.compose.MessageActions
 import app.smallthings.email.legacy.controller.MessagingController
 import app.smallthings.email.legacy.controller.MessagingControllerWrapper
 import app.smallthings.email.legacy.fragment.ConfirmationDialogFragment
@@ -84,6 +83,7 @@ import app.smallthings.email.legacy.mailstore.LocalMessage
 import app.smallthings.email.compat.html.cleaner.ReaderEmptyBody
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
 import app.smallthings.email.legacy.provider.RawMessageProvider
+import app.smallthings.email.legacy.controller.UiDeleteRow
 import app.smallthings.email.legacy.activity.MessageHomeActivity
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
 import app.smallthings.email.android.R
@@ -124,14 +124,12 @@ import app.smallthings.email.core.preference.GeneralSettingsManager
 import app.smallthings.email.core.preference.interaction.InteractionSettings
 import app.smallthings.email.core.ui.theme.manager.ThemeManager
 import app.smallthings.email.feature.mail.message.export.MessageFileNameSuggester
-import app.smallthings.email.core.preference.interaction.ReaderReplyForwardMode
 import app.smallthings.email.feature.mail.message.reader.api.domain.ReplyAction
 import app.smallthings.email.feature.mail.message.reader.api.strategy.ReplyActionStrategy
 import app.smallthings.email.feature.mail.message.reader.api.ui.MessageReaderViewContract
 import app.smallthings.email.feature.mail.message.reader.api.ui.MessageReaderViewContract.Effect
 import app.smallthings.email.feature.mail.message.reader.api.ui.MessageReaderViewContract.Event
 import app.smallthings.email.feature.mail.message.reader.api.ui.bridge.MessageReaderBottomSheet
-import app.smallthings.email.legacy.logging.Log
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import org.openintents.openpgp.util.OpenPgpIntentStarter
@@ -202,6 +200,7 @@ class MessageViewFragment :
     private val fileNameSuggester: MessageFileNameSuggester by inject()
 
     private var pendingSpamConfirmation: Bundle? = null
+    private var pendingDeleteConfirmation: UiDeleteRow? = null
     private lateinit var fragmentListener: MessageViewFragmentListener
 
     private lateinit var account: LegacyAccount
@@ -211,7 +210,6 @@ class MessageViewFragment :
     private var pendingDocumentRequest: ReaderDocumentRequest? = null
     private val attachmentDownloads = Mutex()
     private var attachmentMetadataLoadFailed = false
-    private var isDeleteMenuItemDisabled: Boolean = false
     private var wasMessageMarkedAsOpened: Boolean = false
 
     private var isActive: Boolean = false
@@ -256,6 +254,10 @@ class MessageViewFragment :
             wasMessageMarkedAsOpened = savedInstanceState.getBoolean(STATE_WAS_MESSAGE_MARKED_AS_OPENED)
             isActive = savedInstanceState.getBoolean(STATE_IS_ACTIVE)
             pendingSpamConfirmation = savedInstanceState.getBundle(STATE_SPAM_CONFIRMATION)
+            if (savedInstanceState.containsKey(STATE_DELETE_ROW_ID)) {
+                val ref = MessageReference.parse(savedInstanceState.getString(STATE_DELETE_REFERENCE))
+                if (ref != null) pendingDeleteConfirmation = UiDeleteRow(ref, savedInstanceState.getLong(STATE_DELETE_ROW_ID))
+            }
             pendingDocumentRequest = savedInstanceState.getBundle(STATE_DOCUMENT_REQUEST)
                 ?.let(ReaderDocumentRequest::fromBundle)
         }
@@ -339,7 +341,6 @@ class MessageViewFragment :
         messageTopView.takeSelectedTheme = { info ->
             (parentFragment as? MessageViewContainerFragment)?.takeSelectedTheme(this, info, activity?.window?.decorView?.windowToken, account)
         }
-        rebindReaderActionMode(readerActionMode())
         messageTopView.onHeaderAction = ::onHeaderAction
         messageTopView.setReaderHeaderActionOwner(message)
         messageTopView.setShowAccountIndicator(showAccountIndicator)
@@ -364,10 +365,6 @@ class MessageViewFragment :
             }
         }
 
-        messageTopView.setOnToggleFlagClickListener {
-            if (messageTopView.isSelectedReader()) onToggleFlagged()
-        }
-
         messageTopView.setMessageHeaderClickListener(messageHeaderClickListener)
 
         messageTopView.setOnDownloadButtonClickListener {
@@ -385,14 +382,6 @@ class MessageViewFragment :
         refreshLoadingHeader(parent?.currentMessageList)
         prepareSwipeDocument()
         observeReaderSheets()
-        viewLifecycleOwner.lifecycleScope.launch {
-            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                generalSettingsManager.getConfigFlow()
-                    .map { it.interaction.readerReplyForwardMode }
-                    .distinctUntilChanged()
-                    .collect(::rebindReaderActionMode)
-            }
-        }
         completePendingDocument()
 
         val menuHost: MenuHost = requireActivity()
@@ -433,7 +422,7 @@ class MessageViewFragment :
             view.isClickable = false
             view.isLongClickable = false
             view.isFocusable = false
-            if (view.id != R.id.subject && view.id != R.id.flagged) view.isEnabled = false
+            if (view.id != R.id.subject) view.isEnabled = false
             if (view.id != R.id.subject) view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
 
@@ -454,7 +443,7 @@ class MessageViewFragment :
 
     private fun disablePendingHeaderControls(header: View) {
         if (pendingControls.isEmpty()) {
-            pendingControls = listOf(R.id.subject, R.id.flagged, R.id.participants_container)
+            pendingControls = listOf(R.id.subject, R.id.participants_container)
                 .map { PendingControl(header.findViewById(it)) }
         }
         pendingControls.forEach { it.disable() }
@@ -534,10 +523,6 @@ class MessageViewFragment :
         }
         cells.findViewById<TextView>(R.id.from).apply {
             visibility = if (fullscreen || text.isBlank()) View.GONE else View.VISIBLE
-        }
-        cells.findViewById<View>(R.id.flagged).apply {
-            isSelected = row.isStarred
-            visibility = if (row.isInOutbox) View.GONE else View.VISIBLE
         }
         cells.visibility = View.VISIBLE
         if (fullscreen && messageTopView.isSelectedReader()) bindSenderHeading()
@@ -1434,9 +1419,7 @@ class MessageViewFragment :
             messageTopView.onHeaderAction = null
             messageTopView.setReaderHeaderActionOwner(null)
         }
-        publishInlineComposeAvailability()
         retireReaderActionMenu()
-        presentedReaderActionMode = null
         colorMenuOwners.clear()
         preparedColorOwner = null
         retireAttachmentPresentation()
@@ -1576,6 +1559,10 @@ class MessageViewFragment :
         outState.putBoolean(STATE_WAS_MESSAGE_MARKED_AS_OPENED, wasMessageMarkedAsOpened)
         outState.putBoolean(STATE_IS_ACTIVE, isActive)
         outState.putBundle(STATE_SPAM_CONFIRMATION, pendingSpamConfirmation)
+        pendingDeleteConfirmation?.let {
+            outState.putString(STATE_DELETE_REFERENCE, it.reference.toIdentityString())
+            outState.putLong(STATE_DELETE_ROW_ID, it.databaseId)
+        }
         outState.putBundle(STATE_DOCUMENT_REQUEST, pendingDocumentRequest?.toBundle())
     }
 
@@ -1598,13 +1585,11 @@ class MessageViewFragment :
             retireAttachmentPresentation()
             clearSenderHeading()
             if (::messageTopView.isInitialized) messageTopView.pauseReaderPresentation()
-            publishInlineComposeAvailability()
         }
     }
 
     override fun onResume() {
         super.onResume()
-        rebindReaderActionMode(readerActionMode())
         onReaderSelected()
         messageCryptoPresenter.onResume()
     }
@@ -1615,7 +1600,6 @@ class MessageViewFragment :
         retireAttachmentPresentation()
         clearSenderHeading()
         if (::messageTopView.isInitialized) messageTopView.pauseReaderPresentation()
-        publishInlineComposeAvailability()
         super.onPause()
     }
 
@@ -1674,7 +1658,14 @@ class MessageViewFragment :
         menu.findItem(R.id.delete).apply {
             isVisible = usesFullscreenReaderToolbar() || generalSettingsManager.getConfig()
                 .display.visualSettings.isMessageViewDeleteActionVisible
-            isEnabled = message != null && !isDeleteMenuItemDisabled
+            isEnabled = message != null
+        }
+
+        menu.findItem(R.id.reader_toggle_star).apply {
+            isVisible = message != null && !isOutbox
+            val starred = message?.isSet(Flag.FLAGGED) == true
+            setTitle(if (starred) R.string.unflag_action else R.string.flag_action)
+            setIcon(if (starred) R.drawable.ic_star_filled else R.drawable.ic_star)
         }
 
         val showToggleUnread = message != null && !isOutbox
@@ -1759,32 +1750,9 @@ class MessageViewFragment :
     }
 
     private var readerActionMenu: NativeReaderMenu? = null
-    private var presentedReaderActionMode: ReaderReplyForwardMode? = null
-
-    private fun rebindReaderActionMode(mode: ReaderReplyForwardMode) {
-        if (presentedReaderActionMode == mode) return
-        retireReaderActionMenu()
-        presentedReaderActionMode = mode
-        messageTopView.setReaderActionMode(mode)
-    }
-
-    private fun readerActionMode(): ReaderReplyForwardMode =
-        generalSettingsManager.getConfig().interaction.readerReplyForwardMode
-
     private fun ownsHeaderAction(owner: LocalMessage, anchor: View): Boolean =
         (parentFragment as? MessageViewContainerFragment)?.stableReaderActionEpoch(this) != null &&
             messageTopView.isSelectedReader() && message === owner && anchor.isAttachedToWindow && anchor.isShown && anchor.isEnabled && anchor.windowToken === view?.windowToken
-
-    internal fun inlineComposeAccountId(): AccountId? {
-        val owner = message ?: return null
-        val button = view?.findViewById<View>(R.id.reader_header_compose) ?: return null
-        if (!ownsHeaderAction(owner, button) || owner.isSet(Flag.DELETED)) return null
-        return owner.accountId
-    }
-
-    private fun publishInlineComposeAvailability() {
-        (activity as? MessageHomeActivity)?.refreshSplitComposeActions()
-    }
 
     private fun headerEntries(actionId: Int): List<NativeReaderMenu.Entry> = when (actionId) {
         R.id.reader_header_reply -> NativeReaderMenu.replyEntries(
@@ -1795,37 +1763,26 @@ class MessageViewFragment :
         else -> emptyList()
     }
 
-    private fun onHeaderAction(owner: LocalMessage, anchor: View, isLongPress: Boolean) {
+    private fun onHeaderAction(owner: LocalMessage, anchor: View) {
         if (!ownsHeaderAction(owner, anchor)) return
         retireReaderActionMenu()
-        if (anchor.id == R.id.reader_header_compose) {
-            if (!isLongPress) dispatchReaderAction { MessageActions.actionCompose(requireActivity(), account.id) }
-            return
-        }
-
-        val mode = readerActionMode()
-        if (presentedReaderActionMode != mode) return
         val entries = headerEntries(anchor.id)
-        if (mode == ReaderReplyForwardMode.TapPrimaryHoldAlternate) {
-            entries.getOrNull(if (isLongPress) 1 else 0)?.let { runReaderMessageAction(it.id) }
-            return
-        }
-        if (isLongPress || entries.isEmpty()) return
-
         val revision = actionRowRevision
-        lateinit var popup: NativeReaderMenu
-        popup = NativeReaderMenu(anchor, entries) { action ->
+        var popup: NativeReaderMenu? = null
+        popup = NativeReaderMenu.choose(anchor, entries) { action ->
             if (readerActionMenu === popup) {
                 readerActionMenu = null
                 if (revision == actionRowRevision && ownsHeaderAction(owner, anchor) &&
-                    readerActionMode() == ReaderReplyForwardMode.Menu && headerEntries(anchor.id).any { it.id == action }
+                    headerEntries(anchor.id).any { it.id == action }
                 ) {
                     runReaderMessageAction(action)
                 }
             }
         }
-        readerActionMenu = popup
-        popup.show()
+        if (popup != null) {
+            readerActionMenu = popup
+            popup.show()
+        }
     }
 
     internal fun retireReaderActionMenu() {
@@ -1847,6 +1804,7 @@ class MessageViewFragment :
         if (message == null) return false
 
         when (item.itemId) {
+            R.id.reader_toggle_star -> onToggleFlagged()
             R.id.delete -> onDelete()
             R.id.edit_as_new_message -> onEditAsNewMessage()
             R.id.share -> onSendAlternate()
@@ -1989,7 +1947,6 @@ class MessageViewFragment :
         messageTopView.messageHeaderView.setSenderInToolbar(fullscreen)
         messageTopView.setHeaders(message, account, showStar)
         messageTopView.setReaderHeaderActionOwner(message)
-        publishInlineComposeAvailability()
         bindSenderHeading()
 
         if (account.isOpenPgpProviderConfigured()) {
@@ -2008,7 +1965,8 @@ class MessageViewFragment :
     private val messageHeaderClickListener = object : MessageHeaderClickListener {
         override fun onParticipantsContainerClick() {
             if (message == null || !messageTopView.isSelectedReader()) return
-            val messageDetailsFragment = MessageDetailsFragment.create(messageReference)
+            val messageDetailsFragment = MessageDetailsFragment.create(messageReference,
+                smallthingz.ui.components.NativeDialogEdge.fromTrigger(messageTopView.messageHeaderView))
             messageDetailsFragment.cryptoResult = messageCryptoPresenter.cryptoResultAnnotation
             messageDetailsFragment.show(parentFragmentManager, "message_details")
         }
@@ -2058,9 +2016,10 @@ class MessageViewFragment :
             interactionSettings.isConfirmDeleteStarred &&
             message.isSet(Flag.FLAGGED)
         ) {
+            pendingDeleteConfirmation = UiDeleteRow(messageReference, message.databaseId)
             showDialog(R.id.dialog_confirm_delete)
         } else {
-            delete()
+            delete(UiDeleteRow(messageReference, message.databaseId))
         }
     }
 
@@ -2146,28 +2105,30 @@ class MessageViewFragment :
         return messageTopView.renderPlainFormat
     }
 
-    private fun delete() {
+    private fun delete(row: UiDeleteRow) {
+        if (row.reference != messageReference || row.databaseId != message?.databaseId) return
         if (isOutbox) {
             val reference = messageReference
             performOutboxDeleteIfAvailable(outboxActionsController, listOf(reference)) {
-                if (reference == messageReference) deleteConfirmedMessage()
+                if (reference == messageReference) deleteConfirmedMessage(row)
             }
         } else {
-            deleteConfirmedMessage()
+            deleteConfirmedMessage(row)
         }
     }
 
-    private fun deleteConfirmedMessage() {
-        disableDeleteMenuItem()
-
-        fragmentListener.performNavigationAfterMessageRemoval()
-
-        messagingController.deleteMessage(messageReference)
-    }
-
-    private fun disableDeleteMenuItem() {
-        isDeleteMenuItemDisabled = true
-        invalidateMenu()
+    private fun deleteConfirmedMessage(row: UiDeleteRow) {
+        val host = activity as? MessageHomeActivity ?: return
+        if (messageReference != row.reference || message?.databaseId != row.databaseId) return
+        val pane = parentFragment as? MessageViewContainerFragment
+        val navigation = pane?.stableReaderActionEpoch(this)
+        host.stageUiDeletion(listOf(row), threaded = false) {
+            if (pane != null && navigation != null && pane.stableReaderActionEpoch(this) == navigation &&
+                messageReference == row.reference && row.matchesDeleteNavigationSource(message, pane.currentReaderRow(row.reference))
+            ) {
+                fragmentListener.performNavigationAfterMessageRemoval()
+            }
+        }
     }
 
     private fun onRefile(destinationFolderId: Long?) {
@@ -2539,7 +2500,10 @@ class MessageViewFragment :
 
     override fun doPositiveClick(dialogId: Int) {
         if (dialogId == R.id.dialog_confirm_delete) {
-            delete()
+            val row = pendingDeleteConfirmation ?: return
+            pendingDeleteConfirmation = null
+            if (!isActive || view == null || !isResumed) return
+            delete(row)
         } else if (dialogId == R.id.dialog_confirm_spam) {
             val request = pendingSpamConfirmation ?: return
             pendingSpamConfirmation = null
@@ -2652,7 +2616,6 @@ class MessageViewFragment :
             preparePressedLayout()
         }
         bindSenderHeading()
-        publishInlineComposeAvailability()
         markMessageAsOpened()
         if (bodyPresented || emptyWindowPresented) parent.prepareNextInFolder(messageReference)
     }
@@ -2755,7 +2718,6 @@ class MessageViewFragment :
         remainderDownloadPending = false
         message = null
         messageTopView.setReaderHeaderActionOwner(null)
-        publishInlineComposeAvailability()
         retireReaderActionMenu()
         if (!keepHeader) clearSenderHeading()
         pendingPlainTextBody = null
@@ -2993,6 +2955,8 @@ class MessageViewFragment :
 
         private const val STATE_WAS_MESSAGE_MARKED_AS_OPENED = "wasMessageMarkedAsOpened"
         private const val STATE_IS_ACTIVE = "isActive"
+        private const val STATE_DELETE_ROW_ID = "deleteRowId"
+        private const val STATE_DELETE_REFERENCE = "deleteReference"
         private const val STATE_SPAM_CONFIRMATION = "spamConfirmation"
         private const val SPAM_DESTINATION = "destinationFolderId"
         private const val STATE_DOCUMENT_REQUEST = "documentRequest"
@@ -3035,4 +2999,10 @@ internal class ReaderToggleIcons(private val context: Context) {
             ContextCompat.getDrawable(context, id)
         }
     }
+}
+
+/** A failed body load can clear the envelope after Delete has already validated the original row. */
+internal fun UiDeleteRow.matchesDeleteNavigationSource(envelope: LocalMessage?, indexed: MessageListItem?): Boolean {
+    if (envelope != null) return envelope.databaseId == databaseId && envelope.makeMessageReference() == reference
+    return indexed != null && indexed.databaseId == databaseId && indexed.messageReference == reference
 }

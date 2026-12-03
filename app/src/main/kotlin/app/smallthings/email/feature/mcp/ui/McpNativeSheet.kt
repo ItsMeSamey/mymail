@@ -1,5 +1,7 @@
 package app.smallthings.email.feature.mcp.ui
 
+import app.smallthings.email.core.ui.theme.api.hasReverbActionFooter
+
 import android.content.Context
 import android.os.Build
 import android.view.KeyEvent
@@ -13,9 +15,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import app.smallthings.email.core.ui.theme.api.reverbActionSheet
 import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
-import app.smallthings.email.core.ui.theme.api.nativeSheetCloseIcon
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import app.smallthings.email.android.R
 import smallthingz.ui.components.NativeButtonInputPolicy
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.input.phase.NativeClickPhaseHost
@@ -49,7 +49,6 @@ internal class McpNativeSheet(private val anchor: View, title: String, onDismiss
         environment.appearance.actionSheetStyle(environment.textDensity, environment.fontResolver, environment.colors),
         title,
         { if (!closed) onDismiss() },
-        anchor.context.nativeSheetCloseIcon(anchor.context.getString(R.string.mcp_close)),
     )
     val context: Context get() = dialog.context
     val body = column()
@@ -61,7 +60,9 @@ internal class McpNativeSheet(private val anchor: View, title: String, onDismiss
         clipChildren = false
         clipToPadding = false
     }
-    fun row() = LinearLayout(context).apply {
+    fun row(): LinearLayout = object : LinearLayout(context), smallthingz.ui.components.NativeActionFooter {
+        override val isActionFooter: Boolean get() = hasReverbActionFooter()
+    }.apply {
         orientation = LinearLayout.HORIZONTAL
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         clipChildren = false

@@ -13,9 +13,7 @@ import com.mikepenz.fastadapter.items.AbstractItem
 internal class ParticipantItem(
     private val contactPictureLoader: ContactPictureLoader,
     private val showContactsPicture: Boolean,
-    private val alwaysHideAddContactsButton: Boolean,
     val participant: Participant,
-    val composeOnCard: Boolean = false,
 ) : AbstractItem<ParticipantItem.ViewHolder>() {
     override val type: Int = R.id.message_details_participant
     override val layoutRes = R.layout.message_details_participant_item
@@ -23,9 +21,8 @@ internal class ParticipantItem(
     override fun getViewHolder(v: View) = ViewHolder(v)
 
     class ViewHolder(view: View) : FastAdapter.ViewHolder<ParticipantItem>(view) {
-        val menuAddContact: View = view.findViewById(R.id.menu_add_contact)
+        val menuAddContact: android.widget.ImageView = view.findViewById(R.id.menu_add_contact)
         val menuOverflow: View = view.findViewById(R.id.menu_overflow)
-        val composeToSender: View = view.findViewById(R.id.compose_to)
 
         private val contactPicture: NativeContactAvatarView = view.findViewById(R.id.contact_picture)
         private val name = view.findViewById<TextView>(R.id.name)
@@ -48,8 +45,12 @@ internal class ParticipantItem(
             }
             email.text = participant.emailAddress
 
-            composeToSender.isVisible = item.composeOnCard
-            menuAddContact.isVisible = !item.alwaysHideAddContactsButton && !participant.isInContacts
+            val known = participant.contactLookupUri != null
+            menuAddContact.setImageResource(if (known) R.drawable.ic_person else R.drawable.ic_person_add)
+            menuAddContact.contentDescription = itemView.context.getString(
+                if (known) R.string.action_view_contact else R.string.action_add_to_contacts,
+            )
+            TooltipCompat.setTooltipText(menuAddContact, menuAddContact.contentDescription)
 
             if (item.showContactsPicture) {
                 contactPicture.isVisible = true

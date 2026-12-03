@@ -1972,18 +1972,21 @@ class MessagingController internal constructor(
      * Attempts eligible deliveries and resumes local filing for accepted messages.
      */
     @VisibleForTesting
-    fun sendPendingMessagesSynchronous(accountId: AccountId) {
+    fun sendPendingMessagesSynchronous(accountId: AccountId) = sendPendingMessagesSynchronous(accountId, null)
+
+    private fun sendPendingMessagesSynchronous(accountId: AccountId, deferred: List<DeferredOutboxAttempt>?) {
         var lastFailure: Exception? = null
         var completeScan = false
         try {
             val localStore = localStoreProvider.getInstance(accountId)
-            val outboxFolderId = outboxFolderManager.getOutboxFolderIdSync(accountId, true)
+            val outboxFolderId = outboxFolderManager.getOutboxFolderIdSync(accountId, createIfMissing = deferred == null)
             val localFolder = localStore.getFolder(outboxFolderId)
             if (!localFolder.exists()) return
             localFolder.open()
 
             // The general message list tolerates partial cursor failures. A send scan must know it was complete.
-            val messageIds = localStore.outboxStateRepository.getOutboxMessageIds(outboxFolderId)
+            val deferredRows = deferred?.filter { it.row.reference.folderId == outboxFolderId }?.associateBy { it.row.databaseId }
+            val messageIds = deferredRows?.keys?.toList() ?: localStore.outboxStateRepository.getOutboxMessageIds(outboxFolderId)
             for (listener in listeners) {
                 listener.synchronizeMailboxProgress(accountId, outboxFolderId, 0, messageIds.size)
             }
@@ -1992,15 +1995,17 @@ class MessagingController internal constructor(
                 add(FetchProfile.Item.BODY)
             }
             val backend by lazy { getBackend(accountId) }
-            var inspectedAllMessages = true
+            var inspectedAllMessages = deferred == null
             for ((index, messageId) in messageIds.withIndex()) {
                 val owner = accountId to messageId
-                if (!reserveOutboxRows(listOf(owner))) {
+                val attempt = deferredRows?.get(messageId)
+                if (!reserveForDelivery(owner, attempt)) {
                     inspectedAllMessages = false
                     continue
                 }
                 try {
                     val message = localFolder.getMessage(messageId) ?: continue
+                    if (attempt != null && (attempt.row.reference.uid != message.uid || message.isSet(Flag.DELETED))) continue
                     if (message.isSet(Flag.DELETED)) {
                         message.destroy()
                     } else {
@@ -2257,6 +2262,24 @@ class MessagingController internal constructor(
         outboxRowOwners.addAll(owners)
         true
     }
+
+    private class DeferredOutboxAttempt(val row: UiDeleteRow) {
+        var missed = false
+    }
+
+    private fun reserveForDelivery(owner: Pair<AccountId, Long>, deferred: DeferredOutboxAttempt?): Boolean =
+        synchronized(outboxRowOwners) {
+            if (deferred != null && pendingUiDeleteSends[owner] !== deferred) return@synchronized false
+            val held = heldUiDeleteSends[owner]
+            if (held != null) {
+                if (deferred == null || deferred.row == held.row) held.missed = true
+                pendingUiDeleteSends.remove(owner)
+                return@synchronized false
+            }
+            val reserved = reserveOutboxRows(listOf(owner))
+            if (reserved) pendingUiDeleteSends.remove(owner)
+            reserved
+        }
 
     private fun releaseOutboxRows(owners: List<Pair<AccountId, Long>>) {
         synchronized(outboxRowOwners) { outboxRowOwners.removeAll(owners.toSet()) }
@@ -2776,6 +2799,120 @@ class MessagingController internal constructor(
         return messagesInThreads
     }
 
+    /** Prepare a reversible UI projection. Only a later commit may change mail or enqueue a provider operation. */
+    internal fun prepareUiDeletion(selected: List<UiDeleteRow>, threaded: Boolean): UiMessageDeletion {
+        val targets = linkedMapOf<UiDeleteGroup, MutableSet<UiDeleteRow>>()
+        for ((accountId, rows) in selected.distinct().groupBy { it.reference.accountId }) {
+            val account = accountManager.findById(accountId) ?: error("Account unavailable")
+            val store = localStoreProvider.getInstance(accountId)
+            store.database.execute(false) {
+                for ((folderId, folderRows) in rows.groupBy { it.reference.folderId }) {
+                    val folder = store.getFolder(folderId)
+                    val originals = folderRows.map { row ->
+                        checkNotNull(folder.getMessage(row.databaseId)?.takeIf {
+                            it.uid == row.reference.uid && !it.isSet(Flag.DELETED)
+                        }) { "Selected message changed" }
+                    }
+                    val members = if (threaded) collectMessagesInThreads(accountId, originals) else originals
+                    for (message in members.filterNot { it.isSet(Flag.DELETED) }) {
+                        val ref = message.makeMessageReference()
+                        val group = UiDeleteGroup(accountId, ref.folderId, message.folder.type == FolderType.OUTBOX,
+                            uiDeletePolicy(account, ref.folderId))
+                        targets.getOrPut(group) { linkedSetOf() }.add(UiDeleteRow(ref, message.databaseId))
+                    }
+                }
+            }
+        }
+        check(targets.isNotEmpty()) { "No current messages selected" }
+        val visibility = targets.mapValues { (group, rows) ->
+            rows.mapTo(mutableSetOf()) { it.databaseId to group.folderId }
+        }
+        val outbox = targets.filterKeys { it.outbox }.values.flatten().associateBy { it.reference.accountId to it.databaseId }
+        synchronized(outboxRowOwners) {
+            check(reserveOutboxRows(outbox.keys.toList())) { "Outbox delivery already active" }
+            outbox.forEach { (owner, row) -> heldUiDeleteSends[owner] = DeferredOutboxAttempt(row) }
+        }
+        val releases = mutableListOf<() -> Unit>()
+        return UiMessageDeletion(targets.values.flatten().toSet(), outbox.isNotEmpty(), release = {
+            try {
+                releaseUiDeleteOutbox(outbox)
+            } finally {
+                for (release in releases) {
+                    try {
+                        release()
+                    } catch (e: Exception) {
+                        // Keys have been removed. Other folders must also release their visibility leases.
+                        logger.warn(TAG, e) { "Unable to notify message list after releasing staged deletion" }
+                    }
+                }
+            }
+        }, projection = {
+            for ((group, keys) in visibility) {
+                releases += MessageListCache.getCache(group.accountId).hideRowsForMove(keys)
+            }
+        }, commit = { selectedRows, done ->
+            val selectedTargets = targets.mapValues { (_, rows) -> rows.filter(selectedRows::contains) }
+                .filterValues { it.isNotEmpty() }
+            putBackground("deleteAfterUndo", null) {
+                var failed = 0
+                for ((accountId, accountGroups) in selectedTargets.entries.groupBy { it.key.accountId }) {
+                    val expected = accountGroups.sumOf { it.value.size }
+                    val deleted = try {
+                        checkNotNull(accountManager.findById(accountId)) { "Account unavailable" }
+                        runLocalMessageTransaction(accountId) {
+                            val store = localStoreProvider.getInstance(accountId)
+                            accountGroups.sumOf { (group, rows) ->
+                                val folder = store.getFolder(group.folderId)
+                                val live = rows.mapNotNull { row ->
+                                    folder.getMessage(row.databaseId)?.takeIf {
+                                        it.uid == row.reference.uid && !it.isSet(Flag.DELETED)
+                                    }
+                                }
+                                if (live.isNotEmpty()) {
+                                    deleteReservedMessages(accountId, group.folderId, live, false, null, group.policy)
+                                }
+                                live.size
+                            }
+                        }
+                    } catch (e: Exception) {
+                        logger.warn(TAG, e) { "Unable to complete staged message deletion" }
+                        0
+                    }
+                    failed += expected - deleted
+                }
+                done(failed)
+            }
+        })
+    }
+
+    private fun releaseUiDeleteOutbox(rows: Map<Pair<AccountId, Long>, UiDeleteRow>) {
+        val missed = synchronized(outboxRowOwners) {
+            val attempts = rows.keys.mapNotNull { owner ->
+                heldUiDeleteSends.remove(owner)?.takeIf { it.missed }?.also { pendingUiDeleteSends[owner] = it }
+            }
+            releaseOutboxRows(rows.keys.toList())
+            attempts
+        }
+        for ((accountId, pending) in missed.groupBy { it.row.reference.accountId }) {
+            putBackground("resumeDeferredOutboxRows", null) {
+                try {
+                    if (accountManager.findById(accountId) != null) sendPendingMessagesSynchronous(accountId, pending)
+                } finally {
+                    synchronized(outboxRowOwners) {
+                        pending.forEach { pendingUiDeleteSends.remove(accountId to it.row.databaseId, it) }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun uiDeletePolicy(account: LegacyAccount, folderId: Long,
+        immediate: Boolean = localDeleteOperationDecider.isDeleteImmediately(account.id, folderId),
+    ) = UiDeletePolicy(
+        account.trashFolderId, account.spamFolderId, account.deletePolicy, account.expungePolicy,
+        account.isMarkMessageAsReadOnDelete, immediate,
+    )
+
     fun deleteMessage(message: MessageReference) {
         deleteMessages(listOf(message), false)
     }
@@ -2809,7 +2946,7 @@ class MessagingController internal constructor(
 
     private fun deleteReservedMessages(
         accountId: AccountId, folderId: Long, messages: List<LocalMessage>,
-        skipTrashFolder: Boolean, explicitFolderAction: LegacyAccount?,
+        skipTrashFolder: Boolean, explicitFolderAction: LegacyAccount?, stagedPolicy: UiDeletePolicy? = null,
     ): Map<Long, Long> {
         try {
             val localOnlyMessages = ArrayList<LocalMessage>()
@@ -2840,7 +2977,7 @@ class MessagingController internal constructor(
             var uidMap: HashMap<String?, String?>? = null
             val account = accountManager.findById(accountId)
             if (account == null) {
-                check(explicitFolderAction == null) { "Account unavailable" }
+                check(explicitFolderAction == null && stagedPolicy == null) { "Account unavailable" }
                 logger.warn(TAG) { "Account not found $accountId" }
                 return emptyMap()
             }
@@ -2848,6 +2985,11 @@ class MessagingController internal constructor(
             val doNotMoveToTrashFolder = skipTrashFolder ||
                 localDeleteOperationDecider.isDeleteImmediately(accountId, folderId)
 
+            if (stagedPolicy != null) {
+                check(uiDeletePolicy(account, folderId, doNotMoveToTrashFolder) == stagedPolicy) {
+                    "Delete policy changed"
+                }
+            }
             explicitFolderAction?.let { expected ->
                 check(account.trashFolderId == expected.trashFolderId && account.spamFolderId == expected.spamFolderId &&
                     account.deletePolicy == expected.deletePolicy && account.expungePolicy == expected.expungePolicy) { "Delete policy changed" }
@@ -3678,5 +3820,8 @@ class MessagingController internal constructor(
         // The UI, work scheduling, and Binder service run in the app process. A replacement controller
         // in that process shares these owners until the old controller has actually finished its attempt.
         private val outboxRowOwners = mutableSetOf<Pair<AccountId, Long>>()
+        // A deferred pass belongs to the exact row that an existing send pass tried to claim.
+        private val heldUiDeleteSends = mutableMapOf<Pair<AccountId, Long>, DeferredOutboxAttempt>()
+        private val pendingUiDeleteSends = mutableMapOf<Pair<AccountId, Long>, DeferredOutboxAttempt>()
     }
 }

@@ -46,7 +46,6 @@ import app.smallthings.email.legacy.ui.messageview.RecipientNamesView;
 import app.smallthings.email.legacy.ui.messageview.ReaderHeaderNames;
 import android.widget.TextView;
 import app.smallthings.email.core.android.account.LegacyAccount;
-import app.smallthings.email.core.common.mail.Flag;
 import app.smallthings.email.core.preference.display.visualSettings.message.list.DisplayMessageListSettings;
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListDateTimeFormat;
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListPreferencesManager;
@@ -67,7 +66,6 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
 
     private NativeReaderAccountBadge accountNameView;
     private BottomBaselineTextView subjectView;
-    private ImageView starView;
     private NativeContactAvatarView contactPictureView;
     private TextView fromView;
     private TextView fromAddressView;
@@ -107,7 +105,6 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
         super.onFinishInflate();
 
         subjectView = findViewById(R.id.subject);
-        starView = findViewById(R.id.flagged);
         contactPictureView = findViewById(R.id.contact_picture);
         fromView = findViewById(R.id.from);
         fromAddressView = findViewById(R.id.reader_sender_address);
@@ -195,10 +192,6 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
         return getResources().getString(R.string.copy_subject_to_clipboard);
     }
 
-    public void setOnFlagListener(OnClickListener listener) {
-        starView.setOnClickListener(listener);
-    }
-
     public void setActionGestureOwner(Supplier<BooleanSupplier> actionGestureOwner) {
         this.actionGestureOwner = actionGestureOwner;
     }
@@ -274,15 +267,6 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
             extractor.format(recipients, account, false)
         ));
 
-        if (showStar) {
-            starView.setVisibility(View.VISIBLE);
-            boolean starred = message.isSet(Flag.FLAGGED);
-            starView.setSelected(starred);
-            starView.setContentDescription(getContext().getString(starred ? R.string.unflag_action : R.string.flag_action));
-        } else {
-            starView.setVisibility(View.GONE);
-        }
-
         if (message.getSentDate() != null) {
             dateView.setVisibility(View.VISIBLE);
             dateView.setText(
@@ -340,7 +324,7 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
         senderInToolbar = enabled;
         this.<NativeReaderParticipantsLayout>findViewById(R.id.participants_container).setFullscreenMetadata(enabled);
         fromView.setVisibility(enabled ? View.GONE : View.VISIBLE);
-        fromAddressView.setVisibility(!enabled && fromAddressView.length() > 0 ? View.VISIBLE : View.GONE);
+        fromAddressView.setVisibility(fromAddressView.length() > 0 ? View.VISIBLE : View.GONE);
         View participants = findViewById(R.id.participants_container);
         participants.setClickable(!enabled);
         participants.setFocusable(!enabled);
@@ -386,7 +370,7 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
         }
         String subtitle = mailbox;
         fromAddressView.setText(subtitle);
-        fromAddressView.setVisibility(!senderInToolbar && !subtitle.isEmpty() ? View.VISIBLE : View.GONE);
+        fromAddressView.setVisibility(!subtitle.isEmpty() ? View.VISIBLE : View.GONE);
         if (!android.text.TextUtils.equals(fromView.getText(), sender)) fromView.setText(sender);
         if (senderHeading != null) senderHeading.bindSender(sender, subtitle);
     }

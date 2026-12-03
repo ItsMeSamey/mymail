@@ -1,5 +1,7 @@
 package app.smallthings.email.compat.feature.settings.import.ui
 
+import app.smallthings.email.core.ui.theme.api.hasReverbActionFooter
+
 import android.app.Activity
 import android.app.Dialog
 import android.content.Context
@@ -22,7 +24,6 @@ import androidx.lifecycle.ViewModelProvider
 import app.smallthings.email.android.R
 import app.smallthings.email.core.ui.theme.api.reverbActionSheet
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import app.smallthings.email.core.ui.theme.api.nativeSheetCloseIcon
 import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
 import smallthingz.ui.components.NativeActionSheet
 import smallthingz.ui.components.NativeButtonTouchTarget
@@ -82,7 +83,6 @@ class PasswordPromptDialogFragment : DialogFragment() {
         dialog = reverbActionSheet(anchor,
             appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
             accountName, onDismiss = ::dismissOwnedSheet,
-            closeIcon = requireContext().nativeSheetCloseIcon(getString(BaseR.string.cancel_action)),
         )
         sheet = dialog
         val context = dialog.context
@@ -341,7 +341,8 @@ internal class PasswordPromptDraft : ViewModel() {
     var outgoingVisible = false
 }
 
-private class PasswordInteropFrame(context: Context) : FrameLayout(context), NativeAndroidInteropHost {
+private class PasswordInteropFrame(context: Context) : FrameLayout(context), smallthingz.ui.components.NativeActionFooter, NativeAndroidInteropHost {
+    override val isActionFooter: Boolean get() = hasReverbActionFooter()
     override val nativeInteropRequests = NativeAndroidInteropRequests()
     override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
         nativeInteropRequests.request(disallowIntercept)

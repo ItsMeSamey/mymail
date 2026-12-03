@@ -277,7 +277,7 @@ class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
         val interaction = get<InteractionSettingsPreferenceManager>().getConfig()
         assertThat(interaction.messageViewPostMarkAsUnreadNavigation)
             .isEqualTo(PostMarkAsUnreadNavigation.StayOnCurrentMessage)
-        assertThat(interaction.readerReplyForwardMode).isEqualTo(ReaderReplyForwardMode.TapPrimaryHoldAlternate)
+        assertThat(interaction.readerReplyForwardMode).isEqualTo(ReaderReplyForwardMode.Menu)
         val privacy = get<PrivacySettingsPreferenceManager>().getConfig()
         val notifications = get<NotificationPreferenceManager>().getConfig()
         assertThat(privacy.isIncognitoKeyboardEnabled).isTrue()

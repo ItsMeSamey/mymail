@@ -1,7 +1,6 @@
 package app.smallthings.email.legacy.fragment
 
 import app.smallthings.email.core.ui.dialog.NativeSheetInteropFrame
-import android.content.Context
 import android.content.DialogInterface
 import android.os.Handler
 import android.os.Looper
@@ -10,7 +9,6 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import app.smallthings.email.core.ui.theme.api.reverbActionSheet
 import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
-import app.smallthings.email.core.ui.theme.api.nativeSheetCloseIcon
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
@@ -18,7 +16,6 @@ import java.util.concurrent.atomic.AtomicInteger
 import smallthingz.ui.components.NativeActionSheet
 import smallthingz.ui.components.NativeDeterminateLinearProgress
 import smallthingz.ui.components.NativeMaterialButtonView
-import smallthingz.ui.components.NativeStandardIconButtonView
 import smallthingz.ui.geometry.Size
 import smallthingz.ui.input.phase.NativeAndroidInteropNode
 import smallthingz.ui.text.NativeTypographyRole
@@ -37,6 +34,7 @@ class NativeLegacyDialogSheet private constructor(
     private val unit: String?,
     private val onButton: ButtonAction?,
     private val onCancel: Runnable,
+    entryEdge: smallthingz.ui.components.NativeDialogEdge = smallthingz.ui.components.NativeDialogEdge.BOTTOM,
 ) : AutoCloseable {
     fun interface ButtonAction {
         fun onClick(which: Int)
@@ -49,12 +47,10 @@ class NativeLegacyDialogSheet private constructor(
     private var buttonInterrupted = false
     private var ownerResumed = false
     private var inputReady = false
-    private val closeIcon = anchor.context.nativeSheetCloseIcon()
-    private val closeGlyph = closeIcon.view
     private var ownedSheet: NativeActionSheet? = null
     val dialog = reverbActionSheet(
         anchor, ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
-        title.orEmpty(), { finishDismissal(null) }, closeIcon,
+        title.orEmpty(), { finishDismissal(null) }, entryEdge = entryEdge,
     ).also { ownedSheet = it }
     private val context = dialog.context
     private val main = Handler(Looper.getMainLooper())
@@ -87,8 +83,12 @@ class NativeLegacyDialogSheet private constructor(
         if (cancelLabel != null) add(NativeMaterialButtonView(
             context, if (destructiveButton == DialogInterface.BUTTON_NEGATIVE) ui.appearance.buttons.destructive
                 else ui.appearance.buttons.neutralText, ui.textDensity, ui.fontResolver,
-            onClick = { requestButton(if (confirmLabel == null) DialogInterface.BUTTON_NEUTRAL
-                else DialogInterface.BUTTON_NEGATIVE) },
+            onClick = {
+                if (maximum != null) {
+                    if (interactiveWindow()) dialog.requestAnimatedDismiss()
+                } else requestButton(if (confirmLabel == null) DialogInterface.BUTTON_NEUTRAL
+                    else DialogInterface.BUTTON_NEGATIVE)
+            },
         ))
         if (confirmLabel != null) add(NativeMaterialButtonView(
             context, if (destructiveButton == DialogInterface.BUTTON_POSITIVE) ui.appearance.buttons.destructive
@@ -159,11 +159,7 @@ class NativeLegacyDialogSheet private constructor(
             button.bind(if (index == 0 && cancelLabel != null) cancelLabel else confirmLabel.orEmpty(),
                 true, ui.colors.buttonPalette)
         }
-        // This fragment also checks foreground input admission before starting a title dismissal.
-        val close = (closeGlyph.parent?.parent as? NativeStandardIconButtonView)
-            ?: error("Native sheet close target missing")
-        close.bindAction(ui.textDensity.density, context.getString(android.R.string.cancel),
-            true, ui.colors.onSurface, ::requestDirectCancellation)
+
     }
 
     private fun bindProgress() {
@@ -191,12 +187,6 @@ class NativeLegacyDialogSheet private constructor(
         if (exiting) buttonInterrupted = true
         dialog.contentContext.inputRoot.cancelPointerInput()
         buttons.forEach(NativeMaterialButtonView::cancelInput)
-        (closeGlyph.parent?.parent as? NativeStandardIconButtonView)?.cancelInput()
-    }
-
-    private fun requestDirectCancellation() {
-        if (!interactiveWindow() || !closeGlyph.isShown || closeGlyph.windowVisibility != View.VISIBLE) return
-        dialog.requestAnimatedDismiss()
     }
 
     private fun requestButton(which: Int) {
@@ -234,7 +224,6 @@ class NativeLegacyDialogSheet private constructor(
         buttons.forEach(NativeMaterialButtonView::close)
     }
 
-
     companion object {
         @JvmStatic
         fun confirmation(anchor: View, title: String?, message: String?, confirmLabel: String?,
@@ -242,21 +231,27 @@ class NativeLegacyDialogSheet private constructor(
             confirmation(anchor, title, message, confirmLabel, cancelLabel, false, onButton, onCancel)
 
         @JvmStatic
+        @JvmOverloads
         fun confirmation(anchor: View, title: String?, message: String?, confirmLabel: String?,
-            cancelLabel: String, destructive: Boolean, onButton: ButtonAction, onCancel: Runnable): NativeLegacyDialogSheet =
-            confirmation(anchor, title, message, confirmLabel, cancelLabel,
-                if (destructive) DialogInterface.BUTTON_POSITIVE else null, onButton, onCancel)
+            cancelLabel: String, destructive: Boolean, onButton: ButtonAction, onCancel: Runnable,
+            entryEdge: smallthingz.ui.components.NativeDialogEdge = smallthingz.ui.components.NativeDialogEdge.BOTTOM,
+        ): NativeLegacyDialogSheet = NativeLegacyDialogSheet(anchor, title, message, confirmLabel, cancelLabel,
+            if (destructive) DialogInterface.BUTTON_POSITIVE else null, null, null, onButton, onCancel, entryEdge)
 
         @JvmStatic
+        @JvmOverloads
         fun confirmation(anchor: View, title: String?, message: String?, confirmLabel: String?,
-            cancelLabel: String, destructiveButton: Int?, onButton: ButtonAction, onCancel: Runnable): NativeLegacyDialogSheet =
+            cancelLabel: String, destructiveButton: Int?, onButton: ButtonAction, onCancel: Runnable,
+            entryEdge: smallthingz.ui.components.NativeDialogEdge = smallthingz.ui.components.NativeDialogEdge.BOTTOM,
+        ): NativeLegacyDialogSheet =
             NativeLegacyDialogSheet(anchor, title, message, confirmLabel, cancelLabel, destructiveButton,
-                null, null, onButton, onCancel)
+                null, null, onButton, onCancel, entryEdge)
 
         @JvmStatic
         fun progress(anchor: View, message: String?, maximum: Int, unit: String,
             onCancel: Runnable): NativeLegacyDialogSheet =
-            NativeLegacyDialogSheet(anchor, message, null, null, null, null, maximum, unit, null, onCancel)
+            NativeLegacyDialogSheet(anchor, message, null, null, anchor.context.getString(android.R.string.cancel),
+                null, maximum, unit, null, onCancel)
     }
 }
 

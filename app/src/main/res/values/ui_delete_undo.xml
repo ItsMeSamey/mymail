@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mail_delete_undo">Undo</string>
+    <plurals name="mail_delete_unavailable">
+        <item quantity="one">Couldn’t delete %d message.</item>
+        <item quantity="other">Couldn’t delete %d messages.</item>
+    </plurals>
+    <plurals name="mail_delete_pending">
+        <item quantity="one">Deleting %d message</item>
+        <item quantity="other">Deleting %d messages</item>
+    </plurals>
+</resources>

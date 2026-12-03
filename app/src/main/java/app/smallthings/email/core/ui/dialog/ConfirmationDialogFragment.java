@@ -9,6 +9,7 @@ import android.content.DialogInterface.OnClickListener;
 import android.os.Bundle;
 
 import androidx.fragment.app.DialogFragment;
+import smallthingz.ui.components.NativeDialogEdge;
 import app.smallthings.email.legacy.logging.Log;
 
 public class ConfirmationDialogFragment extends DialogFragment implements OnClickListener,
@@ -19,6 +20,7 @@ public class ConfirmationDialogFragment extends DialogFragment implements OnClic
     private boolean decisionDelivered;
 
     private static final String ARG_DIALOG_ID = "dialog_id";
+    private static final String ARG_ENTRY_EDGE = "entry_edge";
     private static final String ARG_TITLE = "title";
     private static final String ARG_MESSAGE = "message";
     private static final String ARG_DESTRUCTIVE = "destructive";
@@ -54,6 +56,18 @@ public class ConfirmationDialogFragment extends DialogFragment implements OnClic
         return newInstance(dialogId, title, message, null, cancelText);
     }
 
+
+    public void setEntryEdge(NativeDialogEdge edge) {
+        requireArguments().putString(ARG_ENTRY_EDGE, edge.name());
+    }
+
+    private NativeDialogEdge entryEdge() {
+        String value = requireArguments().getString(ARG_ENTRY_EDGE);
+        if (value != null) {
+            try { return NativeDialogEdge.valueOf(value); } catch (IllegalArgumentException ignored) { }
+        }
+        return NativeDialogEdge.BOTTOM;
+    }
 
     public interface ConfirmationDialogFragmentListener {
 
@@ -91,7 +105,7 @@ public class ConfirmationDialogFragment extends DialogFragment implements OnClic
                     Dialog dialog = nativeSheet.getDialog();
                     onCancel(dialog);
                     dialog.dismiss();
-                });
+                }, entryEdge());
         return nativeSheet.getDialog();
     }
 

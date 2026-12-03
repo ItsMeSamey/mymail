@@ -14,7 +14,7 @@
     <!--    TODO replace with ImageView-->
     <app.smallthings.email.legacy.ui.NativeContactAvatarView
         android:id="@+id/contact_picture"
-        android:layout_width="40dp"
+        android:layout_width="48dp"
         android:layout_height="40dp"
         android:layout_marginStart="16dp"
         android:src="@drawable/ic_account_circle"
@@ -48,29 +48,13 @@
         android:textColor="?attr/colorSecondary"
         android:layout_marginStart="16dp"
         app:layout_constrainedWidth="true"
-        app:layout_constraintBottom_toTopOf="@id/compose_to"
+        app:layout_constraintBottom_toTopOf="@id/bottom_guideline"
         app:layout_constraintEnd_toStartOf="@+id/menu_add_contact"
         app:layout_constraintHorizontal_bias="0.0"
         app:layout_constraintHorizontal_chainStyle="packed"
         app:layout_constraintStart_toEndOf="@id/contact_picture"
         app:layout_constraintTop_toBottomOf="@+id/name"
         tools:text="alice@domain.example"
-        />
-
-    <app.smallthings.email.core.ui.nativeui.NativeXmlButton
-        android:id="@id/compose_to"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:contentDescription="@string/action_compose_message_to"
-        android:text="@string/compose_action"
-        android:visibility="gone"
-        app:core_ui_common_useTextAction="true"
-        app:layout_constrainedWidth="true"
-        app:layout_constraintBottom_toTopOf="@id/bottom_guideline"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintHorizontal_bias="0"
-        app:layout_constraintStart_toStartOf="@id/email"
-        app:layout_constraintTop_toBottomOf="@id/email"
         />
 
     <ImageView
@@ -89,7 +73,7 @@
 
     <ImageView
         android:id="@+id/menu_overflow"
-        android:layout_width="40dp"
+        android:layout_width="48dp"
         android:layout_height="72dp"
         android:background="?attr/controlBackground"
         android:clickable="true"

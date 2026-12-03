@@ -3,6 +3,7 @@ package app.smallthings.email.legacy.ui.compose
 import android.app.Dialog
 import android.content.DialogInterface
 import android.os.Bundle
+import smallthingz.ui.components.NativeDialogEdge
 import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.FragmentManager
 import app.smallthings.email.legacy.fragment.NativeLegacyDialogSheet
@@ -27,6 +28,9 @@ class ComposerDraftDialog : DialogFragment() {
         CONFIRM_DISCARD(R.string.dialog_confirm_delete_title, R.string.dialog_confirm_delete_message,
             R.string.dialog_confirm_delete_confirm_button, R.string.dialog_confirm_delete_cancel_button,
             Decision.DISCARD);
+
+        internal fun entryEdge(navigateUp: Boolean): NativeDialogEdge =
+            if (this == CONFIRM_DISCARD || navigateUp) NativeDialogEdge.TOP else NativeDialogEdge.BOTTOM
 
         internal fun message(draftId: Long?): Int =
             if (this == SAVE_OR_DISCARD && draftId != null) R.string.save_or_discard_draft_message_changes else message
@@ -64,6 +68,7 @@ class ComposerDraftDialog : DialogFragment() {
                 dismissAllowingStateLoss()
             },
             { dismissAllowingStateLoss() },
+            kind.entryEdge(args.getBoolean(NAVIGATE_UP)),
         )
         sheet = owner
         return owner.dialog

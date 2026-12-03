@@ -1,5 +1,7 @@
 package app.smallthings.email.core.ui.dialog
 
+import app.smallthings.email.core.ui.theme.api.hasReverbActionFooter
+
 import android.content.Context
 import android.content.res.Configuration
 import android.view.View
@@ -11,7 +13,8 @@ internal class NativeSheetInteropFrame(
     context: Context,
     private val onEnvironmentChanged: () -> Unit,
     private val onInputInterrupted: () -> Unit,
-) : FrameLayout(context), NativeAndroidInteropHost {
+) : FrameLayout(context), smallthingz.ui.components.NativeActionFooter, NativeAndroidInteropHost {
+    override val isActionFooter: Boolean get() = hasReverbActionFooter()
     override val nativeInteropRequests = NativeAndroidInteropRequests()
     private var callbacksReady = false
 

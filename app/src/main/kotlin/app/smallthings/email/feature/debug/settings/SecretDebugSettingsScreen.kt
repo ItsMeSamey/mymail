@@ -160,7 +160,6 @@ private class NativeDebugSettingsScreen(
         if (acceptsStatusLogInput()) notificationViewModel.event(NotificationEvent.ClearStatusLog)
     }
 
-
     private val statusContent = column()
     private val singleMailExpansion = NativeDebugExpansion(
         context,
@@ -241,7 +240,8 @@ private class NativeDebugSettingsScreen(
 
     private fun createToolbar() {
         val recipe = ui.appearance.toolbars
-        val back = NativeToolbarBackAction(context, ui).apply { bind(ui, onBack = ::requestBack) }
+        val back = NativeToolbarBackAction(context, ui)
+        back.bind(ui, onBack = { requestBack(smallthingz.ui.components.NativeDialogEdge.fromTrigger(back)) })
         val title = ParagraphView(context, ui.appearance.typography[recipe.centeredTitleRole], ui.textDensity,
             ui.fontResolver, recipe.contentColor(ui.colors)).apply {
             setText(context.getString(R.string.debug_settings_screen_title))
@@ -425,7 +425,7 @@ private class NativeDebugSettingsScreen(
         )
     }
 
-    private fun requestBack() {
+    private fun requestBack(entryEdge: smallthingz.ui.components.NativeDialogEdge? = null) {
         if (dropdowns.isExpanded) {
             dropdowns.dismiss()
             return
@@ -434,7 +434,7 @@ private class NativeDebugSettingsScreen(
             onNavigateBack()
             return
         }
-        showDialog(context.getString(R.string.debug_settings_feature_flag_unsaved_changes)) { content, dismiss ->
+        showDialog(context.getString(R.string.debug_settings_feature_flag_unsaved_changes), entryEdge) { content, dismiss ->
             val recipe = ui.appearance.floatingWindowRecipe
             val message = context.getString(R.string.debug_settings_feature_flag_unsaved_changes_content_text)
             content.addView(ParagraphView(content.context, ui.appearance.typography[recipe.summaryRole],
@@ -477,13 +477,16 @@ private class NativeDebugSettingsScreen(
         override fun close() = field.close()
     }
 
-    private fun showDialog(title: String, build: (LinearLayout, () -> Unit) -> Unit) {
+    private fun showDialog(title: String, entryEdge: smallthingz.ui.components.NativeDialogEdge?,
+        build: (LinearLayout, () -> Unit) -> Unit,
+    ) {
         if (dialog != null) return
         lateinit var window: NativeFloatingDialog
         window = NativeFloatingDialog(view, context.resources.displayMetrics.density, onDismiss = {
             window.dismiss()
             dialog = null
-        }) { dialogContext, _, dismiss ->
+        }, statusBarProtection = null, shadowDp = ui.appearance.floatingWindowRecipe.shadowDp,
+            entryEdge = entryEdge) { dialogContext, _, dismiss ->
             val recipe = ui.appearance.floatingWindowRecipe
             val content = LinearLayout(dialogContext).apply { orientation = LinearLayout.VERTICAL }
             content.addView(ParagraphView(dialogContext, ui.appearance.typography[recipe.headlineRole],
@@ -513,7 +516,7 @@ private class NativeDebugSettingsScreen(
         }
         dialog = window
         window.show()
-        window.window?.setGravity(Gravity.CENTER)
+        if (entryEdge == null) window.window?.setGravity(Gravity.CENTER)
     }
 
     private fun button(text: Int, filled: Boolean, onClick: () -> Unit): NativeMaterialButtonView =

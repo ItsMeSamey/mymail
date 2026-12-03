@@ -6,7 +6,6 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.smallthings.email.compat.core.android.common.contact.CachingRepository
-import app.smallthings.email.compat.core.android.common.contact.ContactPermissionResolver
 import app.smallthings.email.compat.core.android.common.contact.ContactRepository
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.compat.legacy.ui.folder.FolderNameFormatter
@@ -40,7 +39,6 @@ internal class MessageDetailsViewModel(
     private val folderQueryRepository: FolderQueryRepository,
     private val contactSettingsProvider: ContactSettingsProvider,
     private val contactRepository: ContactRepository,
-    private val contactPermissionResolver: ContactPermissionResolver,
     private val clipboardManager: ClipboardManager,
     private val accountManager: LegacyAccountManager,
     private val participantFormatter: MessageDetailsParticipantFormatter,
@@ -106,7 +104,6 @@ internal class MessageDetailsViewModel(
 
                 val messageDetailsAppearance = MessageDetailsAppearance(
                     showContactPicture = contactSettingsProvider.isShowContactPicture,
-                    alwaysHideAddToContactsButton = !contactPermissionResolver.hasContactPermission(),
                 )
 
                 MessageDetailsState.DataLoaded(

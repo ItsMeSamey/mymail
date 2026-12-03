@@ -1,20 +1,17 @@
 package app.smallthings.email.feature.mail.message.composer.internal.dialog
 
 import app.smallthings.email.core.ui.dialog.NativeSheetInteropFrame
-import android.content.Context
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import app.smallthings.email.core.ui.theme.api.reverbActionSheet
 import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
-import app.smallthings.email.core.ui.theme.api.nativeSheetCloseIcon
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.android.R
 import smallthingz.ui.components.NativeActionSheet
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.components.NativeSettingsRow
-import smallthingz.ui.components.NativeStandardIconButtonView
 import smallthingz.ui.geometry.Size
 import smallthingz.ui.input.phase.NativeAndroidInteropNode
 import smallthingz.ui.text.NativeTypographyRole
@@ -33,17 +30,12 @@ internal class SentFolderNotFoundConfirmationDialog(
     private var actionRequested = false
     private var ownerResumed = false
     private var inputReady = false
-    private val closeIcon = anchor.context.nativeSheetCloseIcon(
-        anchor.context.getString(R.string.sent_folder_not_found_dialog_cancel_action),
-    )
-    private val closeGlyph = closeIcon.view
     private var ownedSheet: NativeActionSheet? = null
     val dialog = reverbActionSheet(
         anchor,
         ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
         anchor.context.getString(R.string.sent_folder_not_found_dialog_title),
         ::requestAdmittedDismissal,
-        closeIcon,
     ).also { ownedSheet = it }
     private val context = dialog.context
     private val message = ParagraphView(
@@ -72,7 +64,7 @@ internal class SentFolderNotFoundConfirmationDialog(
     }
     private val cancel = NativeMaterialButtonView(
         context, ui.appearance.buttons.neutralText, ui.textDensity, ui.fontResolver,
-        onClick = ::requestDirectDismissal,
+        onClick = { requestAction(onDismiss) },
     )
     private val send = NativeMaterialButtonView(
         context, ui.appearance.buttons.destructive, ui.textDensity, ui.fontResolver,
@@ -115,11 +107,7 @@ internal class SentFolderNotFoundConfirmationDialog(
         cancel.bind(context.getString(R.string.sent_folder_not_found_dialog_cancel_action), true, ui.colors.buttonPalette)
         send.bind(context.getString(R.string.sent_folder_not_found_dialog_send_and_delete_action), true,
             ui.colors.buttonPalette)
-        // updateStyle refreshes the library close callback; restore the direct-input admission.
-        val target = closeControl() ?: error("Native sheet close target missing")
-        target.bindAction(ui.textDensity.density,
-            context.getString(R.string.sent_folder_not_found_dialog_cancel_action),
-            true, ui.colors.onSurface, ::requestDirectDismissal)
+
     }
 
     fun setOwnerResumed(resumed: Boolean) {
@@ -133,22 +121,12 @@ internal class SentFolderNotFoundConfirmationDialog(
             dialog.hasCurrentWindowFocus && dialog.acceptsContentActions && window.isShown && window.windowVisibility == View.VISIBLE
     }
 
-    // Pinned NativeStandardIconButtonView owns the supplied glyph inside its public ActionVisual.
-    private fun closeControl(): NativeStandardIconButtonView? =
-        closeGlyph.parent?.parent as? NativeStandardIconButtonView
-
     private fun cancelPendingNativeInput() {
         if (!inputReady) return
         dialog.contentContext.inputRoot.cancelPointerInput()
         assignment.cancelPendingInputEvents()
         cancel.cancelInput()
         send.cancelInput()
-        closeControl()?.cancelInput()
-    }
-
-    private fun requestDirectDismissal() {
-        if (!interactiveWindow() || !closeGlyph.isShown || closeGlyph.windowVisibility != View.VISIBLE) return
-        dialog.requestAnimatedDismiss()
     }
 
     /** Native Back/scrim/drag already admitted a hide. Let its completion retire the same route,

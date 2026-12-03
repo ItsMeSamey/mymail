@@ -1,5 +1,6 @@
 package app.smallthings.email.core.ui.dialog
 
+import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import android.content.Context
 import android.content.res.Configuration
 import android.widget.FrameLayout
@@ -41,4 +42,26 @@ class NativeSheetInteropFrameTest : RobolectricTest() {
             registration.close()
         }
     }
+    @Test fun onlyAnExplicitSoleSharedFooterOwnsTheSheetBottomSpacing() {
+        val context: Context = RuntimeEnvironment.getApplication()
+        val ui = context.reverbUiEnvironment()
+        val buttons = listOf("Cancel", "Confirm").map { label ->
+            smallthingz.ui.components.NativeMaterialButtonView(context, ui.appearance.buttons.neutralText,
+                ui.textDensity, ui.fontResolver, onClick = {}).apply { bind(label, true, ui.colors.buttonPalette) }
+        }
+        try {
+            val row = app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow(context, buttons)
+            val frame = NativeSheetInteropFrame(context, {}, {})
+            frame.addView(row)
+            assertThat(frame.isActionFooter).isEqualTo(true)
+            frame.addView(android.view.View(context))
+            assertThat(frame.isActionFooter).isEqualTo(false)
+            frame.removeAllViews()
+            frame.addView(android.widget.FrameLayout(context).apply { addView(row) })
+            assertThat(frame.isActionFooter).isEqualTo(false)
+        } finally {
+            buttons.forEach { it.close() }
+        }
+    }
+
 }

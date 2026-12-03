@@ -21,7 +21,6 @@ import app.smallthings.email.core.android.testing.RobolectricTest
 import app.smallthings.email.core.android.testing.shadows.WeightAwareTypefaceShadow
 import app.smallthings.email.core.common.mail.html.HtmlSettings
 import app.smallthings.email.core.android.webkit.WebViewConfig
-import app.smallthings.email.core.preference.interaction.ReaderReplyForwardMode
 import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.android.R as ThemeR
 import app.smallthings.email.core.ui.theme.api.nativeColorScheme
@@ -1119,7 +1118,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
     private fun attachHeaderActions(top: MessageTopView): ReaderHeaderActions {
         val actions = activity.resources.getLayout(R.layout.message_view_header).use { layout ->
             while (layout.eventType != XmlPullParser.START_TAG || layout.depth != 2 ||
-                layout.getAttributeResourceValue("http://schemas.android.com/apk/res/android", "id", View.NO_ID) != R.id.subject
+                layout.getAttributeResourceValue("http://schemas.android.com/apk/res/android", "id", View.NO_ID) != R.id.reader_metadata
             ) {
                 check(layout.next() != XmlPullParser.END_DOCUMENT) { "Missing reader subject" }
             }
@@ -1137,16 +1136,15 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
     @Test
     fun subjectActionsWrapWithFullTouchTargetsAndMirrorInNarrowReaderPanes() {
         val group = attachHeaderActions(MessageTopView(activity, null))
-        group.bindMessages(true, listOf(ReplyAction.REPLY, ReplyAction.REPLY_ALL), ReaderReplyForwardMode.Menu) { _, _ -> }
+        group.bindMessages(true, listOf(ReplyAction.REPLY, ReplyAction.REPLY_ALL)) {}
         group.bindImages(true, true) {}
-        val controls = (0 until group.childCount).map(group::getChildAt)
+        val controls = (0 until group.childCount).map(group::getChildAt).filterIsInstance<ImageButton>()
         val labels = listOf(
             R.id.reader_header_reply to R.string.reply_action,
             R.id.reader_header_forward to R.string.forward_action,
-            R.id.reader_header_compose to R.string.compose_action,
         )
         assertThat(controls.map { it.id }).isEqualTo(listOf(
-            R.id.flagged, R.id.reader_header_compose, R.id.reader_header_reply, R.id.reader_header_forward, R.id.show_pictures,
+            R.id.reader_header_reply, R.id.reader_header_forward, R.id.show_pictures,
         ))
         for ((id, label) in labels) {
             val button = group.findViewById<ImageButton>(id)
@@ -1156,7 +1154,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
 
         val density = activity.resources.displayMetrics.density
         val minimum = (48 * density).roundToInt()
-        for (widthDp in listOf(420, 192)) {
+        for (widthDp in listOf(420, 140)) {
             val width = (widthDp * density).roundToInt()
             fun positions(direction: Int): List<android.graphics.Rect> {
                 group.layoutDirection = direction
@@ -1168,7 +1166,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
 
             val ltr = positions(View.LAYOUT_DIRECTION_LTR)
             val rtl = positions(View.LAYOUT_DIRECTION_RTL)
-            assertThat(ltr.map { it.top }.distinct().size > 1).isEqualTo(widthDp == 192)
+            assertThat(ltr.map { it.top }.distinct().size > 1).isEqualTo(widthDp == 140)
             for (i in controls.indices) {
                 val rect = ltr[i]
                 assertThat(rect.width() >= minimum && rect.height() >= minimum).isTrue()
@@ -1178,21 +1176,17 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
             }
         }
 
-        val calls = mutableListOf<Pair<Int, Boolean>>()
+        val calls = mutableListOf<Int>()
         (group.parent as ViewGroup).removeView(group)
         activity.setContentView(group)
-        group.bindMessages(true, ReplyAction.entries, ReaderReplyForwardMode.TapPrimaryHoldAlternate) { view, alternate ->
-            calls += view.id to alternate
-        }
-        for ((id, label) in listOf(R.id.reader_header_reply to R.string.reply_all_action,
-            R.id.reader_header_forward to R.string.forward_as_attachment_action)) {
+        group.bindMessages(true, ReplyAction.entries) { calls += it.id }
+        for (id in listOf(R.id.reader_header_reply, R.id.reader_header_forward)) {
             val icon = group.findViewById<ImageButton>(id)
-            val action = android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK
-            assertEquals(activity.getString(label), icon.createAccessibilityNodeInfo().actionList.single { it.id == action }.label)
+            assertFalse(icon.createAccessibilityNodeInfo().actionList.any {
+                it.id == android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK && !it.label.isNullOrEmpty()
+            })
             assertTrue(icon.performClick())
-            assertTrue(icon.performLongClick())
-            assertTrue(icon.performAccessibilityAction(action, null))
-            assertEquals(listOf(id to false, id to true, id to true), calls)
+            assertEquals(listOf(id), calls)
             calls.clear()
         }
     }

@@ -378,6 +378,7 @@ class NativeNoticeHost internal constructor(
         fillColor = feedback.fillColor(environment.colors, NativeFeedbackTone.INFO),
         cornerRadiusDp = feedback.cornerRadiusDp,
         elevationDp = feedback.tonalElevationDp,
+        noise = true,
     )
 
     private fun bindAppearance() {

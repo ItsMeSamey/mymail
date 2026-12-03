@@ -1,5 +1,7 @@
 package app.smallthings.email.feature.account.settings.impl.ui.general.components
 
+import app.smallthings.email.core.ui.theme.api.hasReverbActionFooter
+
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
@@ -14,7 +16,6 @@ import android.widget.LinearLayout
 import net.thunderbird.components.core.outcome.fold
 import app.smallthings.email.core.ui.theme.api.reverbActionSheet
 import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
-import app.smallthings.email.core.ui.theme.api.nativeSheetCloseIcon
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.feature.account.avatar.Avatar
 import app.smallthings.email.feature.account.avatar.AvatarIcon
@@ -65,7 +66,6 @@ internal class AccountAvatarEditorSheet(
             else LegacyR.string.account_settings_avatar,
         ),
         { if (!draft.saving) onCancel() },
-        anchor.context.nativeSheetCloseIcon(anchor.context.getString(R.string.account_settings_cancel_action)),
     )
     private val context get() = dialog.context
     private val body = EditorColumn(context, ::bindAppearance).apply {
@@ -333,7 +333,8 @@ internal class AccountAvatarEditorSheet(
     private fun dp(value: Int) = (value * ui.textDensity.density).roundToInt()
 
     private class EditorColumn(context: Context, private val onAppearanceChanged: () -> Unit = {}) :
-        LinearLayout(context), NativeAndroidInteropHost {
+        LinearLayout(context), smallthingz.ui.components.NativeActionFooter, NativeAndroidInteropHost {
+    override val isActionFooter: Boolean get() = hasReverbActionFooter()
         override val nativeInteropRequests = NativeAndroidInteropRequests()
 
         override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {

@@ -82,15 +82,17 @@ class MessageListCache private constructor(private val accountId: AccountId) {
     }
 
     fun hideForMove(messages: List<LocalMessage>): () -> Unit {
-        val keys = messages.map { it.databaseId to it.folder.databaseId }.toSet()
+        return hideRowsForMove(messages.mapTo(mutableSetOf()) { it.databaseId to it.folder.databaseId })
+    }
+
+    internal fun hideRowsForMove(keys: Set<Pair<MessageId, FolderId>>): () -> Unit {
         synchronized(hiddenMessageCache) {
             for (key in keys) {
                 pendingMoves[key] = pendingMoves.getOrDefault(key, 0) + 1
             }
         }
-        notifyChange()
         var released = false
-        return release@{
+        val release = release@{
             synchronized(hiddenMessageCache) {
                 if (released) return@release
                 released = true
@@ -101,6 +103,18 @@ class MessageListCache private constructor(private val accountId: AccountId) {
             }
             notifyChange()
         }
+        try {
+            notifyChange()
+        } catch (failure: Throwable) {
+            // A caller cannot release a lease that failed before it was returned.
+            try {
+                release()
+            } catch (rollback: Throwable) {
+                if (rollback !== failure) failure.addSuppressed(rollback)
+            }
+            throw failure
+        }
+        return release
     }
 
     fun isMessageHidden(messageId: Long, folderId: Long): Boolean {

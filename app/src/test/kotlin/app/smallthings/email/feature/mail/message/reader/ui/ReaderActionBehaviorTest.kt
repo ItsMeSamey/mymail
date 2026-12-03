@@ -6,6 +6,13 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
 import android.widget.FrameLayout
 import app.smallthings.email.android.R
+import app.smallthings.email.compat.legacy.message.controller.MessageReference
+import app.smallthings.email.feature.account.AccountIdFactory
+import app.smallthings.email.legacy.controller.UiDeleteRow
+import app.smallthings.email.legacy.mailstore.LocalMessage
+import app.smallthings.email.legacy.ui.messagelist.MessageListItem
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
 import app.smallthings.email.core.android.testing.RobolectricTest
 import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
 import app.smallthings.email.feature.mail.message.reader.api.domain.ReplyAction
@@ -26,6 +33,33 @@ class ReaderActionBehaviorTest : RobolectricTest() {
     val visibleWindow = RobolectricVisibleWindowRule()
 
     @Test
+    fun stagedDeleteNavigatesOnlyForTheExactEnvelopeOrItsStillIndexedRow() {
+        val ref = MessageReference(AccountIdFactory.create(), 3L, "synthetic")
+        val expected = UiDeleteRow(ref, 7L)
+        val index = mock<MessageListItem>()
+        whenever(index.databaseId).thenReturn(7L)
+        whenever(index.messageReference).thenReturn(ref)
+        assertThat(expected.matchesDeleteNavigationSource(null, index)).isTrue()
+        assertThat(expected.matchesDeleteNavigationSource(null, null)).isFalse()
+
+        val envelope = mock<LocalMessage>()
+        whenever(envelope.databaseId).thenReturn(8L)
+        whenever(envelope.makeMessageReference()).thenReturn(ref)
+        assertThat(expected.matchesDeleteNavigationSource(envelope, index)).isFalse()
+        whenever(envelope.databaseId).thenReturn(7L)
+        whenever(envelope.makeMessageReference()).thenReturn(ref.copy(uid = "changed"))
+        assertThat(expected.matchesDeleteNavigationSource(envelope, index)).isFalse()
+        whenever(envelope.makeMessageReference()).thenReturn(ref)
+        assertThat(expected.matchesDeleteNavigationSource(envelope, null)).isTrue()
+
+        whenever(index.databaseId).thenReturn(8L)
+        assertThat(expected.matchesDeleteNavigationSource(null, index)).isFalse()
+        whenever(index.databaseId).thenReturn(7L)
+        whenever(index.messageReference).thenReturn(ref.copy(folderId = 4L))
+        assertThat(expected.matchesDeleteNavigationSource(null, index)).isFalse()
+    }
+
+    @Test
     fun readerPopupChoicesAreGroupedAndRespectReplyEligibility() {
         val context = RuntimeEnvironment.getApplication()
         val reply = NativeReaderMenu.replyEntries(context, listOf(ReplyAction.REPLY))
@@ -39,42 +73,30 @@ class ReaderActionBehaviorTest : RobolectricTest() {
     }
 
     @Test
-    fun holdNamedAccessibilityAndKeyboardShareTheAlternateAndRetireWithTheBinding() {
-        val controller = Robolectric.buildActivity(Activity::class.java).setup().visible().windowFocusChanged(true)
+    fun oneEligibleReplyRunsImmediatelyAndMultipleEligibleActionsOpenTheNativeMenu() {
+        val controller = Robolectric.buildActivity(Activity::class.java).setup().visible()
         val activity = controller.get()
-        val button = Button(activity).apply {
-            isFocusableInTouchMode = true
-            text = activity.getString(R.string.reply_action)
-        }
-        activity.setContentView(FrameLayout(activity).apply { addView(button) })
-        assertThat(button.requestFocus()).isTrue()
-
-        var primary = 0
-        var alternate = 0
-        button.setOnClickListener { primary++ }
-        val alternateLabel = activity.getString(R.string.reply_all_action)
-        val binding = bindReaderAlternateAction(button, alternateLabel) { alternate++ }
-        val accessAction = AccessibilityNodeInfo.ACTION_LONG_CLICK
-
+        val anchor = Button(activity)
+        activity.setContentView(FrameLayout(activity).apply { addView(anchor) })
+        val root = activity.window.decorView
+        root.measure(android.view.View.MeasureSpec.makeMeasureSpec(360, android.view.View.MeasureSpec.EXACTLY),
+            android.view.View.MeasureSpec.makeMeasureSpec(640, android.view.View.MeasureSpec.EXACTLY))
+        root.layout(0, 0, 360, 640)
+        val calls = mutableListOf<Int>()
         try {
-            assertThat(button.createAccessibilityNodeInfo().actionList.single { it.id == accessAction }.label.toString())
-                .isEqualTo(alternateLabel)
-            assertThat(button.performClick()).isTrue()
-            assertThat(button.performLongClick()).isTrue()
-            assertThat(button.performAccessibilityAction(accessAction, null)).isTrue()
-
-            fun enter(action: Int) = KeyEvent(0L, 0L, action, KeyEvent.KEYCODE_ENTER, 0, KeyEvent.META_SHIFT_ON)
-            assertThat(button.dispatchKeyEvent(enter(KeyEvent.ACTION_DOWN))).isTrue()
-            assertThat(button.dispatchKeyEvent(enter(KeyEvent.ACTION_UP))).isTrue()
-            assertThat(primary).isEqualTo(1)
-            assertThat(alternate).isEqualTo(3)
-
-            binding.close()
-            assertThat(button.performAccessibilityAction(accessAction, null)).isFalse()
-            assertThat(button.performLongClick()).isFalse()
-            assertThat(alternate).isEqualTo(3)
+            val single = NativeReaderMenu.replyEntries(activity, listOf(ReplyAction.REPLY))
+            assertThat(NativeReaderMenu.choose(anchor, single) { calls += it }).isEqualTo(null)
+            assertThat(calls).containsExactly(R.id.reply)
+            for (entries in listOf(NativeReaderMenu.replyEntries(activity, ReplyAction.entries),
+                NativeReaderMenu.forwardEntries(activity))) {
+                val popup = requireNotNull(NativeReaderMenu.choose(anchor, entries) { calls += it })
+                popup.show()
+                assertThat(popup.isShowing).isTrue()
+                assertThat(calls).containsExactly(R.id.reply)
+                popup.close()
+                assertThat(popup.isShowing).isFalse()
+            }
         } finally {
-            binding.close()
             controller.pause().stop().destroy()
         }
     }

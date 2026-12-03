@@ -46,23 +46,17 @@ class InteractionChoiceImportTest : LegacyMailRobolectricTest() {
     }
 
     @Test
-    fun unknownStoredReaderModeDefaultsToMenuAndCanBeReplaced() {
+    fun importedReaderShortcutRemainsInactive() {
         val journal: PendingPreferenceWrites by inject()
         val storage: StorageProvider by inject()
         val broker: PreferenceChangePublisher by inject()
-        val store = createDataStore()
         val key = InteractionSettingKey.ReaderReplyForwardMode.value
-        val choice = READER_REPLY_FORWARD_MODE_PREFERENCE
-        val menu = ReaderReplyForwardMode.Menu.name
-        val direct = ReaderReplyForwardMode.TapPrimaryHoldAlternate.name
-
-        val editor = storage.createStorageEditor().putString(key, "future-mode")
+        val editor = storage.createStorageEditor().putString(key, ReaderReplyForwardMode.TapPrimaryHoldAlternate.name)
         assertThat(journal.commitImport(setOf(key), editor::commit) {}).isTrue()
         broker.publish(PreferenceScope.INTERACTION)
-        assertThat(store.getString(choice, null)).isEqualTo(menu)
-
-        store.commitInteractionChoice(choice, menu, direct)
-        assertThat(store.getString(choice, null)).isEqualTo(direct)
+        val owner: app.smallthings.email.core.preference.interaction.InteractionSettingsPreferenceManager by inject()
+        assertThat(owner.getConfig().readerReplyForwardMode).isEqualTo(ReaderReplyForwardMode.Menu)
+        assertThat(storage.storage.getString(key)).isEqualTo(ReaderReplyForwardMode.TapPrimaryHoldAlternate.name)
     }
 
     private fun createDataStore() = GeneralSettingsDataStore(

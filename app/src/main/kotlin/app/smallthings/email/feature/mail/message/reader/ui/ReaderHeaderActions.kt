@@ -8,30 +8,24 @@ import android.view.ViewGroup
 import android.widget.ImageButton
 import androidx.appcompat.widget.TooltipCompat
 import app.smallthings.email.android.R
-import app.smallthings.email.core.preference.interaction.ReaderReplyForwardMode
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.feature.mail.message.reader.api.domain.ReplyAction
 import smallthingz.ui.controls.ControlStyle
 
 /** Keeps the subject actions together in reading order, wrapping whole controls in narrow panes. */
 class ReaderHeaderActions(context: Context, attrs: AttributeSet?) : ViewGroup(context, attrs) {
-    private val alternateBindings = mutableListOf<AutoCloseable>()
-
     override fun onFinishInflate() {
         super.onFinishInflate()
-        bindMessages(false, emptyList(), ReaderReplyForwardMode.Menu) { _, _ -> }
+        bindMessages(false, emptyList()) { }
         bindImages(false, false) { }
     }
 
     internal fun bindMessages(
         active: Boolean,
         replies: List<ReplyAction>,
-        mode: ReaderReplyForwardMode,
-        activate: (View, Boolean) -> Unit,
+        activate: (View) -> Unit,
     ) {
         val focusedId = findFocus()?.id
-        alternateBindings.forEach { it.close() }
-        alternateBindings.clear()
         for (id in messageActionIds) findViewById<View>(id)?.let(::retire)
         LayoutInflater.from(context).inflate(R.layout.reader_header_message_actions, this, true)
         findViewById<View>(R.id.show_pictures)?.let(::bringChildToFront)
@@ -41,28 +35,20 @@ class ReaderHeaderActions(context: Context, attrs: AttributeSet?) : ViewGroup(co
             val button = findViewById<ImageButton>(id)
             val enabled = active && (id != R.id.reader_header_reply || replies.isNotEmpty())
             button.bindIcon(controls, ui.colors.primary)
-            button.enableAction(enabled) { activate(it, false) }
-            if (enabled && mode == ReaderReplyForwardMode.TapPrimaryHoldAlternate) {
-                val alternate = when (button.id) {
-                    R.id.reader_header_reply -> R.string.reply_all_action.takeIf { replies.size > 1 && ReplyAction.REPLY_ALL in replies }
-                    R.id.reader_header_forward -> R.string.forward_as_attachment_action
-                    else -> null
-                }
-                if (alternate != null) {
-                    alternateBindings += bindReaderAlternateAction(button, context.getString(alternate)) {
-                        activate(button, true)
-                    }
-                }
-            }
+            button.enableAction(enabled, activate)
             if (enabled && focusedId == button.id) button.requestFocus()
         }
     }
 
-    internal fun bindImages(show: Boolean, enabled: Boolean, activate: (View) -> Unit) {
+    internal fun bindImages(show: Boolean, enabled: Boolean, showing: Boolean = false, activate: (View) -> Unit) {
         val old = findViewById<View>(R.id.show_pictures)
         val wasFocused = old?.hasFocus() == true
         if (old != null) retire(old)
         val button = LayoutInflater.from(context).inflate(R.layout.reader_header_images, this, false) as ImageButton
+        if (showing) {
+            button.setImageResource(R.drawable.ic_reader_hide_images)
+            button.contentDescription = context.getString(R.string.message_view_hide_remote_images_action)
+        }
         addView(button)
         val ui = context.reverbUiEnvironment()
         val controls = ControlStyle(context, ui.colors.pageControls)
@@ -98,6 +84,11 @@ class ReaderHeaderActions(context: Context, attrs: AttributeSet?) : ViewGroup(co
     override fun generateLayoutParams(attrs: AttributeSet) = LayoutParams(context, attrs)
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val badge = findViewById<android.widget.TextView>(R.id.account_name)
+        if (badge != null && MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
+            val limit = (MeasureSpec.getSize(widthMeasureSpec) - paddingStart - paddingEnd).coerceAtLeast(2) / 2
+            if (badge.maxWidth != limit) badge.maxWidth = limit
+        }
         measureChildren(widthMeasureSpec, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
         val naturalWidth = (0 until childCount).sumOf { index ->
             getChildAt(index).let { if (it.visibility == GONE) 0 else it.measuredWidth }
@@ -128,15 +119,18 @@ class ReaderHeaderActions(context: Context, attrs: AttributeSet?) : ViewGroup(co
             if (layout) {
                 val left = if (layoutDirection == LAYOUT_DIRECTION_RTL) width - paddingStart - used - childWidth
                     else paddingStart + used
-                child.layout(left, top, left + childWidth, top + child.measuredHeight)
+                val childTop = if (child.id == R.id.account_name)
+                    top + ((48 * resources.displayMetrics.density - child.measuredHeight) / 2).toInt().coerceAtLeast(0)
+                    else top
+                child.layout(left, childTop, left + childWidth, childTop + child.measuredHeight)
             }
             used += childWidth
-            rowHeight = maxOf(rowHeight, child.measuredHeight)
+            rowHeight = maxOf(rowHeight, child.measuredHeight, (48 * resources.displayMetrics.density).toInt())
         }
         return top + rowHeight + paddingBottom
     }
     private companion object {
-        val messageActionIds = intArrayOf(R.id.reader_header_compose, R.id.reader_header_reply, R.id.reader_header_forward)
+        val messageActionIds = intArrayOf(R.id.reader_header_reply, R.id.reader_header_forward)
     }
 
 }

@@ -65,7 +65,7 @@ internal class NativeArchiveFolderDialogView(
     private var ui = context.reverbUiEnvironment()
     private val description = context.listText(context.getString(R.string.setup_archive_folder_dialog_configure_archive_folder))
     private val body = ArchivePaneMotion(context, motionScope)
-    val actions = FrameLayout(context)
+    val actions = app.smallthings.email.core.ui.theme.api.ReverbActionFooterFrame(context)
     private data class Action(val view: NativeMaterialButtonView, val label: String, val allowed: (State) -> Boolean, val recipe: NativeButtonRecipe)
     private val guardedButtons = mutableListOf<Action>()
     private val actionSemantics = mutableListOf<AutoCloseable>()
@@ -197,7 +197,8 @@ internal class NativeArchiveFolderDialogView(
             }
             is State.Closed -> Unit
         }
-        actions.addView(ReverbSheetActionRow(context, guardedButtons.map { it.view }), FrameLayout.LayoutParams(-1, -2))
+        if (guardedButtons.isNotEmpty()) actions.addView(
+            ReverbSheetActionRow(context, guardedButtons.map { it.view }), FrameLayout.LayoutParams(-1, -2))
     }
 
     private fun action(label: Int, allowed: (State) -> Boolean, event: (State) -> Event) {

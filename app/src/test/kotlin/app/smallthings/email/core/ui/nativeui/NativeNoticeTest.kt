@@ -1,5 +1,11 @@
 package app.smallthings.email.core.ui.nativeui
 
+import app.smallthings.email.compat.legacy.message.controller.MessageReference
+import app.smallthings.email.feature.account.AccountIdFactory
+import app.smallthings.email.legacy.activity.DeleteUndoNotice
+import app.smallthings.email.legacy.activity.DeleteUndoViewModel
+import app.smallthings.email.legacy.controller.UiDeleteRow
+import app.smallthings.email.legacy.controller.UiMessageDeletion
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.Application
@@ -409,6 +415,64 @@ class NativeNoticeTest {
         assertFalse(notice.view.acceptsNativeInput)
         idleFor(Duration.ofMillis(500))
         assertNull(notice.view.parent)
+    }
+
+    @Test
+    fun deleteNoticeRebindAndRapidSelectionKeepOneCurrentUndoAndTimeoutCommitsOnce() {
+        val model = DeleteUndoViewModel()
+        val account = AccountIdFactory.create()
+        val released = mutableListOf<Long>()
+        val committed = mutableListOf<Long>()
+        fun add(id: Long, outbox: Boolean = false, overlap: Long? = null) {
+            val rows = listOfNotNull(id, overlap).mapTo(mutableSetOf()) {
+                UiDeleteRow(MessageReference(account, 5L, "synthetic-$it"), it)
+            }
+            model.add(UiMessageDeletion(rows, outbox, { released += id }) { selected, done ->
+                committed += selected.map { it.databaseId }
+                done(0)
+            })
+        }
+
+        val old = DeleteUndoNotice(anchor, model)
+        add(1)
+        old.show()
+        layout()
+        val oldButton = findButton(content)
+        old.detach()
+        model.hostStopped(changingConfigurations = true)
+        val current = DeleteUndoNotice(anchor, model)
+        current.show()
+        add(2)
+        current.show()
+        layout()
+        oldButton.performClick()
+        assertTrue(released.isEmpty())
+        findButton(content).performClick()
+        assertEquals(listOf(1L, 2L), released)
+        assertTrue(committed.isEmpty())
+
+        add(3)
+        add(5, overlap = 3)
+        assertEquals(2, model.current?.count)
+        current.show()
+        layout()
+        idleFor(Duration.ofSeconds(6))
+        assertEquals(listOf(3L, 5L), committed)
+        assertEquals(listOf(1L, 2L, 3L, 5L), released)
+        idleFor(Duration.ofSeconds(6))
+        assertEquals(listOf(3L, 5L), committed)
+        assertNull(model.current)
+        add(4, outbox = true)
+        current.show()
+        current.detach()
+        model.hostStopped(changingConfigurations = true)
+        assertNotNull(model.current)
+        model.hostStopped(changingConfigurations = false)
+        assertNull(model.current)
+        idleFor(Duration.ofSeconds(6))
+        assertEquals(listOf(3L, 5L), committed)
+        assertEquals(listOf(1L, 2L, 3L, 5L, 4L), released)
+        current.detach()
     }
 
     private fun idleFor(duration: Duration) {

@@ -1,5 +1,7 @@
 package app.smallthings.email.core.ui.setting.dialog
 
+import app.smallthings.email.core.ui.theme.api.hasReverbActionFooter
+
 import app.smallthings.email.android.R
 
 import android.content.Context
@@ -25,7 +27,6 @@ import app.smallthings.email.core.ui.setting.Settings
 import app.smallthings.email.core.ui.theme.api.ReverbStartTopBarLayout
 import app.smallthings.email.core.ui.theme.api.reverbActionSheet
 import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
-import app.smallthings.email.core.ui.theme.api.nativeSheetCloseIcon
 import app.smallthings.email.core.ui.theme.api.NativeToolbarBackAction
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
@@ -416,7 +417,7 @@ private class NativeSettingScreen(
                 current = it
                 view.applyPalette(palette)
                 view.bind(title = current.title(), detail = current.value, icon = current.icon(),
-                    onClick = { showText(current) })
+                    onClick = { showText(current, view) })
                 view.isEnabled = current.enabled
                 view.alpha = if (current.enabled) 1f else 0.4f
             }
@@ -447,7 +448,7 @@ private class NativeSettingScreen(
                 current = it
                 view.applyPalette(palette)
                 view.bind(title = current.title(), detail = current.description(), icon = current.icon(),
-                    onClick = { showColor(current) })
+                    onClick = { showColor(current, view) })
                 swatch.setColor(current.value)
             }
         }
@@ -605,7 +606,7 @@ private class NativeSettingScreen(
         }
     }
 
-    private fun showText(setting: SettingValue.Text) {
+    private fun showText(setting: SettingValue.Text, trigger: View? = null) {
         fun currentSetting(): SettingValue.Text = settings.find { it.id == setting.id } as? SettingValue.Text ?: setting
         val initialValue = if (activeSettingId == setting.id) draftValue ?: setting.value else setting.value
         activeSettingId = setting.id
@@ -655,7 +656,7 @@ private class NativeSettingScreen(
                 true
             } else false
         }, onDispose = { input.removeCallbacks(validation) },
-            onPalette = { fields.bindPalette(ui.colors) })
+            onPalette = { fields.bindPalette(ui.colors) }, trigger = trigger)
         input.post(validation)
         input.post {
             if (!input.isAttachedToWindow || activeSettingId != setting.id) return@post
@@ -712,7 +713,7 @@ private class NativeSettingScreen(
         }
     }
 
-    private fun showColor(setting: SettingValue.Color) {
+    private fun showColor(setting: SettingValue.Color, trigger: View? = null) {
         fun current() = settings.find { it.id == setting.id } as? SettingValue.Color ?: setting
         var selection = if (activeSettingId == setting.id) draftValue?.toIntOrNull() ?: setting.value else setting.value
         activeSettingId = setting.id
@@ -751,7 +752,7 @@ private class NativeSettingScreen(
                 commit(latest.copy(value = selection))
                 true
             }
-        }, onDispose = { chips.values.forEach(NativeChip::close) }, onPalette = ::bindChoices)
+        }, onDispose = { chips.values.forEach(NativeChip::close) }, onPalette = ::bindChoices, trigger = trigger)
         bindChoices()
     }
 
@@ -775,6 +776,7 @@ private class NativeSettingScreen(
         onAccept: () -> Boolean,
         onDispose: () -> Unit = {},
         onPalette: () -> Unit = {},
+        trigger: View? = null,
     ): (Boolean) -> Unit {
         disposeEditor?.invoke()
         disposeEditor = null
@@ -795,8 +797,7 @@ private class NativeSettingScreen(
         }
         dialog = reverbActionSheet(this,
             ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
-            title, ::dismiss,
-            context.nativeSheetCloseIcon(closeDescription),
+            title, ::dismiss, entryEdge = smallthingz.ui.components.NativeDialogEdge.fromTrigger(trigger),
         )
         val descriptionView = description?.let { label(it, 14f, muted = true) }
         val body = EditorInteropFrame(context).apply {
@@ -878,7 +879,8 @@ private class ChoiceFlow(context: Context, private val cellDp: Int, private val 
 }
 
 /** Participates in the sheet's shared phase dispatch while preserving Android editor behavior. */
-private class EditorInteropFrame(context: Context) : FrameLayout(context), NativeAndroidInteropHost {
+private class EditorInteropFrame(context: Context) : FrameLayout(context), smallthingz.ui.components.NativeActionFooter, NativeAndroidInteropHost {
+    override val isActionFooter: Boolean get() = hasReverbActionFooter()
     override val nativeInteropRequests = NativeAndroidInteropRequests()
     override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
         nativeInteropRequests.request(disallowIntercept)

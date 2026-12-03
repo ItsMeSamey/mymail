@@ -66,7 +66,10 @@ class MessageDetailsFragment : DialogFragment() {
 
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
         cryptoResult?.let { viewModel.cryptoResult = it }
-        val owner = MessageDetailsSheet(requireActivity().window.decorView, ::dismissAllowingStateLoss)
+        val edge = smallthingz.ui.components.NativeDialogEdge.entries.firstOrNull {
+            it.name == arguments?.getString(ARG_ENTRY_EDGE)
+        } ?: smallthingz.ui.components.NativeDialogEdge.BOTTOM
+        val owner = MessageDetailsSheet(requireActivity().window.decorView, ::dismissAllowingStateLoss, edge)
         sheet = owner
         val view = owner.content
         val progressBar = view.findViewById<View>(R.id.message_details_progress)
@@ -148,7 +151,6 @@ class MessageDetailsFragment : DialogFragment() {
             addEventHook(cryptoStatusClickEventHook)
             addEventHook(participantClickEventHook)
             addEventHook(addToContactsClickEventHook)
-            addEventHook(composeToSenderClickEventHook)
             addEventHook(overflowClickEventHook)
         }
     }
@@ -159,8 +161,8 @@ class MessageDetailsFragment : DialogFragment() {
 
             addCryptoStatus(details)
 
-            addParticipants(details.from, R.string.message_details_from_section_title, appearance, composeOnCard = true)
-            addParticipants(details.sender, R.string.message_details_sender_section_title, appearance, composeOnCard = true)
+            addParticipants(details.from, R.string.message_details_from_section_title, appearance)
+            addParticipants(details.sender, R.string.message_details_sender_section_title, appearance)
             addParticipants(details.replyTo, R.string.message_details_replyto_section_title, appearance)
 
             add(MessageDetailsDividerItem())
@@ -193,7 +195,6 @@ class MessageDetailsFragment : DialogFragment() {
         participants: List<Participant>,
         @StringRes title: Int,
         appearance: MessageDetailsAppearance,
-        composeOnCard: Boolean = false,
     ) {
         if (participants.isNotEmpty()) {
             val extraText = if (participants.size > 1) participants.size.toString() else null
@@ -204,9 +205,7 @@ class MessageDetailsFragment : DialogFragment() {
                     ParticipantItem(
                         contactPictureLoader,
                         appearance.showContactPicture,
-                        appearance.alwaysHideAddToContactsButton,
                         participant,
-                        composeOnCard,
                     ),
                 )
             }
@@ -262,7 +261,9 @@ class MessageDetailsFragment : DialogFragment() {
     }
 
     private fun showContact(contactLookupUri: Uri) {
-        showContactLauncher.launch(requireContext(), contactLookupUri)
+        if (!showContactLauncher.launch(requireContext(), contactLookupUri)) {
+            Toast.makeText(requireContext(), R.string.error_no_contact_provider, Toast.LENGTH_LONG).show()
+        }
     }
 
     private val addToContactsClickEventHook = object : ClickEventHook<ParticipantItem>() {
@@ -275,8 +276,9 @@ class MessageDetailsFragment : DialogFragment() {
         }
 
         override fun onClick(v: View, position: Int, fastAdapter: FastAdapter<ParticipantItem>, item: ParticipantItem) {
-            val address = item.participant.address
-            addToContacts(address)
+            val participant = item.participant
+            val lookup = participant.contactLookupUri
+            if (lookup != null) showContact(lookup) else addToContacts(participant.address)
         }
     }
 
@@ -289,15 +291,6 @@ class MessageDetailsFragment : DialogFragment() {
 
         if (!wasLaunched) {
             Toast.makeText(requireContext(), R.string.error_no_contact_provider, Toast.LENGTH_LONG).show()
-        }
-    }
-
-    private val composeToSenderClickEventHook = object : ClickEventHook<ParticipantItem>() {
-        override fun onBind(viewHolder: RecyclerView.ViewHolder): View? =
-            (viewHolder as? ParticipantItem.ViewHolder)?.composeToSender
-
-        override fun onClick(v: View, position: Int, fastAdapter: FastAdapter<ParticipantItem>, item: ParticipantItem) {
-            if (item.composeOnCard && v.isShown) composeMessageToAddress(item.participant.address)
         }
     }
 
@@ -319,11 +312,9 @@ class MessageDetailsFragment : DialogFragment() {
         participantMenu?.close()
         val participant = item.participant
         val entries = buildList {
-            if (!item.composeOnCard) {
-                add(NativeReaderMenu.Entry(
-                    R.id.compose_to, getString(R.string.action_compose_message_to), Icons.Outlined.Edit,
-                ))
-            }
+            add(NativeReaderMenu.Entry(
+                R.id.compose_to, getString(R.string.action_compose_message_to), Icons.Outlined.Edit,
+            ))
             add(NativeReaderMenu.Entry(
                 R.id.copy_email_address, getString(R.string.action_copy_email_address), Icons.Outlined.ContentCopy,
             ))
@@ -381,6 +372,7 @@ class MessageDetailsFragment : DialogFragment() {
 
     companion object {
         private const val ARG_REFERENCE = "reference"
+        private const val ARG_ENTRY_EDGE = "entryEdge"
 
         internal const val LEGACY_RESULT_KEY = "messageDetailsResult"
         internal fun resultKey(reference: MessageReference): String = "$LEGACY_RESULT_KEY/${reference.toIdentityString()}"
@@ -389,9 +381,12 @@ class MessageDetailsFragment : DialogFragment() {
         const val ACTION_SEARCH_KEYS = "search_keys"
         const val ACTION_SHOW_WARNING = "show_warning"
 
-        fun create(messageReference: MessageReference): MessageDetailsFragment {
+        fun create(messageReference: MessageReference,
+            entryEdge: smallthingz.ui.components.NativeDialogEdge = smallthingz.ui.components.NativeDialogEdge.BOTTOM,
+        ): MessageDetailsFragment {
             return MessageDetailsFragment().withArguments {
                 putString(ARG_REFERENCE, messageReference.toIdentityString())
+                putString(ARG_ENTRY_EDGE, entryEdge.name)
             }
         }
     }

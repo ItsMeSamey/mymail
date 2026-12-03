@@ -181,37 +181,16 @@ class GeneralSettingsSearchRevealTest : LegacyUiRobolectricTest() {
     }
 
     @Test
-    fun readerReplyForwardChoiceSharesItsOwnerWithMcp() = withExpandedSettingsSearch { activity ->
-        val key = READER_REPLY_FORWARD_MODE_PREFERENCE
-        activity.openSettingsSearchResult(key, "interaction_preferences")
-        activity.supportFragmentManager.executePendingTransactions()
-        val target = activity.supportFragmentManager.findFragmentById(R.id.generalSettingsContainer) as GeneralSettingsFragment
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(64))
-        val choice = checkNotNull(target.findPreference<ReverbDropdownPreference>(key))
-        val owner = GlobalContext.get().get<InteractionSettingsPreferenceManager>()
-        val menu = ReaderReplyForwardMode.Menu
-        val direct = ReaderReplyForwardMode.TapPrimaryHoldAlternate
-        val values = listOf(menu.name, direct.name)
-        assertEquals(values, choice.entryValues.map(CharSequence::toString))
-        assertEquals(menu.name, choice.value)
-
-        // This is the activation callback of the bound dropdown. The owner rebinds the field
-        // and suppresses a second AndroidX write.
-        assertFalse(choice.callChangeListener(direct.name))
-        assertEquals(direct, owner.getConfig().readerReplyForwardMode)
-        assertEquals(direct.name, choice.value)
-
+    fun alternateReaderGestureIsAbsentFromSettingsAndMcp() = withExpandedSettingsSearch { activity ->
         val api = LegacyMcpAppSettings({ GlobalContext.get().get() }, mock(), mock(), activity.resources)
-        assertTrue(key in api.keys(null))
-        val definition = api.describe(null, key)
-        assertEquals(Kind.CHOICE, definition.kind)
-        assertEquals(values, definition.choices)
-        assertEquals(direct.name, api.read(null, key))
-        val invalid = runCatching { api.write(null, key, "invalid") { error("Unexpected commit") } }
-        assertEquals(McpSettingException.Reason.INVALID_VALUE, (invalid.exceptionOrNull() as McpSettingException).reason)
-        assertEquals(menu.name, api.write(null, key, menu.name) { commit -> commit() })
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(64))
-        assertEquals(menu.name, choice.value)
+        assertFalse("reader_reply_forward_mode" in api.keys(null))
+        activity.resources.getXml(R.xml.general_settings_interactions).use { xml ->
+            while (xml.next() != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+                if (xml.eventType == org.xmlpull.v1.XmlPullParser.START_TAG) {
+                    assertFalse(xml.getAttributeValue("http://schemas.android.com/apk/res/android", "key") == "reader_reply_forward_mode")
+                }
+            }
+        }
     }
 
     @Test

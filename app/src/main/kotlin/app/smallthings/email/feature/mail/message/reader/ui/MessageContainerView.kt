@@ -501,6 +501,19 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     private var allowSelectedRemoteImages = false
     private var usesHtmlPresentation = false
 
+    internal var containsRemoteImages = false
+        private set
+
+    internal val showingRemoteImages get() = allowSelectedRemoteImages
+
+    fun hidePictures() {
+        if (released || readableOnly || !usesHtmlPresentation || !allowSelectedRemoteImages) return
+        allowSelectedRemoteImages = false
+        // The same rendering entry point retires the resolver and extended surface before remounting blocked.
+        refreshDisplayedContent()
+        updateHiddenImages(true)
+    }
+
     fun showPictures() {
         if (released || readableOnly) return
         nativeBody?.forgetSelectedProjection()
@@ -509,8 +522,9 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         updateHiddenImages(false)
     }
 
-    private fun updateHiddenImages(hidden: Boolean) {
-        if (hasHiddenExternalImages == hidden) return
+    private fun updateHiddenImages(hidden: Boolean, hasRemote: Boolean = hidden || containsRemoteImages) {
+        if (hasHiddenExternalImages == hidden && containsRemoteImages == hasRemote) return
+        containsRemoteImages = hasRemote
         hasHiddenExternalImages = hidden
         onImageConsentChanged?.invoke()
     }
@@ -540,6 +554,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         readerAttachments += messageViewInfo.extraAttachments.orEmpty()
 
         if (!renderPlainFormat && messageViewInfo.hasExternalImages) {
+            containsRemoteImages = true
             if (allowRemotePictures()) {
                 allowSelectedRemoteImages = true
             } else {
@@ -719,7 +734,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             }
             body.cancelExtended()
             body.clearMessage()
-            updateHiddenImages(false)
+            updateHiddenImages(false, hasRemote = false)
             extendedActive = false
             extendedRequest = {
                 extendedActive = true
