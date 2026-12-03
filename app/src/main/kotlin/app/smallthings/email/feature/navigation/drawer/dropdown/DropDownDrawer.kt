@@ -10,6 +10,7 @@ import app.smallthings.email.feature.account.avatar.ui.AvatarSize
 import app.smallthings.email.feature.account.avatar.ui.NativeAvatarView
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayAccount
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
+import app.smallthings.email.feature.navigation.drawer.dropdown.ui.HomeDropdown
 import app.smallthings.email.feature.navigation.drawer.dropdown.ui.HomeFolderMenu
 import app.smallthings.email.feature.navigation.drawer.dropdown.ui.HomeAccountMenu
 import app.smallthings.email.feature.navigation.drawer.dropdown.ui.selectedAccountLabel
@@ -48,11 +49,13 @@ class DropDownDrawer(
     private val openManageFolders: (AccountId) -> Unit,
     private val openAddAccount: () -> Unit,
     private val toolbar: NativeMailToolbar,
+    onChooserVisibilityChanged: (Boolean) -> Unit = {},
 ) : NavigationDrawer, KoinComponent {
 
     private val viewModel: DrawerViewModel = parent.getViewModel()
-    private val accountMenu = HomeAccountMenu(toolbar.navigationAnchor, { viewModel.state.value }, viewModel::event)
-    private val folderMenu = HomeFolderMenu(toolbar.folderAnchor, viewModel)
+    private val accountMenu = HomeAccountMenu(toolbar.navigationAnchor, { viewModel.state.value },
+        HomeDropdown(toolbar.navigationAnchor, onChooserVisibilityChanged), viewModel::event)
+    private val folderMenu = HomeFolderMenu(toolbar.folderAnchor, viewModel, HomeDropdown(toolbar.folderAnchor, onChooserVisibilityChanged))
     private val accountAnchor = HomeMenuAnchor(toolbar.accountAccessibilityAnchor) { accountMenu.isShowing }
     private val folderAnchor = HomeMenuAnchor(toolbar.folderAnchor) { folderMenu.isShowing }
     private var homeActive = false

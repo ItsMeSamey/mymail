@@ -3,6 +3,7 @@ package app.smallthings.email.legacy.controller
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import app.smallthings.email.compat.legacy.mailstore.MessageStore
+import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.compat.legacy.message.controller.MessagingListener
 import app.smallthings.email.compat.legacy.message.controller.SimpleMessagingListener
 import app.smallthings.email.legacy.mail.Part
@@ -100,6 +101,12 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import assertk.assertThat
+import assertk.assertions.isEqualTo
+import assertk.assertions.isTrue
+import assertk.assertions.isFalse
+import app.smallthings.email.legacy.mailstore.MessageListCache
+import app.smallthings.email.legacy.notification.NotificationStrategy
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -127,6 +134,7 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
     private lateinit var outboxManager: DefaultOutboxFolderManager
     private val messageLists: MessageListRepository by inject()
     private val notifications = mock<NotificationController>()
+    private val notificationStrategy = mock<NotificationStrategy>()
     private val stores: MessageStoreManager by inject()
     private val localStores: LocalStoreProvider by inject()
     private val storageFiles: StorageFilesProviderFactory by inject()
@@ -1230,8 +1238,11 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         assertNoTransport()
     }
 
+    private fun stagedRowHidden(row: UiDeleteRow): Boolean = MessageListCache.getCache(row.reference.accountId)
+        .isHiddenInList(row.databaseId, row.reference.folderId, row.reference.uid, row.uidValidity)
+
     private fun deleteRow(folder: Long, id: Long): UiDeleteRow =
-        UiDeleteRow(checkNotNull(localStore.getFolder(folder).getMessage(id)).makeMessageReference(), id)
+        checkNotNull(localStore.getFolder(folder).getMessage(id)).let { UiDeleteRow(it.makeMessageReference(), id, it.uidValidity) }
 
     @Test
     fun undoReleasesTheProjectionWithoutWritingEvenForPermanentDeletes() {
@@ -1244,19 +1255,133 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         try {
             assertFalse(controller.isMessageSuppressed(message))
             ticket.publish()
-            assertTrue(controller.isMessageSuppressed(message))
+            assertThat(controller.isMessageSuppressed(message)).isFalse()
+            assertThat(stagedRowHidden(row)).isTrue()
             assertEquals(row, deleteRow(draftsFolderId, id))
             assertEquals(pending, localStore.pendingCommands.size)
             ticket.undo()
             ticket.submit { error("Undo already settled the ticket") }
             awaitConsumerReplay()
             assertFalse(controller.isMessageSuppressed(message))
+            assertThat(stagedRowHidden(row)).isFalse()
             assertEquals(row, deleteRow(draftsFolderId, id))
             assertEquals(pending, localStore.pendingCommands.size)
             assertNoTransport()
         } finally {
             ticket.undo()
         }
+    }
+
+    @Test
+    fun mailboxRebuildCannotRetargetAListSelectionOrAnAlreadyStagedReaderDeletion() {
+        val folder = remoteDrafts()
+        val trash = localStore.createLocalFolder("Epoch Trash", FolderType.TRASH)
+        account = account.copy(trashFolderId = trash)
+        store.setFolderExtraNumber(folder, "imapUidValidity", 11L)
+        val original = remoteDraft(folder, "First incarnation", "1")
+        val listRow = store.getMessages("messages.id = ?", arrayOf(original.toString()), "messages.id") {
+            UiDeleteRow(MessageReference(accountId, it.folderId, it.messageServerId), it.id, it.uidValidity)
+        }.single()
+        val loaded = deleteRow(folder, original)
+        assertThat(listRow).isEqualTo(loaded)
+        assertThat(loaded.uidValidity).isEqualTo(11L)
+        val ticket = controller.prepareUiDeletion(listOf(loaded), false).also { it.publish() }
+        try {
+            store.destroyMessages(folder, listOf("1"))
+            store.setFolderExtraNumber(folder, "imapUidValidity", 12L)
+            assertThat(remoteDraft(folder, "Second incarnation", "1")).isEqualTo(original)
+            val replacement = deleteRow(folder, original)
+            assertThat(stagedRowHidden(replacement)).isFalse()
+            assertThat(runCatching { controller.prepareUiDeletion(listOf(listRow), false).undo() }.exceptionOrNull()
+                is IllegalStateException).isTrue()
+            val failed = CompletableFuture<Int>()
+            ticket.submit { failed.complete(it) }
+            assertThat(failed.get(10, TimeUnit.SECONDS)).isEqualTo(1)
+            assertThat(messageSubject(original)).isEqualTo("Second incarnation")
+            assertThat(store.getMessageCount(trash)).isEqualTo(0)
+            assertThat(localStore.pendingCommands.isEmpty()).isTrue()
+            assertNoTransport()
+        } finally { ticket.undo() }
+    }
+
+    @Test
+    fun retiredThreadParentRemainsAPlaceholderAtPrepareAndCommit() {
+        val folder = remoteDrafts()
+        val trash = localStore.createLocalFolder("Parent Trash", FolderType.TRASH)
+        account = account.copy(trashFolderId = trash)
+        val parentId = remoteDraft(folder, "parent", "18")
+        val child = mail("Child").apply {
+            setMessageId("<child@example.test>")
+            setHeader("References", draftIdentity("parent"))
+        }
+        store.saveRemoteMessage(folder, "19", saveData.createSaveMessageData(child, MessageDownloadState.FULL))
+        val parent = deleteRow(folder, parentId)
+        val ticket = controller.prepareUiDeletion(listOf(parent), false).also { it.publish() }
+        try {
+            store.destroyMessages(folder, listOf("18"))
+            val source = localStore.getFolder(folder)
+            assertThat(source.getMessage(parentId)?.uid).isEqualTo("18")
+            assertThat(source.getLiveMessage(parentId) == null).isTrue()
+            assertThat(runCatching { controller.prepareUiDeletion(listOf(parent), false).undo() }.exceptionOrNull()
+                is IllegalStateException).isTrue()
+            val failed = CompletableFuture<Int>()
+            ticket.submit { failed.complete(it) }
+            assertThat(failed.get(10, TimeUnit.SECONDS)).isEqualTo(1)
+            assertThat(source.getMessage("19")?.subject).isEqualTo("Child")
+            assertThat(source.getMessage(parentId)?.uid).isEqualTo("18")
+            assertThat(store.getMessageCount(trash)).isEqualTo(0)
+            assertThat(localStore.pendingCommands.isEmpty()).isTrue()
+            assertNoTransport()
+        } finally { ticket.undo() }
+    }
+
+    @Test
+    fun listOnlyUndoRetainsNotificationOnFlagRefreshAndShowsReplacementUid() {
+        val folder = remoteDrafts()
+        val id = remoteDraft(folder, "Unread source", "41")
+        val row = deleteRow(folder, id)
+        whenever(notificationStrategy.shouldNotifyForMessage(eq(accountId), any(), any(), eq(false))).thenReturn(true)
+        val listener = mock<MessagingListener>()
+        val ticket = controller.prepareUiDeletion(listOf(row), false).also { it.publish() }
+        try {
+            store.setMessageFlag(folder, "41", Flag.FLAGGED, true)
+            val sync = controller.ControllerSyncListener(accountId, listener, false, NotificationState())
+            sync.syncFlagChanged(DRAFT_SERVER_FOLDER, "41")
+            verify(notifications, never()).removeNewMailNotification(accountId, row.reference)
+            verify(listener, never()).synchronizeMailboxRemovedMessage(accountId, DRAFT_SERVER_FOLDER, "41")
+            assertThat(stagedRowHidden(row)).isTrue()
+            store.destroyMessages(folder, listOf("41"))
+            assertThat(remoteDraft(folder, "Other unread message", "42")).isEqualTo(id)
+            assertThat(stagedRowHidden(deleteRow(folder, id))).isFalse()
+        } finally { ticket.undo() }
+        assertThat(messageSubject(id)).isEqualTo("Other unread message")
+        assertNoTransport()
+    }
+
+    @Test
+    fun trimmingACachedBodyPreservesTheSelectedMessageIdentity() {
+        val folder = store.createFolders(listOf(CreateFolderInfo(serverId = "undo-cache", name = "Undo Inbox",
+            type = FolderType.REGULAR, settings = FolderSettings(25, true, false, false, false, false)))).single()
+        val trash = localStore.createLocalFolder("Cached Trash", FolderType.TRASH)
+        account = account.copy(trashFolderId = trash, deletePolicy = DeletePolicy.NEVER)
+        store.setFolderExtraNumber(folder, "imapUidValidity", 51L)
+        store.saveRemoteMessage(folder, "55", saveData.createSaveMessageData(mail("Cached text"), MessageDownloadState.FULL))
+        val message = checkNotNull(localStore.getFolder(folder).getMessage("55"))
+        val row = deleteRow(folder, message.databaseId)
+        val ticket = controller.prepareUiDeletion(listOf(row), false).also { it.publish() }
+        val owner = app.smallthings.email.legacy.storage.messages.ManagedMailParts(localStore.database,
+            storageFiles.createStorageFilesProvider(accountId)) { account }
+        try {
+            val part = owner.item(owner.batch(0, 100).single { it.id == message.messagePartId })
+            assertThat(owner.remove(app.smallthings.email.legacy.ui.settings.general.StorageCategory.OFFLINE_MESSAGES,
+                part.id) { true }).isTrue()
+            assertThat(stagedRowHidden(deleteRow(folder, message.databaseId))).isTrue()
+            val failed = CompletableFuture<Int>()
+            ticket.submit { failed.complete(it) }
+            assertThat(failed.get(10, TimeUnit.SECONDS)).isEqualTo(0)
+            assertThat(store.getMessageCount(trash)).isEqualTo(1)
+            assertNoTransport()
+        } finally { ticket.undo() }
     }
 
     @Test
@@ -1282,6 +1407,7 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
             assertTrue(notifications >= 6)
             for (row in rows) {
                 val message = checkNotNull(localStore.getFolder(row.reference.folderId).getMessage(row.databaseId))
+                assertThat(stagedRowHidden(row)).isFalse()
                 assertFalse(controller.isMessageSuppressed(message))
                 assertEquals(row.reference, message.makeMessageReference())
             }
@@ -1332,7 +1458,7 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         val secondary = mail("Delete secondary")
         val otherId = stores.getMessageStore(other).saveLocalMessage(otherFolder,
             saveData.createSaveMessageData(secondary, MessageDownloadState.FULL, secondary.subject), null)
-        val second = UiDeleteRow(checkNotNull(otherLocal.getFolder(otherFolder).getMessage(otherId)).makeMessageReference(), otherId)
+        val second = UiDeleteRow(checkNotNull(otherLocal.getFolder(otherFolder).getMessage(otherId)).makeMessageReference(), otherId, 0L)
         whenever(deleteDecider.isDeleteImmediately(other, otherFolder)).thenReturn(true)
         val ticket = controller.prepareUiDeletion(listOf(first, second), threaded = false).also { it.publish() }
         try {
@@ -1347,14 +1473,118 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         } finally { ticket.undo() }
     }
 
+    private fun undoAndWaitForOutbox(ticket: UiMessageDeletion, failures: Int = 0) {
+        val restored = CompletableFuture<Int>()
+        ticket.undo { restored.complete(it) }
+        assertThat(restored.get(10, TimeUnit.SECONDS)).isEqualTo(failures)
+        awaitConsumerReplay()
+    }
+
+    @Test
+    fun abandoningOutboxUndoKeepsQueuedMailPausedAcrossReopenAndRecoverableAsADraft() {
+        account = account.copy(isUploadSentMessages = false)
+        val id = controller.queueMessageForSending(accountId, mail("Held until reviewed"), null)
+        val folder = outboxManager.getOutboxFolderIdSync(accountId, false)
+        val row = deleteRow(folder, id)
+        val previous = localStore.outboxStateRepository.getOutboxState(id)
+        val ticket = controller.prepareUiDeletion(listOf(row), false).also { it.publish() }
+        try {
+            controller.sendPendingMessagesSynchronous(accountId)
+            // Bypass all process-local reservations and read the same committed database on an independent handle.
+            // No cancel, stop or Undo callback has run. A cold sender still cannot claim the row.
+            LocalStoreProvider().withUnpublishedStore(accountId) { reopened ->
+                val repository = reopened.outboxStateRepository
+                assertThat(repository.getOutboxState(id)).isEqualTo(previous.copy(sendState = SendState.PAUSED_FOR_DELETE))
+                assertThat(repository.claimSubmission(id, folder, row.reference.uid) == null).isTrue()
+                assertThat(repository.getSubmission(id) == null).isTrue()
+            }
+            ticket.abandon()
+            ticket.undo { error("An abandoned selection cannot restore delivery") }
+            assertThat(stagedRowHidden(row)).isFalse()
+            controller.stop()
+            controller = createController(notifications)
+            controller.sendPendingMessagesSynchronous(accountId)
+            assertThat(controller.getOutboxDeliveryStatus(row.reference)).isEqualTo(OutboxDeliveryStatus.PAUSED_FOR_DELETE)
+            assertThat(messageSubject(id)).isEqualTo("Held until reviewed")
+
+            // Undoing a new deletion of this already-paused row cannot authorize delivery either.
+            undoAndWaitForOutbox(controller.prepareUiDeletion(listOf(row), false))
+            controller.sendPendingMessagesSynchronous(accountId)
+            val moved = CompletableFuture<OutboxDraftMoveResult>()
+            controller.moveToDraftsFolder(accountId, folder, listOf(row.reference), false) { moved.complete(it) }
+            assertThat(moved.get(10, TimeUnit.SECONDS)).isEqualTo(OutboxDraftMoveResult.MOVED)
+            assertThat(store.getMessageCount(draftsFolderId)).isEqualTo(1)
+            assertThat(store.getMessageCount(folder)).isEqualTo(0)
+            assertNoTransport()
+        } finally { ticket.abandon() }
+    }
+
+    @Test
+    fun failedOutboxDeleteStaysPausedUntilReviewedAndSuccessfulDeleteNeverTransmits() {
+        val id = controller.queueMessageForSending(accountId, mail("Retry local deletion"), null)
+        val folder = outboxManager.getOutboxFolderIdSync(accountId, false)
+        val row = deleteRow(folder, id)
+        val ticket = controller.prepareUiDeletion(listOf(row), false).also { it.publish() }
+        controller.sendPendingMessagesSynchronous(accountId)
+        whenever(deleteDecider.isDeleteImmediately(accountId, folder)).thenReturn(true)
+        val failed = CompletableFuture<Int>()
+        ticket.submit { failed.complete(it) }
+        assertThat(failed.get(10, TimeUnit.SECONDS)).isEqualTo(1)
+        controller.sendPendingMessagesSynchronous(accountId)
+        assertThat(controller.getOutboxDeliveryStatus(row.reference)).isEqualTo(OutboxDeliveryStatus.PAUSED_FOR_DELETE)
+        val removed = CompletableFuture<Int>()
+        controller.prepareUiDeletion(listOf(row), false).submit { removed.complete(it) }
+        assertThat(removed.get(10, TimeUnit.SECONDS)).isEqualTo(0)
+        controller.sendPendingMessagesSynchronous(accountId)
+        assertThat(localStore.getFolder(folder).getMessage(id) == null).isTrue()
+        assertNoTransport()
+    }
+
+    @Test
+    fun explicitUndoAllowsOnlyLocalFilingForAMissedAcceptedReceipt() {
+        val sent = localStore.createLocalFolder("Held accepted Sent", FolderType.SENT)
+        account = account.copy(sentFolderId = sent, isUploadSentMessages = true)
+        val id = controller.queueMessageForSending(accountId, mail("Accepted before Delete"), null)
+        val folder = outboxManager.getOutboxFolderIdSync(accountId, false)
+        val row = deleteRow(folder, id)
+        val repository = localStore.outboxStateRepository
+        val claim = checkNotNull(repository.claimSubmission(id, folder, row.reference.uid))
+        repository.markAccepted(id, claim.attemptId)
+        val ticket = controller.prepareUiDeletion(listOf(row), false)
+        try {
+            controller.sendPendingMessagesSynchronous(accountId)
+            assertThat(repository.getSubmission(id)?.disposition).isEqualTo(OutboxSubmission.Disposition.ACCEPTED)
+            undoAndWaitForOutbox(ticket)
+            assertThat(store.getMessageCount(sent)).isEqualTo(1)
+            assertThat(repository.getSubmission(id) == null).isTrue()
+            assertNoTransport()
+        } finally { ticket.abandon() }
+    }
+
+    @Test
+    fun explicitUndoPreservesPreviousErrorAndUnconfirmedSubmissionStates() {
+        val errorId = controller.queueMessageForSending(accountId, mail("Already failed"), null)
+        val uncertainId = controller.queueMessageForSending(accountId, mail("Already claimed"), null)
+        val folder = outboxManager.getOutboxFolderIdSync(accountId, false)
+        val rows = listOf(deleteRow(folder, errorId), deleteRow(folder, uncertainId))
+        val repository = localStore.outboxStateRepository
+        repository.setSendAttemptError(errorId, "Previous error")
+        val error = repository.getOutboxState(errorId)
+        val uncertain = checkNotNull(repository.claimSubmission(uncertainId, folder, rows.last().reference.uid))
+        undoAndWaitForOutbox(controller.prepareUiDeletion(rows, false))
+        assertThat(repository.getOutboxState(errorId)).isEqualTo(error)
+        assertThat(repository.getSubmission(uncertainId)).isEqualTo(uncertain)
+        assertThat(repository.getOutboxState(uncertainId).sendState).isEqualTo(SendState.ERROR)
+        assertNoTransport()
+    }
+
     @Test
     fun undoOutboxResumesOnlyThePreviouslyBlockedRowAndDoesNotInitiateANewSend() {
         account = account.copy(isUploadSentMessages = false)
         val first = controller.queueMessageForSending(accountId, mail("Missed pass"), null)
         val folder = outboxManager.getOutboxFolderIdSync(accountId, false)
         val row = deleteRow(folder, first)
-        controller.prepareUiDeletion(listOf(row), false).undo()
-        awaitConsumerReplay()
+        undoAndWaitForOutbox(controller.prepareUiDeletion(listOf(row), false))
         verify(backend, never()).sendMessage(any())
 
         val ticket = controller.prepareUiDeletion(listOf(row), false).also { it.publish() }
@@ -1362,11 +1592,58 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
             controller.sendPendingMessagesSynchronous(accountId)
             verify(backend, never()).sendMessage(any())
             val later = controller.queueMessageForSending(accountId, mail("No send requested"), null)
-            ticket.undo()
-            awaitConsumerReplay()
+            undoAndWaitForOutbox(ticket)
             verify(backend, times(1)).sendMessage(any())
             assertNull(localStore.getFolder(folder).getMessage(first))
             assertEquals("No send requested", messageSubject(later))
+        } finally { ticket.undo() }
+    }
+
+    @Test
+    fun aMultiAccountPreparationRechecksTheOutboxReservationAfterEnumeration() {
+        val first = controller.queueMessageForSending(accountId, mail("Completed elsewhere"), null)
+        val outbox = outboxManager.getOutboxFolderIdSync(accountId, false)
+        val row = deleteRow(outbox, first)
+        val other = AccountIdFactory.create()
+        val otherAccount = FakeLegacyAccount.create(id = other).copy(isFinishedSetup = true)
+        whenever(accounts.findById(other)).thenReturn(otherAccount)
+        val otherLocal = localStores.getInstance(other)
+        val otherFolder = otherLocal.createLocalFolder("Other account selection", FolderType.REGULAR)
+        val otherId = stores.getMessageStore(other).saveLocalMessage(otherFolder,
+            saveData.createSaveMessageData(mail("Other account"), MessageDownloadState.FULL), null)
+        val otherMessage = checkNotNull(otherLocal.getFolder(otherFolder).getMessage(otherId))
+        val second = UiDeleteRow(otherMessage.makeMessageReference(), otherId, otherMessage.uidValidity)
+        val once = AtomicBoolean()
+        whenever(accounts.findById(other)).thenAnswer {
+            if (once.compareAndSet(false, true)) {
+                store.destroyMessages(outbox, listOf(row.reference.uid))
+                assertThat(controller.queueMessageForSending(accountId, mail("Reused id"), null)).isEqualTo(first)
+            }
+            otherAccount
+        }
+        assertThat(runCatching { controller.prepareUiDeletion(listOf(row, second), false).undo() }.exceptionOrNull()
+            is IllegalStateException).isTrue()
+        assertThat(messageSubject(first)).isEqualTo("Reused id")
+        controller.prepareUiDeletion(listOf(deleteRow(outbox, first)), false).undo()
+        assertNoTransport()
+    }
+
+    @Test
+    fun deferredDeliveryKeepsTheActualScannedUidWhenAnOutboxIdIsReused() {
+        account = account.copy(isUploadSentMessages = false)
+        val id = controller.queueMessageForSending(accountId, mail("Retired queue entry"), null)
+        val outbox = outboxManager.getOutboxFolderIdSync(accountId, false)
+        val row = deleteRow(outbox, id)
+        val ticket = controller.prepareUiDeletion(listOf(row), false).also { it.publish() }
+        try {
+            store.destroyMessages(outbox, listOf(row.reference.uid))
+            assertThat(controller.queueMessageForSending(accountId, mail("Scanned replacement"), null)).isEqualTo(id)
+            controller.sendPendingMessagesSynchronous(accountId)
+            verify(backend, never()).sendMessage(any())
+            val later = controller.queueMessageForSending(accountId, mail("After scan"), null)
+            undoAndWaitForOutbox(ticket, failures = 1)
+            verify(backend).sendMessage(argThat { subject == "Scanned replacement" })
+            assertThat(messageSubject(later)).isEqualTo("After scan")
         } finally { ticket.undo() }
     }
 
@@ -3240,7 +3517,7 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
 
     private fun createController(notificationController: NotificationController): MessagingController =
         MessagingController(
-            RuntimeEnvironment.getApplication(), notificationController, mock(), localStores, backends, stores, saveData,
+            RuntimeEnvironment.getApplication(), notificationController, notificationStrategy, localStores, backends, stores, saveData,
             deleteDecider, FakeLocalMessageUidPrefixProvider(), emptyList(),
             FeatureFlagProvider { FeatureFlagResult.Disabled }, TestLogger(), TestLogger(),
             mock(), outboxManager, accounts,

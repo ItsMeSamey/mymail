@@ -95,17 +95,50 @@ class OutboxStateRepository(
         }
     }
 
-    fun getOutboxMessageIds(folderId: Long): List<Long> =
+    fun getOutboxRows(folderId: Long): List<Pair<Long, String>> =
         database.execute(false) { db ->
             db.rawQuery(
-                "SELECT id FROM messages WHERE folder_id = ? AND empty = 0 ORDER BY date DESC",
+                "SELECT id, uid FROM messages WHERE folder_id = ? AND empty = 0 ORDER BY date DESC",
                 arrayOf(folderId.toString()),
             ).use { cursor ->
                 buildList {
-                    while (cursor.moveToNext()) add(cursor.getLong(0))
+                    while (cursor.moveToNext()) add(cursor.getLong(0) to cursor.getString(1))
                 }
             }
         }
+
+    /** Only a READY row with no transport receipt changes state. Attempts and errors stay intact. */
+    fun pauseForDelete(messageId: Long, folderId: Long, uid: String): Boolean =
+        changeDeletePause(messageId, folderId, uid, SendState.READY, SendState.PAUSED_FOR_DELETE)
+
+    fun undoDeletePause(messageId: Long, folderId: Long, uid: String): Boolean =
+        changeDeletePause(messageId, folderId, uid, SendState.PAUSED_FOR_DELETE, SendState.READY)
+
+    private fun changeDeletePause(messageId: Long, folderId: Long, uid: String, before: SendState, after: SendState): Boolean =
+        database.execute(true) { db ->
+            db.compileStatement(
+                """
+                UPDATE outbox_state SET send_state = ? WHERE message_id = ? AND send_state = ?
+                    AND EXISTS (SELECT 1 FROM messages m WHERE m.id = outbox_state.message_id
+                        AND m.folder_id = ? AND m.uid = ? AND m.deleted = 0 AND m.empty = 0)
+                    AND NOT EXISTS (SELECT 1 FROM outbox_submission s WHERE s.message_id = outbox_state.message_id)
+                """,
+            ).use { statement ->
+                statement.bindString(1, after.databaseName)
+                statement.bindLong(2, messageId)
+                statement.bindString(3, before.databaseName)
+                statement.bindLong(4, folderId)
+                statement.bindString(5, uid)
+                statement.executeUpdateDelete() == 1
+            }
+        }
+
+    fun isPausedForDelete(messageId: Long): Boolean = database.execute(false) { db ->
+        db.rawQuery(
+            "SELECT 1 FROM outbox_state WHERE message_id = ? AND send_state = ?",
+            arrayOf(messageId.toString(), SendState.PAUSED_FOR_DELETE.databaseName),
+        ).use { it.moveToFirst() }
+    }
 
     fun isCurrentMessage(messageId: Long, folderId: Long, uid: String): Boolean =
         database.execute(false) { db ->

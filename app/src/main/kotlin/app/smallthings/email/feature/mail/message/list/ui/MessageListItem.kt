@@ -30,6 +30,7 @@ data class MessageListItem(
     val contactColor: Int,
     val isInOutbox: Boolean = false,
     val fromAddress: Address? = null,
+    val uidValidity: Long = 0,
 ) {
     val messageReference: MessageReference
         get() = MessageReference(account.id, folderId, messageUid)

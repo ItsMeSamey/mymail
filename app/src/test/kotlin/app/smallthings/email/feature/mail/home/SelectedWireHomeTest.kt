@@ -162,7 +162,18 @@ class SelectedWireHomeTest {
     @Test fun confirmedReaderDeleteCanUndoBeforeTheOriginalRowChanges() =
         journey(background = false, deleteUndo = true)
 
-    private fun journey(background: Boolean, deleteUndo: Boolean = false) {
+    @Test fun displayPreferenceChangePreservesTheMailboxAndItsPendingUndo() =
+        journey(background = false, deleteUndo = true, changeDisplay = true)
+
+    @Test fun accountChooserPreservesAnActionableUndoWindowAfterLongBrowsing() =
+        journey(background = false, deleteUndo = true, holdChooser = true)
+
+    private fun journey(
+        background: Boolean,
+        deleteUndo: Boolean = false,
+        changeDisplay: Boolean = false,
+        holdChooser: Boolean = false,
+    ) {
         val cache = ReaderHtmlCache.shared
         cache.clear()
         DigestCssHost.parts.clear()
@@ -193,12 +204,13 @@ class SelectedWireHomeTest {
         }
         val search = LocalMessageSearch().apply { addAccountId(initial.id); addAllowedFolder(folder) }
         val intent = MessageHomeActivity.intentDisplaySearch(app, search, true, false, false)
+        var restoreDisplay: (() -> Unit)? = null
         ReaderOpenQaTrace.observeForQa { _, stage, _, _, _ -> phases += stage }
         try {
             Robolectric.buildActivity(MessageHomeActivity::class.java, intent).setup().visible().use { owner ->
                 owner.windowFocusChanged(true)
-                val home = owner.get()
-                val root = home.window.decorView as ViewGroup
+                var home = owner.get()
+                var root = home.window.decorView as ViewGroup
                 fun list() = home.findViewById<RecyclerView>(R.id.message_list)
                 fun row(uid: String): NativeMessageItemView? = root.descendants.filterIsInstance<NativeMessageItemView>()
                     .singleOrNull { it.isShown && (list()?.findContainingViewHolder(it) as? NativeMessageViewHolder)?.actionableItem?.messageUid == uid }
@@ -256,7 +268,8 @@ class SelectedWireHomeTest {
                 await("visible first and second Inbox holders") { row(digestUid) != null && row(otherUid) != null }
                 if (deleteUndo) {
                     val local = koin.get<LocalStoreProvider>().getInstance(initial.id)
-                    val original = checkNotNull(local.getFolder(folder).getMessage(otherUid)).databaseId
+                    val selected = checkNotNull(local.getFolder(folder).getMessage(otherUid))
+                    val original = selected.databaseId
                     withNormalBackFrames {
                         tap(root, checkNotNull(row(otherUid)))
                         await("current actionable reader for the original neighbor row") {
@@ -279,7 +292,7 @@ class SelectedWireHomeTest {
                         fun hosts() = root.descendants.filterIsInstance<NativeNoticeHost>()
                         val hit = android.graphics.Rect()
                         var action: NativeMaterialButtonView? = null
-                        await("hittable native Undo action before the source row changes") {
+                        fun awaitUndo() = await("hittable native Undo action before the source row changes") {
                             check(exactSource()) { "Reader Delete changed the original row before presenting Undo" }
                             val host = hosts().singleOrNull {
                                 it.isShown && it.hasWindowFocus() && it.acceptsNativeInput && it.width > 0 && it.height > 0 &&
@@ -289,13 +302,64 @@ class SelectedWireHomeTest {
                                 it.isEnabled && it.isShown && it.width > 0 && it.height > 0 &&
                                     it.getLocalVisibleRect(hit) && !hit.isEmpty
                             }
-                            ownerState = "ready=${action != null} hidden=${projection.isMessageHidden(original, folder)} " +
+                            ownerState = "ready=${action != null} hidden=${projection.isHiddenInList(original, folder, otherUid, selected.uidValidity)} " +
                                 "reader=${activeReader()?.messageReference?.uid} list=${list()?.isShown}"
-                            action != null && projection.isMessageHidden(original, folder) && activeReader() == null && list()?.isShown == true
+                            action != null && projection.isHiddenInList(original, folder, otherUid, selected.uidValidity) && activeReader() == null && list()?.isShown == true
+                        }
+                        awaitUndo()
+                        if (changeDisplay) {
+                            val previous = home
+                            val retained = androidx.lifecycle.ViewModelProvider(home)[DeleteUndoViewModel::class.java]
+                            check(retained.current != null)
+                            owner.pause().stop()
+                            val settings = koin.get<app.smallthings.email.legacy.ui.settings.general.GeneralSettingsDataStore>()
+                            val key = "messagelist_preview_lines"
+                            val oldLines = checkNotNull(settings.getString(key, null))
+                            restoreDisplay = { settings.putString(key, oldLines) }
+                            settings.putString(key, if (oldLines == "1") "2" else "1")
+                            // ActivityController.recreate() focuses its replacement before returning.
+                            // Let its window run the initial traversal, as for a fresh registered Activity.
+                            val frameClockWasPaused = org.robolectric.shadows.ShadowChoreographer.isPaused()
+                            try {
+                                org.robolectric.shadows.ShadowChoreographer.setPaused(false)
+                                owner.restart().start().resume().postResume()
+                                await("a new attached Home window in the original task") {
+                                    owner.get() !== previous && owner.get().window.decorView.isAttachedToWindow
+                                }
+                            } finally {
+                                org.robolectric.shadows.ShadowChoreographer.setPaused(frameClockWasPaused)
+                            }
+                            check(owner.get().window.decorView.hasWindowFocus())
+                            home = owner.get()
+                            root = home.window.decorView as ViewGroup
+                            val restored = home.supportFragmentManager.findFragmentById(R.id.message_list_container)
+                                as app.smallthings.email.legacy.ui.messagelist.LegacyMessageListFragment
+                            check(restored.localSearch.accountIds.single() == initial.id)
+                            check(restored.localSearch.folderIds.single() == folder)
+                            check(androidx.lifecycle.ViewModelProvider(home)[DeleteUndoViewModel::class.java] === retained)
+                            awaitUndo()
+                        }
+                        if (holdChooser) {
+                            val drawer = ReflectionHelpers.getField<app.smallthings.email.feature.navigation.drawer.api.NavigationDrawer>(
+                                home, "navigationDrawer",
+                            )
+                            val model = androidx.lifecycle.ViewModelProvider(home)[DeleteUndoViewModel::class.java]
+                            val ticket = checkNotNull(model.current)
+                            drawer.open()
+                            await("account chooser owns the Undo window") {
+                                drawer.isOpen && hosts().none { it.acceptsNativeInput }
+                            }
+                            shadowOf(Looper.getMainLooper()).idleFor(6, TimeUnit.SECONDS)
+                            check(drawer.isOpen && model.current === ticket && exactSource())
+                            home.onBackPressedDispatcher.onBackPressed()
+                            awaitUndo()
+                            check(!drawer.isOpen && model.current === ticket)
+                            shadowOf(Looper.getMainLooper()).idleFor(3, TimeUnit.SECONDS)
+                            check(exactSource() && checkNotNull(action).isShown)
                         }
                         tap(root, checkNotNull(action), hit)
                         await("Undo released its projection and left the same SQLite row intact") {
-                            val hidden = projection.isMessageHidden(original, folder)
+                            val hidden = projection.isHiddenInList(original, folder, otherUid, selected.uidValidity)
                             val activeNotice = hosts().any { it.isShown && it.acceptsNativeInput }
                             val intact = exactSource()
                             ownerState = "notice=$activeNotice hidden=$hidden intact=$intact " +
@@ -306,7 +370,7 @@ class SelectedWireHomeTest {
                         println("Reader Delete after Undo: $ownerState")
                         await("restored ordinary Inbox row") {
                             val visible = row(otherUid) != null
-                            ownerState = "row=$visible hidden=${projection.isMessageHidden(original, folder)} " +
+                            ownerState = "row=$visible hidden=${projection.isHiddenInList(original, folder, otherUid, selected.uidValidity)} " +
                                 "reader=${activeReader()?.messageReference?.uid} list=${list()?.isShown}"
                             visible
                         }
@@ -360,6 +424,7 @@ class SelectedWireHomeTest {
                 }
             }
         } finally {
+            restoreDisplay?.invoke()
             cache.clear()
             ReaderOpenQaTrace.observeForQa(null)
         }

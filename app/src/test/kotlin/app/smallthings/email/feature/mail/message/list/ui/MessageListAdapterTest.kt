@@ -387,6 +387,14 @@ class MessageListAdapterTest : RobolectricTest() {
         adapter.submitMessages(rows, Dispatchers.Unconfined, threaded = true)
         swipe.onSwiped(holder, ItemTouchHelper.RIGHT)
         verify(listener).onSwipeAction(item, SwipeAction.Delete)
+
+        swipe.onSwipeEnded(holder)
+        swipe.onSwipeStarted(holder, ItemTouchHelper.RIGHT)
+        val replacement = item.copy(uidValidity = item.uidValidity + 1)
+        adapter.submitMessages(listOf(MessageListViewItem.Message(replacement)), Dispatchers.Unconfined, threaded = true)
+        adapter.onBindViewHolder(holder, 0)
+        swipe.onSwiped(holder, ItemTouchHelper.RIGHT)
+        verify(listener, never()).onSwipeAction(replacement, SwipeAction.Delete)
     }
 
     @Test
@@ -478,6 +486,20 @@ class MessageListAdapterTest : RobolectricTest() {
         swipe.onChildDraw(canvas, recyclerView, holder, -24f, 0f, ItemTouchHelper.ACTION_STATE_SWIPE, false, true)
         assertTrue(Color.alpha(bitmap.getPixel(188, 30)) > 0)
         assertTrue("Swipe paint must stop at the exposed strip", bitmap.getPixel(100, 30) == Color.TRANSPARENT)
+    }
+
+    @Test
+    fun mailboxGenerationChangeRetiresSelectionEvenWhenTheUidAndDatabaseIdMatch() {
+        val adapter = createAdapter()
+        val original = createMessageListItem(uniqueId = 8).copy(uidValidity = 21L)
+        adapter.replaceRows(MessageListViewItem.Message(original))
+        adapter.selectMessage(original)
+
+        val replacement = original.copy(uidValidity = 22L)
+        adapter.replaceRows(MessageListViewItem.Message(replacement))
+        assertThat(adapter.getPosition(original)).isNull()
+        assertThat(adapter.getPosition(replacement)).isEqualTo(0)
+        assertThat(adapter.selectedCount).isEqualTo(0)
     }
 
     @Test

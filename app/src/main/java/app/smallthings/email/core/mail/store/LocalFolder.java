@@ -1000,6 +1000,15 @@ public class LocalFolder {
 
     @Nullable
     public LocalMessage getMessage(long messageId) throws MessagingException {
+        return getMessageById(messageId, false);
+    }
+
+    @Nullable
+    public LocalMessage getLiveMessage(long messageId) throws MessagingException {
+        return getMessageById(messageId, true);
+    }
+
+    private LocalMessage getMessageById(long messageId, boolean liveOnly) throws MessagingException {
         return localStore.getDatabase().execute(false, db -> {
             open();
             final LocalMessage message = new LocalMessage(localStore,
@@ -1014,7 +1023,7 @@ public class LocalFolder {
                             "FROM messages " +
                             "LEFT JOIN message_parts ON (message_parts.id = messages.message_part_id) " +
                             "LEFT JOIN threads ON (threads.message_id = messages.id) " +
-                            "WHERE messages.id = ? AND folder_id = ?",
+                            "WHERE messages.id = ? AND folder_id = ?" + (liveOnly ? " AND empty = 0 AND deleted = 0" : ""),
                     new String[] { Long.toString(messageId), Long.toString(databaseId) });
             try {
                 if (cursor.moveToNext()) {

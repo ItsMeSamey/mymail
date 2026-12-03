@@ -460,7 +460,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
             val item = listOf(firstRow, otherRow).single { it.messageReference == call.getArgument<MessageReference>(0) }
             val address = requireNotNull(item.fromAddress)
             state.value = MessageDetailsState.DataLoaded(MessageDetailsAppearance(false),
-                MessageDetailsUi("Synthetic date", CryptoDetails(MessageCryptoDisplayStatus.UNENCRYPTED_SIGN_INSECURE, true),
+                MessageDetailsUi(app.smallthings.email.legacy.mailstore.MessageDate.InvalidDate("Synthetic date"), CryptoDetails(MessageCryptoDisplayStatus.UNENCRYPTED_SIGN_INSECURE, true),
                     listOf(Participant(item.displayName, address.address, null)), emptyList(), emptyList(), emptyList(),
                     emptyList(), emptyList(), null))
             Unit

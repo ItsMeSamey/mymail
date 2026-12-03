@@ -38,7 +38,15 @@ internal class DeleteUndoViewModel : ViewModel() {
     fun undo() {
         val group = current ?: return
         current = null
-        group.entries.forEach { it.undo() }
+        group.entries.forEach { ticket ->
+            ticket.undo { failed -> if (failed > 0) viewModelScope.launch { recordFailures(failed) } }
+        }
+    }
+
+    fun abandon() {
+        val group = current ?: return
+        current = null
+        group.entries.forEach { it.abandon() }
     }
 
     fun submit() {
@@ -52,8 +60,8 @@ internal class DeleteUndoViewModel : ViewModel() {
     }
 
     fun hostStopped(changingConfigurations: Boolean) {
-        if (!changingConfigurations && current?.holdsOutbox == true) undo()
+        if (!changingConfigurations && current?.holdsOutbox == true) abandon()
     }
 
-    override fun onCleared() = undo()
+    override fun onCleared() = abandon()
 }

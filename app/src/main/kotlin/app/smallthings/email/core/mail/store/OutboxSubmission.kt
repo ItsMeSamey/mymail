@@ -17,6 +17,7 @@ data class OutboxSubmission(
 }
 
 enum class OutboxDeliveryStatus {
+    PAUSED_FOR_DELETE,
     SENDING,
     UNCONFIRMED,
     ACCEPTED,
@@ -25,6 +26,7 @@ enum class OutboxDeliveryStatus {
 
 class OutboxDeliveryException(val status: OutboxDeliveryStatus) : Exception(
     when (status) {
+        OutboxDeliveryStatus.PAUSED_FOR_DELETE -> "Delivery is paused."
         OutboxDeliveryStatus.SENDING -> "The Outbox message is being processed. Try again when it finishes."
         OutboxDeliveryStatus.UNCONFIRMED -> "Delivery could not be confirmed."
         OutboxDeliveryStatus.ACCEPTED -> "Message sent. The copy could not be saved to Sent."

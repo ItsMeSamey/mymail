@@ -397,6 +397,7 @@ class MessageListRepositoryTest {
                 object : MessageDetailsAccessor {
                     override val isInOutbox = false
                     override val id = message.messageId
+                    override val uidValidity = 0L
                     override val messageServerId = "irrelevant"
                     override val folderId = message.folderId
                     override val fromAddresses = emptyList<Address>()

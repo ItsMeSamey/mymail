@@ -6,6 +6,15 @@ import app.smallthings.email.core.ui.nativeui.NativeNotice
 
 internal class DeleteUndoNotice(private val anchor: View, private val model: DeleteUndoViewModel) {
     private var current: NativeNotice? = null
+    private var chooserVisible = false
+
+    fun setChooserVisible(visible: Boolean) {
+        if (chooserVisible == visible) return
+        chooserVisible = visible
+        if (visible) detach()
+        show()
+        if (!visible) showFailures()
+    }
 
     fun detach() {
         val notice = current
@@ -15,6 +24,13 @@ internal class DeleteUndoNotice(private val anchor: View, private val model: Del
 
     fun show() {
         val group = model.current ?: return
+        if (chooserVisible) {
+            // The shared modal removes all sibling controls from focus and accessibility.
+            // Keep ordinary Undo for the next visible window. A paused Outbox row stays
+            // unsendable when its live reservation is released.
+            if (group.holdsOutbox) model.abandon()
+            return
+        }
         detach()
         val text = anchor.resources.getQuantityString(R.plurals.mail_delete_pending, group.count, group.count)
         val notice = NativeNotice.make(anchor, text, 5000)
@@ -28,7 +44,7 @@ internal class DeleteUndoNotice(private val anchor: View, private val model: Del
                     if (event == NativeNotice.Callback.DISMISS_EVENT_TIMEOUT || event == NativeNotice.Callback.DISMISS_EVENT_SWIPE) {
                         model.submit()
                     } else {
-                        model.undo()
+                        model.abandon()
                     }
                 }
                 showFailures()
@@ -38,7 +54,7 @@ internal class DeleteUndoNotice(private val anchor: View, private val model: Del
     }
 
     fun showFailures() {
-        if (current != null) return
+        if (current != null || chooserVisible) return
         val failed = model.consumeFailures()
         if (failed == 0) return
         val text = anchor.resources.getQuantityString(R.plurals.mail_delete_unavailable, failed, failed)

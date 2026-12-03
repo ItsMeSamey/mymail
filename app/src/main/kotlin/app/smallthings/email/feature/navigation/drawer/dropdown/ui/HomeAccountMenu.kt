@@ -18,9 +18,9 @@ import smallthingz.ui.components.NativeDropdownOptionContent
 internal class HomeAccountMenu(
     private val anchor: View,
     private val currentState: () -> DrawerContract.State,
+    private val chooser: HomeDropdown = HomeDropdown(anchor),
     private val send: (DrawerContract.Event) -> Unit,
 ) {
-    private val chooser = HomeDropdown(anchor)
     private var selection: DrawerContract.State? = null
     val isShowing: Boolean get() = chooser.isShowing
 

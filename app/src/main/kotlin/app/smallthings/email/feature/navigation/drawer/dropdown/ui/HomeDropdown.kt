@@ -25,7 +25,10 @@ import smallthingz.ui.components.NativeDropdownOptionContent
 import smallthingz.ui.components.NativeSurfaceStyle
 
 /** Presents existing Home anchors through the shared explicit choice dropdown. */
-internal class HomeDropdown(private val anchor: View) : AutoCloseable {
+internal class HomeDropdown(
+    private val anchor: View,
+    private val onVisibilityChanged: (Boolean) -> Unit = {},
+) : AutoCloseable {
     private var dropdown: NativeAnchoredDropdown? = null
     val isShowing: Boolean get() = dropdown?.isShowing == true
 
@@ -50,6 +53,7 @@ internal class HomeDropdown(private val anchor: View) : AutoCloseable {
             if (dropdown === control) {
                 dropdown = null
                 onTerminal()
+                onVisibilityChanged(false)
             }
         }
         val start = content.options.indexOf(content.selected)
@@ -57,7 +61,7 @@ internal class HomeDropdown(private val anchor: View) : AutoCloseable {
         val opened = control.openChoices(anchor, choices, presentation, showSelectionMark, onTerminal = ::retire) {
             if (dropdown === control && admitsInput()) onSelected(it)
         }
-        if (!opened) retire()
+        if (!opened) retire() else if (dropdown === control) onVisibilityChanged(true)
     }
 
     fun admitsInput(): Boolean = anchor.isAttachedToWindow && anchor.isShown && anchor.hasWindowFocus() &&
@@ -66,9 +70,9 @@ internal class HomeDropdown(private val anchor: View) : AutoCloseable {
     fun refresh() = dropdown?.refreshOptionContent()
 
     override fun close() {
-        val current = dropdown
+        val current = dropdown ?: return
         dropdown = null
-        current?.close()
+        try { current.close() } finally { onVisibilityChanged(false) }
     }
 }
 

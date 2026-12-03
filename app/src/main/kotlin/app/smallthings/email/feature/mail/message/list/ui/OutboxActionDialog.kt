@@ -77,6 +77,11 @@ internal fun Fragment.showOutboxDeliveryActions(
             DeliveryAction(R.string.outbox_delivery_review_one)
         } else {
             when (statuses.first()) {
+                OutboxDeliveryStatus.PAUSED_FOR_DELETE -> if (hasDraftsFolder) {
+                    DeliveryAction(R.string.outbox_delivery_paused, R.string.move_to_drafts_action) { moveToDrafts(false) }
+                } else {
+                    DeliveryAction(R.string.outbox_delivery_paused)
+                }
                 OutboxDeliveryStatus.SENDING -> DeliveryAction(
                     R.string.outbox_delivery_busy, dismissLabel = R.string.outbox_delivery_close,
                 )

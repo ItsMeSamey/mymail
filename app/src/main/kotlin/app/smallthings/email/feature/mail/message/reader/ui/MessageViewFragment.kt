@@ -254,9 +254,11 @@ class MessageViewFragment :
             wasMessageMarkedAsOpened = savedInstanceState.getBoolean(STATE_WAS_MESSAGE_MARKED_AS_OPENED)
             isActive = savedInstanceState.getBoolean(STATE_IS_ACTIVE)
             pendingSpamConfirmation = savedInstanceState.getBundle(STATE_SPAM_CONFIRMATION)
-            if (savedInstanceState.containsKey(STATE_DELETE_ROW_ID)) {
+            if (savedInstanceState.containsKey(STATE_DELETE_ROW_ID) && savedInstanceState.containsKey(STATE_DELETE_UID_VALIDITY)) {
                 val ref = MessageReference.parse(savedInstanceState.getString(STATE_DELETE_REFERENCE))
-                if (ref != null) pendingDeleteConfirmation = UiDeleteRow(ref, savedInstanceState.getLong(STATE_DELETE_ROW_ID))
+                if (ref != null) pendingDeleteConfirmation = UiDeleteRow(
+                    ref, savedInstanceState.getLong(STATE_DELETE_ROW_ID), savedInstanceState.getLong(STATE_DELETE_UID_VALIDITY),
+                )
             }
             pendingDocumentRequest = savedInstanceState.getBundle(STATE_DOCUMENT_REQUEST)
                 ?.let(ReaderDocumentRequest::fromBundle)
@@ -1562,6 +1564,7 @@ class MessageViewFragment :
         pendingDeleteConfirmation?.let {
             outState.putString(STATE_DELETE_REFERENCE, it.reference.toIdentityString())
             outState.putLong(STATE_DELETE_ROW_ID, it.databaseId)
+            outState.putLong(STATE_DELETE_UID_VALIDITY, it.uidValidity)
         }
         outState.putBundle(STATE_DOCUMENT_REQUEST, pendingDocumentRequest?.toBundle())
     }
@@ -2016,10 +2019,10 @@ class MessageViewFragment :
             interactionSettings.isConfirmDeleteStarred &&
             message.isSet(Flag.FLAGGED)
         ) {
-            pendingDeleteConfirmation = UiDeleteRow(messageReference, message.databaseId)
+            pendingDeleteConfirmation = UiDeleteRow(messageReference, message.databaseId, message.uidValidity)
             showDialog(R.id.dialog_confirm_delete)
         } else {
-            delete(UiDeleteRow(messageReference, message.databaseId))
+            delete(UiDeleteRow(messageReference, message.databaseId, message.uidValidity))
         }
     }
 
@@ -2955,6 +2958,7 @@ class MessageViewFragment :
 
         private const val STATE_WAS_MESSAGE_MARKED_AS_OPENED = "wasMessageMarkedAsOpened"
         private const val STATE_IS_ACTIVE = "isActive"
+        private const val STATE_DELETE_UID_VALIDITY = "deleteUidValidity"
         private const val STATE_DELETE_ROW_ID = "deleteRowId"
         private const val STATE_DELETE_REFERENCE = "deleteReference"
         private const val STATE_SPAM_CONFIRMATION = "spamConfirmation"
@@ -3003,6 +3007,6 @@ internal class ReaderToggleIcons(private val context: Context) {
 
 /** A failed body load can clear the envelope after Delete has already validated the original row. */
 internal fun UiDeleteRow.matchesDeleteNavigationSource(envelope: LocalMessage?, indexed: MessageListItem?): Boolean {
-    if (envelope != null) return envelope.databaseId == databaseId && envelope.makeMessageReference() == reference
-    return indexed != null && indexed.databaseId == databaseId && indexed.messageReference == reference
+    if (envelope != null) return envelope.databaseId == databaseId && envelope.uidValidity == uidValidity && envelope.makeMessageReference() == reference
+    return indexed != null && indexed.databaseId == databaseId && indexed.uidValidity == uidValidity && indexed.messageReference == reference
 }

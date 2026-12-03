@@ -2,6 +2,7 @@ package app.smallthings.email.legacy.mailstore
 
 enum class SendState(val databaseName: String) {
     READY("ready"),
+    PAUSED_FOR_DELETE("paused_for_delete"),
     RETRIES_EXCEEDED("retries_exceeded"),
     ERROR("error"),
     ;

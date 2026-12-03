@@ -12,7 +12,7 @@ internal class CacheAwareMessageMapper<T>(
         val messageId = message.id
         val folderId = message.folderId
 
-        if (cache.isMessageHidden(messageId, folderId)) {
+        if (cache.isHiddenInList(messageId, folderId, message.messageServerId, message.uidValidity)) {
             return null
         }
 

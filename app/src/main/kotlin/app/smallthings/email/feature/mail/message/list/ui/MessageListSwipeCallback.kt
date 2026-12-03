@@ -198,7 +198,8 @@ class MessageListSwipeCallback(
         val target = swipes[holder] ?: return null
         if (target.groupingGeneration != adapter.groupingGeneration) return null
         return holder.messageListItem?.takeIf {
-            it.messageReference == target.item.messageReference &&
+            it.databaseId == target.item.databaseId && it.uidValidity == target.item.uidValidity &&
+                it.messageReference == target.item.messageReference &&
                 (adapter.committedThreading != true || it.threadRoot == target.item.threadRoot)
         }
     }

@@ -6,7 +6,7 @@ import app.smallthings.email.core.android.account.Expunge
 import app.smallthings.email.feature.account.AccountId
 import java.util.concurrent.atomic.AtomicBoolean
 
-internal data class UiDeleteRow(val reference: MessageReference, val databaseId: Long)
+internal data class UiDeleteRow(val reference: MessageReference, val databaseId: Long, val uidValidity: Long)
 
 internal data class UiDeletePolicy(
     val trash: Long?, val spam: Long?, val delete: DeletePolicy, val expunge: Expunge, val markRead: Boolean, val immediate: Boolean,
@@ -19,6 +19,7 @@ internal class UiMessageDeletion(
     val holdsOutbox: Boolean,
     private val release: () -> Unit,
     private var projection: (() -> Unit)? = null,
+    private val releaseDelivery: (Boolean, (Int) -> Unit) -> Unit = { _, done -> done(0) },
     private val commit: (Set<UiDeleteRow>, (Int) -> Unit) -> Unit,
 ) {
     private val settled = AtomicBoolean()
@@ -31,20 +32,29 @@ internal class UiMessageDeletion(
         try {
             apply()
         } catch (failure: Throwable) {
-            undo()
+            abandon()
             throw failure
         }
     }
 
-    private fun releaseOnce() {
-        if (released.compareAndSet(false, true)) release()
+    private fun releaseOnce(restoreDelivery: Boolean, onReleased: (Int) -> Unit) {
+        if (!released.compareAndSet(false, true)) return
+        try {
+            release()
+        } finally {
+            releaseDelivery(restoreDelivery, onReleased)
+        }
     }
 
-    fun undo() {
-        if (settled.compareAndSet(false, true)) {
-            projection = null
-            releaseOnce()
-        }
+    /** Only the user's Undo action can restore an Outbox row's prior readiness. */
+    fun undo(onFailure: (Int) -> Unit = {}) = cancel(restoreDelivery = true, onFailure)
+
+    fun abandon() = cancel(restoreDelivery = false) {}
+
+    private fun cancel(restoreDelivery: Boolean, onFailure: (Int) -> Unit) {
+        if (!settled.compareAndSet(false, true)) return
+        projection = null
+        releaseOnce(restoreDelivery, onFailure)
     }
 
     fun submit(onComplete: (Int) -> Unit = {}) = submit(rows, onComplete)
@@ -52,13 +62,7 @@ internal class UiMessageDeletion(
     fun submit(selected: Set<UiDeleteRow>, onComplete: (Int) -> Unit) {
         if (!settled.compareAndSet(false, true)) return
         val finish = { failures: Int ->
-            if (released.compareAndSet(false, true)) {
-                try {
-                    release()
-                } finally {
-                    onComplete(failures)
-                }
-            }
+            releaseOnce(restoreDelivery = false) { onComplete(failures) }
         }
         try {
             if (selected.isEmpty()) finish(0) else commit(selected, finish)

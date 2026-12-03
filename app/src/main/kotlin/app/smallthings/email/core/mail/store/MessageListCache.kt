@@ -2,6 +2,8 @@ package app.smallthings.email.legacy.mailstore
 
 import app.smallthings.email.compat.legacy.di.DI
 import app.smallthings.email.compat.legacy.mailstore.MessageListRepository
+import app.smallthings.email.compat.legacy.message.controller.MessageReference
+import app.smallthings.email.legacy.controller.UiDeleteRow
 import kotlin.collections.set
 import app.smallthings.email.core.common.mail.Flag
 import app.smallthings.email.feature.account.AccountId
@@ -21,6 +23,8 @@ class MessageListCache private constructor(private val accountId: AccountId) {
     private val hiddenMessageCache = mutableMapOf<MessageId, FolderId>()
 
     private val pendingMoves = mutableMapOf<Pair<MessageId, FolderId>, Int>()
+
+    private val stagedDeletions = mutableMapOf<UiDeleteRow, Int>()
 
     fun getFlagForMessage(messageId: Long, flag: Flag): Boolean? {
         synchronized(messageCache) {
@@ -82,13 +86,15 @@ class MessageListCache private constructor(private val accountId: AccountId) {
     }
 
     fun hideForMove(messages: List<LocalMessage>): () -> Unit {
-        return hideRowsForMove(messages.mapTo(mutableSetOf()) { it.databaseId to it.folder.databaseId })
+        return hideRows(pendingMoves, messages.mapTo(mutableSetOf()) { it.databaseId to it.folder.databaseId })
     }
 
-    internal fun hideRowsForMove(keys: Set<Pair<MessageId, FolderId>>): () -> Unit {
+    internal fun stageDeletion(rows: Set<UiDeleteRow>): () -> Unit = hideRows(stagedDeletions, rows)
+
+    private fun <K> hideRows(counts: MutableMap<K, Int>, keys: Set<K>): () -> Unit {
         synchronized(hiddenMessageCache) {
             for (key in keys) {
-                pendingMoves[key] = pendingMoves.getOrDefault(key, 0) + 1
+                counts[key] = counts.getOrDefault(key, 0) + 1
             }
         }
         var released = false
@@ -97,8 +103,8 @@ class MessageListCache private constructor(private val accountId: AccountId) {
                 if (released) return@release
                 released = true
                 for (key in keys) {
-                    val count = pendingMoves.getValue(key)
-                    if (count == 1) pendingMoves.remove(key) else pendingMoves[key] = count - 1
+                    val count = counts.getValue(key)
+                    if (count == 1) counts.remove(key) else counts[key] = count - 1
                 }
             }
             notifyChange()
@@ -123,6 +129,12 @@ class MessageListCache private constructor(private val accountId: AccountId) {
             return hiddenInFolder == folderId || pendingMoves.containsKey(messageId to folderId)
         }
     }
+
+    internal fun isHiddenInList(id: Long, folderId: Long, uid: String, uidValidity: Long): Boolean =
+        synchronized(hiddenMessageCache) {
+            isMessageHidden(id, folderId) || stagedDeletions.isNotEmpty() &&
+                UiDeleteRow(MessageReference(accountId, folderId, uid), id, uidValidity) in stagedDeletions
+        }
 
     fun unhideMessages(messages: List<LocalMessage>) {
         synchronized(hiddenMessageCache) {
@@ -150,7 +162,7 @@ class MessageListCache private constructor(private val accountId: AccountId) {
     }
 
     private fun isHiddenMessageCacheEmpty(): Boolean {
-        return synchronized(hiddenMessageCache) { hiddenMessageCache.isEmpty() && pendingMoves.isEmpty() }
+        return synchronized(hiddenMessageCache) { hiddenMessageCache.isEmpty() && pendingMoves.isEmpty() && stagedDeletions.isEmpty() }
     }
 
     internal fun notifyChange() {

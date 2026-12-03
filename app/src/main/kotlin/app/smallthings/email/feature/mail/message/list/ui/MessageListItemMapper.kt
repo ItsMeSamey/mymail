@@ -62,6 +62,7 @@ class MessageListItemMapper(
                 contactLetterBitmapCreator?.calcUnknownContactColor(displayAddress)
             } ?: -1,
             isInOutbox = message.isInOutbox,
+            uidValidity = message.uidValidity,
             fromAddress = fromAddresses.firstOrNull(),
         )
     }

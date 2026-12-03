@@ -42,6 +42,9 @@ public class LocalMessage extends MimeMessage {
     private final LocalStore localStore;
 
     private long databaseId;
+    private long uidValidity;
+
+    public long getUidValidity() { return uidValidity; }
     private String loadedDraftRevision;
     LocalFolder.ReaderBodyStamp pendingReaderBodyStamp;
     LocalFolder.ReaderBodyStamp readerBodyStamp;
@@ -105,6 +108,7 @@ public class LocalMessage extends MimeMessage {
             }
         }
         this.databaseId = cursor.getLong(LocalStore.MSG_INDEX_ID);
+        this.uidValidity = cursor.getLong(LocalStore.MSG_INDEX_UID_VALIDITY);
         mTo = getAddressesOrNull(Address.unpack(cursor.getString(LocalStore.MSG_INDEX_TO)));
         mCc = getAddressesOrNull(Address.unpack(cursor.getString(LocalStore.MSG_INDEX_CC)));
         mBcc = getAddressesOrNull(Address.unpack(cursor.getString(LocalStore.MSG_INDEX_BCC)));

@@ -259,6 +259,7 @@ open class LegacyMessageListFragment :
      */
     private data class PendingMessageAction(
         val messages: List<MessageReference>, val threaded: Boolean, val deleteRowIds: List<Long>? = null,
+        val deleteUidValidities: List<Long>? = null,
     )
     private var activeMessages: PendingMessageAction? = null
     private var requestedThreading = false
@@ -372,6 +373,7 @@ open class LegacyMessageListFragment :
                     messages = identities.map { MessageReference.parse(it)!! },
                     threaded = savedInstanceState.getBoolean(STATE_ACTION_THREADED),
                     deleteRowIds = savedInstanceState.getLongArray(STATE_DELETE_ROW_IDS)?.toList(),
+                    deleteUidValidities = savedInstanceState.getLongArray(STATE_DELETE_UID_VALIDITIES)?.toList(),
                 )
             }
         restoreSelectedMessages(savedInstanceState)
@@ -1054,6 +1056,7 @@ open class LegacyMessageListFragment :
         )
         activeMessages?.let {
             outState.putBoolean(STATE_ACTION_THREADED, it.threaded)
+            it.deleteUidValidities?.let { epochs -> outState.putLongArray(STATE_DELETE_UID_VALIDITIES, epochs.toLongArray()) }
             it.deleteRowIds?.let { ids -> outState.putLongArray(STATE_DELETE_ROW_IDS, ids.toLongArray()) }
         }
         if (activeMessage != null) {
@@ -1193,9 +1196,10 @@ open class LegacyMessageListFragment :
         changeSort(nextSortType)
     }
 
-    private fun onDelete(messages: List<MessageReference>, count: Int) {
-        val pending = PendingMessageAction(messages, showingThreadedList,
-            messages.map { adapter.getItem(it)?.databaseId ?: return })
+    private fun onDelete(items: List<MessageListItem>, count: Int) {
+        val pending = PendingMessageAction(
+            items.map { it.messageReference }, showingThreadedList, items.map { it.databaseId }, items.map { it.uidValidity },
+        )
         if (interactionSettings.isConfirmDelete) {
             activeMessages = pending
             showDialog(R.id.dialog_confirm_delete, count)
@@ -1206,7 +1210,8 @@ open class LegacyMessageListFragment :
 
     private fun stagePendingDelete(pending: PendingMessageAction) {
         val ids = pending.deleteRowIds?.takeIf { it.size == pending.messages.size } ?: return
-        val rows = pending.messages.zip(ids, ::UiDeleteRow)
+        val epochs = pending.deleteUidValidities?.takeIf { it.size == ids.size } ?: return
+        val rows = pending.messages.mapIndexed { index, reference -> UiDeleteRow(reference, ids[index], epochs[index]) }
         onDeleteConfirmed(pending.messages, pending.threaded) { _, threaded ->
             (activity as? MessageHomeActivity)?.stageUiDeletion(rows, threaded)
         }
@@ -2131,7 +2136,8 @@ open class LegacyMessageListFragment :
             val recyclerView = recyclerView ?: return null
             val focusedView = recyclerView.focusedChild ?: return null
             val viewHolder = recyclerView.findContainingViewHolder(focusedView) as? NativeMessageViewHolder ?: return null
-            return adapter.getItemById(viewHolder.uniqueId)
+            val bound = viewHolder.actionableItem ?: return null
+            return bound.takeIf { adapter.getPosition(it) != null }
         }
 
     private val selectedMessages: List<MessageReference>
@@ -2141,7 +2147,7 @@ open class LegacyMessageListFragment :
         get() = adapter.selectedCount
 
     fun onDelete() {
-        selectedMessage?.let { message ->
+        selectedMessageListItem?.let { message ->
             onDelete(listOf(message), selectedMessagesCount)
         }
     }
@@ -2577,7 +2583,7 @@ open class LegacyMessageListFragment :
                 }
 
                 SwipeAction.Delete -> {
-                    onDelete(listOf(item.messageReference), item.threadCount)
+                    onDelete(listOf(item), item.threadCount)
                 }
 
                 SwipeAction.Spam -> {
@@ -2955,7 +2961,7 @@ open class LegacyMessageListFragment :
                 }
 
                 R.id.delete -> {
-                    onDelete(selectedMessages, selectedMessagesCount)
+                    onDelete(adapter.selectedMessages, selectedMessagesCount)
                     true
                 }
 
@@ -3062,6 +3068,7 @@ open class LegacyMessageListFragment :
         private const val ARG_EMPTY_FOLDER = "emptyFolder"
         private const val ARG_EMPTY_SERVER_ID = "emptyServerId"
         private const val STATE_ACTIVE_MESSAGES = "activeMessages"
+        private const val STATE_DELETE_UID_VALIDITIES = "deleteUidValidities"
         private const val STATE_DELETE_ROW_IDS = "deleteRowIds"
         private const val STATE_ACTION_THREADED = "activeMessagesThreaded"
         private const val STATE_SELECTION_THREADED = "selectedMessagesThreaded"

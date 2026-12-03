@@ -38,8 +38,11 @@ internal fun DrawerContract.State.hasSameFolderMenuTargets(next: DrawerContract.
     }
 }
 
-internal class HomeFolderMenu(private val anchor: View, private val viewModel: DrawerViewModel) : AutoCloseable {
-    private val chooser = HomeDropdown(anchor)
+internal class HomeFolderMenu(
+    private val anchor: View,
+    private val viewModel: DrawerViewModel,
+    private val chooser: HomeDropdown = HomeDropdown(anchor),
+) : AutoCloseable {
     private var commands: NativeMailMenu? = null
     private var snapshot: DrawerContract.State? = null
     private var options = emptyMap<String, DisplayFolder>()

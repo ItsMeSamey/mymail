@@ -759,8 +759,19 @@ public class MessagingControllerTest extends LegacyMailRobolectricTest {
     @Test
     public void sendPendingMessagesSynchronous_preservesNotificationWhenOutboxEnumerationFails() throws MessagingException {
         setupAccountWithMessageToSend();
-        when(localStore.getOutboxStateRepository().getOutboxMessageIds(FOLDER_ID))
+        when(localStore.getOutboxStateRepository().getOutboxRows(FOLDER_ID))
             .thenThrow(new IllegalStateException("Synthetic cursor failure"));
+
+        controller.sendPendingMessagesSynchronous(accountId);
+
+        verify(backend, never()).sendMessage(any());
+        verify(notificationController, never()).clearSendFailedNotification(accountId);
+    }
+
+    @Test
+    public void skippedReplacementKeepsItsFailedSendNotification() throws MessagingException {
+        setupAccountWithMessageToSend();
+        when(localMessageToSend1.getUid()).thenReturn("replacement-uid");
 
         controller.sendPendingMessagesSynchronous(accountId);
 
@@ -879,7 +890,7 @@ public class MessagingControllerTest extends LegacyMailRobolectricTest {
 
         OutboxState outboxState = new OutboxState(SendState.READY, 0, null, 0);
         OutboxStateRepository outboxStateRepository = mock(OutboxStateRepository.class);
-        when(outboxStateRepository.getOutboxMessageIds(FOLDER_ID)).thenReturn(Collections.singletonList(42L));
+        when(outboxStateRepository.getOutboxRows(FOLDER_ID)).thenReturn(Collections.singletonList(new kotlin.Pair<>(42L, "localMessageToSend1")));
         when(outboxStateRepository.getOutboxState(42L)).thenReturn(outboxState);
         when(outboxStateRepository.claimSubmission(42L, FOLDER_ID, "localMessageToSend1")).thenReturn(
             new OutboxSubmission("synthetic-attempt", OutboxSubmission.Disposition.SUBMITTING, false));

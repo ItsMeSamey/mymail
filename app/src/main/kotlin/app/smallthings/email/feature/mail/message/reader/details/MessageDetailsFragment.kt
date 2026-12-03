@@ -157,7 +157,7 @@ class MessageDetailsFragment : DialogFragment() {
 
     private fun setMessageDetails(details: MessageDetailsUi, appearance: MessageDetailsAppearance) {
         val items = buildList {
-            add(MessageDateItem(details.date ?: getString(R.string.message_details_missing_date)))
+            add(MessageDateItem(details.date))
 
             addCryptoStatus(details)
 

@@ -425,7 +425,7 @@ class NativeNoticeTest {
         val committed = mutableListOf<Long>()
         fun add(id: Long, outbox: Boolean = false, overlap: Long? = null) {
             val rows = listOfNotNull(id, overlap).mapTo(mutableSetOf()) {
-                UiDeleteRow(MessageReference(account, 5L, "synthetic-$it"), it)
+                UiDeleteRow(MessageReference(account, 5L, "synthetic-$it"), it, 0L)
             }
             model.add(UiMessageDeletion(rows, outbox, { released += id }) { selected, done ->
                 committed += selected.map { it.databaseId }
@@ -473,6 +473,54 @@ class NativeNoticeTest {
         assertEquals(listOf(3L, 5L), committed)
         assertEquals(listOf(1L, 2L, 3L, 5L, 4L), released)
         current.detach()
+    }
+
+    @Test
+    fun onlyExplicitUndoRestoresAPausedOutboxDelivery() {
+        val store = androidx.lifecycle.ViewModelStore()
+        val owner = object : androidx.lifecycle.ViewModelStoreOwner { override val viewModelStore = store }
+        val model = androidx.lifecycle.ViewModelProvider(owner, androidx.lifecycle.ViewModelProvider.NewInstanceFactory())[
+            DeleteUndoViewModel::class.java
+        ]
+        val account = AccountIdFactory.create()
+        val released = mutableListOf<Long>()
+        val delivery = mutableListOf<Pair<Long, Boolean>>()
+        val notice = DeleteUndoNotice(anchor, model)
+        fun stage(id: Long) {
+            val row = UiDeleteRow(MessageReference(account, 5L, "synthetic-$id"), id, 0L)
+            model.add(UiMessageDeletion(setOf(row), true, release = { released += id },
+                releaseDelivery = { restore, done ->
+                    delivery += id to restore
+                    done(0)
+                },
+            ) { _, _ -> error("A hidden or explicitly undone row must not commit") })
+            notice.show()
+        }
+        try {
+            stage(1)
+            notice.setChooserVisible(true)
+            stage(2)
+            notice.setChooserVisible(false)
+            stage(3)
+            notice.detach()
+            model.hostStopped(changingConfigurations = false)
+            stage(4)
+            notice.detach()
+            model.hostStopped(changingConfigurations = true)
+            assertEquals(listOf(1L to false, 2L to false, 3L to false), delivery)
+            notice.show()
+            layout()
+            findButton(content).performClick()
+            stage(5)
+            notice.detach()
+            store.clear()
+            idleFor(Duration.ofSeconds(6))
+            assertEquals(listOf(1L to false, 2L to false, 3L to false, 4L to true, 5L to false), delivery)
+            assertEquals(listOf(1L, 2L, 3L, 4L, 5L), released)
+        } finally {
+            notice.detach()
+            store.clear()
+        }
     }
 
     private fun idleFor(duration: Duration) {

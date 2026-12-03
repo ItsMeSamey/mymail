@@ -86,6 +86,7 @@ class LegacyMailNotificationResourceProvider(private val context: Context) : Not
 
     override fun outboxDeliveryMessage(status: OutboxDeliveryStatus): String = context.getString(
         when (status) {
+            OutboxDeliveryStatus.PAUSED_FOR_DELETE -> R.string.outbox_delivery_paused
             OutboxDeliveryStatus.SENDING -> R.string.outbox_delivery_busy
             OutboxDeliveryStatus.UNCONFIRMED -> R.string.outbox_delivery_unconfirmed
             OutboxDeliveryStatus.ACCEPTED -> R.string.outbox_delivery_accepted

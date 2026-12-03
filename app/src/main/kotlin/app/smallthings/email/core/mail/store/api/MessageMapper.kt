@@ -9,6 +9,7 @@ fun interface MessageMapper<T> {
 
 interface MessageDetailsAccessor {
     val id: Long
+    val uidValidity: Long
     val messageServerId: String
     val folderId: Long
     val isInOutbox: Boolean

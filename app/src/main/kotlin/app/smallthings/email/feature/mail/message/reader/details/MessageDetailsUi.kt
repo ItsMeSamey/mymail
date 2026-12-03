@@ -1,12 +1,13 @@
 package app.smallthings.email.legacy.ui.messagedetails
 
 import android.net.Uri
+import app.smallthings.email.legacy.mailstore.MessageDate
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.view.MessageCryptoDisplayStatus
 import app.smallthings.email.feature.mail.folder.FolderType
 
 data class MessageDetailsUi(
-    val date: String?,
+    val date: MessageDate,
     val cryptoDetails: CryptoDetails?,
     val from: List<Participant>,
     val sender: List<Participant>,

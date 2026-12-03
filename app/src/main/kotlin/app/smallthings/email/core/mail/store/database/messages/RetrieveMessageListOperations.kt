@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.storage.messages
 
+import app.smallthings.email.legacy.mailstore.LocalStore.MESSAGE_UID_VALIDITY_SQL
 import android.database.Cursor
 import app.smallthings.email.compat.legacy.mailstore.MessageDetailsAccessor
 import app.smallthings.email.compat.legacy.mailstore.MessageMapper
@@ -40,7 +41,8 @@ SELECT
   forwarded, 
   attachment_count, 
   root,
-  folders.type
+  folders.type,
+  $MESSAGE_UID_VALIDITY_SQL
 FROM messages
 JOIN threads ON (threads.message_id = messages.id)
 LEFT JOIN FOLDERS ON (folders.id = messages.folder_id)
@@ -128,6 +130,7 @@ SELECT
   aggregated.attachment_count AS attachment_count,
   aggregated.thread_root AS root,
   folders.type,
+  $MESSAGE_UID_VALIDITY_SQL,
   aggregated.thread_count AS thread_count
 FROM aggregated
 JOIN messages ON messages.id = (
@@ -175,7 +178,8 @@ SELECT
   forwarded, 
   attachment_count, 
   root,
-  folders.type
+  folders.type,
+  $MESSAGE_UID_VALIDITY_SQL
 FROM threads 
 JOIN messages ON (messages.id = threads.message_id)
 LEFT JOIN FOLDERS ON (folders.id = messages.folder_id)
@@ -207,6 +211,8 @@ private class CursorMessageAccessor(val cursor: Cursor, val includesThreadCount:
         get() = cursor.getString(1)
     override val folderId: Long
         get() = cursor.getLong(2)
+    override val uidValidity: Long
+        get() = cursor.getLong(18)
     override val isInOutbox: Boolean
         get() = cursor.getString(17) == OUTBOX_TYPE
     override val fromAddresses: List<Address>
@@ -243,7 +249,7 @@ private class CursorMessageAccessor(val cursor: Cursor, val includesThreadCount:
     override val threadRoot: Long
         get() = cursor.getLong(16)
     override val threadCount: Int
-        get() = if (includesThreadCount) cursor.getInt(18) else 0
+        get() = if (includesThreadCount) cursor.getInt(19) else 0
 }
 
 private val OUTBOX_TYPE = FolderType.OUTBOX.toDatabaseFolderType()

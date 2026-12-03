@@ -12,12 +12,9 @@ import app.smallthings.email.compat.legacy.ui.folder.FolderNameFormatter
 import app.smallthings.email.legacy.helper.ClipboardManager
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.mailstore.CryptoResultAnnotation
-import app.smallthings.email.legacy.mailstore.MessageDate
 import app.smallthings.email.legacy.mailstore.MessageRepository
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.view.MessageCryptoDisplayStatus
-import java.text.DateFormat
-import java.util.Locale
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -45,8 +42,6 @@ internal class MessageDetailsViewModel(
     private val folderNameFormatter: FolderNameFormatter,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
-    private val dateFormat = DateFormat.getDateTimeInstance(DateFormat.LONG, DateFormat.MEDIUM, Locale.getDefault())
-
     private val internalUiState = MutableStateFlow<MessageDetailsState>(MessageDetailsState.Loading)
     val uiState: Flow<MessageDetailsState>
         get() = internalUiState
@@ -91,7 +86,7 @@ internal class MessageDetailsViewModel(
 
                 val senderList = messageDetails.sender?.let { listOf(it) } ?: emptyList()
                 val messageDetailsUi = MessageDetailsUi(
-                    date = buildDisplayDate(messageDetails.date),
+                    date = messageDetails.date,
                     cryptoDetails = cryptoResult?.toCryptoDetails(),
                     from = messageDetails.from.toParticipants(account, isSender = true),
                     sender = senderList.toParticipants(account, isSender = true),
@@ -113,14 +108,6 @@ internal class MessageDetailsViewModel(
             } catch (e: Exception) {
                 MessageDetailsState.Error
             }
-        }
-    }
-
-    private fun buildDisplayDate(messageDate: MessageDate): String? {
-        return when (messageDate) {
-            is MessageDate.InvalidDate -> messageDate.dateHeader
-            MessageDate.MissingDate -> null
-            is MessageDate.ValidDate -> dateFormat.format(messageDate.date)
         }
     }
 

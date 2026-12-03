@@ -683,10 +683,12 @@ open class MessageHomeActivity :
         super.onResume()
         bindNativeHomeHostPalette()
 
-        if (messageListActivityConfig == null) {
-            messageListActivityConfig = MessageListActivityConfig.create(generalSettingsManager)
-        } else if (messageListActivityConfig != MessageListActivityConfig.create(generalSettingsManager)) {
-            recreateMessageList(this)
+        val currentConfig = MessageListActivityConfig.create(generalSettingsManager)
+        val previousConfig = messageListActivityConfig
+        messageListActivityConfig = currentConfig
+        if (previousConfig != null && previousConfig != currentConfig) {
+            recreate()
+            return
         }
 
         if (displayMode != DisplayMode.MESSAGE_VIEW) {
@@ -993,6 +995,7 @@ open class MessageHomeActivity :
             openUnifiedFolder = { role -> openUnifiedFolder(role) },
             openManageFolders = { accountId -> ManageFoldersActivity.launch(this, accountId) },
             toolbar = findViewById(R.id.toolbar),
+            onChooserVisibilityChanged = { deleteNotice.setChooserVisible(it) },
         )
     }
 
@@ -1070,6 +1073,7 @@ open class MessageHomeActivity :
     protected open val isDrawerEnabled: Boolean = true
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (navigationDrawer?.isOpen == true) return super.dispatchKeyEvent(event)
         var eventHandled = false
         if (event.action == KeyEvent.ACTION_DOWN && isSearchViewCollapsed()) {
             val owner = messageViewContainerFragment
@@ -1575,7 +1579,7 @@ open class MessageHomeActivity :
                 }
             } finally {
                 preparingDeletions.remove(selection)
-                prepared?.undo()
+                prepared?.abandon()
             }
         }
     }

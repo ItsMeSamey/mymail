@@ -244,7 +244,7 @@ class MessageListAdapter internal constructor(
             val current = getItem(position)
             current.account.id == messageListItem.account.id &&
                 current.folderId == messageListItem.folderId &&
-                current.messageUid == messageListItem.messageUid
+                current.messageUid == messageListItem.messageUid && current.uidValidity == messageListItem.uidValidity
         }
     }
 
