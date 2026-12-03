@@ -2,7 +2,6 @@ package app.smallthings.email.legacy.ui.base
 
 import app.smallthings.email.android.R
 
-import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
@@ -14,7 +13,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.annotation.LayoutRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.Toolbar
-import androidx.core.app.ActivityCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -23,9 +21,7 @@ import androidx.core.view.WindowInsetsCompat.Type.ime
 import androidx.core.view.WindowInsetsCompat.Type.systemBars
 import androidx.core.view.children
 import androidx.core.view.updatePadding
-import androidx.lifecycle.asLiveData
 import app.smallthings.email.legacy.controller.push.PushController
-import java.util.Locale
 import kotlin.math.max
 import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.core.ui.theme.manager.ThemeManager
@@ -40,20 +36,8 @@ abstract class BaseActivity(
 
     private val pushController: PushController by inject()
     protected val themeManager: ThemeManager by inject()
-    private val appLanguageManager: AppLanguageManager by inject()
 
-    private var overrideLocaleOnLaunch: Locale? = null
     private var windowBackdrop: NoiseDrawable? = null
-
-    override fun attachBaseContext(baseContext: Context) {
-        overrideLocaleOnLaunch = appLanguageManager.getOverrideLocale()
-
-        val newBaseContext = overrideLocaleOnLaunch?.let { locale ->
-            LocaleContextWrapper(baseContext, locale)
-        } ?: baseContext
-
-        super.attachBaseContext(newBaseContext)
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         initializeTheme()
@@ -64,7 +48,6 @@ abstract class BaseActivity(
         super.onCreate(savedInstanceState)
 
         setLayoutDirection()
-        listenForAppLanguageChanges()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -105,14 +88,6 @@ abstract class BaseActivity(
     private fun setLayoutDirection() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             window.decorView.layoutDirection = resources.configuration.layoutDirection
-        }
-    }
-
-    private fun listenForAppLanguageChanges() {
-        appLanguageManager.overrideLocale.asLiveData().observe(this) { overrideLocale ->
-            if (overrideLocale != overrideLocaleOnLaunch) {
-                recreateCompat()
-            }
         }
     }
 
@@ -205,9 +180,6 @@ abstract class BaseActivity(
             ?.setBackgroundColor(Color.TRANSPARENT)
     }
 
-    protected fun recreateCompat() {
-        ActivityCompat.recreate(this)
-    }
 }
 
 enum class ThemeType {

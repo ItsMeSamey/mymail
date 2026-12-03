@@ -2,7 +2,6 @@ package app.smallthings.email.legacy.ui.settings.general
 
 import androidx.preference.PreferenceDataStore
 import app.smallthings.email.legacy.LegacyMail
-import app.smallthings.email.legacy.ui.base.AppLanguageManager
 import app.smallthings.email.core.common.action.SwipeAction
 import app.smallthings.email.core.preference.AppTheme
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingsPreferenceManager
@@ -23,7 +22,6 @@ internal const val READER_REPLY_FORWARD_MODE_PREFERENCE = "reader_reply_forward_
 
 @Suppress("LargeClass")
 class GeneralSettingsDataStore(
-    private val appLanguageManager: AppLanguageManager,
     private val generalSettingsManager: GeneralSettingsManager,
     private val displayCoreSettings: DisplayCoreSettingsPreferenceManager,
     private val interactionOwner: InteractionSettingsPreferenceManager,
@@ -100,7 +98,6 @@ class GeneralSettingsDataStore(
         val messageListSettings = visualSettings.messageListSettings
         return when (key) {
             NetworkSettingKey.RemoteImageCacheSizeMiB.value -> config.network.remoteImageCacheSizeMiB.toString()
-            "language" -> appLanguageManager.getAppLanguage()
             "messagelist_preview_lines" -> messageListSettings.previewLines.toString()
             "message_list_date_time_format" -> messageListSettings.dateTimeFormat.toString()
             "splitview_mode" -> coreSettings.splitViewMode.name
@@ -140,11 +137,6 @@ class GeneralSettingsDataStore(
                     current.copy(network = current.network.copy(remoteImageCacheSizeMiB = limit))
                 }
                 return
-            }
-
-            "language" -> {
-                skipSaveSettings = true
-                appLanguageManager.setAppLanguage(value)
             }
 
             "messagelist_preview_lines" -> setMessageListPreviewLines(value.toInt())

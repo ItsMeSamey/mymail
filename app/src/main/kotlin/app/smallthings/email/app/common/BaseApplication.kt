@@ -5,7 +5,6 @@ import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
-import android.content.res.Resources
 import android.os.Process
 import androidx.lifecycle.ProcessLifecycleOwner
 import app.smallthings.email.compat.html.cleaner.RenderedMessageCache
@@ -20,15 +19,11 @@ import app.smallthings.email.legacy.controller.MessagingController
 import app.smallthings.email.legacy.job.WorkManagerConfigurationProvider
 import app.smallthings.email.legacy.notification.NotificationChannelManager
 import app.smallthings.email.legacy.ui.base.AppLanguageManager
-import app.smallthings.email.legacy.ui.base.extensions.currentLocale
 import app.smallthings.email.legacy.ui.settings.general.StorageQuotaMaintenance
 import app.smallthings.email.legacy.ui.settings.general.TemporaryPreviewQuota
 import app.smallthings.email.legacy.view.initializeReaderImageStore
-import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import app.smallthings.email.app.common.feature.LoggerLifecycleObserver
@@ -41,8 +36,6 @@ import org.koin.android.ext.android.getKoin
 import org.koin.android.ext.android.inject
 import org.koin.core.module.Module
 import androidx.work.Configuration as WorkManagerConfiguration
-
-private const val TAG = "BaseApplication"
 
 abstract class BaseApplication : Application(), WorkManagerConfiguration.Provider {
 
@@ -57,7 +50,6 @@ abstract class BaseApplication : Application(), WorkManagerConfiguration.Provide
     private val syncDebugCapture: SyncDebugCapture by inject()
 
     private val appCoroutineScope: CoroutineScope = MainScope()
-    private var appLanguageManagerInitialized = false
 
     override fun attachBaseContext(base: Context?) {
         PrivacyLogControl.install()
@@ -75,7 +67,7 @@ abstract class BaseApplication : Application(), WorkManagerConfiguration.Provide
 
         LegacyMail.init()
         Core.init(this)
-        initializeAppLanguage()
+        appLanguageManager.init()
         updateNotificationChannelsOnAppLanguageChanges()
         themeManager.init()
         initializeReaderImageStore(this)
@@ -97,29 +89,6 @@ abstract class BaseApplication : Application(), WorkManagerConfiguration.Provide
 
     abstract fun provideAppModule(): Module
 
-    private fun initializeAppLanguage() {
-        appLanguageManager.init()
-        applyOverrideLocaleToConfiguration()
-        appLanguageManagerInitialized = true
-        listenForAppLanguageChanges()
-    }
-
-    private fun applyOverrideLocaleToConfiguration() {
-        appLanguageManager.getOverrideLocale()?.let { overrideLocale ->
-            updateConfigurationWithLocale(superResources.configuration, overrideLocale)
-        }
-    }
-
-    private fun listenForAppLanguageChanges() {
-        appLanguageManager.overrideLocale
-            .drop(1) // We already applied the initial value
-            .onEach { overrideLocale ->
-                val locale = overrideLocale ?: Locale.getDefault()
-                updateConfigurationWithLocale(superResources.configuration, locale)
-            }
-            .launchIn(appCoroutineScope)
-    }
-
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         ReaderHtmlCache.shared.clear()
@@ -133,8 +102,8 @@ abstract class BaseApplication : Application(), WorkManagerConfiguration.Provide
 
     override fun onConfigurationChanged(newConfiguration: Configuration) {
         ReaderHtmlCache.shared.clear()
-        applyOverrideLocaleToConfiguration()
-        super.onConfigurationChanged(superResources.configuration)
+        super.onConfigurationChanged(newConfiguration)
+        appLanguageManager.onConfigurationChanged()
         refreshWidgetAppearances()
     }
 
@@ -152,44 +121,8 @@ abstract class BaseApplication : Application(), WorkManagerConfiguration.Provide
         }
     }
 
-    private fun updateConfigurationWithLocale(configuration: Configuration, locale: Locale) {
-        Log.d(TAG, "Updating application configuration with locale '$locale'")
-
-        val newConfiguration = Configuration(configuration).apply {
-            currentLocale = locale
-        }
-
-        @Suppress("DEPRECATION")
-        superResources.updateConfiguration(newConfiguration, superResources.displayMetrics)
-    }
-
-    private val superResources: Resources
-        get() = super.getResources()
-
-    // Creating a WebView instance triggers something that will cause the configuration of the Application's Resources
-    // instance to be reset to the default, i.e. not containing our locale override. Unfortunately, we're not notified
-    // about this event. So we're checking each time someone asks for the Resources instance whether we need to change
-    // the configuration again. Luckily, right now (Android 11), the platform is calling this method right after
-    // resetting the configuration.
-    override fun getResources(): Resources {
-        val resources = super.getResources()
-
-        if (appLanguageManagerInitialized) {
-            appLanguageManager.getOverrideLocale()?.let { overrideLocale ->
-                if (resources.configuration.currentLocale != overrideLocale) {
-                    Log.w(TAG, "Resources configuration was reset. Re-applying locale override.")
-                    appLanguageManager.applyOverrideLocale()
-                    applyOverrideLocaleToConfiguration()
-                }
-            }
-        }
-
-        return resources
-    }
-
     private fun updateNotificationChannelsOnAppLanguageChanges() {
-        appLanguageManager.appLocale
-            .distinctUntilChanged()
+        appLanguageManager.resourceLocales
             .onEach { notificationChannelManager.updateChannels() }
             .launchIn(appCoroutineScope)
     }

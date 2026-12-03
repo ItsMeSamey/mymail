@@ -56,6 +56,7 @@ class SettingsSearchIndexTest {
         val theme = requireNotNull(index.entries.firstOrNull { it.key == "theme" })
         assertNull(theme.screen)
         assertTrue(theme.breadcrumbs.isNotEmpty())
+        assertNull(index.find("language", null))
         assertFalse(index.entries.any { it.key == "display_preferences" })
         assertFalse(index.entries.any { it.key == "global_preferences" })
         assertFalse(index.entries.any { it.key == "show_unified_inbox" || it.key == "accountlist_preferences" })

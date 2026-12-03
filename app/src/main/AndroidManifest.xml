@@ -118,7 +118,6 @@
 
         <activity
             android:name="app.smallthings.email.legacy.ui.settings.account.OpenPgpAppSelectDialog"
-            android:configChanges="locale"
             android:theme="@style/Theme.Email.DayNight.Dialog.Translucent"
             />
 
@@ -202,7 +201,6 @@
         -->
         <activity
             android:name="app.smallthings.email.compat.feature.widget.shortcut.LauncherShortcutActivity"
-            android:configChanges="locale"
             android:label="@string/shortcut_widget_title"
             android:enabled="false"
             android:exported="true"
@@ -217,38 +215,32 @@
 
         <activity
             android:name="app.smallthings.email.legacy.activity.setup.AccountSetupComposition"
-            android:configChanges="locale"
             android:label="@string/account_settings_composition_title"
             />
 
         <activity
             android:name="app.smallthings.email.legacy.ui.choosefolder.ChooseFolderActivity"
-            android:configChanges="locale"
             android:label="@string/choose_folder_title"
             android:noHistory="true"
             />
 
         <activity
             android:name="app.smallthings.email.legacy.activity.ChooseIdentity"
-            android:configChanges="locale"
             android:label="@string/choose_identity_title"
             />
 
         <activity
             android:name="app.smallthings.email.legacy.activity.ManageIdentities"
-            android:configChanges="locale"
             android:label="@string/manage_identities_title"
             />
 
         <activity
             android:name="app.smallthings.email.legacy.activity.EditIdentity"
-            android:configChanges="locale"
             android:label="@string/edit_identity_title"
             />
 
         <activity
             android:name="app.smallthings.email.legacy.ui.endtoend.AutocryptKeyTransferActivity"
-            android:configChanges="locale"
             android:label="@string/ac_transfer_title"
             />
 
@@ -269,7 +261,6 @@
         -->
         <activity
             android:name="app.smallthings.email.legacy.activity.MessageCompose"
-            android:configChanges="locale"
             android:enabled="false"
             android:exported="true"
             >
@@ -437,7 +428,6 @@
 
         <activity
             android:name="app.smallthings.email.compat.feature.widget.unread.UnreadWidgetChooseAccountActivity"
-            android:configChanges="locale"
             android:label="@string/unread_widget_choose_account_title"
             android:noHistory="true"
             />

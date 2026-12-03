@@ -40,7 +40,8 @@ internal class AccountItem(
             dragHandle.filterTouchesWhenObscured = true
             native.setAccessory(dragHandle, FrameLayout.LayoutParams(size, size))
         }
-        private var boundItem: AccountItem? = null
+        var boundItem: AccountItem? = null
+            private set
         private var moveUpAction = View.NO_ID
         private var moveDownAction = View.NO_ID
         val name = row.titleView

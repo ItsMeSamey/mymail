@@ -83,10 +83,6 @@ class DefaultDisplayCoreSettingsPreferenceManager(
             DisplayCoreSettingKey.MessageComposeTheme.value,
             DISPLAY_SETTINGS_DEFAULT_MESSAGE_COMPOSE_THEME,
         ),
-        appLanguage = storage.getStringOrDefault(
-            DisplayCoreSettingKey.AppLanguage.value,
-            DISPLAY_SETTINGS_DEFAULT_APP_LANGUAGE,
-        ),
         splitViewMode = storage.getEnumOrDefault(
             DisplayCoreSettingKey.SplitViewMode.value,
             DISPLAY_SETTINGS_DEFAULT_SPLIT_VIEW_MODE,
@@ -119,7 +115,6 @@ class DefaultDisplayCoreSettingsPreferenceManager(
             val local = configState.value
             val merged = if (writePending) stored.copy(
                 appTheme = if (DisplayCoreSettingKey.Theme in keys) stored.appTheme else local.appTheme,
-                appLanguage = if (DisplayCoreSettingKey.AppLanguage in keys) stored.appLanguage else local.appLanguage,
                 splitViewMode = if (DisplayCoreSettingKey.SplitViewMode in keys) stored.splitViewMode else local.splitViewMode,
             ) else stored
             if (merged == stored) {

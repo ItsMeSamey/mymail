@@ -61,6 +61,24 @@ class SettingsImporterTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun historicLanguageOverrideImportsAsSystemDefaultAlongsideOtherSettings() = runTest {
+        val input = """
+            <k9settings format="1" version="${Settings.VERSION}">
+              <global><value key="language">fr</value><value key="messageListPreviewLines">4</value></global>
+            </k9settings>
+        """.trimIndent().byteInputStream()
+        val result = settingsImporter.importSettings(input, globalSettings = true, accountUuids = emptyList())
+        assertThat(result.globalSettings).isTrue()
+        val stored = get<StorageProvider>().storage
+        assertThat(stored.getString("language")).isEqualTo("")
+        assertThat(stored.getString("messageListPreviewLines")).isEqualTo("4")
+        val language = GeneralSettingsDescriptions.SETTINGS.getValue("language").lastEntry().value
+        @Suppress("UNCHECKED_CAST")
+        val wire = language as Settings.SettingsDescription<String>
+        assertThat(wire.toPrettyString(wire.fromString("fr"))).isEqualTo("default")
+    }
+
+    @Test
     fun importDiagnosticsExcludePrivateXmlData() = runTest {
         val accountUuid = UUID.randomUUID().toString()
         val privateAccountName = "synthetic-private-account"

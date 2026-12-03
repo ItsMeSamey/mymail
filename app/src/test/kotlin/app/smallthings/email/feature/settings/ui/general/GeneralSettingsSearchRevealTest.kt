@@ -36,16 +36,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.koin.core.context.GlobalContext
 import org.koin.core.context.loadKoinModules
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.view.accessibility.AccessibilityNodeInfo
-import android.view.View
-import smallthingz.ui.components.NativeDropdown
-import app.smallthings.email.legacy.UiFakeLegacyAccount
-import app.smallthings.email.core.android.account.fake.FakeLegacyAccountManager
-import app.smallthings.email.legacy.ui.settings.SettingsActivity
-import app.smallthings.email.legacy.ui.settings.SettingsViewModel
-import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
@@ -61,84 +51,6 @@ import smallthingz.ui.components.NativeSettingsRow
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @LooperMode(LooperMode.Mode.PAUSED)
 class GeneralSettingsSearchRevealTest : LegacyUiRobolectricTest() {
-    @Test
-    @Config(qualifiers = "w360dp-h640dp")
-    fun languageSearchRevealsHomeChooserAndPersistsItsSelection() = withExpandedSettingsSearch { search ->
-        val accounts = FakeLegacyAccountManager(listOf(UiFakeLegacyAccount.create(name = "Work")))
-        loadKoinModules(module {
-            viewModel { SettingsViewModel(accounts, java.util.concurrent.Executor { it.run() }) }
-        })
-        val result = SettingsSearchIndex(search, false, false).search(search.getString(R.string.settings_language_label))
-            .single { it.key == LANGUAGE_SETTING_KEY }
-        assertNull(result.screen)
-        search.openSettingsSearchResult(result.key, result.screen)
-        val intent = checkNotNull(shadowOf(search).nextStartedActivity)
-        assertEquals(SettingsActivity::class.java.name, intent.component?.className)
-        assertTrue(intent.getBooleanExtra(SettingsActivity.REVEAL_LANGUAGE, false))
-        val home = Robolectric.buildActivity(SettingsActivity::class.java, intent)
-        try {
-            ShadowChoreographer.setPaused(false)
-            try { home.create().start().postCreate(null).resume().postResume().visible() } finally { ShadowChoreographer.setPaused(true) }
-            val decor = home.get().window.decorView as ViewGroup
-            val looper = shadowOf(Looper.getMainLooper())
-            fun await(condition: () -> Boolean) {
-                repeat(80) {
-                    if (condition()) return
-                    looper.idleFor(Duration.ofMillis(16))
-                }
-                assertTrue(condition())
-            }
-            await { decor.isAttachedToWindow }
-            home.windowFocusChanged(true)
-            val store = GlobalContext.get().get<GeneralSettingsDataStore>()
-            val languages = supportedAppLanguages(search.resources)
-            await { decor.findViewById<View>(R.id.settings_list_language_item)?.isShown == true }
-            val field = decor.findViewById<View>(R.id.settings_list_language_item)
-            System.getProperty("mail.settings.captureDir")?.let { dir ->
-                val bitmap = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
-                try {
-                    decor.draw(Canvas(bitmap))
-                    val path = java.io.File(dir, "settings-home-language.png")
-                    path.parentFile?.mkdirs()
-                    path.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
-                } finally {
-                    bitmap.recycle()
-                }
-            }
-            val list = home.get().findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.settings_list)
-            await {
-                val bounds = Rect()
-                decor.hasWindowFocus() && !list.isLayoutRequested && !field.isLayoutRequested &&
-                    !list.hasPendingAdapterUpdates() && list.itemAnimator?.isRunning != true &&
-                    field.getGlobalVisibleRect(bounds) && bounds.width() == field.width && bounds.height() == field.height
-            }
-            val current = store.getString(LANGUAGE_SETTING_KEY, "").orEmpty()
-            val options = languages.keys.toList()
-            val index = options.indexOf(current)
-            check(index >= 0 && options.size > 1)
-            val forward = index < options.lastIndex
-            val chosen = options[if (forward) index + 1 else index - 1]
-            assertTrue(field.performClick())
-            fun wheel() = decor.descendants.filterIsInstance<ViewGroup>().singleOrNull {
-                it.isShown && it.width > 0 && it.createAccessibilityNodeInfo()?.className == "android.widget.NumberPicker"
-            }
-            await { wheel() != null }
-            val picker = checkNotNull(wheel())
-            val action = if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
-            assertTrue(picker.performAccessibilityAction(action, null))
-            await {
-                picker.descendants.filterIsInstance<NativeDropdown<*>>().any {
-                    it.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_YES &&
-                        it.createAccessibilityNodeInfo()?.contentDescription == languages.getValue(chosen)
-                }
-            }
-            home.get().onBackPressedDispatcher.onBackPressed()
-            await { store.getString(LANGUAGE_SETTING_KEY, "") == chosen }
-        } finally {
-            home.close()
-        }
-    }
-
     @Test
     fun connectedAppsSearchOpensThePrivateActivityAndPreservesTheQueryForBack() = withExpandedSettingsSearch { activity ->
         loadKoinModules(module {

@@ -158,7 +158,7 @@ class FixedSettingsPolicyTest {
         )
         val initial = manager.getConfig()
         assertEquals(AppTheme.DARK, initial.appTheme)
-        manager.save(initial.copy(appTheme = AppTheme.FOLLOW_SYSTEM))
+        manager.save(initial.copy(appTheme = AppTheme.FOLLOW_SYSTEM, appLanguage = "it"))
         assertEquals(AppTheme.FOLLOW_SYSTEM, manager.getConfigFlow().first().appTheme)
         manager.save(initial.copy(appTheme = AppTheme.LIGHT))
         broker.publish(PreferenceScope.ALL)
@@ -167,16 +167,17 @@ class FixedSettingsPolicyTest {
 
         testScheduler.runCurrent()
         assertEquals("LIGHT", provider.values["theme"])
-        assertEquals(initial.appLanguage, manager.getConfig().appLanguage)
+        assertEquals("", initial.appLanguage)
+        assertEquals("", manager.getConfig().appLanguage)
         manager.save(manager.getConfig().copy(appTheme = AppTheme.DARK))
-        // A partial import updates language while the not-yet-written theme remains authoritative.
+        // A historic language override must not displace the pending theme.
         provider.values["language"] = "de"
         manager.reloadImported(setOf(DisplayCoreSettingKey.AppLanguage))
         broker.publish(PreferenceScope.DISPLAY_CORE)
         testScheduler.runCurrent()
         assertEquals(AppTheme.DARK, manager.getConfig().appTheme)
         assertEquals("DARK", provider.values["theme"])
-        assertEquals("de", provider.values["language"])
+        assertEquals("", provider.values["language"])
 
         manager.save(manager.getConfig().copy(appTheme = AppTheme.LIGHT))
         provider.values["theme"] = "FOLLOW_SYSTEM"
@@ -184,7 +185,7 @@ class FixedSettingsPolicyTest {
         testScheduler.runCurrent()
         assertEquals(AppTheme.FOLLOW_SYSTEM, manager.getConfig().appTheme)
         assertEquals("FOLLOW_SYSTEM", provider.values["theme"])
-        assertEquals("de", manager.getConfig().appLanguage)
+        assertEquals("", manager.getConfig().appLanguage)
     }
 
     @Test

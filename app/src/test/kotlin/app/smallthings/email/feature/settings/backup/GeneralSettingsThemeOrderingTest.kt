@@ -79,7 +79,7 @@ class GeneralSettingsThemeOrderingTest : RobolectricTest() {
         assertEquals(dark, core.getConfig())
         assertEquals(dark, display.getConfig().coreSettings)
 
-        val system = dark.copy(appTheme = AppTheme.FOLLOW_SYSTEM, appLanguage = "de")
+        val system = dark.copy(appTheme = AppTheme.FOLLOW_SYSTEM)
         manager.save(initial.copy(display = initial.display.copy(coreSettings = system)))
         testScheduler.runCurrent()
         assertEquals(system, manager.getConfig().display.coreSettings)

@@ -18,20 +18,6 @@ class SettingsActivity : BaseActivity() {
         setLayout(R.layout.activity_settings)
 
         initializeActionBar()
-        handleIntent(intent)
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        handleIntent(intent)
-    }
-
-    private fun handleIntent(intent: Intent) {
-        if (!intent.getBooleanExtra(REVEAL_LANGUAGE, false)) return
-        intent.removeExtra(REVEAL_LANGUAGE)
-        navController.popBackStack(R.id.settingsListScreen, false)
-        navController.getBackStackEntry(R.id.settingsListScreen).savedStateHandle[REVEAL_LANGUAGE] = true
     }
 
     private fun initializeActionBar() {
@@ -55,11 +41,5 @@ class SettingsActivity : BaseActivity() {
         }
 
         internal fun getIntent(context: Context): Intent = Intent(context, SettingsActivity::class.java)
-
-        internal const val REVEAL_LANGUAGE = "reveal_language"
-
-        internal fun getLanguageIntent(context: Context): Intent = getIntent(context)
-            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            .putExtra(REVEAL_LANGUAGE, true)
     }
 }

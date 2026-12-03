@@ -59,10 +59,6 @@ internal class SettingsSearchIndex(
     private fun read(): List<SettingsSearchEntry> = buildList {
         readScreen(R.xml.general_settings, emptyList(), this)
         add(SettingsSearchEntry(
-            key = LANGUAGE_SETTING_KEY, screen = null, title = context.getString(R.string.settings_language_label),
-            summary = null, breadcrumbs = "", entries = supportedAppLanguages(context.resources).values.joinToString(","),
-        ))
-        add(SettingsSearchEntry(
             key = CONNECTED_APPS, screen = null, title = context.getString(R.string.mcp_connected_apps),
             summary = null, breadcrumbs = "",
             entries = listOf(R.string.mcp_agent_access, R.string.mcp_connections).joinToString("ø") { context.getString(it) },

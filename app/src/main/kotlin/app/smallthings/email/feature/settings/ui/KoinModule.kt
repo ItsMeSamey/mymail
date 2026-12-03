@@ -35,7 +35,6 @@ val settingsUiModule = module {
     }
     factory {
         GeneralSettingsDataStore(
-            appLanguageManager = get(),
             generalSettingsManager = get(),
             displayCoreSettings = get(),
             interactionOwner = get(),

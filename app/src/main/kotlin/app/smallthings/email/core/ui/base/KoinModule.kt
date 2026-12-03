@@ -21,6 +21,6 @@ val uiBaseModule = module {
     single<AnimationManager> {
         DefaultAnimationManager()
     }
-    single { AppLanguageManager(systemLocaleManager = get(), displayCoreSettingsPreferenceManager = get()) }
+    single { AppLanguageManager(context = get(), systemLocaleManager = get()) }
     single { SystemLocaleManager(context = get()) }
 }

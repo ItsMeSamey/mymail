@@ -32,7 +32,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doAnswer
-import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
@@ -45,7 +44,7 @@ class LegacyMcpAppSettingsTest {
     private val resources = mock<Resources>()
     private val display = DelayedDisplaySettings()
     private val settings = LegacyMcpAppSettings(
-        general = { GeneralSettingsDataStore(mock(), mock(), display, mock()) },
+        general = { GeneralSettingsDataStore(mock(), display, mock()) },
         accounts = accounts,
         factory = AccountSettingsDataStoreFactory(
             accountManager = accounts,
@@ -87,7 +86,7 @@ class LegacyMcpAppSettingsTest {
                 admitted = admitted.copy(interaction = update(admitted.interaction))
             }
         }
-        val store = GeneralSettingsDataStore(mock(), mock(), display, owner)
+        val store = GeneralSettingsDataStore(mock(), display, owner)
 
         store.commitInteractionChoice("post_remove_navigation", expected = original, value = requested)
         assertEquals(external, admitted.interaction.messageViewPostRemoveNavigation)
@@ -195,29 +194,10 @@ class LegacyMcpAppSettingsTest {
     }
 
     @Test
-    fun `language choices match picker order and include the system default`() {
-        whenever(resources.getStringArray(R.array.language_values)).thenReturn(arrayOf("", "af", "en_GB", "de"))
-        whenever(resources.getStringArray(R.array.supported_languages)).thenReturn(arrayOf("", "de", "en_GB", "ta_IN"))
-        var selected = "af"
-        val store = mock<GeneralSettingsDataStore> {
-            on { getString("language", null) } doAnswer { selected }
-        }
-        doAnswer {
-            selected = it.getArgument<String>(1)
-            null
-        }.whenever(store).putString(eq("language"), any())
-        val owner = LegacyMcpAppSettings({ store }, accounts, mock(), resources)
-
-        val choices = listOf("", "en_GB", "de")
-        assertEquals("af", owner.read(null, "language"))
-        assertEquals(choices, owner.describe(null, "language").choices)
-        for (value in choices) {
-            assertEquals(value, owner.write(null, "language", value) { it() })
-        }
-        for (value in listOf("af", "ta_IN")) {
-            val error = runCatching { owner.write(null, "language", value) { error("Unexpected commit") } }
-            assertEquals(Reason.INVALID_VALUE, (error.exceptionOrNull() as McpSettingException).reason)
-        }
+    fun `language is absent and an old write cannot reach a settings owner`() {
+        assertFalse("language" in settings.keys(null))
+        val failure = runCatching { settings.write(null, "language", "de") { error("Unexpected commit") } }
+        assertEquals(Reason.UNSUPPORTED_SETTING, (failure.exceptionOrNull() as McpSettingException).reason)
     }
 
     @Test
@@ -245,7 +225,7 @@ class LegacyMcpAppSettingsTest {
             }
         }
         val owner = LegacyMcpAppSettings(
-            general = { GeneralSettingsDataStore(mock(), general, display, mock()) },
+            general = { GeneralSettingsDataStore(general, display, mock()) },
             accounts = accounts,
             factory = mock(),
             resources = resources,

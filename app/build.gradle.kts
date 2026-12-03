@@ -449,7 +449,7 @@ android {
 
     bundle {
         language {
-            // Don't split by language. Otherwise our in-app language switcher won't work.
+            // Ship translations together so a system language change also works offline.
             enableSplit = false
         }
     }

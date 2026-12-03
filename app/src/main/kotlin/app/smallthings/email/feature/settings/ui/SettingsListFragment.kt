@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.ui.settings
 
+import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.mcp.api.McpSettingsNavigation
 import app.smallthings.email.android.R as McpR
 import android.content.Intent
@@ -17,7 +18,6 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.IdRes
 import androidx.annotation.StringRes
 import androidx.core.view.MenuProvider
-import androidx.core.view.doOnNextLayout
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.navigation.fragment.findNavController
@@ -45,7 +45,7 @@ import org.koin.androidx.viewmodel.ext.android.viewModel
 import smallthingz.ui.components.NativeThemeMode
 import app.smallthings.email.android.R as SettingsImportR
 
-class SettingsListFragment : Fragment(), ItemTouchCallback {
+class SettingsListFragment : Fragment() {
     private val viewModel: SettingsViewModel by viewModel()
     private val mcpSettingsNavigation: McpSettingsNavigation by inject()
 
@@ -53,7 +53,7 @@ class SettingsListFragment : Fragment(), ItemTouchCallback {
     private val generalSettingsDataStore: GeneralSettingsDataStore by inject()
     private var dropdowns: ReverbDropdownOwner? = null
 
-    private lateinit var itemAdapter: ItemAdapter<GenericItem>
+    private var touchHelper: ItemTouchHelper? = null
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? {
         return inflater.inflate(R.layout.fragment_settings_list, container, false)
@@ -67,22 +67,9 @@ class SettingsListFragment : Fragment(), ItemTouchCallback {
         dropdowns = ReverbDropdownOwner(view) { owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }
         requireActivity().addMenuProvider(settingsSearchMenu, owner, Lifecycle.State.RESUMED)
 
-        initializeSettingsList(recyclerView = view.findViewById(R.id.settings_list))
-        observeAccounts()
-        val destination = findNavController().getBackStackEntry(R.id.settingsListScreen)
-        destination.savedStateHandle.getLiveData<Boolean>(SettingsActivity.REVEAL_LANGUAGE)
-            .observe(viewLifecycleOwner) { reveal ->
-                if (!reveal) return@observe
-                destination.savedStateHandle[SettingsActivity.REVEAL_LANGUAGE] = false
-                val list = view.findViewById<RecyclerView>(R.id.settings_list)
-                val position = itemAdapter.adapterItems.indexOfFirst { it is SettingsLanguageItem }
-                if (position < 0) return@observe
-                list.scrollToPosition(position)
-                list.doOnNextLayout {
-                    list.findViewHolderForAdapterPosition(position)?.itemView
-                        ?.findViewById<View>(R.id.settings_list_language_item)?.requestFocus()
-                }
-            }
+        val recyclerView = view.findViewById<RecyclerView>(R.id.settings_list)
+        val list = initializeSettingsList(recyclerView)
+        observeAccounts(list)
     }
 
     private val settingsSearchMenu = object : MenuProvider {
@@ -106,20 +93,22 @@ class SettingsListFragment : Fragment(), ItemTouchCallback {
 
     override fun onDestroyView() {
         view?.findViewById<RecyclerView>(R.id.settings_list)?.adapter = null
+        touchHelper?.attachToRecyclerView(null)
+        touchHelper = null
         dropdowns?.close()
         dropdowns = null
         super.onDestroyView()
     }
 
-    private fun initializeSettingsList(recyclerView: RecyclerView) {
-        itemAdapter = ItemAdapter()
+    private fun initializeSettingsList(recyclerView: RecyclerView): SettingsAccountList {
+        val list = SettingsAccountList(recyclerView, viewModel::moveAccount)
 
-        val touchCallBack = SimpleDragCallback(this).apply {
+        val touchCallBack = SimpleDragCallback(list).apply {
             setIsDragEnabled(true)
         }
         val touchHelper = ItemTouchHelper(touchCallBack)
 
-        val settingsListAdapter = FastAdapter.with(itemAdapter).apply {
+        val settingsListAdapter = FastAdapter.with(list.itemAdapter).apply {
             setHasStableIds(true)
             onClickListener = { _, _, item, _ ->
                 handleItemClick(item)
@@ -137,28 +126,29 @@ class SettingsListFragment : Fragment(), ItemTouchCallback {
         recyclerView.adapter = settingsListAdapter
         recyclerView.layoutManager = LinearLayoutManager(context)
         touchHelper.attachToRecyclerView(recyclerView)
+        this.touchHelper = touchHelper
+        return list
     }
 
-    private fun observeAccounts() {
+    private fun observeAccounts(list: SettingsAccountList) {
         var displayedAccounts = viewModel.accounts.value.orEmpty()
-        populateSettingsList(displayedAccounts)
+        populateSettingsList(list, displayedAccounts)
         viewModel.accounts.observeNotNull(viewLifecycleOwner) { accounts ->
             if (accounts.isEmpty()) {
                 launchOnboarding()
             } else if (accounts != displayedAccounts) {
                 displayedAccounts = accounts
-                populateSettingsList(accounts)
+                populateSettingsList(list, accounts)
             }
         }
     }
 
-    private fun populateSettingsList(accounts: List<SettingsAccount>) {
+    private fun populateSettingsList(list: SettingsAccountList, accounts: List<SettingsAccount>) {
         val listItems = buildSettingsList {
             addTheme(displayCoreSettings, checkNotNull(dropdowns)) { mode ->
                 generalSettingsDataStore.putString("theme", mode.preferenceValue())
                 true
             }
-            addLanguage(generalSettingsDataStore, checkNotNull(dropdowns))
             addSettingsScreen("display_preferences", R.string.display_preferences, Icons.Outlined.Monitor)
             addSettingsScreen("interaction_preferences", R.string.interaction_preferences, Icons.Outlined.TouchApp)
             addSettingsScreen("storage_preferences", R.string.email_storage_preferences, Icons.Outlined.Save)
@@ -174,7 +164,7 @@ class SettingsListFragment : Fragment(), ItemTouchCallback {
             addSection(title = getString(R.string.accounts_title)) {
                 val isDraggable = accounts.size > 1
                 for (account in accounts) {
-                    addAccount(account, isDraggable) { offset -> moveAccountBy(account, offset) }
+                    addAccount(account, isDraggable) { offset -> list.moveAccountBy(account, offset) }
                 }
 
                 addAction(
@@ -199,7 +189,7 @@ class SettingsListFragment : Fragment(), ItemTouchCallback {
             }
         }
 
-        itemAdapter.setNewList(listItems)
+        list.itemAdapter.setNewList(listItems)
     }
 
     private fun SettingsListBuilder.addSettingsScreen(
@@ -221,15 +211,6 @@ class SettingsListFragment : Fragment(), ItemTouchCallback {
             is SettingsActionItem -> findNavController().navigate(item.navigationAction)
             is SettingsCallbackItem -> item.action()
         }
-    }
-
-    private fun moveAccountBy(account: SettingsAccount, offset: Int): Boolean {
-        val accounts = itemAdapter.adapterItems.filterIsInstance<AccountItem>()
-        val oldPosition = accounts.indexOfFirst { it.account.id == account.id }
-        val nextPosition = oldPosition + offset
-        if (oldPosition < 0 || nextPosition !in accounts.indices) return false
-        viewModel.moveAccount(account.id, nextPosition)
-        return true
     }
 
     private fun launchAccountSettings(account: SettingsAccount) {
@@ -257,10 +238,6 @@ class SettingsListFragment : Fragment(), ItemTouchCallback {
         ) {
             // Keep the other home rows' stable identities across the new selector.
             settingsList.add(SettingsThemeItem(settings, dropdowns, onSelection))
-        }
-
-        fun addLanguage(settings: GeneralSettingsDataStore, dropdowns: ReverbDropdownOwner) {
-            settingsList.add(SettingsLanguageItem(settings, dropdowns))
         }
 
         fun addAction(text: String, @IdRes navigationAction: Int, @DrawableRes icon: Int) {
@@ -293,8 +270,27 @@ class SettingsListFragment : Fragment(), ItemTouchCallback {
             return settingsList
         }
     }
+}
+
+internal class SettingsAccountList(
+    private val recyclerView: RecyclerView,
+    private val moveAccount: (AccountId, Int) -> Unit,
+) : ItemTouchCallback {
+    val itemAdapter = ItemAdapter<GenericItem>()
+    private var draggedRow: AccountItem? = null
+
+    fun moveAccountBy(account: SettingsAccount, offset: Int): Boolean {
+        if (recyclerView.adapter == null) return false
+        val accounts = itemAdapter.adapterItems.filterIsInstance<AccountItem>()
+        val oldPosition = accounts.indexOfFirst { it.account.id == account.id }
+        val nextPosition = oldPosition + offset
+        if (oldPosition < 0 || nextPosition !in accounts.indices) return false
+        moveAccount(account.id, nextPosition)
+        return true
+    }
 
     override fun itemTouchStartDrag(viewHolder: RecyclerView.ViewHolder) {
+        draggedRow = (viewHolder as? AccountItem.ViewHolder)?.boundItem
         (viewHolder.itemView as DraggableFrameLayout).isDragged = true
     }
 
@@ -303,6 +299,7 @@ class SettingsListFragment : Fragment(), ItemTouchCallback {
     }
 
     override fun itemTouchOnMove(oldPosition: Int, newPosition: Int): Boolean {
+        val adapter = recyclerView.adapter ?: return false
         val firstDropPosition = itemAdapter.adapterItems.indexOfFirst { it is AccountItem }
         val lastDropPosition = itemAdapter.adapterItems.indexOfLast { it is AccountItem }
 
@@ -310,12 +307,12 @@ class SettingsListFragment : Fragment(), ItemTouchCallback {
         if (firstDropPosition < 0 || oldPosition !in accountPositions || newPosition !in accountPositions) return false
         if (oldPosition == newPosition) return true
 
+        if (itemAdapter.adapterItems[oldPosition] !== draggedRow) return false
         moveSettingsListItem(itemAdapter, oldPosition, newPosition)
         if (oldPosition == firstDropPosition || newPosition == firstDropPosition ||
             oldPosition == lastDropPosition || newPosition == lastDropPosition
         ) {
             val items = itemAdapter.adapterItems
-            val adapter = view?.findViewById<RecyclerView>(R.id.settings_list)?.adapter
             for (position in minOf(oldPosition, newPosition)..maxOf(oldPosition, newPosition)) {
                 val item = items[position] as AccountItem
                 val canMoveUp = item.isDraggable && position > firstDropPosition
@@ -329,19 +326,21 @@ class SettingsListFragment : Fragment(), ItemTouchCallback {
                 item.canMoveDown = canMoveDown
                 item.panelFirst = panelFirst
                 item.panelLast = panelLast
-                adapter?.notifyItemChanged(position, AccountItem.ORDER_CHANGED)
+                adapter.notifyItemChanged(position, AccountItem.ORDER_CHANGED)
             }
         }
         return true
     }
 
     override fun itemTouchDropped(oldPosition: Int, newPosition: Int) {
-        if (oldPosition == newPosition) return
-
-        val account = (itemAdapter.getAdapterItem(newPosition) as AccountItem).account
+        val row = draggedRow ?: return
+        draggedRow = null
+        if (oldPosition == newPosition || recyclerView.adapter == null) return
+        // An accounts update may have replaced the rows between the last move and the drop.
+        if (itemAdapter.adapterItems.getOrNull(newPosition) !== row) return
         val firstAccountPosition = itemAdapter.adapterItems.indexOfFirst { it is AccountItem }
         val newAccountPosition = newPosition - firstAccountPosition
 
-        viewModel.moveAccount(account.id, newAccountPosition)
+        moveAccount(row.account.id, newAccountPosition)
     }
 }

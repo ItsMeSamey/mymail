@@ -23,12 +23,8 @@ def main():
     parser.add_argument("--print-filters", action="store_true", help="Print the localeFilters declaration")
     args = parser.parse_args()
     supported = array("arrays_general_settings_values.xml", "supported_languages")
-    values = array("arrays_general_settings_values.xml", "language_values")
-    entries = array("arrays_general_settings_strings.xml", "language_entries")
     if not supported or supported[0] != "" or len(set(supported)) != len(supported):
         raise ValueError("supported_languages must start with the system default and have unique values")
-    if not values or values[0] != "" or len(entries) != len(values):
-        raise ValueError("Picker values and labels must have the same length and start at the system default")
     filters = [code.replace("_", "-r") for code in supported[1:]]
     if args.print_filters:
         print("localeFilters += listOf(")
@@ -43,7 +39,7 @@ def main():
     actual = re.findall(r'"([^"]+)"', declarations[0])
     if sorted(actual) != sorted(filters):
         raise ValueError("Packaged locales differ from supported_languages. Regenerate with --print-filters")
-    print(f"Verified {len(filters)} packaged locales and {len(entries)} picker labels")
+    print(f"Verified {len(filters)} packaged locales")
 
 
 if __name__ == "__main__":

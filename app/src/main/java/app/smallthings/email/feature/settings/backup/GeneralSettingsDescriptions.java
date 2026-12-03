@@ -9,18 +9,15 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
-import android.content.Context;
 
 import app.smallthings.email.compat.legacy.di.DI;
 import app.smallthings.email.legacy.FontSizes;
-import app.smallthings.email.android.R;
 import app.smallthings.email.legacy.preferences.Settings.BooleanSetting;
 import app.smallthings.email.legacy.preferences.Settings.ColorSetting;
 import app.smallthings.email.legacy.preferences.Settings.EnumSetting;
 import app.smallthings.email.legacy.preferences.Settings.FontSizeSetting;
 import app.smallthings.email.legacy.preferences.Settings.IntegerRangeSetting;
 import app.smallthings.email.legacy.preferences.Settings.InvalidSettingValueException;
-import app.smallthings.email.legacy.preferences.Settings.PseudoEnumSetting;
 import app.smallthings.email.legacy.preferences.Settings.SettingsDescription;
 import app.smallthings.email.legacy.preferences.Settings.V;
 import app.smallthings.email.legacy.preferences.Settings.WebFontSizeSetting;
@@ -440,37 +437,20 @@ class GeneralSettingsDescriptions {
         }
     }
 
-    private static class LanguageSetting extends PseudoEnumSetting<String> {
-        private final Context context = DI.get(Context.class);
-        private final Map<String, String> mapping;
-
+    // Keep the historic backup key and its system-default wire token.
+    private static class LanguageSetting extends SettingsDescription<String> {
         LanguageSetting() {
             super("");
-
-            Map<String, String> mapping = new HashMap<>();
-            String[] values = context.getResources().getStringArray(R.array.language_values);
-            for (String value : values) {
-                if (value.length() == 0) {
-                    mapping.put("", "default");
-                } else {
-                    mapping.put(value, value);
-                }
-            }
-            this.mapping = Collections.unmodifiableMap(mapping);
         }
 
         @Override
-        protected Map<String, String> getMapping() {
-            return mapping;
+        public String fromString(String value) {
+            return "";
         }
 
         @Override
-        public String fromString(String value) throws InvalidSettingValueException {
-            if (mapping.containsKey(value)) {
-                return value;
-            }
-
-            throw new InvalidSettingValueException();
+        public String toPrettyString(String value) {
+            return "default";
         }
     }
 

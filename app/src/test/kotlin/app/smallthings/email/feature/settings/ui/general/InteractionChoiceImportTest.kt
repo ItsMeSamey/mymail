@@ -66,7 +66,6 @@ class InteractionChoiceImportTest : LegacyMailRobolectricTest() {
     }
 
     private fun createDataStore() = GeneralSettingsDataStore(
-        appLanguageManager = mock(),
         generalSettingsManager = get(),
         displayCoreSettings = get(),
         interactionOwner = get(),
