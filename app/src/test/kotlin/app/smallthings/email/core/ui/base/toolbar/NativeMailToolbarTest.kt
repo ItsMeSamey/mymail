@@ -63,7 +63,6 @@ import app.smallthings.email.feature.navigation.drawer.dropdown.ui.DrawerViewMod
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
-import smallthingz.ui.components.NativeDropdown
 import smallthingz.ui.components.NativeTopBarAction
 import smallthingz.ui.text.view.ParagraphView
 
@@ -213,8 +212,8 @@ class NativeMailToolbarTest {
             }
             fun dismiss(panel: ViewGroup, opener: View, rowTitle: Int) {
                 val label = activity.getString(rowTitle)
-                fun command() = descendants(panel).filterIsInstance<NativeDropdown<*>>()
-                    .singleOrNull { node(it).contentDescription == label && it.isFocusable }
+                fun command() = descendants(panel)
+                    .singleOrNull { it.isFocusable && it.contentDescription == label && node(it).contentDescription == label }
                 awaitWindow("Final chooser action must be visible and focusable") { command() != null }
                 val row = checkNotNull(command())
                 var steps = 0

@@ -32,6 +32,7 @@ internal class HomeDropdown(private val anchor: View) : AutoCloseable {
     fun <T> show(
         content: DropdownContent<T>,
         presentation: NativeDropdownChoicePresentation<T>,
+        showSelectionMark: Boolean = true,
         onTerminal: () -> Unit = {},
         onSelected: (T) -> Unit,
     ) {
@@ -51,7 +52,9 @@ internal class HomeDropdown(private val anchor: View) : AutoCloseable {
                 onTerminal()
             }
         }
-        val opened = control.openChoices(anchor, content, presentation, onTerminal = ::retire) {
+        val start = content.options.indexOf(content.selected)
+        val choices = if (start > 0) content.copy(options = content.options.drop(start) + content.options.take(start)) else content
+        val opened = control.openChoices(anchor, choices, presentation, showSelectionMark, onTerminal = ::retire) {
             if (dropdown === control && admitsInput()) onSelected(it)
         }
         if (!opened) retire()

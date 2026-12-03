@@ -36,6 +36,7 @@ internal class HomeAccountMenu(
                     { context.homeOptionIcon(Icons.Outlined.PersonAdd) }) {
                     if (chooser.admitsInput()) send(DrawerContract.Event.OnAddAccountClick)
                 }),
+            showSelectionMark = false,
             onSelected = ::selectAccount,
         )
     }

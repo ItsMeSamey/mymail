@@ -4,6 +4,7 @@ import android.content.res.Configuration
 import android.os.Looper
 import android.view.ContextThemeWrapper
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -63,7 +64,7 @@ class HomeDropdownShortWindowTest {
             val context = ContextThemeWrapper(activity.createConfigurationContext(configuration), R.style.Theme_Email_Light)
             val anchor = View(context)
             val viewport = FrameLayout(context).apply {
-                addView(anchor, FrameLayout.LayoutParams(48, 48, Gravity.TOP or Gravity.START).apply { topMargin = 16 })
+                addView(anchor, FrameLayout.LayoutParams(48, 48, Gravity.TOP or Gravity.START).apply { topMargin = 8 })
             }
             activity.setContentView(FrameLayout(activity).apply {
                 addView(viewport, FrameLayout.LayoutParams(224, 190, Gravity.TOP or Gravity.START))
@@ -88,7 +89,9 @@ class HomeDropdownShortWindowTest {
                 val overlay = viewport.getChildAt(1) as ViewGroup
                 val wheel = overlay.getChildAt(1) as ViewGroup
                 val footer = overlay.getChildAt(2)
-                await("The command must become reachable") { footer.isFocusable && footer.width > 0 }
+                val command = overlay.choiceFooterCommand()
+                await("The command must become reachable") { command.isFocusable && command.width > 0 }
+                assertThat(command.height >= 48).isTrue()
                 val row = (0 until wheel.childCount).map(wheel::getChildAt).filterIsInstance<NativeDropdown<*>>()
                     .single { it.isSelected }
                 assertThat(row.width).isEqualTo(224)
@@ -100,7 +103,20 @@ class HomeDropdownShortWindowTest {
                 assertThat((0 until badges.childCount).map(badges::getChildAt).all { it.height > 0 && it.width > 0 }).isTrue()
                 assertThat(ViewCompat.getStateDescription(row)).isEqualTo("123 unread, 2 starred")
                 recordHomeDropdownFrame(viewport, "home-folder-default-short-224dp-2x")
-                assertThat(footer.performClick()).isTrue()
+                val slotTop = row.translationY
+                for (action in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+                    assertThat(overlay.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_DPAD_DOWN))).isTrue()
+                }
+                val previousLabel = context.getString(smallthingz.ui.R.string.native_dropdown_previous_option)
+                await("The previous arrow must be visible above the browsed option") {
+                    val children = (0 until wheel.childCount).map(wheel::getChildAt)
+                    children.any { it.isShown && it.contentDescription == previousLabel } &&
+                        children.filterIsInstance<NativeDropdown<*>>().any {
+                            it.translationY == slotTop && it.createAccessibilityNodeInfo()?.contentDescription == "Archive"
+                        }
+                }
+                recordHomeDropdownFrame(viewport, "home-folder-browsed-up-arrow-224dp-2x")
+                assertThat(command.performClick()).isTrue()
                 assertThat(commands).isEqualTo(1)
             }
         } finally {

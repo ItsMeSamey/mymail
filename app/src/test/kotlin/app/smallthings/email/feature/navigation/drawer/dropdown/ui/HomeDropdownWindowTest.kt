@@ -80,7 +80,8 @@ class HomeDropdownWindowTest {
             val state = DrawerContract.State(accounts = persistentListOf(UnifiedDisplayAccount(0, 0, false), account),
                 selectedAccountId = UnifiedAccountId, folders = persistentListOf(inbox, archive), selectedFolderId = inbox.folderId)
             val model = mock<DrawerViewModel>()
-            whenever(model.state).thenReturn(MutableStateFlow(state))
+            val states = MutableStateFlow(state)
+            whenever(model.state).thenReturn(states)
             val host = activity.findViewById<FrameLayout>(android.R.id.content)
             HomeFolderMenu(anchor, model).use { menu ->
                 val field = HomeFolderMenu::class.java.getDeclaredField("options").apply { isAccessible = true }
@@ -88,7 +89,7 @@ class HomeDropdownWindowTest {
                 fun overlay() = host.getChildAt(1) as ViewGroup
                 fun open() {
                     menu.show()
-                    await { menu.isShowing && overlay().getChildAt(2).let { it.isFocusable && it.width > 0 } }
+                    await { menu.isShowing && overlay().choiceFooterCommand().let { it.isFocusable && it.width > 0 } }
                     assertThat(optionCount()).isEqualTo(2)
                 }
                 open()
@@ -110,8 +111,16 @@ class HomeDropdownWindowTest {
                 verify(model).event(DrawerContract.Event.OnFolderClick(archive))
                 assertThat(optionCount()).isEqualTo(0)
 
+                states.value = state.copy(selectedFolderId = archive.folderId)
                 open()
-                assertThat(overlay().getChildAt(2).performClick()).isTrue()
+                val wheel = overlay().getChildAt(1) as ViewGroup
+                val rows = (0 until wheel.childCount).map(wheel::getChildAt)
+                    .filterIsInstance<NativeDropdown<*>>().sortedBy { it.translationY }
+                assertThat(rows.map { it.isSelected }).isEqualTo(listOf(true, false))
+                assertThat(rows.first().getChildAt(2).visibility).isEqualTo(View.VISIBLE)
+                assertThat(rows.first().createAccessibilityNodeInfo().isSelected).isTrue()
+                recordHomeDropdownFrame(activity.window.decorView, "home-folder-reopened-360dp")
+                assertThat(overlay().choiceFooterCommand().performClick()).isTrue()
                 verify(model).event(DrawerContract.Event.OnManageFoldersClick(account.id, UnifiedAccountId))
                 assertThat(optionCount()).isEqualTo(0)
             }
@@ -160,7 +169,7 @@ class HomeDropdownWindowTest {
             val menu = HomeAccountMenu(anchor, { state }) { events.add(it) }
             anchor.setOnClickListener { menu.show(state) }
             fun overlay() = host.getChildAt(1) as ViewGroup
-            fun footer() = overlay().getChildAt(2) as NativeDropdown<*>
+            fun footer() = overlay().choiceFooterCommand()
             fun open() {
                 assertThat(anchor.performClick()).isTrue()
                 assertThat(menu.isShowing, "The actual shared choice overlay must mount").isTrue()
@@ -177,6 +186,10 @@ class HomeDropdownWindowTest {
                     .single { it.isSelected }
                 val avatar = (0 until selected.childCount).map(selected::getChildAt).filterIsInstance<NativeAvatarView>().single()
                 assertThat(avatar.width > 0 && selected.width > anchor.width).isTrue()
+                val mark = selected.getChildAt(2)
+                assertThat(mark.visibility).isEqualTo(View.GONE)
+                assertThat(mark.measuredWidth).isEqualTo(0)
+                assertThat(selected.createAccessibilityNodeInfo().isSelected).isTrue()
                 assertThat(ViewCompat.getStateDescription(selected)).isEqualTo("4 unread, 2 starred")
                 recordHomeDropdownFrame(activity.window.decorView, "home-account-default-360dp")
                 browse()
@@ -204,6 +217,20 @@ class HomeDropdownWindowTest {
                 assertThat(footer().performClick()).isTrue()
                 assertThat(menu.isShowing).isFalse()
                 assertThat(events.toList()).isEqualTo(List(2) { DrawerContract.Event.OnAccountClick(second) } + DrawerContract.Event.OnAddAccountClick)
+
+                val thirdId = AccountIdFactory.create()
+                val third = second.copy(id = thirdId, name = "School", email = "three@example.invalid",
+                    avatar = Avatar.Monogram(thirdId, "S"))
+                state = state.copy(accounts = persistentListOf(first, second, third), selectedAccountId = secondId)
+                open()
+                val reopened = overlay().getChildAt(1) as ViewGroup
+                val options = (0 until reopened.childCount).map(reopened::getChildAt)
+                    .filterIsInstance<NativeDropdown<*>>().sortedBy { it.translationY }
+                assertThat(options.map { it.createAccessibilityNodeInfo().contentDescription.toString() })
+                    .isEqualTo(listOf("Work", "School", "Personal"))
+                assertThat(options.map { it.isSelected }).isEqualTo(listOf(true, false, false))
+                recordHomeDropdownFrame(activity.window.decorView, "home-account-reopened-360dp")
+                menu.close()
 
                 for (accounts in listOf(persistentListOf(first), persistentListOf())) {
                     state = state.copy(accounts = accounts, selectedAccountId = accounts.firstOrNull()?.id)
