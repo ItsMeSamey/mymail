@@ -100,7 +100,7 @@ class NativeServerFormTest {
         try {
             val form = NativeServerForm(activity, "Server", activity, {}, {})
             val edits = mutableListOf<String>()
-            val field = form.field(R.string.account_server_settings_server_label) { edits += it }
+            val field = form.field(ServerEditorRole.Server) { edits += it }
             form.collect {}
             activity.setContentView(form)
             form.bind { field.bind("one.example") }
@@ -122,8 +122,8 @@ class NativeServerFormTest {
         val activity = controller.get()
         try {
             val form = NativeServerForm(activity, "Server", activity, {}, {})
-            val server = form.field(R.string.account_server_settings_server_label) {}
-            val user = form.field(R.string.account_server_settings_username_label) {}
+            val server = form.field(ServerEditorRole.Server) {}
+            val user = form.field(ServerEditorRole.Username) {}
             val secret = form.password(InteractionMode.Edit) {}
             form.collect {}
             activity.setContentView(form)
@@ -161,8 +161,8 @@ class NativeServerFormTest {
             val toggle = form.toggle(R.string.account_server_settings_incoming_imap_send_client_info_label) {}
             val profile = form.selector(R.string.account_server_settings_client_profile,
                 { listOf("mobile", "desktop", "custom") }, { it }, { "mobile" }) {}
-            val name = form.field(R.string.account_server_settings_client_name) {}
-            val version = form.field(R.string.account_server_settings_client_version) {}
+            val name = form.field(ServerEditorRole.ClientName) {}
+            val version = form.field(ServerEditorRole.ClientVersion) {}
             form.collect(joinIdentityRows = true) {}
             activity.setContentView(form)
             val rows = (form.body.getChildAt(0) as NativeGroupLayout).pointerContent
@@ -238,7 +238,7 @@ class NativeServerFormTest {
         val activity = controller.get()
         try {
             val form = NativeServerForm(activity, "Server", activity, {}, {})
-            val ordinary = form.field(R.string.account_server_settings_server_label) {}
+            val ordinary = form.field(ServerEditorRole.Server) {}
             val password = form.password(InteractionMode.Edit) {}
             form.collect {}
             activity.setContentView(form)
@@ -348,7 +348,7 @@ class NativeServerFormTest {
         try {
             val edits = mutableListOf<String>()
             val form = NativeServerForm(activity, "Server", activity, {}, {})
-            val field = form.field(R.string.account_server_settings_server_label) { edits += it }
+            val field = form.field(ServerEditorRole.Server) { edits += it }
             form.collect {}
             activity.setContentView(form)
             form.bind { field.bind("state\r\nvalue") }
@@ -414,7 +414,7 @@ class NativeServerFormTest {
         val activity = controller.get()
         try {
             val form = NativeServerForm(activity, "Server", activity, {}, {})
-            val field = form.field(R.string.account_server_settings_server_label) {}
+            val field = form.field(ServerEditorRole.Server) {}
             form.collect {}
             activity.setContentView(form)
             form.bind { field.bind("one.example") }

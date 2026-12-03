@@ -11,6 +11,7 @@ import app.smallthings.email.compat.feature.account.common.domain.entity.Incomin
 import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
 import app.smallthings.email.android.R
 import app.smallthings.email.compat.feature.account.server.settings.ui.common.NativeServerForm
+import app.smallthings.email.compat.feature.account.server.settings.ui.common.ServerEditorRole
 import app.smallthings.email.compat.feature.account.server.settings.ui.common.mapper.toResourceString
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract.Event
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract.Effect
@@ -46,16 +47,16 @@ fun IncomingServerSettingsScreen(
         { clientProfileLabel(context, it) },
         { normalizeIncomingClientIdPresetKey(viewModel.state.value.imapClientIdPresetKey) },
     ) { viewModel.event(Event.ImapClientIdPresetChanged(it)) }
-    val clientName = form.field(R.string.account_server_settings_client_name) {
+    val clientName = form.field(ServerEditorRole.ClientName) {
         viewModel.event(Event.ImapClientIdCustomNameChanged(it))
     }
-    val clientVersion = form.field(R.string.account_server_settings_client_version) {
+    val clientVersion = form.field(ServerEditorRole.ClientVersion) {
         viewModel.event(Event.ImapClientIdCustomVersionChanged(it))
     }
-    val oauthClient = form.field(R.string.account_server_settings_oauth_client) {
+    val oauthClient = form.field(ServerEditorRole.OAuthClientId) {
         viewModel.event(Event.ImapClientIdOauthClientIdChanged(it))
     }
-    val oauthRedirect = form.field(R.string.account_server_settings_oauth_redirect,
+    val oauthRedirect = form.field(ServerEditorRole.OAuthRedirectUri,
         InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI) {
         viewModel.event(Event.ImapClientIdOauthRedirectUriChanged(it))
     }
@@ -106,8 +107,8 @@ private fun NativeServerForm.connectionFields(
         { IncomingProtocolType.all() }, { it.toString() }, { viewModel.state.value.protocolType }, { viewModel.event(Event.ProtocolTypeChanged(it)) })
     val hint = text(context.getString(R.string.account_server_settings_pop3_hint_title) + "\n" +
         context.getString(R.string.account_server_settings_pop3_hint_text))
-    val server = field(R.string.account_server_settings_server_label, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI) { viewModel.event(Event.ServerChanged(it)) }
-    val port = field(R.string.account_server_settings_port_label, InputType.TYPE_CLASS_NUMBER) {
+    val server = field(ServerEditorRole.Server, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI) { viewModel.event(Event.ServerChanged(it)) }
+    val port = field(ServerEditorRole.Port, InputType.TYPE_CLASS_NUMBER) {
         viewModel.event(Event.PortChanged(it.toLongOrNull()))
     }
     val security = selector(R.string.account_server_settings_security_label,
@@ -116,7 +117,7 @@ private fun NativeServerForm.connectionFields(
         { viewModel.state.value.allowedAuthenticationTypes }, { it.toResourceString(resources) },
         { viewModel.state.value.authenticationType },
         { viewModel.event(Event.AuthenticationTypeChanged(it)) })
-    val username = field(R.string.account_server_settings_username_label, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS) { viewModel.event(Event.UsernameChanged(it)) }
+    val username = field(ServerEditorRole.Username, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS) { viewModel.event(Event.UsernameChanged(it)) }
     username.editor.setAutofillHints(View.AUTOFILL_HINT_USERNAME, View.AUTOFILL_HINT_EMAIL_ADDRESS)
     val password = password(viewModel.mode) { viewModel.event(Event.PasswordChanged(it)) }
     val certificate = certificate({ viewModel.state.value.clientCertificateAlias }) {
@@ -125,7 +126,7 @@ private fun NativeServerForm.connectionFields(
     val autoNamespace = toggle(R.string.account_server_settings_incoming_imap_namespace_label) {
         viewModel.event(Event.ImapAutoDetectNamespaceChanged(it))
     }
-    val prefix = field(R.string.account_server_settings_incoming_imap_prefix_label) { viewModel.event(Event.ImapPrefixChanged(it)) }
+    val prefix = field(ServerEditorRole.ImapPrefix) { viewModel.event(Event.ImapPrefixChanged(it)) }
     val compression = toggle(R.string.account_server_settings_incoming_imap_compression_label) {
         viewModel.event(Event.ImapUseCompressionChanged(it))
     }

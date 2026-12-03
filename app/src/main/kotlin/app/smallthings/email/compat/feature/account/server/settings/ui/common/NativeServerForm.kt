@@ -58,6 +58,20 @@ import smallthingz.ui.text.NativeTypographyRole
 import smallthingz.ui.text.view.ParagraphView
 import app.smallthings.email.android.R as CommonR
 
+/** Keys are saved in an entry's transient view state and stay stable across resource optimization. */
+internal enum class ServerEditorRole(val stateKey: String, @androidx.annotation.StringRes val label: Int) {
+    Server("server", R.string.account_server_settings_server_label),
+    Port("port", R.string.account_server_settings_port_label),
+    Username("username", R.string.account_server_settings_username_label),
+    Password("password", R.string.account_server_settings_password_input_label),
+    ClientCertificate("client-certificate", R.string.account_server_settings_client_certificate_label),
+    ImapPrefix("imap-prefix", R.string.account_server_settings_incoming_imap_prefix_label),
+    ClientName("client-name", R.string.account_server_settings_client_name),
+    ClientVersion("client-version", R.string.account_server_settings_client_version),
+    OAuthClientId("oauth-client-id", R.string.account_server_settings_oauth_client),
+    OAuthRedirectUri("oauth-redirect-uri", R.string.account_server_settings_oauth_redirect),
+}
+
 /** Retained controls preserve text selection and keyboard focus across state updates. */
 internal class NativeServerForm(
     context: Context, title: String, private val owner: LifecycleOwner,
@@ -235,7 +249,7 @@ internal class NativeServerForm(
         it.hasError && it.editor.isShown && it.editor.isEnabled && it.editor.keyListener != null
     }?.editor?.requestFocus() == true
 
-    fun field(label: Int, input: Int = InputType.TYPE_CLASS_TEXT, changed: (String) -> Unit): Field {
+    fun field(role: ServerEditorRole, input: Int = InputType.TYPE_CLASS_TEXT, changed: (String) -> Unit): Field {
         val editor = NativeTextField(context, ui.colors.pageControls).apply {
             id = View.generateViewId()
             inputType = input
@@ -261,9 +275,9 @@ internal class NativeServerForm(
         }
         // Applying the recipe after inputType also restores native SansSerif password typography.
         val decoration = ui.appearance.joinedFields.createField(context, ui.colors,
-            context.getString(label), editor)
+            context.getString(role.label), editor)
         body.addView(decoration, itemLayout())
-        return Field(resources.getResourceEntryName(label), decoration, editor).also(fields::add)
+        return Field(role, decoration, editor).also(fields::add)
     }
 
     fun <T> selector(
@@ -293,7 +307,7 @@ internal class NativeServerForm(
     }
 
     fun certificate(currentAlias: () -> String?, changed: (String?) -> Unit): Field {
-        val field = field(R.string.account_server_settings_client_certificate_label) {}
+        val field = field(ServerEditorRole.ClientCertificate) {}
         field.editor.keyListener = null
         field.editor.showSoftInputOnFocus = false
         field.editor.setOnClickListener {
@@ -312,7 +326,7 @@ internal class NativeServerForm(
         return field
     }
     fun password(mode: InteractionMode, authenticator: Authenticator? = null, changed: (String) -> Unit): Field {
-        val field = field(R.string.account_server_settings_password_input_label,
+        val field = field(ServerEditorRole.Password,
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD, changed)
         field.editor.isSaveEnabled = false
         field.editor.setAutofillHints(View.AUTOFILL_HINT_PASSWORD)
@@ -410,7 +424,7 @@ internal class NativeServerForm(
                 registry.registerSavedStateProvider(key) {
                     pendingEditorFocus ?: Bundle().apply {
                         val field = fields.firstOrNull { it.editor.hasFocus() } ?: return@apply
-                        putString("field", field.role)
+                        putString("field", field.role.stateKey)
                         if (field.editor.isSaveEnabled) {
                             putInt("start", field.editor.selectionStart)
                             putInt("end", field.editor.selectionEnd)
@@ -428,7 +442,8 @@ internal class NativeServerForm(
         if (loadState != ServerSettingsLoadState.Ready) return
         val saved = pendingEditorFocus ?: return
         pendingEditorFocus = null
-        val field = editors.firstOrNull { it.role == saved.getString("field") } ?: return
+        val key = saved.getString("field") ?: return
+        val field = editors.firstOrNull { it.role.stateKey == key } ?: return
         if (!field.editor.requestFocus() || !field.editor.isSaveEnabled || !saved.containsKey("start")) return
         val length = field.editor.length()
         field.editor.setSelection(saved.getInt("start").coerceIn(0, length), saved.getInt("end").coerceIn(0, length))
@@ -553,7 +568,7 @@ internal class NativeServerForm(
         }
     }
 
-    class Field(val role: String, val container: NativeLabeledTextField, val editor: NativeTextField) {
+    class Field(val role: ServerEditorRole, val container: NativeLabeledTextField, val editor: NativeTextField) {
         val decoration get() = container
         var onBound: (() -> Unit)? = null
         var hasError = false

@@ -7,6 +7,7 @@ import androidx.lifecycle.LifecycleOwner
 import app.smallthings.email.compat.feature.account.common.domain.entity.ConnectionSecurity
 import app.smallthings.email.android.R
 import app.smallthings.email.compat.feature.account.server.settings.ui.common.NativeServerForm
+import app.smallthings.email.compat.feature.account.server.settings.ui.common.ServerEditorRole
 import app.smallthings.email.compat.feature.account.server.settings.ui.common.mapper.toResourceString
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.Event
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.Effect
@@ -25,8 +26,8 @@ fun OutgoingServerSettingsScreen(
     val form = NativeServerForm(context, context.getString(R.string.account_server_settings_outgoing_top_bar_title),
         lifecycleOwner, { viewModel.event(Event.OnBackClicked) }, { viewModel.event(Event.OnNextClicked) })
     form.retainEditorFocus("outgoing")
-    val server = form.field(R.string.account_server_settings_server_label, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI) { viewModel.event(Event.ServerChanged(it)) }
-    val port = form.field(R.string.account_server_settings_port_label, InputType.TYPE_CLASS_NUMBER) {
+    val server = form.field(ServerEditorRole.Server, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI) { viewModel.event(Event.ServerChanged(it)) }
+    val port = form.field(ServerEditorRole.Port, InputType.TYPE_CLASS_NUMBER) {
         viewModel.event(Event.PortChanged(it.toLongOrNull()))
     }
     val security = form.selector(R.string.account_server_settings_security_label,
@@ -35,7 +36,7 @@ fun OutgoingServerSettingsScreen(
         { viewModel.state.value.availableAuthenticationTypes }, { it.toResourceString(resources) },
         { viewModel.state.value.authenticationType },
         { viewModel.event(Event.AuthenticationTypeChanged(it)) })
-    val username = form.field(R.string.account_server_settings_username_label, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS) { viewModel.event(Event.UsernameChanged(it)) }
+    val username = form.field(ServerEditorRole.Username, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS) { viewModel.event(Event.UsernameChanged(it)) }
     username.editor.setAutofillHints(View.AUTOFILL_HINT_USERNAME, View.AUTOFILL_HINT_EMAIL_ADDRESS)
     val password = form.password(viewModel.mode) { viewModel.event(Event.PasswordChanged(it)) }
     val certificate = form.certificate({ viewModel.state.value.clientCertificateAlias }) {
