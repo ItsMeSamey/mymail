@@ -40,6 +40,32 @@ class ReaderTextEdgesTest {
         }
     }
 
+    @Test fun anUnstyledChildlessSpanContributesNoInkToAnExteriorTextCell() {
+        fun table(first: String, tag: String = "td") =
+            "<table width='100%' cellspacing='0' cellpadding='0'><tr><$tag id='first'>$first</$tag>" +
+                "<td id='last'>East</td></tr></table>"
+        for (tag in listOf("td", "th")) {
+            val control = edges(table("West", tag))
+            assertThat(control).isEqualTo(mapOf("first" to "left", "last" to "right"))
+            assertThat(edges(table("West<span></span>", tag))).isEqualTo(control)
+        }
+        for (content in listOf("<span></span>", "West<span class='icon'></span>",
+                "West<span style='border-left:1px solid'></span>", "West<b><span></span></b>")) {
+            assertThat(edges(table(content))["first"]).isEqualTo(null)
+        }
+        for (css in listOf("span:empty::after{content:'x'}", "span{width:12px;border-left:1px solid}",
+                "@media(max-width:500px){span{display:inline-block}}")) {
+            assertThat(edges(table("West<span></span>"), css)["first"]).isEqualTo(null)
+        }
+        val narrow = table("West<span></span>").replace("100%", "80%")
+        assertThat(edges(narrow)["first"]).isEqualTo(null)
+        val deep = "<div>".repeat(20) + table("West<span></span>") + "</div>".repeat(20)
+        assertThat(edges(deep)["first"]).isEqualTo(null)
+        assertThat(edges(table("West" + "<span></span>".repeat(200)))).isEqualTo(emptyMap())
+        val preserved = Jsoup.parse(processor.processForDisplay(table("West<span></span>")))
+        assertThat(preserved.select("#first > span:empty").size).isEqualTo(1)
+    }
+
     @Test fun rowSpansAndShortRowsDoNotExposeInteriorCellEdges() {
         val html = """<table width="100%" cellspacing="0" cellpadding="0"><tr><td rowspan="2" id="a">A</td>
             <td colspan="2" id="b">B</td></tr><tr><td id="middle">C</td><td id="d">D</td></tr>

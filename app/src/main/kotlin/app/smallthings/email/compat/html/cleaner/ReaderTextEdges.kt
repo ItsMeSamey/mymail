@@ -172,6 +172,7 @@ internal object ReaderTextEdges {
         val renderedBody = if (rules.isEmpty() || displayClasses.isEmpty()) body else body.shallowClone().apply {
             displayClasses.forEach(::addClass)
         }
+        val unstyled = sources.all { it.isBlank() }
         var budget = 384
         val marks = mutableListOf<Pair<Element, Int>>()
         fun isTextRun(el: Element, depth: Int): Boolean {
@@ -185,8 +186,15 @@ internal object ReaderTextEdges {
                         if (child.normalName() !in inline || geometry.containsMatchIn(child.attr("style")) ||
                             rules.any { child.`is`(it.selector) }) return false
                         if (child.normalName() != "br") {
-                            if (!isTextRun(child, depth + 1)) return false
-                            text = true
+                            if (unstyled && (el.normalName() == "td" || el.normalName() == "th") && child.normalName() == "span" &&
+                                child.childNodeSize() == 0 && child.attributes().size() == 0
+                            ) {
+                                // This empty editor span supplies no text. Charge its normal traversal visit.
+                                if (depth + 1 > 24 || --budget < 0) return false
+                            } else {
+                                if (!isTextRun(child, depth + 1)) return false
+                                text = true
+                            }
                         }
                     }
                 }

@@ -116,6 +116,65 @@ class NativeReaderPaletteContractTest {
         }
     }
 
+    @Test fun emptyEditorSpanKeepsTheSameExteriorInkAndInternalColumnBoundary() {
+        data class Witness(val cell: Rect, val text: Rect, val ink: Rect)
+        fun rgbDistance(a: Int, b: Int) = abs(Color.red(a) - Color.red(b)) +
+            abs(Color.green(a) - Color.green(b)) + abs(Color.blue(a) - Color.blue(b))
+        fun witness(view: EmailHtmlView, bitmap: Bitmap, label: String): Witness {
+            val text = view.descendants.filterIsInstance<TextView>().single { it.text.toString() == label }
+            val bounds = rectFor(view, label)
+            var cell: View = text
+            while (cell.parent !is android.widget.TableRow) cell = cell.parent as View
+            val col = Rect(0, 0, cell.width, cell.height).also { view.offsetDescendantRectToMyCoords(cell, it) }
+            // The single-line cell has blank substrate above its glyphs. Narrow antialiased
+            // strokes can be plainly visible without containing a fully opaque foreground pixel.
+            val substrate = bitmap.getPixel(col.left, col.top)
+            val full = rgbDistance(text.currentTextColor, substrate)
+            check(full > 0)
+            val ink = Rect()
+            for (y in bounds.top until bounds.bottom) for (x in bounds.left until bounds.right) {
+                if (2 * rgbDistance(bitmap.getPixel(x, y), substrate) >= full) ink.union(x, y, x + 1, y + 1)
+            }
+            check(!ink.isEmpty)
+            return Witness(col, bounds, ink)
+        }
+        for (rtl in listOf(false, true)) for (dark in listOf(false, true)) for (original in listOf(false, true)) {
+            val dir = if (rtl) "rtl" else "ltr"
+            val first = if (rtl) "מערב" else "West"
+            val last = if (rtl) "מזרח" else "East"
+            val firstAlign = if (rtl) "right" else "left"
+            val lastAlign = if (rtl) "left" else "right"
+            var reference: List<Witness>? = null
+            for (emptySpan in listOf(false, true)) {
+                val span = if (emptySpan) "<span></span>" else ""
+                val source = cleaner.processForDisplay("<body style='margin:0'><table dir='$dir' width='100%' cellpadding='0' cellspacing='0'>" +
+                    "<tr><td align='$firstAlign'>$first$span</td><td align='$lastAlign'>$last</td></tr>" +
+                    "<tr><td style='padding:0 24px' align='$firstAlign'>Inset$span</td><td>Tail</td></tr></table></body>")
+                renderBoth(source, dark, "empty-span-$dir-$original-$emptySpan", original) { view, bitmap ->
+                    val pair = listOf(witness(view, bitmap, first), witness(view, bitmap, last))
+                    val outer = pair.sortedBy { it.cell.left }
+                    check(abs(outer[0].cell.right - outer[1].cell.left) <= 1)
+                    val inset = (16 * view.resources.displayMetrics.density).roundToInt()
+                    check(outer[0].ink.left - outer[0].cell.left >= inset - 1)
+                    check(outer[1].cell.right - outer[1].ink.right >= inset - 1)
+                    val authored = witness(view, bitmap, "Inset")
+                    val gap = if (rtl) authored.cell.right - authored.ink.right else authored.ink.left - authored.cell.left
+                    val density = view.resources.displayMetrics.density
+                    val expected = (24 * density).roundToInt()
+                    check(abs(authored.text.left - authored.cell.left - expected) <= 1 &&
+                        abs(authored.cell.right - authored.text.right - expected) <= 1) {
+                        "Authored 24px padding: $dir original=$original span=$emptySpan expected=$expected $authored"
+                    }
+                    check(gap in (23 * density).toInt()..(28 * density).roundToInt()) {
+                        "Authored glyph edge: $dir original=$original span=$emptySpan gap=$gap $authored"
+                    }
+                    val actual = pair + authored
+                    if (reference == null) reference = actual else assertThat(actual).isEqualTo(reference!!)
+                }
+            }
+        }
+    }
+
     private fun renderBoth(
         source: String,
         dark: Boolean,
