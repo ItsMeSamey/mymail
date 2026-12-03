@@ -2,6 +2,8 @@
 
 This repository is a complete Android mail-client fork in active migration.
 User instructions take precedence over inherited upstream conventions.
+Carry forward the open requests, superseded instructions and evidence boundaries in
+[Mail requirements and evidence](docs/requirements.md).
 
 ## Product and architecture
 
@@ -10,9 +12,11 @@ User instructions take precedence over inherited upstream conventions.
   Change neither without explicit user instruction. Do not add automatic bumps,
   branch/date/CI version overrides, or beta/daily/debug version-name suffixes.
 - The app module is `app`; the coordinated namespace rename is applied.
-- Use SmallThingz Native UI and native Android Views. Do not introduce Jetpack
-  Compose or new Compose dependencies. Remove obsolete UI only after preserving
-  the corresponding working behavior.
+- The latest architecture request covers all UI and non-UI logic in portable
+  native code, with thin OS adapters. It supersedes the earlier Kotlin-only
+  destination. Keep the shipping SmallThingz Kotlin UI and Android Views as
+  the working reference during migration. Verify behavior, accessibility,
+  visual parity and measured performance before switching a route. Keep Compose out.
 - Preserve the mail engine, offline data, account settings, backup and compatible
   import/export. Keep authentication, synchronization and message rendering functional.
 - Modernize and reskin the UI using Reverb guidance and the native SmallThingz
@@ -32,10 +36,11 @@ User instructions take precedence over inherited upstream conventions.
   completed outside-tap/Back dismissal, matching Reverb; Escape and lifecycle
   retirement discard it. Rebind authoritative state after committing. Keep editors, multi-choice
   drafts, confirmations and progress in their appropriate sheets.
-- Reusable mail presentation belongs in `smallthingz.ui.email` in the shared
-  Kotlin UI library, alongside Common and Reverb. Email owns content, stable
-  identities, validation, persistence and account/message operations. Consume
-  shared components rather than copying their paint, layout or motion.
+- Put reusable presentation in the private SmallThingz native-ui-components
+  library, with Common primitives and separate Mail and Reverb sections.
+  The existing `smallthingz.ui.email` implementation is the Mail reference.
+  Email owns content, stable identities, validation, persistence and account/message
+  operations. Use shared components for their paint, layout and motion.
 - Main settings expose former General submenus directly. Backup, import/export
   and account-specific settings remain. Get Help, Support and About are absent.
 - Do not add telemetry, analytics, donation prompts or upstream promotional links.
