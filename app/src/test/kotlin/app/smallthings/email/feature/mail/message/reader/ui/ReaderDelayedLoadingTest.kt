@@ -596,6 +596,13 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
     }
 
     private fun Session.exerciseEagerRead(route: EagerRoute) {
+        // Preserve the real FutureTask ownership boundary while the fixture replaces loader creation.
+        whenever(loaderFactory.selectedReaderRead(any(), any(), any(), anyOrNull(), any())).thenAnswer { call ->
+            MessageLoaderHelperFactory.createSelectedReaderRead(
+                call.getArgument(0), call.getArgument(1), call.getArgument(2), call.getArgument(3),
+                load = call.getArgument(4),
+            )
+        }
         val parent = reader.parentFragment as MessageViewContainerFragment
         assertTrue(parent.isResumed)
         assertTrue(ReflectionHelpers.getField<Boolean>(parent, "viewStateRestored"))

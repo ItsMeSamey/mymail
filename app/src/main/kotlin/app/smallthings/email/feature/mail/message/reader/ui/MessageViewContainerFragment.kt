@@ -512,9 +512,13 @@ class MessageViewContainerFragment : Fragment() {
     }
 
     internal fun retireIdlePreviewOnOwnerLoss() {
+        app.smallthings.email.legacy.view.ConfirmedForegroundWire.retire()
         interruptIdleNextPreview(keepSubmitted = false)
         if (isAdded) childFragmentManager.fragments.filterIsInstance<MessageViewFragment>()
-            .forEach { it.cancelClaimedIdlePreview() }
+            .forEach {
+                it.retireConfirmedLayoutRead()
+                it.cancelClaimedIdlePreview()
+            }
     }
 
     internal fun interruptIdleNextPreview(keepSubmitted: Boolean) {
@@ -773,7 +777,15 @@ class MessageViewContainerFragment : Fragment() {
             if (!viewStateRestored || replacingPages || position != viewPager.currentItem) return
             when (viewPager.scrollState) {
                 ViewPager2.SCROLL_STATE_IDLE -> setActiveMessage(position, pagerIdle = true)
-                ViewPager2.SCROLL_STATE_SETTLING -> prepareSwipeTarget(position)
+                ViewPager2.SCROLL_STATE_SETTLING -> {
+                    prepareSwipeTarget(position)
+                    val target = adapter.mailbox.pages.getOrNull(position) ?: return
+                    if (isResumed && isSwipeTarget(target.reference) && target.reference != messageReference &&
+                        messageViewFragment?.bodyPresented == true && !opensAsPlainText(target.reference)) {
+                        val child = childFragmentManager.findFragmentByTag("f${target.itemId}") as? MessageViewFragment
+                        child?.prepareConfirmedLayout()
+                    }
+                }
             }
         }
     }
@@ -784,11 +796,15 @@ class MessageViewContainerFragment : Fragment() {
 
     private fun keepSwipeTarget(reference: MessageReference?) {
         if (swipeReference == reference) return
+        app.smallthings.email.legacy.view.ConfirmedForegroundWire.retire()
         val old = swipeReference
         swipeReference = reference
         old?.let(documentPreparation::retireSwipe)
         childFragmentManager.fragments.filterIsInstance<MessageViewFragment>()
-            .firstOrNull { it.view != null && it.ownsSwipeReference(old) }?.retireSwipeDocument()
+            .firstOrNull { it.view != null && it.ownsSwipeReference(old) }?.let {
+                it.retireConfirmedLayoutRead()
+                it.retireSwipeDocument()
+            }
     }
 
     private fun prepareSwipeTarget(position: Int) {

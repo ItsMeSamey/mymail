@@ -29,6 +29,10 @@ import app.smallthings.email.legacy.message.extractors.AttachmentInfoExtractor
 import app.smallthings.email.legacy.message.html.HtmlProcessorFactory
 import app.smallthings.email.legacy.ui.messagelist.MessageListItemMapper
 import app.smallthings.email.legacy.ui.messageview.isEligibleForReaderSwipeSpare
+import assertk.assertThat
+import assertk.assertions.isEqualTo
+import assertk.assertions.isFalse
+import assertk.assertions.isNull
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -87,6 +91,22 @@ class PassiveStoredSwipeTest : LegacyUiRobolectricTest() {
             assertEquals(extractor.extractMessageForView(selected, null, false).text, warm)
             assertFalse(checkNotNull(folder.getMessage("good")).isSet(Flag.SEEN))
 
+            whenever(accounts.tryGetLoadedAccount(id)).thenReturn(account)
+            val settingsProvider = mock<MessageReaderHtmlSettingsProvider>()
+            whenever(settingsProvider.create()).thenReturn(settings)
+            val sourceFactory = MessageLoaderHelperFactory(
+                MessageViewInfoExtractorFactory(attachments, processors, UiTestCoreResourceProvider()),
+                settingsProvider, mock(), accounts, opened,
+            )
+            val generation = ReaderHtmlCache.shared.currentGeneration()
+            fun confirmed(uid: String, row: Long, gen: Long = generation) = runBlocking {
+                sourceFactory.confirmedLayoutSource(MessageReference(id, folderId, uid), row, account, gen)
+            }
+            assertThat(confirmed("good", selected.databaseId)).isEqualTo(warm to selected.messagePartId)
+            assertThat(confirmed("good", selected.databaseId + 1)).isNull()
+            assertThat(confirmed("good", selected.databaseId, generation - 1)).isNull()
+            assertThat(checkNotNull(folder.getMessage("good")).isSet(Flag.SEEN)).isFalse()
+
             fun insertAlternative(uid: String, htmlHeader: String = "") {
                 val encoded = java.util.Base64.getMimeEncoder().encodeToString(html.toByteArray(Charsets.ISO_8859_1))
                 val raw = "From: sender@example.invalid\r\nSubject: Synthetic alternate\r\nMIME-Version: 1.0\r\n" +
@@ -109,6 +129,7 @@ class PassiveStoredSwipeTest : LegacyUiRobolectricTest() {
             assertEquals(authoritative.text, altWarm)
             assertTrue(altWarm.contains("Summer café"))
             assertFalse(alt.isSet(Flag.SEEN))
+            assertThat(confirmed("alt", alt.databaseId)).isEqualTo(altWarm to alt.messagePartId)
             insertAlternative("private-alt", "Sensitivity: private\r\n")
             val privateAlt = checkNotNull(folder.getMessage("private-alt"))
             assertNull(folder.getFolderProjectionRoot("private-alt", privateAlt.databaseId))
@@ -130,6 +151,7 @@ class PassiveStoredSwipeTest : LegacyUiRobolectricTest() {
             for (uid in listOf("partial", "text", "sensitive", "protected", "attachment")) {
                 val row = checkNotNull(folder.getMessage(uid))
                 assertNull(uid, folder.getFolderProjectionRoot(uid, row.databaseId))
+                assertThat(confirmed(uid, row.databaseId), name = uid).isNull()
                 assertFalse(row.isSet(Flag.SEEN))
             }
         } finally {

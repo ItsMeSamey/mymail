@@ -359,6 +359,12 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
             selectedWireEpoch = epoch
             capturePortableViewport(width)
             object : LayoutProjection {
+                @Volatile private var confirmed: ((Int,Int,Float,Boolean,String)->LayoutWire?)? = null
+                override fun previousWire(w: Int, h: Int, d: Float, dark: Boolean): LayoutWire? {
+                    val accept = confirmed
+                    confirmed = null
+                    return previousWire() ?: accept?.invoke(w,h,d,dark,projection.compactSource())
+                }
                 override fun layoutSource() = projection.compactSource()
                 override fun previousWire() = projection.previousWire(epoch, owner) ?: portableViewport?.let {
                     projection.portableWire(epoch,owner,it.width,it.height,it.density,it.scale)
@@ -367,6 +373,7 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
                     if (projection.selectedOwner != owner) return null
                     val cache = ReaderHtmlCache.shared
                     val token = cache.beginWire(epoch, owner, html) ?: return null
+                    confirmed = ConfirmedForegroundWire.bind(this@NativeMessageBodyView,projection,owner)
                     return object : LayoutHandoff {
                         override fun stage(wire: LayoutWire) = cache.stageWire(token, wire)
                         override fun take() = cache.takeWire(token)

@@ -107,8 +107,11 @@ class ReaderHtmlCache internal constructor(
 
     fun currentProjectionEpoch(): Long = projectionEpoch
 
+    @Volatile internal var onProjectionInvalidated: (() -> Unit)? = null
+
     @Synchronized fun invalidateSelectedProjection() {
         projectionEpoch++
+        onProjectionInvalidated?.invoke()
         pending = null
         selectedProjection = null
     }
@@ -339,7 +342,12 @@ class ReaderHtmlCache internal constructor(
             if (!canPrepare(owner, display, isStillEligible)) return null
             entries[key]?.let { return it.html }
             if (preparing.containsKey(key)) return null
-            startPreparation(key, display, render)?.also { it.speculationActive = true }
+            startPreparation(key, display) {
+                val canonical = if (!generated && owner.canonicalRoot > 0) {
+                    RenderedMessageCache.readCanonical(owner, display, input, key.digest)
+                } else null
+                canonical ?: render()
+            }?.also { it.speculationActive = true }
         } ?: return null
 
         try {

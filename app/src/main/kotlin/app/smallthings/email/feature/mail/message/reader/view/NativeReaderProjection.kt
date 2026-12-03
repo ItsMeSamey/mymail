@@ -51,6 +51,8 @@ internal class NativeReaderProjection(
         return ReaderHtmlCache.shared.selectedWire(epoch, binding, value.key, source, value.result)
     }
 
+    internal fun hasStoredWire() = completed?.ticket?.let(RenderedMessageCache::hasWire) == true
+
     internal fun portableWire(epoch: Long, owner: ReaderHtmlCache.ProjectionOwner, width: Int, height: Int,
                               density: Float, scale: Float): LayoutWire? {
         val value = completed ?: return null
@@ -79,6 +81,13 @@ internal class NativeReaderProjection(
         }
     }
 
+    private var readOnly = false
+    @Synchronized internal fun confirmedReadOnly(owner: ReaderHtmlCache.ProjectionOwner): String {
+        readOnly = true
+        selectedOwner = owner
+        return compactSource()
+    }
+
     @Synchronized fun compactSource(): String {
         val html = layoutSource()
         if (requiresExtendedTable) throw UnsupportedDocumentException.tableRowSpan()
@@ -100,7 +109,7 @@ internal class NativeReaderProjection(
         var diskTicket: RenderedMessageCache.Ticket? = null
         if (owner != null && style != null) {
             val memory = selectedOwner?.let { ReaderHtmlCache.shared.selectedResult(it, style, source) }
-            if (memory == null && (aheadOwner != null || ReaderHtmlCache.shared.ownsSelectedSource(owner, source))) {
+            if ((memory == null || readOnly) && (aheadOwner != null || ReaderHtmlCache.shared.ownsSelectedSource(owner, source))) {
                 diskTicket = RenderedMessageCache.ticket(owner, style, source)
             }
             val cached = memory ?: diskTicket?.let(RenderedMessageCache::read)
@@ -129,6 +138,7 @@ internal class NativeReaderProjection(
                 completed = Completed(owner, style, result, diskTicket)
                 diskTicket?.let { ticket ->
                     val eligible = aheadEligible
+                    if (readOnly) return@let
                     if (eligible == null) RenderedMessageCache.offer(ticket, result)
                     else aheadStored = RenderedMessageCache.storeAhead(ticket, result, canonicalAddress, source, eligible)
                 }

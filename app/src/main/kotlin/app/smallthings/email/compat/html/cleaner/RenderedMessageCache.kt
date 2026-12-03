@@ -134,6 +134,9 @@ internal object RenderedMessageCache {
         return store.files.read(ticket.epoch, ticket.address)?.takeIf { current(ticket) }
     }
 
+    internal fun hasWire(ticket: Ticket): Boolean =
+        current(ticket) && backend?.files?.hasWire(ticket.epoch, ticket.address) == true
+
     internal fun readWire(ticket: Ticket, width: Int, height: Int, density: Float, scale: Float,
                           dark: Boolean): org.smallthingz.blitz.EmailHtmlView.LayoutWire? {
         val store = backend ?: return null

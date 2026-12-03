@@ -44,15 +44,22 @@ internal class ProjectionFiles(
         } catch (_: IOException) { null }
     }
 
-    fun readWire(ownerEpoch: Long, address: ProjectionRecord.Address): ByteArray? {
+    fun readWire(ownerEpoch: Long, address: ProjectionRecord.Address): ByteArray? =
+        withWire(ownerEpoch, address) { input, size -> ByteArray(size).also(input::readFully) }
+
+    fun hasWire(ownerEpoch: Long, address: ProjectionRecord.Address): Boolean =
+        withWire(ownerEpoch, address, 8) { _, _ -> true } == true
+
+    private fun <T> withWire(ownerEpoch: Long, address: ProjectionRecord.Address, buffer: Int = DEFAULT_BUFFER_SIZE,
+                             read: (java.io.DataInputStream, Int) -> T): T? {
         if (!enabled || epoch != ownerEpoch) return null
         val path = file(address.fileName).takeIf { it.isFile } ?: file(address.fileName + AHEAD)
         return try {
             if (!Files.isRegularFile(path.toPath(), LinkOption.NOFOLLOW_LINKS) || path.length() !in 1L..ProjectionRecord.MAX_FILE.toLong()) return null
-            path.inputStream().buffered().use { stream ->
+            path.inputStream().buffered(buffer).use { stream ->
                 val input = java.io.DataInputStream(stream)
                 val size = ProjectionRecord.wireLength(input)
-                if (size == 0) null else ByteArray(size).also(input::readFully).takeIf { enabled && epoch == ownerEpoch }
+                if (size == 0) null else read(input, size).takeIf { enabled && epoch == ownerEpoch }
             }
         } catch (_: IOException) { null }
     }

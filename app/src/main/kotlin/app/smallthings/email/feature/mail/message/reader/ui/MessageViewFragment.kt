@@ -1010,6 +1010,39 @@ class MessageViewFragment :
         lifecycle.addObserver(observer)
     }
 
+    private var confirmedLayoutRead: Job? = null
+
+    internal fun prepareConfirmedLayout() {
+        val row = pendingRow ?: return
+        val pane = view ?: return
+        val container = parentFragment as? MessageViewContainerFragment ?: return
+        val ref = messageReference
+        val cache = ReaderHtmlCache.shared
+        val generation = cache.currentGeneration()
+        if (!pane.hasWindowFocus() || readerLoadStarted || row.hasAttachments || row.isMessageEncrypted || row.isInOutbox ||
+            row.folderId == row.account.draftsFolderId || hasReadySnapFrame(row, generation) ||
+            confirmedLayoutRead?.isActive == true || attachmentMetadataLoadFailed || messageTopView.renderPlainFormat) return
+        confirmedLayoutRead = viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val (html, root) = neighborFactory.confirmedLayoutSource(ref, row.databaseId, row.account, generation) ?: return@launch
+                val slot = pane.findViewById<View>(R.id.reader_body_slot) ?: return@launch
+                if (readerLoadStarted || pendingRow !== row || !container.isSwipeTarget(ref) || view !== pane ||
+                    !slot.isAttachedToWindow || !slot.isLaidOut || !pane.isLaidOut || pane.isLayoutRequested ||
+                    slot.isLayoutRequested || slot.width <= 0 || cache.currentGeneration() != generation) return@launch
+                val cfg = readerConfig.createForMessageView()
+                val owner = ReaderHtmlCache.ProjectionOwner(cache.currentProjectionEpoch(), ref.accountId.toString(),
+                    ref.folderId, row.databaseId, ref.uid, root, cfg.textZoom, cfg.autoFitWidth)
+                app.smallthings.email.legacy.view.ConfirmedForegroundWire.capture(
+                    slot, owner, html, generation, cfg.useDarkMode, messageTopView.originalColors,
+                )
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // An unavailable optional source leaves the ordinary selected reader in control.
+            }
+        }
+    }
+
     internal fun prepareSwipeDocument(): Boolean {
         val container = parentFragment as? MessageViewContainerFragment ?: return false
         val root = view ?: return false
@@ -1138,6 +1171,11 @@ class MessageViewFragment :
             pool.release(selectedRenderer)
             null
         }
+    }
+
+    internal fun retireConfirmedLayoutRead() {
+        confirmedLayoutRead?.cancel()
+        confirmedLayoutRead = null
     }
 
     internal fun retireSwipeDocument() {
