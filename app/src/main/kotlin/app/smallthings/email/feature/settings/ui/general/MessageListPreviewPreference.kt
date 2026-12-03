@@ -5,6 +5,7 @@ import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import androidx.preference.Preference
 import androidx.preference.PreferenceViewHolder
 import app.smallthings.email.android.R
@@ -27,20 +28,22 @@ import app.smallthings.email.legacy.ui.messagelist.item.rowPreferences
 import app.smallthings.email.legacy.ui.settings.SettingsRowAppearance
 import java.util.Calendar
 import kotlin.time.Clock
-import smallthingz.ui.components.NativeGroupLayout
-import smallthingz.ui.components.NativeSettingsRow
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Instant
 
 /** Shows one fictional, already-read conversation without accessing the account or contact stores. */
 class MessageListPreviewPreference(context: Context, attrs: AttributeSet) : Preference(context, attrs) {
     private var sample: MessageListSample? = null
     private val address = Address("garden@example.invalid", context.getString(R.string.settings_sample_sender))
     private val letters = ContactLetterExtractor()
-    private val formatter = RelativeDateTimeFormatter(context, Clock.System)
     private val receivedAt = Calendar.getInstance().apply {
-        add(Calendar.DATE, -1)
-        set(Calendar.HOUR_OF_DAY, 10)
-        set(Calendar.MINUTE, 30)
+        clear()
+        set(2025, Calendar.MAY, 16, 10, 30)
     }.timeInMillis
+    // Both preview screens show the same Friday message as seen the following day.
+    private val formatter = RelativeDateTimeFormatter(context, object : Clock {
+        override fun now() = Instant.fromEpochMilliseconds(receivedAt) + 1.days
+    })
 
     init {
         layoutResource = R.layout.preference_reverb
@@ -84,11 +87,8 @@ class MessageListPreviewPreference(context: Context, attrs: AttributeSet) : Pref
 
 private data class MessageListSample(val options: MessageListPreferences, val sender: ComposedAddressUi, val date: String)
 
-private class MessageListSampleView(context: Context) : FrameLayout(context) {
+private class MessageListSampleView(context: Context) : LinearLayout(context) {
     private val appearance = SettingsRowAppearance(context)
-    private val surface get() = appearance.ui.appearance.groupSurfaces.settingsGroup
-    private val group = surface.create(context)
-    private val title = NativeSettingsRow(context, appearance.ui.colors.settingsControls)
     private var row: NativeMessageItemView? = null
     private val account = Account(AccountIdFactory.of("00000000-0000-4000-8000-000000000001"), 0)
     private val subject = context.getString(R.string.settings_sample_subject)
@@ -99,9 +99,10 @@ private class MessageListSampleView(context: Context) : FrameLayout(context) {
         isScreenReaderFocusable = true
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
         descendantFocusability = FOCUS_BLOCK_DESCENDANTS
-        group.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        addView(group, LayoutParams(-1, -2))
-        group.addRow(title, NativeGroupLayout.LayoutParams(-1, -2))
+        orientation = VERTICAL
+        addView(ReverbSectionTitle(context, label).apply {
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        }, LayoutParams(-1, -2))
     }
 
     // The pictured star and avatar document the inbox appearance. Gestures belong to the settings list.
@@ -110,12 +111,8 @@ private class MessageListSampleView(context: Context) : FrameLayout(context) {
     fun bind(sample: MessageListSample) {
         appearance.refresh(checkColors = true)
         val ui = appearance.ui
-        surface.bind(group, ui.colors)
         val layout = ui.appearance.settingsSelectors.retentionSection
-        val side = (layout.sideInsetDp * ui.textDensity.density).toInt()
-        setPaddingRelative(side, 0, side, (layout.stackedGapDp * ui.textDensity.density).toInt())
-        title.applyPalette(ui.colors.settingsControls)
-        title.bind(label)
+        setPaddingRelative(0, 0, 0, (layout.stackedGapDp * ui.textDensity.density).toInt())
         val options = sample.options
         val threadCount = if (options.groupConversations) 3 else 0
         val state = MessageItemUi(
@@ -128,7 +125,8 @@ private class MessageListSampleView(context: Context) : FrameLayout(context) {
         val existing = row
         if (existing == null) {
             row = NativeMessageItemView(context, state, options, null, {}, {}, {}, {}).also {
-                group.addRow(it, NativeGroupLayout.LayoutParams(-1, -2))
+                it.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                addView(it, LayoutParams(-1, -2))
             }
         } else {
             existing.bind(state, options, null, null)

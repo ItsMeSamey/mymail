@@ -149,7 +149,7 @@ class SettingsListFragment : Fragment() {
                 generalSettingsDataStore.putString("theme", mode.preferenceValue())
                 true
             }
-            addSettingsScreen("display_preferences", R.string.display_preferences, Icons.Outlined.Monitor)
+            addSettingsScreen("messagelist_preferences", R.string.messagelist_preferences, Icons.Outlined.Inbox)
             addSettingsScreen("interaction_preferences", R.string.interaction_preferences, Icons.Outlined.TouchApp)
             addSettingsScreen("storage_preferences", R.string.email_storage_preferences, Icons.Outlined.Save)
             if (BuildConfig.FEATURE_DEBUG) {

@@ -55,6 +55,12 @@
         />
 
     <app.smallthings.email.legacy.ui.settings.general.ReverbCheckBoxPreference
+        android:key="messageview_autofit_width"
+        android:summary="@string/global_settings_messageview_autofit_width_summary"
+        android:title="@string/global_settings_messageview_autofit_width_label"
+        />
+
+    <app.smallthings.email.legacy.ui.settings.general.ReverbCheckBoxPreference
         android:key="privacy_incognito_keyboard"
         android:summary="@string/global_settings_privacy_incognito_keyboard_detail"
         android:title="@string/global_settings_privacy_incognito_keyboard"

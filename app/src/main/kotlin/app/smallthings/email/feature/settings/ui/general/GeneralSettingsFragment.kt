@@ -154,7 +154,7 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
                 true
             }
 
-        if (section == GeneralSettingsSection.Display) {
+        if (section == GeneralSettingsSection.MessageList) {
             featureFlagProvider.provide(GeneratedFeatureFlagKey.DISABLE_FONT_SIZE_CONFIG).onEnabled {
                 findPreference<Preference>(GeneralSettingsSection.Fonts.key).remove()
             }
@@ -244,10 +244,13 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
                 }
             }
 
+            private fun Preference.opensSettingsPage() = this is PreferenceScreen || key == "notification_actions_settings"
+
             private fun bindPanelEdges(holder: PreferenceViewHolder, position: Int) {
                 val current = getItem(position) ?: return
                 fun samePanel(other: Preference?): Boolean =
                     other != null && other.parent === current.parent &&
+                        other.opensSettingsPage() == current.opensSettingsPage() &&
                         other.layoutResource == R.layout.preference_reverb && other !is PreferenceCategory &&
                         other !is StorageUsagePreference && other !is MessageListPreviewPreference
                 val previous = if (position > 0) getItem(position - 1) else null

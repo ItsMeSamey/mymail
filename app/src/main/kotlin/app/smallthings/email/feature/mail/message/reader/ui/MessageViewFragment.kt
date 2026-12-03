@@ -1659,8 +1659,7 @@ class MessageViewFragment :
     @Suppress("LongMethod")
     private fun prepareMenu(menu: Menu) {
         menu.findItem(R.id.delete).apply {
-            isVisible = usesFullscreenReaderToolbar() || generalSettingsManager.getConfig()
-                .display.visualSettings.isMessageViewDeleteActionVisible
+            isVisible = true
             isEnabled = message != null
         }
 
@@ -1685,11 +1684,8 @@ class MessageViewFragment :
             menu.findItem(R.id.toggle_unread).icon = readToggleIcons?.forMessage(isMessageRead)
         }
 
-        val fullscreen = usesFullscreenReaderToolbar()
         val canMove = isMoveCapable
         menu.prepareRefileActions(
-            settings = generalSettingsManager.getConfig().display.visualSettings,
-            fullscreen = fullscreen,
             canMove = canMove,
             canArchive = canMove && canMessageBeArchived(),
             canSpam = canMove && canMessageBeMovedToSpam(),
@@ -1812,10 +1808,10 @@ class MessageViewFragment :
             R.id.edit_as_new_message -> onEditAsNewMessage()
             R.id.share -> onSendAlternate()
             R.id.toggle_unread -> onToggleRead()
-            R.id.archive, R.id.refile_archive -> onArchive()
-            R.id.spam, R.id.refile_spam -> onSpam()
-            R.id.move, R.id.refile_move -> onMove()
-            R.id.copy, R.id.refile_copy -> onCopy()
+            R.id.refile_archive -> onArchive()
+            R.id.refile_spam -> onSpam()
+            R.id.refile_move -> onMove()
+            R.id.refile_copy -> onCopy()
             R.id.move_to_drafts -> onMoveToDrafts()
             R.id.unsubscribe -> onUnsubscribe()
             R.id.show_headers -> onShowHeaders()

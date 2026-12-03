@@ -5,7 +5,7 @@ import app.smallthings.email.android.BuildConfig
 import app.smallthings.email.android.R
 
 internal enum class GeneralSettingsSection(val key: String, @XmlRes val preferences: Int) {
-    Display("display_preferences", R.xml.general_settings_display),
+    MessageList("messagelist_preferences", R.xml.general_settings_message_list),
     Fonts("font_size", R.xml.general_settings_fonts),
     Interactions("interaction_preferences", R.xml.general_settings_interactions),
     Storage("storage_preferences", R.xml.general_settings_storage),
@@ -20,8 +20,9 @@ internal enum class GeneralSettingsSection(val key: String, @XmlRes val preferen
     }
 }
 
-/** Keep current/restored links to the two retired sections pointed at their surviving controls. */
+/** Keep saved settings routes valid after their sections move. */
 internal fun canonicalGeneralSettingsRoot(rootKey: String?): String? = when (rootKey) {
+    "display_preferences" -> GeneralSettingsSection.MessageList.key
     "notification_preferences", "privacy_preferences" -> GeneralSettingsSection.Interactions.key
     else -> rootKey
 }

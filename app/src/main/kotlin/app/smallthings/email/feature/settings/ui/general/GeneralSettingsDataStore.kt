@@ -164,7 +164,6 @@ class GeneralSettingsDataStore(
     }
 
     override fun getStringSet(key: String, defValues: Set<String>?): Set<String>? {
-        val visualSettings = generalSettingsManager.getConfig().display.visualSettings
         return when (key) {
             "confirm_actions" -> {
                 mutableSetOf<String>().apply {
@@ -175,16 +174,6 @@ class GeneralSettingsDataStore(
                     if (interactionSettings.isConfirmSpam) add("spam")
                     if (interactionSettings.isConfirmDiscardMessage) add("discard")
                     if (interactionSettings.isConfirmMarkAllRead) add("mark_all_read")
-                }
-            }
-
-            "messageview_visible_refile_actions" -> {
-                mutableSetOf<String>().apply {
-                    if (visualSettings.isMessageViewDeleteActionVisible) add("delete")
-                    if (visualSettings.isMessageViewArchiveActionVisible) add("archive")
-                    if (visualSettings.isMessageViewMoveActionVisible) add("move")
-                    if (visualSettings.isMessageViewCopyActionVisible) add("copy")
-                    if (visualSettings.isMessageViewSpamActionVisible) add("spam")
                 }
             }
 
@@ -206,23 +195,6 @@ class GeneralSettingsDataStore(
                             isConfirmSpam = "spam" in checkedValues,
                             isConfirmDiscardMessage = "discard" in checkedValues,
                             isConfirmMarkAllRead = "mark_all_read" in checkedValues,
-                        ),
-                    )
-                }
-            }
-
-            "messageview_visible_refile_actions" -> {
-                skipSaveSettings = true
-                generalSettingsManager.update { settings ->
-                    settings.copy(
-                        display = settings.display.copy(
-                            visualSettings = settings.display.visualSettings.copy(
-                                isMessageViewArchiveActionVisible = "archive" in checkedValues,
-                                isMessageViewDeleteActionVisible = "delete" in checkedValues,
-                                isMessageViewMoveActionVisible = "move" in checkedValues,
-                                isMessageViewCopyActionVisible = "copy" in checkedValues,
-                                isMessageViewSpamActionVisible = "spam" in checkedValues,
-                            ),
                         ),
                     )
                 }

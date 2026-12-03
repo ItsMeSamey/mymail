@@ -114,8 +114,11 @@ internal class LegacyMcpAppSettings(
 
     private fun parseSelection(value: String) = if (value.isEmpty()) emptyList() else value.split(',')
 
-    private fun field(accountId: String?, key: String) =
-        schema(accountId)[key] ?: throw McpSettingException(Reason.UNSUPPORTED_SETTING)
+    private fun field(accountId: String?, key: String): Setting {
+        // Older clients may still address the retired list of direct reader shortcuts.
+        if (accountId == null && key == "messageview_visible_refile_actions") return Setting.Fixed(Kind.MULTI_CHOICE, "delete")
+        return schema(accountId)[key] ?: throw McpSettingException(Reason.UNSUPPORTED_SETTING)
+    }
 
     private fun schema(accountId: String?) = if (accountId == null) generalSettings else accountSettings
 
@@ -169,7 +172,6 @@ private val generalSettings = StorageLimitKey.entries.associate { key ->
     "message_compose_input_font" to Setting.Choice.Resource(UiR.array.font_values),
     "message_view_content_font_slider" to Setting.Integer(40..250),
     "confirm_actions" to Setting.MultiChoice(R.array.confirm_action_values),
-    "messageview_visible_refile_actions" to Setting.MultiChoice(R.array.messageview_visible_refile_actions_values),
     "message_list_date_time_format" to Setting.Choice.Resource(UiR.array.message_list_date_time_format_values),
     "theme" to Setting.Choice.Resource(R.array.theme_values),
     "splitview_mode" to Setting.Choice.Resource(R.array.splitview_mode_values),

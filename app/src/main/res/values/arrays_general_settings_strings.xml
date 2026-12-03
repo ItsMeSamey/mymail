@@ -27,14 +27,6 @@
         <item>@string/global_settings_confirm_menu_mark_all_read</item>
     </string-array>
 
-    <string-array name="messageview_visible_refile_actions_entries">
-        <item>@string/delete_action</item>
-        <item>@string/archive_action</item>
-        <item>@string/move_action</item>
-        <item>@string/copy_action</item>
-        <item>@string/spam_action</item>
-    </string-array>
-
     <string-array name="swipe_action_names">
         <item>@string/general_settings_swipe_action_none</item>
         <item>@string/general_settings_swipe_action_toggle_selection</item>

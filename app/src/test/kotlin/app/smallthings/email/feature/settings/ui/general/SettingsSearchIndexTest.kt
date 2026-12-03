@@ -40,6 +40,13 @@ class SettingsSearchIndexTest {
         assertTrue(release.search("sensitive logging").all { it.screen != GeneralSettingsActivity.DEBUG_ROOT_KEY })
     }
 
+    @Test fun retiredDisplayLinksResolveToTheActualSurvivingSettings() {
+        val index = SettingsSearchIndex(context, false, false)
+        assertEquals("messagelist_preferences", index.find("messagelist_preview_lines", "display_preferences")?.screen)
+        assertEquals("interaction_preferences", index.find("messageview_autofit_width", "display_preferences")?.screen)
+        assertFalse(index.entries.any { it.key == "messageview_visible_refile_actions" || it.screen == "display_preferences" })
+    }
+
     @Test fun disabledFontConfigurationExcludesItsWholeSubtree() {
         val available = SettingsSearchIndex(context, false, false)
         val disabled = SettingsSearchIndex(context, false, true)

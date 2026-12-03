@@ -90,14 +90,6 @@
         <item>mark_all_read</item>
     </string-array>
 
-    <string-array name="messageview_visible_refile_actions_values" translatable="false">
-        <item>delete</item>
-        <item>archive</item>
-        <item>move</item>
-        <item>copy</item>
-        <item>spam</item>
-    </string-array>
-
     <string-array name="swipe_action_values" translatable="false">
         <item>none</item>
         <item>toggle_selection</item>

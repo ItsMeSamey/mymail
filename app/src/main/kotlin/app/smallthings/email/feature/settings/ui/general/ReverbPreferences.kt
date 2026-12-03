@@ -7,7 +7,6 @@ import android.view.View
 import android.widget.FrameLayout
 import androidx.preference.*
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
-import app.smallthings.email.core.ui.theme.api.ReverbSegmentedTouchTarget
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.legacy.ui.settings.SettingsRowAppearance
 import app.smallthings.email.android.R
@@ -176,8 +175,6 @@ private class ReverbPreferenceContent(
     private var group: NativeGroupLayout? = null
     private var action: NativeSettingsRow? = null
     private var toggle: ReverbSettingsToggle? = null
-    private var segments: NativeSegmentedControl? = null
-    private var target: ReverbSegmentedTouchTarget? = null
     private var dropdownOwner: ReverbDropdownOwner? = null
     private var dropdown: DropdownField<PreferenceChoice>? = null
     private var dropdownContent: DropdownContent<PreferenceChoice>? = null
@@ -191,15 +188,13 @@ private class ReverbPreferenceContent(
         actionOnly = forceAction
         dropdownOwner = nextOwner
         val choice = (next as? ListPreference)?.takeUnless { forceAction }
-        val useDropdown = choice?.useDropdown() == true
         dropdownContent = choice?.takeIf {
-            useDropdown && nextOwner != null && it.isEnabled && it.isSelectable
+            nextOwner != null && it.isEnabled && it.isSelectable
         }?.dropdownContent()
         val kind = when {
             forceAction -> "action"
             next is TwoStatePreference -> "toggle"
             dropdownContent != null -> "dropdown"
-            choice != null && !useDropdown -> "segments"
             choice != null -> "read_only"
             else -> "action"
         }
@@ -244,25 +239,7 @@ private class ReverbPreferenceContent(
                 checkNotNull(dropdownOwner).field(context, checkNotNull(dropdownContent), onSelected = ::selectChoice)
                     .also { dropdown = it }.view
             }
-            else -> NativeSettingsRow(context, ui.colors.settingsControls).also { row ->
-                action = row
-                if (kind == "segments") {
-                    val selector = ui.appearance.settingsSelectors.createSegmentedControl(
-                        context, ui.colors.settingsControls, ui.textDensity.density,
-                        inputAllowed = { isAttachedToWindow && isEnabled && preference?.isEnabled == true },
-                    ).also { segments = it }
-                    selector.onSelectionRequest = { id ->
-                        val selected = preference as? ListPreference
-                        val admitted = selected != null && selected.isEnabled &&
-                            selected.entryValues.any { it.toString() == id } && selected.callChangeListener(id)
-                        if (admitted) selected!!.value = id
-                        paint()
-                        admitted
-                    }
-                    target = ReverbSegmentedTouchTarget(context, selector) { preference?.isEnabled == true }
-                    row.setAccessory(target)
-                }
-            }
+            else -> NativeSettingsRow(context, ui.colors.settingsControls).also { action = it }
         }
         control.filterTouchesWhenObscured = true
         container.addRow(control, NativeGroupLayout.LayoutParams(-1, -2))
@@ -295,7 +272,6 @@ private class ReverbPreferenceContent(
         if (selected is TwoStatePreference) toggle?.bind(selected.toggleState(), toggleTheme())
         action?.apply {
             when (currentKind) {
-                "segments" -> bind(selected.title ?: "", icon = selected.icon)
                 "read_only" -> {
                     bind(selected.title ?: "", detail = selected.summary ?: (selected as ListPreference).entry,
                         icon = selected.icon)
@@ -308,13 +284,6 @@ private class ReverbPreferenceContent(
             isEnabled = selected.isEnabled
         }
         if (selected is ListPreference && !actionOnly) {
-            segments?.apply {
-                val choices = selected.entryValues.zip(selected.entries) { id, label ->
-                    NativeChoice(id.toString(), label.toString())
-                }
-                isEnabled = selected.isEnabled
-                bind(choices, selected.value, ui.colors.settingsControls, ui.textDensity.density)
-            }
             dropdown?.apply {
                 if (rebindDropdown) bind(checkNotNull(dropdownContent))
                 view.isEnabled = selected.isEnabled && selected.isSelectable
@@ -341,11 +310,6 @@ private class ReverbPreferenceContent(
         }
         if (isAttachedToWindow && preference === selected) bind(selected, actionOnly, dropdownOwner)
     }
-
-    private fun ListPreference.useDropdown(): Boolean =
-        this is ReverbDropdownPreference || entryValues.size !in 2..4 ||
-            entryValues.none { it.toString() == value } ||
-            key == "post_remove_navigation" || key == "post_mark_as_unread_navigation"
 
     private data class PreferenceChoice(val id: String?, val label: String, val version: Any?)
 
@@ -405,10 +369,10 @@ private class ReverbPreferenceContent(
     }
 
     private fun retire() {
-        target?.close()
         dropdown?.close()
         toggle?.close()
-        target = null; segments = null; dropdown = null; toggle = null
+        dropdown = null
+        toggle = null
         action = null; group = null
         removeAllViews()
     }

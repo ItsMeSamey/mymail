@@ -167,6 +167,16 @@ class LegacyMcpAppSettingsTest {
     }
 
     @Test
+    fun `retired reader shortcuts resolve for old clients and reject writes before commit`() {
+        val key = "messageview_visible_refile_actions"
+        assertFalse(key in settings.keys(null))
+        assertEquals("delete", settings.read(null, key))
+        assertFalse(settings.describe(null, key).writable)
+        val write = runCatching { settings.write(null, key, "move") { error("Unexpected commit") } }
+        assertEquals(Reason.FIXED_SETTING, (write.exceptionOrNull() as McpSettingException).reason)
+    }
+
+    @Test
     fun `fixed account values are described as read-only and reject writes`() {
         val choices = mapOf(
             "account_display_count" to "0",

@@ -91,26 +91,7 @@ class DefaultDisplayVisualSettingsPreferenceManager(
             DisplayVisualSettingKey.DrawerExpandAllFolder.value,
             config.drawerExpandAllFolder,
         )
-        storageEditor.putBoolean(
-            DisplayVisualSettingKey.MessageViewArchiveActionVisible.value,
-            config.isMessageViewArchiveActionVisible,
-        )
-        storageEditor.putBoolean(
-            DisplayVisualSettingKey.MessageViewDeleteActionVisible.value,
-            config.isMessageViewDeleteActionVisible,
-        )
-        storageEditor.putBoolean(
-            DisplayVisualSettingKey.MessageViewMoveActionVisible.value,
-            config.isMessageViewMoveActionVisible,
-        )
-        storageEditor.putBoolean(
-            DisplayVisualSettingKey.MessageViewCopyActionVisible.value,
-            config.isMessageViewCopyActionVisible,
-        )
-        storageEditor.putBoolean(
-            DisplayVisualSettingKey.MessageViewSpamActionVisible.value,
-            config.isMessageViewSpamActionVisible,
-        )
+        FixedSettingsPolicy.readerShortcutValues.forEach { (key, value) -> storageEditor.putBoolean(key, value) }
     }
 
     private fun loadConfig(storage: Storage = writes.snapshot()): DisplayVisualSettings = DisplayVisualSettings(
@@ -133,26 +114,6 @@ class DefaultDisplayVisualSettingsPreferenceManager(
         drawerExpandAllFolder = storage.getBoolean(
             DisplayVisualSettingKey.DrawerExpandAllFolder.value,
             DISPLAY_SETTINGS_DEFAULT_DRAWER_EXPAND_ALL_FOLDER,
-        ),
-        isMessageViewArchiveActionVisible = storage.getBoolean(
-            DisplayVisualSettingKey.MessageViewArchiveActionVisible.value,
-            DISPLAY_SETTINGS_DEFAULT_MESSAGE_VIEW_ARCHIVE_ACTION_VISIBLE,
-        ),
-        isMessageViewDeleteActionVisible = storage.getBoolean(
-            DisplayVisualSettingKey.MessageViewDeleteActionVisible.value,
-            DISPLAY_SETTINGS_DEFAULT_MESSAGE_VIEW_DELETE_ACTION_VISIBLE,
-        ),
-        isMessageViewMoveActionVisible = storage.getBoolean(
-            DisplayVisualSettingKey.MessageViewMoveActionVisible.value,
-            DISPLAY_SETTINGS_DEFAULT_MESSAGE_VIEW_MOVE_ACTION_VISIBLE,
-        ),
-        isMessageViewCopyActionVisible = storage.getBoolean(
-            DisplayVisualSettingKey.MessageViewCopyActionVisible.value,
-            DISPLAY_SETTINGS_DEFAULT_MESSAGE_VIEW_COPY_ACTION_VISIBLE,
-        ),
-        isMessageViewSpamActionVisible = storage.getBoolean(
-            DisplayVisualSettingKey.MessageViewSpamActionVisible.value,
-            DISPLAY_SETTINGS_DEFAULT_MESSAGE_VIEW_SPAM_ACTION_VISIBLE,
         ),
     ).let { FixedSettingsPolicy.normalize(it) }
 

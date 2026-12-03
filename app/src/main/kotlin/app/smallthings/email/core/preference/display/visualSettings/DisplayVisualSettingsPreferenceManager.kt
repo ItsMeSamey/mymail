@@ -9,11 +9,6 @@ enum class DisplayVisualSettingKey(val value: String) {
     AutoFitWidth("autofitWidth"),
     MessageViewBodyContentType("messageViewBodyContentType"),
     DrawerExpandAllFolder("drawerExpandAllFolder"),
-    MessageViewArchiveActionVisible("messageViewArchiveActionVisible"),
-    MessageViewDeleteActionVisible("messageViewDeleteActionVisible"),
-    MessageViewMoveActionVisible("messageViewMoveActionVisible"),
-    MessageViewCopyActionVisible("messageViewCopyActionVisible"),
-    MessageViewSpamActionVisible("messageViewSpamActionVisible"),
 }
 
 interface DisplayVisualSettingsPreferenceManager : PreferenceManager<DisplayVisualSettings> {

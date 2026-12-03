@@ -15,9 +15,9 @@
 
     <PreferenceScreen
         android:layout="@layout/preference_reverb"
-        android:icon="@drawable/ic_monitor"
-        android:key="display_preferences"
-        android:title="@string/display_preferences"
+        android:icon="@drawable/ic_inbox"
+        android:key="messagelist_preferences"
+        android:title="@string/messagelist_preferences"
         app:settingsSearchIgnore="true"
         />
 

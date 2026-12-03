@@ -50,8 +50,13 @@ internal class SettingsSearchIndex(
             .take(10)
             .map { it.first }
 
-    fun find(key: String, screen: String?): SettingsSearchEntry? = entries.firstOrNull {
-        it.key == key && it.screen == screen
+    fun find(key: String, screen: String?): SettingsSearchEntry? {
+        val target = if (screen == "display_preferences" && key == "messageview_autofit_width") {
+            GeneralSettingsSection.Interactions.key
+        } else {
+            canonicalGeneralSettingsRoot(screen)
+        }
+        return entries.firstOrNull { it.key == key && it.screen == target }
     }
 
     private data class Parent(val depth: Int, val title: String?, val screen: String?, val excluded: Boolean)

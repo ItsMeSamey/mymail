@@ -34,7 +34,7 @@ class ReverbPreferenceCategory @JvmOverloads constructor(
     }
 }
 
-private class ReverbSectionTitle(context: Context, title: String) : FrameLayout(context) {
+internal class ReverbSectionTitle(context: Context, title: String) : FrameLayout(context) {
     private val appearance = SettingsRowAppearance(context)
     private val label = appearance.ui.let { ui ->
         ParagraphView(context, ui.appearance.settingsSelectors.sectionTitle, ui.textDensity, ui.fontResolver, ui.colors.ink)

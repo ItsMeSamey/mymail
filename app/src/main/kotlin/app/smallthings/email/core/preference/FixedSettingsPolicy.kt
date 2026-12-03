@@ -16,6 +16,15 @@ import app.smallthings.email.core.preference.notification.NotificationPreference
  * Legacy wire keys remain readable and are written with the supported values.
  */
 object FixedSettingsPolicy {
+    // Backup v30 records individual direct toolbar shortcuts. Refile owns its supported actions in a submenu.
+    internal val readerShortcutValues = mapOf(
+        "messageViewDeleteActionVisible" to true,
+        "messageViewArchiveActionVisible" to false,
+        "messageViewMoveActionVisible" to false,
+        "messageViewCopyActionVisible" to false,
+        "messageViewSpamActionVisible" to false,
+    )
+
     fun normalize(settings: DisplayCoreSettings): DisplayCoreSettings = settings.copy(
         appLanguage = DISPLAY_SETTINGS_DEFAULT_APP_LANGUAGE,
         fixedMessageViewTheme = true,
@@ -71,6 +80,7 @@ object FixedSettingsPolicy {
         put("showStarredCount", "true")
         put("messageListStars", "true")
         put("colorizeMissingContactPictures", "true")
+        readerShortcutValues.forEach { (key, value) -> put(key, value.toString()) }
         put("messageViewFixedWidthFont", "false")
         put("messageViewBodyContentType", BodyContentType.TEXT_HTML.name)
         put("changeRegisteredNameColor", "false")

@@ -65,6 +65,29 @@ class FixedSettingsPolicyTest {
     }
 
     @Test
+    fun `legacy reader shortcuts normalize on save and preserve independent auto-fit`() = runTest {
+        val obsolete = mapOf(
+            "messageViewDeleteActionVisible" to "false", "messageViewArchiveActionVisible" to "true",
+            "messageViewMoveActionVisible" to "true", "messageViewCopyActionVisible" to "true",
+            "messageViewSpamActionVisible" to "true",
+        )
+        val provider = TestStorageProvider(obsolete + ("autofitWidth" to "false"))
+        val logger = TestLogger()
+        val broker = DefaultPreferenceChangeBroker()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val list = DefaultMessageListPreferencesManager(logger, provider, broker, dispatcher, backgroundScope)
+        val manager = DefaultDisplayVisualSettingsPreferenceManager(logger, provider, list, dispatcher, backgroundScope, broker)
+        manager.saveVisualSettings(manager.getConfig())
+        testScheduler.runCurrent()
+        for ((key, oldValue) in obsolete) {
+            val expected = (!oldValue.toBooleanStrict()).toString()
+            assertEquals(expected, provider.values[key])
+            assertEquals(expected, FixedSettingsPolicy.storageValues(false)[key])
+        }
+        assertFalse(manager.getConfig().isAutoFitWidth)
+    }
+
+    @Test
     fun `reader keeps proportional fonts and prefers HTML despite old settings`() = runTest {
         val provider = TestStorageProvider(
             mapOf("messageViewFixedWidthFont" to "true", "messageViewBodyContentType" to "TEXT_PLAIN"),

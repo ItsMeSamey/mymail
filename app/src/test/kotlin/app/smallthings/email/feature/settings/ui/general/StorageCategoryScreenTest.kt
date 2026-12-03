@@ -306,6 +306,36 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
     }
 
     @Test
+    fun newClassificationDuringPressRequiresAnotherTap() = withScreen { activity ->
+        val home = activity.screen()
+        val preference = requireNotNull(home.findPreference<StorageUsagePreference>("storage_usage"))
+        await { preference.usage?.categorySlices() != null }
+        home.showRow("storage_usage")
+        val positions = home.listView.adapter as PreferencePositionCallback
+        val holder = home.listView.findViewHolderForAdapterPosition(positions.getPreferenceAdapterPosition("storage_usage"))
+            as PreferenceViewHolder
+        val chart = (holder.itemView as ViewGroup).descendants.filterIsInstance<MailStorageChart>().single()
+        val x = chart.width * .5f
+        val y = chart.height * .5f - (chart.height - chart.paddingTop - chart.paddingBottom) * .405f
+        val downTime = SystemClock.uptimeMillis()
+        fun deliver(action: Int) {
+            val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x, y, 0)
+            try { chart.dispatchTouchEvent(event) } finally { event.recycle() }
+        }
+        deliver(MotionEvent.ACTION_DOWN)
+        preference.usage = syntheticOverview(260, 160, 10)
+        preference.onBindViewHolder(holder)
+        deliver(MotionEvent.ACTION_UP)
+        assertThat(activity.screen()).isSameInstanceAs(home)
+
+        home.showRow("storage_usage")
+        val rebound = (home.requireView() as ViewGroup).descendants.filterIsInstance<MailStorageChart>().single()
+        tap(rebound, x, y)
+        assertThat(activity.screen() is StorageCategoryFragment).isTrue()
+        assertThat(activity.title.toString()).isEqualTo(activity.getString(StorageCategory.MAIL_DATABASES.titleRes))
+    }
+
+    @Test
     fun eightHundredMiBIsVisibleBeforeClassificationAndItsRingOpensTheMatchingCategory() = verifyEightHundredMiB(rtl = false)
 
     @Test
@@ -342,9 +372,13 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
             }
             val colors = activity.reverbUiEnvironment().colors
             val palette = storageSliceColors(colors)
-            val background = ColorUtils.setAlphaComponent(colors.raised, 255)
+            val backdrops = listOf(colors.background, colors.raised).map { ColorUtils.setAlphaComponent(it, 255) }
             assertThat(palette.distinct().size).isEqualTo(8)
-            assertThat(palette.all { ColorUtils.calculateContrast(it, background) >= 3 }).isTrue()
+            assertThat(palette.all { ink -> backdrops.all { ColorUtils.calculateContrast(ink, it) >= 3 } }).isTrue()
+            val labs = palette.map { DoubleArray(3).also { lab -> ColorUtils.colorToLAB(it, lab) } }
+            assertThat(labs.indices.all { a ->
+                (a + 1 until labs.size).all { b -> ColorUtils.distanceEuclidean(labs[a], labs[b]) >= 24 }
+            }).isTrue()
             val overview = checkNotNull(home.findPreference<StorageUsagePreference>("storage_usage"))
             fun verifyHeadline() {
                 val row = home.showRow("storage_usage")
@@ -360,7 +394,15 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
 
             await { overview.usage == first }
             verifyHeadline()
-            assertThat(chart().visibility).isEqualTo(View.VISIBLE)
+            val firstChart = chart()
+            assertThat(firstChart.visibility).isEqualTo(View.VISIBLE)
+            assertThat(firstChart.parent is smallthingz.ui.components.NativeGroupLayout).isFalse()
+            val initialHeight = firstChart.height
+            fun chartBounds() = Rect().also { bounds -> check(chart().getGlobalVisibleRect(bounds)) }
+            val partialChartBounds = chartBounds()
+            val partialText = activity.getString(R.string.storage_partial_breakdown)
+            fun headlineDetail() = home.showRow("storage_usage").detailView.createAccessibilityNodeInfo().text.toString()
+            assertThat(headlineDetail().contains(partialText)).isTrue()
             assertThat(home.findPreference<Preference>("storage_APP_CODE")).isNull()
             assertThat(home.pref("storage_unassigned").isVisible).isFalse()
             assertThat(visibleStorageCategories.none {
@@ -371,6 +413,9 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
             complete.complete(Unit)
             await { overview.usage == classified && home.pref("storage_unassigned").isVisible }
             verifyHeadline()
+            assertThat(chart().height).isEqualTo(initialHeight)
+            assertThat(chartBounds()).isEqualTo(partialChartBounds)
+            assertThat(headlineDetail().contains(partialText)).isFalse()
             assertThat(classified.categorySlices()?.sum()).isEqualTo(800 * mb)
             assertThat(home.pref("storage_unassigned").summary.toString().startsWith(activity.storageSize(375 * mb))).isTrue()
             assertThat(home.pref("storage_unassigned").isSelectable).isFalse()
