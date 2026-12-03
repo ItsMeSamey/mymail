@@ -14,15 +14,13 @@ import kotlin.time.ExperimentalTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
-import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_REPLY_AFTER_QUOTE
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.UNASSIGNED_ACCOUNT_NUMBER
-import app.smallthings.email.core.android.account.DeletePolicy
 import app.smallthings.email.core.android.account.Expunge
+import app.smallthings.email.core.android.account.FixedAccountSettings
 import app.smallthings.email.core.android.account.FolderMode
 import app.smallthings.email.core.android.account.Identity
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
-import app.smallthings.email.core.android.account.MessageFormat
 import app.smallthings.email.core.android.account.QuoteStyle
 import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.core.android.account.SortType
@@ -139,7 +137,6 @@ internal class AccountSettingsWriter(
             avatarIconName = string("avatarIconName"),
         )
         val sortType = settings.enum("sortTypeEnum", SortType.SORT_DATE)
-        val messageFormat = settings.enum("messageFormat", MessageFormat.HTML)
         val notificationSettings = NotificationSettings(
             isRingEnabled = bool("ring"),
             ringtone = string("ringtone"),
@@ -152,7 +149,8 @@ internal class AccountSettingsWriter(
         )
         // A restored UUID must not reuse a previously existing notification channel ID.
         val channelVersion = clock.now().epochSeconds.toInt()
-        return LegacyAccount(
+        // The restored UUID can reopen unpublished mail and delivery state from an earlier setup.
+        val imported = LegacyAccount(
             id = accountId,
             name = name,
             email = identities.first().email.orEmpty(),
@@ -163,14 +161,9 @@ internal class AccountSettingsWriter(
             senderName = identities.first().name,
             alwaysBcc = string("alwaysBcc"),
             automaticCheckIntervalMinutes = int("automaticCheckIntervalMinutes"),
-            displayCount = int("displayCount"),
             isNotifyNewMail = bool("notifyNewMail"),
             folderNotifyNewMailMode = settings.enum("folderNotifyNewMailMode", FolderMode.ALL),
             isNotifySelfNewMail = bool("notifySelfNewMail"),
-            isNotifyContactsMailOnly = bool("notifyContactsMailOnly"),
-            isIgnoreChatMessages = bool("ignoreChatMessages"),
-            isNotifySync = bool("notifyMailCheck"),
-            deletePolicy = DeletePolicy.fromInt(int("deletePolicy")),
             legacyInboxFolder = string("inboxFolderName"),
             importedDraftsFolder = string("draftsFolderName"),
             importedSentFolder = string("sentFolderName"),
@@ -198,18 +191,8 @@ internal class AccountSettingsWriter(
             expungePolicy = settings.enum("expungePolicy", Expunge.EXPUNGE_IMMEDIATELY),
             isSyncRemoteDeletions = bool("syncRemoteDeletions"),
             maxPushFolders = int("maxPushFolders"),
-            idleRefreshMinutes = int("idleRefreshMinutes"),
             isSubscribedFoldersOnly = bool("subscribedFoldersOnly"),
-            maximumPolledMessageAge = int("maximumPolledMessageAge"),
-            maximumAutoDownloadMessageSize = int("maximumAutoDownloadMessageSize"),
-            messageFormat = messageFormat,
-            isMessageFormatAuto = messageFormat == MessageFormat.AUTO,
-            isMessageReadReceipt = bool("messageReadReceipt"),
             quoteStyle = settings.enum("quoteStyle", QuoteStyle.PREFIX),
-            quotePrefix = string("quotePrefix"),
-            isDefaultQuotedTextShown = bool("defaultQuotedTextShown"),
-            isReplyAfterQuote = DEFAULT_REPLY_AFTER_QUOTE,
-            isStripSignature = bool("stripSignature"),
             useCompression = bool("useCompression"),
             isSendClientInfoEnabled = bool("sendClientInfo"),
             isHideUserAgent = bool("hideUserAgent"),
@@ -221,10 +204,9 @@ internal class AccountSettingsWriter(
             isRemoteSearchFullText = bool("remoteSearchFullText"),
             remoteSearchNumResults = int("remoteSearchNumResults"),
             isUploadSentMessages = bool("uploadSentMessages"),
-            isMarkMessageAsReadOnDelete = bool("markMessageAsReadOnDelete"),
-            isAlwaysShowCcBcc = bool("alwaysShowCcBcc"),
             folderPathDelimiter = string("folderPathDelimiter") ?: "/",
         )
+        return FixedAccountSettings.applyTo(imported)
     }
 
     @Suppress("TooGenericExceptionCaught")

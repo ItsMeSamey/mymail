@@ -4,7 +4,10 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.LinkOption
+import java.nio.file.NoSuchFileException
 import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.BasicFileAttributes
+import java.security.MessageDigest
 import java.util.TreeMap
 import java.util.TreeSet
 import java.util.concurrent.atomic.AtomicLong
@@ -16,7 +19,7 @@ internal class ProjectionFiles(
     private val blockSize: Long,
     private val changed: () -> Unit,
 ) {
-    data class Entry(val id: String, val bytes: Long)
+    data class Entry(val id: String, val bytes: Long, val removalHandle: String?)
     private data class Item(val id: String, val bytes: Long, val modified: Long)
     private val names = TreeMap<String, Item>()
     private val oldest = TreeSet(compareBy<Item> { it.modified }.thenBy { it.id })
@@ -222,12 +225,46 @@ internal class ProjectionFiles(
         return used
     }
     @Synchronized fun page(after: String?, size: Int): List<Entry> {
-        if (after == null) indexed = false
-        load()
-        val tail = if (after == null) names else names.tailMap(after, false)
-        return tail.values.asSequence()
-            .filter { Files.isRegularFile(file(it.id).toPath(), LinkOption.NOFOLLOW_LINKS) }
-            .take(size.coerceIn(0, 256)).map { Entry(it.id, file(it.id).length()) }.toList()
+        val count = size.coerceIn(0, 256)
+        if (count == 0 || !Files.isDirectory(directory.toPath(), LinkOption.NOFOLLOW_LINKS)) return emptyList()
+        val rows = TreeMap<String, Entry>()
+        Files.newDirectoryStream(directory.toPath()).use { files ->
+            for (path in files) {
+                val id = path.fileName.toString()
+                if (!NAME.matches(id) || (after != null && id <= after) ||
+                    (rows.size == count && id >= rows.lastKey())) continue
+                val attributes = attributes(id) ?: continue
+                rows[id] = Entry(id, attributes.size(), handle(id, attributes))
+                if (rows.size > count) rows.pollLastEntry()
+            }
+        }
+        return rows.values.toList()
+    }
+
+    @Synchronized fun removeEntry(token: String): Boolean {
+        val id = token.substringBefore(':')
+        if (!NAME.matches(id) || token.length != id.length + 65 ||
+            !Files.isDirectory(directory.toPath(), LinkOption.NOFOLLOW_LINKS)) return false
+        val current = attributes(id) ?: return false
+        if (handle(id, current) != token || !Files.deleteIfExists(file(id).toPath())) return false
+        names[id]?.let(::forget)
+        invalidate()
+        changed()
+        return true
+    }
+
+    private fun attributes(id: String): BasicFileAttributes? = try {
+        Files.readAttributes(file(id).toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+            .takeIf { it.isRegularFile }
+    } catch (_: NoSuchFileException) {
+        null
+    }
+
+    private fun handle(id: String, attributes: BasicFileAttributes): String? {
+        val key = attributes.fileKey() ?: return null
+        val identity = "$id/$key/${attributes.size()}/${attributes.lastModifiedTime()}"
+        val digest = MessageDigest.getInstance("SHA-256").digest(identity.toByteArray())
+        return id + ":" + digest.joinToString("") { "%02x".format(it) }
     }
     companion object {
         private val NAME = Regex("[0-9a-f]{64}-[0-9a-f]{64}-[0-9a-f]{64}(?:[.]ahead)?")

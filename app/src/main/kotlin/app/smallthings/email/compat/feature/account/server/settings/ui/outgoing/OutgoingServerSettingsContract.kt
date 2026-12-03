@@ -1,5 +1,6 @@
 package app.smallthings.email.compat.feature.account.server.settings.ui.outgoing
 
+import app.smallthings.email.compat.feature.account.server.settings.ui.common.ServerSettingsLoadState
 import app.smallthings.email.compat.feature.account.common.domain.entity.AuthenticationType
 import app.smallthings.email.compat.feature.account.common.domain.entity.ConnectionSecurity
 import app.smallthings.email.compat.feature.account.common.domain.entity.toSmtpDefaultPort
@@ -23,6 +24,7 @@ interface OutgoingServerSettingsContract {
         val clientCertificateAlias: String? = null,
         val originalUsername: String? = null,
         val supportsOAuth2: Boolean = true,
+        val loadState: ServerSettingsLoadState = ServerSettingsLoadState.Ready,
     ) {
         val availableAuthenticationTypes: List<AuthenticationType>
             get() = AuthenticationType.outgoing().filter { supportsOAuth2 || it != AuthenticationType.OAuth2 }
@@ -37,6 +39,7 @@ interface OutgoingServerSettingsContract {
         data class PasswordChanged(val password: String) : Event
         data class ClientCertificateChanged(val clientCertificateAlias: String?) : Event
 
+        data object RetryLoadAccountState : Event
         data object LoadAccountState : Event
 
         data object OnNextClicked : Event

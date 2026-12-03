@@ -1,6 +1,7 @@
 package app.smallthings.email.legacy.ui.settings.general
 
 import android.content.Context
+import android.os.SystemClock
 import app.smallthings.email.android.R
 import app.smallthings.email.compat.html.cleaner.RenderedMessageCache
 import app.smallthings.email.core.android.account.LegacyAccountManager
@@ -10,6 +11,12 @@ import app.smallthings.email.legacy.view.ReaderImageStore
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.last
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 internal class DefaultLocalStorageManager(
@@ -21,16 +28,57 @@ internal class DefaultLocalStorageManager(
 ) : LocalStorageManager {
     private val platform = PackageStorageUsage(context)
     private val mailCategories = setOf(StorageCategory.ATTACHMENTS, StorageCategory.OFFLINE_MESSAGES)
+    private val overviewLock = Mutex()
+    private data class StorageRevision(val mail: Long, val images: Long, val rendered: Long)
+    private data class CachedOverview(val report: StorageUsageReport, val time: Long, val revision: StorageRevision)
+    @Volatile private var overviewCache: CachedOverview? = null
     private data class Group(val path: File, val label: String, val detail: String? = null, val childId: String? = null)
 
     private fun databases(allowed: Set<String>? = null) = accounts.findAll().filter { allowed == null || it.id.toString() in allowed }.flatMap { account ->
-        val db = files.createStorageFilesProvider(account.id).getDatabaseFile()
+        val db = files.createStorageFilesProvider(account.id).getDatabaseFileForReading()
         listOf("", "-wal", "-shm", "-journal").map { suffix ->
             Group(File(db.path + suffix), db.name + suffix, account.name)
         }
     }
 
-    override suspend fun overview(): StorageOverview = measure(null)
+    override suspend fun overview(): StorageOverview = overviewUpdates().last()
+
+    override fun cachedOverview(): StorageUsageReport? = overviewCache?.takeIf {
+        SystemClock.elapsedRealtime() - it.time < OVERVIEW_CACHE_MILLIS && it.revision == storageRevision()
+    }?.report
+
+    private fun storageRevision() = StorageRevision(
+        StorageQuotaMaintenance.revisions.value, images().cacheRevisions.value, RenderedMessageCache.revisions.value,
+    )
+
+    override fun overviewUpdates(): Flow<StorageOverview> = flow {
+        val start = storageRevision()
+        val stats = platform.readInstallVolume()
+        val platformOverview = settingsStorageOverview(stats)
+        if (stats != null) emit(platformOverview)
+        overviewLock.withLock {
+            fun unchanged() = storageRevision() == start
+            if (!unchanged()) return@withLock emit(platformOverview)
+            val scanner = SettingsStorageScan(context)
+            val cache = scanner.readCache()
+            if (!unchanged()) return@withLock emit(platformOverview)
+            emit(settingsStorageOverview(stats, cache))
+            val fileCategories = available { parts.diskCategories() }
+            val databasePaths = available { databases().map { it.path }.toSet() }
+            val categories = cache + scanner.readData(databasePaths, fileCategories)
+            val classified = settingsStorageOverview(stats, categories)
+            if (!unchanged()) return@withLock emit(platformOverview)
+            emit(classified)
+            val otherVolumes = scanner.otherVolumes()
+            if (!unchanged()) return@withLock emit(platformOverview)
+            val measured = classified.copy(otherVolumesBytes = otherVolumes)
+            if (measured.breakdownMatchesTotal && stats != null) {
+                overviewCache = CachedOverview(StorageUsageReport(measured, System.currentTimeMillis()),
+                    SystemClock.elapsedRealtime(), start)
+            }
+            emit(measured)
+        }
+    }.flowOn(Dispatchers.IO)
 
     override suspend fun readApprovedOverview(accounts: Set<String>): StorageOverview = measure(accounts)
 
@@ -45,7 +93,7 @@ internal class DefaultLocalStorageManager(
 
     override suspend fun list(category: StorageCategory, after: String?): StoragePage = withContext(Dispatchers.IO) {
         if (category == StorageCategory.RENDERED_MESSAGES) {
-            val bytes = RenderedMessageCache.snapshotBytes()
+            val bytes = measureLocalFiles(listOf(RenderedMessageCache.cacheDirectory(context)))
             val items = if (bytes == 0L || after != null) emptyList() else listOf(
                 StorageItem("rendered-layouts", context.getString(R.string.storage_rendered_files), null, bytes, true, browsable = true),
             )
@@ -89,9 +137,10 @@ internal class DefaultLocalStorageManager(
                 require(id == "rendered-layouts")
                 val files = RenderedMessageCache.page(after, 41)
                 val rows = files.take(40).map { file ->
-                    StorageItem(file.id, context.getString(R.string.storage_rendered_file, file.id.takeLast(12)), null, file.bytes, false)
+                    StorageItem(file.removalHandle ?: file.id, context.getString(R.string.storage_rendered_file, file.id.takeLast(12)),
+                        null, file.bytes, file.removalHandle != null)
                 }
-                StoragePage(rows, if (files.size > 40) rows.last().id else null)
+                StoragePage(rows, if (files.size > 40) files[39].id else null)
             } else {
                 ProtectedStorageFiles(context.cacheDir, context.filesDir).page(category, id, after)
             }
@@ -100,14 +149,16 @@ internal class DefaultLocalStorageManager(
     override suspend fun remove(category: StorageCategory, id: String): Boolean = when (category) {
         in mailCategories -> StorageQuotaMaintenance.removeWhileIdle { parts.remove(category, id) }
         StorageCategory.RENDERED_MESSAGES -> withContext(Dispatchers.IO) {
-            if (id != "rendered-layouts") false else {
+            if (id != "rendered-layouts") RenderedMessageCache.removeEntry(id) else {
                 RenderedMessageCache.clear()
                 true
             }
         }
         StorageCategory.REMOTE_IMAGES -> images().removeEntry(id)
         StorageCategory.OTHER_CACHE -> withContext(Dispatchers.IO) {
-            AttachmentTempFileProvider.removeExpiredCopy(context.cacheDir, id)
+            AttachmentTempFileProvider.removeExpiredCopy(context.cacheDir, id).also { removed ->
+                if (removed) StorageQuotaMaintenance.contentChanged()
+            }
         }
         else -> false
     }
@@ -115,4 +166,8 @@ internal class DefaultLocalStorageManager(
     private inline fun <T> available(read: () -> T): T? = try { read() }
     catch (cancelled: CancellationException) { throw cancelled }
     catch (_: Exception) { null }
+
+    private companion object {
+        const val OVERVIEW_CACHE_MILLIS = 5 * 60 * 1000L
+    }
 }

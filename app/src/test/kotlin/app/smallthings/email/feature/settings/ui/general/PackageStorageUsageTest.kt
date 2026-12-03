@@ -17,6 +17,39 @@ class PackageStorageUsageTest {
     @get:Rule val temporary = TemporaryFolder()
     private val m = 1024L * 1024
 
+    @Test fun settingsShowsInstallVolumeDataAndKeepsOtherVolumesSeparate() {
+        val android = PackageBytes(code = 20 * m, data = 800 * m, cache = 150 * m)
+        val quick = settingsStorageOverview(android)
+        assertThat(quick.totalBytes).isEqualTo(800 * m)
+        assertThat(quick.cacheBytes).isEqualTo(150 * m)
+        assertThat(quick.categorySlices()).isNull()
+
+        val categories = visibleStorageCategories.associateWith {
+            when (it) {
+                StorageCategory.MAIL_DATABASES -> 300 * m
+                StorageCategory.ATTACHMENTS -> 100 * m
+                StorageCategory.REMOTE_IMAGES -> 25 * m
+                else -> 0L
+            }
+        }
+        val classified = settingsStorageOverview(android, categories, otherVolumes = 50 * m)
+        assertThat(classified.totalBytes).isEqualTo(800 * m)
+        assertThat(classified.otherVolumesBytes).isEqualTo(50 * m)
+        assertThat(classified.unattributedBytes).isEqualTo(375 * m)
+        assertThat(classified.categorySlices()?.sum()).isEqualTo(800 * m)
+        assertThat(classified.categories[StorageCategory.APP_CODE]).isNull()
+
+        val raced = settingsStorageOverview(android, categories + (StorageCategory.OTHER_CACHE to 200 * m))
+        assertThat(raced.totalBytes).isEqualTo(800 * m)
+        assertThat(raced.unattributedBytes).isNull()
+        assertThat(raced.categorySlices()).isNull()
+
+        val fallback = settingsStorageOverview(null, categories - StorageCategory.ATTACHMENTS)
+        assertThat(fallback.totalBytes).isEqualTo(325 * m)
+        assertThat(fallback.estimated).isTrue()
+        assertThat(fallback.categorySlices()).isNull()
+    }
+
     @Test fun synthetic740MiBIncludesCacheOnlyOnce() {
         val snapshot = reconcileStorage(PackageBytes(40*m, 700*m, 100*m), 30*m, 100*m,
             200*m, 100*m, 60*m, mapOf(StorageCategory.ATTACHMENTS to 80*m))
@@ -88,6 +121,39 @@ class PackageStorageUsageTest {
         assertThat(logs.items.single().label).isEqualTo("Sync debug log")
         assertThat(logs.items.single().removable).isFalse()
         assertFailure { browser.page(StorageCategory.OTHER_DATA, "../other", null) }.isInstanceOf<IllegalArgumentException>()
+    }
+
+    @Test fun expiredPreviewTargetRemovesOnlyTheOldestEligibleUnpublishedCopy() = runBlocking {
+        val cache = temporary.newFolder()
+        val previews = cache.resolve("temp").apply { check(mkdir()) }
+        val old = System.currentTimeMillis() - 7 * 24 * 60 * 60 * 1000L
+        val oldest = previews.resolve("attachment-100.pending").apply {
+            writeBytes(ByteArray(8))
+            check(setLastModified(old - 1000))
+        }
+        val second = previews.resolve("attachment-200.pending").apply {
+            writeBytes(ByteArray(7))
+            check(setLastModified(old))
+        }
+        val published = previews.resolve("complete-attachment-100").apply {
+            writeBytes(ByteArray(18))
+            check(setLastModified(old))
+        }
+        val activeAge = previews.resolve("attachment-300.pending").apply { writeBytes(ByteArray(13)) }
+        val quota = TemporaryPreviewQuota(cache)
+        val category = StorageCategory.OTHER_CACHE
+        val planned = quota.plan(category, limit = 1, targetBytes = 7)
+        assertThat(planned.eligibleBytes).isEqualTo(15L)
+        assertThat(planned.candidates.single().label).isEqualTo(oldest.name)
+        assertThat(quota.remove(category, planned.candidates.single().id) { false }).isFalse()
+        assertThat(oldest.isFile).isTrue()
+
+        StorageQuotaReconciler(quota::plan, quota::remove).trim(category, targetBytes = 7) { true }
+        assertThat(oldest.exists()).isFalse()
+        assertThat(second.isFile).isTrue()
+        assertThat(published.isFile).isTrue()
+        assertThat(activeAge.isFile).isTrue()
+        assertThat(quota.plan(category, limit = 1, targetBytes = 7)).isEqualTo(MailQuotaPlan(7, emptyList()))
     }
 
     @Test fun ownedGroupMeasurementDeduplicatesHardLinksAndExcludesRemoteImageGroup() = runBlocking {

@@ -1,5 +1,6 @@
 package app.smallthings.email.compat.feature.account.server.settings.ui.incoming
 
+import app.smallthings.email.compat.feature.account.server.settings.ui.common.ServerSettingsLoadState
 import app.smallthings.email.compat.feature.account.common.domain.entity.AuthenticationType
 import app.smallthings.email.compat.feature.account.common.domain.entity.ConnectionSecurity
 import app.smallthings.email.compat.feature.account.common.domain.entity.IncomingProtocolType
@@ -38,6 +39,7 @@ interface IncomingServerSettingsContract {
         val preserveAbsentImapPrefix: Boolean = false,
         val originalUsername: String? = null,
         val originalManualImapPrefix: String? = null,
+        val loadState: ServerSettingsLoadState = ServerSettingsLoadState.Ready,
     )
 
     sealed interface Event {
@@ -59,6 +61,7 @@ interface IncomingServerSettingsContract {
         data class ImapClientIdOauthClientIdChanged(val clientId: String) : Event
         data class ImapClientIdOauthRedirectUriChanged(val redirectUri: String) : Event
 
+        data object RetryLoadAccountState : Event
         data object LoadAccountState : Event
 
         data object OnNextClicked : Event

@@ -19,10 +19,10 @@ class DefaultDeletePolicyProviderTest {
     }
 
     @Test
-    fun `getDeletePolicy with POP3 should return NEVER`() {
+    fun `getDeletePolicy with POP3 should return ON_DELETE`() {
         val result = deletePolicyProvider.getDeletePolicy(Protocols.POP3)
 
-        assertThat(result).isEqualTo(DeletePolicy.NEVER)
+        assertThat(result).isEqualTo(DeletePolicy.ON_DELETE)
     }
 
     @Test

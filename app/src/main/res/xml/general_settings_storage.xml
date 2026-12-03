@@ -8,58 +8,49 @@
     app:settingsSearchIgnore="true"
     >
 
-    <app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory
-        android:title="@string/email_storage_usage"
-        >
-        <app.smallthings.email.legacy.ui.settings.general.StorageUsagePreference
-            android:key="storage_usage"
-            android:selectable="false"
-            />
-        <app.smallthings.email.legacy.ui.settings.general.StorageCategoryPreference
-            android:key="storage_APP_CODE"
-            android:title="@string/storage_app_code"
-            android:persistent="false" />
-        <app.smallthings.email.legacy.ui.settings.general.StorageCategoryPreference
-            android:key="storage_MAIL_DATABASES"
-            android:title="@string/email_storage_mail_database"
-            android:persistent="false" />
-        <app.smallthings.email.legacy.ui.settings.general.StorageCategoryPreference
-            android:key="storage_ATTACHMENTS"
-            android:title="@string/email_storage_attachments"
-            android:persistent="false" />
-        <app.smallthings.email.legacy.ui.settings.general.StorageCategoryPreference
-            android:key="storage_OFFLINE_MESSAGES"
-            android:title="@string/storage_offline_messages"
-            android:persistent="false" />
-        <app.smallthings.email.legacy.ui.settings.general.StorageCategoryPreference
-            android:key="storage_REMOTE_IMAGES"
-            android:title="@string/email_storage_remote_images"
-            android:persistent="false" />
-        <app.smallthings.email.legacy.ui.settings.general.StorageCategoryPreference
-            android:key="storage_OTHER_CACHE"
-            android:title="@string/storage_other_cache"
-            android:persistent="false" />
-        <app.smallthings.email.legacy.ui.settings.general.StorageCategoryPreference
-            android:key="storage_OTHER_DATA"
-            android:title="@string/storage_other_data"
-            android:persistent="false" />
-        <app.smallthings.email.legacy.ui.settings.general.StorageCategoryPreference
-            android:key="storage_RENDERED_MESSAGES"
-            android:title="@string/storage_rendered_messages"
-            android:persistent="false" />
-        <app.smallthings.email.legacy.ui.settings.general.ReverbActionPreference
-            android:key="refresh_storage_usage"
-            android:persistent="false"
-            android:title="@string/email_storage_refresh"
-            app:settingsSearchIgnore="true"
-            />
-    </app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory>
-
-    <app.smallthings.email.legacy.ui.settings.general.ReverbDropdownPreference
-        android:key="remoteImageCacheSizeMiB"
-        android:title="@string/remote_image_cache_size_label"
-        android:entries="@array/remote_image_cache_size_entries"
-        android:entryValues="@array/remote_image_cache_size_values"
+    <app.smallthings.email.legacy.ui.settings.general.StorageUsagePreference
+        android:key="storage_usage"
+        android:selectable="false"
+        />
+    <app.smallthings.email.legacy.ui.settings.general.StorageCategoryPreference
+        android:key="storage_MAIL_DATABASES"
+        android:title="@string/email_storage_mail_database"
+        android:persistent="false" />
+    <app.smallthings.email.legacy.ui.settings.general.StorageCategoryPreference
+        android:key="storage_ATTACHMENTS"
+        android:title="@string/email_storage_attachments"
+        android:persistent="false" />
+    <app.smallthings.email.legacy.ui.settings.general.StorageCategoryPreference
+        android:key="storage_OFFLINE_MESSAGES"
+        android:title="@string/storage_offline_messages"
+        android:persistent="false" />
+    <app.smallthings.email.legacy.ui.settings.general.StorageCategoryPreference
+        android:key="storage_REMOTE_IMAGES"
+        android:title="@string/email_storage_remote_images"
+        android:persistent="false" />
+    <app.smallthings.email.legacy.ui.settings.general.StorageCategoryPreference
+        android:key="storage_OTHER_CACHE"
+        android:title="@string/storage_other_cache"
+        android:persistent="false" />
+    <app.smallthings.email.legacy.ui.settings.general.StorageCategoryPreference
+        android:key="storage_OTHER_DATA"
+        android:title="@string/storage_other_data"
+        android:persistent="false" />
+    <app.smallthings.email.legacy.ui.settings.general.StorageCategoryPreference
+        android:key="storage_RENDERED_MESSAGES"
+        android:title="@string/storage_rendered_messages"
+        android:persistent="false" />
+    <app.smallthings.email.legacy.ui.settings.general.StorageCategoryPreference
+        android:key="storage_unassigned"
+        android:title="@string/storage_unassigned"
+        android:persistent="false"
+        android:selectable="false"
+        app:isPreferenceVisible="false" />
+    <app.smallthings.email.legacy.ui.settings.general.ReverbActionPreference
+        android:key="refresh_storage_usage"
+        android:persistent="false"
+        android:title="@string/email_storage_refresh"
+        app:settingsSearchIgnore="true"
         />
 
 </PreferenceScreen>

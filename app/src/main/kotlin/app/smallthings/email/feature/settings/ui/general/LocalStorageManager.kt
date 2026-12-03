@@ -1,8 +1,13 @@
 package app.smallthings.email.legacy.ui.settings.general
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+
 internal enum class StorageCategory {
     APP_CODE, MAIL_DATABASES, ATTACHMENTS, OFFLINE_MESSAGES, REMOTE_IMAGES, OTHER_CACHE, OTHER_DATA, RENDERED_MESSAGES,
 }
+
+internal val visibleStorageCategories = StorageCategory.entries.filter { it != StorageCategory.APP_CODE }
 
 internal data class StorageOverview(
     val totalBytes: Long?,
@@ -13,6 +18,8 @@ internal data class StorageOverview(
     val appBytes: Long? = null,
     val dataBytes: Long? = null,
     val breakdownMatchesTotal: Boolean = false,
+    val unattributedBytes: Long? = null,
+    val otherVolumesBytes: Long? = null,
 )
 
 internal data class StorageItem(
@@ -28,6 +35,8 @@ internal data class StoragePage(val items: List<StorageItem>, val next: String?)
 
 internal interface LocalStorageManager {
     suspend fun overview(): StorageOverview
+    fun overviewUpdates(): Flow<StorageOverview> = flow { emit(overview()) }
+    fun cachedOverview(): StorageUsageReport? = null
     suspend fun readApprovedOverview(accounts: Set<String>): StorageOverview
     suspend fun list(category: StorageCategory, after: String? = null): StoragePage
     suspend fun listGroup(category: StorageCategory, id: String, after: String? = null): StoragePage = StoragePage(emptyList(), null)

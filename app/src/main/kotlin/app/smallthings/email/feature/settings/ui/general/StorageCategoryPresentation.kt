@@ -17,28 +17,20 @@ internal val StorageCategory.titleRes: Int get() = when (this) {
     StorageCategory.OTHER_CACHE -> R.string.storage_other_cache
     StorageCategory.OTHER_DATA -> R.string.storage_other_data
 }
-internal val StorageCategory.explanationRes: Int get() = when (this) {
-    StorageCategory.APP_CODE -> R.string.storage_code_explanation
-    StorageCategory.MAIL_DATABASES -> R.string.storage_database_explanation
-    StorageCategory.ATTACHMENTS -> R.string.storage_attachment_explanation
-    StorageCategory.OFFLINE_MESSAGES -> R.string.storage_offline_explanation
-    StorageCategory.RENDERED_MESSAGES -> R.string.storage_rendered_explanation
-    StorageCategory.REMOTE_IMAGES -> R.string.storage_image_explanation
-    StorageCategory.OTHER_CACHE -> R.string.storage_other_cache_explanation
-    StorageCategory.OTHER_DATA -> R.string.storage_other_data_explanation
-}
 internal val StorageCategory.targetsCopies: Boolean
     get() = this == StorageCategory.ATTACHMENTS || this == StorageCategory.OFFLINE_MESSAGES
-internal val StorageCategory.warningOnly: Boolean get() = !targetsCopies && this != StorageCategory.REMOTE_IMAGES && this != StorageCategory.RENDERED_MESSAGES
+internal val StorageCategory.warningOnly: Boolean
+    get() = this == StorageCategory.APP_CODE || this == StorageCategory.MAIL_DATABASES || this == StorageCategory.OTHER_DATA
 internal val StorageCategory.policyLabel: Int get() = when {
     warningOnly -> R.string.storage_warning_label
     targetsCopies -> R.string.storage_target_label
+    this == StorageCategory.OTHER_CACHE -> R.string.storage_preview_target_label
     else -> R.string.storage_image_cap_label
 }
-internal val StorageCategory.policyKey: String get() = if (this == StorageCategory.REMOTE_IMAGES) {
-    NetworkSettingKey.RemoteImageCacheSizeMiB.value
-} else {
-    StorageLimitKey.valueOf(name).key
+internal val StorageCategory.policyKey: String get() = when (this) {
+    StorageCategory.REMOTE_IMAGES -> NetworkSettingKey.RemoteImageCacheSizeMiB.value
+    StorageCategory.OTHER_CACHE -> StorageLimitKey.EXPIRED_PREVIEWS.key
+    else -> StorageLimitKey.valueOf(name).key
 }
 internal fun StorageCategory.choices(context: Context): List<Int> = if (this == StorageCategory.REMOTE_IMAGES) {
     context.resources.getStringArray(R.array.remote_image_cache_size_values).map(String::toInt)
@@ -66,6 +58,7 @@ internal fun Context.limitLabel(value: Int): String =
 internal fun Context.storagePolicy(category: StorageCategory, mib: Int, bytes: Long?): String {
     val label = limitLabel(mib)
     return when {
+        category == StorageCategory.OTHER_CACHE -> getString(R.string.storage_preview_target_at, label)
         category == StorageCategory.RENDERED_MESSAGES && mib == 0 -> getString(R.string.storage_off)
         !category.warningOnly && !category.targetsCopies -> getString(R.string.storage_limit_at, label)
         category.targetsCopies && mib == 0 -> getString(R.string.storage_target_off)
@@ -79,6 +72,7 @@ internal fun Context.storagePolicy(category: StorageCategory, mib: Int, bytes: L
 /** A missing category or an overlapping measurement cannot be represented as a share of the device total. */
 internal fun StorageOverview.categorySlices(): List<Long>? {
     if (!breakdownMatchesTotal || totalBytes == null || totalBytes <= 0) return null
-    val slices = StorageCategory.entries.map { categories[it] ?: return null }
+    val slices = visibleStorageCategories.map { categories[it] ?: return null } +
+        listOfNotNull(unattributedBytes?.takeIf { it > 0 })
     return slices.takeIf { it.sum() == totalBytes }
 }

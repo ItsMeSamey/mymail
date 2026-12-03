@@ -4,48 +4,56 @@
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:key="folders"
-    android:title="@string/account_settings_special_folders"
+    android:title="@string/account_settings_manage_folders"
     >
 
-    <app.smallthings.email.legacy.ui.settings.account.FolderListPreference
-        android:key="auto_select_folder"
-        app:useSimpleSummaryProvider="true"
-        android:title="@string/account_setup_auto_select_folder"
-        />
+    <app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory
+        android:key="folder_roles"
+        android:title="@string/account_settings_special_folders">
+        <app.smallthings.email.legacy.ui.settings.account.FolderListPreference
+            android:key="auto_select_folder"
+            app:useSimpleSummaryProvider="true"
+            android:title="@string/account_setup_auto_select_folder"
+            />
 
-    <app.smallthings.email.legacy.ui.settings.general.ReverbCheckBoxPreference
-        android:key="subscribed_folders_only"
-        android:title="@string/account_setup_incoming_subscribed_folders_only_label"
-        />
+        <app.smallthings.email.legacy.ui.settings.general.ReverbCheckBoxPreference
+            android:key="subscribed_folders_only"
+            android:title="@string/account_setup_incoming_subscribed_folders_only_label"
+            />
 
-    <app.smallthings.email.legacy.ui.settings.account.FolderListPreference
-        android:key="archive_folder"
-        app:useSimpleSummaryProvider="true"
-        android:title="@string/archive_folder_label"
-        />
+        <app.smallthings.email.legacy.ui.settings.account.FolderListPreference
+            android:key="archive_folder"
+            app:useSimpleSummaryProvider="true"
+            android:title="@string/archive_folder_label"
+            />
 
-    <app.smallthings.email.legacy.ui.settings.account.FolderListPreference
-        android:key="drafts_folder"
-        app:useSimpleSummaryProvider="true"
-        android:title="@string/drafts_folder_label"
-        />
+        <app.smallthings.email.legacy.ui.settings.account.FolderListPreference
+            android:key="drafts_folder"
+            app:useSimpleSummaryProvider="true"
+            android:title="@string/drafts_folder_label"
+            />
 
-    <app.smallthings.email.legacy.ui.settings.account.FolderListPreference
-        android:key="sent_folder"
-        app:useSimpleSummaryProvider="true"
-        android:title="@string/sent_folder_label"
-        />
+        <app.smallthings.email.legacy.ui.settings.account.FolderListPreference
+            android:key="sent_folder"
+            app:useSimpleSummaryProvider="true"
+            android:title="@string/sent_folder_label"
+            />
 
-    <app.smallthings.email.legacy.ui.settings.account.FolderListPreference
-        android:key="spam_folder"
-        app:useSimpleSummaryProvider="true"
-        android:title="@string/spam_folder_label"
-        />
+        <app.smallthings.email.legacy.ui.settings.account.FolderListPreference
+            android:key="spam_folder"
+            app:useSimpleSummaryProvider="true"
+            android:title="@string/spam_folder_label"
+            />
 
-    <app.smallthings.email.legacy.ui.settings.account.FolderListPreference
-        android:key="trash_folder"
-        app:useSimpleSummaryProvider="true"
-        android:title="@string/trash_folder_label"
-        />
+        <app.smallthings.email.legacy.ui.settings.account.FolderListPreference
+            android:key="trash_folder"
+            app:useSimpleSummaryProvider="true"
+            android:title="@string/trash_folder_label"
+            />
+    </app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory>
 
+    <app.smallthings.email.legacy.ui.settings.general.ReverbActionPreference
+        android:key="folder_list_status"
+        android:title="@string/special_folders_loading"
+        android:selectable="false" />
 </PreferenceScreen>

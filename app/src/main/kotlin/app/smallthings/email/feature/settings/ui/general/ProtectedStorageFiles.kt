@@ -29,7 +29,7 @@ internal class ProtectedStorageFiles(private val cache: File, private val data: 
                         else -> null
                     }
                 },
-                Source("preview", File(cache, "temp")) { name ->
+                Source("preview", AttachmentTempFileProvider.existingCacheDirectory(cache)) { name ->
                     if (PREVIEW.matches(name)) "Attachment viewer copy" else null
                 },
                 Source("camera", File(cache, "captureImage")) { name -> if (CAMERA.matches(name)) "Camera image" else null },

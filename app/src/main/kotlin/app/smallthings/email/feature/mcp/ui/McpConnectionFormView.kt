@@ -31,8 +31,7 @@ internal class McpConnectionFormView(
     }
     private val revoke = style.button(context.getString(if (initial.request) R.string.mcp_deny else R.string.mcp_revoke), false) {
         val value = rendered
-        if (value.revoked) vm.forgetForm(value.id, value.revision)
-        else vm.revokeForm(value.id, value.revision, value.request)
+        if (!value.revoked) vm.revokeForm(value.id, value.revision, value.request)
     }
     private val watcher = object : TextWatcher {
         override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -84,11 +83,8 @@ internal class McpConnectionFormView(
         style.bind(reload, !busy)
         save.view.visibility = if (form.revoked) GONE else VISIBLE
         style.bind(save, editable && form.name.isNotBlank())
-        style.bind(revoke, live && snapshot.available && !busy, context.getString(when {
-            form.revoked -> R.string.mcp_forget
-            form.request -> R.string.mcp_deny
-            else -> R.string.mcp_revoke
-        }))
+        revoke.view.visibility = if (form.revoked) GONE else VISIBLE
+        style.bind(revoke, live && snapshot.available && !busy && !form.revoked)
     }
 
     fun cancelInput() = style.cancelInput()

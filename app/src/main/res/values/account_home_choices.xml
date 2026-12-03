@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account_server_clear_certificate">Clear</string>
+    <string name="account_identity_hidden">Turn off Hide mail client to send client information.</string>
+    <string name="account_notifications_blocked">Allow notifications in Android settings</string>
+    <string name="account_settings_edit_custom_client">Edit custom client profile</string>
+    <string name="account_server_loading">Loading server settings…</string>
+    <string-array name="account_quote_style_entries">
+        <item>@string/account_settings_quote_style_prefix</item>
+        <item>@string/account_settings_quote_style_header</item>
+    </string-array>
+</resources>

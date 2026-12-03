@@ -19,6 +19,7 @@ object PreferenceScopeRegistry {
         DebugSettingKey.entries.forEach { put(it.value, PreferenceScope.DEBUGGING) }
         InteractionSettingKey.entries.forEach { put(it.value, PreferenceScope.INTERACTION) }
         put(StorageLimitKey.RENDERED_MESSAGES.key, PreferenceScope.NETWORK)
+        put(StorageLimitKey.EXPIRED_PREVIEWS.key, PreferenceScope.NETWORK)
         NetworkSettingKey.entries.forEach { put(it.value, PreferenceScope.NETWORK) }
         NotificationSettingKey.entries.forEach { put(it.value, PreferenceScope.NOTIFICATION) }
         PrivacySettingKey.entries.forEach { put(it.value, PreferenceScope.PRIVACY) }

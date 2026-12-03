@@ -16,7 +16,11 @@ import java.security.MessageDigest
 import java.util.TreeMap
 
 /** One application-process owner. Cache operations run on I/O workers only. */
-internal class ReaderImageCache(private val directory: File, initialLimit: Long) : Closeable {
+internal class ReaderImageCache(
+    private val directory: File,
+    initialLimit: Long,
+    private val onCommit: () -> Unit = {},
+) : Closeable {
     class Image(val mimeType: String, val stream: InputStream)
     private val pending = File(directory, "pending")
     private val entries = File(directory, "entries")
@@ -219,6 +223,7 @@ internal class ReaderImageCache(private val directory: File, initialLimit: Long)
                     store.maxSize = limit - reserved + received + HEADER
                     editor.commit()
                     store.flush()
+                    onCommit()
                     true
                 } finally {
                     editor.abortUnlessCommitted()
@@ -265,10 +270,7 @@ internal class ReaderImageCache(private val directory: File, initialLimit: Long)
     /** Lists committed values without marking them recently used in the eviction journal. */
     fun pageEntries(afterKey: String?, limit: Int): List<StoredEntry> {
         require(limit in 1..100 && (afterKey == null || CACHE_KEY.matches(afterKey)))
-        synchronized(this) {
-            if (!entries.isDirectory) return emptyList()
-            open()
-        }
+        if (!Files.isDirectory(entries.toPath(), LinkOption.NOFOLLOW_LINKS)) return emptyList()
         val page = TreeMap<String, StoredEntry>()
         Files.newDirectoryStream(entries.toPath(), "*.0").use { files ->
             for (file in files) {

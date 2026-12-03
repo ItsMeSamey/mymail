@@ -8,6 +8,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runCurrent
@@ -156,6 +157,53 @@ class StorageUsageTest {
         runCurrent()
         assertEquals(latest, completed.single().usage)
         assertNotNull(completed.single().updatedAtMillis)
+    }
+
+    @Test
+    fun platformTotalArrivesFirstAndOldChartOnlySurvivesWhenTotalsMatch() = runTest {
+        val refresh = StorageUsageRefresh()
+        val revisions = MutableStateFlow(0L)
+        val shown = mutableListOf<Pair<StorageUsageReport, Boolean>>()
+        val platform = settingsStorageOverview(PackageBytes(code = 20, data = 800, cache = 100))
+        val whole = settingsStorageOverview(
+            PackageBytes(code = 20, data = 800, cache = 100),
+            visibleStorageCategories.associateWith { if (it == StorageCategory.MAIL_DATABASES) 400L else 0L },
+        )
+        val finish = CompletableDeferred<Unit>()
+        var calls = 0
+        backgroundScope.launch {
+            refresh.collect(revisions, read = { error("Expected progressive read") }, updates = {
+                flow {
+                    when (calls++) {
+                        0 -> {
+                            emit(platform)
+                            finish.await()
+                            emit(whole)
+                        }
+                        1 -> emit(platform)
+                        else -> emit(platform.copy(totalBytes = 900, dataBytes = 900))
+                    }
+                }
+            }) { report, calculating -> shown += report to calculating }
+        }
+        runCurrent()
+        assertEquals(platform, shown.last().first.usage)
+        assertTrue(shown.last().second)
+        finish.complete(Unit)
+        runCurrent()
+        assertEquals(whole, shown.last().first.usage)
+        val timestamp = shown.last().first.updatedAtMillis
+        assertTrue(refresh.request())
+        runCurrent()
+        assertFalse(shown.last().second)
+        assertTrue(shown.last().first.refreshFailed)
+        assertEquals(whole, shown.last().first.usage)
+        assertEquals(timestamp, shown.last().first.updatedAtMillis)
+        assertTrue(refresh.request())
+        runCurrent()
+        assertEquals(900L, shown.last().first.usage?.totalBytes)
+        assertNull(shown.last().first.usage?.categorySlices())
+        assertTrue(shown.last().first.refreshFailed)
     }
 
     @Test

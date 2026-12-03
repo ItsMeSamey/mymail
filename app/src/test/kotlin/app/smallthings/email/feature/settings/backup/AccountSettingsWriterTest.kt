@@ -3,6 +3,8 @@ package app.smallthings.email.legacy.preferences
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import app.smallthings.email.compat.legacy.di.DI.get
+import app.smallthings.email.compat.legacy.mailstore.CreateFolderInfo
+import app.smallthings.email.compat.legacy.mailstore.FolderSettings
 import assertk.assertFailure
 import assertk.assertThat
 import assertk.assertions.contains
@@ -23,8 +25,12 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.runTest
 import app.smallthings.email.core.android.account.AccountDefaultsProvider
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.UNASSIGNED_ACCOUNT_NUMBER
+import app.smallthings.email.core.android.account.DeletePolicy
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
+import app.smallthings.email.core.android.account.MessageFormat
+import app.smallthings.email.core.android.account.QuoteStyle
+import app.smallthings.email.core.common.mail.Flag
 import app.smallthings.email.core.preference.storage.Storage
 import app.smallthings.email.core.preference.storage.StorageEditor
 import app.smallthings.email.core.preference.storage.StorageProvider
@@ -43,9 +49,22 @@ import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import app.smallthings.email.feature.account.avatar.AvatarImageRepository
 import app.smallthings.email.feature.account.storage.profile.AvatarTypeDto
+import app.smallthings.email.legacy.controller.MessagingControllerCommands.PendingSetFlag
+import app.smallthings.email.legacy.mail.Address
+import app.smallthings.email.legacy.mail.FetchProfile
+import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.legacy.mail.MessageDownloadState
+import app.smallthings.email.legacy.mail.internet.MessageExtractor
+import app.smallthings.email.legacy.mail.internet.MimeMessage
+import app.smallthings.email.legacy.mail.internet.MimeMessageHelper
+import app.smallthings.email.legacy.mail.internet.TextBody
 import app.smallthings.email.legacy.mailstore.LocalStoreProvider
+import app.smallthings.email.legacy.mailstore.SaveMessageDataCreator
+import app.smallthings.email.legacy.mailstore.SendState
 import app.smallthings.email.legacy.mailstore.SpecialLocalFoldersCreator
 import app.smallthings.email.legacy.mailstore.StorageFilesProviderFactory
+import app.smallthings.email.legacy.mailstore.folder.OutboxFolderStorage
+import app.smallthings.email.legacy.storage.messages.LegacyMailMessageStore
 import org.mockito.kotlin.any
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
@@ -105,9 +124,21 @@ class AccountSettingsWriterTest : LegacyMailRobolectricTest() {
     }
 
     @Test
-    fun `import normalizes mark as read on open while preserving mark as read on delete`() = runTest {
+    fun `import applies the fixed defaults to the new account and retains editable options`() = runTest {
         val id = AccountIdFactory.create()
-        val legacySettings = mapOf("markMessageAsReadOnView" to "false", "markMessageAsReadOnDelete" to "false")
+        val legacySettings = mapOf(
+            "markMessageAsReadOnView" to "false",
+            "markMessageAsReadOnDelete" to "false",
+            "syncRemoteDeletions" to "false",
+            "uploadSentMessages" to "false",
+            "displayCount" to "25",
+            "maximumPolledMessageAge" to "7",
+            "idleRefreshMinutes" to "6",
+            "deletePolicy" to "0",
+            "messageFormat" to "AUTO",
+            "automaticCheckIntervalMinutes" to "30",
+            "quoteStyle" to "HEADER",
+        )
         val account = createValidatedAccount(id).copy(
             settings = AccountSettingsDescriptions.validate(Settings.VERSION, legacySettings, true),
         )
@@ -116,8 +147,78 @@ class AccountSettingsWriterTest : LegacyMailRobolectricTest() {
 
         val imported = requireNotNull(get<LegacyAccountManager>().findById(id))
         assertThat(imported.isMarkMessageAsReadOnView).isEqualTo(true)
-        assertThat(imported.isMarkMessageAsReadOnDelete).isEqualTo(false)
+        assertThat(imported.isMarkMessageAsReadOnDelete).isEqualTo(true)
+        assertThat(imported.isSyncRemoteDeletions).isEqualTo(false)
+        assertThat(imported.isUploadSentMessages).isEqualTo(false)
+        assertThat(imported.displayCount).isEqualTo(0)
+        assertThat(imported.maximumPolledMessageAge).isEqualTo(-1)
+        assertThat(imported.idleRefreshMinutes).isEqualTo(24)
+        assertThat(imported.deletePolicy).isEqualTo(DeletePolicy.ON_DELETE)
+        assertThat(imported.messageFormat).isEqualTo(MessageFormat.HTML)
+        assertThat(imported.automaticCheckIntervalMinutes).isEqualTo(30)
+        assertThat(imported.quoteStyle).isEqualTo(QuoteStyle.HEADER)
         assertThat(get<StorageProvider>().storage.getStringOrNull("$id.markMessageAsReadOnView")).isEqualTo("true")
+    }
+
+    @Test
+    @SQLiteMode(SQLiteMode.Mode.NATIVE)
+    fun `import with an unpublished current store retains cached mail and pending jobs`() = runTest {
+        val id = AccountIdFactory.create()
+        val manager = get<LegacyAccountManager>()
+        val provider = get<LocalStoreProvider>()
+        val uid = "17"
+        val subject = "Preserved mail"
+        val body = "Preserved message body."
+        val (inboxId, outboxMessageId, pendingCommandId) = provider.withUnpublishedStore(id) { store ->
+            val files = get<StorageFilesProviderFactory>().createStorageFilesProvider(id)
+            val messages = LegacyMailMessageStore(store.database, files, get(), get(), id, get())
+            val inbox = messages.createFolders(listOf(CreateFolderInfo(
+                serverId = "INBOX",
+                name = "Inbox",
+                type = FolderType.INBOX,
+                settings = FolderSettings(
+                    visibleLimit = 25, isVisible = true, isSyncEnabled = true,
+                    isNotificationsEnabled = false, isPushEnabled = false, inTopGroup = false,
+                ),
+            ))).single()
+            val mail = MimeMessage().apply {
+                this.subject = subject
+                setFrom(Address("sender@example.test"))
+                MimeMessageHelper.setBody(this, TextBody(body))
+            }
+            val data = get<SaveMessageDataCreator>().createSaveMessageData(mail, MessageDownloadState.FULL)
+            messages.saveRemoteMessage(inbox, uid, data)
+            val outbox = OutboxFolderStorage.getOrCreate(store, createIfMissing = true)
+            val queued = messages.saveLocalMessage(outbox, data)
+            store.outboxStateRepository.initializeOutboxState(queued)
+            store.addPendingCommand(PendingSetFlag.create(inbox, true, Flag.SEEN, listOf(uid)))
+            Triple(inbox, queued, store.pendingCommands.single().databaseId)
+        }
+        assertThat(manager.findById(id)).isNull()
+        val account = createValidatedAccount(id).copy(
+            settings = AccountSettingsDescriptions.validate(
+                Settings.VERSION, mapOf("syncRemoteDeletions" to "false", "uploadSentMessages" to "false"), true,
+            ),
+        )
+
+        avatarWriter(manager, RecordingImportedAvatarRepository(), localFoldersCreator = realLocalFoldersCreator(manager))
+            .write(account)
+
+        val imported = requireNotNull(manager.findById(id))
+        assertThat(imported.isSyncRemoteDeletions).isEqualTo(false)
+        assertThat(imported.isUploadSentMessages).isEqualTo(false)
+        val store = provider.getInstance(id)
+        val folder = store.getFolder(inboxId)
+        val cached = requireNotNull(folder.getMessage(uid))
+        folder.fetch(listOf(cached), FetchProfile().apply { add(FetchProfile.Item.BODY) }, null)
+        assertThat(cached.subject).isEqualTo(subject)
+        assertThat(MessageExtractor.getTextFromPart(cached)).isEqualTo(body)
+        assertThat(store.outboxStateRepository.getOutboxState(outboxMessageId).sendState).isEqualTo(SendState.READY)
+        val pending = store.pendingCommands.single() as PendingSetFlag
+        assertThat(pending.databaseId).isEqualTo(pendingCommandId)
+        assertThat(pending.folderId).isEqualTo(inboxId)
+        assertThat(pending.uids).isEqualTo(listOf(uid))
+        assertThat(pending.flag).isEqualTo(Flag.SEEN)
     }
 
     @Test

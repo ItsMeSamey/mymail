@@ -17,14 +17,14 @@
         android:icon="@drawable/ic_search_remote"
         android:title="@string/action_remote_search"
         android:visible="false"
-        app:showAsAction="always"
+        app:showAsAction="ifRoom"
         />
 
     <item
         android:id="@+id/set_sort"
         android:icon="@drawable/ic_sort"
         android:title="@string/sort_by"
-        app:showAsAction="ifRoom"
+        app:showAsAction="never"
         >
         <menu>
             <group android:id="@id/native_menu_single_choice" android:checkableBehavior="single">
@@ -64,7 +64,7 @@
         android:id="@+id/compose"
         android:icon="@drawable/ic_edit"
         android:title="@string/compose_action"
-        app:showAsAction="always"
+        app:showAsAction="ifRoom"
         />
 
     <item
@@ -122,5 +122,5 @@
         android:id="@+id/home_settings"
         android:icon="@drawable/ic_settings"
         android:title="@string/prefs_title"
-        app:showAsAction="never" />
+        app:showAsAction="always" />
 </menu>

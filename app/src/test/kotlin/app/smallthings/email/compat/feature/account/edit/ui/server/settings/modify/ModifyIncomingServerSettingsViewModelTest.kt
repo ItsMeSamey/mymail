@@ -1,5 +1,6 @@
 package app.smallthings.email.compat.feature.account.edit.ui.server.settings.modify
 
+import app.smallthings.email.compat.feature.account.server.settings.ui.common.ServerSettingsLoadState
 import app.smallthings.email.core.android.testing.mvi.assertThatAndMviTurbinesConsumed
 import app.smallthings.email.core.android.testing.mvi.runMviTest
 import app.smallthings.email.core.android.testing.mvi.turbinesWithInitialStateCheck
@@ -74,7 +75,7 @@ class ModifyIncomingServerSettingsViewModelTest {
             accountStateRepository = InMemoryAccountStateRepository(),
             initialState = State(),
         )
-        val turbines = turbinesWithInitialStateCheck(testSubject, State())
+        val turbines = turbinesWithInitialStateCheck(testSubject, State(loadState = ServerSettingsLoadState.Loading))
 
         testSubject.event(Event.LoadAccountState)
 

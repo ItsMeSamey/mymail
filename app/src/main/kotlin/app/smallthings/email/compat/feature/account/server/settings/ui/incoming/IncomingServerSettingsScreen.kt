@@ -39,23 +39,10 @@ fun IncomingServerSettingsScreen(
     val clientInfo = form.toggle(R.string.account_server_settings_incoming_imap_send_client_info_label) {
         viewModel.event(Event.ImapSendClientInfoChanged(it))
     }
-    fun profileLabel(key: String): String = when (key) {
-        ClientIdPresets.EMAIL_MOBILE.key -> context.getString(R.string.account_server_settings_client_mobile)
-        ClientIdPresets.EMAIL_DESKTOP.key -> context.getString(R.string.account_server_settings_client_desktop)
-        ClientIdPresets.CUSTOM_KEY -> context.getString(R.string.account_server_settings_client_custom)
-        else -> key
-    }
-    fun offersDesktopProfile(server: String): Boolean {
-        val host = server.trim().lowercase()
-        // AOL's desktop OAuth registration requires an unsupported TLS loopback callback.
-        return host != "aol.com" && !host.endsWith(".aol.com")
-    }
-    val allProfiles = listOf(ClientIdPresets.EMAIL_MOBILE.key, ClientIdPresets.EMAIL_DESKTOP.key, ClientIdPresets.CUSTOM_KEY)
-    val mobileProfiles = allProfiles - ClientIdPresets.EMAIL_DESKTOP.key
     val profile = form.selector(
         R.string.account_server_settings_client_profile,
-        { if (offersDesktopProfile(viewModel.state.value.server.value)) allProfiles else mobileProfiles },
-        ::profileLabel,
+        { offeredClientProfiles(viewModel.state.value.server.value) },
+        { clientProfileLabel(context, it) },
         { normalizeIncomingClientIdPresetKey(viewModel.state.value.imapClientIdPresetKey) },
     ) { viewModel.event(Event.ImapClientIdPresetChanged(it)) }
     val clientName = form.field(R.string.account_server_settings_client_name) {
@@ -83,17 +70,20 @@ fun IncomingServerSettingsScreen(
         if (!form.isAttachedToWindow) return@collect
         launch(start = CoroutineStart.UNDISPATCHED) {
             viewModel.state.collect { state -> form.bind {
+                form.showLoadState(state.loadState) { viewModel.event(Event.RetryLoadAccountState) }
                 bindConnection?.invoke(state)
                 val imap = state.protocolType == IncomingProtocolType.IMAP
                 clientInfo.visibility = if (imap) View.VISIBLE else View.GONE
                 clientInfo.isChecked = state.imapSendClientInfo
-                val offersDesktop = offersDesktopProfile(state.server.value)
+                val offersDesktop = ClientIdPresets.EMAIL_DESKTOP.key in offeredClientProfiles(state.server.value)
                 if (boundProfile != state.imapClientIdPresetKey || desktopOffered != offersDesktop) {
                     boundProfile = state.imapClientIdPresetKey
                     desktopOffered = offersDesktop
                     profile.bind()
                 }
-                val custom = state.imapClientIdPresetKey == ClientIdPresets.CUSTOM_KEY
+                val profileVisible = !imap || state.imapSendClientInfo
+                profile.visibility = if (profileVisible) View.VISIBLE else View.GONE
+                val custom = profileVisible && state.imapClientIdPresetKey == ClientIdPresets.CUSTOM_KEY
                 clientName.bind(state.imapClientIdCustomName.value, visible = custom)
                 clientVersion.bind(state.imapClientIdCustomVersion.value, visible = custom)
                 val customOAuth = custom && state.authenticationType == AuthenticationType.OAuth2
@@ -115,7 +105,7 @@ private fun NativeServerForm.connectionFields(
         { IncomingProtocolType.all() }, { it.toString() }, { viewModel.state.value.protocolType }, { viewModel.event(Event.ProtocolTypeChanged(it)) })
     val hint = text(context.getString(R.string.account_server_settings_pop3_hint_title) + "\n" +
         context.getString(R.string.account_server_settings_pop3_hint_text))
-    val server = field(R.string.account_server_settings_server_label) { viewModel.event(Event.ServerChanged(it)) }
+    val server = field(R.string.account_server_settings_server_label, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI) { viewModel.event(Event.ServerChanged(it)) }
     val security = selector(R.string.account_server_settings_security_label,
         { ConnectionSecurity.all() }, { it.toResourceString(resources) }, { viewModel.state.value.security }, { viewModel.event(Event.SecurityChanged(it)) })
     val port = field(R.string.account_server_settings_port_label, InputType.TYPE_CLASS_NUMBER) {
@@ -125,7 +115,7 @@ private fun NativeServerForm.connectionFields(
         { viewModel.state.value.allowedAuthenticationTypes }, { it.toResourceString(resources) },
         { viewModel.state.value.authenticationType },
         { viewModel.event(Event.AuthenticationTypeChanged(it)) })
-    val username = field(R.string.account_server_settings_username_label) { viewModel.event(Event.UsernameChanged(it)) }
+    val username = field(R.string.account_server_settings_username_label, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS) { viewModel.event(Event.UsernameChanged(it)) }
     username.editor.setAutofillHints(View.AUTOFILL_HINT_USERNAME, View.AUTOFILL_HINT_EMAIL_ADDRESS)
     val password = password(viewModel.mode) { viewModel.event(Event.PasswordChanged(it)) }
     val certificate = certificate({ viewModel.state.value.clientCertificateAlias }) {
@@ -156,4 +146,22 @@ private fun NativeServerForm.connectionFields(
         compression.visibility = if (imap) View.VISIBLE else View.GONE
         compression.isChecked = state.imapUseCompression
     }
+}
+
+
+internal fun offeredClientProfiles(server: String): List<String> {
+    val host = server.trim().lowercase()
+    return buildList {
+        add(ClientIdPresets.EMAIL_MOBILE.key)
+        // AOL's desktop registration requires a loopback callback.
+        if (host != "aol.com" && !host.endsWith(".aol.com")) add(ClientIdPresets.EMAIL_DESKTOP.key)
+        add(ClientIdPresets.CUSTOM_KEY)
+    }
+}
+
+internal fun clientProfileLabel(context: Context, key: String): String = when (key) {
+    ClientIdPresets.EMAIL_MOBILE.key -> context.getString(R.string.account_server_settings_client_mobile)
+    ClientIdPresets.EMAIL_DESKTOP.key -> context.getString(R.string.account_server_settings_client_desktop)
+    ClientIdPresets.CUSTOM_KEY -> context.getString(R.string.account_server_settings_client_custom)
+    else -> context.getString(R.string.account_settings_client_identity_unknown)
 }

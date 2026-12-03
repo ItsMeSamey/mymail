@@ -12,6 +12,9 @@ internal class AndroidStorageFilesProvider(
         return context.getDatabasePath("$accountId.db")
     }
 
+    // Context.getDatabasePath() can create the databases directory.
+    override fun getDatabaseFileForReading(): File = File(context.dataDir, "databases/$accountId.db")
+
     override fun getAttachmentDirectory(): File {
         return context.getDatabasePath("$accountId.db_att")
     }

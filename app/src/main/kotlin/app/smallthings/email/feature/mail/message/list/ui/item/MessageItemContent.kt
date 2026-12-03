@@ -125,7 +125,6 @@ internal fun MessageListAppearance.rowPreferences() = MessageListPreferences(
     senderAboveSubject = senderAboveSubject,
     excerptLines = previewLines,
     dateTimeFormat = dateTimeFormat,
-    colorizeBackgroundWhenRead = backGroundAsReadIndicator,
     typography = MessageListTypography(
         senderSizeSp = fontSizes.messageListSender.messageListSizeSp(),
         subjectSizeSp = fontSizes.messageListSubject.messageListSizeSp(),

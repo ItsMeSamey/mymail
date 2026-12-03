@@ -11,6 +11,7 @@ import android.text.InputType
 import android.text.SpannableStringBuilder
 import android.text.TextWatcher
 import android.text.method.PasswordTransformationMethod
+import android.view.inputmethod.EditorInfo
 import android.view.Gravity
 import android.view.View
 import app.smallthings.email.core.ui.theme.api.bindPasswordGlyph
@@ -65,6 +66,7 @@ internal class NativeServerForm(
     private val cleanups = mutableListOf<() -> Unit>()
     private val retirement = mutableListOf<() -> Unit>()
     private val groups = mutableListOf<GroupBinding>()
+    private val fields = mutableListOf<Field>()
     private var groupsBuilt = false
     private var binding = false
     val body = LinearLayout(context).apply { orientation = VERTICAL }
@@ -83,24 +85,44 @@ internal class NativeServerForm(
         gravity = Gravity.CENTER_VERTICAL
     }
 
+    private val scroll = ScrollView(context).apply {
+        isFillViewport = true
+        addView(body, android.widget.FrameLayout.LayoutParams(-1, -2))
+    }
+    private val status = nativeText("", NativeTypographyRole.BODY_MEDIUM).apply {
+        gravity = Gravity.CENTER
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        visibility = GONE
+    }
+    private var loadState = ServerSettingsLoadState.Ready
+    private var retryLoad: (() -> Unit)? = null
+    private val nextButton = button(context.getString(CommonR.string.account_common_button_next), true) {
+        val retry = retryLoad
+        if (retry != null) retry() else {
+            next()
+            post { fields.firstOrNull { it.hasError && it.editor.isShown && it.editor.isEnabled }?.editor?.requestFocus() }
+        }
+    }
+
     init {
         orientation = VERTICAL
         isFocusableInTouchMode = true
         addView(topBar, LayoutParams(-1, -2))
-        addView(ScrollView(context).apply {
-            isFillViewport = true
-            addView(body, android.widget.FrameLayout.LayoutParams(-1, -2))
-        }, LayoutParams(-1, 0, 1f))
+        addView(scroll, LayoutParams(-1, 0, 1f))
+        addView(status, LayoutParams(-1, 0, 1f))
         footer.addView(NativeButtonTouchTarget(button(context.getString(CommonR.string.account_common_button_back), false, back)))
         footer.addView(Space(context), LayoutParams(0, 1, 1f))
-        footer.addView(NativeButtonTouchTarget(button(context.getString(CommonR.string.account_common_button_next), true, next)))
+        footer.addView(NativeButtonTouchTarget(nextButton))
         addView(footer, LayoutParams(-1, -2))
         bindAppearance()
     }
 
     private val formLifecycle = object : LifecycleEventObserver {
         override fun onStateChanged(source: LifecycleOwner, event: Lifecycle.Event) {
-            if (event == Lifecycle.Event.ON_STOP) dropdowns.dismiss()
+            if (event == Lifecycle.Event.ON_STOP) {
+                dropdowns.dismiss()
+                cleanups.forEach { it() }
+            }
             if (event == Lifecycle.Event.ON_DESTROY) {
                 dropdowns.close()
                 cleanups.forEach { it() }
@@ -112,6 +134,26 @@ internal class NativeServerForm(
                 source.lifecycle.removeObserver(this)
             }
         }
+    }
+
+    fun showLoadState(state: ServerSettingsLoadState, retry: () -> Unit) {
+        if (loadState == state) return
+        loadState = state
+        retryLoad = retry.takeIf { state == ServerSettingsLoadState.Failed }
+        bindLoadState()
+    }
+
+    private fun bindLoadState() {
+        val state = loadState
+        val ready = state == ServerSettingsLoadState.Ready
+        val failed = state == ServerSettingsLoadState.Failed
+        scroll.visibility = if (ready) VISIBLE else GONE
+        status.visibility = if (ready) GONE else VISIBLE
+        if (!ready) status.text = context.getString(if (failed) R.string.generic_loading_error else R.string.account_server_loading)
+        nextButton.bind(
+            context.getString(if (failed) R.string.account_server_validation_retry else CommonR.string.account_common_button_next),
+            ready || failed, ui.colors.buttonPalette,
+        )
     }
 
     fun dp(value: Int): Int = (value * resources.displayMetrics.density + .5f).toInt()
@@ -173,6 +215,7 @@ internal class NativeServerForm(
             dp(layout.sideInsetDp), dp(layout.bodyGapDp))
         paletteBindings.forEach { it() }
         groups.forEach { it.bindPalette() }
+        bindLoadState()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -205,7 +248,7 @@ internal class NativeServerForm(
         val decoration = ui.appearance.joinedFields.createField(context, ui.colors,
             context.getString(label) + if (isRequired) "*" else "", editor)
         body.addView(decoration, itemLayout())
-        return Field(decoration, editor)
+        return Field(decoration, editor).also(fields::add)
     }
 
     fun <T> selector(
@@ -237,14 +280,20 @@ internal class NativeServerForm(
     fun certificate(currentAlias: () -> String?, changed: (String?) -> Unit): Field {
         val field = field(R.string.account_server_settings_client_certificate_label) {}
         field.editor.keyListener = null
+        field.editor.showSoftInputOnFocus = false
         field.editor.setOnClickListener {
             context.activity()?.let { activity ->
                 KeyChain.choosePrivateKeyAlias(
-                    activity, { alias -> activity.runOnUiThread { if (isAttachedToWindow) changed(alias) } },
+                    activity, { alias -> activity.runOnUiThread { if (isAttachedToWindow && alias != null) changed(alias) } },
                     null, null, null, -1, currentAlias(),
                 )
             }
         }
+        val clear = NativeButtonTouchTarget(button(context.getString(R.string.account_server_clear_certificate)) {
+            if (field.editor.isEnabled && currentAlias() != null) changed(null)
+        })
+        field.decoration.setTrailingContent(clear)
+        field.onBound = { clear.visibility = if (currentAlias() == null) GONE else VISIBLE }
         return field
     }
     fun password(mode: InteractionMode, authenticator: Authenticator? = null, isRequired: Boolean = false, changed: (String) -> Unit): Field {
@@ -270,12 +319,15 @@ internal class NativeServerForm(
         lateinit var revealButton: NativeMaterialButtonView
         fun reveal(value: Boolean) {
             visible = value
-            val shown = value && field.editor.isEnabled
+            val shown = value && field.editor.isEnabled && field.container.visibility == VISIBLE
             val selection = field.editor.selectionStart
             val selectionEnd = field.editor.selectionEnd
-            field.editor.transformationMethod = if (shown) null else PasswordTransformationMethod.getInstance()
-            field.editor.setSelection(selection.coerceIn(0, field.editor.length()),
-                selectionEnd.coerceIn(0, field.editor.length()))
+            val transformation = if (shown) null else PasswordTransformationMethod.getInstance()
+            if (field.editor.transformationMethod !== transformation) {
+                field.editor.transformationMethod = transformation
+                field.editor.setSelection(selection.coerceIn(0, field.editor.length()),
+                    selectionEnd.coerceIn(0, field.editor.length()))
+            }
             if (shown) activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             else if (!wasSecure) activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
             eye.bindPasswordGlyph(visible = shown)
@@ -315,7 +367,14 @@ internal class NativeServerForm(
             ui.textDensity, ui.fontResolver, onClick = ::togglePasswordVisibility).apply { setLeadingView(eye) }
         field.decoration.setTrailingContent(NativeButtonTouchTarget(revealButton))
         retirement += revealButton::close
-        field.onBound = { reveal(visible) }
+        field.onBound = {
+            if (field.container.visibility != VISIBLE) {
+                authJob?.cancel()
+                authenticated = false
+                warning.reset()
+            }
+            reveal(visible && field.container.visibility == VISIBLE)
+        }
         reveal(false)
         paletteBindings += { reveal(visible) }
         cleanups += {
@@ -331,6 +390,12 @@ internal class NativeServerForm(
         try { block() } finally {
             binding = false
             updateVisibleGroups()
+            val editors = fields.filter { it.container.visibility == VISIBLE && it.editor.isEnabled && it.editor.keyListener != null }
+            editors.forEachIndexed { index, field ->
+                val following = editors.getOrNull(index + 1)?.editor
+                field.editor.nextFocusForwardId = following?.id ?: View.NO_ID
+                field.editor.imeOptions = if (following == null) EditorInfo.IME_ACTION_DONE else EditorInfo.IME_ACTION_NEXT
+            }
         }
     }
     fun collect(joinIdentityRows: Boolean = false, block: suspend CoroutineScope.() -> Unit) {
@@ -448,9 +513,10 @@ internal class NativeServerForm(
             decoration.isEnabled = enabled
             decoration.setEditorEnabled(enabled)
             if (editor.text.toString() != value) {
-                val selection = editor.selectionStart
+                val start = editor.selectionStart
+                val end = editor.selectionEnd
                 editor.setText(value)
-                editor.setSelection(selection.coerceIn(0, value.length))
+                editor.setSelection(start.coerceIn(0, value.length), end.coerceIn(0, value.length))
             }
             hasError = error != null
             decoration.setError(error)

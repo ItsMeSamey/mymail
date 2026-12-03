@@ -2,24 +2,16 @@ package app.smallthings.email.app.common.account
 
 import app.smallthings.email.legacy.CoreResourceProvider
 import app.smallthings.email.core.android.account.AccountDefaultsProvider
-import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_MAXIMUM_AUTO_DOWNLOAD_MESSAGE_SIZE
-import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_MESSAGE_FORMAT
-import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_MESSAGE_FORMAT_AUTO
-import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_MESSAGE_READ_RECEIPT
-import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_QUOTED_TEXT_SHOWN
-import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_QUOTE_PREFIX
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_QUOTE_STYLE
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_REMOTE_SEARCH_NUM_RESULTS
-import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_REPLY_AFTER_QUOTE
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_RINGTONE_URI
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_SORT_ASCENDING
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_SORT_TYPE
-import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_STRIP_SIGNATURE
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_SYNC_INTERVAL
-import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_VISIBLE_LIMIT
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.NO_OPENPGP_KEY
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.UNASSIGNED_ACCOUNT_NUMBER
 import app.smallthings.email.core.android.account.Expunge
+import app.smallthings.email.core.android.account.FixedAccountSettings
 import app.smallthings.email.core.android.account.FolderMode
 import app.smallthings.email.core.android.account.Identity
 import app.smallthings.email.core.android.account.LegacyAccount
@@ -46,17 +38,12 @@ internal class DefaultAccountDefaultsProvider(
             description = resourceProvider.defaultIdentityDescription(),
         )
 
-        return account.copy(
+        val defaults = account.copy(
             automaticCheckIntervalMinutes = DEFAULT_SYNC_INTERVAL,
-            idleRefreshMinutes = 24,
-            displayCount = DEFAULT_VISIBLE_LIMIT,
             accountNumber = UNASSIGNED_ACCOUNT_NUMBER,
             isNotifyNewMail = true,
             folderNotifyNewMailMode = FolderMode.ALL,
-            isNotifySync = false,
             isNotifySelfNewMail = true,
-            isNotifyContactsMailOnly = false,
-            isIgnoreChatMessages = false,
             messagesNotificationChannelVersion = 0,
             folderDisplayMode = FolderMode.NOT_SECOND_CLASS,
             folderSyncMode = FolderMode.FIRST_CLASS,
@@ -70,24 +57,13 @@ internal class DefaultAccountDefaultsProvider(
             legacyInboxFolder = null,
             maxPushFolders = 10,
             isSubscribedFoldersOnly = false,
-            maximumPolledMessageAge = -1,
-            maximumAutoDownloadMessageSize = DEFAULT_MAXIMUM_AUTO_DOWNLOAD_MESSAGE_SIZE,
-            messageFormat = DEFAULT_MESSAGE_FORMAT,
-            isMessageFormatAuto = DEFAULT_MESSAGE_FORMAT_AUTO,
-            isMessageReadReceipt = DEFAULT_MESSAGE_READ_RECEIPT,
             quoteStyle = DEFAULT_QUOTE_STYLE,
-            quotePrefix = DEFAULT_QUOTE_PREFIX,
-            isDefaultQuotedTextShown = DEFAULT_QUOTED_TEXT_SHOWN,
-            isReplyAfterQuote = DEFAULT_REPLY_AFTER_QUOTE,
-            isStripSignature = DEFAULT_STRIP_SIGNATURE,
             isSyncRemoteDeletions = true,
             openPgpKey = NO_OPENPGP_KEY,
             isRemoteSearchFullText = false,
             remoteSearchNumResults = DEFAULT_REMOTE_SEARCH_NUM_RESULTS,
             isUploadSentMessages = true,
             isMarkMessageAsReadOnView = true,
-            isMarkMessageAsReadOnDelete = true,
-            isAlwaysShowCcBcc = false,
             lastSyncTime = 0L,
             lastFolderListRefreshTime = 0L,
             archiveFolderSelection = SpecialFolderSelection.AUTOMATIC,
@@ -103,6 +79,7 @@ internal class DefaultAccountDefaultsProvider(
                 vibration = NotificationVibration.DEFAULT,
             ),
         )
+        return FixedAccountSettings.applyTo(defaults)
     }
 
     override fun applyOverwrites(account: LegacyAccount, storage: Storage): LegacyAccount {

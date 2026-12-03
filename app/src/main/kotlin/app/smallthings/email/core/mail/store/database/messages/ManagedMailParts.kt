@@ -26,10 +26,15 @@ internal data class ManagedPart(
     val location: Int, val bytes: Long?, val epoch: Long, val section: String?, val safe: Boolean,
     val revision: String?, val identity: String?, val attachmentDisposition: Boolean, val folderServerId: String?, val exclusiveFile: Boolean,
 ) {
-    val category = if (!attachmentDisposition && mime?.lowercase() in setOf("text/plain", "text/html") &&
-        (name.isNullOrBlank() || name in setOf("noname", "noname.txt", "noname.html", "noname.htm")))
-        StorageCategory.OFFLINE_MESSAGES else StorageCategory.ATTACHMENTS
+    val category = managedPartCategory(mime, name, attachmentDisposition)
 }
+
+private val generatedPartNames = setOf("noname", "noname.txt", "noname.html", "noname.htm")
+
+private fun managedPartCategory(mime: String?, name: String?, attachment: Boolean): StorageCategory =
+    if (!attachment && (mime.equals("text/plain", true) || mime.equals("text/html", true)) &&
+        (name.isNullOrBlank() || name in generatedPartNames)
+    ) StorageCategory.OFFLINE_MESSAGES else StorageCategory.ATTACHMENTS
 
 /** All input IDs resolve inside the account's own live SQL store. No caller supplies a filename. */
 internal class ManagedMailParts(
@@ -43,21 +48,28 @@ internal class ManagedMailParts(
     private val database get() = openDatabase()
 
     /** A whole-app RPC may measure an existing store but must never migrate it or resume pending removals. */
-    suspend fun visitReadOnly(consume: (ManagedPart) -> Unit): Unit = suspendCancellableCoroutine { continuation ->
-        val signal = CancellationSignal()
-        continuation.invokeOnCancellation { signal.cancel() }
-        try {
-            val flags = SQLiteDatabase.OPEN_READONLY or SQLiteDatabase.NO_LOCALIZED_COLLATORS
-            SQLiteDatabase.openDatabase(files.getDatabaseFile().path, null, flags, {
-                throw android.database.sqlite.SQLiteDatabaseCorruptException("Storage measurement unavailable")
-            }).use { db ->
-                db.rawQuery(MEASURE_QUERY, null, signal).use { c -> while (c.moveToNext()) consume(part(c)) }
-            }
-            continuation.resume(Unit)
-        } catch (error: Exception) {
-            if (continuation.isActive) continuation.resumeWithException(error)
-        }
+    suspend fun visitReadOnly(consume: (ManagedPart) -> Unit) = readRows(MEASURE_QUERY) { consume(part(it)) }
+
+    suspend fun visitDiskCategories(consume: (File, StorageCategory) -> Unit) = readRows(DISK_QUERY) { row ->
+        consume(file(row.getLong(0)), managedPartCategory(row.getString(1), row.getString(2), row.getInt(3) != 0))
     }
+
+    private suspend fun readRows(query: String, consume: (Cursor) -> Unit): Unit =
+        suspendCancellableCoroutine { continuation ->
+            val signal = CancellationSignal()
+            continuation.invokeOnCancellation { signal.cancel() }
+            try {
+                val flags = SQLiteDatabase.OPEN_READONLY or SQLiteDatabase.NO_LOCALIZED_COLLATORS
+                SQLiteDatabase.openDatabase(files.getDatabaseFileForReading().path, null, flags, {
+                    throw android.database.sqlite.SQLiteDatabaseCorruptException("Storage measurement unavailable")
+                }).use { db ->
+                    db.rawQuery(query, null, signal).use { c -> while (c.moveToNext()) consume(c) }
+                }
+                continuation.resume(Unit)
+            } catch (error: Exception) {
+                if (continuation.isActive) continuation.resumeWithException(error)
+            }
+        }
 
     fun batch(after: Long, count: Int): List<ManagedPart> = database.execute(false) { db ->
         query(db, "p.id > ?", arrayOf(after.toString()), count)
@@ -221,6 +233,10 @@ internal class ManagedMailParts(
         val IMAP_PART = Regex("[1-9][0-9]{0,8}(\\.[1-9][0-9]{0,8}){0,30}")
         val ATTACHMENT_DISPOSITION = """(instr(lower(CAST(p.header AS TEXT)), 'content-disposition: attachment') > 0
                  OR instr(lower(CAST(p.header AS TEXT)), 'filename=') > 0)"""
+        val DISK_QUERY = """
+            SELECT p.id, p.mime_type, substr(p.display_name,1,160), $ATTACHMENT_DISPOSITION
+            FROM message_parts p WHERE p.data_location = ${DataLocation.ON_DISK}
+        """.trimIndent()
         val QUERY = """
             SELECT p.id,m.id,p.root,m.folder_id,m.uid,substr(p.display_name,1,160),substr(m.subject,1,160),
                 substr(f.name,1,160),m.internal_date,p.mime_type,p.data_location,length(p.data),

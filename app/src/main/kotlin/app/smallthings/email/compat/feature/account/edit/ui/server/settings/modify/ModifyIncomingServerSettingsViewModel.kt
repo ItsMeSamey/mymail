@@ -1,5 +1,8 @@
 package app.smallthings.email.compat.feature.account.edit.ui.server.settings.modify
 
+import app.smallthings.email.compat.feature.account.server.settings.ui.common.ServerSettingsLoadState
+import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.offeredClientProfiles
+import kotlinx.coroutines.CancellationException
 import androidx.lifecycle.viewModelScope
 import app.smallthings.email.compat.feature.account.common.domain.AccountDomainContract
 import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
@@ -20,15 +23,26 @@ class ModifyIncomingServerSettingsViewModel(
     mode = InteractionMode.Edit,
     validator = validator,
     accountStateRepository = accountStateRepository,
-    initialState = initialState,
+    initialState = initialState.copy(loadState = ServerSettingsLoadState.Loading),
 ) {
 
-    override fun loadAccountState() {
-        viewModelScope.launch {
-            val state = accountStateLoader.execute(accountId)
+    internal var initialClientProfile: String? = null
 
-            updateState {
-                state.toIncomingServerSettingsState()
+    override fun loadAccountState() {
+        updateState { it.copy(loadState = ServerSettingsLoadState.Loading) }
+        viewModelScope.launch {
+            try {
+                val account = accountStateLoader.execute(accountId)
+                val loaded = account.toIncomingServerSettingsState()
+                val requested = initialClientProfile
+                val next = if (requested != null && requested in offeredClientProfiles(loaded.server.value)) {
+                    loaded.copy(imapClientIdPresetKey = requested)
+                } else loaded
+                updateState { next }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                updateState { it.copy(loadState = ServerSettingsLoadState.Failed) }
             }
         }
     }

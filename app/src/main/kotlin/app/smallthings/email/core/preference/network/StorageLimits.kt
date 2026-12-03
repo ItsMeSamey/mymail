@@ -8,6 +8,7 @@ enum class StorageLimitKey(val key: String, val defaultMiB: Int = 0) {
     OFFLINE_MESSAGES("offlineMessageCacheTargetMiB"),
     OTHER_CACHE("otherCacheWarningMiB"),
     OTHER_DATA("otherDataWarningMiB"),
+    EXPIRED_PREVIEWS("expiredPreviewCacheTargetMiB"),
     RENDERED_MESSAGES("renderedMessageCacheSizeMiB", 512);
 
     val isMailCacheTarget: Boolean get() = this == ATTACHMENTS || this == OFFLINE_MESSAGES

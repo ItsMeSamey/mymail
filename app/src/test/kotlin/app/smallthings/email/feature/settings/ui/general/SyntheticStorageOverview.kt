@@ -10,6 +10,7 @@ internal fun syntheticOverview(database: Long?, attachments: Long?, images: Long
         }
     }
     val total = readings.values.filterNotNull().sum()
-    return StorageOverview(total, false, readings, cacheBytes = images, appBytes = 0L, dataBytes = total,
-        breakdownMatchesTotal = readings.values.none { it == null })
+    val complete = readings.values.none { it == null }
+    return StorageOverview(total, false, readings, cacheBytes = images, appBytes = 0L,
+        dataBytes = total.takeIf { complete }, breakdownMatchesTotal = complete)
 }

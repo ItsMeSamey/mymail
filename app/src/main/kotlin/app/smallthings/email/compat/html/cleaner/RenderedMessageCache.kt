@@ -21,7 +21,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal object RenderedMessageCache {
-    data class Entry(val id: String, val bytes: Long)
+    data class Entry(val id: String, val bytes: Long, val removalHandle: String?)
     private class Backend(val files: ProjectionFiles, val installedRevision: Long, val limit: () -> Long)
     internal class Ticket internal constructor(
         val address: ProjectionRecord.Address, val epoch: Long, val selectionEpoch: Long,
@@ -51,7 +51,8 @@ internal object RenderedMessageCache {
     fun hasRecord(account: String, folder: Long, id: Long, uid: String): Boolean =
         enabled && backend?.files?.hasRecord(ProjectionRecord.fileName(account, folder, id, uid)) == true
 
-    fun cacheDirectory(context: Context): File = File(context.cacheDir, "reader-projections")
+    fun cacheDirectory(context: Context): File = cacheDirectory(context.cacheDir)
+    fun cacheDirectory(cacheDir: File): File = File(cacheDir, "reader-projections")
 
     @Synchronized fun start(context: Context, settings: () -> NetworkSettingsPreferenceManager, accounts: () -> Set<String>) {
         if (opening != null) return
@@ -222,7 +223,12 @@ internal object RenderedMessageCache {
         requiredFiles().bytes()
     }
     suspend fun page(after: String?, limit: Int): List<Entry> = withContext(Dispatchers.IO) {
-        requiredFiles().page(after, limit).map { Entry(it.id, it.bytes) }
+        requiredFiles().page(after, limit).map { Entry(it.id, it.bytes, it.removalHandle) }
+    }
+    suspend fun removeEntry(token: String): Boolean = withContext(Dispatchers.IO) {
+        requiredFiles().removeEntry(token).also { removed ->
+            if (removed) revisionEpoch.incrementAndGet()
+        }
     }
     suspend fun clear() = withContext(Dispatchers.IO) {
         revisionEpoch.incrementAndGet()

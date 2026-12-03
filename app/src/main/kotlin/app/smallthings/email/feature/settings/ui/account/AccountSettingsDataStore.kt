@@ -1,5 +1,7 @@
 package app.smallthings.email.legacy.ui.settings.account
 
+import app.smallthings.email.core.common.mail.Protocols
+import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings
 import androidx.preference.PreferenceDataStore
 import app.smallthings.email.legacy.controller.MessagingController
 import app.smallthings.email.legacy.job.LegacyMailJobManager
@@ -101,6 +103,7 @@ class AccountSettingsDataStore(
             "upload_sent_messages" -> account.isUploadSentMessages
             "ignore_chat_messages" -> account.isIgnoreChatMessages
             "subscribed_folders_only" -> account.isSubscribedFoldersOnly
+            "send_client_info" -> account.isSendClientInfoEnabled
             "account_hide_mail_client" -> account.isHideUserAgent
             "account_hide_timezone" -> account.isHideTimeZone
             else -> defValue
@@ -126,6 +129,15 @@ class AccountSettingsDataStore(
             "upload_sent_messages" -> updateValue { it.copy(isUploadSentMessages = value) }
             "ignore_chat_messages" -> updateValue { it.copy(isIgnoreChatMessages = value) }
             "subscribed_folders_only" -> updateSubscribedFoldersOnly(value)
+            "send_client_info" -> updateValue { current ->
+                val incoming = current.incomingServerSettings
+                if (incoming.type != Protocols.IMAP) current else current.copy(
+                    isSendClientInfoEnabled = value,
+                    incomingServerSettings = incoming.copy(
+                        extra = incoming.extra + (ImapStoreSettings.SEND_CLIENT_INFO to value.toString()),
+                    ),
+                )
+            }
             "account_hide_mail_client" -> updateValue { it.copy(isHideUserAgent = value) }
             "account_hide_timezone" -> updateValue { it.copy(isHideTimeZone = value) }
             else -> return
@@ -234,7 +246,7 @@ class AccountSettingsDataStore(
             "account_quote_prefix" -> updateValue { it.copy(quotePrefix = value) }
             "auto_select_folder" -> {
                 if (value == FolderListPreference.PENDING_IMPORTED_FOLDER_VALUE) return
-                updateValue { it.copy(autoExpandFolderId = extractFolderId(value), importedAutoExpandFolder = null) }
+                updateFolderSelection { it.copy(autoExpandFolderId = extractFolderId(value), importedAutoExpandFolder = null) }
             }
             "archive_folder" -> saveSpecialFolderSelection(FolderType.ARCHIVE, value)
             "drafts_folder" -> saveSpecialFolderSelection(FolderType.DRAFTS, value)
@@ -408,7 +420,14 @@ class AccountSettingsDataStore(
         }
 
         val assignment = SpecialFolderAssignment(specialFolder, specialFolderSelection)
-        updateValue { it.withSpecialFolderAssignment(type, assignment) }
+        updateFolderSelection { it.withSpecialFolderAssignment(type, assignment) }
+    }
+
+    private fun updateFolderSelection(update: (LegacyAccount) -> LegacyAccount) {
+        val observedRefresh = account.lastFolderListRefreshTime
+        updateValue { latest ->
+            if (latest.lastFolderListRefreshTime == observedRefresh) update(latest) else latest
+        }
     }
 
     private fun loadSpecialFolder(type: FolderType): String {

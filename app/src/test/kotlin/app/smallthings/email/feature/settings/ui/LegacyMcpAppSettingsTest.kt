@@ -114,12 +114,14 @@ class LegacyMcpAppSettingsTest {
 
     @Test
     fun `authorized write saves before returning and preserves a concurrent independent edit`() {
+        accounts.replace(account.copy(isNotifySelfNewMail = true))
+        assertTrue(settings.describe(id, "account_notify_self").writable)
         val result = settings.write(id, "account_description", "New name") { apply ->
-            accounts.updateSync(account.id) { it.copy(isAlwaysShowCcBcc = true) }
+            accounts.updateSync(account.id) { it.copy(isNotifySelfNewMail = false) }
             apply().also { assertEquals("New name", accounts.findById(account.id)?.profile?.name) }
         }
         assertEquals("New name", result)
-        assertEquals("true", settings.read(id, "always_show_cc_bcc"))
+        assertEquals("false", settings.read(id, "account_notify_self"))
         verifyNoInteractions(executor)
     }
 
@@ -163,6 +165,33 @@ class LegacyMcpAppSettingsTest {
         }
         assertFalse(settings.keys(id).contains("password"))
         assertFalse(settings.keys(null).contains("debug_logging"))
+    }
+
+    @Test
+    fun `fixed account values are described as read-only and reject writes`() {
+        val choices = mapOf(
+            "account_display_count" to "0",
+            "account_message_age" to "-1",
+            "account_autodownload_size" to "131072",
+            "idle_refresh_period" to "24",
+            "delete_policy" to "ON_DELETE",
+            "message_format" to "HTML",
+            "mark_message_as_read_on_delete" to "true",
+        )
+        for ((key, effectiveValue) in choices) {
+            assertFalse(settings.describe(id, key).writable)
+            assertEquals(listOf(effectiveValue), settings.describe(id, key).choices)
+            assertEquals(effectiveValue, settings.read(id, key))
+            val result = runCatching { settings.write(id, key, effectiveValue) { error("Unexpected commit") } }
+            assertEquals(Reason.FIXED_SETTING, (result.exceptionOrNull() as McpSettingException).reason)
+        }
+        whenever(resources.getStringArray(R.array.push_limit_values)).thenReturn(arrayOf("10", "1000"))
+        assertFalse(settings.describe(id, "max_push_folders").writable)
+        val capWrite = runCatching {
+            settings.write(id, "max_push_folders", "1000") { error("Unexpected commit") }
+        }
+        assertEquals(Reason.FIXED_SETTING, (capWrite.exceptionOrNull() as McpSettingException).reason)
+        verifyNoInteractions(executor)
     }
 
     @Test
@@ -226,7 +255,7 @@ class LegacyMcpAppSettingsTest {
         assertEquals("128", owner.write(null, key, "128") { it() })
         assertEquals(128, admitted.network.remoteImageCacheSizeMiB)
         assertEquals("128", owner.read(null, key))
-        for (limit in StorageLimitKey.entries) {
+        for (limit in StorageLimitKey.entries.filterNot { it == StorageLimitKey.EXPIRED_PREVIEWS }) {
             assertFalse(limit.key in owner.keys(id))
             assertEquals(StorageLimits.CHOICES_MIB.map(Int::toString), owner.describe(null, limit.key).choices)
             if (limit.isMailCacheTarget) {
@@ -244,18 +273,15 @@ class LegacyMcpAppSettingsTest {
     }
 
     @Test
-    fun `unset quote prefix reads as an empty string and can be cleared`() {
+    fun `quote prefix reads its fixed default and rejects clear before commit`() {
         val key = "account_quote_prefix"
         accounts.replace(account.copy(quotePrefix = null))
-
-        assertEquals("", settings.read(id, key))
+        assertEquals(">", settings.read(id, key))
+        assertFalse(settings.describe(id, key).writable)
+        val failure = runCatching { settings.write(id, key, "") { error("Unexpected commit") } }
+        assertEquals(Reason.FIXED_SETTING, (failure.exceptionOrNull() as McpSettingException).reason)
         assertTrue(accounts.savedAccounts.isEmpty())
-        assertEquals(">", settings.write(id, key, ">") { it() })
-        assertEquals(">", accounts.findById(account.id)?.quotePrefix)
-
-        assertEquals("", settings.write(id, key, "") { it() })
-        assertEquals("", settings.read(id, key))
-        assertEquals("", accounts.findById(account.id)?.quotePrefix)
+        assertEquals(null, accounts.findById(account.id)?.quotePrefix)
         verifyNoInteractions(executor)
     }
 

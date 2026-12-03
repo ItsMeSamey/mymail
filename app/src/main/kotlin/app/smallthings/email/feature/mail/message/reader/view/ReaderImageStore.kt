@@ -22,7 +22,11 @@ internal class ReaderImageStore(context: Context, private val settings: () -> Ne
     private val io = CoroutineScope(Dispatchers.IO)
     private val cacheRevision = MutableStateFlow(0L)
     val cacheRevisions = cacheRevision.asStateFlow()
-    private val backend by lazy { ReaderImageCache(directory, settings().getConfig().remoteImageCacheSizeMiB * MIB) }
+    private val backend by lazy {
+        ReaderImageCache(directory, settings().getConfig().remoteImageCacheSizeMiB * MIB) {
+            cacheRevision.update { it + 1 }
+        }
+    }
     private val observer by lazy {
         io.launch {
             settings().getConfigFlow().map { it.remoteImageCacheSizeMiB }.distinctUntilChanged().collect { limit ->
@@ -46,7 +50,7 @@ internal class ReaderImageStore(context: Context, private val settings: () -> Ne
     }
 
     suspend fun pageEntries(afterKey: String?, limit: Int): List<ReaderImageCache.StoredEntry> =
-        withContext(Dispatchers.IO) { cache.pageEntries(afterKey, limit) }
+        withContext(Dispatchers.IO) { backend.pageEntries(afterKey, limit) }
 
     suspend fun removeEntry(id: String): Boolean = withContext(Dispatchers.IO) {
         cache.removeEntry(id).also { removed -> if (removed) cacheRevision.update { it + 1 } }
@@ -58,7 +62,8 @@ internal class ReaderImageStore(context: Context, private val settings: () -> Ne
 
     companion object {
         private const val MIB = 1024L * 1024
-        fun cacheDirectory(context: Context): File = File(context.cacheDir, "reader-images-v1")
+        fun cacheDirectory(context: Context): File = cacheDirectory(context.cacheDir)
+        fun cacheDirectory(cacheDir: File): File = File(cacheDir, "reader-images-v1")
         fun from(context: Context): ReaderImageStore = (context.applicationContext as Application).getKoin().get()
     }
 }

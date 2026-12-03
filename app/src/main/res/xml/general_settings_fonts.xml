@@ -4,7 +4,6 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout="@layout/preference_reverb"
     android:key="font_size"
-    android:summary="@string/font_size_settings_description"
     android:title="@string/font_size_settings_title"
     >
 

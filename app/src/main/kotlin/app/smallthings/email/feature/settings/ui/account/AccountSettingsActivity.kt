@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.ui.settings.account
 
+import app.smallthings.email.legacy.ui.managefolders.ManageFoldersFragment
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -117,11 +118,20 @@ class AccountSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback 
             fragmentTransaction {
                 add(
                     R.id.accountSettingsContainer,
-                    AccountSettingsFragment.create(accountId.toString(), startScreenKey),
+                    createSettingsScreen(startScreenKey),
                 )
             }
         }
     }
+
+    private fun createSettingsScreen(key: String?): AccountSettingsFragment =
+        if (key == AccountSettingsFragment.PREFERENCE_FOLDERS) {
+            ManageFoldersFragment().apply {
+                arguments = Bundle().apply { putString(ManageFoldersFragment.EXTRA_ACCOUNT, accountId.toString()) }
+            }
+        } else {
+            AccountSettingsFragment.create(accountId.toString(), key)
+        }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         if (item.itemId == android.R.id.home) {
@@ -157,7 +167,7 @@ class AccountSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback 
             } else {
                 remove(caller)
             }
-            add(R.id.accountSettingsContainer, AccountSettingsFragment.create(accountId.toString(), key))
+            add(R.id.accountSettingsContainer, createSettingsScreen(key))
         }
     }
 

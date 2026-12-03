@@ -1688,7 +1688,7 @@ open class LegacyMessageListFragment :
     private fun updateActionMode() {
         val actionMode = actionMode ?: error("actionMode == null")
         actionMode.title = getString(MessageListApiR.string.actionbar_selected, adapter.selectedCount)
-        actionModeCallback.showSelectAll(!adapter.isAllSelected)
+        actionModeCallback.enableSelectAll(!adapter.isAllSelected)
 
         actionMode.invalidate()
     }
@@ -2913,8 +2913,8 @@ open class LegacyMessageListFragment :
             }
         }
 
-        fun showSelectAll(show: Boolean) {
-            selectAll?.isVisible = show
+        fun enableSelectAll(enabled: Boolean) {
+            selectAll?.isEnabled = enabled
         }
 
         fun showMarkAsRead(show: Boolean) {

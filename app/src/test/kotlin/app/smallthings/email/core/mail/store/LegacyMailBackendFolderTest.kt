@@ -59,6 +59,26 @@ class LegacyMailBackendFolderTest : LegacyMailRobolectricTest() {
     }
 
     @Test
+    fun legacyPaginationCannotLimitFutureFolderSync() {
+        dbOperation { db ->
+            db.update(
+                "folders",
+                contentValuesOf("visible_limit" to 25, "more_messages" to "true"),
+                "server_id = ?",
+                arrayOf(FOLDER_SERVER_ID),
+            )
+        }
+        val folder = LegacyMailBackendFolder(
+            messageStoreManager.getMessageStore(accountId), saveMessageDataCreator, FOLDER_SERVER_ID,
+        )
+
+        assertThat(folder.visibleLimit).isEqualTo(0)
+        assertThat(folder.getMoreMessages()).isEqualTo(BackendFolder.MoreMessages.UNKNOWN)
+        folder.setMoreMessages(BackendFolder.MoreMessages.FALSE)
+        assertThat(folder.getMoreMessages()).isEqualTo(BackendFolder.MoreMessages.FALSE)
+    }
+
+    @Test
     fun getMessageFlags_withFlagsColumnSetToNull_shouldBeTreatedAsEmpty() = runTest {
         createMessageInBackendFolder(MESSAGE_SERVER_ID)
         setFlagsColumnToNull()

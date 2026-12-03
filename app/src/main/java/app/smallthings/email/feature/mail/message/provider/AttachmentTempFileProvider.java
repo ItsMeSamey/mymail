@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.UUID;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BooleanSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -38,6 +39,9 @@ public class AttachmentTempFileProvider extends FileProvider {
     });
     private static String AUTHORITY;
 
+    public static File existingCacheDirectory(File cache) {
+        return new File(cache, CACHE_DIRECTORY);
+    }
 
     @Override
     public boolean onCreate() {
@@ -106,6 +110,11 @@ public class AttachmentTempFileProvider extends FileProvider {
 
     @WorkerThread
     public static boolean removeExpiredCopy(File cache, String id) {
+        return removeExpiredCopy(cache, id, () -> true);
+    }
+
+    @WorkerThread
+    public static boolean removeExpiredCopy(File cache, String id, BooleanSupplier stillAllowed) {
         Matcher token = EXPIRED_ID.matcher(id);
         if (!token.matches() || !copyLock.tryLock()) return false;
         try {
@@ -113,7 +122,8 @@ public class AttachmentTempFileProvider extends FileProvider {
             String name = "attachment-" + serial + ".pending";
             return cleanup.withChildren(cache, false, false, directory -> {
                 Path leaf = cache.toPath().getFileSystem().getPath(name);
-                if (!id.equals(expiredId(name, serial, TemporaryFileCleanup.attributes(directory, leaf)))) return false;
+                if (!id.equals(expiredId(name, serial, TemporaryFileCleanup.attributes(directory, leaf))) ||
+                        !stillAllowed.getAsBoolean()) return false;
                 directory.deleteFile(leaf);
                 return true;
             });

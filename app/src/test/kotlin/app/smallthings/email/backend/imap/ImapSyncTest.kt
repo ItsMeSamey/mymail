@@ -163,6 +163,17 @@ class ImapSyncTest {
     }
 
     @Test
+    fun `sync with no date window retains cached mail dated before the epoch`() = runTest {
+        addMessageToImapAndBackendFolder(uid = 23, date = "Wed, 31 Dec 1969 10:00:00 +0000")
+        addMessageToImapAndBackendFolder(uid = 42, date = DEFAULT_MESSAGE_DATE)
+
+        imapSync.sync(FOLDER_SERVER_ID, defaultSyncConfig.copy(earliestPollDate = null), syncListener)
+
+        assertThat(backendFolder.getMessageServerIds()).containsExactlyInAnyOrder("23", "42")
+        verify(syncListener, never()).syncRemovedMessage(FOLDER_SERVER_ID, "23")
+    }
+
+    @Test
     fun `sync with new messages on server should download messages`() = runTest {
         addMessageToImapFolder(uid = 9)
         addMessageToImapFolder(uid = 13)

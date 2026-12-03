@@ -23,7 +23,6 @@ import app.smallthings.email.core.android.account.AccountDefaultsProvider.Compan
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_SORT_TYPE
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_STRIP_SIGNATURE
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_SYNC_INTERVAL
-import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_VISIBLE_LIMIT
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.NO_OPENPGP_KEY
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.UNASSIGNED_ACCOUNT_NUMBER
 import app.smallthings.email.core.android.account.Expunge
@@ -81,7 +80,7 @@ class DefaultAccountDefaultsProviderTest {
         // assert
         assertThat(defaultedAccount.automaticCheckIntervalMinutes).isEqualTo(DEFAULT_SYNC_INTERVAL)
         assertThat(defaultedAccount.idleRefreshMinutes).isEqualTo(24)
-        assertThat(defaultedAccount.displayCount).isEqualTo(DEFAULT_VISIBLE_LIMIT)
+        assertThat(defaultedAccount.displayCount).isEqualTo(0)
         assertThat(defaultedAccount.accountNumber).isEqualTo(UNASSIGNED_ACCOUNT_NUMBER)
         assertThat(defaultedAccount.isNotifyNewMail).isTrue()
         assertThat(defaultedAccount.folderNotifyNewMailMode).isEqualTo(FolderMode.ALL)

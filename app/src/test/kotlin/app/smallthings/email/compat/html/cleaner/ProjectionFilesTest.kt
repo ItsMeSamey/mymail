@@ -96,6 +96,24 @@ class ProjectionFilesTest {
         assertThat(store.bytes()).isEqualTo(0L)
     }
 
+    @Test fun storageRemovalRejectsAReplacedRecordAndOnlyUnlinksTheReviewedFile() {
+        val store = open(bytes = 12288)
+        val address = key(1)
+        val other = key(2)
+        assertThat(store.put(address)).isTrue()
+        assertThat(store.put(other)).isTrue()
+        val file = File(temp.root, address.fileName)
+        val selected = checkNotNull(store.page(null, 10).single { it.id == address.fileName }.removalHandle)
+        val replacement = temp.newFile("replacement")
+        replacement.writeBytes(file.readBytes())
+        java.nio.file.Files.move(replacement.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        assertThat(store.removeEntry(selected)).isFalse()
+        val current = checkNotNull(store.page(null, 10).single { it.id == address.fileName }.removalHandle)
+        assertThat(store.removeEntry(current)).isTrue()
+        assertThat(file.exists()).isFalse()
+        assertThat(store.read(store.epoch, other)).isEqualTo(result)
+    }
+
     @Test fun persistedNamesRemainCompatibleAcrossIdentityBufferSizes() {
         val longIdentifier = "a🌊\uD800".repeat(1500)
         val names = listOf(

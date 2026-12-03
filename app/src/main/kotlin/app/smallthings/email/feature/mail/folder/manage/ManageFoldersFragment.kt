@@ -1,39 +1,34 @@
 package app.smallthings.email.legacy.ui.managefolders
 
-import android.animation.ValueAnimator
-import android.os.Build
 import android.os.Bundle
 import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
-import android.view.ViewGroup
 import androidx.activity.OnBackPressedCallback
 import androidx.core.view.MenuHost
 import androidx.core.view.MenuProvider
-import androidx.core.view.updatePadding
-import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.navigation.fragment.findNavController
+import androidx.preference.Preference
+import androidx.preference.PreferenceScreen
+import androidx.recyclerview.widget.ConcatAdapter
 import androidx.recyclerview.widget.RecyclerView
-import androidx.recyclerview.widget.SimpleItemAnimator
+import app.smallthings.email.legacy.ui.settings.account.AccountSettingsActivity
+import app.smallthings.email.legacy.ui.settings.account.AccountSettingsFragment
 import app.smallthings.email.compat.legacy.ui.folder.FolderIconProvider
 import app.smallthings.email.compat.legacy.ui.folder.FolderNameFormatter
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.legacy.controller.MessagingController
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.base.livedata.observeNotNull
 import app.smallthings.email.legacy.ui.base.toolbar.NativeSearchView
-import app.smallthings.email.legacy.ui.settings.addNativeSettingsEmptyState
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import org.koin.core.parameter.parametersOf
-import smallthingz.ui.text.view.ParagraphView
-import kotlin.math.roundToInt
 
-class ManageFoldersFragment : Fragment(R.layout.fragment_manage_folders) {
+class ManageFoldersFragment : AccountSettingsFragment() {
     private val viewModel: ManageFoldersViewModel by viewModel()
     private val folderNameFormatter: FolderNameFormatter by inject()
     private val messagingController: MessagingController by inject()
@@ -42,9 +37,7 @@ class ManageFoldersFragment : Fragment(R.layout.fragment_manage_folders) {
     private lateinit var accountId: AccountId
     private val folders by lazy { viewModel.getFolders(accountId) }
     private val folderListAdapter = FolderListAdapter { folder -> openFolderSettings(folder.folderId) }
-    private var folderList: RecyclerView? = null
     private var folderItems: List<FolderListItem>? = null
-    private var emptyState: ParagraphView? = null
     private var folderQuery = ""
     private var searchExpanded = false
     private var searchMenuItem: MenuItem? = null
@@ -64,21 +57,19 @@ class ManageFoldersFragment : Fragment(R.layout.fragment_manage_folders) {
         searchExpanded = savedInstanceState?.getBoolean(STATE_SEARCH_EXPANDED) ?: false
     }
 
+    override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
+        super.onCreatePreferences(savedInstanceState, PREFERENCE_FOLDERS)
+    }
+
+    override fun onCreateAdapter(preferenceScreen: PreferenceScreen): RecyclerView.Adapter<*> =
+        ConcatAdapter(
+            ConcatAdapter.Config.Builder().setStableIdMode(ConcatAdapter.Config.StableIdMode.ISOLATED_STABLE_IDS).build(),
+            super.onCreateAdapter(preferenceScreen),
+            folderListAdapter,
+        )
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        val ui = view.context.reverbUiEnvironment()
-        val topPadding = (ui.appearance.settingsSelectors.retentionSection.stackedGapDp * ui.textDensity.density)
-            .roundToInt()
-        emptyState = (view as ViewGroup).addNativeSettingsEmptyState()
-        folderList = view.findViewById<RecyclerView>(R.id.folderList).apply {
-            updatePadding(top = topPadding)
-            adapter = folderListAdapter
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ValueAnimator.areAnimatorsEnabled()) {
-                itemAnimator = null
-            } else {
-                (itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
-            }
-        }
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, searchBack)
 
         val menuHost: MenuHost = requireActivity()
@@ -124,15 +115,16 @@ class ManageFoldersFragment : Fragment(R.layout.fragment_manage_folders) {
 
     override fun onDestroyView() {
         clearSearchView()
-        folderList?.adapter = null
-        folderList = null
-        emptyState = null
         super.onDestroyView()
     }
 
     private fun openFolderSettings(folderId: Long) {
         val viewState = viewLifecycleOwnerLiveData.value?.lifecycle?.currentState
         if (viewState?.isAtLeast(Lifecycle.State.RESUMED) != true) return
+        if (activity is AccountSettingsActivity) {
+            startActivity(ManageFoldersActivity.folderSettingsIntent(requireContext(), accountId, folderId, singleFolder = true))
+            return
+        }
         val controller = findNavController()
         if (controller.currentDestination?.id != R.id.manageFoldersScreen) return
 
@@ -201,12 +193,13 @@ class ManageFoldersFragment : Fragment(R.layout.fragment_manage_folders) {
 
     private fun updateFolderList() {
         val items = folderItems ?: return
-        val status = emptyState ?: return
+        val status = findPreference<Preference>("folder_list_status") ?: return
+        findPreference<Preference>("folder_roles")?.isVisible = folderQuery.isBlank()
         folderListAdapter.submitFilteredFolders(items, folderQuery) { visibleRows ->
-            if (emptyState === status) {
+            if (view != null && findPreference<Preference>("folder_list_status") === status) {
                 val message = if (items.isEmpty()) R.string.folder_list_empty else R.string.folder_list_no_matches
-                status.setText(status.context.getString(message))
-                status.visibility = if (visibleRows.isEmpty()) View.VISIBLE else View.GONE
+                status.setTitle(message)
+                status.isVisible = visibleRows.isEmpty()
             }
         }
     }

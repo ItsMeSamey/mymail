@@ -126,7 +126,7 @@ internal class ImapSync(
             Log.v(TAG, "SYNC: Remote message count for folder %s is %d", folder, remoteMessageCount)
 
             val earliestDate = syncConfig.earliestPollDate
-            val earliestTimestamp = earliestDate?.time ?: 0L
+            val earliestTimestamp = earliestDate?.time
 
             var remoteStart = 1
             if (remoteMessageCount > 0) {
@@ -171,7 +171,9 @@ internal class ImapSync(
                     }
 
                     val localMessageTimestamp = localUidMap!![thisMess.uid]
-                    if (localMessageTimestamp == null || localMessageTimestamp >= earliestTimestamp) {
+                    if (earliestTimestamp == null || localMessageTimestamp == null ||
+                        localMessageTimestamp >= earliestTimestamp
+                    ) {
                         remoteMessages.add(thisMess)
                         remoteUidMap[thisMess.uid] = thisMess
                     }

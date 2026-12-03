@@ -14,6 +14,7 @@ import java.util.Calendar
 import java.util.Locale
 import net.thunderbird.components.core.outcome.fold
 import app.smallthings.email.core.android.account.LegacyAccount
+import app.smallthings.email.core.android.account.FixedAccountSettings
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.preference.storage.StorageProvider
 import app.smallthings.email.feature.account.AccountIdFactory
@@ -215,23 +216,11 @@ class SettingsExporter(
 
         // Write account settings
         serializer.startTag(null, SETTINGS_ELEMENT)
-        for ((key, value) in prefs) {
-            val valueString = value.toString()
-            val comps = key.split(".", limit = 2)
-
-            if (comps.size < 2) {
-                // Skip global settings
-                continue
-            }
-
-            val keyUuid = comps[0]
-            val keyPart = comps[1]
-
-            if (keyUuid != accountUuid) {
-                // Setting doesn't belong to the account we're currently writing.
-                continue
-            }
-
+        val prefix = "$accountUuid."
+        val accountPreferences = prefs.filterKeys { it.startsWith(prefix) }.mapKeys { (key) ->
+            key.substring(prefix.length)
+        }
+        for ((keyPart, value) in (accountPreferences + FixedAccountSettings.storageValues).toSortedMap()) {
             val indexOfLastDot = keyPart.lastIndexOf(".")
             val hasThirdPart = indexOfLastDot != -1 && indexOfLastDot < keyPart.length - 1
             if (hasThirdPart) {
@@ -253,7 +242,7 @@ class SettingsExporter(
             }
 
             if (keyPart !in FOLDER_NAME_KEYS) {
-                writeAccountSettingIfValid(serializer, keyPart, valueString, account)
+                writeAccountSettingIfValid(serializer, keyPart, value.toString(), account)
             }
         }
 

@@ -109,7 +109,7 @@ internal class Pop3Sync(
             Log.v(TAG, "SYNC: Remote message count for folder %s is %d", folder, remoteMessageCount)
 
             val earliestDate = syncConfig.earliestPollDate
-            val earliestTimestamp = if (earliestDate != null) earliestDate.time else 0L
+            val earliestTimestamp = earliestDate?.time
 
             /* Message numbers start at 1. */
             var remoteStart = 1
@@ -143,7 +143,9 @@ internal class Pop3Sync(
                     )
 
                     val localMessageTimestamp = localUidMap[thisMess.uid]
-                    if (localMessageTimestamp == null || localMessageTimestamp >= earliestTimestamp) {
+                    if (earliestTimestamp == null || localMessageTimestamp == null ||
+                        localMessageTimestamp >= earliestTimestamp
+                    ) {
                         remoteMessages.add(thisMess)
                         remoteUidMap[thisMess.uid] = thisMess
                     }

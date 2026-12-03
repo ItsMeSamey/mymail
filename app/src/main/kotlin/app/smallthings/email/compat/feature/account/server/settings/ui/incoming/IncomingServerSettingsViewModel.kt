@@ -1,5 +1,6 @@
 package app.smallthings.email.compat.feature.account.server.settings.ui.incoming
 
+import app.smallthings.email.compat.feature.account.server.settings.ui.common.ServerSettingsLoadState
 import app.smallthings.email.compat.feature.account.common.domain.AccountDomainContract
 import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.clientIdPresetKey
 import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.clientIdOauthClientId
@@ -27,6 +28,7 @@ open class IncomingServerSettingsViewModel(
     @Suppress("CyclomaticComplexMethod")
     override fun event(event: Event) {
         when (event) {
+            Event.RetryLoadAccountState -> if (state.value.loadState == ServerSettingsLoadState.Failed) loadAccountState()
             Event.LoadAccountState -> handleOneTimeEvent(event, ::loadAccountState)
 
             is Event.ProtocolTypeChanged -> updateProtocolType(event.protocolType)
@@ -88,7 +90,7 @@ open class IncomingServerSettingsViewModel(
                 it.copy(imapClientIdOauthRedirectUri = it.imapClientIdOauthRedirectUri.updateValue(event.redirectUri))
             }
 
-            Event.OnNextClicked -> onNext()
+            Event.OnNextClicked -> if (state.value.loadState == ServerSettingsLoadState.Ready) onNext()
 
             Event.OnBackClicked -> onBack()
         }

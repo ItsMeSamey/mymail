@@ -14,6 +14,18 @@ import kotlinx.coroutines.CancellationException
 internal data class PackageBytes(val code: Long, val data: Long, val cache: Long)
 
 internal class PackageStorageUsage(private val context: Context) {
+    fun readInstallVolume(): PackageBytes? = try {
+        val manager = requireNotNull(context.getSystemService(StorageStatsManager::class.java))
+        val volume = context.applicationInfo.storageUuid ?: StorageManager.UUID_DEFAULT
+        val stats = manager.queryStatsForPackage(volume, context.packageName, Process.myUserHandle())
+        require(stats.appBytes >= 0 && stats.dataBytes >= 0 && stats.cacheBytes in 0..stats.dataBytes)
+        PackageBytes(stats.appBytes, stats.dataBytes, stats.cacheBytes)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+
     fun read(): PackageBytes? = try {
         val storage = requireNotNull(context.getSystemService(StorageManager::class.java))
         val statistics = requireNotNull(context.getSystemService(StorageStatsManager::class.java))

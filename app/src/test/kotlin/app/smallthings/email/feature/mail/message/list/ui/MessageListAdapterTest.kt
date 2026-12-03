@@ -2,6 +2,7 @@ package app.smallthings.email.legacy.ui.messagelist
 
 import android.content.Context
 import android.graphics.Bitmap
+import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
@@ -1503,56 +1504,57 @@ class MessageListAdapterTest : RobolectricTest() {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun lightSelectedReadRowPaintsADistinctBackgroundAndRestoresTheReadTint() {
+    fun lightSelectedUnreadRowPaintsADistinctBackgroundAndRestoresTheUnreadTint() {
         val rowContext = ContextThemeWrapper(activity, ThemeR.style.Theme2_Main_Light)
         assertFalse(rowContext.nativeThemeIsDark())
         val colors = rowContext.nativeColorScheme()
-        val read = createMessageListItem(uniqueId = 8, messageUid = "read", isRead = true)
+        val unread = createMessageListItem(uniqueId = 8, messageUid = "unread", isRead = false)
         val adapter = createAdapter(backGroundAsReadIndicator = true, showContactPicture = false)
-        adapter.replaceRows(MessageListViewItem.Message(read))
+        adapter.replaceRows(MessageListViewItem.Message(unread))
         val holder = adapter.onCreateViewHolder(LinearLayout(rowContext), 0)
         adapter.onBindViewHolder(holder, 0)
         val row = (holder.itemView as ViewGroup).getChildAt(0) as NativeMessageItemView
         assertFalse(row.context.nativeThemeIsDark())
         val ripple = row.background as RippleDrawable
-        val initialRead = messageListBackgroundPixels(ripple)
+        val initialUnread = messageListBackgroundPixels(ripple)
 
-        adapter.selectMessage(read)
+        adapter.selectMessage(unread)
         adapter.onBindViewHolder(holder, 0)
         val selected = messageListBackgroundPixels(row.background)
         assertTrue(row.isSelected)
         assertSame(ripple, row.background)
-        assertTrue("Selection must have a different persistent background from a read row",
-            !initialRead.contentEquals(selected))
+        assertTrue("Selection must have a different persistent background from an unread row",
+            !initialUnread.contentEquals(selected))
         awaitMessageListGrain()
         val grainedSelection = messageListBackgroundPixels(row.background)
         assertTrue("Light selection must remain opaque and show grain", grainedSelection.all { Color.alpha(it) == 255 } &&
             grainedSelection.any { it != grainedSelection.first() })
 
-        adapter.deselectMessage(read)
+        adapter.deselectMessage(unread)
         adapter.onBindViewHolder(holder, 0)
         assertFalse(row.isSelected)
         assertSame(ripple, row.background)
-        val grainedRead = messageListBackgroundPixels(row.background)
-        assertGrainedMessageListFill("Light read tint", grainedRead, colors.surfaceContainerHigh)
-        assertTrue("Selection must differ even after both states have drawn grain", !grainedRead.contentEquals(grainedSelection))
-        adapter.selectMessage(read)
+        val grainedUnread = messageListBackgroundPixels(row.background)
+        assertGrainedMessageListFill("Light unread tint", grainedUnread, colors.surfaceContainerHigh)
+        assertTrue("Selection must differ even after both states have drawn grain", !grainedUnread.contentEquals(grainedSelection))
+        adapter.selectMessage(unread)
         adapter.onBindViewHolder(holder, 0)
-        adapter.deselectMessage(read)
+        adapter.deselectMessage(unread)
         adapter.onBindViewHolder(holder, 0)
-        assertTrue("Deselection must restore the exact read tint and grain",
-            grainedRead.contentEquals(messageListBackgroundPixels(row.background)))
+        assertTrue("Deselection must restore the exact unread tint and grain",
+            grainedUnread.contentEquals(messageListBackgroundPixels(row.background)))
     }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun unreadRowsRevealThePageWithoutLeavingGrainFromARecycledReadRow() {
-        val read = createMessageListItem(uniqueId = 8, messageUid = "read", isRead = true)
-        val unread = createMessageListItem(uniqueId = 9, messageUid = "unread")
+    fun readRowsRevealThePageWithoutLeavingGrainFromARecycledUnreadRow() {
+        val unread = createMessageListItem(uniqueId = 9, messageUid = "unread", displayName = "Morgan Lee",
+            subject = "Meeting notes", previewText = "Here are the notes from today.")
+        val read = unread.copy(uniqueId = 8, messageUid = "read", isRead = true)
         for ((theme, dark) in listOf(ThemeR.style.Theme2_Main_Light to false, ThemeR.style.Theme2_Main_Dark to true)) {
             val rowContext = ContextThemeWrapper(activity, theme)
-            val adapter = createAdapter(backGroundAsReadIndicator = true, showContactPicture = false)
-            adapter.replaceRows(MessageListViewItem.Message(read), MessageListViewItem.Message(unread))
+            val adapter = createAdapter(backGroundAsReadIndicator = dark, showContactPicture = false)
+            adapter.replaceRows(MessageListViewItem.Message(unread), MessageListViewItem.Message(read))
             val holder = adapter.onCreateViewHolder(LinearLayout(rowContext), 0)
             adapter.onBindViewHolder(holder, 0)
             val row = (holder.itemView as ViewGroup).getChildAt(0) as NativeMessageItemView
@@ -1561,20 +1563,42 @@ class MessageListAdapterTest : RobolectricTest() {
             val colors = row.context.nativeColorScheme()
             adapter.onBindViewHolder(holder, 1)
             assertSame(ripple, row.background)
-            assertTrue("Unread row must expose the page and leave no stale grain in dark=$dark",
+            assertTrue("Read row must expose the page and leave no stale grain in dark=$dark",
                 messageListBackgroundPixels(row.background).all { it == Color.TRANSPARENT })
 
             awaitMessageListGrain()
             adapter.onBindViewHolder(holder, 0)
-            val firstRead = messageListBackgroundPixels(row.background)
-            assertGrainedMessageListFill("Read tint in dark=$dark", firstRead, colors.surfaceContainerHigh)
+            val firstUnread = messageListBackgroundPixels(row.background)
+            assertGrainedMessageListFill("Unread tint in dark=$dark", firstUnread, colors.surfaceContainerHigh)
             adapter.onBindViewHolder(holder, 1)
-            assertTrue("Unread must stay transparent after a grained read row in dark=$dark",
+            assertTrue("Read must stay transparent after a grained unread row in dark=$dark",
                 messageListBackgroundPixels(row.background).all { it == Color.TRANSPARENT })
+            val directory = System.getProperty("mail.row.captureDir")
+            if (directory != null) {
+                val pair = LinearLayout(rowContext).apply { orientation = LinearLayout.VERTICAL }
+                val unreadHolder = adapter.onCreateViewHolder(pair, 0)
+                adapter.onBindViewHolder(unreadHolder, 0)
+                pair.addView(unreadHolder.itemView)
+                pair.addView(holder.itemView)
+                val ui = rowContext.reverbUiEnvironment()
+                pair.background = ui.appearance.backdrops.pageBackground(ui.colors)
+                val width = (360 * pair.resources.displayMetrics.density).toInt()
+                pair.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
+                pair.layout(0, 0, width, pair.measuredHeight)
+                val bitmap = Bitmap.createBitmap(width, pair.height, Bitmap.Config.ARGB_8888)
+                try {
+                    pair.draw(Canvas(bitmap))
+                    val path = java.io.File(directory, if (dark) "unread-read-dark.png" else "unread-read-light.png")
+                    path.parentFile?.mkdirs()
+                    path.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+                } finally {
+                    bitmap.recycle()
+                }
+            }
             adapter.onBindViewHolder(holder, 0)
             assertSame(ripple, row.background)
-            assertTrue("Rebinding the read row must restore its original grain and tint",
-                firstRead.contentEquals(messageListBackgroundPixels(row.background)))
+            assertTrue("Rebinding the unread row must restore its original grain and tint",
+                firstUnread.contentEquals(messageListBackgroundPixels(row.background)))
         }
     }
 

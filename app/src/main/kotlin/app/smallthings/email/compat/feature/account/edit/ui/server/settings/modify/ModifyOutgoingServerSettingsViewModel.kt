@@ -1,5 +1,7 @@
 package app.smallthings.email.compat.feature.account.edit.ui.server.settings.modify
 
+import app.smallthings.email.compat.feature.account.server.settings.ui.common.ServerSettingsLoadState
+import kotlinx.coroutines.CancellationException
 import androidx.lifecycle.viewModelScope
 import app.smallthings.email.compat.feature.account.common.domain.AccountDomainContract
 import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
@@ -20,14 +22,18 @@ class ModifyOutgoingServerSettingsViewModel(
     mode = InteractionMode.Edit,
     validator = validator,
     accountStateRepository = accountStateRepository,
-    initialState = initialState,
+    initialState = initialState.copy(loadState = ServerSettingsLoadState.Loading),
 ) {
     override fun loadAccountState() {
+        updateState { it.copy(loadState = ServerSettingsLoadState.Loading) }
         viewModelScope.launch {
-            val state = accountStateLoader.execute(accountId)
-
-            updateState {
-                state.toOutgoingServerSettingsState()
+            try {
+                val account = accountStateLoader.execute(accountId)
+                updateState { account.toOutgoingServerSettingsState() }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                updateState { it.copy(loadState = ServerSettingsLoadState.Failed) }
             }
         }
     }

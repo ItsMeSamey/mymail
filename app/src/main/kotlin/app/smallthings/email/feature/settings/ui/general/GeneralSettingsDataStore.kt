@@ -44,7 +44,6 @@ class GeneralSettingsDataStore(
             "messagelist_sender_above_subject" -> inboxSettings.isMessageListSenderAboveSubject
             "messagelist_show_contact_name" -> messageListSettings.isShowContactName
             "messagelist_show_contact_picture" -> messageListSettings.isShowContactPicture
-            "messagelist_background_as_unread_indicator" -> messageListSettings.isUseBackgroundAsUnreadIndicator
             "threaded_view" -> inboxSettings.isThreadedViewEnabled
             "messageview_autofit_width" -> visualSettings.isAutoFitWidth
             "privacy_incognito_keyboard" -> privacySettings.isIncognitoKeyboardEnabled
@@ -63,10 +62,6 @@ class GeneralSettingsDataStore(
 
             "messagelist_show_contact_name" -> setIsShowContactName(isShowContactName = value)
             "messagelist_show_contact_picture" -> setIsShowContactPicture(isShowContactPicture = value)
-
-            "messagelist_background_as_unread_indicator" -> setIsUseBackgroundAsUnreadIndicator(
-                isUseBackgroundAsUnreadIndicator = value,
-            )
 
             "threaded_view" -> setIsThreadedViewEnabled(isThreadedViewEnabled = value)
             "messageview_autofit_width" -> setIsAutoFitWidth(isAutoFitWidth = value)
@@ -346,22 +341,6 @@ class GeneralSettingsDataStore(
                     visualSettings = displaySettings.visualSettings.copy(
                         messageListSettings = displaySettings.visualSettings.messageListSettings.copy(
                             isShowContactPicture = isShowContactPicture,
-                        ),
-                    ),
-                ),
-            )
-        }
-    }
-
-    private fun setIsUseBackgroundAsUnreadIndicator(isUseBackgroundAsUnreadIndicator: Boolean) {
-        skipSaveSettings = true
-        generalSettingsManager.update { settings ->
-            val displaySettings = settings.display
-            settings.copy(
-                display = displaySettings.copy(
-                    visualSettings = displaySettings.visualSettings.copy(
-                        messageListSettings = displaySettings.visualSettings.messageListSettings.copy(
-                            isUseBackgroundAsUnreadIndicator = isUseBackgroundAsUnreadIndicator,
                         ),
                     ),
                 ),

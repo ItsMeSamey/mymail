@@ -14,19 +14,9 @@
         android:title="@string/global_preferences"
         >
 
-        <app.smallthings.email.legacy.ui.settings.general.LanguagePreference
-            android:dialogTitle="@string/settings_language_label"
-            android:entries="@array/language_entries"
-            android:entryValues="@array/language_values"
-            android:key="language"
-            app:useSimpleSummaryProvider="true"
-            android:title="@string/settings_language_label"
-            />
-
         <PreferenceScreen
             android:layout="@layout/preference_reverb"
             android:key="font_size"
-            android:summary="@string/font_size_settings_description"
             android:title="@string/font_size_settings_title"
             />
 
@@ -84,12 +74,6 @@
             android:key="messagelist_show_contact_picture"
             android:summary="@string/global_settings_show_contact_picture_summary"
             android:title="@string/global_settings_show_contact_picture_label"
-            />
-
-        <app.smallthings.email.legacy.ui.settings.general.ReverbCheckBoxPreference
-            android:key="messagelist_background_as_unread_indicator"
-            android:summary="@string/global_settings_background_as_unread_indicator_summary"
-            android:title="@string/global_settings_background_as_unread_indicator_label"
             />
 
         <app.smallthings.email.legacy.ui.settings.general.ReverbCheckBoxPreference

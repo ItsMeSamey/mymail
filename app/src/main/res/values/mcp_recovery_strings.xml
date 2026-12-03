@@ -9,5 +9,4 @@
     <string name="mcp_recovery_datetime">%1$s · %2$s</string>
     <string name="mcp_recovery_warning">This may already have completed. Check the result before trying again.</string>
     <string name="mcp_allow_new_attempt">Allow new attempt</string>
-    <string name="mcp_forget">Forget</string>
 </resources>

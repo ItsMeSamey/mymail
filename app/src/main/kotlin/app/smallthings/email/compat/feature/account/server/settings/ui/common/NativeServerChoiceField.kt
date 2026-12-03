@@ -97,6 +97,7 @@ internal class NativeServerChoiceField<T>(
         val inlinePair = enabled && showInline && currentOptions.size == 2
         val popupOptions = if (visible && !showInline) currentOptions else emptyList()
         dropdown.bind(DropdownContent(label, selected(), popupOptions, display))
+        dropdown.view.visibility = if (showInline) GONE else VISIBLE
         rowGroup.visibility = if (showInline) VISIBLE else GONE
         ui.appearance.groupSurfaces.settingsGroup.bind(rowGroup, ui.colors)
         row.applyPalette(ui.colors.settingsControls)

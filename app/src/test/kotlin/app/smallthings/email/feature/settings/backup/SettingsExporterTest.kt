@@ -198,11 +198,14 @@ class SettingsExporterTest : LegacyMailRobolectricTest() {
     }
 
     @Test
-    fun exportPreferences_writesTrueForLegacyMarkReadOnViewAndPreservesMarkReadOnDelete() = runTest {
+    fun exportPreferences_writesEffectiveFixedAccountValuesWithoutChangingStoredPreferences() = runTest {
         val id = saveAccount(avatarType = AvatarTypeDto.MONOGRAM)
         storageProvider.createStorageEditor()
             .putString("$id.markMessageAsReadOnView", "false")
             .putString("$id.markMessageAsReadOnDelete", "false")
+            .putString("$id.idleRefreshMinutes", "6")
+            .putString("$id.displayCount", "25")
+            .putString("$id.automaticCheckIntervalMinutes", "30")
             .commit()
 
         val document = exportPreferences(false, setOf(id))
@@ -210,7 +213,12 @@ class SettingsExporterTest : LegacyMailRobolectricTest() {
             .getChildren("value").associate { it.getAttributeValue("key") to it.text }
 
         assertThat(values["markMessageAsReadOnView"]).isEqualTo("true")
-        assertThat(values["markMessageAsReadOnDelete"]).isEqualTo("false")
+        assertThat(values["markMessageAsReadOnDelete"]).isEqualTo("true")
+        assertThat(values["idleRefreshMinutes"]).isEqualTo("24")
+        assertThat(values["displayCount"]).isEqualTo("0")
+        assertThat(values["automaticCheckIntervalMinutes"]).isEqualTo("30")
+        assertThat(storageProvider.storage.getStringOrNull("$id.markMessageAsReadOnDelete")).isEqualTo("false")
+        assertThat(storageProvider.storage.getStringOrNull("$id.idleRefreshMinutes")).isEqualTo("6")
     }
 
     @Test

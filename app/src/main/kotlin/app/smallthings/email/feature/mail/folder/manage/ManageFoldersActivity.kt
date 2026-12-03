@@ -20,7 +20,7 @@ class ManageFoldersActivity : BaseActivity() {
         val accountUuid = intent.getStringExtra(EXTRA_ACCOUNT) ?: error("Missing Intent extra '$EXTRA_ACCOUNT'")
 
         initializeNavController(accountUuid)
-        if (savedInstanceState == null && intent.hasExtra(FolderSettingsFragment.EXTRA_FOLDER_ID)) {
+        if (!intent.getBooleanExtra(EXTRA_SINGLE_FOLDER, false) && savedInstanceState == null && intent.hasExtra(FolderSettingsFragment.EXTRA_FOLDER_ID)) {
             val folderId = intent.getLongExtra(FolderSettingsFragment.EXTRA_FOLDER_ID, 0)
             if (folderId > 0) navController.openFolderSettings(accountUuid, folderId)
         }
@@ -32,7 +32,13 @@ class ManageFoldersActivity : BaseActivity() {
         val fragmentArguments = Bundle().apply {
             putString(ManageFoldersFragment.EXTRA_ACCOUNT, accountUuid)
         }
-        navController.setGraph(R.navigation.navigation_manage_folders, fragmentArguments)
+        val graph = navController.navInflater.inflate(R.navigation.navigation_manage_folders)
+        if (intent.getBooleanExtra(EXTRA_SINGLE_FOLDER, false)) {
+            graph.setStartDestination(R.id.folderSettingsScreen)
+            fragmentArguments.putLong(FolderSettingsFragment.EXTRA_FOLDER_ID,
+                intent.getLongExtra(FolderSettingsFragment.EXTRA_FOLDER_ID, 0))
+        }
+        navController.setGraph(graph, fragmentArguments)
 
         bindNativeActionBarToNavigation(navController)
     }
@@ -49,10 +55,13 @@ class ManageFoldersActivity : BaseActivity() {
     companion object {
         private const val EXTRA_ACCOUNT = "account"
 
-        fun folderSettingsIntent(context: Context, accountId: AccountId, folderId: Long): Intent =
+        private const val EXTRA_SINGLE_FOLDER = "singleFolder"
+
+        fun folderSettingsIntent(context: Context, accountId: AccountId, folderId: Long, singleFolder: Boolean = false): Intent =
             Intent(context, ManageFoldersActivity::class.java)
                 .putExtra(EXTRA_ACCOUNT, accountId.toString())
                 .putExtra(FolderSettingsFragment.EXTRA_FOLDER_ID, folderId)
+                .putExtra(EXTRA_SINGLE_FOLDER, singleFolder)
 
         @JvmStatic
         fun launch(activity: Activity, accountId: AccountId) {

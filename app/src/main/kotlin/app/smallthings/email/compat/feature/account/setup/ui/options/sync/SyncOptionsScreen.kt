@@ -5,7 +5,6 @@ import android.view.View
 import androidx.lifecycle.LifecycleOwner
 import app.smallthings.email.android.R
 import app.smallthings.email.compat.feature.account.setup.domain.entity.EmailCheckFrequency
-import app.smallthings.email.compat.feature.account.setup.domain.entity.EmailDisplayCount
 import app.smallthings.email.compat.feature.account.setup.ui.NativeSetupScreen
 import app.smallthings.email.compat.feature.account.setup.ui.observeSetup
 import app.smallthings.email.compat.feature.account.setup.ui.setupBack
@@ -34,10 +33,6 @@ internal fun SyncOptionsScreen(
         initial.checkFrequency, EmailCheckFrequency.all(), { it.toResourceString(context.resources) }) {
         viewModel.event(Event.OnCheckFrequencyChanged(it))
     }
-    val displayCount = screen.choice(context.getString(R.string.account_setup_options_email_display_count_label),
-        initial.messageDisplayCount, EmailDisplayCount.all(), { it.toResourceString(context.resources) }) {
-        viewModel.event(Event.OnMessageDisplayCountChanged(it))
-    }
     val notificationToggle = NativeToggleRow(
         context,
         screen.label(context.getString(R.string.account_setup_options_show_notifications_label)),
@@ -64,7 +59,6 @@ internal fun SyncOptionsScreen(
         }
     }, render = {
         frequency.bind(it.checkFrequency)
-        displayCount.bind(it.messageDisplayCount)
         val environment = screen.environment
         notificationToggle.bindToggle(it.showNotification, true,
             environment.colors, environment.textDensity.density)

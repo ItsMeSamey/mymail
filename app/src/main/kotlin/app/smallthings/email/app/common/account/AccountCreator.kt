@@ -119,7 +119,6 @@ internal class AccountCreator(
             oAuthState = account.authorizationState,
             isNotifyNewMail = account.options.showNotification,
             automaticCheckIntervalMinutes = account.options.checkFrequencyInMinutes,
-            displayCount = account.options.messageDisplayCount,
         ).setIncomingServerSettings(account.incomingServerSettings)
     }
 

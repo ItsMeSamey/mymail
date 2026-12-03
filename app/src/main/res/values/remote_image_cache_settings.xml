@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="email_storage_preferences">Storage</string>
-    <string name="email_storage_usage">Mail storage usage</string>
     <string name="email_storage_mail_database">Mail databases</string>
     <string name="email_storage_attachments">Downloaded attachments</string>
     <string name="email_storage_remote_images">Remote image cache</string>

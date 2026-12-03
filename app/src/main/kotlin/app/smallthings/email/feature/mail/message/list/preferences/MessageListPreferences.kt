@@ -20,7 +20,7 @@ import app.smallthings.email.core.preference.display.visualSettings.message.list
  * @property excerptLines The number of lines to show for a message excerpt.
  * @property dateTimeFormat The format for displaying the date and time of messages.
  * @property actionRequiringUserConfirmation A set of actions that require a confirmation dialog before execution.
- * @property colorizeBackgroundWhenRead Whether to colorize the background of read messages.
+ * @property colorizeBackgroundWhenRead Legacy constructor value retained for callers. Unread rows use the shared card surface.
  */
 data class MessageListPreferences(
     val density: UiDensity,

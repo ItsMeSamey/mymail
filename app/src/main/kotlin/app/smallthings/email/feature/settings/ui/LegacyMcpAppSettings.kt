@@ -2,6 +2,7 @@ package app.smallthings.email.legacy.ui.settings
 
 import android.content.res.Resources
 import androidx.preference.PreferenceDataStore
+import app.smallthings.email.core.android.account.FixedAccountSettings
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.core.preference.network.NETWORK_SETTINGS_REMOTE_IMAGE_CACHE_SIZES_MIB
@@ -34,8 +35,10 @@ internal class LegacyMcpAppSettings(
         if (accountId != null) account(accountId)
         val definition = when (val field = field(accountId, key)) {
             Setting.FixedOn -> McpSettingDefinition(Kind.BOOLEAN, writable = false, choices = listOf("true"))
+            is Setting.Fixed -> McpSettingDefinition(field.kind, writable = false, choices = listOf(field.value))
+            Setting.ReadOnlyToggle -> McpSettingDefinition(Kind.BOOLEAN, writable = false)
             Setting.Toggle -> McpSettingDefinition(Kind.BOOLEAN, writable = true)
-            is Setting.Choice -> McpSettingDefinition(Kind.CHOICE, writable = true, choices = choices(field))
+            is Setting.Choice -> McpSettingDefinition(Kind.CHOICE, writable = field.writable, choices = choices(field))
             is Setting.Integer -> McpSettingDefinition(Kind.INTEGER, writable = true, range = field.range)
             is Setting.Text -> McpSettingDefinition(Kind.TEXT, writable = true, maxLength = field.maxLength)
             is Setting.MultiChoice -> McpSettingDefinition(
@@ -59,7 +62,8 @@ internal class LegacyMcpAppSettings(
     private fun readValue(store: PreferenceDataStore, key: String, field: Setting): String =
         when (field) {
             Setting.FixedOn -> "true"
-            Setting.Toggle -> store.getBoolean(key, false).toString()
+            is Setting.Fixed -> field.value
+            Setting.Toggle, Setting.ReadOnlyToggle -> store.getBoolean(key, false).toString()
             is Setting.Integer -> store.getInt(key, 0).toString()
             is Setting.MultiChoice -> store.getStringSet(key, emptySet()).orEmpty().sorted().joinToString(",")
             else -> checkNotNull(store.getString(key, null))
@@ -70,8 +74,12 @@ internal class LegacyMcpAppSettings(
         if (field == Setting.FixedOn && value != "true") throw McpSettingException(Reason.FIXED_SETTING)
         val valid = when (field) {
             Setting.FixedOn -> true
+            is Setting.Fixed, Setting.ReadOnlyToggle -> throw McpSettingException(Reason.FIXED_SETTING)
             Setting.Toggle -> value == "true" || value == "false"
-            is Setting.Choice -> value in choices(field)
+            is Setting.Choice -> {
+                if (!field.writable) throw McpSettingException(Reason.FIXED_SETTING)
+                value in choices(field)
+            }
             is Setting.Integer -> value.toIntOrNull()?.let { it in field.range } == true
             is Setting.MultiChoice -> {
                 val choices = resources.getStringArray(field.array)
@@ -86,6 +94,7 @@ internal class LegacyMcpAppSettings(
             val store = store(accountId)
             when (field) {
                 Setting.FixedOn -> Unit
+                is Setting.Fixed, Setting.ReadOnlyToggle -> error("Read-only setting reached commit")
                 Setting.Toggle -> store.putBoolean(key, value.toBooleanStrict())
                 is Setting.Integer -> store.putInt(key, value.toInt())
                 is Setting.MultiChoice -> store.putStringSet(key, parseSelection(value).toMutableSet())
@@ -121,10 +130,14 @@ internal class LegacyMcpAppSettings(
 
 private sealed interface Setting {
     data object FixedOn : Setting
+    data class Fixed(val kind: Kind, val value: String) : Setting
+    data object ReadOnlyToggle : Setting
     data object Toggle : Setting
     sealed interface Choice : Setting {
+        val writable: Boolean get() = true
+
         data object Language : Choice
-        data class Resource(val array: Int) : Choice
+        data class Resource(val array: Int, override val writable: Boolean = true) : Choice
         data class Values(val values: List<String>) : Choice
     }
     data class Text(val maxLength: Int) : Setting
@@ -132,7 +145,7 @@ private sealed interface Setting {
     data class MultiChoice(val array: Int) : Setting
 }
 
-private val generalSettings = StorageLimitKey.entries.associate { key ->
+private val generalSettings = StorageLimitKey.entries.filterNot { it == StorageLimitKey.EXPIRED_PREVIEWS }.associate { key ->
     key.key to Setting.Choice.Values(StorageLimits.CHOICES_MIB.map(Int::toString))
 } + mapOf(
     NetworkSettingKey.RemoteImageCacheSizeMiB.value to Setting.Choice.Values(
@@ -144,7 +157,6 @@ private val generalSettings = StorageLimitKey.entries.associate { key ->
     "messagelist_show_contact_name" to Setting.Toggle,
     "messagelist_show_contact_picture" to Setting.Toggle,
     "messagelist_colorize_missing_contact_pictures" to Setting.FixedOn,
-    "messagelist_background_as_unread_indicator" to Setting.Toggle,
     "threaded_view" to Setting.Toggle,
     "messageview_autofit_width" to Setting.Toggle,
     "privacy_incognito_keyboard" to Setting.Toggle,
@@ -173,40 +185,43 @@ private val generalSettings = StorageLimitKey.entries.associate { key ->
     READER_REPLY_FORWARD_MODE_PREFERENCE to Setting.Choice.Resource(R.array.reader_reply_forward_mode_values),
 )
 
+private fun fixed(kind: Kind, storedKey: String) =
+    Setting.Fixed(kind, FixedAccountSettings.storageValues.getValue(storedKey))
+
 private val accountSettings = mapOf(
     "mark_message_as_read_on_view" to Setting.FixedOn,
-    "mark_message_as_read_on_delete" to Setting.Toggle,
-    "account_sync_remote_deletetions" to Setting.Toggle,
-    "always_show_cc_bcc" to Setting.Toggle,
-    "message_read_receipt" to Setting.Toggle,
-    "default_quoted_text_shown" to Setting.Toggle,
-    "strip_signature" to Setting.Toggle,
+    "mark_message_as_read_on_delete" to fixed(Kind.BOOLEAN, "markMessageAsReadOnDelete"),
+    "account_sync_remote_deletetions" to Setting.ReadOnlyToggle,
+    "always_show_cc_bcc" to fixed(Kind.BOOLEAN, "alwaysShowCcBcc"),
+    "message_read_receipt" to fixed(Kind.BOOLEAN, "messageReadReceipt"),
+    "default_quoted_text_shown" to fixed(Kind.BOOLEAN, "defaultQuotedTextShown"),
+    "strip_signature" to fixed(Kind.BOOLEAN, "stripSignature"),
     "account_notify" to Setting.Toggle,
     "account_notify_self" to Setting.Toggle,
-    "account_notify_contacts_mail_only" to Setting.Toggle,
-    "account_notify_sync" to Setting.Toggle,
+    "account_notify_contacts_mail_only" to fixed(Kind.BOOLEAN, "notifyContactsMailOnly"),
+    "account_notify_sync" to fixed(Kind.BOOLEAN, "notifyMailCheck"),
     "openpgp_hide_sign_only" to Setting.Toggle,
     "openpgp_encrypt_subject" to Setting.Toggle,
     "openpgp_encrypt_all_drafts" to Setting.Toggle,
     "autocrypt_prefer_encrypt" to Setting.Toggle,
-    "upload_sent_messages" to Setting.Toggle,
-    "ignore_chat_messages" to Setting.Toggle,
+    "upload_sent_messages" to Setting.ReadOnlyToggle,
+    "ignore_chat_messages" to fixed(Kind.BOOLEAN, "ignoreChatMessages"),
     "subscribed_folders_only" to Setting.Toggle,
     "account_hide_mail_client" to Setting.Toggle,
     "account_hide_timezone" to Setting.Toggle,
     "show_pictures_enum" to Setting.Choice.Resource(R.array.show_pictures_values),
-    "account_display_count" to Setting.Choice.Resource(R.array.display_count_values),
-    "account_message_age" to Setting.Choice.Resource(R.array.message_age_values),
-    "account_autodownload_size" to Setting.Choice.Resource(R.array.autodownload_message_size_values),
+    "account_display_count" to fixed(Kind.CHOICE, "displayCount"),
+    "account_message_age" to fixed(Kind.CHOICE, "maximumPolledMessageAge"),
+    "account_autodownload_size" to fixed(Kind.CHOICE, "maximumAutoDownloadMessageSize"),
     "account_check_frequency" to Setting.Choice.Resource(R.array.check_frequency_values),
-    "delete_policy" to Setting.Choice.Resource(R.array.delete_policy_values),
+    "delete_policy" to Setting.Fixed(Kind.CHOICE, FixedAccountSettings.DELETE_POLICY.name),
     "expunge_policy" to Setting.Choice.Resource(R.array.expunge_policy_values),
-    "max_push_folders" to Setting.Choice.Resource(R.array.push_limit_values),
-    "idle_refresh_period" to Setting.Choice.Resource(R.array.idle_refresh_period_values),
-    "message_format" to Setting.Choice.Resource(R.array.message_format_values),
+    "max_push_folders" to Setting.Choice.Resource(R.array.push_limit_values, writable = false),
+    "idle_refresh_period" to fixed(Kind.CHOICE, "idleRefreshMinutes"),
+    "message_format" to fixed(Kind.CHOICE, "messageFormat"),
     "quote_style" to Setting.Choice.Resource(R.array.quote_style_values),
     "account_remote_search_num_results" to Setting.Choice.Resource(R.array.remote_search_num_results_values),
     "chip_color" to Setting.Integer(Int.MIN_VALUE..Int.MAX_VALUE),
     "account_description" to Setting.Text(256),
-    "account_quote_prefix" to Setting.Text(128),
+    "account_quote_prefix" to fixed(Kind.TEXT, "quotePrefix"),
 )

@@ -1,7 +1,9 @@
 package app.smallthings.email.legacy.ui.settings.account
 
+import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.clientProfileLabel
+import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.offeredClientProfiles
+import app.smallthings.email.core.common.mail.Protocols
 import android.animation.ValueAnimator
-import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -14,6 +16,7 @@ import android.view.View
 import app.smallthings.email.core.ui.nativeui.NativeNotice
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.view.MenuProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -48,15 +51,11 @@ import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.clientIdPr
 import app.smallthings.email.legacy.crypto.OpenPgpApiHelper
 import app.smallthings.email.legacy.fragment.ConfirmationDialogFragment
 import app.smallthings.email.legacy.fragment.ConfirmationDialogFragment.ConfirmationDialogFragmentListener
-import app.smallthings.email.legacy.notification.NotificationChannelManager
-import app.smallthings.email.legacy.notification.NotificationChannelManager.ChannelType
-import app.smallthings.email.legacy.notification.NotificationSettingsUpdater
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.base.extensions.withArguments
 import app.smallthings.email.legacy.ui.endtoend.AutocryptKeyTransferActivity
-import app.smallthings.email.legacy.ui.managefolders.ManageFoldersActivity
+import app.smallthings.email.legacy.ui.managefolders.ManageFoldersFragment
 import app.smallthings.email.legacy.ui.settings.onClick
-import app.smallthings.email.legacy.ui.settings.oneTimeClickListener
 import app.smallthings.email.legacy.ui.settings.remove
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.NO_OPENPGP_KEY
 import app.smallthings.email.core.android.account.AccountOverviewChoice
@@ -71,9 +70,12 @@ import app.smallthings.email.feature.account.storage.mapper.AvatarDataMapper
 import app.smallthings.email.feature.account.settings.api.AccountAvatarEditor
 import app.smallthings.email.feature.account.settings.api.BackgroundAccountRemover
 import app.smallthings.email.feature.mail.folder.FolderType
-import app.smallthings.email.feature.mail.folder.api.RemoteFolder
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
+import app.smallthings.email.feature.account.settings.impl.ui.fetchingMail.FetchingMailSettingsContract.Event as FetchEvent
+import app.smallthings.email.feature.account.settings.impl.ui.fetchingMail.FetchingMailSettingsOptionsMapper
+import app.smallthings.email.feature.account.settings.impl.ui.fetchingMail.FetchingMailSettingsViewModel
+import org.koin.androidx.viewmodel.ext.android.viewModel
 import org.koin.androidx.viewmodel.ext.android.activityViewModel
 import org.koin.core.parameter.parametersOf
 import org.openintents.openpgp.OpenPgpApiManager
@@ -81,15 +83,14 @@ import org.openintents.openpgp.util.OpenPgpKeyPreference
 import org.openintents.openpgp.util.OpenPgpProviderUtil
 import app.smallthings.email.android.R as BaseR
 
-class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFragmentListener {
+open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFragmentListener {
     private val viewModel: AccountSettingsViewModel by activityViewModel()
+    private val polling: FetchingMailSettingsViewModel by viewModel { parametersOf(accountId) }
+    private val pollingOptions: FetchingMailSettingsOptionsMapper by inject()
     private val dataStoreFactory: AccountSettingsDataStoreFactory by inject()
     private val openPgpApiManager: OpenPgpApiManager by inject { parametersOf(this) }
     private val messagingController: MessagingController by inject()
     private val accountRemover: BackgroundAccountRemover by inject()
-    private val notificationChannelManager: NotificationChannelManager by inject()
-    private val notificationSettingsUpdater: NotificationSettingsUpdater by inject()
-    private val vibrator: Vibrator by inject()
     private val appNameProvider: AppNameProvider by inject()
 
     private val accountManager: LegacyAccountManager by inject()
@@ -98,12 +99,11 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
 
     private lateinit var dataStore: AccountSettingsDataStore
 
-    private var notificationSoundPreference: NotificationSoundPreference? = null
-    private var notificationLightPreference: ListPreference? = null
-    private var notificationVibrationPreference: VibrationPreference? = null
     private var dropdowns: ReverbDropdownOwner? = null
     private var keepTopOnRetryInsert: (() -> Unit)? = null
     private var pendingMissingProviderNotice = false
+    private var boundCryptoProvider: String? = null
+    private var observedKey: Pair<String?, Long>? = null
     private val overviewChoices
         get() = mapOf(
             AccountOverviewChoiceField.SHOW_PICTURES to
@@ -114,7 +114,7 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
 
     private val accountId: AccountId by lazy {
         checkNotNull(
-            arguments?.getString(ARG_ACCOUNT_UUID)?.let { AccountIdFactory.of(it) },
+            (arguments?.getString(ARG_ACCOUNT_UUID) ?: arguments?.getString(ManageFoldersFragment.EXTRA_ACCOUNT))?.let { AccountIdFactory.of(it) },
         ) { "$ARG_ACCOUNT_UUID == null" }
     }
 
@@ -128,8 +128,6 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
         preferenceManager.preferenceComparisonCallback = PreferenceManager.SimplePreferenceComparisonCallback()
         val resource = when (rootKey) {
             PREFERENCE_FOLDERS -> R.xml.account_settings_folders
-            PREFERENCE_NOTIFICATION_STYLE -> R.xml.account_settings_notifications
-            PREFERENCE_OPENPGP -> R.xml.account_settings_openpgp
             else -> R.xml.account_settings
         }
         setPreferencesFromResource(resource, null)
@@ -137,7 +135,6 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
 
         when (preferenceScreen.key) {
             PREFERENCE_FOLDERS -> initializeFolderSettings(account.id)
-            PREFERENCE_NOTIFICATION_STYLE -> initializeNotifications(account)
             PREFERENCE_MAIN -> initializeMainPreferences(account)
         }
     }
@@ -237,18 +234,9 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
             }
         }
 
-    override fun onPreferenceTreeClick(preference: Preference): Boolean {
-        if (preference is NotificationSoundPreference) {
-            preference.onPreferenceClick(this, preference)
-            return true
-        }
-        return super.onPreferenceTreeClick(preference)
-    }
-
     override fun onDisplayPreferenceDialog(preference: Preference) {
         val fragment = when (preference) {
             is AutocryptPreferEncryptPreference -> AutocryptPreferEncryptDialogFragment()
-            is VibrationPreference -> VibrationDialogFragment()
             is AccountNamePreference -> AccountNameDialogFragment()
             else -> null
         }
@@ -294,7 +282,14 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
             (listView.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
         }
         if (preferenceScreen.key == PREFERENCE_MAIN) {
+            if (savedInstanceState == null) {
+                when (arguments?.getString(ARG_PREFERENCE_ROOT)) {
+                    PREFERENCE_OPENPGP -> scrollToPreference(PREFERENCE_OPENPGP_ENABLE)
+                    PREFERENCE_NOTIFICATION_STYLE -> scrollToPreference(PREFERENCE_NOTIFY_NEW_MAIL)
+                }
+            }
             bindOverviewChoices(view, owner)
+            bindPolling(owner)
             addAccountMenu()
             findPreference<AccountAvatarPreference>(PREFERENCE_GENERAL)?.onEditAvatar = avatarEditor.attach(
                 anchor = view,
@@ -306,18 +301,7 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
                 if (account != null) bindOverview(dataStore.bindOverview(account))
             }
         }
-        if (preferenceScreen.key == PREFERENCE_FOLDERS) {
-            viewModel.getAccount(accountId).observe(viewLifecycleOwner) { account ->
-                if (account != null) {
-                    dataStore.bindOverview(account)
-                    findPreference<FolderListPreference>(PREFERENCE_AUTO_SELECT_FOLDER)?.let { preference ->
-                        val value = dataStore.getString(PREFERENCE_AUTO_SELECT_FOLDER, null)
-                        if (preference.value != value) preference.displayValue { this.value = value }
-                    }
-                }
-            }
-            observeFolders()
-        }
+        if (preferenceScreen.key == PREFERENCE_FOLDERS) observeFolders()
     }
 
     private fun addAccountMenu() {
@@ -351,54 +335,69 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
         // The retained overview is already STARTED when Back reveals it.
         publishVisibleTitle()
         // we might be returning from OpenPgpAppSelectDialog, make sure settings are up to date
-        if (preferenceScreen.key == PREFERENCE_OPENPGP) {
+        if (preferenceScreen.key == PREFERENCE_MAIN) {
             configureCryptoPreferences(getAccount())
-        } else if (preferenceScreen.key == PREFERENCE_MAIN) {
-            initializePrivacySettings(getAccount())
-        }
-
-        // Don't update the notification preferences when resuming after the user has selected a new notification sound
-        // via NotificationSoundPreference. Otherwise we race the background thread and might read data from the old
-        // NotificationChannel, overwriting the notification sound with the previous value.
-        notificationSoundPreference?.let { notificationSoundPreference ->
-            if (notificationSoundPreference.receivedActivityResultJustNow) {
-                notificationSoundPreference.receivedActivityResultJustNow = false
-            } else {
-                accountManager.findById(accountId)?.let(::updateNotificationPreferences)
-            }
+            updateNotificationWarning(getAccount().isNotifyNewMail)
         }
     }
 
     private fun initializeMainPreferences(account: LegacyAccount) {
         bindAccountAvatar(account)
-        findPreference<Preference>(PREFERENCE_FOLDERS)?.onClick { showSettingsScreen(PREFERENCE_FOLDERS) }
-        findPreference<Preference>(PREFERENCE_NOTIFICATION_STYLE)?.onClick {
-            showSettingsScreen(PREFERENCE_NOTIFICATION_STYLE)
+        findPreference<Preference>(PREFERENCE_FOLDERS)?.onClick {
+            (requireActivity() as AccountSettingsActivity).showSettingsScreen(this, PREFERENCE_FOLDERS)
         }
-        findPreference<Preference>(PREFERENCE_OPENPGP)?.onClick { showSettingsScreen(PREFERENCE_OPENPGP) }
-        findPreference<Preference>(PREFERENCE_MANAGE_FOLDERS)?.onClick {
-            ManageFoldersActivity.launch(requireActivity(), accountId)
+        findPreference<TwoStatePreference>(PREFERENCE_NOTIFY_NEW_MAIL)?.setOnPreferenceChangeListener { _, value ->
+            findPreference<Preference>(PREFERENCE_NOTIFY_SELF)?.isVisible = value == true
+            updateNotificationWarning(value == true)
+            true
         }
-        findPreference<Preference>(PREFERENCE_FETCHING_MAIL)?.onClick {
-            FeatureLauncherActivity.launch(
-                context = requireActivity(),
-                target = FeatureLauncherTarget.AccountFetchingMailSettings(accountId),
-            )
-        }
-        findPreference<Preference>(PREFERENCE_SENDING_MAIL)?.onClick {
-            FeatureLauncherActivity.launch(
-                context = requireActivity(),
-                target = FeatureLauncherTarget.AccountSendingMailSettings(accountId),
-            )
+        val destinations = mapOf(
+            "composition_defaults" to FeatureLauncherTarget.AccountCompositionSettings(accountId.toString()),
+            "manage_identities" to FeatureLauncherTarget.AccountManageIdentities(accountId.toString()),
+            "incoming_server" to FeatureLauncherTarget.AccountEditIncomingSettings(accountId),
+            "outgoing_server" to FeatureLauncherTarget.AccountEditOutgoingSettings(accountId),
+        )
+        for ((key, target) in destinations) {
+            findPreference<Preference>(key)?.onClick { FeatureLauncherActivity.launch(requireActivity(), target) }
         }
     }
 
-    private fun showSettingsScreen(key: String) {
-        (requireActivity() as AccountSettingsActivity).showSettingsScreen(this, key)
+    private fun updateNotificationWarning(notify: Boolean) {
+        findPreference<Preference>("system_notifications_disabled")?.isVisible =
+            notify && !NotificationManagerCompat.from(requireContext()).areNotificationsEnabled()
+    }
+
+    private fun bindPolling(owner: LifecycleOwner) {
+        val choice = requireNotNull(findPreference<ListPreference>("account_check_frequency"))
+        val retry = requireNotNull(findPreference<Preference>("retry_poll_scheduling"))
+        val options = pollingOptions.folderPollFrequencyOptions()
+        choice.entries = options.map { it.title() }.toTypedArray()
+        choice.entryValues = options.map { it.id }.toTypedArray()
+        choice.summaryProvider = Preference.SummaryProvider<ListPreference> { field ->
+            field.entry ?: field.value?.toIntOrNull()?.let { minutes ->
+                if (minutes <= 0) getString(R.string.account_settings_options_mail_check_frequency_never)
+                else resources.getQuantityString(R.plurals.account_setup_options_email_check_frequency_minutes, minutes, minutes)
+            }
+        }
+        choice.setOnPreferenceChangeListener { _, selected ->
+            options.firstOrNull { it.id == selected }?.let { polling.event(FetchEvent.OnFolderPollFrequencyChange(it)) }
+            false
+        }
+        retry.onClick { polling.event(FetchEvent.OnRetryPollScheduling) }
+        owner.lifecycleScope.launch {
+            owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                polling.state.collect { state ->
+                    val value = state.pendingPollFrequency?.toString() ?: dataStore.getString("account_check_frequency", null)
+                    if (choice.value != value) choice.displayValue { this.value = value }
+                    retry.isVisible = state.pendingPollFrequency != null
+                }
+            }
+        }
     }
 
     private fun bindOverview(account: LegacyAccount) {
         bindAccountAvatar(account)
+        if (observedKey != (account.openPgpProvider to account.openPgpKey)) configureCryptoPreferences(account)
         findPreference<AccountNamePreference>("account_description")?.let {
             if (it.text != account.profile.name) it.displayValue { text = account.profile.name }
         }
@@ -407,7 +406,20 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
                 if (it.isChecked != checked) it.displayValue { isChecked = checked }
             }
         }
+        val interval = polling.state.value.pendingPollFrequency ?: account.automaticCheckIntervalMinutes
+        findPreference<ListPreference>("account_check_frequency")?.let {
+            if (it.value != interval.toString()) it.displayValue { value = interval.toString() }
+        }
+        findPreference<ListPreference>("quote_style")?.let {
+            if (it.value != account.quoteStyle.name) it.displayValue { value = account.quoteStyle.name }
+        }
+        bindSwitch(PREFERENCE_NOTIFY_NEW_MAIL, account.isNotifyNewMail)
+        bindSwitch(PREFERENCE_NOTIFY_SELF, account.isNotifySelfNewMail)
+        findPreference<Preference>(PREFERENCE_NOTIFY_SELF)?.isVisible = account.isNotifyNewMail
+        updateNotificationWarning(account.isNotifyNewMail)
+        bindSwitch("send_client_info", account.isSendClientInfoEnabled && !account.isHideUserAgent)
         bindSwitch("account_hide_mail_client", account.isHideUserAgent)
+        initializePrivacySettings(account)
         bindSwitch("account_hide_timezone", account.isHideTimeZone)
     }
 
@@ -494,108 +506,41 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
     }
 
     private fun initializePrivacySettings(account: LegacyAccount) {
-        findPreference<Preference>("account_client_identity")?.apply {
-            summary = getString(
-                when (account.incomingServerSettings.clientIdPresetKey) {
-                    ClientIdPresets.EMAIL_DESKTOP.key -> R.string.global_settings_privacy_client_id_preset_email_desktop
-                    ClientIdPresets.CUSTOM_KEY -> R.string.account_settings_client_identity_custom
-                    null, "", ClientIdPresets.DEFAULT_KEY, ClientIdPresets.EMAIL_MOBILE.key ->
-                        R.string.global_settings_privacy_client_id_preset_email_mobile
-                    else -> R.string.account_settings_client_identity_unknown
-                },
-            )
-            onClick {
-                // Keep profile edits in the existing flow, including custom OAuth registration and token invalidation.
-                FeatureLauncherActivity.launch(
-                    context = requireActivity(),
-                    target = FeatureLauncherTarget.AccountClientIdentity(accountId),
-                )
-            }
+        val imap = account.incomingServerSettings.type == Protocols.IMAP
+        findPreference<TwoStatePreference>("send_client_info")?.apply {
+            isVisible = imap
+            isEnabled = !account.isHideUserAgent
+            summary = if (account.isHideUserAgent) getString(R.string.account_identity_hidden) else null
         }
-    }
-
-    private fun initializeNotifications(account: LegacyAccount) {
-        val notify = findPreference<TwoStatePreference>(PREFERENCE_NOTIFY_NEW_MAIL)
-        if (notify != null) {
-            setNotificationDetailsVisible(notify.isChecked)
-            notify.setOnPreferenceChangeListener { _, newValue ->
-                setNotificationDetailsVisible(newValue == true)
-                true
-            }
+        val settings = account.incomingServerSettings
+        val current = when (val key = settings.clientIdPresetKey) {
+            null, "", ClientIdPresets.DEFAULT_KEY -> ClientIdPresets.EMAIL_MOBILE.key
+            else -> key
         }
-
-        if (!vibrator.hasVibrator) {
-            findPreference<Preference>(PREFERENCE_NOTIFICATION_VIBRATION)?.remove()
-        }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            findPreference<NotificationSoundPreference>(PREFERENCE_NOTIFICATION_SOUND)?.let { preference ->
-                notificationSoundPreference = preference
-            }
-
-            findPreference<ListPreference>(PREFERENCE_NOTIFICATION_LIGHT)?.let { preference ->
-                notificationLightPreference = preference
-            }
-
-            findPreference<VibrationPreference>(PREFERENCE_NOTIFICATION_VIBRATION)?.let { preference ->
-                notificationVibrationPreference = preference
-            }
-
-            findPreference<NotificationsPreference>(PREFERENCE_NOTIFICATION_SETTINGS_MESSAGES)?.let {
-                it.notificationChannelIdProvider = {
-                    notificationChannelManager.getCurrentChannelIdFor(account.id, ChannelType.MESSAGES)
+        val enabled = !imap || account.isSendClientInfoEnabled && !account.isHideUserAgent
+        val target = FeatureLauncherTarget.AccountClientIdentity(accountId)
+        findPreference<ReverbDropdownPreference>("account_client_identity")?.apply {
+            isVisible = enabled
+            val options = offeredClientProfiles(settings.host)
+            entries = options.map { clientProfileLabel(requireContext(), it) }.toTypedArray()
+            entryValues = options.toTypedArray()
+            summary = if (current in options) null else clientProfileLabel(requireContext(), current)
+            value = current
+            setOnPreferenceChangeListener { _, selected ->
+                if (selected is String && selected in options) {
+                    FeatureLauncherActivity.reviewClientProfile(requireActivity(), target, selected)
                 }
-            }
-
-            findPreference<NotificationsPreference>(PREFERENCE_NOTIFICATION_SETTINGS_MISCELLANEOUS)?.let {
-                it.notificationChannelIdProvider = {
-                    notificationChannelManager.getCurrentChannelIdFor(account.id, ChannelType.MISCELLANEOUS)
-                }
-            }
-
-        } else {
-            findPreference<PreferenceCategory>(PREFERENCE_NOTIFICATION_CHANNELS).remove()
-        }
-    }
-
-    private fun setNotificationDetailsVisible(visible: Boolean) {
-        listOf(
-            PREFERENCE_NOTIFY_SELF,
-            PREFERENCE_NOTIFY_CONTACTS_ONLY,
-            PREFERENCE_IGNORE_CHAT_MESSAGES,
-            PREFERENCE_NOTIFICATION_SOUND,
-            PREFERENCE_NOTIFICATION_VIBRATION,
-            PREFERENCE_NOTIFICATION_LIGHT,
-        ).forEach { key ->
-            findPreference<Preference>(key)?.isVisible = visible
-        }
-    }
-
-    @SuppressLint("NewApi")
-    private fun updateNotificationPreferences(account: LegacyAccount) {
-        val settings = dataStore.bindNotificationChannel(
-            account, notificationSettingsUpdater.updateNotificationSettings(account),
-        )
-
-        notificationLightPreference?.apply {
-            // ListPreference's setter also persists. The OS projection here is only a display bind.
-            val wasPersistent = isPersistent
-            isPersistent = false
-            try {
-                value = settings.light.name
-            } finally {
-                isPersistent = wasPersistent
+                false
             }
         }
-
-        notificationVibrationPreference?.bindVibration(
-            isVibrationEnabled = settings.vibration.isEnabled,
-            vibratePattern = settings.vibration.pattern,
-            vibrationTimes = settings.vibration.repeatCount,
-        )
+        findPreference<Preference>("edit_custom_client")?.apply {
+            isVisible = enabled && current == ClientIdPresets.CUSTOM_KEY
+            onClick { FeatureLauncherActivity.launch(requireActivity(), target) }
+        }
     }
 
     private fun configureCryptoPreferences(account: LegacyAccount) {
+        observedKey = account.openPgpProvider to account.openPgpKey
         var pgpProviderName: String? = null
         var pgpProvider = account.openPgpProvider
         if (pgpProvider != null) {
@@ -605,12 +550,19 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
                 view?.let(::showMissingProviderNotice)
 
                 pgpProvider = null
-                removeOpenPgpProvider(account.id)
             }
         }
 
         configureEnablePgpSupport(account, pgpProvider != null, pgpProviderName)
-        configurePgpKey(account, pgpProvider)
+        listOf(
+            "autocrypt_prefer_encrypt", "openpgp_hide_sign_only",
+            "openpgp_encrypt_subject", "openpgp_encrypt_all_drafts", PREFERENCE_AUTOCRYPT_TRANSFER,
+        ).forEach { findPreference<Preference>(it)?.isVisible = pgpProvider != null && account.openPgpKey != NO_OPENPGP_KEY }
+        findPreference<Preference>(PREFERENCE_OPENPGP_KEY)?.isVisible = pgpProvider != null
+        if (pgpProvider != null || boundCryptoProvider != null) {
+            configurePgpKey(account, pgpProvider)
+        }
+        boundCryptoProvider = pgpProvider
         configureAutocryptTransfer(account.id)
     }
 
@@ -634,35 +586,28 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
         isPgpConfigured: Boolean,
         pgpProviderName: String?,
     ) {
-        (findPreference<Preference>(PREFERENCE_OPENPGP_ENABLE) as TwoStatePreference).apply {
-            if (!isPgpConfigured) {
-                isChecked = false
-                setSummary(R.string.account_settings_crypto_summary_off)
-                oneTimeClickListener(clickHandled = false) {
-                    val context = requireContext().applicationContext
-                    val openPgpProviderPackages = OpenPgpAppSelectDialog.eligibleProviderPackages(context)
-                    if (openPgpProviderPackages.size == 1) {
-                        setOpenPgpProvider(account.id, openPgpProviderPackages[0])
-                        accountManager.findById(account.id)?.let(::configureCryptoPreferences)
-                    } else {
-                        summary = getString(R.string.account_settings_crypto_summary_config)
-                        OpenPgpAppSelectDialog.startOpenPgpChooserActivity(requireActivity(), account)
-                    }
+        val toggle = requireNotNull(findPreference<TwoStatePreference>(PREFERENCE_OPENPGP_ENABLE))
+        toggle.displayValue { isChecked = isPgpConfigured }
+        toggle.summary = pgpProviderName
+        toggle.setOnPreferenceChangeListener { _, enabled ->
+            if (enabled == true) {
+                val packages = OpenPgpAppSelectDialog.eligibleProviderPackages(requireContext().applicationContext)
+                if (packages.size == 1) {
+                    setOpenPgpProvider(account.id, packages.single())
+                } else {
+                    OpenPgpAppSelectDialog.startOpenPgpChooserActivity(requireActivity(), account)
                 }
             } else {
-                isChecked = true
-                summary = getString(R.string.account_settings_crypto_summary_on, pgpProviderName)
-                oneTimeClickListener {
-                    removeOpenPgpProvider(account.id)
-                    accountManager.findById(account.id)?.let(::configureCryptoPreferences)
-                }
+                removeOpenPgpProvider(account.id)
             }
+            accountManager.findById(account.id)?.let(::configureCryptoPreferences)
+            false
         }
     }
 
     private fun configurePgpKey(account: LegacyAccount, pgpProvider: String?) {
         (findPreference<Preference>(PREFERENCE_OPENPGP_KEY) as OpenPgpKeyPreference).apply {
-            value = account.openPgpKey
+            if (value != account.openPgpKey) displayValue { value = account.openPgpKey }
             setOpenPgpProvider(openPgpApiManager, pgpProvider)
             setIntentSenderFragment(this@AccountSettingsFragment)
             setDefaultUserId(OpenPgpApiHelper.buildUserId(account.getIdentity(0)))
@@ -702,23 +647,39 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
     }
 
     private fun observeFolders() {
-        val state = viewModel.openFolders(accountId)
         val owner = viewLifecycleOwner
+        var refreshTime = getAccount().lastFolderListRefreshTime
+        val state = viewModel.openFolders(accountId)
+        val roles = SPECIAL_FOLDER_PREFERENCES + (PREFERENCE_AUTO_SELECT_FOLDER to null)
+        viewModel.getAccount(accountId).observe(owner) { account ->
+            if (account == null || account.id != accountId) return@observe
+            dataStore.bindOverview(account)
+            if (account.lastFolderListRefreshTime != refreshTime) {
+                refreshTime = account.lastFolderListRefreshTime
+                viewModel.openFolders(accountId)
+            }
+            for (key in roles.keys) {
+                val preference = findPreference<FolderListPreference>(key) ?: continue
+                val value = dataStore.getString(key, null)
+                if (preference.value != value) preference.displayValue { this.value = value }
+            }
+        }
         owner.lifecycleScope.launch {
             owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 state.collect { loadState ->
                     val failed = loadState == RemoteFolderLoadState.Failed
                     updateFolderRetryVisibility(failed)
-                    findPreference<FolderListPreference>(PREFERENCE_AUTO_SELECT_FOLDER)?.setFolderLoadFailed(failed)
-                    for ((key, type) in SPECIAL_FOLDER_PREFERENCES) {
+                    for ((key, role) in roles) {
                         val preference = findPreference<FolderListPreference>(key) ?: continue
                         preference.setFolderLoadFailed(failed)
-                        if (loadState is RemoteFolderLoadState.Loaded) {
-                            setFolders(key, loadState.info, type)
+                        when (loadState) {
+                            RemoteFolderLoadState.Loading -> preference.isEnabled = false
+                            RemoteFolderLoadState.Failed -> Unit
+                            is RemoteFolderLoadState.Loaded -> {
+                                if (role == null) preference.setFolders(loadState.info.folders)
+                                else preference.setFolders(loadState.info.folders, loadState.info.automaticSpecialFolders[role])
+                            }
                         }
-                    }
-                    if (loadState is RemoteFolderLoadState.Loaded) {
-                        setFolders(PREFERENCE_AUTO_SELECT_FOLDER, loadState.info.folders)
                     }
                 }
             }
@@ -761,28 +722,10 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
         }
     }
 
-    private fun setFolders(preferenceKey: String, folders: List<RemoteFolder>) {
-        val folderListPreference = findPreference(preferenceKey) as? FolderListPreference ?: return
-        folderListPreference.setFolders(folders)
-    }
-
-    private fun setFolders(preferenceKey: String, remoteFolderInfo: RemoteFolderInfo, type: FolderType?) {
-        val folderListPreference = findPreference(preferenceKey) as? FolderListPreference ?: return
-
-        val automaticFolder = remoteFolderInfo.automaticSpecialFolders[type]
-        folderListPreference.setFolders(remoteFolderInfo.folders, automaticFolder)
-    }
-
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         val openPgpKeyPreference = findPreference(PREFERENCE_OPENPGP_KEY) as? OpenPgpKeyPreference
         if (openPgpKeyPreference?.handleOnActivityResult(requestCode, resultCode, data) == true) {
             return
-        }
-        if (requestCode == REQUEST_CODE_RINGTONE) {
-            findPreference<NotificationSoundPreference>(PREFERENCE_NOTIFICATION_SOUND)?.let {
-                it.onActivityResult(requestCode, resultCode, data)
-                return
-            }
         }
         super.onActivityResult(requestCode, resultCode, data)
     }
@@ -839,13 +782,8 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
         private const val PREFERENCE_SHOW_PICTURES = "show_pictures_enum"
         private const val PREFERENCE_REMOTE_SEARCH_LIMIT = "account_remote_search_num_results"
 
-        private const val PREFERENCE_FETCHING_MAIL = "fetching_mail"
-        private const val PREFERENCE_SENDING_MAIL = "composing"
-        private const val PREFERENCE_MANAGE_FOLDERS = "manage_folders"
         private const val PREFERENCE_NOTIFY_NEW_MAIL = "account_notify"
         private const val PREFERENCE_NOTIFY_SELF = "account_notify_self"
-        private const val PREFERENCE_NOTIFY_CONTACTS_ONLY = "account_notify_contacts_mail_only"
-        private const val PREFERENCE_IGNORE_CHAT_MESSAGES = "ignore_chat_messages"
         private const val PREFERENCE_OPENPGP_ENABLE = "openpgp_provider"
         private const val PREFERENCE_OPENPGP_KEY = "openpgp_key"
         private const val PREFERENCE_AUTOCRYPT_TRANSFER = "autocrypt_transfer"
@@ -864,12 +802,6 @@ class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFr
             PREFERENCE_SPAM_FOLDER to FolderType.SPAM,
             PREFERENCE_TRASH_FOLDER to FolderType.TRASH,
         )
-        private const val PREFERENCE_NOTIFICATION_SOUND = "account_ringtone"
-        private const val PREFERENCE_NOTIFICATION_LIGHT = "notification_light"
-        private const val PREFERENCE_NOTIFICATION_VIBRATION = "account_combined_vibration"
-        private const val PREFERENCE_NOTIFICATION_CHANNELS = "notification_channels"
-        private const val PREFERENCE_NOTIFICATION_SETTINGS_MESSAGES = "open_notification_settings_messages"
-        private const val PREFERENCE_NOTIFICATION_SETTINGS_MISCELLANEOUS = "open_notification_settings_miscellaneous"
 
         private const val DIALOG_DELETE_ACCOUNT = 1
         private const val REQUEST_DELETE_ACCOUNT = 1

@@ -6,6 +6,7 @@ import app.smallthings.email.legacy.backend.api.BackendFolder.MoreMessages
 import app.smallthings.email.legacy.mail.MessageDownloadState
 import java.util.Date
 import app.smallthings.email.core.common.mail.Flag
+import app.smallthings.email.core.android.account.FixedAccountSettings
 import app.smallthings.email.compat.legacy.mailstore.MoreMessages as StoreMoreMessages
 import app.smallthings.email.legacy.mail.Message as LegacyMessage
 
@@ -17,23 +18,21 @@ class LegacyMailBackendFolder(
     private val databaseId: String
     private val folderId: Long
     override val name: String
-    override val visibleLimit: Int
+    override val visibleLimit: Int = FixedAccountSettings.ALL_MESSAGES
 
     init {
-        data class Init(val folderId: Long, val name: String, val visibleLimit: Int)
+        data class Init(val folderId: Long, val name: String)
 
         val init = messageStore.getFolder(folderServerId) { folder ->
             Init(
                 folderId = folder.id,
                 name = folder.name,
-                visibleLimit = folder.visibleLimit,
             )
         } ?: error("Couldn't find folder $folderServerId")
 
         databaseId = init.folderId.toString()
         folderId = init.folderId
         name = init.name
-        visibleLimit = init.visibleLimit
     }
 
     override fun getMessageServerIds(): Set<String> {
@@ -55,7 +54,8 @@ class LegacyMailBackendFolder(
 
     override fun getMoreMessages(): MoreMessages {
         return messageStore.getFolder(folderId) { folder ->
-            folder.moreMessages.toMoreMessages()
+            // A previously limited folder needs one full check to retire its pagination state.
+            if (folder.moreMessages == StoreMoreMessages.FALSE) MoreMessages.FALSE else MoreMessages.UNKNOWN
         } ?: MoreMessages.UNKNOWN
     }
 
@@ -111,12 +111,6 @@ class LegacyMailBackendFolder(
 
     override fun setFolderExtraNumber(name: String, value: Long) {
         messageStore.setFolderExtraNumber(folderId, name, value)
-    }
-
-    private fun StoreMoreMessages.toMoreMessages(): MoreMessages = when (this) {
-        StoreMoreMessages.UNKNOWN -> MoreMessages.UNKNOWN
-        StoreMoreMessages.FALSE -> MoreMessages.FALSE
-        StoreMoreMessages.TRUE -> MoreMessages.TRUE
     }
 
     private fun MoreMessages.toStoreMoreMessages(): StoreMoreMessages = when (this) {

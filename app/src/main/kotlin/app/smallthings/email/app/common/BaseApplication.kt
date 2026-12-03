@@ -22,6 +22,7 @@ import app.smallthings.email.legacy.notification.NotificationChannelManager
 import app.smallthings.email.legacy.ui.base.AppLanguageManager
 import app.smallthings.email.legacy.ui.base.extensions.currentLocale
 import app.smallthings.email.legacy.ui.settings.general.StorageQuotaMaintenance
+import app.smallthings.email.legacy.ui.settings.general.TemporaryPreviewQuota
 import app.smallthings.email.legacy.view.initializeReaderImageStore
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
@@ -81,7 +82,8 @@ abstract class BaseApplication : Application(), WorkManagerConfiguration.Provide
         RenderedMessageCache.start(this, { getKoin().get() }) {
             getKoin().get<LegacyAccountManager>().findAll().mapTo(mutableSetOf()) { it.id.toString() }
         }
-        StorageQuotaMaintenance.start(appCoroutineScope, { getKoin().get() }) { getKoin().get() }
+        StorageQuotaMaintenance.start(appCoroutineScope, { getKoin().get() },
+            previews = { TemporaryPreviewQuota(cacheDir) }) { getKoin().get() }
         messageListWidgetManager.init()
 
         messagingListenerProvider.listeners.forEach { listener ->

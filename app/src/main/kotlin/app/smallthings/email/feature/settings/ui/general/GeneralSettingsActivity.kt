@@ -25,6 +25,7 @@ import app.smallthings.email.legacy.ui.base.extensions.fragmentTransactionWithBa
 import app.smallthings.email.legacy.ui.base.extensions.withRouteMotion
 import app.smallthings.email.legacy.ui.base.toolbar.NativeSearchView
 import app.smallthings.email.feature.mcp.api.McpSettingsNavigation
+import app.smallthings.email.legacy.ui.settings.SettingsActivity
 import app.smallthings.email.core.featureflag.FeatureFlagProvider
 import app.smallthings.email.core.featureflag.keys.GeneratedFeatureFlagKey
 import org.koin.android.ext.android.inject
@@ -167,6 +168,11 @@ class GeneralSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback 
         if (!BuildConfig.FEATURE_DEBUG && (result.screen == DEBUG_ROOT_KEY || result.key in DEBUG_PREFERENCE_KEYS)) return
         if (supportFragmentManager.isStateSaved) return
         history.remember(settingsSearchQuery)
+        if (result.key == LANGUAGE_SETTING_KEY) {
+            startActivity(SettingsActivity.getLanguageIntent(this))
+            finish()
+            return
+        }
         if (result.key == SettingsSearchIndex.CONNECTED_APPS) {
             mcpSettingsNavigation.open(this)
             return

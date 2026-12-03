@@ -123,21 +123,22 @@ internal class McpConnectionsView(
         recoveryGroup.visibility = recoveryTitle.visibility
 
         val showConnections = next.available && !state.loading
-        ensureRows(connectionGroup, connectionRows, next.connections.map { it.id })
+        val connected = next.connections.filterNot { it.revoked }
+        ensureRows(connectionGroup, connectionRows, connected.map { it.id })
         val brokersById = next.brokers.associateBy { it.id }
         val disconnected = context.getString(R.string.mcp_disconnected)
-        for (connection in next.connections) {
+        for (connection in connected) {
             val row = connectionRows.getValue(connection.id)
             row.isEnabled = showConnections && connection.id !in state.busy
-            val labels = context.connectionLabels(connection, next.connections)
+            val labels = context.connectionLabels(connection, connected)
             val displayedParent = connection.brokerGrantId?.let(brokersById::get)
             val detail = if (displayedParent?.broker == connection.broker) labels.reference else labels.rowDetail()
-            val status = disconnected.takeIf { connection.revoked || !connection.enabled }
+            val status = disconnected.takeIf { !connection.enabled }
             row.bindMcpAction(connection.name, detail, status) {
                 val current = vm.snapshots.value
                 val currentState = vm.state.value
                 if (current.available && !currentState.loading && connection.id !in currentState.busy) {
-                    current.connections.firstOrNull { it.id == connection.id }?.let(vm::openConnection)
+                    current.connections.firstOrNull { it.id == connection.id && !it.revoked }?.let(vm::openConnection)
                 }
             }
             // TalkBack can focus a session without passing through its parent.
@@ -145,14 +146,14 @@ internal class McpConnectionsView(
                 .filter(String::isNotEmpty).joinToString(", ")
         }
         connectionGroup.visibility = if (showConnections) VISIBLE else GONE
-        empty.visibility = if (next.connections.isEmpty() && next.brokers.isEmpty()) VISIBLE else GONE
+        empty.visibility = if (connected.isEmpty() && next.brokers.isEmpty()) VISIBLE else GONE
 
         brokerRows.keys.filter { it !in brokersById }.forEach { id ->
             val old = brokerRows.remove(id)!!
             connectionGroup.removeRow(old.view)
             style.forget(old.view)
         }
-        val sessions = next.connections.groupBy { it.brokerGrantId }
+        val sessions = connected.groupBy { it.brokerGrantId }
         var index = 0
         fun place(view: View, nested: Boolean = false) {
             val params = view.layoutParams as NativeGroupLayout.LayoutParams
@@ -177,7 +178,7 @@ internal class McpConnectionsView(
             place(row.view)
             sessions[broker.id].orEmpty().forEach { place(connectionRows.getValue(it.id), nested = true) }
         }
-        for (connection in next.connections) {
+        for (connection in connected) {
             if (connection.brokerGrantId !in brokersById) place(connectionRows.getValue(connection.id))
         }
         connectionGroup.requestLayout()

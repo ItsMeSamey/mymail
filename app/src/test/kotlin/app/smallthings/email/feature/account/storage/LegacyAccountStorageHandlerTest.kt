@@ -15,6 +15,7 @@ import net.thunderbird.components.core.logging.testing.TestLogger
 import app.smallthings.email.core.android.account.AccountDefaultsProvider
 import app.smallthings.email.core.android.account.DeletePolicy
 import app.smallthings.email.core.android.account.Expunge
+import app.smallthings.email.core.android.account.FixedAccountSettings
 import app.smallthings.email.core.android.account.FolderMode
 import app.smallthings.email.core.android.account.Identity
 import app.smallthings.email.core.android.account.LegacyAccount
@@ -191,22 +192,51 @@ class LegacyAccountStorageHandlerTest {
     }
 
     @Test
-    fun `load should read AUTO message format from storage`() {
-        // Arrange
-        val storage = createStorageWithAccount(
-            accountId = ACCOUNT_ID,
-            additionalValues = mapOf(
-                "$ACCOUNT_ID.messageFormat" to "AUTO",
-                "$ACCOUNT_ID.email.0" to "test@example.com",
-            ),
-        )
-
-        // Act
+    fun `old account preferences do not change the fixed behavior`() {
+        val storage = createStorageWithAccount(ACCOUNT_ID, mapOf(
+            "$ACCOUNT_ID.displayCount" to "25",
+            "$ACCOUNT_ID.maximumPolledMessageAge" to "7",
+            "$ACCOUNT_ID.maximumAutoDownloadMessageSize" to "4096",
+            "$ACCOUNT_ID.idleRefreshMinutes" to "6",
+            "$ACCOUNT_ID.deletePolicy" to "0",
+            "$ACCOUNT_ID.markMessageAsReadOnDelete" to "false",
+            "$ACCOUNT_ID.messageFormat" to "AUTO",
+            "$ACCOUNT_ID.quoteStyle" to "HEADER",
+            "$ACCOUNT_ID.quotePrefix" to "| ",
+            "$ACCOUNT_ID.stripSignature" to "false",
+            "$ACCOUNT_ID.defaultQuotedTextShown" to "false",
+            "$ACCOUNT_ID.messageReadReceipt" to "true",
+            "$ACCOUNT_ID.alwaysShowCcBcc" to "true",
+            "$ACCOUNT_ID.notifyMailCheck" to "true",
+            "$ACCOUNT_ID.ignoreChatMessages" to "true",
+            "$ACCOUNT_ID.notifyContactsMailOnly" to "true",
+            "$ACCOUNT_ID.syncRemoteDeletions" to "false",
+            "$ACCOUNT_ID.uploadSentMessages" to "false",
+            "$ACCOUNT_ID.automaticCheckIntervalMinutes" to "30",
+        ))
         val result = testSubject.load(ACCOUNT_ID, storage)
 
-        // Assert
-        assertThat(result.isMessageFormatAuto).isTrue()
-        assertThat(result.messageFormat).isEqualTo(MessageFormat.AUTO)
+        assertThat(result.displayCount).isEqualTo(0)
+        assertThat(result.maximumPolledMessageAge).isEqualTo(-1)
+        assertThat(result.getEarliestPollDate()).isNull()
+        assertThat(result.maximumAutoDownloadMessageSize).isEqualTo(131_072)
+        assertThat(result.idleRefreshMinutes).isEqualTo(24)
+        assertThat(result.deletePolicy).isEqualTo(DeletePolicy.ON_DELETE)
+        assertThat(result.isMarkMessageAsReadOnDelete).isTrue()
+        assertThat(result.messageFormat).isEqualTo(MessageFormat.HTML)
+        assertThat(result.isMessageFormatAuto).isFalse()
+        assertThat(result.quoteStyle).isEqualTo(QuoteStyle.HEADER)
+        assertThat(result.quotePrefix).isEqualTo(">")
+        assertThat(result.isStripSignature).isTrue()
+        assertThat(result.isDefaultQuotedTextShown).isTrue()
+        assertThat(result.isMessageReadReceipt).isFalse()
+        assertThat(result.isAlwaysShowCcBcc).isFalse()
+        assertThat(result.isNotifySync).isFalse()
+        assertThat(result.isIgnoreChatMessages).isFalse()
+        assertThat(result.isNotifyContactsMailOnly).isFalse()
+        assertThat(result.isSyncRemoteDeletions).isFalse()
+        assertThat(result.isUploadSentMessages).isFalse()
+        assertThat(result.automaticCheckIntervalMinutes).isEqualTo(30)
     }
 
     @Test
@@ -291,7 +321,7 @@ class LegacyAccountStorageHandlerTest {
     }
 
     @Test
-    fun `load should return every saved value`() {
+    fun `saving a legacy account preserves its configurable fields`() {
         // Arrange
         val account = createAccountWithNonDefaultValues(ACCOUNT_ID)
 
@@ -299,7 +329,7 @@ class LegacyAccountStorageHandlerTest {
         val result = saveAndLoad(account)
 
         // Assert
-        assertThat(result).isEqualTo(account)
+        assertThat(result).isEqualTo(FixedAccountSettings.applyTo(account))
     }
 
     @Test
@@ -329,7 +359,7 @@ class LegacyAccountStorageHandlerTest {
         val result = saveAndLoad(account)
 
         // Assert
-        assertThat(result).isEqualTo(account)
+        assertThat(result).isEqualTo(FixedAccountSettings.applyTo(account))
     }
 
     @Test

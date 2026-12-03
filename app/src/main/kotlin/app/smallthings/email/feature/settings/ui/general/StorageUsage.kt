@@ -15,14 +15,19 @@ import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+
+private fun StorageOverview.hasNewAndroidTotals(previous: StorageOverview?): Boolean =
+    !estimated && dataBytes != null && (dataBytes != previous?.dataBytes || cacheBytes != previous?.cacheBytes)
 
 internal data class StorageUsage(
     val mailDatabases: Long?,
@@ -76,27 +81,50 @@ internal class StorageUsageRefresh {
         cacheRevisions: StateFlow<Long>,
         renderedRevisions: StateFlow<Long> = MutableStateFlow(0L),
         read: suspend () -> StorageOverview,
+        updates: (() -> Flow<StorageOverview>)? = null,
+        cached: () -> StorageUsageReport? = { null },
         show: (report: StorageUsageReport, calculating: Boolean) -> Unit,
     ) = collection.withLock {
+        if (report.usage == null) cached()?.let { report = it }
         data class Stamp(val images: Long, val rendered: Long, val mail: Long, val request: Long)
         combine(cacheRevisions, renderedRevisions, StorageQuotaMaintenance.revisions, requests, hidden) { images, rendered, mail, request, hidden ->
             if (hidden) null else Stamp(images, rendered, mail, request)
         }.collectLatest { stamp ->
             if (stamp == null) return@collectLatest
             val (images, rendered, mail, request) = stamp
+            fun isCurrent() = !hidden.value && images == cacheRevisions.value && rendered == renderedRevisions.value &&
+                mail == StorageQuotaMaintenance.revisions.value && request == requests.value
             show(report, true)
+            var latest: StorageOverview? = null
             val usage = try {
-                read()
+                if (updates == null) {
+                    read()
+                } else {
+                    updates().collect { progress ->
+                        latest = progress
+                        if (isCurrent() && (report.usage?.breakdownMatchesTotal != true ||
+                                progress.hasNewAndroidTotals(report.usage) || progress.breakdownMatchesTotal)) {
+                            show(StorageUsageReport(progress), true)
+                        }
+                    }
+                    latest
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                null
+                latest
             }
             coroutineContext.ensureActive()
             // A newer state can arrive before combine has dispatched it to collectLatest.
-            if (!hidden.value && images == cacheRevisions.value && rendered == renderedRevisions.value &&
-                mail == StorageQuotaMaintenance.revisions.value && request == requests.value) {
-                report = usage?.let { report.complete(it, System.currentTimeMillis()) } ?: report.copy(refreshFailed = true)
+            if (isCurrent()) {
+                report = when {
+                    usage == null -> report.copy(refreshFailed = true)
+                    updates != null && usage.hasNewAndroidTotals(report.usage) ->
+                        StorageUsageReport(usage, System.currentTimeMillis(), refreshFailed = !usage.breakdownMatchesTotal)
+                    updates != null && report.usage?.breakdownMatchesTotal == true && !usage.breakdownMatchesTotal ->
+                        report.copy(refreshFailed = true)
+                    else -> report.complete(usage, System.currentTimeMillis())
+                }
                 show(report, false)
             }
         }

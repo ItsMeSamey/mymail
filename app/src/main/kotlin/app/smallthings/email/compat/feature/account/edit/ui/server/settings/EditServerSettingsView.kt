@@ -1,5 +1,7 @@
 package app.smallthings.email.compat.feature.account.edit.ui.server.settings
 
+import app.smallthings.email.compat.feature.launcher.FeatureLauncherActivity
+import app.smallthings.email.feature.account.settings.impl.ui.nativeAccountActivity
 import android.content.Context
 import android.content.ContextWrapper
 import android.view.View
@@ -142,7 +144,12 @@ internal class EditServerSettingsView(
                 lifecycleOwner = lifecycleOwner,
                 onBack = { if (stage == "connection") navigation.go("modify") else onBack() },
                 onNext = { navigation.go("validate") },
-                viewModel = model<ModifyIncomingServerSettingsViewModel>("modify"),
+                viewModel = model<ModifyIncomingServerSettingsViewModel>("modify").also { editor ->
+                    if (clientIdentityOnly) {
+                        editor.initialClientProfile = context.nativeAccountActivity().intent
+                            .getStringExtra(FeatureLauncherActivity.EXTRA_INITIAL_CLIENT_PROFILE)
+                    }
+                },
                 onConnectionInvalid = if (clientIdentityOnly && stage != "connection") {
                     { navigation.go("connection") }
                 } else null,

@@ -25,6 +25,7 @@ import androidx.core.view.MenuItemCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.findViewTreeLifecycleOwner
+import app.smallthings.email.android.R
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import smallthingz.ui.components.NativeDecorativeIconView
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
@@ -458,19 +459,41 @@ class NativeMailToolbar @JvmOverloads constructor(
             retainSearch(expandedModel, expandedSearch)
             expandedSearch.bindEnabled(expandedModel.isEnabled)
         }
-        overflow.bindStyle(ui.appearance.toolbars.action)
-        glyph(overflow, overflowIcon ?: ContextCompat.getDrawable(context, androidx.appcompat.R.drawable.abc_ic_menu_overflow_material))
-        describe(overflow, context.getString(androidx.appcompat.R.string.abc_action_menu_overflow_description))
-        val hasOverflow = visible.any { it.itemId !in ids }
-        overflow.visibility = if (hasOverflow) View.VISIBLE else View.GONE
-        overflow.bindAction(ui.textDensity.density, hasOverflow, ui.colors.ink, ui.colors.ink) { showOverflowMenu() }
-        if (hasOverflow) desired += overflow
+        bindOverflow(model, visible.any { it.itemId !in ids }, desired)
         reconcileActions(desired)
         actions.visibility = if (nativeSearch == null) View.VISIBLE else View.GONE
         bindHeading()
         popup?.rebind()
         hideModelRenderers()
         requestLayout()
+    }
+
+    private fun bindOverflow(model: Menu, visible: Boolean, desired: MutableList<View>) {
+        val trailingCommand = when {
+            model.findItem(R.id.home_settings) != null -> R.id.home_settings
+            model.findItem(R.id.select_all) != null -> R.id.select_all
+            else -> View.NO_ID
+        }
+        val description = when (trailingCommand) {
+            R.id.home_settings -> R.string.mailbox_actions_title
+            R.id.select_all -> R.string.selected_message_actions_title
+            else -> androidx.appcompat.R.string.abc_action_menu_overflow_description
+        }
+        val icon = if (trailingCommand == View.NO_ID) {
+            overflowIcon ?: ContextCompat.getDrawable(context, androidx.appcompat.R.drawable.abc_ic_menu_overflow_material)
+        } else {
+            ContextCompat.getDrawable(context, R.drawable.ic_filter_list)
+        }
+        overflow.bindStyle(ui.appearance.toolbars.action)
+        glyph(overflow, icon)
+        describe(overflow, context.getString(description))
+        overflow.visibility = if (visible) View.VISIBLE else View.GONE
+        overflow.bindAction(ui.textDensity.density, visible, ui.colors.ink, ui.colors.ink) { showOverflowMenu() }
+        if (visible) {
+            // Settings and Select All share the list's trailing command position.
+            val index = desired.indexOfFirst { trailingCommand != View.NO_ID && it.id == trailingCommand }
+            desired.add(if (index < 0) desired.size else index, overflow)
+        }
     }
 
     private fun retainSearch(item: MenuItem, search: NativeSearchView) {

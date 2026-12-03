@@ -12,6 +12,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.core.view.descendants
+import androidx.core.graphics.ColorUtils
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceViewHolder
@@ -23,16 +24,20 @@ import app.smallthings.email.android.R
 import app.smallthings.email.core.featureflag.FeatureFlagProvider
 import app.smallthings.email.core.featureflag.FeatureFlagResult
 import app.smallthings.email.core.ui.theme.manager.ThemeManager
+import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.LegacyUiRobolectricTest
 import app.smallthings.email.legacy.ReaderTestApp
 import app.smallthings.email.legacy.controller.push.PushController
 import java.io.File
 import java.io.IOException
 import java.time.Duration
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.flow
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isNotNull
+import assertk.assertions.isNull
 import assertk.assertions.isSameInstanceAs
 import assertk.assertions.isTrue
 import org.junit.Test
@@ -76,7 +81,7 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
         override suspend fun readApprovedOverview(accounts: Set<String>): StorageOverview = error("Unexpected protocol read in UI test")
         override suspend fun overview(): StorageOverview {
             val sizes = listOf(80, 440, 100 - 2 * removed.size, 0, 60, 4, 52, renderedMiB).map { it * mb }
-            return StorageOverview(sizes.sum(), false, StorageCategory.entries.zip(sizes).toMap(),
+            return StorageOverview(sizes.drop(1).sum(), false, StorageCategory.entries.zip(sizes).toMap(),
                 cacheBytes = 68 * mb, eligibleBytes = mapOf(StorageCategory.ATTACHMENTS to rows.filter { it.removable }.sumOf { it.bytes!! }),
                 appBytes = 80 * mb, dataBytes = sizes.sum() - 80 * mb, breakdownMatchesTotal = true)
         }
@@ -128,8 +133,9 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
     @Test
     fun overviewToSelectionRetryThenConfirmedPartialCleanupRefreshesUsage() = withScreen { activity ->
         val home = activity.screen()
-        await { home.findPreference<StorageUsagePreference>("storage_usage")?.usage?.totalBytes == 740 * mb }
-        StorageCategory.entries.forEach { category ->
+        await { home.findPreference<StorageUsagePreference>("storage_usage")?.usage?.totalBytes == 660 * mb }
+        assertThat(home.findPreference<Preference>("storage_APP_CODE")).isNull()
+        visibleStorageCategories.forEach { category ->
             val row = checkNotNull(home.findPreference<Preference>("storage_${category.name}"))
             assertThat(row.isSelectable && row.onPreferenceClickListener != null).isTrue()
             assertThat(row.summary.toString().contains(activity.storageSize(listOf(80, 440, 100, 0, 60, 4, 52, 4)[category.ordinal] * mb))).isTrue()
@@ -189,7 +195,7 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
         assertThat(detail.findPreference<Preference>("item:original")).isNotNull()
         activity.onBackPressedDispatcher.onBackPressed()
         val again = activity.screen()
-        await { again.findPreference<StorageUsagePreference>("storage_usage")?.usage?.totalBytes == 738 * mb }
+        await { again.findPreference<StorageUsagePreference>("storage_usage")?.usage?.totalBytes == 658 * mb }
     }
 
     @Test
@@ -275,23 +281,16 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
             home.showRow("storage_usage")
             return (home.requireView() as ViewGroup).descendants.filterIsInstance<MailStorageChart>().single()
         }
-        fun tap(view: View, x: Float, y: Float) {
-            val time = SystemClock.uptimeMillis()
-            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-                val event = MotionEvent.obtain(time, time + action, action, x, y, 0)
-                try { view.dispatchTouchEvent(event) } finally { event.recycle() }
-            }
-        }
         chart().let { tap(it, it.width * .5f, it.height * .5f) }
         assertThat(activity.screen() is GeneralSettingsFragment).isTrue()
         var end = 0L
-        StorageCategory.entries.forEach { category ->
+        visibleStorageCategories.forEach { category ->
             val size = sizes[category.ordinal]
             if (size == 0L) {
                 activity.screen().clickRow("storage_${category.name}")
             } else {
                 val chart = chart()
-                val angle = 2 * Math.PI * (end + size * .5) / sizes.sum() - Math.PI / 2
+                val angle = 2 * Math.PI * (end + size * .5) / sizes.drop(1).sum() - Math.PI / 2
                 val radius = minOf(chart.width, chart.height) * .405
                 tap(chart, (chart.width * .5 + radius * cos(angle)).toFloat(),
                     (chart.height * .5 + radius * sin(angle)).toFloat())
@@ -307,15 +306,106 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
     }
 
     @Test
+    fun eightHundredMiBIsVisibleBeforeClassificationAndItsRingOpensTheMatchingCategory() = verifyEightHundredMiB(rtl = false)
+
+    @Test
+    @Config(qualifiers = "ar-rSA-ldrtl-w320dp-h640dp-night")
+    fun eightHundredMiBRendersInRtlAtDoubleTextSize() = verifyEightHundredMiB(rtl = true)
+
+    private fun verifyEightHundredMiB(rtl: Boolean) {
+        val platform = PackageBytes(code = 20 * mb, data = 800 * mb, cache = 150 * mb)
+        val files = visibleStorageCategories.associateWith {
+            when (it) {
+                StorageCategory.MAIL_DATABASES -> 300 * mb
+                StorageCategory.ATTACHMENTS -> 100 * mb
+                StorageCategory.REMOTE_IMAGES -> 25 * mb
+                else -> 0L
+            }
+        }
+        val first = settingsStorageOverview(platform)
+        val classified = settingsStorageOverview(platform, files)
+        val complete = CompletableDeferred<Unit>()
+        val staged = object : LocalStorageManager by owner {
+            override suspend fun overview() = classified
+            override fun overviewUpdates() = flow {
+                emit(first)
+                complete.await()
+                emit(classified)
+            }
+        }
+        withScreen(dark = rtl, storage = staged) { activity ->
+            val home = activity.screen()
+            val suffix = if (rtl) "-rtl-2x" else ""
+            if (rtl) {
+                assertThat(home.listView.layoutDirection).isEqualTo(View.LAYOUT_DIRECTION_RTL)
+                assertThat(activity.resources.configuration.fontScale).isEqualTo(2f)
+            }
+            val colors = activity.reverbUiEnvironment().colors
+            val palette = storageSliceColors(colors)
+            val background = ColorUtils.setAlphaComponent(colors.raised, 255)
+            assertThat(palette.distinct().size).isEqualTo(8)
+            assertThat(palette.all { ColorUtils.calculateContrast(it, background) >= 3 }).isTrue()
+            val overview = checkNotNull(home.findPreference<StorageUsagePreference>("storage_usage"))
+            fun verifyHeadline() {
+                val row = home.showRow("storage_usage")
+                val expected = activity.storageSize(800 * mb)
+                val labels = activity.getString(R.string.storage_android_data_breakdown,
+                    activity.storageSize(650 * mb), activity.storageSize(150 * mb))
+                assertThat(row.titleView.text.toString()).isEqualTo(expected)
+                assertThat(row.titleView.createAccessibilityNodeInfo().contentDescription.toString())
+                    .isEqualTo(activity.getString(R.string.storage_total_a11y, expected))
+                assertThat(row.detailView.createAccessibilityNodeInfo().text.toString().startsWith(labels)).isTrue()
+            }
+            fun chart() = (home.requireView() as ViewGroup).descendants.filterIsInstance<MailStorageChart>().single()
+
+            await { overview.usage == first }
+            verifyHeadline()
+            assertThat(chart().visibility).isEqualTo(View.VISIBLE)
+            assertThat(home.findPreference<Preference>("storage_APP_CODE")).isNull()
+            assertThat(home.pref("storage_unassigned").isVisible).isFalse()
+            assertThat(visibleStorageCategories.none {
+                home.pref("storage_${it.name}").summary.toString().contains(activity.getString(R.string.email_storage_calculating))
+            }).isTrue()
+            capture("800-mib-partial-overview$suffix", activity.window.decorView)
+
+            complete.complete(Unit)
+            await { overview.usage == classified && home.pref("storage_unassigned").isVisible }
+            verifyHeadline()
+            assertThat(classified.categorySlices()?.sum()).isEqualTo(800 * mb)
+            assertThat(home.pref("storage_unassigned").summary.toString().startsWith(activity.storageSize(375 * mb))).isTrue()
+            assertThat(home.pref("storage_unassigned").isSelectable).isFalse()
+            capture("800-mib-classified-overview$suffix", activity.window.decorView)
+
+            val renderedChart = chart()
+            val angle = 2 * Math.PI * 150 / 800 - Math.PI / 2
+            val radius = minOf(renderedChart.width - renderedChart.paddingLeft - renderedChart.paddingRight,
+                renderedChart.height - renderedChart.paddingTop - renderedChart.paddingBottom) * .405
+            tap(renderedChart, (renderedChart.width * .5 + radius * cos(angle)).toFloat(),
+                (renderedChart.height * .5 + radius * sin(angle)).toFloat())
+            val detail = activity.screen()
+            assertThat(detail is StorageCategoryFragment).isTrue()
+            assertThat(activity.title.toString()).isEqualTo(activity.getString(StorageCategory.MAIL_DATABASES.titleRes))
+        }
+    }
+
+    private fun tap(view: View, x: Float, y: Float) {
+        val time = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(time, time + action, action, x, y, 0)
+            try { view.dispatchTouchEvent(event) } finally { event.recycle() }
+        }
+    }
+
+    @Test
     @Config(qualifiers = "w320dp-h640dp-night")
     fun protectedCategoryAndLargestWarningPersistAtDoubleTextSize() = withScreen(dark = true) { activity ->
         val home = activity.screen()
         await { home.findPreference<StorageUsagePreference>("storage_usage")?.usage != null }
         assertThat(kotlin.math.abs(activity.resources.configuration.fontScale - 2f) <= 0.01f).isTrue()
         capture("dark-large-overview", activity.window.decorView)
-        home.clickRow("storage_APP_CODE")
+        home.clickRow("storage_MAIL_DATABASES")
         val detail = activity.screen()
-        val policy = detail.pref(StorageCategory.APP_CODE.policyKey) as ReverbDropdownPreference
+        val policy = detail.pref(StorageCategory.MAIL_DATABASES.policyKey) as ReverbDropdownPreference
         assertThat(listOf(policy.entryValues.first().toString(), policy.entryValues.last().toString())).isEqualTo(listOf("0", "4096"))
         val list = detail.listView
         val position = (list.adapter as PreferencePositionCallback).getPreferenceAdapterPosition(policy.key)
@@ -360,7 +450,7 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
         await { !session.isExpanded && !popup.isAttachedToWindow && policy.value == "64" &&
             !list.hasPendingAdapterUpdates() && !list.isLayoutRequested }
         val warning = detail.pref("storage_detail_policy_info")
-        assertThat(warning.summary).isEqualTo(activity.getString(R.string.storage_warning_explanation))
+        assertThat(warning.summary).isEqualTo(null)
         assertThat(warning.title.isNullOrBlank()).isFalse()
         assertThat(warning.title.toString().contains(activity.limitLabel(64))).isFalse()
         assertThat(detail.pref("storage_detail_feedback").isVisible).isFalse()
@@ -368,15 +458,14 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
         await { policy.value == "4096" }
         assertThat(detail.pref("storage_detail_select").isVisible).isFalse()
         assertThat(detail.pref("storage_detail_remove").isVisible).isFalse()
-        assertThat(detail.showRow("storage_detail_policy_info").titleView.text.toString())
-            .isEqualTo(activity.getString(R.string.storage_warning_explanation))
+        assertThat(detail.pref("storage_detail_policy_info").isVisible).isFalse()
         assertThat(warning.summary).isEqualTo(null)
         assertThat(detail.pref("storage_detail_feedback").isVisible).isFalse()
         capture("dark-large-protected-warning", activity.window.decorView)
         activity.onBackPressedDispatcher.onBackPressed()
-        activity.screen().clickRow("storage_APP_CODE")
+        activity.screen().clickRow("storage_MAIL_DATABASES")
         val reopened = activity.screen()
-        val restored = reopened.pref(StorageCategory.APP_CODE.policyKey) as ReverbDropdownPreference
+        val restored = reopened.pref(StorageCategory.MAIL_DATABASES.policyKey) as ReverbDropdownPreference
         assertThat(restored.value).isEqualTo("4096")
         restored.callChangeListener("0")
         await { restored.value == "0" }
@@ -466,13 +555,13 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
     }
 
     @Suppress("DEPRECATION")
-    private fun withScreen(dark: Boolean = false, test: (GeneralSettingsActivity) -> Unit) {
+    private fun withScreen(dark: Boolean = false, storage: LocalStorageManager = owner, test: (GeneralSettingsActivity) -> Unit) {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val before = Configuration(app.resources.configuration)
         if (dark) app.resources.updateConfiguration(Configuration(before).apply { fontScale = 2f }, app.resources.displayMetrics)
         val theme = if (dark) R.style.Theme_Email_Dark else R.style.Theme_Email_Light
         loadKoinModules(module {
-            single<LocalStorageManager> { owner }
+            single<LocalStorageManager> { storage }
             single<PushController> { mock() }
             single<ThemeManager> { mock { on { appThemeResourceId } doReturn theme } }
             single<FeatureFlagProvider> { FeatureFlagProvider { FeatureFlagResult.Disabled } }

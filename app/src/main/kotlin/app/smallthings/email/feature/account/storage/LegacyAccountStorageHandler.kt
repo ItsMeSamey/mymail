@@ -2,14 +2,13 @@ package app.smallthings.email.feature.account.storage
 
 import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.core.android.account.AccountDefaultsProvider
-import app.smallthings.email.core.android.account.DeletePolicy
 import app.smallthings.email.core.android.account.Expunge
+import app.smallthings.email.core.android.account.FixedAccountSettings
 import app.smallthings.email.core.android.account.FolderMode
 import app.smallthings.email.core.android.account.Identity
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.withConcreteClientIdentity
 import app.smallthings.email.core.preference.clientid.ClientIdPreference
-import app.smallthings.email.core.android.account.MessageFormat
 import app.smallthings.email.core.android.account.QuoteStyle
 import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.core.android.account.SortType
@@ -74,12 +73,6 @@ class LegacyAccountStorageHandler(
         val email = identities.firstOrNull()?.email.orEmpty()
         val senderName = identities.firstOrNull()?.name
 
-        val displayCountRaw = storage.getInt(
-            keyGen.create("displayCount"),
-            AccountDefaultsProvider.DEFAULT_VISIBLE_LIMIT,
-        )
-        val displayCount = if (displayCountRaw < 0) AccountDefaultsProvider.DEFAULT_VISIBLE_LIMIT else displayCountRaw
-
         val draftsFolderId = storage.getStringOrNull(keyGen.create("draftsFolderId"))?.toLongOrNull()
         val draftsFolderSelection = getEnumStringPref<SpecialFolderSelection>(
             storage,
@@ -125,15 +118,9 @@ class LegacyAccountStorageHandler(
             sortAscending[sortType] ?: sortType.isDefaultAscending,
         )
 
-        val messageFormat = getEnumStringPref(
-            storage,
-            keyGen.create("messageFormat"),
-            AccountDefaultsProvider.DEFAULT_MESSAGE_FORMAT,
-        )
-
         val isFinishedSetup = storage.getBoolean(keyGen.create("isFinishedSetup"), true)
 
-        return LegacyAccount(
+        val account = LegacyAccount(
             id = accountId,
             name = profileDto.name.takeIf { it.isNotEmpty() },
             email = email,
@@ -151,8 +138,6 @@ class LegacyAccountStorageHandler(
                 keyGen.create("automaticCheckIntervalMinutes"),
                 AccountDefaultsProvider.DEFAULT_SYNC_INTERVAL,
             ),
-            idleRefreshMinutes = storage.getInt(keyGen.create("idleRefreshMinutes"), 24),
-            displayCount = displayCount,
             isNotifyNewMail = storage.getBoolean(keyGen.create("notifyNewMail"), false),
             folderNotifyNewMailMode = getEnumStringPref<FolderMode>(
                 storage,
@@ -160,16 +145,7 @@ class LegacyAccountStorageHandler(
                 FolderMode.ALL,
             ),
             isNotifySelfNewMail = storage.getBoolean(keyGen.create("notifySelfNewMail"), true),
-            isNotifyContactsMailOnly = storage.getBoolean(keyGen.create("notifyContactsMailOnly"), false),
-            isIgnoreChatMessages = storage.getBoolean(keyGen.create("ignoreChatMessages"), false),
-            isNotifySync = storage.getBoolean(keyGen.create("notifyMailCheck"), false),
             messagesNotificationChannelVersion = storage.getInt(keyGen.create("messagesNotificationChannelVersion"), 0),
-            deletePolicy = DeletePolicy.fromInt(
-                storage.getInt(
-                    keyGen.create("deletePolicy"),
-                    DeletePolicy.NEVER.setting,
-                ),
-            ),
             legacyInboxFolder = storage.getStringOrNull(keyGen.create("inboxFolderName")),
             importedDraftsFolder = storage.getStringOrNull(keyGen.create("draftsFolderName")),
             importedSentFolder = storage.getStringOrNull(keyGen.create("sentFolderName")),
@@ -192,34 +168,10 @@ class LegacyAccountStorageHandler(
             isSyncRemoteDeletions = storage.getBoolean(keyGen.create("syncRemoteDeletions"), true),
             maxPushFolders = storage.getInt(keyGen.create("maxPushFolders"), 10),
             isSubscribedFoldersOnly = storage.getBoolean(keyGen.create("subscribedFoldersOnly"), false),
-            maximumPolledMessageAge = storage.getInt(keyGen.create("maximumPolledMessageAge"), -1),
-            maximumAutoDownloadMessageSize = storage.getInt(
-                keyGen.create("maximumAutoDownloadMessageSize"),
-                AccountDefaultsProvider.DEFAULT_MAXIMUM_AUTO_DOWNLOAD_MESSAGE_SIZE,
-            ),
-            messageFormat = messageFormat,
-            isMessageFormatAuto = messageFormat == MessageFormat.AUTO,
-            isMessageReadReceipt = storage.getBoolean(
-                keyGen.create("messageReadReceipt"),
-                AccountDefaultsProvider.DEFAULT_MESSAGE_READ_RECEIPT,
-            ),
             quoteStyle = getEnumStringPref<QuoteStyle>(
                 storage,
                 keyGen.create("quoteStyle"),
                 AccountDefaultsProvider.DEFAULT_QUOTE_STYLE,
-            ),
-            quotePrefix = storage.getStringOrDefault(
-                keyGen.create("quotePrefix"),
-                AccountDefaultsProvider.DEFAULT_QUOTE_PREFIX,
-            ),
-            isDefaultQuotedTextShown = storage.getBoolean(
-                keyGen.create("defaultQuotedTextShown"),
-                AccountDefaultsProvider.DEFAULT_QUOTED_TEXT_SHOWN,
-            ),
-            isReplyAfterQuote = AccountDefaultsProvider.DEFAULT_REPLY_AFTER_QUOTE,
-            isStripSignature = storage.getBoolean(
-                keyGen.create("stripSignature"),
-                AccountDefaultsProvider.DEFAULT_STRIP_SIGNATURE,
             ),
             useCompression = storage.getBoolean(keyGen.create("useCompression"), true),
             isSendClientInfoEnabled = storage.getBoolean(keyGen.create("sendClientInfo"), true),
@@ -284,8 +236,6 @@ class LegacyAccountStorageHandler(
                 AccountDefaultsProvider.DEFAULT_REMOTE_SEARCH_NUM_RESULTS,
             ),
             isUploadSentMessages = storage.getBoolean(keyGen.create("uploadSentMessages"), true),
-            isMarkMessageAsReadOnDelete = storage.getBoolean(keyGen.create("markMessageAsReadOnDelete"), true),
-            isAlwaysShowCcBcc = storage.getBoolean(keyGen.create("alwaysShowCcBcc"), false),
             lastSyncTime = storage.getLong(keyGen.create("lastSyncTime"), 0L),
             lastFolderListRefreshTime = storage.getLong(keyGen.create("lastFolderListRefreshTime"), 0L),
             shouldMigrateToOAuth = storage.getBoolean(keyGen.create("migrateToOAuth"), false),
@@ -296,6 +246,7 @@ class LegacyAccountStorageHandler(
             isFinishedSetup = isFinishedSetup,
             removalId = storage.getStringOrNull(keyGen.create("removalId")),
         )
+        return FixedAccountSettings.applyTo(account)
     }
 
     @Synchronized
@@ -363,7 +314,7 @@ class LegacyAccountStorageHandler(
             editor.putString("accountUuids", accountUuids)
         }
 
-        with(data) {
+        with(FixedAccountSettings.applyTo(data)) {
             editor.putString(
                 keyGen.create(INCOMING_SERVER_SETTINGS_KEY),
                 serverSettingsDtoSerializer.serialize(incomingServerSettings.withConcreteClientIdentity()),

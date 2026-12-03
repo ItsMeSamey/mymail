@@ -119,7 +119,7 @@ class FolderSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFra
         }
 
     private fun navigateBack() {
-        findNavController().popBackStack()
+        if (!findNavController().popBackStack()) requireActivity().finish()
     }
 
     private fun initPreferences(folderSettings: FolderSettingsData) {

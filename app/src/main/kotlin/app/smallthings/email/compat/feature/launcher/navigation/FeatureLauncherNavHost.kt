@@ -17,6 +17,7 @@ import app.smallthings.email.feature.account.settings.api.AccountSettingsNavigat
 import app.smallthings.email.feature.account.settings.api.AccountSettingsRoute
 import app.smallthings.email.feature.debug.settings.navigation.SecretDebugSettingsNavigation
 import app.smallthings.email.feature.debug.settings.navigation.SecretDebugSettingsRoute
+import app.smallthings.email.legacy.ui.settings.account.AccountSettingsActivity
 import org.koin.core.context.GlobalContext
 
 fun FeatureLauncherNavHost(
@@ -53,6 +54,10 @@ fun FeatureLauncherNavHost(
             is AccountSettingsRoute.ManageIdentities -> {
                 koin.get<AccountManageIdentitiesLauncher>().launch(activity, route.accountId)
                 activity.finish()
+            }
+            is AccountSettingsRoute.GeneralSettings -> {
+                AccountSettingsActivity.start(activity, route.accountId)
+                back()
             }
             else -> back()
         }

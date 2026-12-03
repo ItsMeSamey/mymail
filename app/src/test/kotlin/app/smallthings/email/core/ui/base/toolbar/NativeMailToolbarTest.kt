@@ -540,6 +540,39 @@ class NativeMailToolbarTest {
     }
 
     @Test
+    fun homeAndSelectionPromoteOneTrailingCommandAndKeepSortInMailboxActions() {
+        fun checkMenu(resource: Int, command: Int, actionsLabel: Int) {
+            val model = toolbar.menu
+            model.clear()
+            activity.menuInflater.inflate(resource, model)
+            toolbar.bindMenu(model)
+            drain()
+            val promoted = descendants(toolbar).filterIsInstance<NativeTopBarAction>().single { it.id == command && it.isShown }
+            val actions = ReflectionHelpers.getField<NativeTopBarAction>(toolbar, "overflow")
+            val row = promoted.parent as ViewGroup
+            assertSame(row, actions.parent)
+            assertEquals(row.indexOfChild(promoted) - 1, row.indexOfChild(actions))
+            assertEquals(activity.getString(actionsLabel), actions.accessibilityAction.createAccessibilityNodeInfo().contentDescription.toString())
+            var clicks = 0
+            model.findItem(command).setOnMenuItemClickListener { clicks++; true }
+            promoted.accessibilityAction.performClick()
+            assertEquals(1, clicks)
+            actions.accessibilityAction.performClick()
+            val menu = ReflectionHelpers.getField<NativeMailMenu>(toolbar, "popup")
+            val pane = ReflectionHelpers.getField<View>(menu, "popup")
+            val labels = descendants(pane).filterIsInstance<ParagraphView>().map { it.getText().toString() }.toList()
+            assertFalse(labels.contains(model.findItem(command).title.toString()))
+            if (command == R.id.home_settings) {
+                assertEquals(1, labels.count { it == model.findItem(R.id.set_sort).title.toString() })
+            }
+            toolbar.hideOverflowMenu()
+            drain()
+        }
+        checkMenu(R.menu.message_list_option_menu, R.id.home_settings, R.string.mailbox_actions_title)
+        checkMenu(R.menu.message_list_context_menu, R.id.select_all, R.string.selected_message_actions_title)
+    }
+
+    @Test
     fun listOverflowAlignsActionIconsAndUsesErrorInkOnlyForDeletion() {
         activity.menuInflater.inflate(R.menu.message_list_option_menu, toolbar.menu)
         val overflowIds = setOf(R.id.select_all, R.id.mark_all_as_read, R.id.empty_trash)

@@ -32,6 +32,12 @@ class FeatureLauncherActivity : BaseActivity() {
     }
 
     companion object {
+        internal const val EXTRA_INITIAL_CLIENT_PROFILE = "initialClientProfile"
+
+        internal fun reviewClientProfile(context: Context, target: FeatureLauncherTarget.AccountClientIdentity, profile: String) {
+            context.startActivity(getIntent(context, target).putExtra(EXTRA_INITIAL_CLIENT_PROFILE, profile))
+        }
+
         @JvmStatic
         fun launch(context: Context, target: FeatureLauncherTarget) {
             val intent = getIntent(context, target)

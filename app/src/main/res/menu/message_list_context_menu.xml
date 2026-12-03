@@ -11,25 +11,25 @@
     <item
         android:id="@+id/delete"
         android:title="@string/delete_action"
-        app:showAsAction="always"
+        app:showAsAction="ifRoom"
         android:icon="@drawable/ic_delete"
         />
     <item
         android:id="@+id/mark_as_read"
         android:title="@string/mark_as_read_action"
-        app:showAsAction="always"
+        app:showAsAction="ifRoom"
         android:icon="@drawable/ic_mark_email_read"
         />
     <item
         android:id="@+id/mark_as_unread"
         android:title="@string/mark_as_unread_action"
-        app:showAsAction="always"
+        app:showAsAction="ifRoom"
         android:icon="@drawable/ic_mark_email_unread"
         />
     <item
         android:id="@+id/archive"
         android:title="@string/archive_action"
-        app:showAsAction="always"
+        app:showAsAction="ifRoom"
         android:icon="@drawable/ic_archive"
         />
     <item
@@ -71,7 +71,7 @@
     <item
         android:id="@+id/select_all"
         android:icon="@drawable/ic_select_all"
-        app:showAsAction="never"
+        app:showAsAction="always"
         android:title="@string/batch_select_all"
         />
 </menu>

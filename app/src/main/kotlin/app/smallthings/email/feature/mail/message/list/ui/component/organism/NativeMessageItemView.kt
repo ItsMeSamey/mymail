@@ -62,7 +62,7 @@ class NativeMessageItemView(
 ) : FrameLayout(context) {
     private var unread = state.state != MessageItemUi.State.Read
     private var colors = resolveColors(context)
-    // Keep the existing selection surface when the palette separates it from the read tint.
+    // Keep the existing selection surface when the palette separates it from the unread tint.
     private val selectionUsesPrimaryContainer: Boolean
         get() = colors.surfaceVariant == colors.surfaceContainerHigh
 
@@ -72,7 +72,7 @@ class NativeMessageItemView(
     private fun rowFill(): Int = when {
         state.selected -> if (selectionUsesPrimaryContainer) colors.primaryContainer else colors.surfaceVariant
         state.active -> colors.secondaryContainer
-        !unread && preferences.colorizeBackgroundWhenRead -> colors.surfaceContainerHigh
+        unread -> colors.surfaceContainerHigh
         else -> Color.TRANSPARENT
     }
 

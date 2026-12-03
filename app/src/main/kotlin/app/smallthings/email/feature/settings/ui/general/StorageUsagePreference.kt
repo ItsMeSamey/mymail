@@ -2,6 +2,7 @@ package app.smallthings.email.legacy.ui.settings.general
 
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.util.AttributeSet
 import android.view.GestureDetector
@@ -9,6 +10,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 import android.view.ViewGroup
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.descendants
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import androidx.preference.Preference
@@ -16,10 +18,12 @@ import androidx.preference.PreferenceViewHolder
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.settings.SettingsRowAppearance
 import smallthingz.ui.components.NativeGroupLayout
+import smallthingz.ui.components.NativeColorScheme
 import smallthingz.ui.components.NativeSettingsRow
 import smallthingz.ui.mail.MailStorageChart
 import kotlin.math.atan2
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 class StorageUsagePreference(context: Context, attrs: AttributeSet) : Preference(context, attrs) {
     internal var openCategory: ((StorageCategory) -> Unit)? = null
@@ -83,7 +87,7 @@ private class StorageUsageContent(context: Context) : FrameLayout(context) {
         val dy = event.y - chart.paddingTop - height / 2.0
         // EmailStorageChart measures a 128dp-high content box; its stroke occupies 19% of the diameter.
         // This view uses its normal wrap-content height, so narrowing the width also shrinks the ring.
-        val diameter = minOf(width, height)
+        val diameter = minOf(width, height, (128 * chart.resources.displayMetrics.density).roundToInt())
         val radius = hypot(dx, dy)
         if (diameter <= 0 || radius < diameter * 0.31 || radius > diameter * 0.5) return null
         val degrees = (Math.toDegrees(atan2(dy, dx)) + 450.0) % 360.0
@@ -91,7 +95,7 @@ private class StorageUsageContent(context: Context) : FrameLayout(context) {
         var end = 0L
         for ((index, bytes) in slices.withIndex()) {
             end += bytes
-            if (bytes > 0 && offset < end) return StorageCategory.entries[index]
+            if (bytes > 0 && offset < end) return visibleStorageCategories.getOrNull(index)
         }
         return null
     }
@@ -123,20 +127,21 @@ private class StorageUsageContent(context: Context) : FrameLayout(context) {
         surface.bind(group, ui.colors)
         val layout = ui.appearance.settingsSelectors.retentionSection
         val side = (layout.sideInsetDp * ui.textDensity.density).toInt()
-        setPaddingRelative(side, 0, side, (layout.stackedGapDp * ui.textDensity.density).toInt())
-        val app = value?.appBytes
+        val gap = (layout.stackedGapDp * ui.textDensity.density).roundToInt()
+        setPaddingRelative(side, gap, side, gap)
+        chart.setPadding(0, gap, 0, gap)
         val data = value?.dataBytes
         val cache = value?.cacheBytes
-        val buckets = if (app != null && data != null && cache != null && data >= cache &&
-            value?.breakdownMatchesTotal == true) listOf(app, data - cache, cache) else null
         val slices = value?.categorySlices()
-        chart.visibility = if (slices == null) View.GONE else View.VISIBLE
-        if (slices != null) chart.bind(slices, ui.colors)
+        val buckets = if (data != null && cache != null && cache in 0..data) listOf(data - cache, cache) else null
+        chart.visibility = if (value?.totalBytes == null) View.GONE else View.VISIBLE
+        if (slices != null) {
+            chart.bind(slices, ui.colors, storageSliceColors(ui.colors).take(slices.size))
+        } else {
+            chart.bind(buckets ?: listOfNotNull(value?.totalBytes), ui.colors)
+        }
         val breakdown = buckets?.let {
-            resources.getString(R.string.storage_android_breakdown, context.storageSize(it[0]),
-                context.storageSize(it[1]), context.storageSize(it[2]))
-        } ?: cache?.takeIf { value?.totalBytes != null && !value.estimated }?.let {
-            resources.getString(R.string.storage_cache_included, context.storageSize(it))
+            resources.getString(R.string.storage_android_data_breakdown, context.storageSize(it[0]), context.storageSize(it[1]))
         }
         val size = if (value == null) resources.getString(R.string.email_storage_calculating) else context.storageSize(value.totalBytes)
         total.applyPalette(ui.colors.settingsControls)
@@ -145,14 +150,19 @@ private class StorageUsageContent(context: Context) : FrameLayout(context) {
             value?.breakdownMatchesTotal == false -> resources.getString(R.string.storage_partial_breakdown)
             else -> null
         }
-        val title = if (value?.estimated == true) R.string.storage_measured_items else R.string.storage_total
-        total.bind(resources.getString(title), detail = listOfNotNull(size, breakdown, note).joinToString("\n"))
+        val otherVolumes = value?.otherVolumesBytes?.takeIf { it > 0 }?.let {
+            resources.getString(R.string.storage_other_volumes_size, context.storageSize(it))
+        }
+        total.bind(size, detail = listOfNotNull(breakdown, otherVolumes, note).joinToString("\n"))
+        total.titleView.contentDescription = size.takeIf { value?.totalBytes != null && !value.estimated }?.let {
+            resources.getString(R.string.storage_total_a11y, it)
+        }
     }
 }
 
 /** The generic preference icon adopts the row's ink. A category marker keeps its chart color. */
 class StorageCategoryPreference(context: Context, attrs: AttributeSet) : ReverbActionPreference(context, attrs) {
-    internal var marker: StorageCategory? = null
+    internal var markerIndex: Int? = null
         set(value) {
             if (field == value) return
             field = value
@@ -162,9 +172,9 @@ class StorageCategoryPreference(context: Context, attrs: AttributeSet) : ReverbA
     override fun onBindViewHolder(holder: PreferenceViewHolder) {
         super.onBindViewHolder(holder)
         val row = (holder.itemView as ViewGroup).descendants.filterIsInstance<NativeSettingsRow>().firstOrNull() ?: return
-        val category = marker
+        val index = markerIndex
         var dot = row.findViewWithTag<View>(MARKER_TAG)
-        if (category == null) {
+        if (index == null) {
             dot?.visibility = View.GONE
             return
         }
@@ -178,10 +188,32 @@ class StorageCategoryPreference(context: Context, attrs: AttributeSet) : ReverbA
             row.setAccessory(dot, FrameLayout.LayoutParams(size, size))
         }
         dot.visibility = View.VISIBLE
-        (dot.background as GradientDrawable).setColor(MailStorageChart.categoryColor(category.ordinal, context.reverbUiEnvironment().colors))
+        (dot.background as GradientDrawable).setColor(
+            storageSliceColors(context.reverbUiEnvironment().colors)[index])
     }
 
     private companion object {
         const val MARKER_TAG = "storageCategoryMarker"
+    }
+}
+
+/** One paint per category and one for the optional unassigned slice. */
+internal fun storageSliceColors(colors: NativeColorScheme): List<Int> {
+    val background = ColorUtils.setAlphaComponent(colors.raised, 255)
+    val themePaints = listOf(colors.primary, colors.tertiary, colors.secondary, colors.outline,
+        colors.error, colors.onPrimaryContainer, colors.onTertiaryContainer, colors.onSurface)
+    val ink = ColorUtils.setAlphaComponent(colors.onSurface, 255)
+    val neutralInk = when {
+        ColorUtils.calculateContrast(ink, background) >= 7.0 -> ink
+        ColorUtils.calculateContrast(Color.BLACK, background) > ColorUtils.calculateContrast(Color.WHITE, background) -> Color.BLACK
+        else -> Color.WHITE
+    }
+    val shades = List(32) { ColorUtils.blendARGB(background, neutralInk, (32 - it) / 32f) }
+    return buildList {
+        for (paint in themePaints) {
+            val color = ColorUtils.setAlphaComponent(paint, 255)
+            val distinct = color !in this && ColorUtils.calculateContrast(color, background) >= 3.0
+            add(if (distinct) color else shades.first { it !in this && ColorUtils.calculateContrast(it, background) >= 3.0 })
+        }
     }
 }

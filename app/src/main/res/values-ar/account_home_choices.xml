@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account_server_settings_password_input_label">كلمة المرور</string>
+    <string name="account_server_loading">جارٍ تحميل إعدادات الخادم…</string>
+    <string name="account_server_validation_retry">إعادة المحاولة</string>
+</resources>

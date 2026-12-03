@@ -1,5 +1,6 @@
 package app.smallthings.email.compat.feature.account.server.settings.ui.outgoing
 
+import app.smallthings.email.compat.feature.account.server.settings.ui.common.ServerSettingsLoadState
 import app.smallthings.email.compat.feature.account.common.domain.AccountDomainContract
 import app.smallthings.email.compat.feature.account.common.domain.entity.ConnectionSecurity
 import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
@@ -22,6 +23,7 @@ open class OutgoingServerSettingsViewModel(
 
     override fun event(event: Event) {
         when (event) {
+            Event.RetryLoadAccountState -> if (state.value.loadState == ServerSettingsLoadState.Failed) loadAccountState()
             Event.LoadAccountState -> handleOneTimeEvent(event, ::loadAccountState)
 
             is Event.ServerChanged -> updateState { it.copy(server = it.server.updateValue(event.server)) }
@@ -51,7 +53,7 @@ open class OutgoingServerSettingsViewModel(
                 it.copy(clientCertificateAlias = event.clientCertificateAlias)
             }
 
-            Event.OnNextClicked -> onNext()
+            Event.OnNextClicked -> if (state.value.loadState == ServerSettingsLoadState.Ready) onNext()
 
             Event.OnBackClicked -> onBack()
         }

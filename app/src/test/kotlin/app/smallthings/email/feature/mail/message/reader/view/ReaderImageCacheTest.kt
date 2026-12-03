@@ -64,6 +64,16 @@ class ReaderImageCacheTest {
         }
     }
 
+    @Test fun browsingCommittedImagesDoesNotRunStagingRecoveryOrTrim() {
+        val root = temp.newFolder()
+        ReaderImageCache(root, 1024).use { cache -> assertTrue(cache.put("cached")) }
+        val pending = File(root, "pending/staged.tmp").apply { writeBytes(bytes) }
+        ReaderImageCache(root, 40).use { reopened ->
+            assertEquals(65L, reopened.pageEntries(null, 10).single().bytes)
+            assertTrue(pending.isFile)
+        }
+    }
+
     @Test fun shrinkClosesPartialFilesAndPreventsStaleCommit() {
         val root = temp.newFolder()
         ReaderImageCache(root, 256).use { cache ->

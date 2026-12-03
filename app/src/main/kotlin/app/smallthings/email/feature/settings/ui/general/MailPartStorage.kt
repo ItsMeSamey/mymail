@@ -7,6 +7,7 @@ import app.smallthings.email.legacy.mailstore.LocalStoreProvider
 import app.smallthings.email.legacy.mailstore.StorageFilesProviderFactory
 import app.smallthings.email.legacy.storage.messages.ManagedMailParts
 import app.smallthings.email.legacy.storage.messages.ManagedPart
+import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
@@ -30,7 +31,7 @@ internal class MailPartStorage(
     private fun owner(account: LegacyAccount): ManagedMailParts? {
         val roots = files.createStorageFilesProvider(account.id)
         val db = try {
-            Files.readAttributes(roots.getDatabaseFile().toPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+            Files.readAttributes(roots.getDatabaseFileForReading().toPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS)
         } catch (_: NoSuchFileException) { return null }
         if (!db.isRegularFile || db.size() == 0L) throw IOException("Mail store unavailable")
         return ManagedMailParts({ stores.getInstance(account.id).database }, roots) { accounts.findById(account.id) }
@@ -47,6 +48,17 @@ internal class MailPartStorage(
                 store.resumeRetirements()
                 store.visit(consume)
             } else store.visitReadOnly(consume)
+        }
+    }
+
+    suspend fun diskCategories(): Map<File, StorageCategory> = buildMap {
+        val active = coroutineContext
+        for (account in accounts.findAll()) {
+            active.ensureActive()
+            owner(account)?.visitDiskCategories { path, category ->
+                active.ensureActive()
+                put(path, category)
+            }
         }
     }
 
@@ -96,7 +108,6 @@ internal class MailPartStorage(
             val accountId = account.id.toString()
             if (id != null && accountId < id) continue
             val store = owner(account) ?: continue
-            store.resumeRetirements()
             var position = if (accountId == id) start else 0L
             do {
                 coroutineContext.ensureActive()

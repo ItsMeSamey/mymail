@@ -70,7 +70,7 @@ class McpConnectionsViewTest {
     }
 
     @Test
-    fun equalAppLabelsUseTheExactGrantAndLeaveUnpairedHistoryReachable() = exercise {
+    fun equalAppLabelsUseTheExactGrantAndKeepRevokedRecordsOutOfActiveRows() = exercise {
         val first = snapshots.value.brokers.single()
         val other = first.copy(id = "replacement", revision = 2)
         val old = connection("old", "Old client").copy(brokerGrantId = null, revoked = true)
@@ -80,21 +80,16 @@ class McpConnectionsViewTest {
         update(old, otherSession, firstSession)
         val firstRow = rows(firstSession.name).single()
         val secondRow = rows(otherSession.name).single()
-        val history = rows(old.name).single()
+        assertTrue(rows(old.name).isEmpty())
+        assertEquals(old, snapshots.value.connections.single { it.id == old.id })
         val parent = firstRow.parent as android.view.ViewGroup
         val toggles = list.descendants.filterIsInstance<NativeToggleRow>().filter { it.isShown }.toList()
         assertEquals(2, toggles.size)
         assertEquals(parent.indexOfChild(toggles[0]) + 1, parent.indexOfChild(firstRow))
         assertEquals(parent.indexOfChild(toggles[1]) + 1, parent.indexOfChild(secondRow))
-        assertTrue(parent.indexOfChild(history) > parent.indexOfChild(secondRow))
-        assertTrue(history.detailView.isShown)
-        assertEquals(old.broker.label, history.detailView.text.toString())
         assertTrue(firstRow.requestFocusFromTouch())
         activate(firstRow)
         assertEquals(firstSession.id, vm.state.value.form?.id)
-        vm.home()
-        activate(history)
-        assertTrue(checkNotNull(vm.state.value.form).revoked)
         vm.home()
         snapshots.value = snapshots.value.copy(brokers = listOf(first, other.copy(revision = 3)))
         val calls = mockingDetails(controller).invocations.size
@@ -288,16 +283,17 @@ class McpConnectionsViewTest {
 
         mount(list)
         rebind()
-        val disconnectedRows = rows(active.name)
-        assertEquals(2, disconnectedRows.size)
-        assertTrue(disconnectedRows.all { disconnected in it.accessibleLabel() })
-        assertEquals(2, disconnectedRows.map { it.accessibleLabel() }.distinct().size)
-        val disconnectedRow = disconnectedRows.single { activeRef in it.accessibleLabel() }
-        assertSame(activeRow, disconnectedRow)
+        val disconnectedRow = rows(active.name).single()
+        assertSame(disabledRow, disconnectedRow)
+        assertTrue(disconnected in disconnectedRow.accessibleLabel())
+        assertEquals(revoked, snapshots.value.connections.single { it.id == active.id })
+        assertFalse(activeRow.isAttachedToWindow)
+        activeRow.performClick()
+        activeRow.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null)
+        idle()
+        assertNull(vm.state.value.form)
         activate(disconnectedRow)
-        assertEquals(active.id, vm.state.value.form?.id)
-        assertTrue(checkNotNull(vm.state.value.form).revoked)
-        assertEquals(revoked.revision, vm.state.value.form?.revision)
+        assertEquals(disabled.id, vm.state.value.form?.id)
 
         vm.home()
         update(bind = false)

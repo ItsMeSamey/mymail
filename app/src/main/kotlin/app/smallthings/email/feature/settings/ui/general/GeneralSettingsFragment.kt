@@ -38,7 +38,6 @@ import androidx.work.WorkInfo
 import app.smallthings.email.core.featureflag.FeatureFlagProvider
 import app.smallthings.email.core.featureflag.keys.GeneratedFeatureFlagKey
 import app.smallthings.email.core.preference.interaction.InteractionSettingsPreferenceManager
-import app.smallthings.email.core.preference.network.NetworkSettingKey
 import app.smallthings.email.core.preference.network.NetworkSettingsPreferenceManager
 import app.smallthings.email.core.ui.nativeui.NativeNotice
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
@@ -389,6 +388,7 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
     private fun showStorageUsage() {
         val preference = findPreference<StorageUsagePreference>("storage_usage") ?: return
         val refresh = findPreference<Preference>("refresh_storage_usage") ?: return
+        val unassigned = requireNotNull(findPreference<StorageCategoryPreference>("storage_unassigned"))
         val owner = viewLifecycleOwner
         val appContext = requireContext().applicationContext
         preference.openCategory = { category ->
@@ -396,7 +396,7 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
                 (activity as? GeneralSettingsActivity)?.openStorageCategory(category)
             }
         }
-        val rows = StorageCategory.entries.associateWith { category ->
+        val rows = visibleStorageCategories.associateWith { category ->
             requireNotNull(findPreference<StorageCategoryPreference>("storage_${category.name}")).apply {
                 setOnPreferenceClickListener {
                     preference.openCategory?.invoke(category)
@@ -404,26 +404,30 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
                 }
             }
         }
+        var calculating = true
         fun updateRows() {
             val overview = preference.usage
             val slices = overview?.categorySlices()
             val percent = NumberFormat.getPercentInstance(resources.configuration.locales[0])
-            rows.forEach { (category, row) ->
+            fun share(bytes: Long) = percent.format(bytes.toDouble() / requireNotNull(overview?.totalBytes))
+            rows.entries.forEachIndexed { index, (category, row) ->
                 val bytes = overview?.categories?.get(category)
                 val limit = dataStore.getString(category.policyKey, null)?.toIntOrNull()
-                val size = if (overview == null) getString(R.string.email_storage_calculating) else appContext.storageSize(bytes)
-                val share = slices?.let { percent.format(it[category.ordinal].toDouble() / requireNotNull(overview?.totalBytes)) }
-                row.marker = category.takeIf { slices != null }
-                row.summary = listOfNotNull(size, share, limit?.let { appContext.storagePolicy(category, it, bytes) }).joinToString(" · ")
+                val size = if (bytes == null && calculating) null else appContext.storageSize(bytes)
+                row.markerIndex = index.takeIf { slices != null }
+                row.summary = listOfNotNull(size, slices?.get(index)?.let(::share),
+                    limit?.let { appContext.storagePolicy(category, it, bytes) }).joinToString(" · ")
             }
+            val residualIndex = visibleStorageCategories.size
+            val residual = slices?.getOrNull(residualIndex)
+            unassigned.isVisible = residual != null
+            unassigned.markerIndex = residualIndex.takeIf { residual != null }
+            unassigned.summary = residual?.let { "${appContext.storageSize(it)} · ${share(it)}" }
         }
         storageUsageRefresh.setHidden(isHidden)
         owner.lifecycleScope.launch {
             owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                networkSettings.getConfigFlow().collect {
-                    updateRows()
-                    findPreference<ListPreference>(NetworkSettingKey.RemoteImageCacheSizeMiB.value)?.let(::refreshListChoice)
-                }
+                networkSettings.getConfigFlow().collect { updateRows() }
             }
         }
 
@@ -438,7 +442,10 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
                         cacheRevisions = ReaderImageStore.from(appContext).cacheRevisions,
                         renderedRevisions = app.smallthings.email.compat.html.cleaner.RenderedMessageCache.revisions,
                         read = { localStorage.overview() },
-                    ) { report, calculating ->
+                        updates = localStorage::overviewUpdates,
+                        cached = localStorage::cachedOverview,
+                    ) { report, inProgress ->
+                        calculating = inProgress
                         preference.usage = report.usage
                         updateRows()
                         val updated = report.updatedAtMillis?.let { time ->

@@ -25,24 +25,27 @@ class NotifierMessageStore(
 
     override fun saveRemoteMessage(folderId: Long, messageServerId: String, messageData: SaveMessageData) {
         messageStore.saveRemoteMessage(folderId, messageServerId, messageData)
-        notifyChange()
         StorageQuotaMaintenance.downloaded()
+        notifyChange()
     }
 
     override fun saveLocalMessage(folderId: Long, messageData: SaveMessageData, existingMessageId: Long?): Long {
         return messageStore.saveLocalMessage(folderId, messageData, existingMessageId).also {
+            StorageQuotaMaintenance.contentChanged()
             notifyChange()
         }
     }
 
     override fun copyMessage(messageId: Long, destinationFolderId: Long): Long {
         return messageStore.copyMessage(messageId, destinationFolderId).also {
+            StorageQuotaMaintenance.contentChanged()
             notifyChange()
         }
     }
 
     override fun moveMessage(messageId: Long, destinationFolderId: Long): Long {
         return messageStore.moveMessage(messageId, destinationFolderId).also {
+            StorageQuotaMaintenance.contentChanged()
             notifyChange()
         }
     }
@@ -69,6 +72,7 @@ class NotifierMessageStore(
 
     override fun destroyMessages(folderId: Long, messageServerIds: Collection<String>) {
         messageStore.destroyMessages(folderId, messageServerIds)
+        StorageQuotaMaintenance.contentChanged()
         notifyChange()
     }
 

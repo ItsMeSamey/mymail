@@ -22,6 +22,21 @@ import org.junit.Test
 class StorageQuotaMaintenanceTest {
     private val attachments = StorageCategory.ATTACHMENTS
 
+    @Test fun onlyCommittedStorageChangesInvalidateUsage() = runTest {
+        val initial = StorageQuotaMaintenance.revisions.value
+        StorageQuotaMaintenance.whileOpeningAttachment {
+            assertThat(StorageQuotaMaintenance.revisions.value).isEqualTo(initial)
+            assertThat(StorageQuotaMaintenance.removeWhileIdle { true }).isFalse()
+        }
+        assertThat(StorageQuotaMaintenance.revisions.value).isEqualTo(initial)
+        StorageQuotaMaintenance.downloaded()
+        assertThat(StorageQuotaMaintenance.revisions.value).isEqualTo(initial + 1)
+        assertThat(StorageQuotaMaintenance.removeWhileIdle { false }).isFalse()
+        assertThat(StorageQuotaMaintenance.revisions.value).isEqualTo(initial + 1)
+        assertThat(StorageQuotaMaintenance.removeWhileIdle { true }).isTrue()
+        assertThat(StorageQuotaMaintenance.revisions.value).isEqualTo(initial + 2)
+    }
+
     @Test fun disabledTargetsDoNoAccountingAndAFailedOwnerRetriesOnWrite() = runTest {
         val config = MutableStateFlow(NetworkSettings())
         val prefs = object : NetworkSettingsPreferenceManager {

@@ -1,5 +1,40 @@
 package app.smallthings.email.legacy.ui.settings.account
 
+import androidx.preference.Preference
+import androidx.preference.TwoStatePreference
+import androidx.recyclerview.widget.ConcatAdapter
+import app.smallthings.email.compat.legacy.ui.folder.DisplayFolderRepository
+import app.smallthings.email.compat.legacy.ui.folder.FolderIconProvider
+import app.smallthings.email.compat.legacy.ui.folder.FolderNameFormatter
+import app.smallthings.email.core.common.resources.StringsResourceManager
+import app.smallthings.email.feature.account.settings.impl.domain.AccountSettingsDomainContract.UseCase.PollingReconciliation
+import app.smallthings.email.feature.account.settings.impl.ui.fetchingMail.FetchingMailSettingsOptionsMapper
+import app.smallthings.email.feature.account.settings.impl.ui.fetchingMail.FetchingMailSettingsViewModel
+import app.smallthings.email.legacy.ui.managefolders.ManageFoldersViewModel
+import kotlinx.coroutines.flow.flowOf
+import android.content.pm.ApplicationInfo
+import android.content.pm.ResolveInfo
+import android.content.pm.ServiceInfo
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.widget.EditText
+import android.widget.TextView
+import app.smallthings.email.core.android.account.Identity
+import app.smallthings.email.core.validation.input.StringInputField
+import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
+import app.smallthings.email.compat.feature.account.server.settings.domain.usecase.ValidateServer.ValidateServerError
+import app.smallthings.email.compat.feature.account.server.settings.ui.common.ServerSettingsLoadState
+import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.FakeIncomingServerSettingsViewModel
+import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract
+import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsScreen
+import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.FakeOutgoingServerSettingsViewModel
+import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract
+import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsScreen
+import org.openintents.openpgp.OpenPgpApiManager
+import org.openintents.openpgp.util.OpenPgpApi
+import smallthingz.ui.text.view.ParagraphView
+import java.io.File
 import android.app.Application
 import android.content.Intent
 import android.graphics.Rect
@@ -8,6 +43,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
@@ -27,8 +63,12 @@ import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.core.android.account.fake.FakeLegacyAccountManager
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.core.ui.theme.manager.ThemeManager
 import app.smallthings.email.feature.account.AccountId
+import app.smallthings.email.feature.mail.folder.FolderType
+import app.smallthings.email.feature.mail.folder.api.SpecialFolderSelection
+import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings
 import app.smallthings.email.feature.mail.folder.api.RemoteFolder
 import app.smallthings.email.feature.mail.folder.api.data.FolderError
 import app.smallthings.email.feature.mail.folder.api.data.repository.RemoteFolderQueryRepository
@@ -109,10 +149,12 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
             return super.saveOverviewChoiceSync(accountId, field, displayed, value)
         }
     }
-    private val folderResult = CompletableDeferred<Outcome<List<RemoteFolder>, FolderError>>()
+    private var catalogReads = 0
+    private var folderResult = CompletableDeferred<Outcome<List<RemoteFolder>, FolderError>>()
     private val folderQuery = object : RemoteFolderQueryRepository {
         override suspend fun getAllByAccountId(accountId: AccountId): Outcome<List<RemoteFolder>, FolderError> {
             check(accountId == account.id)
+            catalogReads++
             return folderResult.await()
         }
     }
@@ -144,6 +186,31 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
                 AccountSettingsDataStoreFactory(
                     accounts, lazyOf(mock()), saveExecutor, mock(), mock(), mock(), LegacyUiTestApp.logger,
                 )
+            }
+            single {
+                FetchingMailSettingsOptionsMapper(object : StringsResourceManager {
+                    override fun stringResource(resourceId: Int) = context.getString(resourceId)
+                    override fun stringResource(resourceId: Int, vararg formatArgs: Any?) =
+                        context.getString(resourceId, *formatArgs)
+                })
+            }
+            viewModel {
+                FetchingMailSettingsViewModel(
+                    account.id, LegacyUiTestApp.logger,
+                    getAccountName = { flowOf(Outcome.success(account.profile.name)) },
+                    getLegacyAccount = { Outcome.success(account) }, updateFetchingMailSettings = mock(),
+                    pollingReconciliation = mock<PollingReconciliation> {
+                        on { observePendingFrequency(account.id) } doReturn flowOf(null)
+                    },
+                    fetchingMailSettingsOptionsMapper = get(),
+                )
+            }
+            single { FolderNameFormatter(context.resources) }
+            single { FolderIconProvider() }
+            viewModel {
+                ManageFoldersViewModel(mock<DisplayFolderRepository> {
+                    on { getDisplayFoldersFlow(account.id, true) } doReturn flowOf(emptyList())
+                })
             }
             single<Vibrator> { mock() }
             single<NotificationSettingsUpdater> { mock() }
@@ -432,12 +499,287 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
     }
 
     @Test
+    fun replyQuotingStyleDiscardsEscapeAndPersistsBackAcrossRecreation() {
+        fun quoteChoice() = requireNotNull(section("main").findPreference<ListPreference>("quote_style"))
+        val preference = quoteChoice()
+        val original = account.quoteStyle.name
+        val target = preference.entryValues.map(CharSequence::toString).single { it != original }
+        val targetIndex = preference.findIndexOfValue(target)
+        val action = if (targetIndex > preference.findIndexOfValue(original))
+            AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+        fun browseAndClose(key: Int) {
+            val wheel = openPictureWheel(preference)
+            assertTrue(wheel.picker.performAccessibilityAction(action, null))
+            await { wheel.rowAtAnchor()?.choiceLabel() == preference.entries[targetIndex].toString() }
+            assertEquals(original, accounts.findById(account.id)?.quoteStyle?.name)
+            assertTrue(wheel.pane.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, key)))
+            assertTrue(wheel.pane.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, key)))
+            await { !wheel.pane.isAttachedToWindow }
+        }
+
+        browseAndClose(KeyEvent.KEYCODE_ESCAPE)
+        assertEquals(original, preference.value)
+        assertEquals(original, accounts.findById(account.id)?.quoteStyle?.name)
+        browseAndClose(KeyEvent.KEYCODE_BACK)
+        await { accounts.findById(account.id)?.quoteStyle?.name == target }
+        replaceSettingsActivity()
+        assertEquals(target, quoteChoice().value)
+        tapOutsidePictureWheel(openPictureWheel(quoteChoice()))
+        assertEquals(target, accounts.findById(account.id)?.quoteStyle?.name)
+    }
+
+    @Test
+    fun captureAccountVisualAcceptance() {
+        val root = section("main")
+        val list = root.listView
+        val layout = list.layoutManager as LinearLayoutManager
+        fun at(key: String): View {
+            val pos = (list.adapter as PreferencePositionCallback).getPreferenceAdapterPosition(key)
+            check(pos >= 0) { key }
+            layout.scrollToPositionWithOffset(pos, 0)
+            await { !list.isLayoutRequested && list.findViewHolderForAdapterPosition(pos) != null }
+            return requireNotNull(list.findViewHolderForAdapterPosition(pos)).itemView
+        }
+        at("general")
+        captureAccountFrame("home-top", activity.window.decorView)
+        val images = requireNotNull(root.findPreference<ListPreference>("show_pictures_enum"))
+        val imageRow = at(images.key)
+        val labels = visibleLabels(imageRow)
+        assertEquals(labels.toString(), 1, labels.count { it.second == images.entry.toString() })
+        at("composition_defaults")
+        captureAccountFrame("home-composition", activity.window.decorView)
+        at("account_notify")
+        captureAccountFrame("home-middle", activity.window.decorView)
+        val frequency = requireNotNull(root.findPreference<ListPreference>("account_check_frequency"))
+        val never = activity.getString(R.string.account_settings_options_mail_check_frequency_never)
+        assertEquals(never, frequency.summary)
+        assertEquals(listOf(never), visibleLabels(at(frequency.key)).map { it.second }.filter { it == never })
+        assertEquals(0, accounts.findById(account.id)?.automaticCheckIntervalMinutes)
+        accounts.updateSync(account.id) { it.copy(automaticCheckIntervalMinutes = 37) }
+        await { frequency.value == "37" }
+        assertEquals(activity.resources.getQuantityString(R.plurals.account_setup_options_email_check_frequency_minutes, 37, 37), frequency.summary)
+        assertEquals(37, accounts.findById(account.id)?.automaticCheckIntervalMinutes)
+        at("send_client_info")
+        captureAccountFrame("home-client-id-enabled", activity.window.decorView)
+        at("openpgp_provider")
+        captureAccountFrame("home-bottom-encryption-off", activity.window.decorView)
+
+        val provider = "test.example.pgp"
+        val resolved = ResolveInfo().apply {
+            serviceInfo = ServiceInfo().apply {
+                packageName = provider
+                name = "$provider.Service"
+                applicationInfo = ApplicationInfo().apply { packageName = provider }
+                nonLocalizedLabel = "Test key provider"
+            }
+        }
+        val query = Intent(OpenPgpApi.SERVICE_INTENT_2).setPackage(provider)
+        shadowOf(activity.packageManager).addResolveInfoForIntent(query, resolved)
+        loadKoinModules(module {
+            factory<OpenPgpApiManager> { mock {
+                on { openPgpProviderState } doReturn OpenPgpApiManager.OpenPgpProviderState.OK
+            } }
+        })
+        accounts.updateSync(account.id) {
+            it.copy(openPgpProvider = provider, openPgpKey = 42L,
+                identities = listOf(Identity(name = "Fixture", email = "fixture@example.test")))
+        }
+        val adapter = list.adapter as PreferencePositionCallback
+        await {
+            root.findPreference<TwoStatePreference>("openpgp_provider")?.isChecked == true &&
+                adapter.getPreferenceAdapterPosition("autocrypt_transfer") >= 0
+        }
+        at("autocrypt_transfer")
+        at("openpgp_provider")
+        captureAccountFrame("home-encryption-enabled", activity.window.decorView)
+        at("autocrypt_transfer")
+        captureAccountFrame("home-encryption-options", activity.window.decorView)
+        captureServerForms("standard")
+    }
+
+    @Test
+    @Config(qualifiers = "ar-rEG-ldrtl-w360dp-h640dp")
+    fun captureAccountVisualAcceptanceLargeRtl() {
+        captureServerForms("large-rtl", large = true)
+
+        loadKoinModules(module {
+            single<ThemeManager> { mock { on { appThemeResourceId } doReturn R.style.Theme_Email_Dark } }
+        })
+        replaceSettingsActivity()
+        section("main")
+        assertTrue(activity.reverbUiEnvironment().darkTheme)
+        captureAccountFrame("home-dark", activity.window.decorView)
+        val view = IncomingServerSettingsScreen(activity, activity, {}, {},
+            FakeIncomingServerSettingsViewModel(InteractionMode.Edit, IncomingServerSettingsContract.State(
+                server = StringInputField("", ValidateServerError.EmptyServer),
+                username = StringInputField("fixture@example.test"), password = StringInputField("fixture-only"),
+            )))
+        activity.setContentView(view)
+        await { view.isLaidOut && view.width > 0 }
+        val password = (view as ViewGroup).descendants.filterIsInstance<EditText>().single { it.text.toString() == "fixture-only" }
+        assertTrue(password.transformationMethod is android.text.method.PasswordTransformationMethod)
+        assertTrue(view.context.reverbUiEnvironment().darkTheme)
+        captureAccountFrame("incoming-dark-field-error", activity.window.decorView)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun captureServerForms(size: String, large: Boolean = false) {
+        val context = activity
+        val resources = context.resources
+        val previous = Configuration(resources.configuration)
+        try {
+            if (large) resources.updateConfiguration(Configuration(previous).apply { fontScale = 1.7f }, resources.displayMetrics)
+            for (incoming in listOf(true, false)) {
+                val side = if (incoming) "incoming" else "outgoing"
+                for (phase in listOf("loaded", "field-error", "loading", "retry")) {
+                    val load = when (phase) {
+                        "loading" -> ServerSettingsLoadState.Loading
+                        "retry" -> ServerSettingsLoadState.Failed
+                        else -> ServerSettingsLoadState.Ready
+                    }
+                    val server = if (phase == "field-error") StringInputField("", ValidateServerError.EmptyServer)
+                        else StringInputField("$side.example.test")
+                    val username = StringInputField("fixture@example.test")
+                    val password = StringInputField("fixture-only")
+                    val view = if (incoming) IncomingServerSettingsScreen(context, context, {}, {},
+                        FakeIncomingServerSettingsViewModel(InteractionMode.Edit,
+                            IncomingServerSettingsContract.State(server = server, username = username, password = password, loadState = load)))
+                    else OutgoingServerSettingsScreen(context, context, {}, {},
+                        FakeOutgoingServerSettingsViewModel(InteractionMode.Edit,
+                            OutgoingServerSettingsContract.State(server = server, username = username, password = password, loadState = load)))
+                    if (large) view.layoutDirection = View.LAYOUT_DIRECTION_RTL
+                    context.setContentView(view)
+                    await { view.isLaidOut && view.width > 0 && view.height > 0 }
+                    captureAccountFrame("$side-$size-$phase", context.window.decorView)
+                    if (phase == "loaded") {
+                        val editors = (view as ViewGroup).descendants.filterIsInstance<EditText>().toList()
+                        val user = editors.single { it.text.toString() == username.value }
+                        val secret = editors.single { it.text.toString() == password.value }
+                        assertEquals(secret.id, user.nextFocusForwardId)
+                        assertTrue(secret.transformationMethod is android.text.method.PasswordTransformationMethod)
+                        assertTrue(secret.requestFocus())
+                        secret.setSelection(3)
+                        secret.requestRectangleOnScreen(Rect(0, 0, secret.width, secret.height), true)
+                        await { secret.isFocused && secret.getGlobalVisibleRect(Rect()) }
+                        assertEquals(3, secret.selectionStart)
+                        captureAccountFrame("$side-$size-password-focused", context.window.decorView)
+                    }
+                }
+            }
+        } finally {
+            if (large) resources.updateConfiguration(previous, resources.displayMetrics)
+        }
+    }
+
+    private fun visibleLabels(view: View): List<Pair<Rect, String>> {
+        val children = (view as? ViewGroup)?.descendants ?: emptySequence()
+        return (sequenceOf(view) + children).mapNotNull { child ->
+            val bounds = Rect()
+            if (!child.isShown || !child.getGlobalVisibleRect(bounds)) return@mapNotNull null
+            val text = when (child) {
+                is EditText -> null
+                is ParagraphView -> child.getText()
+                is TextView -> child.text?.toString()
+                else -> null
+            }
+            text?.takeIf(String::isNotBlank)?.let { bounds to it }
+        }.toList()
+    }
+
+    private fun captureAccountFrame(name: String, view: View) {
+        val dir = System.getenv("MAIL_ACCOUNT_CAPTURE_DIR")?.let(::File) ?: return
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(350))
+        var settled = 0
+        await {
+            val ready = view.isLaidOut && !view.isLayoutRequested
+            settled = if (ready) settled + 1 else 0
+            settled >= 3
+        }
+        dir.mkdirs()
+        File(dir, "$name.txt").writeText(visibleLabels(view).joinToString("\n") { (bounds, label) -> "$bounds $label" })
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        try {
+            view.draw(Canvas(bitmap))
+            File(dir, "$name.png").outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    @Test
+    fun unavailableStoredClientProfileKeepsItsLabelAndRegistration() {
+        val choice = requireNotNull(section("main").findPreference<ListPreference>("account_client_identity"))
+        accounts.updateSync(account.id) { current ->
+            val server = current.incomingServerSettings
+            current.copy(incomingServerSettings = server.copy(extra = server.extra +
+                (ImapStoreSettings.CLIENT_ID_PRESET_KEY to "imported-profile")))
+        }
+        await { choice.value == "imported-profile" }
+        assertEquals(activity.getString(R.string.account_settings_client_identity_unknown), choice.summary)
+        assertFalse(choice.entryValues.any { it == "imported-profile" })
+        assertEquals("imported-profile", accounts.findById(account.id)?.incomingServerSettings?.extra?.get(ImapStoreSettings.CLIENT_ID_PRESET_KEY))
+    }
+
+    @Test
+    fun folderRoleCandidatesFollowCatalogRefreshAndExternalRoleChanges() {
+        val screen = openFolderLoading()
+        val archive = requireNotNull(screen.findPreference<ListPreference>("archive_folder"))
+        val startFolder = requireNotNull(screen.findPreference<ListPreference>("auto_select_folder"))
+        val old = RemoteFolder(id = 2, serverId = "archive", name = "Archive", type = FolderType.ARCHIVE)
+        val replacement = old.copy(id = 3, serverId = "new-archive", name = "New archive")
+        folderResult.complete(Outcome.Success(listOf(old)))
+        await { "MANUAL|2" in archive.entryValues && "MANUAL|2" in startFolder.entryValues }
+        accounts.updateSync(account.id) { it.copy(archiveFolderSelection = SpecialFolderSelection.MANUAL, archiveFolderId = 2) }
+        await { archive.value == "MANUAL|2" }
+        assertEquals(1, catalogReads)
+
+        folderResult = CompletableDeferred()
+        accounts.updateSync(account.id) {
+            it.copy(lastFolderListRefreshTime = it.lastFolderListRefreshTime + 1,
+                archiveFolderId = 3, autoExpandFolderId = 3)
+        }
+        await { catalogReads == 2 && !archive.isEnabled && !startFolder.isEnabled }
+        folderResult.complete(Outcome.Success(listOf(replacement)))
+        await { "MANUAL|3" in archive.entryValues && "MANUAL|3" in startFolder.entryValues }
+        assertFalse("MANUAL|2" in archive.entryValues)
+        assertFalse("MANUAL|2" in startFolder.entryValues)
+        assertEquals("MANUAL|3", archive.value)
+        assertEquals("MANUAL|3", startFolder.value)
+        assertEquals(2, catalogReads)
+
+        folderResult = CompletableDeferred()
+        accounts.updateSync(account.id) {
+            it.copy(lastFolderListRefreshTime = it.lastFolderListRefreshTime - 1,
+                archiveFolderId = 2, autoExpandFolderId = 2)
+        }
+        await { catalogReads == 3 && !archive.isEnabled && !startFolder.isEnabled }
+        folderResult.complete(Outcome.Success(listOf(old)))
+        await { "MANUAL|2" in archive.entryValues && "MANUAL|2" in startFolder.entryValues }
+        assertFalse("MANUAL|3" in archive.entryValues)
+        assertFalse("MANUAL|3" in startFolder.entryValues)
+        assertEquals("MANUAL|2", archive.value)
+        assertEquals("MANUAL|2", startFolder.value)
+        assertEquals(3, catalogReads)
+    }
+
+    @Test
+    fun notificationFiltersFollowNewMailOnAccountHome() {
+        val root = section("main")
+        val notify = requireNotNull(root.findPreference<TwoStatePreference>("account_notify"))
+        val own = requireNotNull(root.findPreference<TwoStatePreference>("account_notify_self"))
+        assertEquals(null, root.findPreference<Preference>("notifications"))
+        notify.performClick()
+        await { own.isVisible == notify.isChecked && accounts.findById(account.id)?.isNotifyNewMail == notify.isChecked }
+        assertEquals(0, fragments.backStackEntryCount)
+    }
+
+    @Test
     fun popRestoresTheSameListPositionWithCurrentSummariesTitleAndMenu() {
         val root = section("main")
         val list = root.listView
         val adapter = requireNotNull(list.adapter)
         val layout = list.layoutManager as LinearLayoutManager
-        val link = (adapter as PreferencePositionCallback).getPreferenceAdapterPosition("notifications")
+        val link = (adapter as PreferencePositionCallback).getPreferenceAdapterPosition("folders")
         layout.scrollToPositionWithOffset(link, 0)
         await { list.findViewHolderForAdapterPosition(link) != null && !list.isLayoutRequested }
         val position = layout.findFirstVisibleItemPosition()
@@ -446,15 +788,15 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         var titleAtChildStart: CharSequence? = null
         val callbacks = object : FragmentManager.FragmentLifecycleCallbacks() {
             override fun onFragmentStarted(fm: FragmentManager, f: Fragment) {
-                if (f is AccountSettingsFragment && f.preferenceScreen.key == "notifications") {
+                if (f is AccountSettingsFragment && f.preferenceScreen.key == "folders") {
                     titleAtChildStart = activity.title
                 }
             }
         }
         fragments.registerFragmentLifecycleCallbacks(callbacks, false)
-        activity.showSettingsScreen(root, "notifications")
         activity.showSettingsScreen(root, "folders")
-        val child = section("notifications")
+        activity.showSettingsScreen(root, "folders")
+        val child = section("folders")
         fragments.unregisterFragmentLifecycleCallbacks(callbacks)
         assertEquals(child.preferenceScreen.title, titleAtChildStart)
         assertEquals(1, fragments.backStackEntryCount)
@@ -486,8 +828,8 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
     @Test
     fun restoringSavedActivityWithCoveredOverviewResumesOnlyTheChildUntilBack() {
         val first = section("main")
-        activity.showSettingsScreen(first, "notifications")
-        section("notifications")
+        activity.showSettingsScreen(first, "folders")
+        section("folders")
         val state = Bundle()
         requireNotNull(controller).pause().stop().saveInstanceState(state).destroy()
         controller = Robolectric.buildActivity(AccountSettingsActivity::class.java, launch)
@@ -495,7 +837,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
             .resume().postResume().visible()
         focusSettingsWindow()
 
-        val child = section("notifications")
+        val child = section("folders")
         val root = fragments.fragments.filterIsInstance<AccountSettingsFragment>().single { it.preferenceScreen.key == "main" }
         assertNotSame(first, root)
         assertTrue(root.isHidden)
@@ -570,7 +912,8 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
     }
 
     private fun folderPosition(folders: AccountSettingsFragment, key: String) =
-        (folders.listView.adapter as PreferencePositionCallback).getPreferenceAdapterPosition(key)
+        ((folders.listView.adapter as ConcatAdapter).adapters.first() as PreferencePositionCallback)
+            .getPreferenceAdapterPosition(key)
 
     private fun section(key: String): AccountSettingsFragment {
         fun active() = fragments.fragments.filterIsInstance<AccountSettingsFragment>().singleOrNull {

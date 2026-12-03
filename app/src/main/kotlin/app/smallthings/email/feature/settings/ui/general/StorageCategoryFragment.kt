@@ -66,12 +66,11 @@ class StorageCategoryFragment : PreferenceFragmentCompat() {
         val screen = preferenceManager.createPreferenceScreen(requireContext())
         preferenceScreen = screen
         usage = screen.row("storage_detail_usage", getString(R.string.storage_usage_label))
-        val explanation = when (groupId) {
-            null -> category.explanationRes
-            ProtectedStorageFiles.CACHE -> R.string.storage_cache_group_explanation
-            else -> R.string.storage_group_explanation
+        if (groupId == ProtectedStorageFiles.CACHE || groupId == ProtectedStorageFiles.DATA) {
+            val explanation = if (groupId == ProtectedStorageFiles.CACHE) R.string.storage_cache_group_explanation
+                else R.string.storage_group_explanation
+            screen.row("storage_detail_description", getString(explanation))
         }
-        screen.row("storage_detail_description", getString(explanation))
         policyNote = screen.row("storage_detail_policy_info", "")
         val options = category.choices(requireContext())
         policy = ReverbDropdownPreference(requireContext()).apply {
@@ -186,7 +185,6 @@ class StorageCategoryFragment : PreferenceFragmentCompat() {
         val current = raw?.toIntOrNull()
         val bytes = model.state.value.usage?.categories?.get(category)
         val explanation = when {
-            category.warningOnly -> getString(R.string.storage_warning_explanation)
             category.targetsCopies -> getString(R.string.storage_target_explanation)
             else -> null
         }
@@ -330,7 +328,7 @@ class StorageCategoryFragment : PreferenceFragmentCompat() {
         val item = model.state.value.items.firstOrNull { it.id == id } ?: return
         val detail = listOfNotNull(requireContext().storageSize(item.bytes), item.detail,
             getString(if (item.removable) R.string.storage_item_removable else R.string.storage_item_protected),
-            getString(category.explanationRes)).joinToString("\n\n")
+        ).joinToString("\n\n")
         showSheet(item.label, detail, getString(R.string.storage_select_item).takeIf { item.removable },
             destructive = false) { model.select(id) }
     }

@@ -17,6 +17,7 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.IdRes
 import androidx.annotation.StringRes
 import androidx.core.view.MenuProvider
+import androidx.core.view.doOnNextLayout
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.navigation.fragment.findNavController
@@ -68,6 +69,20 @@ class SettingsListFragment : Fragment(), ItemTouchCallback {
 
         initializeSettingsList(recyclerView = view.findViewById(R.id.settings_list))
         observeAccounts()
+        val destination = findNavController().getBackStackEntry(R.id.settingsListScreen)
+        destination.savedStateHandle.getLiveData<Boolean>(SettingsActivity.REVEAL_LANGUAGE)
+            .observe(viewLifecycleOwner) { reveal ->
+                if (!reveal) return@observe
+                destination.savedStateHandle[SettingsActivity.REVEAL_LANGUAGE] = false
+                val list = view.findViewById<RecyclerView>(R.id.settings_list)
+                val position = itemAdapter.adapterItems.indexOfFirst { it is SettingsLanguageItem }
+                if (position < 0) return@observe
+                list.scrollToPosition(position)
+                list.doOnNextLayout {
+                    list.findViewHolderForAdapterPosition(position)?.itemView
+                        ?.findViewById<View>(R.id.settings_list_language_item)?.requestFocus()
+                }
+            }
     }
 
     private val settingsSearchMenu = object : MenuProvider {
@@ -143,6 +158,7 @@ class SettingsListFragment : Fragment(), ItemTouchCallback {
                 generalSettingsDataStore.putString("theme", mode.preferenceValue())
                 true
             }
+            addLanguage(generalSettingsDataStore, checkNotNull(dropdowns))
             addSettingsScreen("display_preferences", R.string.display_preferences, Icons.Outlined.Monitor)
             addSettingsScreen("interaction_preferences", R.string.interaction_preferences, Icons.Outlined.TouchApp)
             addSettingsScreen("storage_preferences", R.string.email_storage_preferences, Icons.Outlined.Save)
@@ -241,6 +257,10 @@ class SettingsListFragment : Fragment(), ItemTouchCallback {
         ) {
             // Keep the other home rows' stable identities across the new selector.
             settingsList.add(SettingsThemeItem(settings, dropdowns, onSelection))
+        }
+
+        fun addLanguage(settings: GeneralSettingsDataStore, dropdowns: ReverbDropdownOwner) {
+            settingsList.add(SettingsLanguageItem(settings, dropdowns))
         }
 
         fun addAction(text: String, @IdRes navigationAction: Int, @DrawableRes icon: Int) {
