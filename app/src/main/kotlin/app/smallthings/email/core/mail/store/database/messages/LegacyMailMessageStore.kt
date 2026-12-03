@@ -122,6 +122,9 @@ class LegacyMailMessageStore(
         return retrieveMessageOperations.getMessageFlags(folderId, messageServerId)
     }
 
+    override fun getMessageFlagsOrNull(folderId: Long, messageServerId: String): Set<Flag>? =
+        retrieveMessageOperations.getMessageFlagsOrNull(folderId, messageServerId)
+
     override fun getAllMessagesAndEffectiveDates(folderId: Long): Map<String, Long?> {
         return retrieveMessageOperations.getAllMessagesAndEffectiveDates(folderId)
     }

@@ -210,6 +210,32 @@ class ImapSyncTest {
     }
 
     @Test
+    fun `message removed locally during remote flag fetch is skipped`() = runTest {
+        addMessageToBackendFolder(uid = 2)
+        val remote = object : TestImapFolder(FOLDER_SERVER_ID) {
+            override suspend fun fetch(
+                messages: List<ImapMessage>,
+                fetchProfile: FetchProfile,
+                listener: FetchListener?,
+                maxDownloadSize: Int,
+            ) {
+                super.fetch(messages, fetchProfile, listener, maxDownloadSize)
+                if (messages.isNotEmpty() && FetchProfile.Item.FLAGS in fetchProfile) {
+                    backendFolder.destroyMessages(listOf("2"))
+                }
+            }
+        }
+        remote.addMessage(2)
+        val store = TestImapStore().apply { addFolder(remote) }
+
+        ImapSync(ACCOUNT_NAME, backendStorage, store).sync(FOLDER_SERVER_ID, defaultSyncConfig, syncListener)
+
+        assertThat(backendFolder.getMessageServerIds()).isEmpty()
+        verify(syncListener).syncFinished(FOLDER_SERVER_ID)
+        verify(syncListener, never()).syncFlagChanged(any(), any())
+    }
+
+    @Test
     fun `missing UIDVALIDITY preserves cached messages and generation for retry`() = runTest {
         imapFolder.setUidValidity(15)
         addMessageToImapFolder(uid = 300)

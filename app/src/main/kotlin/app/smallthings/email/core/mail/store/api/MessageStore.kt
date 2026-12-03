@@ -140,6 +140,9 @@ interface MessageStore {
      */
     fun getMessageFlags(folderId: Long, messageServerId: String): Set<Flag>
 
+    fun getMessageFlagsOrNull(folderId: Long, messageServerId: String): Set<Flag>? =
+        if (isMessagePresent(folderId, messageServerId)) getMessageFlags(folderId, messageServerId) else null
+
     /**
      * Retrieve server IDs and dates for all remote messages in the given folder.
      */

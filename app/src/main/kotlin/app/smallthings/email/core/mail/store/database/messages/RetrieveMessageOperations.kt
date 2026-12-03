@@ -101,7 +101,10 @@ internal class RetrieveMessageOperations(
         }
     }
 
-    fun getMessageFlags(folderId: Long, messageServerId: String): Set<Flag> {
+    fun getMessageFlags(folderId: Long, messageServerId: String): Set<Flag> =
+        getMessageFlagsOrNull(folderId, messageServerId) ?: error("Couldn't read flags for $folderId:$messageServerId")
+
+    fun getMessageFlagsOrNull(folderId: Long, messageServerId: String): Set<Flag>? {
         return lockableDatabase.execute(false) { db ->
             db.query(
                 "messages",
@@ -112,7 +115,7 @@ internal class RetrieveMessageOperations(
                 null,
                 null,
             ).use { cursor ->
-                if (!cursor.moveToFirst()) error("Couldn't read flags for $folderId:$messageServerId")
+                if (!cursor.moveToFirst()) return@use null
 
                 val deleted = cursor.getInt(0) == 1
                 val read = cursor.getInt(1) == 1

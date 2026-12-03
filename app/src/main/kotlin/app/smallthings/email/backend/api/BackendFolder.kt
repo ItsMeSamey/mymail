@@ -20,6 +20,8 @@ interface BackendFolder {
     fun setStatus(status: String?)
     fun isMessagePresent(messageServerId: String): Boolean
     fun getMessageFlags(messageServerId: String): Set<Flag>
+    fun getMessageFlagsOrNull(messageServerId: String): Set<Flag>? =
+        if (isMessagePresent(messageServerId)) getMessageFlags(messageServerId) else null
     fun setMessageFlag(messageServerId: String, flag: Flag, value: Boolean)
     suspend fun saveMessage(message: Message, downloadState: MessageDownloadState)
     fun getOldestMessageDate(): Date?

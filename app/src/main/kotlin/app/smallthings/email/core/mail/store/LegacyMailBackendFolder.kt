@@ -79,6 +79,9 @@ class LegacyMailBackendFolder(
         return messageStore.getMessageFlags(folderId, messageServerId)
     }
 
+    override fun getMessageFlagsOrNull(messageServerId: String): Set<Flag>? =
+        messageStore.getMessageFlagsOrNull(folderId, messageServerId)
+
     override fun setMessageFlag(messageServerId: String, flag: Flag, value: Boolean) {
         messageStore.setMessageFlag(folderId, messageServerId, flag, value)
     }

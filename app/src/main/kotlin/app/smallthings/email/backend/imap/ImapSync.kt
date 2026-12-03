@@ -438,14 +438,13 @@ internal class ImapSync(
             return
         }
 
-        val messagePresentLocally = backendFolder.isMessagePresent(messageServerId)
-        if (!messagePresentLocally) {
+        val messageFlags = backendFolder.getMessageFlagsOrNull(messageServerId)
+        if (messageFlags == null) {
             Log.v(TAG, "Message with uid %s has not yet been downloaded", messageServerId)
             unsyncedMessages.add(message)
             return
         }
 
-        val messageFlags = backendFolder.getMessageFlags(messageServerId)
         if (!messageFlags.contains(Flag.DELETED)) {
             Log.v(TAG, "Message with uid %s is present in the local store", messageServerId)
             if (!messageFlags.contains(Flag.X_DOWNLOADED_FULL) && !messageFlags.contains(Flag.X_DOWNLOADED_PARTIAL)) {
@@ -743,9 +742,7 @@ internal class ImapSync(
 
     private fun syncFlags(syncConfig: SyncConfig, backendFolder: BackendFolder, remoteMessage: ImapMessage): Boolean {
         val messageServerId = remoteMessage.uid
-        if (!backendFolder.isMessagePresent(messageServerId)) return false
-
-        val localMessageFlags = backendFolder.getMessageFlags(messageServerId)
+        val localMessageFlags = backendFolder.getMessageFlagsOrNull(messageServerId) ?: return false
         if (localMessageFlags.contains(Flag.DELETED)) return false
 
         var messageChanged = false

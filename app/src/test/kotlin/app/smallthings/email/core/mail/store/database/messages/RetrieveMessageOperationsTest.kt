@@ -103,6 +103,17 @@ class RetrieveMessageOperationsTest : RobolectricTest() {
     }
 
     @Test
+    fun `nullable flags distinguish an unflagged row from a missing row`() {
+        sqliteDatabase.createMessage(folderId = 1, uid = "present")
+
+        assertThat(retrieveMessageOperations.getMessageFlagsOrNull(1, "present")).isEqualTo(emptySet<Flag>())
+        assertThat(retrieveMessageOperations.getMessageFlagsOrNull(2, "present")).isNull()
+        org.junit.Assert.assertThrows(IllegalStateException::class.java) {
+            retrieveMessageOperations.getMessageFlags(2, "present")
+        }
+    }
+
+    @Test
     fun `get message flags`() {
         sqliteDatabase.createMessage(
             folderId = 1,
