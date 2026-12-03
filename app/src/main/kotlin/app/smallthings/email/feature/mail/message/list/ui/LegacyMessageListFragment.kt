@@ -662,7 +662,7 @@ open class LegacyMessageListFragment :
             recyclerView.setPadding(0)
         }
 
-        recyclerView.layoutManager = LinearLayoutManager()
+        recyclerView.layoutManager = MessageListLayoutManager()
         recyclerView.itemAnimator = MessageListItemAnimator()
 
         val itemTouchHelper = ItemTouchHelper(

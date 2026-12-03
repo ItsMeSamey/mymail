@@ -29,6 +29,19 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowPausedLooper
+import app.smallthings.email.compat.ui.utils.linearlayoutmanager.LinearLayoutManager
+import app.smallthings.email.core.android.account.fake.FakeLegacyAccountManager
+import app.smallthings.email.core.android.testing.advancePausedFrames
+import app.smallthings.email.feature.notification.api.content.AuthenticationErrorNotification
+import app.smallthings.email.feature.notification.api.content.InAppNotification
+import app.smallthings.email.feature.notification.api.receiver.InAppNotificationStream
+import app.smallthings.email.legacy.controller.HomeMailSynchronizer
+import app.smallthings.email.legacy.controller.MessagingController
+import app.smallthings.email.legacy.core.mailstore.folder.FakeOutboxFolderManager
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+import org.mockito.kotlin.eq
+import org.mockito.kotlin.isNull as isNullArgument
+import org.mockito.kotlin.times
 import app.smallthings.email.feature.mail.message.list.preferences.MessageListPreferences
 import app.smallthings.email.feature.mail.message.list.ui.component.organism.NativeMessageItemView
 import app.smallthings.email.feature.mail.message.list.ui.state.Account
@@ -144,6 +157,132 @@ class MessageListAdapterTest : RobolectricTest() {
         val view = adapter.createAndBindView()
 
         assertThat(view.accountIndicatorView).isVisible()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @LooperMode(LooperMode.Mode.PAUSED)
+    @org.robolectric.annotation.Config(sdk = [35], qualifiers = "w360dp-h780dp-mdpi")
+    fun populatedMailboxPullReachesManualSyncAtTheStartAndAfterReturningToIt() {
+        val previousVisibility = System.getProperty("robolectric.areWindowsMarkedVisible")
+        System.setProperty("robolectric.areWindowsMarkedVisible", "true")
+        // AndroidX delivers the refresh listener from its indicator View.onAnimationEnd().
+        // Robolectric's simulated AnimationRunner advances transformations without that view callback.
+        org.robolectric.shadows.ShadowView.setUseRealDrawTraversals(true)
+        val events = MutableStateFlow(emptySet<InAppNotification>())
+        startKoin { modules(module {
+            single<Context> { activity.applicationContext }
+            single<InAppNotificationStream> { object : InAppNotificationStream { override val notifications = events } }
+        }) }
+        try {
+            val account = createLegacyAccount()
+            val folderId = 12L
+            val controller = mock<MessagingController>()
+            val mail = HomeMailSynchronizer(FakeLegacyAccountManager(listOf(account)), FakeOutboxFolderManager(), controller)
+            whenever(listItemListener.filterInAppNotificationEvents(any())).thenReturn(true)
+            val adapter = createAdapter(showContactPicture = false, featureFlagProvider = { FeatureFlagResult.Enabled })
+            runBlocking {
+                adapter.submitMessages(buildList {
+                    add(MessageListViewItem.InAppNotificationBannerList)
+                    repeat(40) { index ->
+                        add(MessageListViewItem.Message(createMessageListItem(account = account, folderId = folderId,
+                            uniqueId = index + 1L, messageUid = "fixture-$index")))
+                    }
+                }, Dispatchers.Unconfined)
+            }
+
+            activity.setTheme(R.style.Theme_Email_Light)
+            activity.setContentView(R.layout.message_list_fragment)
+            val root = activity.findViewById<ViewGroup>(R.id.message_list_coordinator)
+            val surface = root.findViewById<SwipeRefreshLayout>(R.id.swiperefresh)
+            val list = root.findViewById<RecyclerView>(R.id.message_list)
+            list.layoutManager = MessageListLayoutManager()
+            list.itemAnimator = MessageListItemAnimator()
+            list.adapter = adapter
+            var callbacks = 0
+            surface.bindMessageListRefresh(list, "Sync account") {
+                callbacks++
+                mail.synchronize(setOf(account.id), null, mapOf(account.id to folderId), null) {}
+            }
+            activityController.start().resume().visible().windowFocusChanged(true)
+            advancePausedFrames(300)
+            val viewport = View.MeasureSpec.EXACTLY
+            root.measure(View.MeasureSpec.makeMeasureSpec(360, viewport), View.MeasureSpec.makeMeasureSpec(640, viewport))
+            root.layout(0, 0, 360, 640)
+            fun settle() = advancePausedFrames(480)
+            fun pull(expectRefresh: Boolean) {
+                val first = list.findViewHolderForAdapterPosition(0)?.itemView
+                val before = "firstTop=${first?.top} padding=${list.paddingTop} pending=${list.hasPendingAdapterUpdates()} " +
+                    "canScroll=${surface.canChildScrollUp()} raw=${list.canScrollVertically(-1)} " +
+                    "shown=${root.isShown} window=${root.windowVisibility} drawingTime=${root.drawingTime}"
+                val down = SystemClock.uptimeMillis()
+                fun touch(action: Int, y: Int) {
+                    val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, 120f, y.toFloat(), 0)
+                    try { root.dispatchTouchEvent(event) } finally { event.recycle() }
+                }
+                touch(MotionEvent.ACTION_DOWN, 120)
+                for (step in 1..8) {
+                    advancePausedFrames(16)
+                    touch(MotionEvent.ACTION_MOVE, 120 + 30 * step)
+                }
+                touch(MotionEvent.ACTION_UP, 360)
+                assertTrue("Expected refresh=$expectRefresh on release. $before, measured=${root.height} surface=${surface.height}",
+                    surface.isRefreshing == expectRefresh)
+                settle()
+                if (expectRefresh) {
+                    val indicator = (0 until surface.childCount).map(surface::getChildAt).firstOrNull { it is ImageView }
+                    assertTrue("Indicator animation after frames. $before, now=${root.drawingTime}, " +
+                        "start=${indicator?.animation?.startTime} ended=${indicator?.animation?.hasEnded()}",
+                        indicator?.animation?.hasEnded() != false)
+                }
+            }
+            fun verifyPulls(count: Int) {
+                assertThat(callbacks).isEqualTo(count)
+                verify(controller, times(count)).synchronizeAccountForManualRefresh(eq(account.id), eq(folderId),
+                    isNullArgument(), any())
+            }
+
+            val banner = list.findViewHolderForAdapterPosition(0)!!.itemView as FrameLayout
+            assertThat(banner.getChildAt(0).visibility).isEqualTo(View.GONE)
+            assertThat(banner.height).isEqualTo(0)
+            pull(expectRefresh = true)
+            verifyPulls(1)
+            surface.isRefreshing = false
+            settle()
+
+            // Real drag away from the start must scroll messages without queuing another sync.
+            list.scrollBy(0, 900)
+            assertThat(surface.canChildScrollUp()).isTrue()
+            pull(expectRefresh = false)
+            verifyPulls(1)
+            list.stopScroll()
+            list.scrollBy(0, -3000)
+            pull(expectRefresh = true)
+            verifyPulls(2)
+            surface.isRefreshing = false
+            settle()
+
+            // Restore with row 1 aligned exactly to the viewport. A zero-height row 0 has no earlier pixels.
+            (list.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(1, 0)
+            settle()
+            assertFalse(surface.canChildScrollUp())
+
+            events.value = setOf(runBlocking { AuthenticationErrorNotification(account.id, "Fixture", 0, true) })
+            settle()
+            val visibleBanner = list.findViewHolderForAdapterPosition(0)!!.itemView as FrameLayout
+            assertThat(visibleBanner.getChildAt(0).visibility).isEqualTo(View.VISIBLE)
+            assertTrue(visibleBanner.height > 2)
+            assertFalse(surface.canChildScrollUp())
+            list.scrollBy(0, visibleBanner.height / 2)
+            assertThat(surface.canChildScrollUp()).isTrue()
+            verifyPulls(2)
+        } finally {
+            activityController.pause().stop().destroy()
+            stopKoin()
+            org.robolectric.shadows.ShadowView.setUseRealDrawTraversals(false)
+            if (previousVisibility == null) System.clearProperty("robolectric.areWindowsMarkedVisible")
+            else System.setProperty("robolectric.areWindowsMarkedVisible", previousVisibility)
+        }
     }
 
     @Test
@@ -1649,6 +1788,7 @@ class MessageListAdapterTest : RobolectricTest() {
         showAccountIndicator: Boolean = false,
         density: UiDensity = UiDensity.Default,
         dateTimeFormat: MessageListDateTimeFormat = DATE_TIME_FORMAT,
+        featureFlagProvider: FeatureFlagProvider = FakeFeatureFlagProvider(),
     ): MessageListAdapter {
         val appearance = MessageListAppearance(
             fontSizes,
@@ -1669,7 +1809,7 @@ class MessageListAdapterTest : RobolectricTest() {
             listItemListener = listItemListener,
             appearance = { appearance },
             themeProvider = FakeThemeProvider(),
-            featureFlagProvider = FakeFeatureFlagProvider(),
+            featureFlagProvider = featureFlagProvider,
             contactsPictureLoader = contactsPictureLoader,
             formatDate = { "12:34" },
         )
