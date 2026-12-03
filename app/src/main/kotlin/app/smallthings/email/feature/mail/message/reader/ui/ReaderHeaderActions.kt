@@ -2,11 +2,9 @@ package app.smallthings.email.legacy.ui.messageview
 
 import android.content.Context
 import android.util.AttributeSet
-import android.util.TypedValue
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
 import android.widget.ImageButton
 import androidx.appcompat.widget.TooltipCompat
 import app.smallthings.email.android.R
@@ -14,7 +12,6 @@ import app.smallthings.email.core.preference.interaction.ReaderReplyForwardMode
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.feature.mail.message.reader.api.domain.ReplyAction
 import smallthingz.ui.controls.ControlStyle
-import smallthingz.ui.text.NativeTypographyRole
 
 /** Keeps the subject actions together in reading order, wrapping whole controls in narrow panes. */
 class ReaderHeaderActions(context: Context, attrs: AttributeSet?) : ViewGroup(context, attrs) {
@@ -35,24 +32,15 @@ class ReaderHeaderActions(context: Context, attrs: AttributeSet?) : ViewGroup(co
         val focusedId = findFocus()?.id
         alternateBindings.forEach { it.close() }
         alternateBindings.clear()
-        for (index in childCount - 1 downTo 0) {
-            val old = getChildAt(index)
-            if (old is Button) retire(old)
-        }
+        for (id in messageActionIds) findViewById<View>(id)?.let(::retire)
         LayoutInflater.from(context).inflate(R.layout.reader_header_message_actions, this, true)
         findViewById<View>(R.id.show_pictures)?.let(::bringChildToFront)
         val ui = context.reverbUiEnvironment()
         val controls = ControlStyle(context, ui.colors.pageControls)
-        val label = ui.appearance.typography[NativeTypographyRole.LABEL_LARGE]
-        for (index in 0 until childCount) {
-            val button = getChildAt(index) as? Button ?: continue
-            val enabled = active && (button.id != R.id.reader_header_reply || replies.isNotEmpty())
-            button.backgroundTintList = null
-            button.background = controls.background()
-            button.stateListAnimator = null
-            button.setTextColor(controls.foregroundStates(normal = ui.colors.primary, selected = ui.colors.primary))
-            button.setTextSize(TypedValue.COMPLEX_UNIT_SP, label.fontSize.value)
-            button.setHorizontallyScrolling(false)
+        for (id in messageActionIds) {
+            val button = findViewById<ImageButton>(id)
+            val enabled = active && (id != R.id.reader_header_reply || replies.isNotEmpty())
+            button.bindIcon(controls, ui.colors.primary)
             button.enableAction(enabled) { activate(it, false) }
             if (enabled && mode == ReaderReplyForwardMode.TapPrimaryHoldAlternate) {
                 val alternate = when (button.id) {
@@ -78,13 +66,17 @@ class ReaderHeaderActions(context: Context, attrs: AttributeSet?) : ViewGroup(co
         addView(button)
         val ui = context.reverbUiEnvironment()
         val controls = ControlStyle(context, ui.colors.pageControls)
-        button.backgroundTintList = null
-        button.background = controls.background()
-        button.imageTintList = controls.foregroundStates(normal = ui.colors.primary, selected = ui.colors.primary)
-        TooltipCompat.setTooltipText(button, button.contentDescription)
+        button.bindIcon(controls, ui.colors.primary)
         button.visibility = if (show) VISIBLE else GONE
         button.enableAction(enabled, activate)
         if (enabled && wasFocused) button.requestFocus()
+    }
+
+    private fun ImageButton.bindIcon(controls: ControlStyle, tint: Int) {
+        backgroundTintList = null
+        background = controls.background()
+        imageTintList = controls.foregroundStates(normal = tint, selected = tint)
+        TooltipCompat.setTooltipText(this, contentDescription)
     }
 
     private fun View.enableAction(enabled: Boolean, activate: (View) -> Unit) {
@@ -143,4 +135,8 @@ class ReaderHeaderActions(context: Context, attrs: AttributeSet?) : ViewGroup(co
         }
         return top + rowHeight + paddingBottom
     }
+    private companion object {
+        val messageActionIds = intArrayOf(R.id.reader_header_compose, R.id.reader_header_reply, R.id.reader_header_forward)
+    }
+
 }

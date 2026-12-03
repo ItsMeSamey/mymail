@@ -16,7 +16,7 @@
         android:layout_marginEnd="16dp"
         android:minWidth="48dp"
         android:minHeight="48dp"
-        android:paddingTop="12dp"
+        android:paddingTop="8dp"
         android:paddingBottom="8dp"
         android:ellipsize="end"
         android:maxLines="3"
@@ -37,24 +37,33 @@
             android:src="@drawable/btn_select_star" />
     </app.smallthings.email.legacy.ui.messageview.ReaderHeaderActions>
 
-    <include layout="@layout/message_view_participants" />
+    <app.smallthings.email.legacy.view.NativeReaderMetadataLayout
+        android:id="@+id/reader_metadata"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:baselineAligned="false"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+        <include
+            layout="@layout/message_view_participants"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1" />
+
+        <ViewStub
+            android:id="@+id/reader_account_badge_stub"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="end|center_vertical"
+            android:layout_marginEnd="16dp"
+            android:layout="@layout/reader_account_badge" />
+    </app.smallthings.email.legacy.view.NativeReaderMetadataLayout>
 
     <LinearLayout
         android:id="@+id/reader_header_footer"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical">
-        <ViewStub
-            android:id="@+id/reader_account_badge_stub"
-            android:layout_width="wrap_content"
-            android:layout_gravity="start"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="16dp"
-            android:layout_marginTop="4dp"
-            android:layout_marginBottom="8dp"
-            android:layout_marginEnd="16dp"
-            android:layout="@layout/reader_account_badge" />
-
         <ViewStub
             android:id="@+id/reader_attachment_summary_stub"
             android:layout_width="match_parent"

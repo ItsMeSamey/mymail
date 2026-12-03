@@ -1,15 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <merge xmlns:android="http://schemas.android.com/apk/res/android">
-    <Button
+    <ImageButton
         android:id="@+id/reader_header_compose"
-        style="@style/ReaderHeaderTextAction"
-        android:text="@string/compose_action" />
-    <Button
+        style="@style/ReaderHeaderIcon"
+        android:contentDescription="@string/compose_action"
+        android:src="@drawable/ic_edit" />
+    <ImageButton
         android:id="@+id/reader_header_reply"
-        style="@style/ReaderHeaderTextAction"
-        android:text="@string/reply_action" />
-    <Button
+        style="@style/ReaderHeaderIcon"
+        android:contentDescription="@string/reply_action"
+        android:src="@drawable/ic_reply" />
+    <ImageButton
         android:id="@+id/reader_header_forward"
-        style="@style/ReaderHeaderTextAction"
-        android:text="@string/forward_action" />
+        style="@style/ReaderHeaderIcon"
+        android:contentDescription="@string/forward_action"
+        android:src="@drawable/ic_forward" />
 </merge>

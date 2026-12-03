@@ -8,7 +8,6 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
-import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
@@ -1150,7 +1149,9 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
             R.id.flagged, R.id.reader_header_compose, R.id.reader_header_reply, R.id.reader_header_forward, R.id.show_pictures,
         ))
         for ((id, label) in labels) {
-            assertThat(group.findViewById<Button>(id).text.toString()).isEqualTo(activity.getString(label))
+            val button = group.findViewById<ImageButton>(id)
+            assertThat(button.contentDescription.toString()).isEqualTo(activity.getString(label))
+            assertNotNull(button.drawable)
         }
 
         val density = activity.resources.displayMetrics.density
@@ -1175,6 +1176,24 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
                 assertThat(rtl[i]).isEqualTo(android.graphics.Rect(width - rect.right, rect.top, width - rect.left, rect.bottom))
                 for (j in 0 until i) assertThat(android.graphics.Rect.intersects(rect, ltr[j])).isFalse()
             }
+        }
+
+        val calls = mutableListOf<Pair<Int, Boolean>>()
+        (group.parent as ViewGroup).removeView(group)
+        activity.setContentView(group)
+        group.bindMessages(true, ReplyAction.entries, ReaderReplyForwardMode.TapPrimaryHoldAlternate) { view, alternate ->
+            calls += view.id to alternate
+        }
+        for ((id, label) in listOf(R.id.reader_header_reply to R.string.reply_all_action,
+            R.id.reader_header_forward to R.string.forward_as_attachment_action)) {
+            val icon = group.findViewById<ImageButton>(id)
+            val action = android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK
+            assertEquals(activity.getString(label), icon.createAccessibilityNodeInfo().actionList.single { it.id == action }.label)
+            assertTrue(icon.performClick())
+            assertTrue(icon.performLongClick())
+            assertTrue(icon.performAccessibilityAction(action, null))
+            assertEquals(listOf(id to false, id to true, id to true), calls)
+            calls.clear()
         }
     }
 

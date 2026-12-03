@@ -29,6 +29,8 @@ class NativeReaderAccountBadge @JvmOverloads constructor(
     init {
         isClickable = false
         isFocusable = false
+        // Keep single-line transformation and end ellipsis, but lay RTL text out at the badge's width.
+        setHorizontallyScrolling(false)
         surface.callback = this
     }
 

@@ -4785,7 +4785,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         val first = UiFakeLegacyAccount.create(name = "First")
         val other = UiFakeLegacyAccount.create(id = AccountIdFactory.create(), name = "Second")
         val second = other.copy(profile = other.profile.copy(color = Color.BLACK))
-        val rows = header.findViewById<ViewGroup>(R.id.reader_header_footer)
+        val rows = header.findViewById<ViewGroup>(R.id.reader_metadata)
         val index = rows.indexOfChild(header.findViewById<View>(R.id.reader_account_badge_stub))
         repeat(2) { header.populate(message, first, false, false) }
         header.dispatchConfigurationChanged(header.resources.configuration)
@@ -4798,7 +4798,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         val badge = header.findViewById<NativeReaderAccountBadge>(R.id.account_name)
         assertSame(badge, rows.getChildAt(index))
         assertSame(params, badge.layoutParams)
-        assertEquals(android.view.Gravity.START, params.gravity)
+        assertEquals(android.view.Gravity.END or android.view.Gravity.CENTER_VERTICAL, params.gravity)
         assertEquals("First", badge.text.toString())
         assertFalse(badge.isFocusable || badge.isClickable)
         val firstInk = badge.currentTextColor
@@ -4836,7 +4836,8 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         val stub = header.findViewById<View>(R.id.reader_attachment_summary_stub)
         val index = rows.indexOfChild(stub)
         val params = stub.layoutParams
-        assertEquals(R.id.reader_account_badge_stub, rows.getChildAt(index - 1).id)
+        assertEquals(0, index)
+        assertTrue(header.indexOfChild(header.findViewById(R.id.reader_metadata)) < header.indexOfChild(rows))
         header.visibility = View.VISIBLE
         header.context.setTheme(ThemeR.style.Theme2_Main_Dark)
         val dark = header.context.reverbUiEnvironment()
@@ -4902,6 +4903,8 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         renderCompactHeader(context, "dark-2x-rtl-346", 346, true)
         renderCompactHeader(context, "dark-2x-rtl-320", 320, true)
         renderCompactHeader(context, "dark-2x-rtl", 168, true)
+        renderCompactHeader(ContextThemeWrapper(host, ThemeR.style.Theme2_Main_Light), "phone", 360, false, fullscreen = true)
+        renderCompactHeader(context, "phone-dark-2x-rtl", 320, true, fullscreen = true)
     }
 
     private fun populateConsentFixtureHeader(header: MessageHeader, rtl: Boolean = false) {
@@ -4913,11 +4916,18 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         header.findViewById<ImageView>(R.id.flagged).isSelected = true
     }
 
-    private fun Session.renderCompactHeader(context: Context, mode: String, width: Int, rtl: Boolean) {
+    private fun Session.renderCompactHeader(context: Context, mode: String, width: Int, rtl: Boolean, fullscreen: Boolean = false) {
         val header = LayoutInflater.from(context).inflate(R.layout.message_view_header, null) as MessageHeader
         header.layoutDirection = if (rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         populateConsentFixtureHeader(header, rtl)
         header.bindAccountIndicator(account, true)
+        if (fullscreen) {
+            header.setSenderInToolbar(true)
+            val title = if (rtl) "تأكيد الموعد والتفاصيل " else "Schedule confirmation and details "
+            header.setSubject(title.repeat(6))
+            header.findViewById<NativeReaderAccountBadge>(R.id.account_name).text =
+                if (rtl) "حساب المواعيد والاجتماعات" else "Schedule confirmations account"
+        }
         host.setContentView(header)
         val row = header.findViewById<ReaderHeaderActions>(R.id.reader_header_actions)
         row.bindMessages(true, listOf(app.smallthings.email.feature.mail.message.reader.api.domain.ReplyAction.REPLY),
@@ -4930,8 +4940,27 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         }
         layout()
         val subject = header.findViewById<View>(R.id.subject)
-        val metadata = header.findViewById<View>(R.id.participants_container)
+        val metadata = header.findViewById<LinearLayout>(R.id.reader_metadata)
+        val participants = header.findViewById<View>(R.id.participants_container)
+        val accountBadge = header.findViewById<NativeReaderAccountBadge>(R.id.account_name)
         assertTrue(subject.bottom <= row.top && row.bottom <= metadata.top)
+        assertSame(metadata, participants.parent)
+        assertSame(metadata, accountBadge.parent)
+        assertTrue(participants.width > 0 && accountBadge.width > 0)
+        if (fullscreen) {
+            val titleView = subject as TextView
+            assertTrue(titleView.lineCount in 2..3)
+            assertFalse(participants.isClickable || participants.isFocusable)
+            assertFalse(accountBadge.text.isNullOrBlank())
+            assertEquals(accountBadge.text.toString(), accountBadge.createAccessibilityNodeInfo().text.toString())
+            assertTrue("The account label must paint inside its bounded chip", pixelsWithin(header, accountBadge)
+                .any { it == accountBadge.currentTextColor })
+        }
+        if (width >= 320) {
+            assertEquals(LinearLayout.HORIZONTAL, metadata.orientation)
+            assertTrue(if (rtl) accountBadge.right <= participants.left else participants.right <= accountBadge.left)
+            assertEquals(metadata.bottom, header.height)
+        }
         val controls = (0 until row.childCount).map(row::getChildAt)
         assertEquals(listOf(R.id.flagged, R.id.reader_header_compose, R.id.reader_header_reply,
             R.id.reader_header_forward, R.id.show_pictures), controls.map { it.id })
@@ -4943,10 +4972,8 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
             assertTrue("$mode clip $rect", rect.left >= 0 && rect.right <= width && rect.bottom <= row.height)
             assertFalse("$mode overlap $rect", area.any { Rect.intersects(rect, it) })
             area += rect
-            if (control is android.widget.Button) {
-                assertTrue(control.text.isNotEmpty())
-                assertEquals(0, control.layout.getEllipsisCount(control.lineCount - 1))
-            }
+            assertNotNull((control as android.widget.ImageButton).drawable)
+            if (control.id != R.id.flagged) assertFalse(control.contentDescription.isNullOrBlank())
         }
         val star = header.findViewById<View>(R.id.flagged)
         val image = header.findViewById<android.widget.ImageButton>(R.id.show_pictures)
@@ -4954,6 +4981,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         assertEquals(context.getString(R.string.message_view_show_remote_images_action), image.contentDescription)
         assertTrue(if (rtl) star.left > image.left || image.top > star.top
             else image.left > star.left || image.top > star.top)
+        if (width >= 320) assertEquals(1, area.map { it.top }.distinct().size)
         if (width == 168) assertTrue(area.map { it.top }.distinct().size > 1)
         recordCompactHeader(header, "actions", mode)
         row.bindImages(false, false) { }
