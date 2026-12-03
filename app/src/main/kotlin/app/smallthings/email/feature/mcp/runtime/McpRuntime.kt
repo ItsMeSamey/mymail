@@ -6,10 +6,12 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
+import androidx.core.text.BidiFormatter
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import app.smallthings.email.android.R
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.feature.mcp.android.AndroidCallerIdentity
 import app.smallthings.email.feature.mcp.android.AndroidCallerIdentityResolver
@@ -392,7 +394,10 @@ internal class McpRuntime(
         val command = restore(live)
         mailSlots.withPermit {
             val prepared = if (command is MailCommand.Mutate) executor.prepare(command, connection.policy.mailAccess()) else null
-            executor.localPreview(command, prepared, connection.policy.accountIds).also {
+            executor.localPreview(command, prepared, connection.policy.accountIds) { source, destination ->
+                val bidi = BidiFormatter.getInstance(context.resources.configuration.locales[0])
+                context.getString(R.string.mcp_folder_route, bidi.unicodeWrap(source), bidi.unicodeWrap(destination))
+            }.also {
                 if (it.fingerprint != live.fingerprint) throw McpPolicyException(PolicyError.CONFLICT)
             }
         }

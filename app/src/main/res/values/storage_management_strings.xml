@@ -29,7 +29,7 @@
     <string name="storage_target_off">No automatic cleanup target</string>
     <string name="storage_target_at">Removable-copy target %1$s</string>
     <string name="storage_limit_at">Limit %1$s</string>
-    <string name="storage_target_explanation">Turning on a target can remove existing downloaded copies across all accounts. You can download them again while the originals remain on the server. Protected files may keep usage above the target.</string>
+    <string name="storage_target_explanation">Turning on a target can remove existing downloaded copies across all accounts. Protected files may keep usage above the target.</string>
     <string name="storage_warning_explanation">This threshold flags usage on the Storage screen. It does not trim files.</string>
     <string name="storage_setting_applied">%1$s updated · %2$s</string>
     <string name="storage_setting_failed">Couldn’t update the setting. Try again.</string>

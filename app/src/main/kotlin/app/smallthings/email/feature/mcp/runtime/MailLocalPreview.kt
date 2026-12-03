@@ -74,6 +74,7 @@ internal object MailLocalPreview {
         prepared: PreparedMailOperation?,
         allowedAccountIds: Set<String>,
         labels: MailPreviewLabels,
+        folderRouteLabel: (String, String) -> String,
     ): McpLocalPreview {
         if (command !is MailCommand.Mutate) {
             if (prepared != null) invalid()
@@ -100,7 +101,7 @@ internal object MailLocalPreview {
             val sourceFolder = summary.source?.let { labels.folder(it.folderId) }
             val destinationFolder = summary.destinationFolderId?.let(labels::folder)
             if (sourceFolder != null && destinationFolder != null) {
-                add(sourceFolder + " → " + destinationFolder)
+                add(folderRouteLabel(sourceFolder, destinationFolder))
             } else if (sourceFolder != null) {
                 add(sourceFolder)
             } else if (destinationFolder != null) {

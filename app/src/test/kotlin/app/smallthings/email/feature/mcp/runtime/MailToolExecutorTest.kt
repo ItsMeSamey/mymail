@@ -379,6 +379,23 @@ class MailToolExecutorTest {
     }
 
     @Test
+    fun moveApprovalFormatsSourceAndDestinationAsOneLocalLabel() = runBlocking {
+        val cmd = command("messages.move", arguments + mapOf(
+            "operation_id" to "move-1", "destination_folder_id" to "3",
+        )) as MailCommand.Mutate
+        val prepared = PreparedMailOperation(cmd.mutation, "fingerprint",
+            MailOperationSummary("move", "account", "Subject", source = key, destinationFolderId = 3),
+            "version", null, "account-version", null)
+        val preview = MailToolExecutor(FakeBackend()).localPreview(cmd, prepared, access.accountIds) { source, destination ->
+            assertEquals("Inbox", source)
+            assertEquals("Archive", destination)
+            "From $source to $destination"
+        }
+        assertEquals(listOf("From Inbox to Archive"), preview.targetDescriptions)
+        assertEquals("fingerprint", preview.fingerprint)
+    }
+
+    @Test
     fun flagApprovalUsesConciseHumanActionAndFolderName() = runBlocking {
         val cmd = command("messages.set_flag", arguments + mapOf(
             "operation_id" to "unstar-1", "flag" to "starred", "value" to false,

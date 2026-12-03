@@ -153,6 +153,7 @@ internal class MailToolExecutor(
         command: MailCommand,
         prepared: PreparedMailOperation?,
         allowedAccountIds: Set<String>,
+        folderRouteLabel: (String, String) -> String = { source, destination -> "From $source to $destination" },
     ): McpLocalPreview {
         val access = MailAccess(allowedAccountIds)
         requireScope(command, access)
@@ -179,7 +180,7 @@ internal class MailToolExecutor(
         val attachmentName = (attachment?.get("name") ?: attachment?.get("content_type")) as? String
         return MailLocalPreview.create(command, prepared, allowedAccountIds,
             MailPreviewLabels(accountLabels, folders, targetRead?.first?.get("subject") as? String, targetRead?.second,
-                attachmentName))
+                attachmentName), folderRouteLabel)
     }
 
     private fun messagePage(command: MailCommand.Read, content: MailContent): Map<String, Any?> {
