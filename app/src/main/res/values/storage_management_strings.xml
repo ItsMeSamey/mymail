@@ -24,6 +24,7 @@
     <string name="storage_off">Off</string>
     <string name="storage_warning_off">Warning off</string>
     <string name="storage_warning_at">Warn above %1$s</string>
+    <string name="storage_above_warning">Usage is above the warning threshold</string>
     <string name="storage_warning_exceeded">Above %1$s warning</string>
     <string name="storage_target_off">No automatic cleanup target</string>
     <string name="storage_target_at">Removable-copy target %1$s</string>

@@ -87,6 +87,8 @@ class McpConnectionsViewTest {
         assertEquals(parent.indexOfChild(toggles[0]) + 1, parent.indexOfChild(firstRow))
         assertEquals(parent.indexOfChild(toggles[1]) + 1, parent.indexOfChild(secondRow))
         assertTrue(parent.indexOfChild(history) > parent.indexOfChild(secondRow))
+        assertTrue(history.detailView.isShown)
+        assertEquals(old.broker.label, history.detailView.text.toString())
         assertTrue(firstRow.requestFocusFromTouch())
         activate(firstRow)
         assertEquals(firstSession.id, vm.state.value.form?.id)
@@ -125,7 +127,8 @@ class McpConnectionsViewTest {
                     it.isShown && it.titleView.text.toString() == session.name
                 }
                 assertEquals(2f, row.resources.configuration.fontScale, 0.01f)
-                assertTrue(row.width > 0 && row.titleView.height > 0 && row.detailView.height > 0)
+                assertTrue(row.width > 0 && row.titleView.height > 0)
+                assertFalse(row.detailView.isShown)
                 assertTrue(row.requestFocusFromTouch() && row.isFocused && row.hasAccessibilityClick())
                 view.bind(snapshots.value, vm.state.value, ui)
                 assertTrue(row.isFocused)
@@ -196,8 +199,8 @@ class McpConnectionsViewTest {
         val firstRef = host.getString(R.string.mcp_connection_reference, "A1234WXYZ")
         val secondRef = host.getString(R.string.mcp_connection_reference, "B1234WXYZ")
         assertTrue(firstRow.detailView.isShown && secondRow.detailView.isShown)
-        assertTrue(firstRow.detailView.text.toString().contains(firstRef))
-        assertTrue(secondRow.detailView.text.toString().contains(secondRef))
+        assertEquals(firstRef, firstRow.detailView.text.toString())
+        assertEquals(secondRef, secondRow.detailView.text.toString())
         val firstLabel = firstRow.accessibleLabel()
         val secondLabel = secondRow.accessibleLabel()
         assertTrue(firstRef in firstLabel && secondRef in secondLabel)
@@ -222,6 +225,7 @@ class McpConnectionsViewTest {
         val other = second.copy(id = "other-package", broker = second.broker.copy(packageName = "example.test.other"))
         update(second, first, other)
         val packageLabel = host.getString(R.string.mcp_connection_broker_package, second.broker.label, "example.test.other")
+        assertEquals(packageLabel, rows("Assistant").last().detailView.text.toString())
         assertEquals("Assistant, $packageLabel", rows("Assistant").last().accessibleLabel())
 
         val renamed = second.copy(name = "Renamed assistant", revision = 2)

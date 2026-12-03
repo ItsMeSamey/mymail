@@ -177,20 +177,28 @@ class StorageCategoryFragment : PreferenceFragmentCompat() {
 
     private fun bindPolicy() {
         policy.isVisible = groupId == null
-        policyNote.isVisible = groupId == null
-        if (groupId != null) return
+        if (groupId != null) {
+            policyNote.isVisible = false
+            return
+        }
         val raw = settings.getString(category.policyKey, null)
         policy.value = raw
         val current = raw?.toIntOrNull()
         val bytes = model.state.value.usage?.categories?.get(category)
-        val ctx = requireContext()
         val explanation = when {
             category.warningOnly -> getString(R.string.storage_warning_explanation)
             category.targetsCopies -> getString(R.string.storage_target_explanation)
             else -> null
         }
-        policyNote.title = current?.let { ctx.storagePolicy(category, it, bytes) } ?: getString(R.string.email_storage_unavailable)
-        policyNote.summary = explanation
+        val status = when {
+            current == null -> getString(R.string.email_storage_unavailable)
+            category.warningOnly && current > 0 && bytes != null && bytes > current * 1_048_576L ->
+                getString(R.string.storage_above_warning)
+            else -> null
+        }
+        policyNote.title = status ?: explanation
+        policyNote.summary = explanation.takeIf { status != null }
+        policyNote.isVisible = policyNote.title != null
     }
 
     /** The wheel publishes its choice before it removes its overlay. Keep the anchor and its siblings
@@ -225,9 +233,14 @@ class StorageCategoryFragment : PreferenceFragmentCompat() {
         viewLifecycleOwner.lifecycleScope.launch {
             waitForClosedMenu()
             bindPolicy()
-            val message = if (accepted) getString(R.string.storage_setting_applied, getString(category.policyLabel),
-                requireContext().limitLabel(value.toInt())) else getString(R.string.storage_setting_failed)
-            showFeedback(message)
+            val failure = getString(R.string.storage_setting_failed)
+            if (accepted) {
+                if (feedback.title == failure) feedback.isVisible = false
+                view?.announceForAccessibility(getString(R.string.storage_setting_applied, getString(category.policyLabel),
+                    requireContext().limitLabel(value.toInt())))
+            } else {
+                showFeedback(failure)
+            }
             load()
         }
     }

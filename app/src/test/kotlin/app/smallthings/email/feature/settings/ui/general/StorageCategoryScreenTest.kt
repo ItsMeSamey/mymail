@@ -142,7 +142,9 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
         val cap = detail.pref(StorageCategory.ATTACHMENTS.policyKey) as ReverbDropdownPreference
         assertThat(cap.value).isEqualTo("0")
         assertThat(notice.order < cap.order).isTrue()
-        assertThat(notice.summary).isEqualTo(activity.getString(R.string.storage_target_explanation))
+        assertThat(detail.showRow("storage_detail_policy_info").titleView.text.toString())
+            .isEqualTo(activity.getString(R.string.storage_target_explanation))
+        assertThat(notice.summary).isEqualTo(null)
         detail.showRow("item:first")
         capture("attachment-files", activity.window.decorView)
         detail.showRow("storage_detail_usage")
@@ -357,11 +359,19 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
         assertThat(scrim.performClick()).isTrue()
         await { !session.isExpanded && !popup.isAttachedToWindow && policy.value == "64" &&
             !list.hasPendingAdapterUpdates() && !list.isLayoutRequested }
+        val warning = detail.pref("storage_detail_policy_info")
+        assertThat(warning.summary).isEqualTo(activity.getString(R.string.storage_warning_explanation))
+        assertThat(warning.title.isNullOrBlank()).isFalse()
+        assertThat(warning.title.toString().contains(activity.limitLabel(64))).isFalse()
+        assertThat(detail.pref("storage_detail_feedback").isVisible).isFalse()
         policy.callChangeListener("4096")
         await { policy.value == "4096" }
         assertThat(detail.pref("storage_detail_select").isVisible).isFalse()
         assertThat(detail.pref("storage_detail_remove").isVisible).isFalse()
-        detail.showRow("storage_detail_policy_info")
+        assertThat(detail.showRow("storage_detail_policy_info").titleView.text.toString())
+            .isEqualTo(activity.getString(R.string.storage_warning_explanation))
+        assertThat(warning.summary).isEqualTo(null)
+        assertThat(detail.pref("storage_detail_feedback").isVisible).isFalse()
         capture("dark-large-protected-warning", activity.window.decorView)
         activity.onBackPressedDispatcher.onBackPressed()
         activity.screen().clickRow("storage_APP_CODE")
