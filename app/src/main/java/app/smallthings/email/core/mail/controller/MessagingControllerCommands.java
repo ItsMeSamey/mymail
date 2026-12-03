@@ -40,6 +40,7 @@ public class MessagingControllerCommands {
         public String destinationServerId;
         public Long uidValidity;
         public boolean needsReview;
+        public String reviewId;
         public List<Long> reportedFolders;
         public boolean transferStarted;
         public boolean transferWithoutUidMap;

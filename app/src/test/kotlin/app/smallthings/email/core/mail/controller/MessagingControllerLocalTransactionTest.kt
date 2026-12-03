@@ -2494,6 +2494,75 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         assertNoTransport()
     }
 
+    @Test
+    fun explicitReviewDiscardsOnlyItsOriginalHeldRevisionAndPreservesTheTransferReceipt() {
+        val source = remoteEmptyTarget("review-source")
+        val target = remoteEmptyTarget("review-target")
+        val unrelated = remoteEmptyTarget("review-other")
+        val messageId = remoteDraft(target, "Local transfer copy", "local-synthetic")
+        val held = MessagingControllerCommands.PendingMoveOrCopy.create(source, target, false, mapOf("1" to "local-synthetic")).apply {
+            needsReview = true
+            transferStarted = true
+            movedUidValidity = 22L
+            movedUids = mapOf("1" to "41")
+        }
+        localStore.addPendingCommand(held)
+        localStore.addPendingCommand(MessagingControllerCommands.PendingSetFlag.create(unrelated, true, Flag.SEEN, listOf("2")))
+        val action = controller.heldMailActions(accountId, source).single()
+        val targetSelection = controller.heldMailActions(accountId, target).single()
+        assertThat(action.disposition).isEqualTo(HeldMailAction.Disposition.TRANSFER_ACKNOWLEDGED)
+        assertThat(controller.heldMailActions(accountId, unrelated).isEmpty()).isTrue()
+        assertThat(controller.discardHeldMailAction(AccountIdFactory.create(), source, action.key)).isEqualTo(HeldDiscardResult.CHANGED)
+        assertThat(controller.discardHeldMailAction(accountId, unrelated, action.key)).isEqualTo(HeldDiscardResult.CHANGED)
+        val otherId = localStore.pendingCommands.last().databaseId
+        assertThat(controller.discardHeldMailAction(accountId, source, action.key.copy(id = otherId))).isEqualTo(HeldDiscardResult.CHANGED)
+        assertThat(controller.discardHeldMailAction(accountId, source, action.key.copy(revision = "older"))).isEqualTo(HeldDiscardResult.CHANGED)
+        val before = localStore.pendingCommands.first() as MessagingControllerCommands.PendingFolderMutation
+        val expectedReceipt = before.movedUids
+        assertThat(controller.discardHeldMailAction(accountId, target, targetSelection.key)).isEqualTo(HeldDiscardResult.REMOVED)
+        assertThat(controller.discardHeldMailAction(accountId, source, action.key)).isEqualTo(HeldDiscardResult.ALREADY_ABSENT)
+        assertThat(localStore.pendingCommands.map { it.databaseId }).isEqualTo(listOf(otherId))
+        val raw = localStore.database.execute(false) { db ->
+            db.rawQuery("SELECT value_text FROM account_extra_values WHERE name = ?", arrayOf("reviewedTransfer/" + before.reviewId))
+                .use { cursor -> check(cursor.moveToFirst()); cursor.getString(0) }
+        }
+        val archived = PendingCommandSerializer.getInstance().unserialize(before.databaseId, before.commandName, raw)
+            as MessagingControllerCommands.PendingFolderMutation
+        assertThat(archived.movedUids).isEqualTo(expectedReceipt)
+        assertThat(archived.movedUidValidity).isEqualTo(22L)
+        assertThat(messageSubject(messageId)).isEqualTo("Local transfer copy")
+        verify(backend, never()).moveMessages(any(), any(), any())
+        assertNoTransport()
+    }
+
+    @Test
+    fun reusedPendingIdRequiresAnewConfirmationAndReleasesQuotaOnlyAfterLastEligibleDiscard() {
+        val folder = remoteEmptyTarget("review-cache")
+        store.saveRemoteMessage(folder, "55", saveData.createSaveMessageData(mail("Cached message"), MessageDownloadState.FULL))
+        val cached = checkNotNull(localStore.getFolder(folder).getMessage("55"))
+        val owner = app.smallthings.email.legacy.storage.messages.ManagedMailParts(localStore.database,
+            storageFiles.createStorageFilesProvider(accountId)) { account }
+        fun cachedPart() = owner.batch(0, 200).single { it.id == cached.messagePartId }
+        fun queueHeld() = localStore.addPendingCommand(MessagingControllerCommands.PendingSetFlag.create(folder, true, Flag.SEEN,
+            listOf("1")).apply { needsReview = true })
+        queueHeld()
+        val stale = controller.heldMailActions(accountId, folder).single().key
+        assertThat(owner.eligible(cachedPart())).isFalse()
+        assertThat(controller.discardHeldMailAction(accountId, folder, stale)).isEqualTo(HeldDiscardResult.REMOVED)
+        queueHeld() // SQLite reuses the last ordinary integer primary key.
+        val fresh = controller.heldMailActions(accountId, folder).single().key
+        assertThat(fresh.id).isEqualTo(stale.id)
+        assertThat(controller.discardHeldMailAction(accountId, folder, stale)).isEqualTo(HeldDiscardResult.CHANGED)
+        assertThat(owner.eligible(cachedPart())).isFalse()
+        assertThat(controller.discardHeldMailAction(accountId, folder, fresh)).isEqualTo(HeldDiscardResult.REMOVED)
+        val reclaimable = cachedPart()
+        assertThat(owner.eligible(reclaimable)).isTrue()
+        assertThat(owner.remove(app.smallthings.email.legacy.ui.settings.general.StorageCategory.OFFLINE_MESSAGES,
+            owner.item(reclaimable).id) { true }).isTrue()
+        assertThat(messageSubject(cached.databaseId)).isEqualTo("Cached message")
+        assertNoTransport()
+    }
+
     private enum class ReplayTransfer { RETRY_FLAG, REBUILT_DESTINATION, NO_UIDPLUS, PARTIAL_RECEIPT, INTERRUPTED }
 
     @Test fun restartCompletesOnlyTheAcknowledgedMoveReadFlag() = checkTransferReplay(ReplayTransfer.RETRY_FLAG)

@@ -809,6 +809,18 @@ class MessagingController internal constructor(
         }
     }
 
+    internal fun heldMailActions(accountId: AccountId, folderId: Long): List<HeldMailAction> {
+        if (accountManager.findById(accountId)?.isFinishedSetup != true) return emptyList()
+        return HeldMailActions(localStoreProvider.getInstance(accountId)).list(accountId, folderId)
+    }
+
+    internal fun discardHeldMailAction(accountId: AccountId, folderId: Long, action: HeldMailAction.Key): HeldDiscardResult {
+        if (action.account != accountId.toString() || action.folder != folderId || accountManager.findById(accountId)?.isFinishedSetup != true) {
+            return HeldDiscardResult.CHANGED
+        }
+        return HeldMailActions(localStoreProvider.getInstance(accountId)).discard(folderId, action)
+    }
+
     fun processPendingCommands(accountId: AccountId) {
         localTransactionState.get()?.let { transaction ->
             check(transaction.accountId == accountId) { "Cross-account transaction is not supported" }
@@ -850,6 +862,7 @@ class MessagingController internal constructor(
                             // Keep the original command and local UID map. Later passes do no network work for this row.
                             check(command is PendingFolderMutation)
                             command.needsReview = true
+                            command.reviewId = java.util.UUID.randomUUID().toString()
                             localStore.replacePendingCommand(command, command)
                             needsReview = needsReview || reportingFolder == null || command.affects(reportingFolder)
                             false

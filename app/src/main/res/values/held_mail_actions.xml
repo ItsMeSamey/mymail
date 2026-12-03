@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="held_actions_title">Queued actions for review</string>
+    <string name="held_action_label">#%1$d · %2$s</string>
+    <string name="held_action_source">Original folder %1$s</string>
+    <string name="held_action_destination">Destination %1$s</string>
+    <plurals name="held_action_messages">
+        <item quantity="one">Original message ID %2$s</item>
+        <item quantity="other">%1$d messages, starting with ID %2$s</item>
+    </plurals>
+    <string name="held_delete">Delete</string>
+    <string name="held_move">Move</string>
+    <string name="held_copy">Copy</string>
+    <string name="held_read">Mark as read</string>
+    <string name="held_unread">Mark as unread</string>
+    <string name="held_flag">Change message flag</string>
+    <string name="held_expunge">Expunge folder</string>
+    <string name="held_mark_folder_read">Mark folder as read</string>
+    <string name="held_unconfirmed">Mail could not confirm this action in the original mailbox.</string>
+    <string name="held_transfer_uncertain">The transfer started. Mail could not confirm the result.</string>
+    <string name="held_transfer_acknowledged">The server accepted the transfer. A follow-up step needs review.</string>
+    <string name="held_partial_receipt">Mail could not match the transfer receipt to all selected messages.</string>
+    <string name="held_action_confirm">%1$s\n\nDiscard this queued action? Your messages stay in their folders.</string>
+    <string name="held_action_discard">Discard queued action</string>
+    <string name="held_actions_more">Show more queued actions</string>
+    <string name="held_actions_changed">The queued action changed. Review its current details.</string>
+    <string name="held_actions_unavailable">Could not open queued actions. Try again.</string>
+</resources>

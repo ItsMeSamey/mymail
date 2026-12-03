@@ -1,5 +1,7 @@
 package app.smallthings.email.legacy.ui.managefolders
 
+import app.smallthings.email.legacy.controller.HeldMailAction
+import app.smallthings.email.legacy.ui.settings.general.ReverbActionPreference
 import android.animation.ValueAnimator
 import android.os.Build
 import android.os.Bundle
@@ -99,6 +101,7 @@ class FolderSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFra
                 }
             }
 
+        viewModel.heldActions.observeNotNull(viewLifecycleOwner) { renderHeldActions(it) }
         viewModel.getActionEvents().observeNotNull(viewLifecycleOwner) { handleActionEvents(it) }
     }
 
@@ -125,6 +128,7 @@ class FolderSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFra
     private fun initPreferences(folderSettings: FolderSettingsData) {
         preferenceManager.preferenceDataStore = folderSettings.dataStore
         setPreferencesFromResource(R.xml.folder_settings_preferences, null)
+        renderHeldActions(viewModel.heldActions.value.orEmpty())
 
         folderSettings.dataStore.updates.observeNotNull(viewLifecycleOwner) {
             val category = requirePreference<PreferenceCategory>(PREFERENCE_TOP_CATEGORY)
@@ -147,7 +151,69 @@ class FolderSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFra
     private fun handleActionEvents(action: Action) {
         when (action) {
             is Action.ShowClearFolderConfirmationDialog -> showClearFolderConfirmationDialog()
+            Action.ReviewUnavailable -> NativeNotice.make(requireView(), R.string.held_actions_unavailable, NativeNotice.LENGTH_LONG).show()
+            Action.ReviewChanged -> NativeNotice.make(requireView(), R.string.held_actions_changed, NativeNotice.LENGTH_LONG).show()
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        viewModel.refreshHeldActions(accountId, folderId)
+    }
+
+    private var reviewLimit = 20
+
+    private fun renderHeldActions(actions: List<HeldMailAction>) {
+        val group = findPreference<PreferenceCategory>("queued_actions_review") ?: return
+        group.removeAll()
+        group.isVisible = actions.isNotEmpty()
+        val context = preferenceManager.context
+        for (action in actions.take(reviewLimit)) {
+            val label = getString(R.string.held_action_label, action.key.id, getString(action.operation.label()))
+            val source = action.source?.let { getString(R.string.held_action_source, it) }
+            val destination = action.destination?.let { getString(R.string.held_action_destination, it) }
+            val messages = action.firstUid?.let {
+                resources.getQuantityString(R.plurals.held_action_messages, action.count, action.count, it)
+            }
+            val detail = listOfNotNull(source, destination, messages, getString(action.disposition.label())).joinToString("\n")
+            group.addPreference(ReverbActionPreference(context).apply {
+                key = "held_action_${action.key.id}"
+                title = label
+                summary = detail
+                isPersistent = false
+                setOnPreferenceClickListener { showHeldConfirmation(action, label, detail); true }
+            })
+        }
+        if (actions.size > reviewLimit) group.addPreference(ReverbActionPreference(context).apply {
+            setTitle(R.string.held_actions_more)
+            isPersistent = false
+            setOnPreferenceClickListener { reviewLimit += 20; renderHeldActions(actions); true }
+        })
+    }
+
+    private fun showHeldConfirmation(action: HeldMailAction, label: String, detail: String) {
+        val manager = parentFragmentManager
+        if (manager.isStateSaved || manager.findFragmentByTag(TAG_HELD_CONFIRMATION) != null) return
+        val dialog = ConfirmationDialogFragment.newDestructiveInstance(
+            DIALOG_DISCARD_HELD, label, getString(R.string.held_action_confirm, detail),
+            getString(R.string.held_action_discard), getString(BaseR.string.cancel_action),
+        )
+        dialog.requireArguments().apply {
+            putString(EXTRA_ACCOUNT, action.key.account)
+            putLong(EXTRA_FOLDER_ID, action.key.folder)
+            putLong("held_command_id", action.key.id)
+            putString("held_revision", action.key.revision)
+        }
+        dialog.setTargetFragment(this, DIALOG_DISCARD_HELD)
+        dialog.show(manager, TAG_HELD_CONFIRMATION)
+    }
+
+    override fun doPositiveClick(dialogId: Int, arguments: Bundle) {
+        if (dialogId != DIALOG_DISCARD_HELD) { doPositiveClick(dialogId); return }
+        val owner = arguments.getString(EXTRA_ACCOUNT) ?: return
+        val revision = arguments.getString("held_revision") ?: return
+        val key = HeldMailAction.Key(owner, arguments.getLong(EXTRA_FOLDER_ID), arguments.getLong("held_command_id"), revision)
+        viewModel.discardHeldAction(accountId, folderId, key)
     }
 
     private fun showClearFolderConfirmationDialog() {
@@ -192,6 +258,8 @@ class FolderSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFra
         const val EXTRA_ACCOUNT = "account"
         const val EXTRA_FOLDER_ID = "folderId"
 
+        private const val DIALOG_DISCARD_HELD = 2
+        private const val TAG_HELD_CONFIRMATION = "discard_held_command"
         private const val DIALOG_CLEAR_FOLDER = 1
         private const val REQUEST_CLEAR_FOLDER = 1
         private const val TAG_CLEAR_FOLDER_CONFIRMATION = "clear_folder_confirmation"
@@ -215,4 +283,22 @@ internal fun rebindFolderSettingValues(group: PreferenceGroup, dataStore: Folder
             preference.isPersistent = wasPersistent
         }
     }
+}
+
+private fun HeldMailAction.Operation.label(): Int = when (this) {
+    HeldMailAction.Operation.DELETE -> R.string.held_delete
+    HeldMailAction.Operation.MOVE -> R.string.held_move
+    HeldMailAction.Operation.COPY -> R.string.held_copy
+    HeldMailAction.Operation.READ -> R.string.held_read
+    HeldMailAction.Operation.UNREAD -> R.string.held_unread
+    HeldMailAction.Operation.FLAG -> R.string.held_flag
+    HeldMailAction.Operation.EXPUNGE -> R.string.held_expunge
+    HeldMailAction.Operation.MARK_FOLDER_READ -> R.string.held_mark_folder_read
+}
+
+private fun HeldMailAction.Disposition.label(): Int = when (this) {
+    HeldMailAction.Disposition.UNCONFIRMED -> R.string.held_unconfirmed
+    HeldMailAction.Disposition.TRANSFER_UNCERTAIN -> R.string.held_transfer_uncertain
+    HeldMailAction.Disposition.TRANSFER_ACKNOWLEDGED -> R.string.held_transfer_acknowledged
+    HeldMailAction.Disposition.PARTIAL_RECEIPT -> R.string.held_partial_receipt
 }

@@ -47,4 +47,8 @@
 
     </app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory>
 
+    <app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory
+        android:key="queued_actions_review"
+        android:title="@string/held_actions_title" />
+
 </PreferenceScreen>

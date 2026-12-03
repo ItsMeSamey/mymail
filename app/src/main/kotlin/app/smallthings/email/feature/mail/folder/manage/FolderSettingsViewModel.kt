@@ -2,6 +2,14 @@ package app.smallthings.email.legacy.ui.managefolders
 
 import app.smallthings.email.piisafe.annotation.PiiSafe
 
+import app.smallthings.email.legacy.controller.HeldMailAction
+import app.smallthings.email.legacy.controller.HeldDiscardResult
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.liveData
@@ -68,6 +76,37 @@ internal class FolderSettingsViewModel(
         if (clearableFolder == (accountId to folderId)) messagingController.clearFolder(accountId, folderId)
     }
 
+    val heldActions = MutableLiveData<List<HeldMailAction>>()
+    private var listing: Job? = null
+
+    fun refreshHeldActions(accountId: AccountId, folderId: Long) {
+        listing?.cancel()
+        listing = viewModelScope.launch {
+            try {
+                heldActions.value = withContext(Dispatchers.IO) { messagingController.heldMailActions(accountId, folderId) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                heldActions.value = emptyList()
+                sendActionEvent(Action.ReviewUnavailable)
+            }
+        }
+    }
+
+    fun discardHeldAction(accountId: AccountId, folderId: Long, key: HeldMailAction.Key) {
+        viewModelScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) { messagingController.discardHeldMailAction(accountId, folderId, key) }
+                if (result == HeldDiscardResult.CHANGED) sendActionEvent(Action.ReviewChanged)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                sendActionEvent(Action.ReviewUnavailable)
+            }
+            refreshHeldActions(accountId, folderId)
+        }
+    }
+
     fun getActionEvents(): LiveData<Action> = actionLiveData
 
     private fun sendActionEvent(action: Action) {
@@ -84,4 +123,6 @@ internal data class FolderSettingsData(val folder: Folder, val dataStore: Folder
 
 sealed class Action {
     object ShowClearFolderConfirmationDialog : Action()
+    object ReviewUnavailable : Action()
+    object ReviewChanged : Action()
 }
