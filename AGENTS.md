@@ -148,6 +148,24 @@ User instructions take precedence over inherited upstream conventions.
   `-PoptimizeDebug=true` for the optimized debug artifact; ordinary debug remains unminified.
 - Verify APK SHA-256 after cloud-to-CM transfer. Sign on CM with the existing key and
   preserve package, certificate, version and user data when updating the installed app.
+  The enrolled signer for `app.smallthings.email.debug` has certificate SHA-256
+  `3e6629d02babed0ae3dea806b4037ed1bff8bd12e3a0301460478b70fdb3527c`.
+  On CM, set `profile=/data/user/0/com.termux/files/home/projects/mail-release-signer-v1`.
+  From the authorized CM root session, supply the absolute input path, the digest
+  from the qualified cloud release and a fresh output filename.
+  ```sh
+  /data/data/com.termux/files/usr/bin/python "$profile/sign-only.py" "$input" "$sha256" "$profile/releases/$filename"
+  ```
+  The launcher checks the admitted manifest, APK payloads, native alignment and
+  signer. Record the signed digest and independently verify the certificate and
+  payloads before an in-place update. Read the installed UID before and after.
+  Preserve the profile and its two private sibling directories on CM. The
+  `mail-signer-recovery-v1` directory holds the backup and `mail-signing-operator-private-v1`
+  supplies the unlock configuration for both stores. Use `--recovery-store` to sign
+  with the backup. The pinned public tool is `$profile/tools/apksigner-37.0.0.jar`.
+  For recovery, transfer `build-tools/37.0.0/lib/apksigner.jar` from the trusted
+  Android SDK through the normal CM file channel and verify SHA-256
+  `2defad215d7ff52968a409cde528cdaef7918b115e276b8e3378ca7a178e4180`.
   Use a currently authorized physical ADB device for Android runtime/UI testing;
   prefer the RD/DC ADB device for testing, with user-authorized limited CM floating
   QA also available without coordination. CM remains the final installation target.
