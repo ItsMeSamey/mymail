@@ -18,6 +18,7 @@ internal object NativeMessageHtmlTheme {
     // Browser paper and ink are the defaults when a sender leaves them unspecified.
     // Authored selectors follow these zero-specificity defaults and remain authoritative.
     val originalReaderCanvas = """
+        /*mail-original-paper-v1*/
         $TEXT_EDGE_CSS
         :where(html) { background-color: white; color: black; color-scheme: light; }
         :where(body:not([link]) a:link:not(:active)) { color: #0000ee; }
