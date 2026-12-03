@@ -2,18 +2,22 @@ package app.smallthings.email.feature.navigation.drawer.dropdown.ui
 
 import android.annotation.SuppressLint
 import android.view.Menu
-import android.view.MenuItem
 import android.view.View
 import androidx.appcompat.view.menu.MenuBuilder
 import app.smallthings.email.android.R
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.compat.legacy.ui.folder.FolderNameFormatter
+import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayFolder
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayAccount
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayFolder
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.UnifiedDisplayAccount
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.UnifiedDisplayFolder
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailMenu
+import smallthingz.ui.common.DropdownContent
+import smallthingz.ui.components.NativeDropdownChoicePresentation
+import smallthingz.ui.components.NativeDropdownFooter
+import smallthingz.ui.components.NativeDropdownOptionContent
 
 internal fun DrawerContract.State.manageableAccounts(): List<MailDisplayAccount> =
     when (val selected = accounts.find { it.id == selectedAccountId }) {
@@ -34,101 +38,104 @@ internal fun DrawerContract.State.hasSameFolderMenuTargets(next: DrawerContract.
     }
 }
 
-@SuppressLint("RestrictedApi") // AppCompat supplies the menu model for the shared native panel.
-internal class HomeFolderMenu(
-    private val anchor: View,
-    private val viewModel: DrawerViewModel,
-) : AutoCloseable {
-    private var popup: NativeMailMenu? = null
+internal class HomeFolderMenu(private val anchor: View, private val viewModel: DrawerViewModel) : AutoCloseable {
+    private val chooser = HomeDropdown(anchor)
+    private var commands: NativeMailMenu? = null
     private var snapshot: DrawerContract.State? = null
-    private val rows = mutableMapOf<String, MenuItem>()
+    private var options = emptyMap<String, DisplayFolder>()
     private val names = FolderNameFormatter(anchor.resources)
-    val isShowing: Boolean get() = popup?.isShowing == true
+    val isShowing: Boolean get() = chooser.isShowing || commands?.isShowing == true
 
     fun bind(state: DrawerContract.State) {
         val old = snapshot ?: return
-        if (!isShowing || !old.hasSameFolderMenuTargets(state)) {
+        if (!isShowing || !old.hasSameFolderMenuTargets(state) || old.selectedFolderId != state.selectedFolderId) {
             close()
             return
         }
-        if (old.folders != state.folders || old.selectedFolderId != state.selectedFolderId) {
-            state.folders.forEachIndexed { index, folder ->
-                val item = rows[folder.folderId] ?: return@forEachIndexed
-                if (old.folders[index] != folder) {
-                    item.title = folderLabel(folder)
-                    if (folderIcon(old.folders[index]) != folderIcon(folder)) item.setIcon(folderIcon(folder))
+        if (chooser.isShowing && old.folders != state.folders) {
+            val next = state.options()
+            if (options.keys != next.keys || options.any { (id, item) ->
+                    val current = next.getValue(id)
+                    folderLabel(item) != folderLabel(current) || folderIcon(item) != folderIcon(current)
                 }
-                item.isChecked = folder.folderId == state.selectedFolderId
+            ) {
+                close()
+                return
             }
-            // The shared panel rebinds equal-length rows in place, including its focused row.
-            popup?.rebind()
+            options = next
+            chooser.refresh()
         }
         snapshot = state
     }
 
-    private fun folderLabel(folder: DisplayFolder): String = buildString {
-        when (folder) {
-            is MailDisplayFolder -> append(names.displayName(folder.folder))
-            is UnifiedDisplayFolder -> append(anchor.context.getString(unifiedName(folder.role)))
-        }
-        if (folder.unreadMessageCount > 0) {
-            append(anchor.context.getString(R.string.home_folder_unread_count, folder.unreadMessageCount))
-        }
-        if (folder.starredMessageCount > 0) {
-            append(anchor.context.getString(R.string.home_folder_starred_count, folder.starredMessageCount))
-        }
+    private fun DrawerContract.State.options(): Map<String, DisplayFolder> = folders.asSequence()
+        .filter { it.accountId == selectedAccountId && (it is UnifiedDisplayFolder || it is MailDisplayFolder && !it.isPlaceholder) }
+        .associateBy(DisplayFolder::folderId)
+
+    private fun folderLabel(folder: DisplayFolder): String = when (folder) {
+        is MailDisplayFolder -> names.displayName(folder.folder)
+        is UnifiedDisplayFolder -> anchor.context.getString(unifiedName(folder.role))
+        else -> error("Unsupported folder choice")
     }
 
     fun show() {
         close()
         val state = viewModel.state.value
         val source = state.selectedAccountId ?: return
-        val targets = state.manageableAccounts()
         val context = anchor.context
-        val menu = MenuBuilder(context)
-        var nextId = 1
-        for (folder in state.folders) {
-            if (folder.accountId != source) continue
-            if (folder !is UnifiedDisplayFolder && (folder !is MailDisplayFolder || folder.isPlaceholder)) continue
-            rows[folder.folderId] = menu.add(R.id.native_menu_single_choice, nextId++, Menu.NONE, folderLabel(folder)).apply {
-                setIcon(folderIcon(folder))
-                isCheckable = true
-                isChecked = folder.folderId == state.selectedFolderId
-                setOnMenuItemClickListener {
-                    if (viewModel.state.value.selectedAccountId == source) {
-                        viewModel.event(DrawerContract.Event.OnFolderClick(folder))
-                    }
-                    true
-                }
-            }
-        }
-        val manage = R.string.navigation_drawer_dropdown_action_manage_folders
-        fun open(account: MailDisplayAccount): Boolean {
-            viewModel.event(DrawerContract.Event.OnManageFoldersClick(account.id, source))
-            return true
-        }
-        if (targets.size > 1) {
-            val submenu = menu.addSubMenu(Menu.NONE, nextId++, Menu.NONE, manage)
-            submenu.item.setIcon(Icons.Outlined.Folder)
-            targets.forEach { account ->
-                val label = context.accountLabel(account, targets)
-                submenu.add(Menu.NONE, nextId++, Menu.NONE, label).setOnMenuItemClickListener { open(account) }
-            }
-        } else {
-            menu.add(Menu.NONE, nextId, Menu.NONE, manage).apply {
-                setIcon(Icons.Outlined.Folder)
-                isEnabled = targets.isNotEmpty()
-                targets.singleOrNull()?.let { account -> setOnMenuItemClickListener { open(account) } }
-            }
+        val footer = state.manageableAccounts().takeIf { it.isNotEmpty() }?.let {
+            NativeDropdownFooter(context.getString(R.string.navigation_drawer_dropdown_action_manage_folders),
+                { context.homeOptionIcon(Icons.Outlined.Folder) }) { openManageFolders(source) }
         }
         snapshot = state
-        popup = NativeMailMenu(anchor, menu).also { it.show() }
+        options = state.options()
+        chooser.show(DropdownContent<String?>(context.getString(R.string.choose_folder_title), state.selectedFolderId,
+            options.keys.toList()) { id -> options[id]?.let(::folderLabel).orEmpty() },
+            NativeDropdownChoicePresentation(minimumWidthDp = 280, optionContent = ::optionContent, footer = footer),
+        ) { id ->
+            val current = viewModel.state.value
+            if (current.selectedAccountId == source) {
+                current.folders.find { it.folderId == id && it.accountId == source &&
+                    (it is UnifiedDisplayFolder || it is MailDisplayFolder && !it.isPlaceholder) }
+                    ?.let { viewModel.event(DrawerContract.Event.OnFolderClick(it)) }
+            }
+        }
+    }
+
+    private fun optionContent(id: String?, previous: NativeDropdownOptionContent?): NativeDropdownOptionContent? {
+        val folder = options[id] ?: return null
+        val context = anchor.context
+        return context.homeOptionContent(previous?.leading ?: context.homeOptionIcon(folderIcon(folder)),
+            folder.unreadMessageCount, folder.starredMessageCount, previous)
+    }
+
+    @SuppressLint("RestrictedApi") // Existing anchored command menu for choosing which account to manage.
+    private fun openManageFolders(source: AccountId) {
+        val current = viewModel.state.value
+        if (!chooser.admitsInput() || current.selectedAccountId != source) return
+        val targets = current.manageableAccounts()
+        if (targets.size <= 1) {
+            targets.singleOrNull()?.let { viewModel.event(DrawerContract.Event.OnManageFoldersClick(it.id, source)) }
+            return
+        }
+        val context = anchor.context
+        val menu = MenuBuilder(context)
+        targets.forEachIndexed { index, account ->
+            menu.add(Menu.NONE, index + 1, Menu.NONE, context.accountLabel(account, targets))
+                .setOnMenuItemClickListener {
+                    viewModel.event(DrawerContract.Event.OnManageFoldersClick(account.id, source))
+                    true
+                }
+        }
+        snapshot = current
+        commands = NativeMailMenu(anchor, menu).also { it.show() }
     }
 
     override fun close() {
-        popup?.close()
-        popup = null
-        rows.clear()
+        chooser.close()
+        commands?.close()
+        commands = null
         snapshot = null
+        options = emptyMap()
     }
 }

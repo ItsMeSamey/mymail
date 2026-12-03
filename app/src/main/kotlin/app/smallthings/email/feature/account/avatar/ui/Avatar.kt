@@ -80,7 +80,12 @@ class NativeAvatarView(context: Context) : FrameLayout(context) {
         colors: AvatarColors? = null,
     ) {
         val large = size == AvatarSize.LARGE
-        val diameter = dp(if (large) 64f else 48f)
+        val compact = size == AvatarSize.COMPACT
+        val diameter = dp(when (size) {
+            AvatarSize.COMPACT -> 24f
+            AvatarSize.MEDIUM -> 48f
+            AvatarSize.LARGE -> 64f
+        })
         val surfaceColor = colors?.monogramSurface ?: context.nativePalette().raised
         val backgroundColor = if (avatar is Avatar.Monogram) {
             ColorUtils.compositeColors(
@@ -107,7 +112,7 @@ class NativeAvatarView(context: Context) : FrameLayout(context) {
         clickAction = onClick
         circle.isClickable = onClick != null
         circle.isFocusable = onClick != null
-        circle.bind(color, backgroundColor, onClick != null)
+        circle.bind(color, backgroundColor, onClick != null, density * if (compact) 1f else 2f)
         isSelected = selected
 
         when (avatar) {
@@ -120,7 +125,11 @@ class NativeAvatarView(context: Context) : FrameLayout(context) {
                 }
                 val monogram = avatar.value.uppercase()
                 if (textView.text.toString() != monogram) textView.text = monogram
-                textView.textSize = if (large) 22f else 16f
+                textView.textSize = when (size) {
+                    AvatarSize.COMPACT -> 11f
+                    AvatarSize.MEDIUM -> 16f
+                    AvatarSize.LARGE -> 22f
+                }
                 textView.typeface = Typeface.create(if (large) "sans-serif" else "sans-serif-medium", Typeface.NORMAL)
                 textView.letterSpacing = if (large) 0f else 0.2f / 16f
                 textView.setTextColor(accountAvatarIconTint(backgroundColor, surfaceColor, preferredColor = color))
@@ -131,14 +140,23 @@ class NativeAvatarView(context: Context) : FrameLayout(context) {
                     replaceContent(it, diameter)
                 }
                 iconView.bind(avatar.name, iconTint)
-                val iconSize = dp(if (large) 48f else 32f)
+                val iconSize = dp(when (size) {
+                    AvatarSize.COMPACT -> 16f
+                    AvatarSize.MEDIUM -> 32f
+                    AvatarSize.LARGE -> 48f
+                })
                 iconView.resize(iconSize, iconSize)
             }
             is Avatar.Image -> {
                 val imageView = contentView as? AvatarImageView ?: AvatarImageView(context).also {
                     replaceContent(it, diameter)
                 }
-                imageView.bind(avatar.uri, diameter, iconTint, dp(if (large) 16f else 8f))
+                val inset = when (size) {
+                    AvatarSize.COMPACT -> 4f
+                    AvatarSize.MEDIUM -> 8f
+                    AvatarSize.LARGE -> 16f
+                }
+                imageView.bind(avatar.uri, diameter, iconTint, dp(inset))
                 imageView.resize(diameter, diameter)
             }
         }
@@ -214,9 +232,10 @@ private class AvatarCircle(context: Context, borderWidth: Float) : FrameLayout(c
         clipToOutline = true
     }
 
-    fun bind(color: Int, backgroundColor: Int, clickable: Boolean) {
+    fun bind(color: Int, backgroundColor: Int, clickable: Boolean, borderWidth: Float) {
         fill.setColor(backgroundColor)
         border.color = color
+        border.strokeWidth = borderWidth
         val requiredForeground = if (clickable) touchRipple(color) else null
         if (foreground !== requiredForeground) foreground = requiredForeground
         invalidate()

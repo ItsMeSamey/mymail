@@ -14,6 +14,7 @@ import app.smallthings.email.feature.navigation.drawer.dropdown.ui.HomeFolderMen
 import app.smallthings.email.feature.navigation.drawer.dropdown.ui.HomeAccountMenu
 import app.smallthings.email.feature.navigation.drawer.dropdown.ui.selectedAccountLabel
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.launch
@@ -60,6 +61,9 @@ class DropDownDrawer(
     private val drawerState = MutableStateFlow(FolderDrawerState())
 
     init {
+        parent.lifecycle.addObserver(LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) close()
+        })
         parent.lifecycleScope.launch {
             parent.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {

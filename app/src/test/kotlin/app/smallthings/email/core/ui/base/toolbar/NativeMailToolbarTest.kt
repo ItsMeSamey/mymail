@@ -21,6 +21,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.MenuProvider
+import androidx.core.view.ViewCompat
 import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.android.R
@@ -62,6 +63,7 @@ import app.smallthings.email.feature.navigation.drawer.dropdown.ui.DrawerViewMod
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import smallthingz.ui.components.NativeDropdown
 import smallthingz.ui.components.NativeTopBarAction
 import smallthingz.ui.text.view.ParagraphView
 
@@ -154,7 +156,20 @@ class NativeMailToolbarTest {
             val folder = toolbar.folderAnchor
             fun node(v: View) = AccessibilityNodeInfoCompat.wrap(v.createAccessibilityNodeInfo())
             fun checkMenu(v: View, expanded: Boolean) {
-                val info = node(v)
+                val info = if (!drawer.isOpen) {
+                    node(v)
+                } else {
+                    val host = activity.findViewById<FrameLayout>(android.R.id.content)
+                    val coveredContent = generateSequence(v) { it.parent as? View }.first { it.parent === host }
+                    assertEquals("The open modal isolates its covered Home content",
+                        View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, coveredContent.importantForAccessibility)
+                    // The modal suppresses framework node creation for a covered trigger. Inspect the live
+                    // installed delegate using a framework node without making the trigger accessible underneath.
+                    val delegate = checkNotNull(ViewCompat.getAccessibilityDelegate(v))
+                    AccessibilityNodeInfoCompat.wrap(android.view.accessibility.AccessibilityNodeInfo.obtain(v)).also {
+                        delegate.onInitializeAccessibilityNodeInfo(v, it)
+                    }
+                }
                 assertTrue(info.canOpenPopup())
                 assertEquals(if (expanded) AccessibilityNodeInfoCompat.EXPANDED_STATE_FULL
                     else AccessibilityNodeInfoCompat.EXPANDED_STATE_COLLAPSED, info.expandedState)
@@ -179,34 +194,36 @@ class NativeMailToolbarTest {
                 }
                 assertSame("Home Tab reaches requested anchor", view, decor.findFocus())
             }
-            fun popup(owner: String): View {
-                val chooser = ReflectionHelpers.getField<Any>(drawer, owner)
-                val menu = ReflectionHelpers.getField<NativeMailMenu>(chooser, "popup")
-                return ReflectionHelpers.getField(menu, "popup")
-            }
-            fun dismiss(panel: View, opener: View, rowTitle: Int) {
-                fun awaitWindow(description: String, ready: () -> Boolean) {
-                    repeat(32) {
-                        if (ready()) return
-                        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
-                    }
-                    assertTrue(description, ready())
+            fun awaitWindow(description: String, ready: () -> Boolean) {
+                repeat(32) {
+                    if (ready()) return
+                    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
                 }
-                awaitWindow("Popup must attach and lay out") { panel.isAttachedToWindow && panel.isLaidOut }
-                val inputRoot = checkNotNull(ReflectionHelpers.callInstanceMethod<Any>(panel, "getViewRootImpl"))
-                Shadow.extract<ShadowViewRootImpl>(inputRoot).callWindowFocusChanged(true)
-                awaitWindow("Popup must receive its window focus grant") { panel.hasWindowFocus() }
-                val row = descendants(panel).filterIsInstance<ParagraphView>()
-                    .single { it.getText() == activity.getString(rowTitle) }.parent as View
+                assertTrue(description, ready())
+            }
+            fun popup(paneTitle: Int): ViewGroup {
+                val host = activity.findViewById<FrameLayout>(android.R.id.content)
+                val label = activity.getString(paneTitle)
+                fun current() = (0 until host.childCount).map(host::getChildAt).filterIsInstance<ViewGroup>()
+                    .singleOrNull { it.accessibilityPaneTitle == label }
+                awaitWindow("The default chooser must mount in Home's window") {
+                    current()?.let { it.isAttachedToWindow && it.isLaidOut && it.hasWindowFocus() } == true
+                }
+                return checkNotNull(current()).also { assertSame(decor.windowToken, it.windowToken) }
+            }
+            fun dismiss(panel: ViewGroup, opener: View, rowTitle: Int) {
+                val label = activity.getString(rowTitle)
+                fun command() = descendants(panel).filterIsInstance<NativeDropdown<*>>()
+                    .singleOrNull { node(it).contentDescription == label && it.isFocusable }
+                awaitWindow("Final chooser action must be visible and focusable") { command() != null }
+                val row = checkNotNull(command())
                 var steps = 0
-                while (panel.findFocus() !== row && steps++ < 12) key(panel, KeyEvent.KEYCODE_TAB)
-                assertSame("Keyboard reaches final menu action", row, panel.findFocus())
+                while (panel.findFocus() !== row && steps++ < 12) key(decor, KeyEvent.KEYCODE_TAB)
+                assertSame("Keyboard reaches final chooser action", row, panel.findFocus())
                 assertTrue(row.isShown && row.getGlobalVisibleRect(Rect()))
-                key(panel, KeyEvent.KEYCODE_ESCAPE)
-                repeat(24) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)) }
-                controller.windowFocusChanged(true)
-                awaitWindow("Home must regain window focus") { decor.hasWindowFocus() }
-                assertFalse(drawer.isOpen)
+                key(decor, KeyEvent.KEYCODE_ESCAPE)
+                awaitWindow("Escape must retire only the chooser") { !panel.isAttachedToWindow && !drawer.isOpen }
+                assertTrue("Home must retain its window focus", decor.hasWindowFocus())
                 assertSame(opener, decor.findFocus())
             }
             try {
@@ -226,13 +243,13 @@ class NativeMailToolbarTest {
                 assertSame(row, decor.findFocus())
                 tabTo(account)
                 key(decor, KeyEvent.KEYCODE_ENTER)
-                val accounts = popup("accountMenu")
+                val accounts = popup(R.string.navigation_drawer_dropdown_avount_view_selection_title)
                 if (semantics) { checkMenu(account, true); checkMenu(folder, false) }
                 dismiss(accounts, account, R.string.add_account_action)
                 if (semantics) checkMenu(account, false)
                 tabTo(folder)
                 key(decor, KeyEvent.KEYCODE_ENTER)
-                val folders = popup("folderMenu")
+                val folders = popup(R.string.choose_folder_title)
                 if (semantics) { checkMenu(folder, true); checkMenu(account, false) }
                 dismiss(folders, folder, R.string.navigation_drawer_dropdown_action_manage_folders)
                 drawer.selectAccount(unified.id)
