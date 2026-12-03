@@ -301,6 +301,40 @@ class McpOperationRunnerTest {
         }
     }
 
+    @Test fun `expired preview cleanup rechecks full approval inside the settings owner`() = runBlocking {
+        val f = Fixture()
+        var fullApproval = true
+        val engine = McpPolicyEngine(
+            f.repository, isPrincipalCurrent = { it == f.caller }, clock = { 1_000_000L },
+            connectedAccountIds = { setOf(ACCOUNT) }, hasFullBrokerApproval = { fullApproval },
+        )
+        engine.refreshConnectedAccounts()
+        val key = "expiredPreviewCacheTargetMiB"
+        var writes = 0
+        val settings = object : McpAppSettings {
+            override fun keys(accountId: String?) = listOf(key)
+            override fun describe(accountId: String?, key: String): McpSettingDefinition = error("unused")
+            override fun read(accountId: String?, key: String) = "0"
+            override fun write(accountId: String?, key: String, value: String, commit: (() -> String) -> String): String {
+                fullApproval = false
+                return commit { writes++; value }
+            }
+        }
+        val tools = McpApplicationTools(settings, org.mockito.kotlin.mock())
+        val runner = McpOperationRunner(engine, f.backend, f.executor, Semaphore(1), tools)
+        val command = McpToolCodec.parse("settings.set", mapOf("key" to key, "value" to "64",
+            "connection_token" to f.connection.token, "operation_id" to "preview-cleanup")) as MailCommand.Application
+        val grant = engine.authorizePrepare(f.caller, f.connection.token, command.capability, command.accountIds)
+        engine.requireGlobalStorageTargetAccess(grant)
+        val op = engine.submit(grant, "preview-cleanup", OperationSpec(command.canonicalCommand, tools.fingerprint(command, null), "app"))
+        runner.run(op.id)
+        runner.run(op.id)
+        assertEquals(0, writes)
+        val record = engine.operationForLocalUi(op.id)
+        assertEquals(OperationState.FAILED, record.state)
+        assertFalse(record.commitAttempted)
+    }
+
     @Test fun `application commands recheck authority at owner dispatch and cannot repeat a completed write`() = runBlocking {
         for (name in listOf("navigation.open", "settings.set", "messages.set_reader_format")) {
             val scenarios = when (name) {

@@ -44,6 +44,9 @@ internal class LegacyMcpAppSettings(
                 Kind.MULTI_CHOICE, writable = true, choices = resources.getStringArray(field.array).toList(),
             )
         }
+        if (accountId == null && key == StorageLimitKey.EXPIRED_PREVIEWS.key) {
+            return definition.copy(description = "Target in MiB for expired temporary attachment previews. Zero disables this cleanup.")
+        }
         if (accountId == null && key == StorageLimitKey.RENDERED_MESSAGES.key) {
             return definition.copy(description = "Maximum disk use in MiB for saved message layouts. Zero clears the cache and disables future writes.")
         }
@@ -139,7 +142,7 @@ private sealed interface Setting {
     data class MultiChoice(val array: Int) : Setting
 }
 
-private val generalSettings = StorageLimitKey.entries.filterNot { it == StorageLimitKey.EXPIRED_PREVIEWS }.associate { key ->
+private val generalSettings = StorageLimitKey.entries.associate { key ->
     key.key to Setting.Choice.Values(StorageLimits.CHOICES_MIB.map(Int::toString))
 } + mapOf(
     NetworkSettingKey.RemoteImageCacheSizeMiB.value to Setting.Choice.Values(

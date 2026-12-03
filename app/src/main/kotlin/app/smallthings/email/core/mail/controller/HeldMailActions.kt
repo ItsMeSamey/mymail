@@ -22,24 +22,39 @@ internal class HeldMailActions(private val store: LocalStore) {
 
     fun list(account: AccountId, folderId: Long): List<HeldMailAction> = store.database.execute(true) {
         if (!store.getFolder(folderId).exists()) return@execute emptyList()
-        store.pendingCommands.filterIsInstance<PendingFolderMutation>().filter { it.needsReview && it.affects(folderId) }.map { command ->
-            // The pending table reuses numeric row IDs. Bind older held records before exposing a confirmation.
-            if (command.reviewId == null) {
-                command.reviewId = UUID.randomUUID().toString()
-                store.replacePendingCommand(command, command)
-            }
-            val uids = when (command) {
-                is MessagingControllerCommands.PendingMoveOrCopy -> command.newUidMap?.keys ?: command.uids.orEmpty()
-                is MessagingControllerCommands.PendingMoveAndMarkAsRead -> command.newUidMap.keys
-                is MessagingControllerCommands.PendingSetFlag -> command.uids
-                is MessagingControllerCommands.PendingDelete -> command.uids
-                else -> emptyList()
-            }
-            HeldMailAction(
-                HeldMailAction.Key(account.toString(), folderId, command.databaseId, revision(command)),
-                operation(command), disposition(command), command.sourceServerId, command.destinationServerId, uids.firstOrNull(), uids.size,
-            )
+        store.pendingCommands.mapNotNull { describe(account, folderId, it) }
+    }
+
+    data class Page(val actions: List<HeldMailAction>, val nextAfterId: Long?)
+
+    fun page(account: AccountId, folderId: Long, afterId: Long, limit: Int): Page? = store.database.execute(true) {
+        require(limit in 1..25)
+        if (!store.getFolder(folderId).exists()) return@execute null
+        val commands = store.getPendingCommandsAfter(afterId, limit + 1)
+        val scanned = commands.take(limit)
+        val next = if (commands.size > limit) scanned.last().databaseId else null
+        Page(scanned.mapNotNull { describe(account, folderId, it) }, next)
+    }
+
+    private fun describe(account: AccountId, folderId: Long, entry: MessagingControllerCommands.PendingCommand): HeldMailAction? {
+        val command = entry as? PendingFolderMutation ?: return null
+        if (!command.needsReview || !command.affects(folderId)) return null
+        // The pending table reuses numeric row IDs. Bind older held records before exposing a confirmation.
+        if (command.reviewId == null) {
+            command.reviewId = UUID.randomUUID().toString()
+            store.replacePendingCommand(command, command)
         }
+        val uids = when (command) {
+            is MessagingControllerCommands.PendingMoveOrCopy -> command.newUidMap?.keys ?: command.uids.orEmpty()
+            is MessagingControllerCommands.PendingMoveAndMarkAsRead -> command.newUidMap.keys
+            is MessagingControllerCommands.PendingSetFlag -> command.uids
+            is MessagingControllerCommands.PendingDelete -> command.uids
+            else -> emptyList()
+        }
+        return HeldMailAction(
+            HeldMailAction.Key(account.toString(), folderId, command.databaseId, revision(command)),
+            operation(command), disposition(command), command.sourceServerId, command.destinationServerId, uids.firstOrNull(), uids.size,
+        )
     }
 
     fun discard(folderId: Long, key: HeldMailAction.Key): HeldDiscardResult = store.database.execute(true) { db ->

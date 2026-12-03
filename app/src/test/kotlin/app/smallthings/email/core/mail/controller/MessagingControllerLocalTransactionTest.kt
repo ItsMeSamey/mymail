@@ -49,6 +49,7 @@ import app.smallthings.email.feature.mcp.backend.MailMimeCodec
 import app.smallthings.email.feature.mcp.backend.MailMutation
 import app.smallthings.email.feature.mcp.protocol.McpJson
 import app.smallthings.email.feature.mcp.protocol.McpWire
+import app.smallthings.email.feature.mcp.runtime.McpHeldFolderTools
 import app.smallthings.email.feature.mcp.runtime.MailToolExecutor
 import app.smallthings.email.feature.mcp.tools.MailCommand
 import app.smallthings.email.feature.mcp.tools.McpToolCodec
@@ -199,6 +200,26 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
     @Test fun mcpQueuedDownloadDiscardsBodyAfterMove() = checkBoundDownload(DownloadChange.MOVE)
     @Test fun mcpQueuedDownloadDiscardsBodyAfterDelete() = checkBoundDownload(DownloadChange.DELETE)
 
+    @Test
+    fun consumerLocalFolderFlagReportsSavedWithoutQueueingProviderWork(): Unit = runBlocking {
+        val folder = localStore.createLocalFolder("Synthetic local stars", FolderType.REGULAR)
+        val uid = "31"
+        val message = mail("Local flag receipt").apply { this.uid = uid }
+        store.saveRemoteMessage(folder, uid, saveData.createSaveMessageData(message, MessageDownloadState.FULL))
+        whenever(backend.supportsFlags).thenReturn(true)
+        val client = ConsumerTools(canTrash = false)
+        val before = client.search(folder.toString()).single()
+        val receipt = client.call("messages.set_flag", mapOf(
+            "folder_id" to folder.toString(), "message_id" to before.getValue("message_id"),
+            "flag" to "starred", "value" to true, "operation_id" to "local-star",
+        ))
+        assertTrue(checkNotNull(localStore.getFolder(folder).getMessage(uid)).isSet(Flag.FLAGGED))
+        assertTrue(localStore.pendingCommands.isEmpty())
+        verify(backend, never()).setFlag(any(), any(), any(), any())
+        assertEquals("saved", receipt["status"])
+        assertEquals(before["message_id"], McpWire.objectValue(receipt["message"])["message_id"])
+    }
+
     @Test fun consumerMovesSpamToConfiguredTrashByListedIdAndRestoresIt() =
         checkConsumerFolderMove(ConsumerDestination.CONFIGURED_ID)
 
@@ -339,6 +360,25 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
     @Test fun consumerExplicitDeleteInSpamHonorsLocalOnlyDeletePolicy() = checkConsumerExplicitDelete(DeletePolicy.NEVER)
 
     @Test
+    fun consumerLocalTrashPermanentDeletionReportsDeletedWithoutRemoteWork(): Unit = runBlocking {
+        val trash = localStore.createLocalFolder("Synthetic local Trash", FolderType.TRASH)
+        account = account.copy(trashFolderId = trash, deletePolicy = DeletePolicy.ON_DELETE)
+        whenever(deleteDecider.isDeleteImmediately(accountId, trash)).thenReturn(true)
+        val uid = "52"
+        val msg = mail("Synthetic local-only removal").apply { this.uid = uid }
+        store.saveRemoteMessage(trash, uid, saveData.createSaveMessageData(msg, MessageDownloadState.FULL))
+        val client = ConsumerTools(canTrash = true)
+        val original = client.search(trash.toString()).single()
+        val receipt = client.call("messages.delete_permanently", mapOf("folder_id" to trash.toString(),
+            "message_id" to original.getValue("message_id"), "operation_id" to "local-trash-delete"))
+        assertTrue(client.search(trash.toString()).isEmpty())
+        assertTrue(localStore.pendingCommands.isEmpty())
+        verify(backend, never()).deleteMessages(any(), any())
+        assertEquals(mapOf("status" to "deleted"), receipt)
+        assertNoTransport()
+    }
+
+    @Test
     fun consumerSoftTrashUsesProviderMoveWhenNativeTrashIsUnavailable(): Unit = runBlocking {
         val source = remoteEmptyTarget("provider-projects")
         val trash = remoteEmptyTarget("provider-wastebasket")
@@ -402,7 +442,7 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         assertEquals(listOf(keep), client.search(regular.toString()))
         assertTrue(localStore.pendingCommands.isEmpty())
         val receipt = action("messages.delete_permanently", spam, "explicit-permanent")
-        assertEquals(mapOf("status" to "queued"), receipt)
+        assertEquals(mapOf("status" to if (policy == DeletePolicy.NEVER) "deleted" else "queued"), receipt)
         awaitConsumerReplay()
         assertTrue(client.search(spam.toString()).isEmpty())
         assertTrue(client.search(trash.toString()).isEmpty())
@@ -2491,6 +2531,68 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
             try { fresh.processPendingCommandsSynchronous(accountId) } finally { fresh.stop() }
         }
         assertThat(deletions).isEqualTo(if (originalGeneration) 1 else 0)
+        assertNoTransport()
+    }
+
+    @Test
+    fun consumerHeldPagesBoundSqlAndWireWorkAndDiscardOnlyTheSelectedRevision() {
+        val folder = remoteEmptyTarget("consumer-held-source")
+        val unrelated = remoteEmptyTarget("consumer-held-unrelated")
+        fun seed(target: Long, uid: String) {
+            localStore.addPendingCommand(MessagingControllerCommands.PendingSetFlag.create(target, true, Flag.SEEN, listOf(uid)).apply {
+                needsReview = true
+                sourceServerId = "Synthetic source with a deliberately long display name ".repeat(3)
+            })
+        }
+        seed(unrelated, "1")
+        repeat(28) { seed(folder, (it + 2).toString()) }
+        val original = localStore.pendingCommands.map { it.databaseId }
+        val tools = McpHeldFolderTools(controller, accounts)
+        fun call(
+            name: String, values: Map<String, Any?>, allow: Boolean = true,
+        ): Map<String, Any?> {
+            val args = values + mapOf("account_id" to accountId.toString(), "folder_id" to folder.toString(),
+                "connection_token" to "a".repeat(64), "operation_id" to "fixture-held")
+            val command = McpToolCodec.parse(name, McpJson.parseObject(McpJson.encode(args))) as MailCommand.Application
+            return tools.execute(checkNotNull(command.accountId), command.action as MailCommand.AppAction.Held) { write ->
+                check(allow) { "Review permission withdrawn" }
+                write()
+            }
+        }
+        val list = "folders.list_held_actions"
+        val discard = "folders.discard_held_action"
+        assertThrows(IllegalStateException::class.java) { call(list, mapOf("limit" to 25), allow = false) }
+        assertTrue(localStore.pendingCommands.filterIsInstance<MessagingControllerCommands.PendingFolderMutation>().all { it.reviewId == null })
+        val empty = call(list, mapOf("limit" to 1))
+        assertEquals(emptyList<Any>(), empty["actions"])
+        assertEquals(original.first().toString(), empty["next_after_id"])
+        val rows = mutableListOf<Map<String, Any?>>()
+        var after = empty["next_after_id"] as String?
+        do {
+            val page = call(list, mapOf("after_id" to checkNotNull(after), "limit" to 25))
+            val part = (page.getValue("actions") as List<*>).map(McpWire::objectValue)
+            assertTrue(part.isNotEmpty())
+            assertTrue(McpJson.encode(page).toByteArray(Charsets.UTF_8).size <= 2048)
+            if (rows.isEmpty()) {
+                assertTrue(part.size < 25)
+                assertTrue((localStore.pendingCommands.last() as MessagingControllerCommands.PendingFolderMutation).reviewId == null)
+            }
+            rows.addAll(part)
+            val next = page["next_after_id"] as String?
+            assertTrue(next == null || next.toLong() > checkNotNull(after).toLong())
+            after = next
+        } while (after != null)
+        assertEquals(original.drop(1), rows.map { (it.getValue("held_id") as String).toLong() })
+        assertTrue(rows.all { it["operation"] == "read" && it["disposition"] == "unconfirmed" && it["truncated_fields"] == listOf("source") })
+        val selected = rows.first().filterKeys { it == "held_id" || it == "expected_revision" }
+        val stale = selected + ("expected_revision" to rows.last().getValue("expected_revision"))
+        assertEquals("changed", call(discard, stale)["status"])
+        assertThrows(IllegalStateException::class.java) { call(discard, selected, allow = false) }
+        assertEquals(original, localStore.pendingCommands.map { it.databaseId })
+        assertEquals("removed", call(discard, selected)["status"])
+        assertEquals("already_absent", call(discard, selected)["status"])
+        assertEquals(original - original[1], localStore.pendingCommands.map { it.databaseId })
+        verify(backend, never()).setFlag(any(), any(), any(), any())
         assertNoTransport()
     }
 

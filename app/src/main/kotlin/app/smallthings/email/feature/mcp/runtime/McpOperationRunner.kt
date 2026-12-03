@@ -70,6 +70,13 @@ internal class McpOperationRunner(
         val tools = appTools ?: throw MailBackendException("feature_unavailable")
         val navigation = tools.prepareNavigation(command)
         val fingerprint = tools.fingerprint(command, navigation)
+        val action = command.action
+        if (action is MailCommand.AppAction.Held) {
+            val folders = tools.heldFolders ?: throw MailBackendException("feature_unavailable")
+            return folders.execute(requireNotNull(command.accountId), action) { write ->
+                engine.withCommitPermit(permit, fingerprint, write)
+            }
+        }
         if (navigation == null) {
             return tools.write(command) { action ->
                 if (command.changesGlobalMailCacheTarget()) engine.withGlobalStorageTargetPermit(permit, fingerprint, action)
@@ -95,7 +102,7 @@ internal class McpOperationRunner(
             engine.failUndeliveredNavigation(permit, "navigation_unavailable")
             throw MailBackendException("navigation_unavailable")
         }
-        return when (val action = command.action) {
+        return when (action) {
             is MailCommand.AppAction.Open -> mapOf("screen" to action.screen, "delivery" to delivery)
             is MailCommand.AppAction.SetReaderFormat -> mapOf("format" to action.format.wireName, "delivery" to delivery)
             else -> error("Unexpected foreground action")

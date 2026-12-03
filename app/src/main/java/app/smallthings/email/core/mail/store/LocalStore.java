@@ -281,6 +281,15 @@ public class LocalStore {
     }
 
     public List<PendingCommand> getPendingCommands() throws MessagingException {
+        return readPendingCommands(null, null, null);
+    }
+
+    public List<PendingCommand> getPendingCommandsAfter(long afterId, int limit) throws MessagingException {
+        if (afterId < 0 || limit < 1 || limit > 26) throw new IllegalArgumentException("Invalid pending command page");
+        return readPendingCommands("id > ?", new String[] { Long.toString(afterId) }, Integer.toString(limit));
+    }
+
+    private List<PendingCommand> readPendingCommands(String selection, String[] arguments, String limit) throws MessagingException {
         return database.execute(false, new DbCallback<List<PendingCommand>>() {
             @Override
             public List<PendingCommand> doDbWork(final SQLiteDatabase db) {
@@ -288,11 +297,7 @@ public class LocalStore {
                 try {
                     cursor = db.query("pending_commands",
                                       new String[] { "id", "command", "data" },
-                                      null,
-                                      null,
-                                      null,
-                                      null,
-                                      "id ASC");
+                                      selection, arguments, null, null, "id ASC", limit);
                     List<PendingCommand> commands = new ArrayList<>();
                     while (cursor.moveToNext()) {
                         long databaseId = cursor.getLong(0);

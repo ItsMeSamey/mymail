@@ -351,11 +351,13 @@ class LegacyMailBackend(
                     }
                     is MailMutation.SetFlag -> {
                         val message = source ?: fail("message_not_found")
-                        controller.setFlag(
-                            commitAccount.id, mutation.key.folderId, listOf(message),
-                            if (mutation.flag == MailFlag.READ) Flag.SEEN else Flag.FLAGGED, mutation.value,
-                        )
-                        MailMutationReceipt("queued", mutation.key, revision(mutation.key, message))
+                        val result = controller.trackPendingCommandEnqueue(commitAccount.id) {
+                            controller.setFlag(
+                                commitAccount.id, mutation.key.folderId, listOf(message),
+                                if (mutation.flag == MailFlag.READ) Flag.SEEN else Flag.FLAGGED, mutation.value,
+                            )
+                        }
+                        MailMutationReceipt(if (result.queued) "queued" else "saved", mutation.key, revision(mutation.key, message))
                     }
                     else -> {
                         val message = source ?: fail("message_not_found")
@@ -373,15 +375,15 @@ class LegacyMailBackend(
                                 is MailMutation.PermanentDelete -> MessagingController.LocalMessageAction.PERMANENT_DELETE
                                 else -> fail("invalid_action")
                             }
-                            val destinationId = controller.applyLocalMessageAction(
-                                commitAccount.id, sourceFolder, message.uid, action, target,
-                            )
+                            val result = controller.trackPendingCommandEnqueue(commitAccount.id) {
+                                controller.applyLocalMessageAction(commitAccount.id, sourceFolder, message.uid, action, target)
+                            }
                             if (mutation is MailMutation.PermanentDelete) {
-                                MailMutationReceipt("queued")
+                                MailMutationReceipt(if (result.queued) "queued" else "deleted")
                             } else {
-                                val resultKey = MailKey(key.accountId, requireNotNull(target), requireNotNull(destinationId))
+                                val resultKey = MailKey(key.accountId, requireNotNull(target), requireNotNull(result.value))
                                 val resultMessage = loadCurrent(commitAccount, resultKey, body = false)
-                                MailMutationReceipt("queued", resultKey, revision(resultKey, resultMessage))
+                                MailMutationReceipt(if (result.queued) "queued" else "saved", resultKey, revision(resultKey, resultMessage))
                             }
                         }
                     }

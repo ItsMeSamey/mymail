@@ -152,7 +152,11 @@ class MessagingController internal constructor(
     private val threadPool: ExecutorService = Executors.newCachedThreadPool()
     private val memorizingMessagingListener = MemorizingMessagingListener()
     private val draftOperations: DraftOperations
-    private data class LocalTransactionState(val accountId: AccountId, var processPending: Boolean = false)
+    private data class LocalTransactionState(
+        val accountId: AccountId,
+        var processPending: Boolean = false,
+        var pendingCommandInsertions: Long = 0,
+    )
     private val localTransactionState = ThreadLocal<LocalTransactionState>()
     private val notificationOperations: NotificationOperations
     private val archiveOperations: ArchiveOperations
@@ -802,11 +806,19 @@ class MessagingController internal constructor(
 
     fun queuePendingCommand(accountId: AccountId, command: PendingCommand) {
         try {
+            val transaction = localTransactionState.get()
+            check(transaction == null || transaction.accountId == accountId) { "Cross-account transaction is not supported" }
             val localStore = localStoreProvider.getInstance(accountId)
             localStore.addPendingCommand(command)
+            if (transaction != null) transaction.pendingCommandInsertions++
         } catch (e: Exception) {
             throw IllegalStateException("Unable to enqueue pending command", e)
         }
+    }
+
+    internal fun heldMailActionPage(accountId: AccountId, folderId: Long, afterId: Long, limit: Int): HeldMailActions.Page? {
+        if (accountManager.findById(accountId)?.isFinishedSetup != true) return null
+        return HeldMailActions(localStoreProvider.getInstance(accountId)).page(accountId, folderId, afterId, limit)
     }
 
     internal fun heldMailActions(accountId: AccountId, folderId: Long): List<HeldMailAction> {
@@ -1888,6 +1900,17 @@ class MessagingController internal constructor(
             }
         }
         return result
+    }
+
+    internal data class LocalActionResult<T>(val value: T, val queued: Boolean)
+
+    /** Called inside the owning transaction. Its result may be published only after that transaction commits. */
+    internal fun <T> trackPendingCommandEnqueue(accountId: AccountId, action: () -> T): LocalActionResult<T> {
+        val transaction = checkNotNull(localTransactionState.get())
+        check(transaction.accountId == accountId) { "Cross-account transaction is not supported" }
+        val before = transaction.pendingCommandInsertions
+        val value = action()
+        return LocalActionResult(value, transaction.pendingCommandInsertions != before)
     }
 
     enum class LocalMessageAction { MOVE, COPY, SPAM, ARCHIVE, TRASH, PERMANENT_DELETE }

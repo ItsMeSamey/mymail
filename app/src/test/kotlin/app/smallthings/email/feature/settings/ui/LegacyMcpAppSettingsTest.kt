@@ -235,7 +235,7 @@ class LegacyMcpAppSettingsTest {
         assertEquals("128", owner.write(null, key, "128") { it() })
         assertEquals(128, admitted.network.remoteImageCacheSizeMiB)
         assertEquals("128", owner.read(null, key))
-        for (limit in StorageLimitKey.entries.filterNot { it == StorageLimitKey.EXPIRED_PREVIEWS }) {
+        for (limit in StorageLimitKey.entries) {
             assertFalse(limit.key in owner.keys(id))
             assertEquals(StorageLimits.CHOICES_MIB.map(Int::toString), owner.describe(null, limit.key).choices)
             if (limit.isMailCacheTarget) {
@@ -245,7 +245,7 @@ class LegacyMcpAppSettingsTest {
             assertEquals("512", owner.write(null, limit.key, "512") { it() })
             assertEquals(512, admitted.network.storageLimits.value(limit))
             assertEquals("512", owner.read(null, limit.key))
-            if (limit == StorageLimitKey.RENDERED_MESSAGES) {
+            if (limit == StorageLimitKey.RENDERED_MESSAGES || limit == StorageLimitKey.EXPIRED_PREVIEWS) {
                 assertEquals("0", owner.write(null, limit.key, "0") { it() })
                 assertEquals("0", owner.read(null, limit.key))
             }

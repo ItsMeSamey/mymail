@@ -32,6 +32,10 @@ sealed class MailCommand(
         class Describe(val key: String) : AppAction
         class Get(val key: String) : AppAction
         class Set(val key: String, val value: String) : AppAction
+        sealed class Held(val folderId: Long) : AppAction {
+            class ListPage(folderId: Long, val afterId: Long, val limit: Int) : Held(folderId)
+            class Discard(folderId: Long, val id: Long, val revision: String) : Held(folderId)
+        }
         class Open(val screen: String, val folderId: Long?, val messageId: Long?) : AppAction
         class SetReaderFormat(val key: MailKey, val format: McpReaderFormat) : AppAction
     }
@@ -88,5 +92,5 @@ internal fun MailCommand.Application.changesGlobalMailCacheTarget(): Boolean {
     val setting = action as? MailCommand.AppAction.Set ?: return false
     if (accountId != null) return false
     val key = StorageLimitKey.fromKey(setting.key)
-    return key?.isMailCacheTarget == true || key == StorageLimitKey.RENDERED_MESSAGES
+    return key?.isMailCacheTarget == true || key == StorageLimitKey.RENDERED_MESSAGES || key == StorageLimitKey.EXPIRED_PREVIEWS
 }

@@ -47,6 +47,17 @@ class McpToolCodecTest {
     }
 
     @Test
+    fun expiredPreviewLimitUsesGlobalCleanupAdmissionForNewAndRestoredCommands() {
+        val command = parse("settings.set", mapOf(
+            "connection_token" to token, "operation_id" to "preview-limit",
+            "key" to "expiredPreviewCacheTargetMiB", "value" to "64",
+        )) as MailCommand.Application
+        assertTrue(command.changesGlobalMailCacheTarget())
+        val restored = McpToolCodec.restoreMail(command.canonicalCommand) as MailCommand.Application
+        assertTrue(restored.changesGlobalMailCacheTarget())
+    }
+
+    @Test
     fun threadedDraftBindsSourceVersionAndRejectsOverrides() {
         val name = "drafts.create_from_message"
         val arguments = base + mapOf("mode" to "reply_all", "body" to "answer", "expected_version" to "source-version")
@@ -183,6 +194,23 @@ class McpToolCodecTest {
         rejects("folders.set_setting", args + ("expected_version" to "short"))
         val query = parse("folders.get_settings", base - "message_id" - "operation_id") as MailCommand.FolderSettings
         assertEquals(setOf("account-1"), query.accountIds)
+    }
+
+    @Test
+    fun heldFolderCommandsBindTheOriginalFolderAndOpaqueReviewRevision() {
+        val scope = base - "message_id"
+        val listing = parse("folders.list_held_actions", scope + mapOf("after_id" to "41", "limit" to 2)) as MailCommand
+        assertEquals(setOf("account-1"), listing.accountIds)
+        assertEquals(listing.canonicalCommand, McpToolCodec.restoreMail(listing.canonicalCommand).canonicalCommand)
+        val revision = java.util.Base64.getEncoder().encodeToString(ByteArray(32) { 0xfb.toByte() })
+        val args = scope + mapOf("held_id" to "74", "expected_revision" to revision)
+        val discard = parse("folders.discard_held_action", args) as MailCommand
+        assertTrue(discard.canonicalCommand.contains(revision))
+        assertEquals(setOf("account-1"), discard.accountIds)
+        assertEquals(discard.canonicalCommand, McpToolCodec.restoreMail(discard.canonicalCommand).canonicalCommand)
+        rejects("folders.discard_held_action", args + ("expected_revision" to "a".repeat(64)))
+        rejects("folders.discard_held_action", args - "operation_id")
+        rejects("folders.list_held_actions", scope + ("limit" to 26))
     }
 
     @Test
@@ -408,7 +436,7 @@ class McpToolCodecTest {
 
     @Test
     fun catalogHasStrictSchemasAndNoRemoteApprovalTools() {
-        assertEquals(37, McpToolCatalog.entries.size)
+        assertEquals(39, McpToolCatalog.entries.size)
         val storage = parse("storage.usage", mapOf("connection_token" to token)) as MailCommand.StorageUsage
         assertEquals(Capability.READ, storage.capability)
         assertEquals(storage.canonicalCommand, McpToolCodec.restoreMail(storage.canonicalCommand).canonicalCommand)

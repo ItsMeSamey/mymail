@@ -104,6 +104,10 @@ class LegacyMailBackendTest {
             beforeTransaction()
             it.getArgument<() -> MailMutationReceipt>(1).invoke()
         }
+        // This adapter fixture models an enqueue for its remote actions. Local-only outcomes use real SQLite.
+        whenever(controller.trackPendingCommandEnqueue(eq(accountId), any<() -> Any?>())).thenAnswer {
+            MessagingController.LocalActionResult(it.getArgument<() -> Any?>(1).invoke(), queued = true)
+        }
         whenever(store.getFolder(any<Long>(), any<FolderMapper<Any>>())).thenAnswer {
             val folderId = it.getArgument<Long>(0)
             val type = folderTypes[folderId] ?: return@thenAnswer null

@@ -93,6 +93,20 @@ object McpToolCodec {
                 val action = MailCommand.AppAction.SetReaderFormat(key, McpReaderFormat.entries.single { it.wireName == format })
                 return MailCommand.Application(token, operation, definition.capability ?: invalid(), key.accountId, action, canonical())
             }
+            "folders.list_held_actions", "folders.discard_held_action" -> {
+                val account = a.id("account_id")
+                val folder = requireNotNull(a.decimal("folder_id"))
+                val action = if (name == "folders.list_held_actions") {
+                    MailCommand.AppAction.Held.ListPage(folder, a.decimal("after_id", optional = true) ?: 0L,
+                        a.integer("limit", 1, 25, default = 25))
+                } else {
+                    val id = requireNotNull(a.decimal("held_id"))
+                    val revision = a.header("expected_revision", 44)
+                    if (!Regex("[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=").matches(revision)) invalid()
+                    MailCommand.AppAction.Held.Discard(folder, id, revision)
+                }
+                return MailCommand.Application(token, operation, requireNotNull(definition.capability), account, action, canonical())
+            }
             "storage.usage" -> {
                 // Omission preserves the command hash of existing scoped reads and their receipts.
                 val appView = "view" in arguments && a.choice("view", listOf("accounts", "app")) == "app"

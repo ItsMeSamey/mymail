@@ -13,6 +13,7 @@ import java.security.MessageDigest
 internal class McpApplicationTools(
     private val settings: McpAppSettings,
     private val navigation: McpAppNavigation,
+    val heldFolders: McpHeldFolderTools? = null,
 ) {
     private val budget = MailResultBudget()
 
