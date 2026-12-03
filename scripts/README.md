@@ -17,9 +17,6 @@ python3 -m pip install -r scripts/requirements.txt
 **CI Scripts** (`ci/`)
 - `render-notes.py` - Fetches and renders release notes from email-notes
 
-**CLI Wrappers**
-- `autodiscovery`, `html-cleaner`, `resource-mover`, `translation` - Gradle CLI tool wrappers
-
 ## Virtual Environment
 
 It's recommended to use a virtual environment:
