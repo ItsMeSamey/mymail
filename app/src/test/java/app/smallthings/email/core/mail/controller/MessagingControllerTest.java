@@ -11,6 +11,12 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import android.content.Context;
+import android.database.sqlite.SQLiteDatabaseLockedException;
+import android.database.sqlite.SQLiteDiskIOException;
+import android.database.sqlite.SQLiteTableLockedException;
+
+import app.smallthings.email.legacy.controller.MessagingControllerCommands.PendingCommand;
+import app.smallthings.email.legacy.controller.MessagingControllerCommands.PendingSetFlag;
 
 import app.smallthings.email.compat.legacy.mailstore.ListenableMessageStore;
 import app.smallthings.email.legacy.FakeLegacyAccount;
@@ -88,6 +94,7 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.timeout;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
@@ -197,6 +204,41 @@ public class MessagingControllerTest extends LegacyMailRobolectricTest {
         configureAccount();
         configureBackendManager();
         configureLocalStore();
+    }
+
+    @Test
+    public void pendingFlagsSurviveTransientFolderLookupAndReplayInOrder() throws Exception {
+        List<String> uids = Collections.singletonList("42");
+        PendingSetFlag first = PendingSetFlag.create(FOLDER_ID, true, Flag.SEEN, uids);
+        PendingSetFlag next = PendingSetFlag.create(FOLDER_ID, false, Flag.SEEN, uids);
+        List<PendingCommand> pending = new ArrayList<>(Arrays.asList(first, next));
+        when(localStore.getPendingCommands()).thenAnswer(invocation -> new ArrayList<>(pending));
+        doAnswer(invocation -> {
+            pending.remove((PendingCommand) invocation.getArgument(0));
+            return null;
+        }).when(localStore).removePendingCommand(any());
+
+        ListenableMessageStore store = mock(ListenableMessageStore.class);
+        when(messageStoreManager.getMessageStore(accountId)).thenReturn(store);
+        when(store.getFolderServerId(FOLDER_ID))
+            .thenThrow(new SQLiteDatabaseLockedException(), new SQLiteTableLockedException(), new SQLiteDiskIOException())
+            .thenReturn(FOLDER_NAME);
+
+        for (int attempt = 0; attempt < 3; attempt++) {
+            MessagingException failure = assertThrows(MessagingException.class,
+                () -> controller.processPendingCommandsSynchronous(accountId));
+            assertFalse(failure.isPermanentFailure());
+            assertEquals(Arrays.asList(first, next), pending);
+            verifyNoMoreInteractions(backend);
+        }
+
+        controller.processPendingCommandsSynchronous(accountId);
+        controller.processPendingCommandsSynchronous(accountId);
+        InOrder order = inOrder(backend);
+        order.verify(backend).setFlag(FOLDER_NAME, uids, Flag.SEEN, true);
+        order.verify(backend).setFlag(FOLDER_NAME, uids, Flag.SEEN, false);
+        verifyNoMoreInteractions(backend);
+        assertTrue(pending.isEmpty());
     }
 
     @Test

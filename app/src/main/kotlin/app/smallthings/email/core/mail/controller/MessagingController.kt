@@ -4,7 +4,10 @@ package app.smallthings.email.legacy.controller
 
 import app.smallthings.email.legacy.ui.settings.general.StorageQuotaMaintenance
 
+import android.database.sqlite.SQLiteDatabaseLockedException
+import android.database.sqlite.SQLiteDiskIOException
 import android.database.sqlite.SQLiteException
+import android.database.sqlite.SQLiteTableLockedException
 import app.smallthings.email.legacy.mail.internet.MessageExtractor
 import app.smallthings.email.legacy.mailstore.ComposeAction
 import app.smallthings.email.legacy.mailstore.ComposeActionStore
@@ -1108,7 +1111,16 @@ class MessagingController internal constructor(
     @Throws(MessagingException::class)
     fun processPendingSetFlag(command: PendingSetFlag, accountId: AccountId) {
         val backend = getBackend(accountId)
-        val folderServerId = getFolderServerId(accountId, command.folderId)
+        val folderServerId = try {
+            getFolderServerId(accountId, command.folderId)
+        } catch (failure: SQLiteException) {
+            // The remote flag change has not started. Keep the command and retry in queue order.
+            when (failure) {
+                is SQLiteDatabaseLockedException, is SQLiteTableLockedException, is SQLiteDiskIOException ->
+                    throw MessagingException("Pending flag folder lookup is temporarily unavailable")
+                else -> throw failure
+            }
+        }
         backend.setFlag(folderServerId, command.uids, command.flag, command.newState)
     }
 
