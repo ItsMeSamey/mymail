@@ -3,6 +3,7 @@ package app.smallthings.email.legacy.activity.loader
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.pm.ProviderInfo
 import android.database.Cursor
 import android.database.MatrixCursor
@@ -13,6 +14,11 @@ import app.smallthings.email.legacy.LegacyUiRobolectricTest
 import app.smallthings.email.legacy.activity.misc.Attachment
 import app.smallthings.email.legacy.message.Attachment.LoadingState
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.nio.file.Files
+import assertk.assertThat
+import assertk.assertions.isEqualTo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Test
@@ -59,6 +65,44 @@ class ComposerAttachmentLoaderTest : LegacyUiRobolectricTest() {
             assertEquals(listOf<Byte>(42), cachedFile.readBytes().toList())
         } finally {
             cachedFile.delete()
+        }
+    }
+
+    @Test
+    fun failedCopyRemovesItsPartialFileAndKeepsTheCompletedAttachment() {
+        val directory = Files.createTempDirectory(context.cacheDir.toPath(), "compose-copy").toFile()
+        val isolated = object : ContextWrapper(context) {
+            override fun getApplicationContext(): Context = this
+            override fun getCacheDir(): File = directory
+        }
+        try {
+            val original = Attachment.createAttachment(uri, 64, null, false, true)
+                .deriveWithMetadataLoaded("application/pdf", "saved.pdf", 1)
+            val resolver = shadowOf(context.contentResolver)
+            resolver.registerInputStream(uri, byteArrayOf(42).inputStream())
+            val completed = requireNotNull(AttachmentContentLoader(isolated, original).loadInBackground())
+            val savedFile = File(requireNotNull(completed.fileName))
+            assertThat(savedFile.parentFile).isEqualTo(directory)
+
+            val failedUri = Uri.parse("content://compose-attachment-test/interrupted")
+            val incoming = Attachment.createAttachment(failedUri, 65, null, false, true)
+                .deriveWithMetadataLoaded("application/pdf", "incomplete.pdf", 2)
+            resolver.registerInputStream(failedUri, object : InputStream() {
+                private var started = false
+                override fun read(): Int = throw IOException("interrupted copy")
+                override fun read(buffer: ByteArray, off: Int, len: Int): Int {
+                    if (started) throw IOException("interrupted copy")
+                    started = true
+                    buffer[off] = 7
+                    return 1
+                }
+            })
+            val failed = requireNotNull(AttachmentContentLoader(isolated, incoming).loadInBackground())
+            assertThat(failed.state).isEqualTo(LoadingState.CANCELLED)
+            assertThat(directory.listFiles()?.toList()).isEqualTo(listOf(savedFile))
+            assertThat(savedFile.readBytes().toList()).isEqualTo(listOf<Byte>(42))
+        } finally {
+            directory.deleteRecursively()
         }
     }
 

@@ -54,10 +54,8 @@ public class AttachmentContentLoader extends AsyncTaskLoader<Attachment> {
     public Attachment loadInBackground() {
         Context context = getContext();
 
+        File scratch = null;
         try {
-            File file = File.createTempFile(FILENAME_PREFIX, null, context.getCacheDir());
-            file.deleteOnExit();
-
             Log.v(TAG, "Saving attachment to temporary storage");
 
             InputStream in;
@@ -76,21 +74,23 @@ public class AttachmentContentLoader extends AsyncTaskLoader<Attachment> {
                 return cachedResultAttachment;
             }
 
-            try {
-                FileOutputStream out = new FileOutputStream(file);
-                try {
-                    IOUtils.copy(in, out);
-                } finally {
-                    out.close();
+            try (InputStream source = in) {
+                scratch = File.createTempFile(FILENAME_PREFIX, null, context.getCacheDir());
+                try (FileOutputStream out = new FileOutputStream(scratch)) {
+                    IOUtils.copy(source, out);
                 }
-            } finally {
-                in.close();
             }
 
-            cachedResultAttachment = sourceAttachment.deriveWithLoadComplete(file.getAbsolutePath());
+            scratch.deleteOnExit();
+            cachedResultAttachment = sourceAttachment.deriveWithLoadComplete(scratch.getAbsolutePath());
+            scratch = null; // The completed attachment now owns its file.
             return cachedResultAttachment;
         } catch (Exception e) {
             Log.e(TAG, "Error saving attachment");
+        } finally {
+            if (scratch != null && !scratch.delete()) {
+                Log.w(TAG, "Could not remove incomplete attachment copy");
+            }
         }
 
         cachedResultAttachment = sourceAttachment.deriveWithLoadCancelled();
