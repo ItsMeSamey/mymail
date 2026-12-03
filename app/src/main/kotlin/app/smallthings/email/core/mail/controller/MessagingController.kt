@@ -86,6 +86,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -228,7 +229,7 @@ class MessagingController internal constructor(
     private fun putCommand(
         queue: BlockingQueue<Command>, description: String?, listener: MessagingListener?,
         runnable: Runnable, isForeground: Boolean,
-    ) {
+    ): Command {
         var retries = 10
         var e: Exception? = null
         while (retries-- > 0) {
@@ -239,7 +240,7 @@ class MessagingController internal constructor(
                 command.description = description
                 command.isForegroundPriority = isForeground
                 queue.put(command)
-                return
+                return command
             } catch (ie: InterruptedException) {
                 SystemClock.sleep(PUT_COMMAND_RETRY_DELAY_MILLIS)
                 e = ie
@@ -533,22 +534,20 @@ class MessagingController internal constructor(
         ) { synchronizeMailboxSynchronous(accountId, folderId, notify, listener, NotificationState()) }
     }
 
-    fun synchronizeMailboxBlocking(accountId: AccountId, folderServerId: String) {
+    fun synchronizeMailboxBlocking(accountId: AccountId, folderServerId: String) =
+        synchronizeMailboxBlocking(accountId, folderServerId, null)
+
+    internal fun synchronizeMailboxBlocking(accountId: AccountId, folderServerId: String, lifetime: Job?) {
+        if (lifetime?.isActive == false) return
         val folderId = getFolderId(accountId, folderServerId)
-
-        val latch = CountDownLatch(1)
-        putBackground("synchronizeMailbox", null) {
-            try {
-                synchronizeMailboxSynchronous(accountId, folderId, true, null, NotificationState())
-            } finally {
-                latch.countDown()
-            }
-        }
-
         try {
-            latch.await()
-        } catch (e: Exception) {
-            logger.error(TAG, e) { "Interrupted while awaiting latch release" }
+            awaitQueuedMailboxSync(
+                lifetime,
+                enqueue = { putCommand(queuedCommands, "synchronizeMailbox", null, it, false) },
+                remove = queuedCommands::remove,
+            ) { synchronizeMailboxSynchronous(accountId, folderId, true, null, NotificationState()) }
+        } catch (e: InterruptedException) {
+            logger.error(TAG, e) { "Interrupted while awaiting mailbox sync" }
         }
     }
 

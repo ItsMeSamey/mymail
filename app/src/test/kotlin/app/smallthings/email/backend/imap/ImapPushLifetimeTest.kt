@@ -9,12 +9,15 @@ import app.smallthings.email.legacy.mail.store.imap.IdleRefreshTimer
 import app.smallthings.email.legacy.mail.store.imap.IdleRefreshTimeoutProvider
 import app.smallthings.email.legacy.mail.store.imap.ImapStore
 import java.io.IOException
+import app.smallthings.email.legacy.controller.awaitQueuedMailboxSync
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import net.thunderbird.components.core.logging.testing.TestLogger
@@ -27,6 +30,7 @@ import org.junit.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
+import org.mockito.kotlin.never
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
@@ -51,7 +55,7 @@ class ImapPushLifetimeTest {
             on { newWakeLock("ImapFolderPusher") } doReturn wakeLock
         }
         val callback = object : ImapPusherCallback {
-            override fun onPushEvent(folderServerId: String) {
+            override fun onPushEvent(folderServerId: String, lifetime: Job) {
                 events += folderServerId
                 throw failure
             }
@@ -77,7 +81,7 @@ class ImapPushLifetimeTest {
             on { newWakeLock("ImapFolderPusher") } doReturn wakeLock
         }
         val callback = object : ImapPusherCallback {
-            override fun onPushEvent(folderServerId: String) { throw fatal }
+            override fun onPushEvent(folderServerId: String, lifetime: Job) { throw fatal }
             override fun onPushError(folderServerId: String, exception: Exception) =
                 error("Fatal error should propagate")
             override fun onPushNotSupported() = error("Initial sync never entered IDLE")
@@ -96,6 +100,77 @@ class ImapPushLifetimeTest {
         pusher.runPushLoop()
 
         verifyNoInteractions(power, callback)
+    }
+
+    @Test
+    fun reconnectRetiresQueuedSyncAndReleasesEachOldWakeLock() {
+        val queue = LinkedBlockingQueue<Runnable>()
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            repeat(2) {
+                val wake = mock<WakeLock>()
+                val queued = CountDownLatch(1)
+                val returnFromEnqueue = CountDownLatch(1)
+                val callback = mock<ImapPusherCallback>()
+                whenever(callback.onPushEvent(any(), any())).thenAnswer { call ->
+                    awaitQueuedMailboxSync(call.getArgument<Job>(1), enqueue = { command ->
+                        queue.add(command)
+                        queued.countDown()
+                        check(returnFromEnqueue.await(5, TimeUnit.SECONDS))
+                        command
+                    }, remove = queue::remove) { error("Retired sync ran") }
+                }
+                val pusher = folderPusher(mock { on { newWakeLock(any()) } doReturn wake }, callback)
+                val waiter = executor.submit { pusher.runPushLoop() }
+                try {
+                    assertTrue(queued.await(5, TimeUnit.SECONDS))
+                    pusher.stop()
+                } finally {
+                    returnFromEnqueue.countDown()
+                }
+                waiter.get(5, TimeUnit.SECONDS)
+                assertTrue(queue.isEmpty())
+                verify(wake).acquire()
+                verify(wake).release()
+            }
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun stopAfterControllerClaimKeepsWakeLockUntilSyncCompletes() {
+        val queue = LinkedBlockingQueue<Runnable>()
+        val executor = Executors.newFixedThreadPool(2)
+        val started = CountDownLatch(1)
+        val finish = CountDownLatch(1)
+        val wake = mock<WakeLock>()
+        val callback = mock<ImapPusherCallback>()
+        whenever(callback.onPushEvent(any(), any())).thenAnswer { call ->
+            awaitQueuedMailboxSync(call.getArgument<Job>(1), enqueue = { command ->
+                queue.add(command)
+                command
+            }, remove = queue::remove) {
+                started.countDown()
+                check(finish.await(5, TimeUnit.SECONDS))
+            }
+        }
+        val pusher = folderPusher(mock { on { newWakeLock(any()) } doReturn wake }, callback)
+        try {
+            val waiter = executor.submit { pusher.runPushLoop() }
+            val controller = executor.submit { checkNotNull(queue.poll(5, TimeUnit.SECONDS)).run() }
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            pusher.stop()
+            verify(wake, never()).release()
+            finish.countDown()
+            controller.get(5, TimeUnit.SECONDS)
+            waiter.get(5, TimeUnit.SECONDS)
+            verify(wake).release()
+        } finally {
+            finish.countDown()
+            pusher.stop()
+            executor.shutdownNow()
+        }
     }
 
     @Test
@@ -140,7 +215,7 @@ class ImapPushLifetimeTest {
                 val replacement = backend.workers.last()
 
                 first.callback.onPushError("synthetic-folder", IllegalStateException("Synthetic stale worker"))
-                first.callback.onPushEvent("synthetic-folder")
+                first.callback.onPushEvent("synthetic-folder", Job())
                 first.callback.onPushNotSupported()
                 runBlocking { withContext(dispatcher) {} }
 
@@ -148,8 +223,9 @@ class ImapPushLifetimeTest {
                 verify(first.pusher).stop()
                 verify(replacement.pusher).start()
                 verifyNoInteractions(backend.callback, backend.idleRefresh)
-                replacement.callback.onPushEvent("synthetic-folder")
-                verify(backend.callback).onPushEvent("synthetic-folder")
+                val lifetime = Job()
+                replacement.callback.onPushEvent("synthetic-folder", lifetime)
+                verify(backend.callback).onPushEvent("synthetic-folder", lifetime)
                 verify(backend.idleRefresh).resetTimers()
             } finally {
                 backend.pusher.stop()

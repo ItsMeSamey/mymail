@@ -12,6 +12,7 @@ import java.io.IOException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import app.smallthings.email.core.common.exception.MessagingException
@@ -178,9 +179,9 @@ internal class ImapBackendPusher(
     private fun createImapFolderPusher(folderServerId: String): ImapFolderPusher {
         lateinit var owner: ImapFolderPusher
         val folderCallback = object : ImapPusherCallback {
-            override fun onPushEvent(folderServerId: String) {
+            override fun onPushEvent(folderServerId: String, lifetime: Job) {
                 if (!isCurrentWorker(folderServerId, owner)) return
-                callback.onPushEvent(folderServerId)
+                callback.onPushEvent(folderServerId, lifetime)
                 if (isCurrentWorker(folderServerId, owner)) idleRefreshManager.resetTimers()
             }
 

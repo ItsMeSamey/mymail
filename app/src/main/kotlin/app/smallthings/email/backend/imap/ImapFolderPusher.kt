@@ -6,6 +6,7 @@ import app.smallthings.email.legacy.mail.store.imap.IdleRefreshTimeoutProvider
 import app.smallthings.email.legacy.mail.store.imap.IdleResult
 import app.smallthings.email.legacy.mail.store.imap.ImapFolderIdler
 import app.smallthings.email.legacy.mail.store.imap.ImapStore
+import kotlinx.coroutines.Job
 import kotlin.concurrent.thread
 import app.smallthings.email.legacy.logging.Log
 
@@ -26,11 +27,10 @@ class ImapFolderPusher(
     @Volatile
     private var folderIdler: ImapFolderIdler? = null
 
-    @Volatile
-    private var stopPushing = false
+    private val lifetime = Job()
 
     fun start() {
-        if (stopPushing) return
+        if (!lifetime.isActive) return
 
         Log.v(TAG, "Starting ImapFolderPusher for %s / %s", accountName, folderServerId)
 
@@ -52,19 +52,19 @@ class ImapFolderPusher(
     fun stop() {
         Log.v(TAG, "Stopping ImapFolderPusher for %s / %s", accountName, folderServerId)
 
-        stopPushing = true
+        lifetime.cancel()
         folderIdler?.stop()
     }
 
     internal fun runPushLoop() {
-        if (stopPushing) return
+        if (!lifetime.isActive) return
 
         val wakeLock = powerManager.newWakeLock("ImapFolderPusher")
         wakeLock.acquire()
         try {
-            if (stopPushing) return
-            callback.onPushEvent(folderServerId)
-            if (stopPushing) return
+            if (!lifetime.isActive) return
+            callback.onPushEvent(folderServerId, lifetime)
+            if (!lifetime.isActive) return
 
             val idler = ImapFolderIdler.create(
                 idleRefreshManager,
@@ -75,20 +75,20 @@ class ImapFolderPusher(
             )
             folderIdler = idler
 
-            while (!stopPushing) {
+            while (lifetime.isActive) {
                 val result = idler.idle()
-                if (stopPushing) break
+                if (!lifetime.isActive) break
                 when (result) {
-                    IdleResult.SYNC -> callback.onPushEvent(folderServerId)
-                    IdleResult.STOPPED -> stopPushing = true
+                    IdleResult.SYNC -> callback.onPushEvent(folderServerId, lifetime)
+                    IdleResult.STOPPED -> lifetime.cancel()
                     IdleResult.NOT_SUPPORTED -> {
-                        stopPushing = true
+                        lifetime.cancel()
                         callback.onPushNotSupported()
                     }
                 }
             }
         } catch (e: Exception) {
-            if (!stopPushing) {
+            if (lifetime.isActive) {
                 Log.v(TAG, "IMAP push worker failed")
                 callback.onPushError(folderServerId, e)
             }
