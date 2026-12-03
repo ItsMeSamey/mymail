@@ -78,6 +78,7 @@ fun FeatureLauncherNavHost(
         startRoute = startRoute,
         onFinish = { activity.finish() },
         restoredState = restoredState,
+        systemHandlesRootBack = true,
     )
     return host
 }

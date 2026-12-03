@@ -1,5 +1,13 @@
 package app.smallthings.email.legacy.ui.settings.account
 
+import android.animation.Animator
+import android.animation.AnimatorInflater
+import android.animation.AnimatorListenerAdapter
+import android.animation.AnimatorSet
+import android.animation.ValueAnimator
+import android.util.Log
+import android.widget.FrameLayout
+import androidx.activity.BackEventCompat
 import androidx.preference.Preference
 import androidx.preference.TwoStatePreference
 import androidx.recyclerview.widget.ConcatAdapter
@@ -10,6 +18,7 @@ import app.smallthings.email.core.common.resources.StringsResourceManager
 import app.smallthings.email.feature.account.settings.impl.domain.AccountSettingsDomainContract.UseCase.PollingReconciliation
 import app.smallthings.email.feature.account.settings.impl.ui.fetchingMail.FetchingMailSettingsOptionsMapper
 import app.smallthings.email.feature.account.settings.impl.ui.fetchingMail.FetchingMailSettingsViewModel
+import app.smallthings.email.legacy.ui.managefolders.ManageFoldersFragment
 import app.smallthings.email.legacy.ui.managefolders.ManageFoldersViewModel
 import kotlinx.coroutines.flow.flowOf
 import android.content.pm.ApplicationInfo
@@ -47,6 +56,8 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.core.view.ancestors
+import androidx.core.view.children
 import androidx.core.view.descendants
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
@@ -58,6 +69,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.test.core.app.ApplicationProvider
 import app.smallthings.email.core.android.account.AccountOverviewChoice
 import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
+import app.smallthings.email.core.android.testing.advancePausedFrames
 import app.smallthings.email.core.android.account.AccountOverviewChoiceField
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.android.account.ShowPictures
@@ -66,6 +78,8 @@ import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.core.ui.theme.manager.ThemeManager
 import app.smallthings.email.feature.account.AccountId
+import app.smallthings.email.feature.account.AccountIdFactory
+import app.smallthings.email.feature.account.avatar.ui.NativeAvatarView
 import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.feature.mail.folder.api.SpecialFolderSelection
 import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings
@@ -109,10 +123,12 @@ import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.shadows.ShadowChoreographer
+import org.robolectric.shadows.ShadowLog
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import smallthingz.ui.components.NativeDropdown
+import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeMaterialButtonView
 
 @Config(sdk = [28], qualifiers = "w360dp-h480dp")
@@ -456,6 +472,106 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
     }
 
     @Test
+    fun accountToolbarStagesAvatarChoiceAndRetiresItWhenRosterChanges() {
+        val second = UiFakeLegacyAccount.create(id = AccountIdFactory.create(), name = account.profile.name, email = account.email)
+            .let { it.copy(profile = it.profile.copy(avatar = it.profile.avatar.copy(avatarMonogram = "BX"))) }
+        val window = activity.window.decorView as ViewGroup
+        val heading = activity.findViewById<AccountSelectionSpinner>(R.id.accountSpinner)
+        fun key(pane: ViewGroup, code: Int) {
+            for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+                assertTrue(pane.dispatchKeyEvent(KeyEvent(action, code)))
+            }
+        }
+        val overview = section("main")
+        await("Overview toolbar did not bind its title and delete action") {
+            activity.title == overview.preferenceScreen.title && menu.findItem(R.id.delete_account)?.isVisible == true
+        }
+        fun stageSecond(branch: String): ViewGroup {
+            accounts.replace(second)
+            fun trigger() = heading.children.filterIsInstance<NativeDropdown<*>>().singleOrNull()
+            var stableFrames = 0
+            var lastBounds: Rect? = null
+            await("Registered account heading did not settle after binding both accounts") {
+                val field = trigger()
+                val bounds = field?.screenBounds()
+                val ready = field != null && field.isVisibleInWindow() && field.isEnabled &&
+                    !field.isLayoutRequested && !window.isLayoutRequested && window.hasWindowFocus()
+                stableFrames = if (ready && bounds == lastBounds) stableFrames + 1 else 0
+                lastBounds = bounds
+                stableFrames >= 2
+            }
+            val field = requireNotNull(trigger())
+            assertTrue(field.children.filterIsInstance<NativeAvatarView>().single().isShown)
+            assertTrue(field.performClick())
+            fun pane() = window.descendants.filterIsInstance<ViewGroup>().singleOrNull {
+                it.accessibilityPaneTitle != null && it.isVisibleInWindow() &&
+                    it.descendants.filterIsInstance<NativeDropdown<*>>().count { row -> row.choiceLabel() != null } == 2
+            }
+            await("Account heading did not open its two-option choice pane") { pane() != null }
+            val popup = requireNotNull(pane())
+            val rows = popup.descendants.filterIsInstance<NativeDropdown<*>>().toList()
+            val current = rows.single { it.isSelected }
+            val other = rows.single { !it.isSelected }
+            assertTrue(current.choiceLabel() != other.choiceLabel())
+            for (row in rows) {
+                assertTrue(row.choiceLabel().orEmpty().contains(account.email))
+                val avatar = row.children.filterIsInstance<NativeAvatarView>().single()
+                assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, avatar.importantForAccessibility)
+            }
+            val scrim = popup.children.single { it.isClickable && it.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+            val opacity = window.context.reverbUiEnvironment().appearance.anchoredDropdown.scrimOpacity
+            fun details() = "attached=${popup.isAttachedToWindow} anchor=$lastBounds now=${field.screenBounds()} " +
+                "scrim=${scrim.alpha}/$opacity selected=${current.screenBounds()} second=${other.screenBounds()}"
+            await("Account wheel did not finish opening", ::details) {
+                popup.isVisibleInWindow() && current.isFocusable && current.isVisibleInWindow() &&
+                    abs(scrim.alpha - opacity) < .001f
+            }
+            val slot = current.screenBounds()
+            val anchor = field.screenBounds()
+            val safe = Rect().also { popup.getWindowVisibleDisplayFrame(it) }
+            assertTrue(safe.intersect(popup.screenBounds()))
+            val alignedLeft = if (field.layoutDirection == View.LAYOUT_DIRECTION_RTL) anchor.right - slot.width() else anchor.left
+            assertEquals(alignedLeft.coerceIn(safe.left, safe.right - slot.width()), slot.left)
+            assertEquals(maxOf(anchor.top, safe.top), slot.top)
+            assertTrue(Rect.intersects(anchor, slot))
+            captureAccountFrame("settings-account-avatars-open-$branch", window)
+            assertTrue("Open account frame lost its window: ${details()}", popup.isVisibleInWindow())
+            assertEquals(anchor, field.screenBounds())
+            assertEquals(slot, current.screenBounds())
+            assertEquals(listOf("TE", "BX"), listOf(current, other).map { row ->
+                val avatar = row.children.filterIsInstance<NativeAvatarView>().single()
+                assertTrue(avatar.isVisibleInWindow() && row.screenBounds().contains(avatar.screenBounds()))
+                assertTrue(visibleLabels(row).any { it.second == row.choiceLabel() })
+                visibleLabels(avatar).single().second
+            })
+            key(popup, if (rows.indexOf(current) < rows.indexOf(other)) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_UP)
+            await("Second account did not become the actionable wheel row", ::details) {
+                popup.isVisibleInWindow() && other.isFocusable && other.isVisibleInWindow() &&
+                    other.screenBounds() == slot && !other.isSelected && current.isSelected
+            }
+            assertEquals(null, shadowOf(activity).peekNextStartedActivity())
+            return popup
+        }
+        val escaped = stageSecond("escape")
+        key(escaped, KeyEvent.KEYCODE_ESCAPE)
+        await { !escaped.isAttachedToWindow }
+        assertEquals(null, shadowOf(activity).peekNextStartedActivity())
+
+        val removed = stageSecond("roster-removal")
+        accounts.remove(second.id)
+        await("Removing a staged account left its window active") { !removed.isAttachedToWindow }
+        assertEquals(null, shadowOf(activity).peekNextStartedActivity())
+
+        val committed = stageSecond("back")
+        key(committed, KeyEvent.KEYCODE_BACK)
+        await { shadowOf(activity).peekNextStartedActivity() != null }
+        val intent = shadowOf(activity).nextStartedActivity
+        assertEquals(AccountSettingsActivity::class.java.name, intent.component?.className)
+        assertEquals(second.id.toString(), intent.getStringExtra("accountUuid"))
+        assertEquals(null, shadowOf(activity).peekNextStartedActivity())
+    }
+
+    @Test
     fun overviewDropdownSurvivesTheRealItemCacheUntilPoolRecycleOrViewDestruction() {
         val list = section("main").listView
         val adapter = requireNotNull(list.adapter)
@@ -564,22 +680,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         at("openpgp_provider")
         captureAccountFrame("home-bottom-encryption-off", activity.window.decorView)
 
-        val provider = "test.example.pgp"
-        val resolved = ResolveInfo().apply {
-            serviceInfo = ServiceInfo().apply {
-                packageName = provider
-                name = "$provider.Service"
-                applicationInfo = ApplicationInfo().apply { packageName = provider }
-                nonLocalizedLabel = "Test key provider"
-            }
-        }
-        val query = Intent(OpenPgpApi.SERVICE_INTENT_2).setPackage(provider)
-        shadowOf(activity.packageManager).addResolveInfoForIntent(query, resolved)
-        loadKoinModules(module {
-            factory<OpenPgpApiManager> { mock {
-                on { openPgpProviderState } doReturn OpenPgpApiManager.OpenPgpProviderState.OK
-            } }
-        })
+        val provider = installTestCryptoProvider()
         accounts.updateSync(account.id) {
             it.copy(openPgpProvider = provider, openPgpKey = 42L,
                 identities = listOf(Identity(name = "Fixture", email = "fixture@example.test")))
@@ -598,7 +699,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
     }
 
     @Test
-    @Config(qualifiers = "ar-rEG-ldrtl-w360dp-h640dp")
+    @Config(qualifiers = "ar-rEG-ldrtl-w320dp-h640dp")
     fun captureAccountVisualAcceptanceLargeRtl() {
         captureServerForms("large-rtl", large = true)
 
@@ -628,7 +729,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         val resources = context.resources
         val previous = Configuration(resources.configuration)
         try {
-            if (large) resources.updateConfiguration(Configuration(previous).apply { fontScale = 1.7f }, resources.displayMetrics)
+            if (large) resources.updateConfiguration(Configuration(previous).apply { fontScale = 2f }, resources.displayMetrics)
             for (incoming in listOf(true, false)) {
                 val side = if (incoming) "incoming" else "outgoing"
                 for (phase in listOf("loaded", "field-error", "loading", "retry")) {
@@ -653,6 +754,12 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
                     captureAccountFrame("$side-$size-$phase", context.window.decorView)
                     if (phase == "loaded") {
                         val editors = (view as ViewGroup).descendants.filterIsInstance<EditText>().toList()
+                        val host = editors.single { it.text.toString() == server.value }
+                        val port = editors.single { it.id == host.nextFocusForwardId }
+                        val group = host.ancestors.filterIsInstance<NativeGroupLayout>().first()
+                        assertSame(group, port.ancestors.filterIsInstance<NativeGroupLayout>().first())
+                        assertEquals(android.text.InputType.TYPE_CLASS_NUMBER, port.inputType and android.text.InputType.TYPE_MASK_CLASS)
+                        assertTrue(host.width > 0 && port.width > 0)
                         val user = editors.single { it.text.toString() == username.value }
                         val secret = editors.single { it.text.toString() == password.value }
                         assertEquals(secret.id, user.nextFocusForwardId)
@@ -774,6 +881,391 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
     }
 
     @Test
+    @Config(sdk = [35])
+    fun predictiveBackOnTheActualDropdownKeepsTheStagedChoiceOnCancelAndSavesItOnlyOnCommit() {
+        val owner = section("main")
+        val preference = requireNotNull(owner.findPreference<ListPreference>("quote_style"))
+        val original = preference.value
+        val target = preference.entryValues.map(CharSequence::toString).single { it != original }
+        val targetIndex = preference.findIndexOfValue(target)
+        val wheel = openPictureWheel(preference)
+        val action = if (targetIndex > preference.findIndexOfValue(original)) {
+            AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+        } else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+        assertTrue(wheel.picker.performAccessibilityAction(action, null))
+        await { wheel.rowAtAnchor()?.choiceLabel() == preference.entries[targetIndex].toString() }
+        val focus = requireNotNull(wheel.pane.findFocus())
+        val dispatcher = activity.onBackPressedDispatcher
+        fun event(progress: Float) = BackEventCompat(0f, 10f, progress, BackEventCompat.EDGE_LEFT)
+        dispatcher.dispatchOnBackStarted(event(0f))
+        dispatcher.dispatchOnBackProgressed(event(.65f))
+        assertTrue(wheel.pane.alpha in 0.3f..0.4f)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(32))
+        assertTrue(wheel.pane.isAttachedToWindow)
+        assertEquals(original, preference.value)
+        dispatcher.dispatchOnBackCancelled()
+        assertEquals(1f, wheel.pane.alpha)
+        assertSame(focus, wheel.pane.findFocus())
+        assertEquals(original, accounts.findById(account.id)?.quoteStyle?.name)
+        dispatcher.dispatchOnBackStarted(event(0f))
+        dispatcher.dispatchOnBackProgressed(event(.75f))
+        dispatcher.onBackPressed()
+        await { !wheel.pane.isAttachedToWindow && accounts.findById(account.id)?.quoteStyle?.name == target }
+        assertSame(owner, section("main"))
+        assertEquals(0, fragments.backStackEntryCount)
+    }
+
+    private fun <T> sampleRouteAnimationFrames(sample: () -> T): List<T> {
+        val frameMillis = ShadowChoreographer.getFrameDelay().toMillis()
+        val budgetMillis = 350L
+        val frames = buildList {
+            repeat((budgetMillis / frameMillis).toInt()) {
+                advancePausedFrames(frameMillis)
+                add(sample())
+            }
+        }
+        advancePausedFrames(budgetMillis % frameMillis)
+        return frames
+    }
+
+    @Test
+    @Config(sdk = [35])
+    fun platformRouteAnimatorStartsAndReversesAnUnstartedSeekInTheFolderWindow() {
+        activity.showSettingsScreen(section("main"), "folders")
+        section("folders")
+        val host = activity.findViewById<FrameLayout>(android.R.id.content)
+        fun probe() = View(activity).also { host.addView(it, FrameLayout.LayoutParams(8, 8)) }
+        val forwardView = probe()
+        val reverseView = probe()
+        val events = mutableListOf<String>()
+        fun animator(view: View, label: String) = AnimatorSet().apply {
+            // FragmentAnim.AnimationOrAnimator.play() wraps the inflated resource in an outer set.
+            play(AnimatorInflater.loadAnimator(activity, R.animator.email_route_back_exit))
+            setTarget(view)
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationStart(animation: Animator) { events += "$label-start" }
+                override fun onAnimationEnd(animation: Animator) { events += "$label-end" }
+            })
+        }
+        val forward = animator(forwardView, "forward")
+        val reverse = animator(reverseView, "reverse")
+        try {
+            await { listOf(forwardView, reverseView).all { it.isLaidOut && it.isVisibleInWindow() && it.hasWindowFocus() } }
+            reverse.currentPlayTime = (reverse.totalDuration * .25f).toLong()
+            advancePausedFrames(16)
+            reverse.currentPlayTime = (reverse.totalDuration * .75f).toLong()
+            advancePausedFrames(16)
+            val release = reverseView.translationX to reverseView.alpha
+            assertFalse("Scrubbing must not start the outer set", reverse.isStarted)
+            assertTrue("Control never sought the XML transform: $release", release.first > 0f && release.second > 0f && release.second < 1f)
+            // Drive the unstarted set alone first. Starting another animator could wake a stalled frame driver.
+            reverse.reverse()
+            val reverseFrames = sampleRouteAnimationFrames { reverseView.translationX to reverseView.alpha }
+            val reverseState = "running=${reverse.isRunning} started=${reverse.isStarted} time=${reverse.currentPlayTime}"
+            forward.start()
+            val forwardFrames = sampleRouteAnimationFrames { forwardView.translationX to forwardView.alpha }
+            val travel = activity.resources.getDimension(R.dimen.email_route_forward_travel)
+            println("SDK35 wrapped folder XML scale=${ValueAnimator.getDurationScale()} events=$events " +
+                "release=$release afterReverse=$reverseState reverse=$reverseFrames forward=$forwardFrames")
+            assertTrue("Forward XML never advanced through a frame", forwardFrames.any { (x, alpha) ->
+                x > 0f && x < travel && alpha > 0f && alpha < 1f
+            })
+            assertEquals(travel to 0f, forwardFrames.last())
+            assertTrue("The unstarted set never animated back from its seek", reverseFrames.any { (x, alpha) ->
+                x > 0f && x < release.first && alpha > release.second && alpha < 1f
+            })
+            assertEquals(listOf(0f to 1f, 0f to 1f), reverseFrames.takeLast(2))
+        } finally {
+            reverse.cancel()
+            forward.cancel()
+            host.removeView(reverseView)
+            host.removeView(forwardView)
+        }
+    }
+
+    @Test
+    @Config(sdk = [35])
+    fun predictiveBackSeeksTheCurrentFolderSettingsWindowAndRestoresTheCoveredAccount() {
+        val overview = section("main")
+        val list = overview.listView
+        val manager = list.layoutManager as LinearLayoutManager
+        val position = (list.adapter as PreferencePositionCallback).getPreferenceAdapterPosition("folders")
+        manager.scrollToPositionWithOffset(position, 0)
+        await { manager.findViewByPosition(position) != null && !list.isLayoutRequested }
+        val initialFirst = manager.findFirstVisibleItemPosition()
+        activity.showSettingsScreen(overview, "folders")
+        val folders = section("folders")
+        val visible = folders.requireView()
+        val dispatcher = activity.onBackPressedDispatcher
+        val looper = shadowOf(Looper.getMainLooper())
+        looper.idleFor(Duration.ofMillis(350))
+        val folderTitle = folders.preferenceScreen.title
+        assertEquals(folderTitle, activity.title)
+        val saved = accounts.savedAccounts.size
+        val folderReads = catalogReads
+        fun assertNoWritesOrReload() {
+            assertEquals(saved, accounts.savedAccounts.size)
+            assertEquals(folderReads, catalogReads)
+            assertEquals(0, pictureChoiceAttempts)
+            assertTrue(heldSettingsSaves.isEmpty())
+        }
+        fun event(progress: Float) = BackEventCompat(0f, 20f, progress, BackEventCompat.EDGE_LEFT)
+        fun seek() {
+            dispatcher.dispatchOnBackStarted(event(0f))
+            looper.idleFor(Duration.ofMillis(32))
+            dispatcher.dispatchOnBackProgressed(event(.25f))
+            looper.idleFor(Duration.ofMillis(16))
+            val first = visible.translationX
+            dispatcher.dispatchOnBackProgressed(event(.75f))
+            looper.idleFor(Duration.ofMillis(16))
+            assertTrue("Back did not seek the visible folder screen", visible.translationX > first && first > 0f)
+            assertEquals("Preview changed the toolbar title", folderTitle, activity.title)
+            assertEquals(null, menu.findItem(R.id.delete_account))
+            assertNoWritesOrReload()
+            assertFalse("Covered settings resumed during the gesture", overview.isResumed)
+        }
+        ShadowLog.setLoggable("FragmentManager", Log.VERBOSE)
+        val firstEvent = ShadowLog.getLogsForTag("FragmentManager").size
+        var cancelled = 0
+        fragments.addOnBackStackChangedListener(object : FragmentManager.OnBackStackChangedListener {
+            override fun onBackStackChanged() = Unit
+            override fun onBackStackChangeCancelled() { cancelled++ }
+        })
+        seek()
+        val releasedX = visible.translationX
+        val releasedAlpha = visible.alpha
+        dispatcher.dispatchOnBackCancelled()
+        val frames = sampleRouteAnimationFrames { visible.translationX to visible.alpha }
+        val trace = "Folder Back cancel (x, alpha): release=($releasedX, $releasedAlpha), frames=$frames"
+        println(trace)
+        val events = ShadowLog.getLogsForTag("FragmentManager").drop(firstEvent)
+        println("Folder cancel callbacks=$cancelled, sameView=${visible === folders.view}, " +
+            "visible=${visible.isVisibleInWindow()}, resumed=${folders.isResumed}, depth=${fragments.backStackEntryCount}")
+        events.forEach { println("FragmentManager ${it.msg}") }
+        assertEquals("FragmentManager must acknowledge the cancelled pop", 1, cancelled)
+        assertTrue(trace, frames.any { (x, alpha) -> x > 0f && x < releasedX && alpha > releasedAlpha && alpha < 1f })
+        val rest = 0f to 1f
+        val firstRest = frames.indexOf(rest)
+        assertTrue(trace, firstRest in 0 until frames.lastIndex && frames.drop(firstRest).all { it == rest })
+        assertSame(folders, section("folders"))
+        assertEquals(1, fragments.backStackEntryCount)
+        assertTrue(overview.isHidden)
+        assertSame(visible, folders.requireView())
+        assertEquals(folderTitle, activity.title)
+        assertNoWritesOrReload()
+        assertEquals(0f, visible.translationX)
+        assertEquals(1f, visible.alpha)
+        seek()
+        dispatcher.onBackPressed()
+        looper.idleFor(Duration.ofMillis(350))
+        assertSame(overview, section("main"))
+        await { menu.findItem(R.id.delete_account)?.isVisible == true }
+        assertEquals(overview.preferenceScreen.title, activity.title)
+        assertNoWritesOrReload()
+        assertSame(list, overview.listView)
+        assertEquals(initialFirst, manager.findFirstVisibleItemPosition())
+        assertEquals(0, fragments.backStackEntryCount)
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "ar-rEG-ldrtl-w360dp-h480dp")
+    fun cancelledFolderBackKeepsBothReleasedLayersAndRetiresTheReturnOnTheNextGesture() {
+        val overview = section("main")
+        activity.showSettingsScreen(overview, "folders")
+        val folders = section("folders")
+        val visible = folders.requireView()
+        val covered = overview.requireView()
+        val container = visible.parent as ViewGroup
+        val host = container.parent as FrameLayout
+        val original = host.children.toSet()
+        val dispatcher = activity.onBackPressedDispatcher
+        val sampleX = host.width / 2
+        val sampleY = host.height / 2
+        // A single known pixel distinguishes the retained overview from the window backdrop.
+        val marker = android.graphics.drawable.ColorDrawable(android.graphics.Color.GREEN).apply {
+            setBounds(sampleX - 18, sampleY - 18, sampleX + 18, sampleY + 18)
+        }
+        covered.overlay.add(marker)
+        val pixel = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        fun assertCoveredPixel() {
+            pixel.eraseColor(android.graphics.Color.TRANSPARENT)
+            val canvas = Canvas(pixel)
+            canvas.translate(-sampleX.toFloat(), -sampleY.toFloat())
+            host.draw(canvas)
+            val color = pixel.getPixel(0, 0)
+            // At 75% seek the XML gives the folder ~4% opacity over the green marker.
+            assertTrue("Missing retained overview pixel: ${Integer.toHexString(color)}",
+                android.graphics.Color.green(color) > 220 && android.graphics.Color.red(color) < 35)
+        }
+        var round = 0
+        fun pose(view: View): String {
+            val location = IntArray(2).also(view::getLocationInWindow)
+            return "bounds=[${view.left},${view.top},${view.right},${view.bottom}] " +
+                "at=${location.contentToString()} dir=${view.layoutDirection}/resolved=${view.isLayoutDirectionResolved} " +
+                "x=${view.translationX} alpha=${view.alpha} visibility=${view.visibility}"
+        }
+        fun state(stage: String) = "RTL folder $stage round=$round container=${pose(container)} " +
+            "folder=${pose(visible)} overview=${pose(covered)} resumed=${folders.isResumed} " +
+            "hidden=${overview.isHidden} layers=${host.childCount} depth=${fragments.backStackEntryCount}"
+        fun capture(stage: String) {
+            if (round != 1) return
+            val dir = System.getenv("MAIL_ACCOUNT_CAPTURE_DIR")?.let(::File) ?: return
+            val window = activity.window.decorView
+            val image = Bitmap.createBitmap(window.width, window.height, Bitmap.Config.ARGB_8888)
+            try {
+                // Keep the diagnostic pixel in its own assertions and the actual UI in every PNG.
+                marker.alpha = 0
+                window.draw(Canvas(image))
+                dir.mkdirs()
+                File(dir, "folder-rtl-$stage.png").outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            } finally {
+                marker.alpha = 255
+                image.recycle()
+            }
+        }
+        fragments.addOnBackStackChangedListener(object : FragmentManager.OnBackStackChangedListener {
+            override fun onBackStackChanged() = Unit
+            override fun onBackStackChangeProgressed(backEvent: BackEventCompat) {
+                if (round == 1) println(state("progress-callback"))
+            }
+        })
+        fun event(progress: Float) = BackEventCompat(host.width.toFloat(), 20f, progress, BackEventCompat.EDGE_RIGHT)
+        fun seek() {
+            round++
+            capture("before")
+            if (round == 1) println(state("before"))
+            dispatcher.dispatchOnBackStarted(event(0f))
+            advancePausedFrames(32)
+            dispatcher.dispatchOnBackProgressed(event(.75f))
+            advancePausedFrames(16)
+            assertTrue(visible.translationX < 0f)
+            assertCoveredPixel()
+            capture("release")
+        }
+        fun cancel(): View {
+            val folderX = visible.translationX
+            val folderAlpha = visible.alpha
+            val overviewX = covered.translationX
+            val overviewAlpha = covered.alpha
+            if (round == 1) println(state("release"))
+            dispatcher.dispatchOnBackCancelled()
+            val after = state("cancel-callback")
+            if (round == 1) println(after)
+            val added = host.children.filter { it !in original }.toList()
+            assertEquals(after, 1, added.size)
+            val preview = added.single()
+            assertEquals(folderX, visible.translationX)
+            assertEquals(folderAlpha, visible.alpha)
+            assertEquals(overviewX, preview.translationX)
+            assertEquals(overviewAlpha, preview.alpha)
+            assertFalse(preview.isClickable || preview.isFocusable)
+            assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, preview.importantForAccessibility)
+            assertTrue(overview.isHidden && !overview.isResumed && folders.isResumed)
+            advancePausedFrames(16)
+            assertCoveredPixel()
+            capture("first-return")
+            advancePausedFrames(32)
+            assertTrue(visible.alpha > folderAlpha && visible.alpha < 1f)
+            capture("mid-return")
+            return preview
+        }
+        try {
+            seek()
+            val complete = cancel()
+            advancePausedFrames(activity.resources.getInteger(R.integer.email_route_duration).toLong())
+            assertFalse(complete.isAttachedToWindow)
+            assertEquals(0f, kotlin.math.abs(visible.translationX))
+            assertEquals(1f, visible.alpha)
+            assertSame(folders, section("folders"))
+            capture("rest")
+            seek()
+            val first = cancel()
+            seek()
+            assertFalse(first.isAttachedToWindow)
+            val second = cancel()
+            assertNotSame(first, second)
+            seek()
+            assertFalse(second.isAttachedToWindow)
+            dispatcher.onBackPressed()
+            assertSame(overview, section("main"))
+            advancePausedFrames(350)
+            assertEquals(original, host.children.toSet())
+            assertEquals(0, fragments.backStackEntryCount)
+            assertEquals(0f, covered.translationX)
+            assertEquals(1f, covered.alpha)
+        } finally {
+            covered.overlay.remove(marker)
+            pixel.recycle()
+        }
+    }
+
+    @Test
+    @Config(sdk = [35])
+    fun changedFolderBoundsRetireOnlyTheStillCurrentBackPresentation() {
+        activity.showSettingsScreen(section("main"), "folders")
+        val original = section("folders")
+        val visible = original.requireView()
+        val container = visible.parent as ViewGroup
+        val host = container.parent as FrameLayout
+        val layers = host.children.toSet()
+        val oldDispatcher = activity.onBackPressedDispatcher
+        val rest = visible.translationX to visible.alpha
+        fun event(progress: Float) = BackEventCompat(0f, 20f, progress, BackEventCompat.EDGE_LEFT)
+        fun seekOld() {
+            oldDispatcher.dispatchOnBackStarted(event(0f))
+            advancePausedFrames(32)
+            oldDispatcher.dispatchOnBackProgressed(event(.75f))
+            advancePausedFrames(16)
+            assertTrue(visible.alpha < .1f)
+        }
+        fun cancelAfterChange() {
+            oldDispatcher.dispatchOnBackCancelled()
+            assertEquals(rest, visible.translationX to visible.alpha)
+            assertEquals(layers, host.children.toSet())
+            advancePausedFrames(32)
+            assertEquals(rest, visible.translationX to visible.alpha)
+            assertSame(original, section("folders"))
+            assertEquals(1, fragments.backStackEntryCount)
+        }
+
+        // Origin only: both child sizes still match the unchanged container size.
+        seekOld()
+        container.offsetLeftAndRight(7)
+        cancelAfterChange()
+        container.offsetLeftAndRight(-7)
+
+        seekOld()
+        val originalRight = container.right
+        container.layout(container.left, container.top, originalRight - 12, container.bottom)
+        cancelAfterChange()
+        container.layout(container.left, container.top, originalRight, container.bottom)
+
+        // Replace the Activity during a seek. A late terminal from that dispatcher must leave
+        // a newer folder's deliberate in-progress transform and its back-stack entry alone.
+        seekOld()
+        container.offsetTopAndBottom(5)
+        replaceSettingsActivity()
+        activity.showSettingsScreen(section("main"), "folders")
+        val replacement = section("folders")
+        assertNotSame(original, replacement)
+        val newDispatcher = activity.onBackPressedDispatcher
+        newDispatcher.dispatchOnBackStarted(event(0f))
+        advancePausedFrames(32)
+        newDispatcher.dispatchOnBackProgressed(event(.5f))
+        advancePausedFrames(16)
+        val newView = replacement.requireView()
+        val posed = newView.translationX to newView.alpha
+        assertTrue(posed.first > 0f && posed.second > 0f && posed.second < 1f)
+        oldDispatcher.dispatchOnBackCancelled()
+        advancePausedFrames(32)
+        assertEquals(posed, newView.translationX to newView.alpha)
+        assertEquals(1, fragments.backStackEntryCount)
+        newDispatcher.onBackPressed()
+        section("main")
+        assertEquals(0, fragments.backStackEntryCount)
+    }
+
+    @Test
     fun popRestoresTheSameListPositionWithCurrentSummariesTitleAndMenu() {
         val root = section("main")
         val list = root.listView
@@ -830,12 +1322,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         val first = section("main")
         activity.showSettingsScreen(first, "folders")
         section("folders")
-        val state = Bundle()
-        requireNotNull(controller).pause().stop().saveInstanceState(state).destroy()
-        controller = Robolectric.buildActivity(AccountSettingsActivity::class.java, launch)
-        requireNotNull(controller).create(state).start().restoreInstanceState(state).postCreate(state)
-            .resume().postResume().visible()
-        focusSettingsWindow()
+        restoreActivityFromSavedState()
 
         val child = section("folders")
         val root = fragments.fragments.filterIsInstance<AccountSettingsFragment>().single { it.preferenceScreen.key == "main" }
@@ -849,6 +1336,127 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         await { menu.findItem(R.id.delete_account)?.isVisible == true }
         assertEquals(root.preferenceScreen.title, activity.title)
         assertEquals(0, fragments.backStackEntryCount)
+    }
+
+    private fun installTestCryptoProvider(): String {
+        val provider = "test.example.pgp"
+        val resolved = ResolveInfo().apply {
+            serviceInfo = ServiceInfo().apply {
+                packageName = provider
+                name = "$provider.Service"
+                applicationInfo = ApplicationInfo().apply { packageName = provider }
+                nonLocalizedLabel = "Test key provider"
+            }
+        }
+        val query = Intent(OpenPgpApi.SERVICE_INTENT_2).setPackage(provider)
+        shadowOf(activity.packageManager).addResolveInfoForIntent(query, resolved)
+        loadKoinModules(module {
+            factory<OpenPgpApiManager> { mock {
+                on { openPgpProviderState } doReturn OpenPgpApiManager.OpenPgpProviderState.OK
+            } }
+        })
+        return provider
+    }
+
+    private fun restoreActivityFromSavedState() {
+        val state = Bundle()
+        requireNotNull(controller).pause().stop().saveInstanceState(state).destroy()
+        controller = Robolectric.buildActivity(AccountSettingsActivity::class.java, launch)
+        requireNotNull(controller).create(state).start().restoreInstanceState(state).postCreate(state)
+            .resume().postResume().visible()
+        focusSettingsWindow()
+    }
+
+    @Test
+    @Config(sdk = [35])
+    fun restoredLegacyFolderEntryDefersOverviewEffectsUntilBackCommits() {
+        val first = section("main")
+        val provider = installTestCryptoProvider()
+        val query = Intent(OpenPgpApi.SERVICE_INTENT_2).setPackage(provider)
+        fun notifications() = shadowOf(requireNotNull(activity.getSystemService(android.app.NotificationManager::class.java)))
+        notifications().setNotificationsEnabled(true)
+        accounts.updateSync(account.id) {
+            it.copy(isNotifyNewMail = true, openPgpProvider = provider, openPgpKey = 42L,
+                identities = listOf(Identity(name = "Fixture", email = "fixture@example.test")))
+        }
+        await { first.findPreference<TwoStatePreference>("openpgp_provider")?.isChecked == true }
+
+        // The installed version saved both the lifecycle reversal and the old animation IDs in this record.
+        val beforeRestore = ManageFoldersFragment().apply {
+            arguments = Bundle().apply { putString(ManageFoldersFragment.EXTRA_ACCOUNT, account.id.toString()) }
+        }
+        fragments.beginTransaction()
+            .setCustomAnimations(R.animator.email_route_forward, 0, R.animator.email_route_back, 0)
+            .setReorderingAllowed(true)
+            .hide(first)
+            .setMaxLifecycle(first, Lifecycle.State.STARTED)
+            .add(R.id.accountSettingsContainer, beforeRestore)
+            .addToBackStack(null)
+            .commit()
+        assertSame(beforeRestore, section("folders"))
+        restoreActivityFromSavedState()
+        val folders = section("folders")
+        val overview = fragments.fragments.filterIsInstance<AccountSettingsFragment>().single { it.preferenceScreen.key == "main" }
+        assertNotSame(beforeRestore, folders)
+        assertNotSame(first, overview)
+        val list = overview.listView
+        val crypto = requireNotNull(overview.findPreference<TwoStatePreference>("openpgp_provider"))
+        val warning = requireNotNull(overview.findPreference<Preference>("system_notifications_disabled"))
+        assertTrue(crypto.isChecked)
+        assertFalse(warning.isVisible)
+        val writes = accounts.savedAccounts.size
+        val reads = catalogReads
+
+        // The OS state changes while the overview is covered. The account itself emits no update.
+        shadowOf(activity.packageManager).removeResolveInfosForIntent(query, provider)
+        notifications().setNotificationsEnabled(false)
+        val dispatcher = activity.onBackPressedDispatcher
+        val looper = shadowOf(Looper.getMainLooper())
+        looper.idleFor(Duration.ofMillis(350))
+        var progressEvents = 0
+        var committedPops = 0
+        fragments.addOnBackStackChangedListener(object : FragmentManager.OnBackStackChangedListener {
+            override fun onBackStackChanged() = Unit
+            override fun onBackStackChangeProgressed(backEvent: BackEventCompat) {
+                progressEvents++
+            }
+            override fun onBackStackChangeCommitted(fragment: Fragment, pop: Boolean) {
+                if (pop && fragment === overview) committedPops++
+            }
+        })
+        fun seek() {
+            val before = progressEvents
+            dispatcher.dispatchOnBackStarted(BackEventCompat(0f, 20f, 0f, BackEventCompat.EDGE_LEFT))
+            looper.idleFor(Duration.ofMillis(32))
+            dispatcher.dispatchOnBackProgressed(BackEventCompat(0f, 20f, .75f, BackEventCompat.EDGE_LEFT))
+            looper.idleFor(Duration.ofMillis(32))
+            assertTrue("FragmentManager did not seek the restored record", progressEvents > before)
+            assertEquals(0, committedPops)
+            assertEquals(folders.preferenceScreen.title, activity.title)
+            assertEquals(null, menu.findItem(R.id.delete_account))
+            assertTrue(crypto.isChecked)
+            assertFalse(warning.isVisible)
+            assertEquals(writes, accounts.savedAccounts.size)
+            assertEquals(reads, catalogReads)
+        }
+        seek()
+        dispatcher.dispatchOnBackCancelled()
+        looper.idleFor(Duration.ofMillis(350))
+        assertSame(folders, section("folders"))
+        assertTrue(overview.isHidden)
+        assertTrue(crypto.isChecked)
+        assertFalse(warning.isVisible)
+        assertEquals(1, fragments.backStackEntryCount)
+        seek()
+        dispatcher.onBackPressed()
+        assertSame(overview, section("main"))
+        await { menu.findItem(R.id.delete_account)?.isVisible == true && !crypto.isChecked && warning.isVisible }
+        assertEquals(overview.preferenceScreen.title, activity.title)
+        assertSame(list, overview.listView)
+        assertEquals(0, fragments.backStackEntryCount)
+        assertEquals(1, committedPops)
+        assertEquals(writes, accounts.savedAccounts.size)
+        assertEquals(reads, catalogReads)
     }
 
     @Test

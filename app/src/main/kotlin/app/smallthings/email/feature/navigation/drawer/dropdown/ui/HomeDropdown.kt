@@ -4,77 +4,18 @@ import android.content.Context
 import android.graphics.Color
 import android.view.Gravity
 import android.view.View
-import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.annotation.DrawableRes
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.findViewTreeLifecycleOwner
 import app.smallthings.email.android.R
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import java.text.NumberFormat
-import smallthingz.ui.common.ControlTheme
-import smallthingz.ui.common.DropdownContent
-import smallthingz.ui.components.NativeAnchoredDropdown
 import smallthingz.ui.components.NativeBadge
 import smallthingz.ui.components.NativeBadgeStyle
 import smallthingz.ui.components.NativeDecorativeIconView
-import smallthingz.ui.components.NativeDropdownChoicePresentation
 import smallthingz.ui.components.NativeDropdownOptionContent
 import smallthingz.ui.components.NativeSurfaceStyle
-
-/** Presents existing Home anchors through the shared explicit choice dropdown. */
-internal class HomeDropdown(
-    private val anchor: View,
-    private val onVisibilityChanged: (Boolean) -> Unit = {},
-) : AutoCloseable {
-    private var dropdown: NativeAnchoredDropdown? = null
-    val isShowing: Boolean get() = dropdown?.isShowing == true
-
-    fun <T> show(
-        content: DropdownContent<T>,
-        presentation: NativeDropdownChoicePresentation<T>,
-        showSelectionMark: Boolean = true,
-        onTerminal: () -> Unit = {},
-        onSelected: (T) -> Unit,
-    ) {
-        close()
-        val host = anchor.rootView.findViewById<FrameLayout>(android.R.id.content)
-        if (host == null || !admitsInput()) {
-            onTerminal()
-            return
-        }
-        val context = anchor.context
-        val control = NativeAnchoredDropdown.forChoiceAnchor(context, host,
-            ControlTheme.resolve(context, context.reverbUiEnvironment().darkTheme))
-        dropdown = control
-        fun retire() {
-            if (dropdown === control) {
-                dropdown = null
-                onTerminal()
-                onVisibilityChanged(false)
-            }
-        }
-        val start = content.options.indexOf(content.selected)
-        val choices = if (start > 0) content.copy(options = content.options.drop(start) + content.options.take(start)) else content
-        val opened = control.openChoices(anchor, choices, presentation, showSelectionMark, onTerminal = ::retire) {
-            if (dropdown === control && admitsInput()) onSelected(it)
-        }
-        if (!opened) retire() else if (dropdown === control) onVisibilityChanged(true)
-    }
-
-    fun admitsInput(): Boolean = anchor.isAttachedToWindow && anchor.isShown && anchor.hasWindowFocus() &&
-        anchor.findViewTreeLifecycleOwner()?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) != false
-
-    fun refresh() = dropdown?.refreshOptionContent()
-
-    override fun close() {
-        val current = dropdown ?: return
-        dropdown = null
-        try { current.close() } finally { onVisibilityChanged(false) }
-    }
-}
 
 internal fun Context.homeOptionIcon(@DrawableRes icon: Int): View = NativeDecorativeIconView(
     this, requireNotNull(ContextCompat.getDrawable(this, icon)), reverbUiEnvironment().colors.ink,

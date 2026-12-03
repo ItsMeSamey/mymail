@@ -9,7 +9,7 @@ import android.content.res.Configuration
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import androidx.activity.OnBackPressedCallback
+import smallthingz.ui.components.NativeBackPreview
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.doAfterTextChanged
@@ -118,9 +118,7 @@ class AccountSetupComposition : BaseActivity() {
         }
         setContentView(root)
         ViewCompat.requestApplyInsets(root)
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() = viewModel.event(Event.BackPressed)
-        })
+        onBackPressedDispatcher.addCallback(this, NativeBackPreview(true, target = { root }) { viewModel.event(Event.BackPressed) })
         render(viewModel.state.value)
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {

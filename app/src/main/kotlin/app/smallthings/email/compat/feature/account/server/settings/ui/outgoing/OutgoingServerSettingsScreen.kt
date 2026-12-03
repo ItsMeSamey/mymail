@@ -24,19 +24,20 @@ fun OutgoingServerSettingsScreen(
     val resources = context.resources
     val form = NativeServerForm(context, context.getString(R.string.account_server_settings_outgoing_top_bar_title),
         lifecycleOwner, { viewModel.event(Event.OnBackClicked) }, { viewModel.event(Event.OnNextClicked) })
-    val server = form.field(R.string.account_server_settings_server_label, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI, isRequired = true) { viewModel.event(Event.ServerChanged(it)) }
-    val security = form.selector(R.string.account_server_settings_security_label,
-        { ConnectionSecurity.all() }, { it.toResourceString(resources) }, { viewModel.state.value.security }, { viewModel.event(Event.SecurityChanged(it)) })
-    val port = form.field(R.string.account_server_settings_port_label, InputType.TYPE_CLASS_NUMBER, isRequired = true) {
+    form.retainEditorFocus("outgoing")
+    val server = form.field(R.string.account_server_settings_server_label, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI) { viewModel.event(Event.ServerChanged(it)) }
+    val port = form.field(R.string.account_server_settings_port_label, InputType.TYPE_CLASS_NUMBER) {
         viewModel.event(Event.PortChanged(it.toLongOrNull()))
     }
+    val security = form.selector(R.string.account_server_settings_security_label,
+        { ConnectionSecurity.all() }, { it.toResourceString(resources) }, { viewModel.state.value.security }, { viewModel.event(Event.SecurityChanged(it)) })
     val authentication = form.selector(R.string.account_server_settings_authentication_label,
         { viewModel.state.value.availableAuthenticationTypes }, { it.toResourceString(resources) },
         { viewModel.state.value.authenticationType },
         { viewModel.event(Event.AuthenticationTypeChanged(it)) })
-    val username = form.field(R.string.account_server_settings_username_label, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, isRequired = true) { viewModel.event(Event.UsernameChanged(it)) }
+    val username = form.field(R.string.account_server_settings_username_label, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS) { viewModel.event(Event.UsernameChanged(it)) }
     username.editor.setAutofillHints(View.AUTOFILL_HINT_USERNAME, View.AUTOFILL_HINT_EMAIL_ADDRESS)
-    val password = form.password(viewModel.mode, isRequired = true) { viewModel.event(Event.PasswordChanged(it)) }
+    val password = form.password(viewModel.mode) { viewModel.event(Event.PasswordChanged(it)) }
     val certificate = form.certificate({ viewModel.state.value.clientCertificateAlias }) {
         viewModel.event(Event.ClientCertificateChanged(it))
     }

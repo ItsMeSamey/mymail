@@ -30,7 +30,7 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Space
-import androidx.activity.OnBackPressedCallback
+import smallthingz.ui.components.NativeBackPreview
 import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -428,7 +428,7 @@ internal fun View.setupBack(owner: LifecycleOwner, action: () -> Unit) {
         current = (current as? ContextWrapper)?.baseContext
     }
     (current as? OnBackPressedDispatcherOwner)?.onBackPressedDispatcher?.addCallback(
-        owner, object : OnBackPressedCallback(true) { override fun handleOnBackPressed() = action() },
+        owner, NativeBackPreview(true, target = { this }) { action() },
     )
 }
 

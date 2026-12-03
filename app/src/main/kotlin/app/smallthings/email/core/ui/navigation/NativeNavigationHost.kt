@@ -1,5 +1,6 @@
 package app.smallthings.email.core.ui.navigation
 
+import android.graphics.Canvas
 import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
@@ -9,7 +10,7 @@ import android.util.SparseArray
 import android.view.View
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
-import androidx.activity.OnBackPressedCallback
+import smallthingz.ui.components.NativeBackPreview
 import androidx.lifecycle.HasDefaultViewModelProviderFactory
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -42,6 +43,7 @@ public class NativeNavigationHost(
     startRoute: String,
     private val onFinish: () -> Unit,
     restoredState: Bundle? = null,
+    private val systemHandlesRootBack: Boolean = false,
 ) : FrameLayout(context), AutoCloseable {
     private class RetainedStores : ViewModel() {
         private val hosts = mutableMapOf<String, MutableMap<String, ViewModelStore>>()
@@ -95,7 +97,9 @@ public class NativeNavigationHost(
             if (!retainStore) viewModelStore.clear()
         }
     }
-    private class Entry(val route: String, val key: String, val owner: ScreenOwner, val view: View)
+    private class Entry(val route: String, val key: String, val owner: ScreenOwner, val view: View) {
+        var hasDrawnWhileAttached = false
+    }
     private val parentStoreOwner = parentLifecycleOwner as? ViewModelStoreOwner ?: context.findActivity()
     private val retainedStores = parentStoreOwner?.let { owner ->
         ViewModelProvider(owner, object : ViewModelProvider.Factory {
@@ -107,11 +111,49 @@ public class NativeNavigationHost(
     private val entries = mutableListOf<Entry>()
     private var closed = false
     private val routeMotion = NativeRouteMotion()
-    private val backCallback = object : OnBackPressedCallback(false) {
-        override fun handleOnBackPressed() { if (!popBackStack()) onFinish() }
+    private var showPrevious = false
+    private val backCallback: NativeBackPreview = NativeBackPreview(
+        false, target = { entries.lastOrNull()?.view }, owner = { entries.lastOrNull() },
+        // Restored routes can populate their content only when started. Keep the active
+        // screen readable until its destination has presented itself at least once.
+        revealBehind = { entries.getOrNull(entries.lastIndex - 1)?.hasDrawnWhileAttached == true },
+        prepare = routeMotion::finish,
+        progressChanged = { progress -> showPrevious = progress > 0f; invalidate() },
+    ) { fromGesture ->
+        if (entries.size > 1) popToSize(entries.size - 1, animate = !fromGesture && canAnimateRoute()) else onFinish()
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        // The retained destination paints without reattaching its form or enabling its collectors.
+        if (showPrevious && entries.size > 1) {
+            val previous = entries[entries.lastIndex - 1].view
+            val current = entries.last().view
+            if (current.width > 0 && current.height > 0) {
+                if (previous.width != current.width || previous.height != current.height || previous.isLayoutRequested) {
+                    previous.measure(MeasureSpec.makeMeasureSpec(current.width, MeasureSpec.EXACTLY),
+                        MeasureSpec.makeMeasureSpec(current.height, MeasureSpec.EXACTLY))
+                    previous.layout(0, 0, current.width, current.height)
+                }
+                val save = canvas.save()
+                try {
+                    canvas.translate(current.left.toFloat(), current.top.toFloat())
+                    canvas.clipRect(0, 0, current.width, current.height)
+                    previous.draw(canvas)
+                } finally { canvas.restoreToCount(save) }
+            }
+        }
+        super.dispatchDraw(canvas)
+        entries.lastOrNull()?.let { entry ->
+            if (entry.view.isAttachedToWindow && entry.view.isShown && entry.view.width > 0 && entry.view.height > 0) {
+                entry.hasDrawnWhileAttached = true
+            }
+        }
     }
     private val lifecycleObserver = LifecycleEventObserver { _, event ->
-        if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) routeMotion.finish()
+        if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+            backCallback.retirePreview()
+            routeMotion.finish()
+        }
         if (event == Lifecycle.Event.ON_DESTROY) close() else updateLifecycles()
     }
 
@@ -130,6 +172,7 @@ public class NativeNavigationHost(
 
     public fun navigate(route: String, popUpTo: String? = null, inclusive: Boolean = false) {
         check(!closed) { "Navigation host is closed." }
+        backCallback.retirePreview()
         val entry = createEntry(route, null)
         val animate = entries.isNotEmpty() && canAnimateRoute()
         routeMotion.finish()
@@ -163,8 +206,8 @@ public class NativeNavigationHost(
         return true
     }
 
-    private fun popToSize(keep: Int) {
-        val animate = canAnimateRoute()
+    private fun popToSize(keep: Int, animate: Boolean = canAnimateRoute()) {
+        backCallback.retirePreview()
         routeMotion.finish()
         entries.last().owner.moveTo(Lifecycle.State.CREATED)
         removeAllViews()
@@ -176,6 +219,7 @@ public class NativeNavigationHost(
     }
 
     public fun saveState(): Bundle = Bundle().apply {
+        backCallback.retirePreview()
         routeMotion.finish()
         putString("hostKey", hostKey)
         putParcelableArrayList("entries", ArrayList(entries.map { entry ->
@@ -193,6 +237,7 @@ public class NativeNavigationHost(
 
     @Suppress("DEPRECATION")
     public fun restoreState(state: Bundle) {
+        backCallback.retirePreview()
         check(!closed) { "Navigation host is closed." }
         routeMotion.finish()
         val restoredHostKey = state.getString("hostKey") ?: hostKey
@@ -259,6 +304,7 @@ public class NativeNavigationHost(
     }
 
     override fun onDetachedFromWindow() {
+        backCallback.retirePreview()
         routeMotion.finish()
         entries.forEach { it.owner.moveTo(Lifecycle.State.CREATED) }
         backCallback.isEnabled = false
@@ -280,12 +326,14 @@ public class NativeNavigationHost(
                 entry.owner.moveTo(if (entry === entries.lastOrNull()) activeState else Lifecycle.State.CREATED)
             }
         }
-        backCallback.isEnabled = isAttachedToWindow && parentState.isAtLeast(Lifecycle.State.STARTED)
+        backCallback.isEnabled = isAttachedToWindow && parentState.isAtLeast(Lifecycle.State.STARTED) &&
+            (entries.size > 1 || !systemHandlesRootBack)
     }
 
     override fun close() {
         if (closed) return
         closed = true
+        backCallback.retirePreview()
         routeMotion.finish()
         backCallback.remove()
         parentLifecycleOwner.lifecycle.removeObserver(lifecycleObserver)

@@ -3,33 +3,31 @@ package app.smallthings.email.legacy.ui.settings.account
 import android.content.Context
 import android.content.res.Configuration
 import android.util.AttributeSet
-import android.view.Choreographer
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import app.smallthings.email.android.R
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.core.android.account.LegacyAccount
+import app.smallthings.email.core.ui.theme.api.MailChoiceDropdown
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.feature.account.AccountId
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import app.smallthings.email.feature.account.avatar.ui.AvatarSize
+import app.smallthings.email.feature.account.avatar.ui.NativeAvatarView
+import app.smallthings.email.feature.account.storage.mapper.DefaultAvatarDataMapper
+import java.text.NumberFormat
+import kotlin.math.roundToInt
 import smallthingz.ui.components.NativeDropdown
+import smallthingz.ui.components.NativeDropdownChoicePresentation
 import smallthingz.ui.components.NativeDropdownColors
 import smallthingz.ui.components.NativeDropdownContent
 import smallthingz.ui.components.NativeDropdownIcon
-import smallthingz.ui.components.NativeMenuChoices
-import smallthingz.ui.components.NativeMenuIcons
-import smallthingz.ui.components.NativePopupMenu
-import smallthingz.ui.platform.AndroidUiFrameClock
-import smallthingz.ui.scroll.NativeVerticalScrollState
+import smallthingz.ui.components.NativeDropdownOptionContent
 import smallthingz.ui.text.NativeTypographyRole
 import smallthingz.ui.text.style.TextOverflow
 import smallthingz.ui.text.view.ParagraphView
-import kotlin.math.roundToInt
 
 /**
  * Retained native account heading. IDs, never positions or display labels, identify choices.
@@ -44,6 +42,7 @@ class AccountSelectionSpinner @JvmOverloads constructor(
         get() = checkNotNull(selectedAccount) { "The account heading has no selection yet" }
         set(account) {
             if (selectedAccount === account) return
+            if (selectedAccount?.id != account.id) dismissPopup()
             selectedAccount = account
             bindPresentation()
         }
@@ -53,12 +52,10 @@ class AccountSelectionSpinner @JvmOverloads constructor(
     private var sectionTitle = ""
     private var hostStarted = false
     private var closed = false
-    private var expanded = false
-    private var dismissing = false
     private var ui = context.reverbUiEnvironment()
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val scrollState = NativeVerticalScrollState()
-    private var popup: NativePopupMenu<Unit>? = null
+    private val avatars = DefaultAvatarDataMapper()
+    private var chooser: MailChoiceDropdown? = null
+    private var labels: Map<AccountId, String> = emptyMap()
 
     private fun label(role: NativeTypographyRole, color: Int) = ParagraphView(
         context, ui.appearance.typography[role], ui.textDensity, ui.fontResolver, color,
@@ -67,11 +64,22 @@ class AccountSelectionSpinner @JvmOverloads constructor(
     private var dropdown: NativeDropdown<AccountId>? = null
     private val singleTitle = label(NativeTypographyRole.BODY_SMALL, ui.colors.muted)
     private val singleValue = label(NativeTypographyRole.BODY_LARGE, ui.colors.ink)
+    private val singleAvatar = NativeAvatarView(context).apply {
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+    }
+    private val triggerAvatar = NativeAvatarView(context)
     private val singleAccount = LinearLayout(context).apply {
-        orientation = LinearLayout.VERTICAL
+        orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        addView(singleTitle, LinearLayout.LayoutParams(-1, -2))
-        addView(singleValue, LinearLayout.LayoutParams(-1, -2))
+        addView(singleAvatar, LinearLayout.LayoutParams(-2, -2).apply {
+            marginEnd = (12 * resources.displayMetrics.density).roundToInt()
+        })
+        val text = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(singleTitle)
+            addView(singleValue)
+        }
+        addView(text, LinearLayout.LayoutParams(0, -2, 1f))
     }
 
     init {
@@ -88,12 +96,14 @@ class AccountSelectionSpinner @JvmOverloads constructor(
         val selector = NativeDropdown<AccountId>(
             context, title, value, NativeDropdownIcon(arrow) { arrow.setColorFilter(it) },
             dropdownColors(), inputRoot = { rootView }, onBinding = { _, _ -> },
-            open = { anchor, _ -> showChoices(anchor) },
+            open = { _, _ -> showChoices() },
         ).apply {
             filterTouchesWhenObscured = true
             visibility = View.GONE
             isEnabled = false
         }
+        selector.setLeadingContent(triggerAvatar)
+        chooser = MailChoiceDropdown(selector) { bindPresentation() }
         dropdown = selector
         addView(selector, 0, LayoutParams(-1, -2))
         return selector
@@ -101,12 +111,16 @@ class AccountSelectionSpinner @JvmOverloads constructor(
 
     fun setTitle(title: CharSequence) {
         if (sectionTitle == title.toString()) return
+        dismissPopup()
         sectionTitle = title.toString()
         bindPresentation()
     }
 
     fun setAccounts(values: List<LegacyAccount>) {
+        val nextLabels = accountLabels(values)
+        if (accounts.keys.toList() != values.map { it.id } || labels != nextLabels) dismissPopup()
         accounts = values.associateBy { it.id }
+        labels = nextLabels
         selectedAccount?.let { selected -> accounts[selected.id]?.let { selectedAccount = it } }
         if (selectedAccount?.id !in accounts || accounts.size <= 1) dismissPopup()
         bindPresentation()
@@ -118,19 +132,33 @@ class AccountSelectionSpinner @JvmOverloads constructor(
         rebindEnvironment()
     }
 
-    /** Palette changes retain the popup, authoritative selection and scroll position. */
+    private fun accountLabels(values: List<LegacyAccount>): Map<AccountId, String> {
+        val base = values.associate { it.id to it.profile.name.ifBlank { it.email } }
+        val duplicates = base.values.groupingBy { it }.eachCount()
+        val named = values.associate { account ->
+            val name = base.getValue(account.id)
+            val label = if (duplicates.getValue(name) > 1 && name != account.email) {
+                context.getString(R.string.home_manage_account_label, name, account.email)
+            } else name
+            account.id to label
+        }
+        val collisions = named.values.groupingBy { it }.eachCount()
+        val number = NumberFormat.getIntegerInstance(resources.configuration.locales[0])
+        return values.mapIndexed { index, account ->
+            val label = named.getValue(account.id)
+            account.id to if (collisions.getValue(label) > 1) {
+                context.getString(R.string.home_manage_account_label, label, number.format(index + 1))
+            } else label
+        }.toMap()
+    }
+
     fun rebindEnvironment() {
         if (closed) return
         val next = context.reverbUiEnvironment()
-        val metricsChanged = next.textDensity.density != ui.textDensity.density ||
-            next.textDensity.fontScale != ui.textDensity.fontScale
-        val reopen = metricsChanged && popup != null && expanded
-        if (metricsChanged) dismissPopup()
+        if (ui.colors != next.colors || ui.textDensity.density != next.textDensity.density ||
+            ui.textDensity.fontScale != next.textDensity.fontScale) dismissPopup()
         ui = next
         bindPresentation()
-        if (reopen) post {
-            if (hostStarted && !closed && isAttachedToWindow) dropdown?.let(::showChoices)
-        }
     }
 
     private fun bindPresentation() {
@@ -146,10 +174,12 @@ class AccountSelectionSpinner @JvmOverloads constructor(
             selector.bindDescription(sectionTitle)
             selector.bind(
                 NativeDropdownContent(sectionTitle, requireNotNull(selectedId), accounts.keys.toList()) { id ->
-                    accounts[id]?.profile?.name.orEmpty()
+                    labels[id].orEmpty()
                 },
-                expanded, dropdownColors(),
+                chooser?.isShowing == true, ui.colors,
             )
+            account?.let { bindAvatar(triggerAvatar, it) }
+            selector.visibility = VISIBLE
             selector.isEnabled = hostStarted
         } else {
             dropdown?.apply {
@@ -158,93 +188,44 @@ class AccountSelectionSpinner @JvmOverloads constructor(
             }
         }
         singleAccount.visibility = if (canSwitch) View.GONE else View.VISIBLE
+        singleAvatar.visibility = if (!canSwitch && account != null) VISIBLE else GONE
+        if (!canSwitch && account != null) bindAvatar(singleAvatar, account)
         singleTitle.setTypography(small, ui.textDensity, ui.fontResolver)
         singleValue.setTypography(large, ui.textDensity, ui.fontResolver)
         singleTitle.setTextColor(ui.colors.muted)
         singleValue.setTextColor(ui.colors.ink)
         singleTitle.setText(sectionTitle)
-        singleValue.setText(account?.profile?.name.orEmpty())
+        singleValue.setText(account?.let { labels[it.id] ?: it.profile.name.ifBlank { it.email } }.orEmpty())
         singleValue.visibility = if (account == null) View.GONE else View.VISIBLE
         singleAccount.minimumHeight =
             (ui.appearance.toolbars.centeredHeightDp * ui.textDensity.density).roundToInt()
-        popup?.let(::bindPopup)
+        chooser?.refresh()
     }
 
-    private fun showChoices(anchor: View) {
-        if (closed || !hostStarted || !isAttachedToWindow || !isShown || popup != null ||
-            accounts.size <= 1 || selectedAccount?.id !in accounts) return
-        val icons = object : NativeMenuIcons<Unit> {
-            override val check = Unit
-            override fun create(context: Context, icon: Unit, color: Int): View =
-                ImageView(context).apply { setImageResource(Icons.Outlined.Check); setColorFilter(color) }
-            override fun bind(view: View, icon: Unit, color: Int) {
-                (view as ImageView).setColorFilter(color)
-            }
-        }
-        lateinit var opened: NativePopupMenu<Unit>
-        opened = NativePopupMenu(
-            anchor, ui.textDensity, ui.appearance.typography, ui.fontResolver,
-            ui.colors, scrollState, AndroidUiFrameClock(Choreographer.getInstance()), scope, icons,
-            ui.appearance.modals.anchoredPanel,
-            onDismissRequest = {
-                if (popup === opened && !dismissing) {
-                    dismissing = true
-                    expanded = false
-                    opened.expanded(false)
-                    bindPresentation()
-                }
-            },
-            onTerminal = {
-                if (popup === opened) {
-                    popup = null
-                    expanded = false
-                    dismissing = false
-                }
-                opened.close()
-                bindPresentation()
-            },
-        )
-        popup = opened
-        expanded = true
-        dismissing = false
-        bindPresentation()
-        try {
-            opened.show()
-        } catch (failure: Throwable) {
-            try { dismissPopup() } catch (cleanup: Throwable) { failure.addSuppressed(cleanup) }
-            throw failure
-        }
+    private fun bindAvatar(view: NativeAvatarView, account: LegacyAccount) {
+        view.bind(avatars.toDomain(account.profile.avatar), account.profile.color, AvatarSize.COMPACT)
     }
 
-    private fun bindPopup(opened: NativePopupMenu<Unit>) {
-        val selectedId = selectedAccount?.id?.takeIf { it in accounts } ?: return
-        opened.bindTheme(ui.colors)
-        opened.bindChoices(
-            NativeMenuChoices(selectedId, accounts.keys.toList()) { id ->
+    private fun showChoices() {
+        val group = chooser ?: return
+        val selected = selectedAccount?.id ?: return
+        if (closed || !hostStarted || accounts.size < 2 || selected !in accounts || group.isShowing) return
+        group.show(
+            NativeDropdownContent(sectionTitle, selected, accounts.keys.toList()) { labels.getValue(it) },
+            NativeDropdownChoicePresentation(minimumWidthDp = 240, optionContent = { id, previous ->
                 accounts[id]?.let { account ->
-                    account.name?.takeUnless(String::isBlank)?.let { name -> name + "\n" + account.email }
-                        ?: account.email
-                }.orEmpty()
-            },
+                    val avatar = previous?.leading as? NativeAvatarView ?: NativeAvatarView(context)
+                    bindAvatar(avatar, account)
+                    NativeDropdownOptionContent(leading = avatar)
+                }
+            }),
+            showSelectionMark = false,
         ) { id ->
-            // Refresh or backgrounding can retire an option after its row was pressed.
-            if (!closed && hostStarted && !dismissing && popup === opened && isAttachedToWindow &&
-                isShown && id in accounts) {
-                val changed = id != selectedAccount?.id
-                dismissPopup()
-                if (changed) onAccountSelected?.invoke(id)
-            }
+            if (hostStarted && selectedAccount?.id == selected && id != selected && id in accounts) onAccountSelected?.invoke(id)
         }
     }
 
-    fun dismissPopup() {
-        val opened = popup ?: return
-        popup = null
-        expanded = false
-        dismissing = false
-        opened.close()
-        bindPresentation()
-    }
+    fun dismissPopup() { chooser?.close() }
 
     private fun dropdownColors() = NativeDropdownColors(
         ui.colors.field, ui.colors.raised, ui.colors.muted, ui.colors.ink, ui.colors.border,
@@ -267,6 +248,6 @@ class AccountSelectionSpinner @JvmOverloads constructor(
         dismissPopup()
         onAccountSelected = null
         dropdown?.close()
-        scope.cancel()
+        chooser = null
     }
 }

@@ -1,5 +1,6 @@
 package app.smallthings.email.feature.navigation.drawer.dropdown
 
+import app.smallthings.email.core.ui.theme.api.MailChoiceDropdown
 import android.view.View
 import androidx.core.view.AccessibilityDelegateCompat
 import androidx.core.view.ViewCompat
@@ -10,7 +11,6 @@ import app.smallthings.email.feature.account.avatar.ui.AvatarSize
 import app.smallthings.email.feature.account.avatar.ui.NativeAvatarView
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayAccount
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
-import app.smallthings.email.feature.navigation.drawer.dropdown.ui.HomeDropdown
 import app.smallthings.email.feature.navigation.drawer.dropdown.ui.HomeFolderMenu
 import app.smallthings.email.feature.navigation.drawer.dropdown.ui.HomeAccountMenu
 import app.smallthings.email.feature.navigation.drawer.dropdown.ui.selectedAccountLabel
@@ -54,8 +54,8 @@ class DropDownDrawer(
 
     private val viewModel: DrawerViewModel = parent.getViewModel()
     private val accountMenu = HomeAccountMenu(toolbar.navigationAnchor, { viewModel.state.value },
-        HomeDropdown(toolbar.navigationAnchor, onChooserVisibilityChanged), viewModel::event)
-    private val folderMenu = HomeFolderMenu(toolbar.folderAnchor, viewModel, HomeDropdown(toolbar.folderAnchor, onChooserVisibilityChanged))
+        MailChoiceDropdown(toolbar.navigationAnchor, onChooserVisibilityChanged), viewModel::event)
+    private val folderMenu = HomeFolderMenu(toolbar.folderAnchor, viewModel, MailChoiceDropdown(toolbar.folderAnchor, onChooserVisibilityChanged))
     private val accountAnchor = HomeMenuAnchor(toolbar.accountAccessibilityAnchor) { accountMenu.isShowing }
     private val folderAnchor = HomeMenuAnchor(toolbar.folderAnchor) { folderMenu.isShowing }
     private var homeActive = false

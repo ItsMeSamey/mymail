@@ -35,6 +35,7 @@ fun IncomingServerSettingsScreen(
             state.password.error != null || state.imapPrefix.error != null
         ) onConnectionInvalid?.invoke()
     }
+    form.retainEditorFocus(if (onConnectionInvalid == null) "incoming" else "client-identity")
     val bindConnection = if (onConnectionInvalid == null) form.connectionFields(context, viewModel) else null
     val clientInfo = form.toggle(R.string.account_server_settings_incoming_imap_send_client_info_label) {
         viewModel.event(Event.ImapSendClientInfoChanged(it))
@@ -106,11 +107,11 @@ private fun NativeServerForm.connectionFields(
     val hint = text(context.getString(R.string.account_server_settings_pop3_hint_title) + "\n" +
         context.getString(R.string.account_server_settings_pop3_hint_text))
     val server = field(R.string.account_server_settings_server_label, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI) { viewModel.event(Event.ServerChanged(it)) }
-    val security = selector(R.string.account_server_settings_security_label,
-        { ConnectionSecurity.all() }, { it.toResourceString(resources) }, { viewModel.state.value.security }, { viewModel.event(Event.SecurityChanged(it)) })
     val port = field(R.string.account_server_settings_port_label, InputType.TYPE_CLASS_NUMBER) {
         viewModel.event(Event.PortChanged(it.toLongOrNull()))
     }
+    val security = selector(R.string.account_server_settings_security_label,
+        { ConnectionSecurity.all() }, { it.toResourceString(resources) }, { viewModel.state.value.security }, { viewModel.event(Event.SecurityChanged(it)) })
     val authentication = selector(R.string.account_server_settings_authentication_label,
         { viewModel.state.value.allowedAuthenticationTypes }, { it.toResourceString(resources) },
         { viewModel.state.value.authenticationType },
@@ -142,7 +143,7 @@ private fun NativeServerForm.connectionFields(
         autoNamespace.visibility = if (imap) View.VISIBLE else View.GONE
         autoNamespace.isChecked = state.imapAutodetectNamespaceEnabled
         prefix.bind(if (state.imapAutodetectNamespaceEnabled) "" else state.imapPrefix.value,
-            state.imapPrefix.error?.toResourceString(resources), imap, !state.imapAutodetectNamespaceEnabled)
+            state.imapPrefix.error?.toResourceString(resources), imap && !state.imapAutodetectNamespaceEnabled)
         compression.visibility = if (imap) View.VISIBLE else View.GONE
         compression.isChecked = state.imapUseCompression
     }

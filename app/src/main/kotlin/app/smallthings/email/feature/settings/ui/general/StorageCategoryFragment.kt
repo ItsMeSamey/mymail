@@ -6,7 +6,7 @@ import android.content.DialogInterface
 import android.os.Bundle
 import android.view.View
 import android.view.ViewTreeObserver
-import androidx.activity.OnBackPressedCallback
+import smallthingz.ui.components.NativeBackPreview
 import androidx.core.os.bundleOf
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
@@ -58,9 +58,7 @@ class StorageCategoryFragment : PreferenceFragmentCompat() {
     private var lastSelection = emptySet<String>()
     private var lastRemoving = false
     private var lastRemoval: RemovalResult? = null
-    private val back = object : OnBackPressedCallback(false) {
-        override fun handleOnBackPressed() = leaveSelection()
-    }
+    private val back = NativeBackPreview(false, target = { view }, owner = { model.state.value.selected }) { leaveSelection() }
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         val screen = preferenceManager.createPreferenceScreen(requireContext())

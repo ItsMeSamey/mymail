@@ -8,7 +8,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.Space
-import androidx.activity.OnBackPressedCallback
+import smallthingz.ui.components.NativeBackPreview
 import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -71,7 +71,7 @@ private class NativeSaveServerSettingsScreen(
         addView(NativeButtonTouchTarget(backButton))
     }
     private var collection: Job? = null
-    private var backCallback: OnBackPressedCallback? = null
+    private var backCallback: NativeBackPreview? = null
 
     init {
         orientation = VERTICAL
@@ -92,9 +92,7 @@ private class NativeSaveServerSettingsScreen(
         super.onAttachedToWindow()
         bindAppearance()
         bindActions(viewModel.state.value)
-        val callback = object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() = viewModel.event(Event.OnBackClicked)
-        }
+        val callback = NativeBackPreview(true, target = { this }) { viewModel.event(Event.OnBackClicked) }
         dispatcherOwner()?.onBackPressedDispatcher?.addCallback(lifecycleOwner, callback)
         backCallback = callback
         collection?.cancel()

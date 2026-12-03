@@ -1,6 +1,7 @@
 package app.smallthings.email.compat.feature.account.server.settings.ui.common
 
 import android.animation.ValueAnimator
+import android.os.Bundle
 import android.os.Looper
 import android.os.Parcelable
 import android.util.SparseArray
@@ -9,7 +10,9 @@ import android.text.method.PasswordTransformationMethod
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.EditText
 import android.widget.FrameLayout
+import androidx.core.view.descendants
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.components.NativeGroupLayout
 import androidx.activity.OnBackPressedCallback
@@ -20,6 +23,10 @@ import androidx.lifecycle.lifecycleScope
 import androidx.fragment.app.FragmentActivity
 import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
 import app.smallthings.email.android.R
+import app.smallthings.email.core.validation.input.StringInputField
+import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.FakeOutgoingServerSettingsViewModel
+import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract
+import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsScreen
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
@@ -110,6 +117,42 @@ class NativeServerFormTest {
     }
 
     @Test
+    fun `retiring a focused authentication field moves focus to a visible editor and updates IME order`() {
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+        val activity = controller.get()
+        try {
+            val form = NativeServerForm(activity, "Server", activity, {}, {})
+            val server = form.field(R.string.account_server_settings_server_label) {}
+            val user = form.field(R.string.account_server_settings_username_label) {}
+            val secret = form.password(InteractionMode.Edit) {}
+            form.collect {}
+            activity.setContentView(form)
+            form.bind {
+                server.bind("smtp.example.invalid")
+                user.bind("fixture@example.invalid")
+                secret.bind("fixture-only")
+            }
+            assertThat(user.editor.requestFocus()).isTrue()
+            form.bind {
+                user.bind("fixture@example.invalid", visible = false)
+                secret.bind("fixture-only", visible = false)
+            }
+            assertThat(server.editor.isFocused).isTrue()
+            assertThat(server.editor.imeOptions).isEqualTo(android.view.inputmethod.EditorInfo.IME_ACTION_DONE)
+            form.bind { user.bind("fixture@example.invalid") }
+            assertThat(server.editor.nextFocusForwardId).isEqualTo(user.editor.id)
+            form.bind { server.bind("", error = "Enter a server") }
+            assertThat(user.editor.requestFocus()).isTrue()
+            user.editor.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_DONE)
+            assertThat(server.editor.isFocused).isTrue()
+            assertThat(user.editor.imeOptions).isEqualTo(android.view.inputmethod.EditorInfo.IME_ACTION_DONE)
+        } finally {
+            activity.setContentView(FrameLayout(activity))
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
     fun `client identity controls share one group and only visible custom fields have dividers`() {
         val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
         val activity = controller.get()
@@ -146,6 +189,46 @@ class NativeServerFormTest {
         } finally {
             activity.setContentView(FrameLayout(activity))
             controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun `recreated outgoing form restores the focused field and caret without replacing its current model`() {
+        fun show(activity: FragmentActivity, username: String, secret: String): Pair<EditText, EditText> {
+            val model = FakeOutgoingServerSettingsViewModel(InteractionMode.Edit, OutgoingServerSettingsContract.State(
+                server = StringInputField("smtp.example.invalid"), username = StringInputField(username),
+                password = StringInputField(secret),
+            ))
+            val form = OutgoingServerSettingsScreen(activity, activity, {}, {}, model) as ViewGroup
+            activity.setContentView(form)
+            shadowOf(Looper.getMainLooper()).idle()
+            val editors = form.descendants.filterIsInstance<EditText>().toList()
+            return editors.single { it.text.toString() == username } to editors.single { it.text.toString() == secret }
+        }
+        val state = Bundle()
+        Robolectric.buildActivity(FragmentActivity::class.java).setup().visible().use { first ->
+            val user = show(first.get(), "first@example.invalid", "initial-fixture").first
+            assertThat(user.requestFocus()).isTrue()
+            user.setSelection(3, 8)
+            first.saveInstanceState(state)
+        }
+        val next = Bundle()
+        Robolectric.buildActivity(FragmentActivity::class.java).setup(state).visible().use { second ->
+            val (user, secret) = show(second.get(), "second@example.invalid", "second-fixture")
+            assertThat(user.isFocused).isTrue()
+            assertThat(user.selectionStart).isEqualTo(3)
+            assertThat(user.selectionEnd).isEqualTo(8)
+            assertThat(user.text.toString()).isEqualTo("second@example.invalid")
+            assertThat(secret.requestFocus()).isTrue()
+            secret.setSelection(4)
+            second.saveInstanceState(next)
+        }
+        Robolectric.buildActivity(FragmentActivity::class.java).setup(next).visible().use { third ->
+            val secret = show(third.get(), "third@example.invalid", "third-fixture").second
+            assertThat(secret.isFocused).isTrue()
+            assertThat(secret.text.toString()).isEqualTo("third-fixture")
+            assertThat(secret.selectionStart == 4).isFalse()
+            assertThat(secret.transformationMethod is PasswordTransformationMethod).isTrue()
         }
     }
 

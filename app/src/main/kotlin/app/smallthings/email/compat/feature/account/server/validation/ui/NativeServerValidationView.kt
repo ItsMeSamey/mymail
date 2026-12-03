@@ -10,7 +10,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Space
-import androidx.activity.OnBackPressedCallback
+import smallthingz.ui.components.NativeBackPreview
 import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -64,9 +64,7 @@ internal class NativeServerValidationView(
     private var displayed: Any? = null
     private var itemHost: ValidationItemTransition? = null
     private var certificateStore: ViewModelStore? = null
-    private val backCallback = object : OnBackPressedCallback(false) {
-        override fun handleOnBackPressed() = viewModel.event(Event.OnBackClicked)
-    }
+    private val backCallback = NativeBackPreview(false, target = { this }) { viewModel.event(Event.OnBackClicked) }
     init {
         context.dispatcherOwner()?.onBackPressedDispatcher?.addCallback(owner, backCallback)
     }

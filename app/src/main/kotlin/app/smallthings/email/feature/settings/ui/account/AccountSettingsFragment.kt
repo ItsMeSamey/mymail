@@ -234,7 +234,10 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
             }
         }
 
+    private fun ownsSection() = (activity as? AccountSettingsActivity)?.ownsSection(this) != false
+
     override fun onDisplayPreferenceDialog(preference: Preference) {
+        if (!ownsSection()) return
         val fragment = when (preference) {
             is AutocryptPreferEncryptPreference -> AutocryptPreferEncryptDialogFragment()
             is AccountNamePreference -> AccountNameDialogFragment()
@@ -269,7 +272,7 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         val owner = viewLifecycleOwner
-        dropdowns = ReverbDropdownOwner(view) { owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }
+        dropdowns = ReverbDropdownOwner(view) { ownsSection() && owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }
         super.onViewCreated(view, savedInstanceState)
         val ui = requireContext().reverbUiEnvironment()
         view.background = ui.appearance.backdrops.pageBackground(ui.colors)
@@ -307,11 +310,11 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
     private fun addAccountMenu() {
         requireActivity().addMenuProvider(object : MenuProvider {
             override fun onCreateMenu(menu: Menu, menuInflater: MenuInflater) {
-                menuInflater.inflate(R.menu.account_settings_option, menu)
+                if (ownsSection()) menuInflater.inflate(R.menu.account_settings_option, menu)
             }
 
             override fun onMenuItemSelected(menuItem: MenuItem): Boolean {
-                if (menuItem.itemId != R.id.delete_account) return false
+                if (!ownsSection() || menuItem.itemId != R.id.delete_account) return false
                 onDeleteAccount()
                 return true
             }
@@ -325,13 +328,18 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
     }
 
     private fun publishVisibleTitle() {
-        if (!isHidden && parentFragmentManager.findFragmentById(R.id.accountSettingsContainer) === this) {
+        if (ownsSection() && !isHidden && parentFragmentManager.findFragmentById(R.id.accountSettingsContainer) === this) {
             requireActivity().title = title
         }
     }
 
     override fun onResume() {
         super.onResume()
+        activateVisibleSettings()
+    }
+
+    internal fun activateVisibleSettings() {
+        if (!ownsSection()) return
         // The retained overview is already STARTED when Back reveals it.
         publishVisibleTitle()
         // we might be returning from OpenPgpAppSelectDialog, make sure settings are up to date
@@ -436,7 +444,7 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
             }
             preference.boundChoiceVersion = stored?.takeUnless { field in pending }
         }
-        fun canInteract() = view === anchor && anchor.isAttachedToWindow && anchor.isShown &&
+        fun canInteract() = ownsSection() && view === anchor && anchor.isAttachedToWindow && anchor.isShown &&
             owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
         for ((field, preference) in preferences) {
             var failureNotice: NativeNotice? = null
@@ -543,6 +551,7 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
         observedKey = account.openPgpProvider to account.openPgpKey
         var pgpProviderName: String? = null
         var pgpProvider = account.openPgpProvider
+        pendingMissingProviderNotice = false
         if (pgpProvider != null) {
             pgpProviderName = getOpenPgpProviderName(pgpProvider)
             if (pgpProviderName == null) {
@@ -569,7 +578,7 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
     private fun showMissingProviderNotice(anchor: View) {
         if (!pendingMissingProviderNotice) return
         anchor.post {
-            if (anchor.isAttachedToWindow && pendingMissingProviderNotice) {
+            if (ownsSection() && anchor.isAttachedToWindow && pendingMissingProviderNotice) {
                 pendingMissingProviderNotice = false
                 NativeNotice.make(anchor, R.string.account_settings_openpgp_missing, NativeNotice.LENGTH_LONG).show()
             }

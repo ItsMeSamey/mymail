@@ -2,6 +2,8 @@ package app.smallthings.email.core.ui.navigation
 
 import android.content.Intent
 import android.os.Looper
+import androidx.activity.BackEventCompat
+import java.time.Duration
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import org.junit.Assert.assertEquals
@@ -23,6 +25,111 @@ import org.robolectric.annotation.LooperMode
 @Config(sdk = [28], manifest = Config.NONE)
 @LooperMode(LooperMode.Mode.PAUSED)
 class NativeNavigationHostTest {
+    @Test
+    @Config(sdk = [35])
+    fun predictiveBackSeeksBothEdgesWithoutReactivatingTheCoveredFormAndRetiresStaleGestures() {
+        val intent = Intent(RuntimeEnvironment.getApplication(), NavigationHostTestActivity::class.java)
+        Robolectric.buildActivity(NavigationHostTestActivity::class.java, intent).setup().visible().windowFocusChanged(true).use { controller ->
+            val activity = controller.get()
+            val host = activity.host
+            val form = activity.editors.getValue(NavigationHostTestActivity.FORM)
+            form.setText("saved draft")
+            host.navigate(NavigationHostTestActivity.DETAILS)
+            val details = activity.editors.getValue(NavigationHostTestActivity.DETAILS)
+            val dispatcher = activity.onBackPressedDispatcher
+            val looper = shadowOf(Looper.getMainLooper())
+            looper.idleFor(Duration.ofMillis(350))
+            assertTrue(details.requestFocus())
+            for (edge in listOf(BackEventCompat.EDGE_LEFT, BackEventCompat.EDGE_RIGHT)) {
+                fun event(progress: Float) = BackEventCompat(0f, 10f, progress, edge)
+                dispatcher.dispatchOnBackStarted(event(0f))
+                dispatcher.dispatchOnBackProgressed(event(.25f))
+                val first = details.translationX
+                assertTrue(if (edge == BackEventCompat.EDGE_LEFT) first > 0 else first < 0)
+                dispatcher.dispatchOnBackProgressed(event(.75f))
+                assertTrue(kotlin.math.abs(details.translationX) > kotlin.math.abs(first))
+                assertEquals(2, host.backStackSize)
+                assertFalse(form.isAttachedToWindow)
+                assertEquals(Lifecycle.State.CREATED, activity.owners.getValue(NavigationHostTestActivity.FORM).lifecycle.currentState)
+                dispatcher.dispatchOnBackCancelled()
+                assertEquals(0f, details.translationX)
+                assertEquals(1f, details.alpha)
+                assertTrue(details.hasFocus())
+            }
+            val start = BackEventCompat(0f, 0f, 0f, BackEventCompat.EDGE_LEFT)
+            dispatcher.dispatchOnBackStarted(start)
+            host.saveState()
+            dispatcher.onBackPressed()
+            assertEquals(2, host.backStackSize)
+            dispatcher.dispatchOnBackStarted(start)
+            dispatcher.dispatchOnBackProgressed(BackEventCompat(0f, 0f, .8f, BackEventCompat.EDGE_LEFT))
+            dispatcher.onBackPressed()
+            assertEquals(1, host.backStackSize)
+            assertTrue(form.isAttachedToWindow)
+            assertEquals("saved draft", form.text.toString())
+            assertEquals(0, activity.rootFinishCount)
+        }
+    }
+
+    @Test
+    @Config(sdk = [35])
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun restoredAndResizedCoveredDestinationDrawsWithoutStartingItsOwner() {
+        val state = android.os.Bundle()
+        Robolectric.buildActivity(NavigationHostTestActivity::class.java).setup().use { first ->
+            first.get().host.navigate(NavigationHostTestActivity.DETAILS)
+            first.saveInstanceState(state)
+        }
+        Robolectric.buildActivity(NavigationHostTestActivity::class.java).setup(state).visible().windowFocusChanged(true).use { second ->
+            val activity = second.get()
+            val host = activity.host
+            val covered = activity.editors.getValue(NavigationHostTestActivity.FORM)
+            val current = activity.editors.getValue(NavigationHostTestActivity.DETAILS)
+            val coveredOwner = activity.owners.getValue(NavigationHostTestActivity.FORM)
+            var coveredStarts = 0
+            coveredOwner.lifecycle.addObserver(LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_START) coveredStarts++
+            })
+            val blue = android.graphics.Color.BLUE
+            covered.setBackgroundColor(blue)
+            current.setBackgroundColor(android.graphics.Color.RED)
+            val dispatcher = activity.onBackPressedDispatcher
+            fun event(progress: Float) = BackEventCompat(0f, 0f, progress, BackEventCompat.EDGE_LEFT)
+            fun drawFrame(width: Int, height: Int) {
+                val exact = android.view.View.MeasureSpec.EXACTLY
+                host.measure(android.view.View.MeasureSpec.makeMeasureSpec(width, exact),
+                    android.view.View.MeasureSpec.makeMeasureSpec(height, exact))
+                host.layout(0, 0, width, height)
+                val output = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
+                try {
+                    host.draw(android.graphics.Canvas(output))
+                    // The translated foreground uncovers pixels at the left edge of the real covered View.
+                    assertEquals(blue, output.getPixel(1, height / 2))
+                } finally { output.recycle() }
+                assertEquals(width, covered.width)
+                assertEquals(height, covered.height)
+                assertFalse(covered.isAttachedToWindow)
+                assertEquals(Lifecycle.State.CREATED, coveredOwner.lifecycle.currentState)
+                assertEquals(0, coveredStarts)
+                assertTrue(current.alpha >= .75f)
+            }
+            dispatcher.dispatchOnBackStarted(event(0f))
+            dispatcher.dispatchOnBackProgressed(event(1f))
+            drawFrame(320, 480)
+            drawFrame(410, 360)
+            dispatcher.dispatchOnBackCancelled()
+            assertEquals(NavigationHostTestActivity.DETAILS, host.currentRoute)
+            assertEquals(1f, current.alpha)
+            dispatcher.dispatchOnBackStarted(event(0f))
+            dispatcher.dispatchOnBackProgressed(event(.75f))
+            dispatcher.onBackPressed()
+            assertEquals(NavigationHostTestActivity.FORM, host.currentRoute)
+            assertEquals(1, host.backStackSize)
+            assertEquals(1, coveredStarts)
+            assertEquals(0, activity.rootFinishCount)
+        }
+    }
+
     @Test
     fun `activity recreation retains entry model and skips fallback start factory`() {
         val launchIntent = Intent(RuntimeEnvironment.getApplication(), NavigationHostTestActivity::class.java)

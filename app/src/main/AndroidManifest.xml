@@ -215,6 +215,7 @@
 
         <activity
             android:name="app.smallthings.email.legacy.activity.setup.AccountSetupComposition"
+            android:enableOnBackInvokedCallback="true"
             android:label="@string/account_settings_composition_title"
             />
 
@@ -231,11 +232,13 @@
 
         <activity
             android:name="app.smallthings.email.legacy.activity.ManageIdentities"
+            android:enableOnBackInvokedCallback="true"
             android:label="@string/manage_identities_title"
             />
 
         <activity
             android:name="app.smallthings.email.legacy.activity.EditIdentity"
+            android:enableOnBackInvokedCallback="true"
             android:label="@string/edit_identity_title"
             />
 
@@ -304,26 +307,31 @@
 
         <activity
             android:name="app.smallthings.email.legacy.ui.managefolders.ManageFoldersActivity"
+            android:enableOnBackInvokedCallback="true"
             android:label="@string/account_setup_visibility_and_syncing"
             />
 
         <activity
             android:name="app.smallthings.email.legacy.ui.settings.SettingsActivity"
+            android:enableOnBackInvokedCallback="true"
             android:label="@string/prefs_title"
             />
 
         <activity
             android:name="app.smallthings.email.legacy.ui.settings.general.GeneralSettingsActivity"
+            android:enableOnBackInvokedCallback="true"
             android:label="@string/general_settings_title"
             />
 
         <activity
             android:name="app.smallthings.email.legacy.ui.settings.notificationactions.NotificationActionsSettingsActivity"
+            android:enableOnBackInvokedCallback="true"
             android:label="@string/notification_actions_settings_title"
             />
 
         <activity
             android:name="app.smallthings.email.legacy.ui.settings.account.AccountSettingsActivity"
+            android:enableOnBackInvokedCallback="true"
             android:label="@string/account_settings_title_fmt"
             />
 
@@ -443,6 +451,7 @@
 
         <activity
             android:name="app.smallthings.email.compat.feature.launcher.FeatureLauncherActivity"
+            android:enableOnBackInvokedCallback="true"
             android:windowSoftInputMode="adjustResize"
             />
 
@@ -461,6 +470,7 @@
 
         <activity
             android:name="app.smallthings.email.feature.mcp.ui.McpSettingsActivity"
+            android:enableOnBackInvokedCallback="true"
             android:exported="false"
             />
 

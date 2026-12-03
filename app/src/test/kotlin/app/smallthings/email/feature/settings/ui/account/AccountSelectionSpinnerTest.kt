@@ -5,6 +5,7 @@ import android.view.ContextThemeWrapper
 import android.view.ViewGroup
 import android.widget.ImageView
 import androidx.core.view.ViewCompat
+import androidx.core.view.descendants
 import androidx.core.view.children
 import androidx.core.view.isVisible
 import androidx.test.core.app.ApplicationProvider
@@ -12,7 +13,8 @@ import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.testing.RobolectricTest
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.AccountIdFactory
-import app.smallthings.email.feature.account.storage.profile.ProfileDto
+import app.smallthings.email.legacy.UiFakeLegacyAccount
+import app.smallthings.email.feature.account.avatar.ui.NativeAvatarView
 import app.smallthings.email.android.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -20,7 +22,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.mockito.kotlin.mock
 import org.robolectric.annotation.Config
 import smallthingz.ui.components.NativeDropdown
 import smallthingz.ui.text.view.ParagraphView
@@ -52,6 +53,9 @@ class AccountSelectionSpinnerTest : RobolectricTest() {
             assertSame(renamed, spinner.selection)
             assertTrue(selector.isVisible && selector.isEnabled)
             assertTrue(ViewCompat.isScreenReaderFocusable(selector))
+            val avatar = selector.children.filterIsInstance<NativeAvatarView>().single()
+            assertFalse(avatar.isFocusable)
+            assertEquals(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, avatar.importantForAccessibility)
             assertEquals("Account settings", selector.children.filterIsInstance<ImageView>().single().contentDescription)
             assertEquals(listOf("Account settings", "Renamed"), spinner.visibleHeading())
 
@@ -97,23 +101,14 @@ class AccountSelectionSpinnerTest : RobolectricTest() {
         return AccountSelectionSpinner(ContextThemeWrapper(context, R.style.Theme_Legacy_Test))
     }
 
-    private fun account(name: String): LegacyAccount {
-        val id = AccountIdFactory.create()
-        return LegacyAccount(
-            id = id,
-            name = name,
-            email = name.lowercase() + "@example.invalid",
-            profile = ProfileDto(id, name, 0xff336699.toInt(), mock()),
-            incomingServerSettings = mock(),
-            outgoingServerSettings = mock(),
-            identities = emptyList(),
-        )
-    }
+    private fun account(name: String): LegacyAccount = UiFakeLegacyAccount.create(
+        id = AccountIdFactory.create(), name = name, email = name.lowercase() + "@example.invalid",
+    )
 
     private fun AccountSelectionSpinner.selector(): NativeDropdown<*>? =
         children.filterIsInstance<NativeDropdown<*>>().singleOrNull()
 
     private fun AccountSelectionSpinner.visibleHeading(): List<String> =
-        (children.single { it.isVisible } as ViewGroup).children.filterIsInstance<ParagraphView>()
+        (children.single { it.isVisible } as ViewGroup).descendants.filterIsInstance<ParagraphView>()
             .map { it.getText().toString() }.toList()
 }

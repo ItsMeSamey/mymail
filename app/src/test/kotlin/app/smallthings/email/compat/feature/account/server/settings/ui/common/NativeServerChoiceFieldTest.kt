@@ -7,7 +7,6 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import android.widget.TextView
 import androidx.fragment.app.FragmentActivity
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import assertk.assertThat
@@ -24,7 +23,6 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowChoreographer
 import smallthingz.ui.components.NativeDropdown
-import smallthingz.ui.components.NativeSegmentedChoice
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -33,54 +31,24 @@ class NativeServerChoiceFieldTest {
     private enum class ServerChoice { FIRST, SECOND, THIRD }
 
     @Test
-    fun `protocol text has gutters on a phone and switches to a single dropdown when narrow`() {
+    fun `editable protocol uses the shared dropdown at both phone and narrow widths`() {
         val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup()
         val activity = controller.get()
-        val hostContent = activity.findViewById<FrameLayout>(android.R.id.content)
-        val dropdowns = ReverbDropdownOwner(hostContent)
+        val dropdowns = ReverbDropdownOwner(activity.findViewById(android.R.id.content))
         val choices = listOf("IMAP", "POP3")
-        val info = activity.applicationInfo
-        val previousFlags = info.flags
-        val previousTargetSdk = info.targetSdkVersion
-        info.flags = previousFlags or android.content.pm.ApplicationInfo.FLAG_SUPPORTS_RTL
-        info.targetSdkVersion = 28
         val field = NativeServerChoiceField(activity, dropdowns, activity, "Protocol", { choices }, { choices.last() }, { it }, {})
         try {
-            val density = activity.resources.displayMetrics.density
             activity.setContentView(field)
-            assertThat(field.isAttachedToWindow).isTrue()
-            field.setPaddingRelative((4 * density).toInt(), 0, (8 * density).toInt(), 0)
-            field.measure(
-                View.MeasureSpec.makeMeasureSpec((328 * density).toInt(), View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-            )
-            field.layout(0, 0, field.measuredWidth, field.measuredHeight)
-            val segments = field.choices()
-            val dropdown = field.descendants().filterIsInstance<NativeDropdown<*>>().single()
-            assertThat(dropdown.visibility).isEqualTo(View.GONE)
-            assertThat(segments.childCount).isEqualTo(choices.size)
-            for (index in choices.indices) {
-                val chip = segments.getChildAt(index) as TextView
-                assertThat(chip.paddingStart >= (8 * density).toInt()).isTrue()
-                assertThat(chip.paddingEnd >= (8 * density).toInt()).isTrue()
-                assertThat(chip.width >= chip.paint.measureText(choices[index]).toInt() +
-                    chip.paddingStart + chip.paddingEnd).isTrue()
+            val dropdown = field.trigger()
+            for (width in listOf(328, 90)) {
+                val pixels = (width * activity.resources.displayMetrics.density).toInt()
+                field.measure(View.MeasureSpec.makeMeasureSpec(pixels, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+                field.layout(0, 0, field.measuredWidth, field.measuredHeight)
+                assertThat(dropdown.isShown).isTrue()
+                assertThat(dropdown.width in 1..pixels).isTrue()
             }
-            field.layoutDirection = View.LAYOUT_DIRECTION_RTL
-            field.measure(
-                View.MeasureSpec.makeMeasureSpec((328 * density).toInt(), View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-            )
-            assertThat(field.paddingLeft).isEqualTo((8 * density).toInt())
-            assertThat(dropdown.visibility).isEqualTo(View.GONE)
-            field.measure(
-                View.MeasureSpec.makeMeasureSpec((90 * density).toInt(), View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-            )
-            assertThat(dropdown.visibility).isEqualTo(View.VISIBLE)
         } finally {
-            info.flags = previousFlags
-            info.targetSdkVersion = previousTargetSdk
             field.close()
             dropdowns.close()
             activity.setContentView(FrameLayout(activity))
@@ -128,7 +96,6 @@ class NativeServerChoiceFieldTest {
             awaitFrames("Dropdown must be laid out in the real content window") {
                 dropdown.isShown && dropdown.width > 0 && dropdown.height > 0 && !dropdown.isLayoutRequested
             }
-            assertThat(field.choices().isShown).isEqualTo(false)
             fun overlay() = hostContent.getChildAt(hostContent.childCount - 1) as ViewGroup
             fun key(code: Int) {
                 val pane = overlay()
@@ -240,12 +207,24 @@ class NativeServerChoiceFieldTest {
         try {
             activity.setContentView(field)
             layout(field)
-            assertInteractive(field)
-            val choices = field.choices()
-            choices.getChildAt(1).performClick()
+            fun selectOther() {
+                val trigger = field.trigger()
+                assertThat(trigger.performClick()).isTrue()
+                assertThat(dropdowns.isExpanded).isTrue()
+                val pane = hostContent.getChildAt(hostContent.childCount - 1) as ViewGroup
+                val rows = pane.descendants().filterIsInstance<NativeDropdown<*>>().toList()
+                val current = rows.single { it.isSelected }
+                val other = rows.single { !it.isSelected }
+                val key = if (rows.indexOf(current) < rows.indexOf(other)) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_UP
+                for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+                    assertThat(pane.dispatchKeyEvent(KeyEvent(action, key))).isTrue()
+                }
+                assertThat(pane.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))).isTrue()
+                assertThat(pane.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK))).isTrue()
+                repeat(30) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)) }
+            }
+            selectOther()
             assertThat(requests).isEqualTo(listOf(ServerChoice.SECOND))
-
-            // Both translated labels still collide. Reordering must follow the values, not their positions.
             options = listOf(ServerChoice.SECOND, ServerChoice.FIRST)
             translatedLabel = "Identical translated label"
             field.bind()
@@ -253,7 +232,7 @@ class NativeServerChoiceFieldTest {
             field.bind(enabled = true)
             layout(field)
             assertThat(requests).isEqualTo(listOf(ServerChoice.SECOND))
-            choices.getChildAt(1).performClick()
+            selectOther()
             assertThat(requests).isEqualTo(listOf(ServerChoice.SECOND, ServerChoice.FIRST))
         } finally {
             field.close()
@@ -283,22 +262,19 @@ class NativeServerChoiceFieldTest {
             host.addView(field)
             activity.setContentView(host)
             layout(host)
-            assertInteractive(field)
-            val second = field.choices().getChildAt(1)
-
+            val trigger = field.trigger()
             host.removeView(field)
-            second.performClick()
-            assertThat(requests).isEqualTo(emptyList<ServerChoice>())
-
+            trigger.performClick()
+            assertThat(dropdowns.isExpanded).isEqualTo(false)
             host.addView(field)
             layout(host)
-            assertInteractive(field)
-            second.performClick()
-            assertThat(requests).isEqualTo(listOf(ServerChoice.SECOND))
-
+            assertThat(trigger.performClick()).isTrue()
+            assertThat(dropdowns.isExpanded).isTrue()
             field.close()
-            second.performClick()
-            assertThat(requests).isEqualTo(listOf(ServerChoice.SECOND))
+            assertThat(dropdowns.isExpanded).isEqualTo(false)
+            trigger.performClick()
+            assertThat(dropdowns.isExpanded).isEqualTo(false)
+            assertThat(requests).isEqualTo(emptyList<ServerChoice>())
         } finally {
             field.close()
             dropdowns.close()
@@ -307,15 +283,7 @@ class NativeServerChoiceFieldTest {
         }
     }
 
-    private fun assertInteractive(view: View) {
-        assertThat(view.isAttachedToWindow).isTrue()
-        assertThat(view.isShown).isTrue()
-        assertThat(view.hasWindowFocus()).isTrue()
-        assertThat(view.choices().acceptsNativeInput).isTrue()
-    }
-
-    private fun View.choices(): NativeSegmentedChoice =
-        descendants().filterIsInstance<NativeSegmentedChoice>().single()
+    private fun View.trigger(): NativeDropdown<*> = descendants().filterIsInstance<NativeDropdown<*>>().single()
 
     private fun View.descendants(): Sequence<View> = sequence {
         yield(this@descendants)

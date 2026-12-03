@@ -18,11 +18,18 @@ inline fun FragmentActivity.fragmentTransactionWithBackStack(
     crossinline block: FragmentTransaction.() -> Unit,
 ) {
     fragmentTransaction {
-        withRouteMotion()
+        withSettingsRouteMotion()
         block()
         addToBackStack(name)
     }
 }
+
+/** FragmentManager can seek both visible settings surfaces without committing the pop. */
+fun FragmentTransaction.withSettingsRouteMotion(): FragmentTransaction = setReorderingAllowed(true)
+    .setCustomAnimations(
+        R.animator.email_route_forward, R.animator.email_route_forward_exit,
+        R.animator.email_route_back, R.animator.email_route_back_exit,
+    )
 
 /** Only the arriving fragment animates; leaving forms and their controls retire immediately. */
 fun FragmentTransaction.withRouteMotion(): FragmentTransaction =

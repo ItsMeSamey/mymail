@@ -10,7 +10,7 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Space
-import androidx.activity.OnBackPressedCallback
+import smallthingz.ui.components.NativeBackPreview
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.doOnNextLayout
@@ -65,6 +65,9 @@ internal class McpSettingsActivity : BaseActivity() {
     private lateinit var environment: ReverbUiEnvironment
     private var page: View? = null
     private val pageMotion = NativeRouteMotion()
+    private val pageBack = NativeBackPreview(
+        false, target = { page }, owner = { pageKey }, prepare = pageMotion::finish,
+    ) { vm.home() }
     private var pageKey: Pair<String, Boolean>? = null
     private var review: McpOperationReviewSheet? = null
     private var reviewKey: Triple<String, Long, String>? = null
@@ -115,11 +118,7 @@ internal class McpSettingsActivity : BaseActivity() {
             WindowInsetsCompat.CONSUMED
         }
         ViewCompat.requestApplyInsets(root)
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (vm.state.value.form != null) vm.home() else finish()
-            }
-        })
+        onBackPressedDispatcher.addCallback(this, pageBack)
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 combine(vm.snapshots, vm.state) { snapshot, state -> snapshot to state }.collect { (snapshot, state) ->
@@ -171,6 +170,8 @@ internal class McpSettingsActivity : BaseActivity() {
         retry.view.visibility = if (!snapshot.available && !state.loading) View.VISIBLE else View.GONE
         val form = state.form
         val key = form?.let { it.id to it.request }
+        pageBack.isEnabled = form != null
+        if (key != pageKey) pageBack.retirePreview()
         if (page == null || key != pageKey) {
             val animate = page != null && root.hasWindowFocus() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
             pageMotion.finish()
@@ -273,6 +274,7 @@ internal class McpSettingsActivity : BaseActivity() {
     }
 
     override fun onPause() {
+        pageBack.retirePreview()
         pageMotion.finish()
         cancelSettingsInput()
         super.onPause()

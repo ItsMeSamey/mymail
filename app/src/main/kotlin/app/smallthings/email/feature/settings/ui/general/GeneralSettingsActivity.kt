@@ -9,7 +9,6 @@ import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
-import androidx.activity.OnBackPressedCallback
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
 import androidx.preference.Preference
@@ -22,7 +21,7 @@ import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.base.BaseActivity
 import app.smallthings.email.legacy.ui.base.extensions.fragmentTransaction
 import app.smallthings.email.legacy.ui.base.extensions.fragmentTransactionWithBackStack
-import app.smallthings.email.legacy.ui.base.extensions.withRouteMotion
+import app.smallthings.email.legacy.ui.base.extensions.withSettingsRouteMotion
 import app.smallthings.email.legacy.ui.base.toolbar.NativeSearchView
 import app.smallthings.email.feature.mcp.api.McpSettingsNavigation
 import app.smallthings.email.core.featureflag.FeatureFlagProvider
@@ -46,10 +45,6 @@ class GeneralSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback 
         featureFlagProvider.provide(GeneratedFeatureFlagKey.DISABLE_FONT_SIZE_CONFIG).onEnabled { fontsDisabled = true }
         SettingsSearchIndex(this, BuildConfig.FEATURE_DEBUG, fontsDisabled)
     }
-    private val searchBack = object : OnBackPressedCallback(false) {
-        override fun handleOnBackPressed() { searchMenuItem.collapseActionView() }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!BuildConfig.FEATURE_DEBUG && intent.getStringExtra(EXTRA_ROOT_KEY) == DEBUG_ROOT_KEY) {
@@ -62,17 +57,19 @@ class GeneralSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback 
         restoreSearch = savedInstanceState?.getBoolean(KEY_SEARCH_ENABLED) ?: homeSearchPending
         setLayout(R.layout.general_settings)
         requireNotNull(supportActionBar).setDisplayHomeAsUpEnabled(true)
-        onBackPressedDispatcher.addCallback(this, searchBack)
         supportFragmentManager.addOnBackStackChangedListener {
             val showing = searchFragment() != null
-            searchBack.isEnabled = showing && ::searchMenuItem.isInitialized
             if (!closingSearch && !showing && ::searchMenuItem.isInitialized && searchMenuItem.isActionViewExpanded) {
                 searchMenuItem.collapseActionView()
             }
         }
         if (savedInstanceState == null) {
             fragmentTransaction {
-                add(R.id.generalSettingsContainer, GeneralSettingsFragment.create(intent.getStringExtra(EXTRA_ROOT_KEY)))
+                if (homeSearchPending) {
+                    add(R.id.generalSettingsContainer, SettingsSearchFragment(), SEARCH_TAG)
+                } else {
+                    add(R.id.generalSettingsContainer, GeneralSettingsFragment.create(intent.getStringExtra(EXTRA_ROOT_KEY)))
+                }
             }
         }
     }
@@ -124,18 +121,16 @@ class GeneralSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback 
         if (supportFragmentManager.isStateSaved) return false
         if (searchFragment() == null) {
             supportFragmentManager.beginTransaction()
-                .withRouteMotion()
+                .withSettingsRouteMotion()
                 .replace(R.id.generalSettingsContainer, SettingsSearchFragment(), SEARCH_TAG)
                 .addToBackStack(SEARCH_TAG).commit()
             supportFragmentManager.executePendingTransactions()
         }
-        searchBack.isEnabled = true
         return true
     }
 
     private fun closeSearch(): Boolean {
         if (supportFragmentManager.isStateSaved) return false
-        searchBack.isEnabled = false
         if (searchFragment() != null) {
             closingSearch = true
             try {

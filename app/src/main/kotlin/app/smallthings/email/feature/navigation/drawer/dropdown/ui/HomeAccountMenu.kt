@@ -1,5 +1,6 @@
 package app.smallthings.email.feature.navigation.drawer.dropdown.ui
 
+import app.smallthings.email.core.ui.theme.api.MailChoiceDropdown
 import android.content.Context
 import android.view.View
 import app.smallthings.email.android.R
@@ -18,7 +19,7 @@ import smallthingz.ui.components.NativeDropdownOptionContent
 internal class HomeAccountMenu(
     private val anchor: View,
     private val currentState: () -> DrawerContract.State,
-    private val chooser: HomeDropdown = HomeDropdown(anchor),
+    private val chooser: MailChoiceDropdown = MailChoiceDropdown(anchor),
     private val send: (DrawerContract.Event) -> Unit,
 ) {
     private var selection: DrawerContract.State? = null

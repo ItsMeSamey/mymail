@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.res.Configuration
+import android.os.Bundle
 import android.security.KeyChain
 import android.text.Editable
 import android.text.InputFilter
@@ -19,7 +20,7 @@ import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Space
-import androidx.activity.OnBackPressedCallback
+import smallthingz.ui.components.NativeBackPreview
 import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
@@ -27,8 +28,10 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.savedstate.SavedStateRegistryOwner
 import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
 import app.smallthings.email.android.R
+import app.smallthings.email.core.ui.theme.api.NativeToolbarBackAction
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.core.ui.theme.api.ReverbStartTopBarLayout
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
@@ -69,20 +72,22 @@ internal class NativeServerForm(
     private val fields = mutableListOf<Field>()
     private var groupsBuilt = false
     private var binding = false
+    private var pendingEditorFocus: Bundle? = null
     val body = LinearLayout(context).apply { orientation = VERTICAL }
     private val titleView = ParagraphView(context, ui.appearance.typography[ui.appearance.toolbars.centeredTitleRole],
         ui.textDensity, ui.fontResolver, ui.appearance.toolbars.contentColor(ui.colors)).apply {
             setText(title)
             isAccessibilityHeading = true
         }
+    private val backButton = NativeToolbarBackAction(context, ui)
     private val topBar = ReverbStartTopBarLayout(context, ui.textDensity.density,
-        Space(context), titleView, Space(context), ui.appearance.toolbars)
+        backButton, titleView, Space(context), ui.appearance.toolbars)
     private val pageBackdrop = ui.appearance.backdrops.attachPage(this, ui.colors)
     private val toolbarBackdrop = NativeToolbarBackground(topBar, ui.appearance.toolbars,
         ui.appearance.toolbars.backgroundColor(ui.colors))
     private val footer = LinearLayout(context).apply {
         orientation = HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
+        gravity = Gravity.END or Gravity.CENTER_VERTICAL
     }
 
     private val scroll = ScrollView(context).apply {
@@ -100,7 +105,11 @@ internal class NativeServerForm(
         val retry = retryLoad
         if (retry != null) retry() else {
             next()
-            post { fields.firstOrNull { it.hasError && it.editor.isShown && it.editor.isEnabled }?.editor?.requestFocus() }
+            post {
+                if (isAttachedToWindow && isShown) {
+                    focusFirstError()
+                }
+            }
         }
     }
 
@@ -110,8 +119,6 @@ internal class NativeServerForm(
         addView(topBar, LayoutParams(-1, -2))
         addView(scroll, LayoutParams(-1, 0, 1f))
         addView(status, LayoutParams(-1, 0, 1f))
-        footer.addView(NativeButtonTouchTarget(button(context.getString(CommonR.string.account_common_button_back), false, back)))
-        footer.addView(Space(context), LayoutParams(0, 1, 1f))
         footer.addView(NativeButtonTouchTarget(nextButton))
         addView(footer, LayoutParams(-1, -2))
         bindAppearance()
@@ -206,6 +213,7 @@ internal class NativeServerForm(
         dropdowns.bindTheme(ui)
         ui.appearance.backdrops.bindPage(pageBackdrop, ui.colors)
         toolbarBackdrop.bind(ui.appearance.toolbars, ui.appearance.toolbars.backgroundColor(ui.colors))
+        backButton.bind(ui, onBack = back)
         topBar.bindStartStyle(ui.textDensity.density, ui.appearance.toolbars)
         titleView.setTypography(ui.appearance.typography[ui.appearance.toolbars.centeredTitleRole], ui.textDensity, ui.fontResolver)
         titleView.animateTextColor(ui.appearance.toolbars.contentColor(ui.colors))
@@ -223,11 +231,18 @@ internal class NativeServerForm(
         bindAppearance()
     }
 
-    fun field(label: Int, input: Int = InputType.TYPE_CLASS_TEXT, isRequired: Boolean = false, changed: (String) -> Unit): Field {
+    private fun focusFirstError(): Boolean = fields.firstOrNull {
+        it.hasError && it.editor.isShown && it.editor.isEnabled && it.editor.keyListener != null
+    }?.editor?.requestFocus() == true
+
+    fun field(label: Int, input: Int = InputType.TYPE_CLASS_TEXT, changed: (String) -> Unit): Field {
         val editor = NativeTextField(context, ui.colors.pageControls).apply {
             id = View.generateViewId()
             inputType = input
             setSingleLine(true)
+            setOnEditorActionListener { _, action, _ ->
+                (action == EditorInfo.IME_ACTION_NEXT || action == EditorInfo.IME_ACTION_DONE) && focusFirstError()
+            }
             if ((input and InputType.TYPE_MASK_CLASS) != InputType.TYPE_CLASS_NUMBER) {
                 filters = filters + InputFilter { source, start, end, _, _, _ ->
                     if (binding || (start until end).none { source[it] == '\r' || source[it] == '\n' }) null
@@ -246,9 +261,9 @@ internal class NativeServerForm(
         }
         // Applying the recipe after inputType also restores native SansSerif password typography.
         val decoration = ui.appearance.joinedFields.createField(context, ui.colors,
-            context.getString(label) + if (isRequired) "*" else "", editor)
+            context.getString(label), editor)
         body.addView(decoration, itemLayout())
-        return Field(decoration, editor).also(fields::add)
+        return Field(resources.getResourceEntryName(label), decoration, editor).also(fields::add)
     }
 
     fun <T> selector(
@@ -257,7 +272,7 @@ internal class NativeServerForm(
     ) = NativeServerChoiceField(context, dropdowns, owner, context.getString(label), options, selected, display, changed).also {
         body.addView(it, itemLayout())
         retirement += it::close
-        paletteBindings += { it.bind(enabled = it.isEnabled, visible = it.visibility != View.GONE) }
+        paletteBindings += it::refreshAppearance
     }
 
     fun toggle(label: Int, changed: (Boolean) -> Unit) =
@@ -296,9 +311,9 @@ internal class NativeServerForm(
         field.onBound = { clear.visibility = if (currentAlias() == null) GONE else VISIBLE }
         return field
     }
-    fun password(mode: InteractionMode, authenticator: Authenticator? = null, isRequired: Boolean = false, changed: (String) -> Unit): Field {
+    fun password(mode: InteractionMode, authenticator: Authenticator? = null, changed: (String) -> Unit): Field {
         val field = field(R.string.account_server_settings_password_input_label,
-            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD, isRequired, changed)
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD, changed)
         field.editor.isSaveEnabled = false
         field.editor.setAutofillHints(View.AUTOFILL_HINT_PASSWORD)
         var visible = false
@@ -385,7 +400,42 @@ internal class NativeServerForm(
         }
         return field
     }
+    /** Each navigation entry owns its own registry. Draft values continue to come from its ViewModel. */
+    fun retainEditorFocus(route: String) {
+        val registry = (owner as? SavedStateRegistryOwner)?.savedStateRegistry ?: return
+        val key = "server-editor-focus/$route"
+        addOnAttachStateChangeListener(object : OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) {
+                pendingEditorFocus = registry.consumeRestoredStateForKey(key)
+                registry.registerSavedStateProvider(key) {
+                    pendingEditorFocus ?: Bundle().apply {
+                        val field = fields.firstOrNull { it.editor.hasFocus() } ?: return@apply
+                        putString("field", field.role)
+                        if (field.editor.isSaveEnabled) {
+                            putInt("start", field.editor.selectionStart)
+                            putInt("end", field.editor.selectionEnd)
+                        }
+                    }
+                }
+            }
+            override fun onViewDetachedFromWindow(view: View) {
+                registry.unregisterSavedStateProvider(key)
+            }
+        })
+    }
+
+    private fun restoreEditorFocus(editors: List<Field>) {
+        if (loadState != ServerSettingsLoadState.Ready) return
+        val saved = pendingEditorFocus ?: return
+        pendingEditorFocus = null
+        val field = editors.firstOrNull { it.role == saved.getString("field") } ?: return
+        if (!field.editor.requestFocus() || !field.editor.isSaveEnabled || !saved.containsKey("start")) return
+        val length = field.editor.length()
+        field.editor.setSelection(saved.getInt("start").coerceIn(0, length), saved.getInt("end").coerceIn(0, length))
+    }
+
     fun bind(block: () -> Unit) {
+        val focused = fields.firstOrNull { it.editor.hasFocus() }
         binding = true
         try { block() } finally {
             binding = false
@@ -396,14 +446,17 @@ internal class NativeServerForm(
                 field.editor.nextFocusForwardId = following?.id ?: View.NO_ID
                 field.editor.imeOptions = if (following == null) EditorInfo.IME_ACTION_DONE else EditorInfo.IME_ACTION_NEXT
             }
+            if (focused != null && focused !in editors && loadState == ServerSettingsLoadState.Ready) {
+                val next = fields.drop(fields.indexOf(focused) + 1).firstOrNull { it in editors }
+                (next ?: editors.lastOrNull())?.editor?.requestFocus()
+            }
+            restoreEditorFocus(editors)
         }
     }
     fun collect(joinIdentityRows: Boolean = false, block: suspend CoroutineScope.() -> Unit) {
         if (joinIdentityRows) assembleIdentityGroup() else assembleGroups()
         var job: Job? = null
-        val callback = object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() = back()
-        }
+        val callback = NativeBackPreview(true, target = { this }) { back() }
         val dispatcher = (context.activity() as? OnBackPressedDispatcherOwner)?.onBackPressedDispatcher
         addOnAttachStateChangeListener(object : OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) {
@@ -451,12 +504,12 @@ internal class NativeServerForm(
         while (index < body.childCount) {
             val first = body.getChildAt(index)
             val fields = first is NativeLabeledTextField
-            val toggles = first is Toggle
-            if (!fields && !toggles) { index++; continue }
+            val choices = first is Toggle || first is NativeServerChoiceField<*>
+            if (!fields && !choices) { index++; continue }
             val rows = mutableListOf<View>()
             while (index < body.childCount) {
                 val row = body.getChildAt(index)
-                if ((fields && row !is NativeLabeledTextField) || (toggles && row !is Toggle)) break
+                if ((fields && row !is NativeLabeledTextField) || (choices && row !is Toggle && row !is NativeServerChoiceField<*>)) break
                 body.removeViewAt(index)
                 rows += row
             }
@@ -500,7 +553,7 @@ internal class NativeServerForm(
         }
     }
 
-    class Field(val container: NativeLabeledTextField, val editor: NativeTextField) {
+    class Field(val role: String, val container: NativeLabeledTextField, val editor: NativeTextField) {
         val decoration get() = container
         var onBound: (() -> Unit)? = null
         var hasError = false

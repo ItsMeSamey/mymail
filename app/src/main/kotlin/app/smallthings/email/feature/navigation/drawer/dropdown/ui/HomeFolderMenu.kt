@@ -1,5 +1,6 @@
 package app.smallthings.email.feature.navigation.drawer.dropdown.ui
 
+import app.smallthings.email.core.ui.theme.api.MailChoiceDropdown
 import android.annotation.SuppressLint
 import android.view.Menu
 import android.view.View
@@ -41,7 +42,7 @@ internal fun DrawerContract.State.hasSameFolderMenuTargets(next: DrawerContract.
 internal class HomeFolderMenu(
     private val anchor: View,
     private val viewModel: DrawerViewModel,
-    private val chooser: HomeDropdown = HomeDropdown(anchor),
+    private val chooser: MailChoiceDropdown = MailChoiceDropdown(anchor),
 ) : AutoCloseable {
     private var commands: NativeMailMenu? = null
     private var snapshot: DrawerContract.State? = null
