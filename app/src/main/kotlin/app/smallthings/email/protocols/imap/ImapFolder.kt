@@ -27,6 +27,8 @@ interface ImapFolder {
 
     fun getUidValidity(): Long?
 
+    val supportsUidPlus: Boolean get() = true
+
     fun getMessage(uid: String): ImapMessage
 
     @Throws(MessagingException::class)
@@ -97,6 +99,12 @@ interface ImapFolder {
     @Throws(MessagingException::class)
     fun moveMessages(messages: List<ImapMessage>, folder: ImapFolder): Map<String, String>?
 
+    fun copyWithReceipt(messages: List<ImapMessage>, folder: ImapFolder): ImapMoveReceipt? =
+        throw MessagingException("IMAP copy receipt unavailable")
+
+    fun moveWithReceipt(messages: List<ImapMessage>, folder: ImapFolder): ImapMoveReceipt? =
+        throw MessagingException("IMAP move receipt unavailable")
+
     @Throws(MessagingException::class)
     fun deleteMessages(messages: List<ImapMessage>)
 
@@ -122,6 +130,8 @@ interface ImapFolder {
         return create(folderType)
     }
 }
+
+data class ImapMoveReceipt(val uidValidity: Long, val uidMapping: Map<String, String>)
 
 interface FetchListener {
     suspend fun onFetchResponse(message: ImapMessage, isFirstResponse: Boolean)

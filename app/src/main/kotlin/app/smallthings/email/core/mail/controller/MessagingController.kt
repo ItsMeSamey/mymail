@@ -2,12 +2,10 @@
 
 package app.smallthings.email.legacy.controller
 
+import app.smallthings.email.legacy.backend.api.ImapTransferJournal
 import app.smallthings.email.legacy.ui.settings.general.StorageQuotaMaintenance
 
-import android.database.sqlite.SQLiteDatabaseLockedException
-import android.database.sqlite.SQLiteDiskIOException
 import android.database.sqlite.SQLiteException
-import android.database.sqlite.SQLiteTableLockedException
 import app.smallthings.email.legacy.mail.internet.MessageExtractor
 import app.smallthings.email.legacy.mailstore.ComposeAction
 import app.smallthings.email.legacy.mailstore.ComposeActionStore
@@ -31,6 +29,9 @@ import app.smallthings.email.legacy.account.captureIncomingMailboxScope
 import app.smallthings.email.legacy.backend.api.SyncConfig
 import app.smallthings.email.legacy.backend.api.SyncListener
 import app.smallthings.email.legacy.controller.ControllerExtension.ControllerInternals
+import app.smallthings.email.legacy.backend.api.PendingMailboxChanged
+import app.smallthings.email.legacy.backend.api.IMAP_UID_VALIDITY
+import app.smallthings.email.legacy.controller.MessagingControllerCommands.PendingFolderMutation
 import app.smallthings.email.legacy.controller.MessagingControllerCommands.PendingAppend
 import app.smallthings.email.legacy.controller.MessagingControllerCommands.PendingCommand
 import app.smallthings.email.legacy.controller.MessagingControllerCommands.PendingDelete
@@ -651,7 +652,7 @@ class MessagingController internal constructor(
         var commandException: Exception? = null
         if (!inboundOnly) {
             try {
-                processPendingCommandsSynchronous(accountId)
+                processPendingCommandsSynchronous(accountId, folderId)
             } catch (e: Exception) {
                 logger.error(TAG, e) { "Failure processing command, but allow message sync attempt" }
                 commandException = e
@@ -682,6 +683,17 @@ class MessagingController internal constructor(
             logger.error(TAG) { "Root cause failure in $accountId:$folderServerId was '$rootMessage'" }
             updateFolderStatus(accountId, folderId, rootMessage)
             listener?.synchronizeMailboxFailed(accountId, folderId, rootMessage)
+            if (commandException is PendingMailboxChanged) {
+                val store = localStoreProvider.getInstance(accountId)
+                store.database.execute(true) {
+                    for (command in store.pendingCommands.filterIsInstance<PendingFolderMutation>()) {
+                        if (command.needsReview && command.affects(folderId) && folderId !in command.reportedFolders.orEmpty()) {
+                            command.reportedFolders = command.reportedFolders.orEmpty() + folderId
+                            store.replacePendingCommand(command, command)
+                        }
+                    }
+                }
+            }
         }
         return !syncListener.syncFailed && commandException == null
     }
@@ -817,16 +829,35 @@ class MessagingController internal constructor(
     }
 
     @Throws(MessagingException::class)
-    fun processPendingCommandsSynchronous(accountId: AccountId) {
+    fun processPendingCommandsSynchronous(accountId: AccountId) = processPendingCommandsSynchronous(accountId, null)
+
+    private fun processPendingCommandsSynchronous(accountId: AccountId, reportingFolder: Long?) {
         val localStore = localStoreProvider.getInstance(accountId)
         var processingCommand: PendingCommand? = null
+        var needsReview = false
         try {
             do {
                 val queueRewritten = localStore.pendingCommands.any { command ->
                     processingCommand = command
-                    processPendingCommand(localStore, command, accountId)
+                    if (command is PendingFolderMutation && command.needsReview) {
+                        needsReview = needsReview || (reportingFolder != null && command.affects(reportingFolder) &&
+                            reportingFolder !in command.reportedFolders.orEmpty())
+                        false
+                    } else {
+                        try {
+                            processPendingCommand(localStore, command, accountId)
+                        } catch (changed: PendingMailboxChanged) {
+                            // Keep the original command and local UID map. Later passes do no network work for this row.
+                            check(command is PendingFolderMutation)
+                            command.needsReview = true
+                            localStore.replacePendingCommand(command, command)
+                            needsReview = needsReview || reportingFolder == null || command.affects(reportingFolder)
+                            false
+                        }
+                    }
                 }
             } while (queueRewritten)
+            if (needsReview) throw PendingMailboxChanged()
         } catch (me: MessagingException) {
             notifyUserIfCertificateProblem(accountId, me, true)
             logger.error(TAG, me) { "Could not process command '$processingCommand'" }
@@ -855,6 +886,7 @@ class MessagingController internal constructor(
 
             logger.debug(TAG) { "Done processing pending command '$commandName'" }
         } catch (me: MessagingException) {
+            if (me.isPermanentFailure && command is PendingFolderMutation) throw PendingMailboxChanged()
             if (me.isPermanentFailure) {
                 logger.error(TAG, me) {
                     "Failure of command '$commandName' was permanent, removing command from queue"
@@ -864,6 +896,9 @@ class MessagingController internal constructor(
                 throw me
             }
         } catch (e: Exception) {
+            if (command is PendingFolderMutation) {
+                throw MessagingException("Could not verify or finish the queued mail action", e)
+            }
             logger.error(TAG, e) {
                 "Unexpected exception with command '$commandName', removing command from queue"
             }
@@ -974,17 +1009,62 @@ class MessagingController internal constructor(
         }
     }
 
+    private fun bindFolderMutation(
+        accountId: AccountId, source: Long, command: PendingFolderMutation,
+        generation: Long?, destination: Long? = null, account: LegacyAccount = checkNotNull(accountManager.findById(accountId)),
+    ) {
+        val store = messageStoreManager.getMessageStore(accountId)
+        command.mailboxScope = IncomingMailboxScope(account)
+        command.sourceServerId = store.getFolderServerId(source)
+        command.destinationServerId = destination?.let(store::getFolderServerId)
+        command.uidValidity = generation?.takeIf { it > 0 }
+        queuePendingCommand(accountId, command)
+    }
+
+    private fun localGeneration(accountId: AccountId, folderId: Long): Long? =
+        messageStoreManager.getMessageStore(accountId).getFolderExtraNumber(folderId, IMAP_UID_VALIDITY)
+
+    /** Verify locally before submission and before cleanup. The backend verifies the server's selected mailbox. */
+    private fun checkedReplayAccount(
+        command: PendingFolderMutation, accountId: AccountId, source: Long, destination: Long? = null,
+    ): LegacyAccount {
+        val account = accountManager.findById(accountId) ?: throw PendingMailboxChanged()
+        if (command.mailboxScope?.matches(account) != true) throw PendingMailboxChanged()
+        val store = messageStoreManager.getMessageStore(accountId)
+        if (command.sourceServerId == null || store.getFolderServerId(source) != command.sourceServerId ||
+            (destination != null && (command.destinationServerId == null ||
+                store.getFolderServerId(destination) != command.destinationServerId))) throw PendingMailboxChanged()
+        if (account.incomingServerSettings.type == Protocols.IMAP) {
+            val expected = command.uidValidity ?: throw PendingMailboxChanged()
+            if (expected <= 0 || localGeneration(accountId, source) != expected) throw PendingMailboxChanged()
+        }
+        return account
+    }
+
+    private fun replayBackend(
+        command: PendingFolderMutation, accountId: AccountId, source: Long, destination: Long? = null,
+        journal: ImapTransferJournal? = null,
+    ): Backend {
+        val account = checkedReplayAccount(command, accountId, source, destination)
+        val backend = backendManager.getReplayBackend(account)
+        return if (account.incomingServerSettings.type == Protocols.IMAP) backend.forUidValidity(command.uidValidity, journal)
+            else backend
+    }
+
+    private fun List<LocalMessage>.originalGeneration(): Long? =
+        firstOrNull()?.uidValidity?.takeIf { first -> first > 0 && all { it.uidValidity == first } }
+
     private fun queueMoveOrCopy(
         accountId: AccountId, srcFolderId: Long, destFolderId: Long,
         operation: MoveOrCopyFlavor,
-        uidMap: Map<String?, String?>?,
+        uidMap: Map<String?, String?>?, generation: Long?, account: LegacyAccount = checkNotNull(accountManager.findById(accountId)),
     ) {
-        val command: PendingCommand = when (operation) {
+        val command: PendingFolderMutation = when (operation) {
             MoveOrCopyFlavor.MOVE -> PendingMoveOrCopy.create(srcFolderId, destFolderId, false, uidMap)
             MoveOrCopyFlavor.COPY -> PendingMoveOrCopy.create(srcFolderId, destFolderId, true, uidMap)
             MoveOrCopyFlavor.MOVE_AND_MARK_AS_READ -> PendingMoveAndMarkAsRead.create(srcFolderId, destFolderId, uidMap)
         }
-        queuePendingCommand(accountId, command)
+        bindFolderMutation(accountId, srcFolderId, command, generation, destFolderId, account)
     }
 
     @Throws(MessagingException::class)
@@ -996,7 +1076,8 @@ class MessagingController internal constructor(
         val newUidMap = command.newUidMap
         val uids = if (newUidMap != null) ArrayList(newUidMap.keys) else command.uids
 
-        processPendingMoveOrCopy(accountId, srcFolder, destFolder, uids, operation, newUidMap!!)
+        if (newUidMap == null) throw PendingMailboxChanged()
+        processPendingMoveOrCopy(accountId, srcFolder, destFolder, uids, operation, newUidMap, command)
     }
 
     @Throws(MessagingException::class)
@@ -1008,7 +1089,7 @@ class MessagingController internal constructor(
 
         processPendingMoveOrCopy(
             accountId, srcFolder, destFolder, uids,
-            MoveOrCopyFlavor.MOVE_AND_MARK_AS_READ, newUidMap,
+            MoveOrCopyFlavor.MOVE_AND_MARK_AS_READ, newUidMap, command,
         )
     }
 
@@ -1016,60 +1097,77 @@ class MessagingController internal constructor(
     @Throws(MessagingException::class)
     internal fun processPendingMoveOrCopy(
         accountId: AccountId, srcFolderId: Long, destFolderId: Long, uids: List<String>,
-        operation: MoveOrCopyFlavor, newUidMap: Map<String, String>,
+        operation: MoveOrCopyFlavor, newUidMap: Map<String, String>, command: PendingFolderMutation,
     ) {
         requireNotNull(newUidMap)
 
         val localStore = localStoreProvider.getInstance(accountId)
 
-        val localSourceFolder = localStore.getFolder(srcFolderId)
-        localSourceFolder.open()
-        val srcFolderServerId = localSourceFolder.serverId
+        if (command.transferStarted && command.movedUids == null) throw PendingMailboxChanged()
+        val journal = object : ImapTransferJournal {
+            override fun submitting() {
+                command.transferStarted = true
+                localStore.replacePendingCommand(command, command)
+            }
 
-        val localDestFolder = localStore.getFolder(destFolderId)
-        localDestFolder.open()
-        val destFolderServerId = localDestFolder.serverId
-
-        val backend = getBackend(accountId)
-
-        var remoteUidMap: Map<String, String>?
-        remoteUidMap = when (operation) {
+            override fun acknowledged(uidValidity: Long?, mapping: Map<String, String>, withoutUidMap: Boolean) {
+                command.transferWithoutUidMap = withoutUidMap
+                command.movedUidValidity = uidValidity
+                command.movedUids = mapping
+                localStore.replacePendingCommand(command, command)
+            }
+        }
+        val backend = replayBackend(command, accountId, srcFolderId, destFolderId, journal)
+        val srcFolderServerId = command.sourceServerId
+        val destFolderServerId = command.destinationServerId
+        val acknowledged = command.movedUids
+        val remoteUidMap = if (command.transferWithoutUidMap) emptyMap() else if (acknowledged != null) {
+            if (acknowledged.keys != uids.toSet() || acknowledged.values.toSet().size != acknowledged.size ||
+                command.movedUidValidity == null) throw PendingMailboxChanged()
+            if (operation == MoveOrCopyFlavor.MOVE_AND_MARK_AS_READ && acknowledged.isNotEmpty()) {
+                val account = accountManager.findById(accountId) ?: throw PendingMailboxChanged()
+                if (command.mailboxScope?.matches(account) != true) throw PendingMailboxChanged()
+                backendManager.getReplayBackend(account).forUidValidity(command.movedUidValidity ?: throw PendingMailboxChanged())
+                    .setFlag(destFolderServerId, acknowledged.values.toList(), Flag.SEEN, true)
+            }
+            acknowledged
+        } else when (operation) {
             MoveOrCopyFlavor.COPY -> backend.copyMessages(srcFolderServerId, destFolderServerId, uids)
             MoveOrCopyFlavor.MOVE -> backend.moveMessages(srcFolderServerId, destFolderServerId, uids)
-            MoveOrCopyFlavor.MOVE_AND_MARK_AS_READ -> backend.moveMessagesAndMarkAsRead(
-                srcFolderServerId,
-                destFolderServerId,
-                uids,
-            )
-        }
+            MoveOrCopyFlavor.MOVE_AND_MARK_AS_READ -> backend.moveMessagesAndMarkAsRead(srcFolderServerId, destFolderServerId, uids)
+        }.orEmpty()
 
-        if (operation != MoveOrCopyFlavor.COPY) {
-            destroyPlaceholderMessages(localSourceFolder, uids)
-        }
+        runLocalMessageTransaction(accountId) {
+            checkedReplayAccount(command, accountId, srcFolderId, destFolderId)
+            command.movedUidValidity?.let { assigned ->
+                val current = localGeneration(accountId, destFolderId)
+                if (current != null && current != assigned) throw PendingMailboxChanged()
+            }
+            val localSourceFolder = localStore.getFolder(srcFolderId).also { it.open() }
+            val localDestFolder = localStore.getFolder(destFolderId).also { it.open() }
+            if (operation != MoveOrCopyFlavor.COPY) {
+                destroyPlaceholderMessages(localSourceFolder, uids)
+            }
 
-        // TODO: Change Backend interface to ensure we never receive null for remoteUidMap
-        if (remoteUidMap == null) {
-            remoteUidMap = emptyMap()
-        }
+            // Update local messages (that currently have local UIDs) with new server IDs
+            for (uid in uids) {
+                val localUid = newUidMap[uid]
+                val newUid = remoteUidMap[uid]
 
-        // Update local messages (that currently have local UIDs) with new server IDs
-        for (uid in uids) {
-            val localUid = newUidMap[uid]
-            val newUid = remoteUidMap[uid]
+                // Skip if the local message no longer exists
+                val localMessage = localDestFolder.getMessage(localUid) ?: continue
 
-            // Skip if the local message no longer exists
-            val localMessage = localDestFolder.getMessage(localUid) ?: continue
-
-            if (newUid != null) {
-                // Update local message with new server ID
-                localMessage.uid = newUid
-                localDestFolder.changeUid(localMessage)
-                for (l in listeners) {
-                    l.messageUidChanged(accountId, destFolderId, localUid, newUid)
+                if (newUid != null) {
+                    // Update local message with new server ID
+                    localMessage.uid = newUid
+                    localDestFolder.changeUid(localMessage)
+                    LocalMessageTransactionCallbacks.runOrDefer(accountId) {
+                        for (listener in listeners) listener.messageUidChanged(accountId, destFolderId, localUid, newUid)
+                    }
+                } else {
+                    // New server ID wasn't provided. Remove local message.
+                    localMessage.destroy()
                 }
-            } else {
-                // New server ID wasn't provided. Remove local message.
-                localMessage.destroy()
             }
         }
     }
@@ -1099,10 +1197,10 @@ class MessagingController internal constructor(
         folderId: Long,
         newState: Boolean,
         flag: Flag,
-        uids: List<String>?,
+        uids: List<String>?, generation: Long?, account: LegacyAccount = checkNotNull(accountManager.findById(accountId)),
     ) {
         val command = PendingSetFlag.create(folderId, newState, flag, uids)
-        queuePendingCommand(accountId, command)
+        bindFolderMutation(accountId, folderId, command, generation, account = account)
     }
 
     /**
@@ -1110,50 +1208,35 @@ class MessagingController internal constructor(
      */
     @Throws(MessagingException::class)
     fun processPendingSetFlag(command: PendingSetFlag, accountId: AccountId) {
-        val backend = getBackend(accountId)
-        val folderServerId = try {
-            getFolderServerId(accountId, command.folderId)
-        } catch (failure: SQLiteException) {
-            // The remote flag change has not started. Keep the command and retry in queue order.
-            when (failure) {
-                is SQLiteDatabaseLockedException, is SQLiteTableLockedException, is SQLiteDiskIOException ->
-                    throw MessagingException("Pending flag folder lookup is temporarily unavailable")
-                else -> throw failure
-            }
-        }
-        backend.setFlag(folderServerId, command.uids, command.flag, command.newState)
+        val backend = replayBackend(command, accountId, command.folderId)
+        backend.setFlag(command.sourceServerId, command.uids, command.flag, command.newState)
     }
 
-    private fun queueDelete(accountId: AccountId, folderId: Long, uids: List<String>?) {
-        val command = PendingDelete.create(folderId, uids)
-        queuePendingCommand(accountId, command)
+    private fun queueDelete(accountId: AccountId, folderId: Long, uids: List<String>?, generation: Long?, account: LegacyAccount) {
+        bindFolderMutation(accountId, folderId, PendingDelete.create(folderId, uids), generation, account = account)
     }
 
     @Throws(MessagingException::class)
     fun processPendingDelete(command: PendingDelete, accountId: AccountId) {
         val folderId = command.folderId
-        val uids = command.uids
-
-        val backend = getBackend(accountId)
-        val folderServerId = getFolderServerId(accountId, folderId)
-        backend.deleteMessages(folderServerId, uids)
-
+        val backend = replayBackend(command, accountId, folderId)
+        backend.deleteMessages(command.sourceServerId, command.uids)
         val localStore = localStoreProvider.getInstance(accountId)
-        val localFolder = localStore.getFolder(folderId)
-        localFolder.open()
-        destroyPlaceholderMessages(localFolder, uids)
+        localStore.database.execute(true) {
+            checkedReplayAccount(command, accountId, folderId)
+            val localFolder = localStore.getFolder(folderId).also { it.open() }
+            destroyPlaceholderMessages(localFolder, command.uids)
+        }
     }
 
-    private fun queueExpunge(accountId: AccountId, folderId: Long) {
+    private fun queueExpunge(accountId: AccountId, folderId: Long, generation: Long?, account: LegacyAccount) {
         val command = PendingExpunge.create(folderId)
-        queuePendingCommand(accountId, command)
+        bindFolderMutation(accountId, folderId, command, generation, account = account)
     }
 
     @Throws(MessagingException::class)
     fun processPendingExpunge(command: PendingExpunge, accountId: AccountId) {
-        val backend = getBackend(accountId)
-        val folderServerId = getFolderServerId(accountId, command.folderId)
-        backend.expunge(folderServerId)
+        replayBackend(command, accountId, command.folderId).expunge(command.sourceServerId)
     }
 
     @Throws(MessagingException::class)
@@ -1161,33 +1244,28 @@ class MessagingController internal constructor(
         val folderId = command.folderId
         val localStore = localStoreProvider.getInstance(accountId)
         val localFolder = localStore.getFolder(folderId)
-
-        localFolder.open()
-        val folderServerId = localFolder.serverId
-
-        logger.info(TAG) { "Marking all messages in $accountId:$folderServerId as read" }
-
-        // TODO: Make this one database UPDATE operation
-        val messages = localFolder.getMessages(false)
-        for (message in messages) {
-            if (!message.isSet(Flag.SEEN)) {
-                message.setFlag(Flag.SEEN, true)
+        localStore.database.execute(true) {
+            localFolder.open()
+            if (command.localOnly) {
+                if (!localFolder.isLocalOnly || localFolder.serverId != command.sourceServerId) throw PendingMailboxChanged()
+            } else {
+                checkedReplayAccount(command, accountId, folderId)
+            }
+            for (message in localFolder.getMessages(false)) {
+                if (!message.isSet(Flag.SEEN)) message.setFlag(Flag.SEEN, true)
             }
         }
-
-        for (l in listeners) {
-            l.folderStatusChanged(accountId, folderId)
-        }
-
-        val backend = getBackend(accountId)
-        if (backend.supportsFlags) {
-            backend.markAllAsRead(folderServerId)
+        for (listener in listeners) listener.folderStatusChanged(accountId, folderId)
+        if (!command.localOnly) {
+            val backend = replayBackend(command, accountId, folderId)
+            if (backend.supportsFlags) backend.markAllAsRead(command.sourceServerId)
         }
     }
 
     fun markAllMessagesRead(accountId: AccountId, folderId: Long) {
         val command = PendingMarkAllAsRead.create(folderId)
-        queuePendingCommand(accountId, command)
+        command.localOnly = localStoreProvider.getInstance(accountId).getFolder(folderId).also { it.open() }.isLocalOnly
+        bindFolderMutation(accountId, folderId, command, localGeneration(accountId, folderId))
         processPendingCommands(accountId)
     }
 
@@ -1249,8 +1327,9 @@ class MessagingController internal constructor(
 
         // Read folder ID and UID of messages from the database
         val folderMap: Map<Long, List<String>>
+        val generations = mutableMapOf<Long, Long>()
         try {
-            folderMap = localStore.getFolderIdsAndUids(ids, threadedList)
+            folderMap = localStore.getFolderIdsAndUids(ids, threadedList, generations)
         } catch (e: MessagingException) {
             logger.error(TAG, e) { "Couldn't get folder name and UID of messages" }
             return
@@ -1276,7 +1355,7 @@ class MessagingController internal constructor(
                     localFolder.open()
                     if (!localFolder.isLocalOnly) {
                         // Send flag change to server
-                        queueSetFlag(accountId, folderId, newState, flag, uids)
+                        queueSetFlag(accountId, folderId, newState, flag, uids, generations[folderId])
                         processPendingCommands(accountId)
                     }
                 } catch (e: MessagingException) {
@@ -1317,7 +1396,7 @@ class MessagingController internal constructor(
             // Handle the remote side
             if (supportsFlags(accountId) && !localFolder.isLocalOnly) {
                 val uids = getUidsFromMessages(messages)
-                queueSetFlag(accountId, folderId, newState, flag, uids)
+                queueSetFlag(accountId, folderId, newState, flag, uids, messages.originalGeneration())
                 processPendingCommands(accountId)
             }
         } catch (me: MessagingException) {
@@ -1705,7 +1784,7 @@ class MessagingController internal constructor(
                     db.execSQL("UPDATE messages SET deleted = 1, empty = 1 WHERE id = ?", arrayOf(action.draftId))
                     if (!uid.startsWith(localMessageUidPrefixProvider.get()) && !folder.isLocalOnly) {
                         queueRemoteDelete(accountId, account, getBackend(accountId), folder, account.trashFolderId,
-                            listOf(uid), null, doNotMoveToTrashFolder = true)
+                            listOf(uid), null, doNotMoveToTrashFolder = true, generation = localGeneration(accountId, folderId))
                     }
                     notifyFolderStatusChanged(accountId, folderId)
                 }
@@ -2548,7 +2627,11 @@ class MessagingController internal constructor(
                 }
             }
 
-            val messages = localSrcFolder.getMessagesByUids(uids)
+            val originals = inMessages.associateBy { it.uid }
+            val messages = localSrcFolder.getMessagesByUids(uids).filter { current ->
+                val original = originals[current.uid]
+                original != null && original.databaseId == current.databaseId && original.uidValidity == current.uidValidity
+            }
             return if (messages.isNotEmpty()) {
                 moveOrCopyLocalMessages(
                     accountId, srcFolderId, destFolderId, messages, operation, unreadCountAffected, localStore,
@@ -2598,7 +2681,7 @@ class MessagingController internal constructor(
             for ((sourceId, destinationId) in resultIdMapping) {
                 uidMap[sourceUids[sourceId]] = destinationUids[destinationId]
             }
-            queueMoveOrCopy(accountId, srcFolderId, destFolderId, operation, uidMap)
+            queueMoveOrCopy(accountId, srcFolderId, destFolderId, operation, uidMap, messages.originalGeneration())
         }
         val publication = runCatching {
             if (resultIdMapping.isNotEmpty()) {
@@ -2734,8 +2817,10 @@ class MessagingController internal constructor(
     }
 
     fun expunge(accountId: AccountId, folderId: Long) {
+        val account = accountManager.findById(accountId) ?: return
+        val generation = localGeneration(accountId, folderId)
         putBackground("expunge", null) {
-            queueExpunge(accountId, folderId)
+            queueExpunge(accountId, folderId, generation, account)
             processPendingCommands(accountId)
         }
     }
@@ -2818,8 +2903,10 @@ class MessagingController internal constructor(
     /** Only a later commit deletes mail. Ready Outbox entries must stay unsendable even across process death. */
     internal fun prepareUiDeletion(selected: List<UiDeleteRow>, threaded: Boolean): UiMessageDeletion {
         val targets = linkedMapOf<UiDeleteGroup, MutableSet<UiDeleteRow>>()
+        val originalMailboxes = mutableMapOf<AccountId, IncomingMailboxScope>()
         for ((accountId, rows) in selected.distinct().groupBy { it.reference.accountId }) {
             val account = accountManager.findById(accountId) ?: error("Account unavailable")
+            originalMailboxes[accountId] = IncomingMailboxScope(account)
             val store = localStoreProvider.getInstance(accountId)
             store.database.execute(true) {
                 for ((folderId, folderRows) in rows.groupBy { it.reference.folderId }) {
@@ -2907,7 +2994,8 @@ class MessagingController internal constructor(
                                     }
                                 }
                                 if (live.isNotEmpty()) {
-                                    deleteReservedMessages(accountId, group.folderId, live, false, null, group.policy)
+                                    deleteReservedMessages(accountId, group.folderId, live, false, null, group.policy,
+                                        originalMailboxes.getValue(accountId))
                                 }
                                 live.size
                             }
@@ -3032,6 +3120,7 @@ class MessagingController internal constructor(
     private fun deleteReservedMessages(
         accountId: AccountId, folderId: Long, messages: List<LocalMessage>,
         skipTrashFolder: Boolean, explicitFolderAction: LegacyAccount?, stagedPolicy: UiDeletePolicy? = null,
+        originalMailbox: IncomingMailboxScope? = null,
     ): Map<Long, Long> {
         try {
             val localOnlyMessages = ArrayList<LocalMessage>()
@@ -3066,6 +3155,7 @@ class MessagingController internal constructor(
                 logger.warn(TAG) { "Account not found $accountId" }
                 return emptyMap()
             }
+            check(originalMailbox == null || originalMailbox.matches(account)) { "Mailbox changed" }
             val trashFolderId = account.trashFolderId
             val doNotMoveToTrashFolder = skipTrashFolder ||
                 localDeleteOperationDecider.isDeleteImmediately(accountId, folderId)
@@ -3116,7 +3206,7 @@ class MessagingController internal constructor(
 
             queueRemoteDelete(
                 accountId, account, backend, localFolder, trashFolderId, syncedMessageUids, uidMap,
-                doNotMoveToTrashFolder,
+                doNotMoveToTrashFolder, syncedMessages.originalGeneration(),
             )
 
             unsuppressMessages(accountId, messages)
@@ -3166,7 +3256,7 @@ class MessagingController internal constructor(
     private fun queueRemoteDelete(
         accountId: AccountId, account: LegacyAccount, backend: Backend, localFolder: LocalFolder,
         trashFolderId: Long?, syncedMessageUids: List<String>, uidMap: HashMap<String?, String?>?,
-        doNotMoveToTrashFolder: Boolean,
+        doNotMoveToTrashFolder: Boolean, generation: Long?,
     ) {
         val folderId = localFolder.databaseId
         val outboxFolderId = if (localTransactionState.get() != null) {
@@ -3192,7 +3282,7 @@ class MessagingController internal constructor(
         } else if (syncedMessageUids.isNotEmpty()) {
             if (account.deletePolicy == DeletePolicy.ON_DELETE) {
                 if (doNotMoveToTrashFolder || !backend.supportsTrashFolder) {
-                    queueDelete(accountId, folderId, syncedMessageUids)
+                    queueDelete(accountId, folderId, syncedMessageUids, generation, account)
                 } else {
                     val syncedUids = syncedMessageUids.toHashSet()
                     val remoteUidMap = checkNotNull(uidMap).filterKeys { it in syncedUids }
@@ -3201,11 +3291,11 @@ class MessagingController internal constructor(
                     } else {
                         MoveOrCopyFlavor.MOVE
                     }
-                    queueMoveOrCopy(accountId, folderId, trashFolderId!!, operation, remoteUidMap)
+                    queueMoveOrCopy(accountId, folderId, trashFolderId!!, operation, remoteUidMap, generation, account)
                 }
                 processPendingCommands(accountId)
             } else if (account.deletePolicy == DeletePolicy.MARK_AS_READ) {
-                queueSetFlag(accountId, localFolder.databaseId, true, Flag.SEEN, syncedMessageUids)
+                queueSetFlag(accountId, localFolder.databaseId, true, Flag.SEEN, syncedMessageUids, generation, account)
                 processPendingCommands(accountId)
             } else {
                 logger.debug(TAG) { "Delete policy ${account.deletePolicy} prevents delete from server" }

@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.backend.imap
 
+import app.smallthings.email.legacy.backend.api.ImapTransferJournal
 import app.smallthings.email.legacy.backend.api.Backend
 import app.smallthings.email.legacy.backend.api.BackendPusher
 import app.smallthings.email.legacy.backend.api.BackendPusherCallback
@@ -86,6 +87,29 @@ class ImapBackend(
 
     override fun setFlag(folderServerId: String, messageServerIds: List<String>, flag: Flag, newState: Boolean) {
         commandSetFlag.setFlag(folderServerId, messageServerIds, flag, newState)
+    }
+
+    override fun forUidValidity(uidValidity: Long, journal: ImapTransferJournal?): Backend = object : Backend by this {
+        override fun setFlag(folderServerId: String, messageServerIds: List<String>, flag: Flag, newState: Boolean) =
+            commandSetFlag.setFlag(folderServerId, messageServerIds, flag, newState, uidValidity)
+
+        override fun deleteMessages(folderServerId: String, messageServerIds: List<String>) =
+            commandDelete.deleteMessages(folderServerId, messageServerIds, uidValidity)
+
+        override fun expunge(folderServerId: String) = commandExpunge.expunge(folderServerId, uidValidity)
+        override fun markAllAsRead(folderServerId: String) = commandMarkAllAsRead.markAllAsRead(folderServerId, uidValidity)
+
+        override fun copyMessages(sourceFolderServerId: String, targetFolderServerId: String, messageServerIds: List<String>) =
+            commandMoveOrCopyMessages.moveOrCopyMessages(sourceFolderServerId, targetFolderServerId, messageServerIds,
+                isCopy = true, uidValidity = uidValidity, journal = journal)
+
+        override fun moveMessages(sourceFolderServerId: String, targetFolderServerId: String, messageServerIds: List<String>) =
+            commandMoveOrCopyMessages.moveOrCopyMessages(sourceFolderServerId, targetFolderServerId, messageServerIds,
+                isCopy = false, uidValidity = uidValidity, journal = journal)
+
+        override fun moveMessagesAndMarkAsRead(sourceFolderServerId: String, targetFolderServerId: String, messageServerIds: List<String>) =
+            commandMoveOrCopyMessages.moveOrCopyMessages(sourceFolderServerId, targetFolderServerId, messageServerIds,
+                isCopy = false, uidValidity = uidValidity, markRead = true, journal = journal)
     }
 
     override fun markAllAsRead(folderServerId: String) {

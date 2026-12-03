@@ -330,7 +330,7 @@ public class LocalStore {
             int updated = db.update("pending_commands", values, "id = ? AND command = ?",
                     new String[] { Long.toString(existing.databaseId), existing.getCommandName() });
             if (updated != 1) {
-                throw new MessagingException("Pending draft successor changed");
+                throw new MessagingException("Pending command changed");
             }
             return null;
         });
@@ -959,6 +959,11 @@ public class LocalStore {
     public Map<Long, List<String>> getFolderIdsAndUids(final List<Long> messageIds,
             final boolean threadedList) throws MessagingException {
 
+        return getFolderIdsAndUids(messageIds, threadedList, null);
+    }
+
+    public Map<Long, List<String>> getFolderIdsAndUids(final List<Long> messageIds, final boolean threadedList,
+            final Map<Long, Long> generations) throws MessagingException {
         final Map<Long, List<String>> folderMap = new HashMap<>();
 
         doBatchSetSelection(new BatchSetSelection() {
@@ -977,7 +982,7 @@ public class LocalStore {
             public void doDbWork(SQLiteDatabase db, String selectionSet, String[] selectionArgs) {
 
                 if (threadedList) {
-                    String sql = "SELECT m.uid, m.folder_id " +
+                    String sql = "SELECT m.uid, m.folder_id, " + MESSAGE_UID_VALIDITY_SQL.replace("messages.folder_id", "m.folder_id") + " " +
                             "FROM threads t " +
                             "LEFT JOIN messages m ON (t.message_id = m.id) " +
                             "WHERE m.empty = 0 AND m.deleted = 0 " +
@@ -987,7 +992,7 @@ public class LocalStore {
 
                 } else {
                     String sql =
-                            "SELECT uid, folder_id " +
+                            "SELECT uid, folder_id, " + MESSAGE_UID_VALIDITY_SQL + " " +
                             "FROM messages " +
                             "WHERE empty = 0 AND id" + selectionSet;
 
@@ -1000,6 +1005,12 @@ public class LocalStore {
                     while (cursor.moveToNext()) {
                         String uid = cursor.getString(0);
                         Long folderId = cursor.getLong(1);
+
+                        if (generations != null) {
+                            long generation = cursor.getLong(2);
+                            Long previous = generations.put(folderId, generation);
+                            if (previous != null && previous != generation) generations.put(folderId, 0L);
+                        }
 
                         List<String> uidList = folderMap.get(folderId);
                         if (uidList == null) {

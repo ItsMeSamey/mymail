@@ -6,10 +6,11 @@ import app.smallthings.email.core.common.mail.Flag
 
 internal class CommandMarkAllAsRead(private val imapStore: ImapStore) {
 
-    fun markAllAsRead(folderServerId: String) {
+    fun markAllAsRead(folderServerId: String, uidValidity: Long? = null) {
         val remoteFolder = imapStore.getFolder(folderServerId)
         try {
             remoteFolder.open(OpenMode.READ_WRITE)
+            remoteFolder.checkReplayUidValidity(uidValidity)
 
             remoteFolder.setFlagsForAllMessages(setOf(Flag.SEEN), true)
         } finally {

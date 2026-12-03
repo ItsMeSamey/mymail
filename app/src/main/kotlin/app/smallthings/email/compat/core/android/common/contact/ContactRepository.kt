@@ -25,19 +25,24 @@ internal class CachingContactRepository(
     private val dataSource: ContactDataSource,
 ) : ContactRepository, CachingRepository {
 
+    private var generation = 0L
+
     override fun getContactFor(emailAddress: EmailAddress): Contact? {
-        if (cache.hasKey(emailAddress)) {
-            return cache[emailAddress]
+        val lookupGeneration = synchronized(cache) {
+            if (cache.hasKey(emailAddress)) return cache[emailAddress]
+            generation
         }
 
-        return dataSource.getContactFor(emailAddress).also {
-            cache[emailAddress] = it
+        return dataSource.getContactFor(emailAddress).also { contact ->
+            synchronized(cache) {
+                if (lookupGeneration == generation) cache[emailAddress] = contact
+            }
         }
     }
 
     override fun hasContactFor(emailAddress: EmailAddress): Boolean {
-        if (cache.hasKey(emailAddress)) {
-            return cache[emailAddress] != null
+        synchronized(cache) {
+            if (cache.hasKey(emailAddress)) return cache[emailAddress] != null
         }
 
         return dataSource.hasContactFor(emailAddress)
@@ -53,6 +58,9 @@ internal class CachingContactRepository(
     }
 
     override fun clearCache() {
-        cache.clear()
+        synchronized(cache) {
+            generation++
+            cache.clear()
+        }
     }
 }

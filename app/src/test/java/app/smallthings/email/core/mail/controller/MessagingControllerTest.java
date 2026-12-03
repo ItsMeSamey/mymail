@@ -211,6 +211,14 @@ public class MessagingControllerTest extends LegacyMailRobolectricTest {
         List<String> uids = Collections.singletonList("42");
         PendingSetFlag first = PendingSetFlag.create(FOLDER_ID, true, Flag.SEEN, uids);
         PendingSetFlag next = PendingSetFlag.create(FOLDER_ID, false, Flag.SEEN, uids);
+        for (PendingSetFlag command : Arrays.asList(first, next)) {
+            command.sourceServerId = FOLDER_NAME;
+            command.mailboxScope = new IncomingMailboxScope(account);
+            command.uidValidity = 1L;
+        }
+        Backend replay = mock(Backend.class);
+        when(backendManager.getReplayBackend(account)).thenReturn(replay);
+        when(replay.forUidValidity(1L, null)).thenReturn(backend);
         List<PendingCommand> pending = new ArrayList<>(Arrays.asList(first, next));
         when(localStore.getPendingCommands()).thenAnswer(invocation -> new ArrayList<>(pending));
         doAnswer(invocation -> {
@@ -220,6 +228,7 @@ public class MessagingControllerTest extends LegacyMailRobolectricTest {
 
         ListenableMessageStore store = mock(ListenableMessageStore.class);
         when(messageStoreManager.getMessageStore(accountId)).thenReturn(store);
+        when(store.getFolderExtraNumber(FOLDER_ID, "imapUidValidity")).thenReturn(1L);
         when(store.getFolderServerId(FOLDER_ID))
             .thenThrow(new SQLiteDatabaseLockedException(), new SQLiteTableLockedException(), new SQLiteDiskIOException())
             .thenReturn(FOLDER_NAME);
@@ -332,7 +341,7 @@ public class MessagingControllerTest extends LegacyMailRobolectricTest {
 
         verify(localStore).setFlag(ids, Flag.SEEN, true);
         verify(localStore).setFlagForThreads(ids, Flag.SEEN, true);
-        verify(localStore, never()).getFolderIdsAndUids(eq(ids), ArgumentMatchers.anyBoolean());
+        verify(localStore, never()).getFolderIdsAndUids(eq(ids), ArgumentMatchers.anyBoolean(), any());
         verify(notificationController, never()).removeNewMailNotification(eq(accountId), ArgumentMatchers.any());
         verify(localStore, never()).addPendingCommand(ArgumentMatchers.any());
         verify(listener, never()).folderStatusChanged(eq(accountId), ArgumentMatchers.anyLong());

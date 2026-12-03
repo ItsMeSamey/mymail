@@ -4,9 +4,28 @@ import android.view.View
 import app.smallthings.email.android.R
 import app.smallthings.email.core.ui.nativeui.NativeNotice
 
-internal class DeleteUndoNotice(private val anchor: View, private val model: DeleteUndoViewModel) {
+internal class DeleteUndoNotice(private val anchor: View, private val model: DeleteUndoViewModel) :
+    View.OnAttachStateChangeListener {
     private var current: NativeNotice? = null
     private var chooserVisible = false
+    private val attachedSheets = mutableSetOf<View>()
+
+    override fun onViewAttachedToWindow(view: View) {
+        attachedSheets.add(view)
+        abandonCoveredOutbox()
+    }
+
+    override fun onViewDetachedFromWindow(view: View) {
+        attachedSheets.remove(view)
+        if (attachedSheets.isEmpty()) showFailures()
+    }
+
+    private fun abandonCoveredOutbox(): Boolean {
+        if ((!chooserVisible && attachedSheets.isEmpty()) || model.current?.holdsOutbox != true) return false
+        detach()
+        model.abandon()
+        return true
+    }
 
     fun setChooserVisible(visible: Boolean) {
         if (chooserVisible == visible) return
@@ -24,13 +43,7 @@ internal class DeleteUndoNotice(private val anchor: View, private val model: Del
 
     fun show() {
         val group = model.current ?: return
-        if (chooserVisible) {
-            // The shared modal removes all sibling controls from focus and accessibility.
-            // Keep ordinary Undo for the next visible window. A paused Outbox row stays
-            // unsendable when its live reservation is released.
-            if (group.holdsOutbox) model.abandon()
-            return
-        }
+        if (abandonCoveredOutbox() || chooserVisible) return
         detach()
         val text = anchor.resources.getQuantityString(R.plurals.mail_delete_pending, group.count, group.count)
         val notice = NativeNotice.make(anchor, text, 5000)
@@ -54,7 +67,7 @@ internal class DeleteUndoNotice(private val anchor: View, private val model: Del
     }
 
     fun showFailures() {
-        if (current != null || chooserVisible) return
+        if (current != null || chooserVisible || attachedSheets.isNotEmpty()) return
         val failed = model.consumeFailures()
         if (failed == 0) return
         val text = anchor.resources.getQuantityString(R.plurals.mail_delete_unavailable, failed, failed)

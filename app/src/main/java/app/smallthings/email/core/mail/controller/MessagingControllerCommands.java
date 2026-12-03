@@ -33,7 +33,24 @@ public class MessagingControllerCommands {
         public abstract void execute(MessagingController controller, AccountId accountId) throws MessagingException;
     }
 
-    public static class PendingMoveOrCopy extends PendingCommand {
+    /** Older records deserialize with a null scope. Their UID namespace cannot be reconstructed. */
+    public abstract static class PendingFolderMutation extends PendingCommand {
+        public IncomingMailboxScope mailboxScope;
+        public String sourceServerId;
+        public String destinationServerId;
+        public Long uidValidity;
+        public boolean needsReview;
+        public List<Long> reportedFolders;
+        public boolean transferStarted;
+        public boolean transferWithoutUidMap;
+        public Long movedUidValidity;
+        public Map<String, String> movedUids;
+
+        public abstract long sourceFolderId();
+        public boolean affects(long folderId) { return sourceFolderId() == folderId; }
+    }
+
+    public static class PendingMoveOrCopy extends PendingFolderMutation {
         public final long srcFolderId;
         public final long destFolderId;
         public final boolean isCopy;
@@ -57,6 +74,12 @@ public class MessagingControllerCommands {
         }
 
         @Override
+        public long sourceFolderId() { return srcFolderId; }
+
+        @Override
+        public boolean affects(long folderId) { return super.affects(folderId) || destFolderId == folderId; }
+
+        @Override
         public String getCommandName() {
             return COMMAND_MOVE_OR_COPY;
         }
@@ -67,7 +90,7 @@ public class MessagingControllerCommands {
         }
     }
 
-    public static class PendingMoveAndMarkAsRead extends PendingCommand {
+    public static class PendingMoveAndMarkAsRead extends PendingFolderMutation {
         public final long srcFolderId;
         public final long destFolderId;
         public final Map<String, String> newUidMap;
@@ -83,6 +106,12 @@ public class MessagingControllerCommands {
             this.destFolderId = destFolderId;
             this.newUidMap = newUidMap;
         }
+
+        @Override
+        public long sourceFolderId() { return srcFolderId; }
+
+        @Override
+        public boolean affects(long folderId) { return super.affects(folderId) || destFolderId == folderId; }
 
         @Override
         public String getCommandName() {
@@ -149,7 +178,7 @@ public class MessagingControllerCommands {
         }
     }
 
-    public static class PendingSetFlag extends PendingCommand {
+    public static class PendingSetFlag extends PendingFolderMutation {
         public final long folderId;
         public final boolean newState;
         public final Flag flag;
@@ -168,6 +197,9 @@ public class MessagingControllerCommands {
             this.flag = flag;
             this.uids = uids;
         }
+
+        @Override
+        public long sourceFolderId() { return folderId; }
 
         @Override
         public String getCommandName() {
@@ -242,7 +274,8 @@ public class MessagingControllerCommands {
         }
     }
 
-    public static class PendingMarkAllAsRead extends PendingCommand {
+    public static class PendingMarkAllAsRead extends PendingFolderMutation {
+        public boolean localOnly;
         public final long folderId;
 
 
@@ -255,6 +288,9 @@ public class MessagingControllerCommands {
         }
 
         @Override
+        public long sourceFolderId() { return folderId; }
+
+        @Override
         public String getCommandName() {
             return COMMAND_MARK_ALL_AS_READ;
         }
@@ -265,7 +301,7 @@ public class MessagingControllerCommands {
         }
     }
 
-    public static class PendingDelete extends PendingCommand {
+    public static class PendingDelete extends PendingFolderMutation {
         public final long folderId;
         public final List<String> uids;
 
@@ -281,6 +317,9 @@ public class MessagingControllerCommands {
         }
 
         @Override
+        public long sourceFolderId() { return folderId; }
+
+        @Override
         public String getCommandName() {
             return COMMAND_DELETE;
         }
@@ -291,7 +330,7 @@ public class MessagingControllerCommands {
         }
     }
 
-    public static class PendingExpunge extends PendingCommand {
+    public static class PendingExpunge extends PendingFolderMutation {
         public final long folderId;
 
 
@@ -302,6 +341,9 @@ public class MessagingControllerCommands {
         private PendingExpunge(long folderId) {
             this.folderId = folderId;
         }
+
+        @Override
+        public long sourceFolderId() { return folderId; }
 
         @Override
         public String getCommandName() {

@@ -8,12 +8,13 @@ private const val TAG = "CommandExpunge"
 
 internal class CommandExpunge(private val imapStore: ImapStore) {
 
-    fun expunge(folderServerId: String) {
+    fun expunge(folderServerId: String, uidValidity: Long? = null) {
         Log.d(TAG, "processPendingExpunge: started")
 
         val remoteFolder = imapStore.getFolder(folderServerId)
         try {
             remoteFolder.open(OpenMode.READ_WRITE)
+            remoteFolder.checkReplayUidValidity(uidValidity)
 
             remoteFolder.expunge()
 

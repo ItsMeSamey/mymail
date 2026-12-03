@@ -36,8 +36,9 @@ class DefaultImapBackendFactory(
     private val clientInfoAppName: String,
     private val clientInfoAppVersion: String,
 ) : ImapBackendFactory, SnapshotFolderDeleteFactory {
-    override fun createBackend(accountId: AccountId): Backend {
-        val account = accountManager.requireAccount(accountId)
+    override fun createBackend(accountId: AccountId): Backend = createBackend(accountManager.requireAccount(accountId))
+
+    override fun createBackend(account: LegacyAccount): Backend {
         return createBackend(account, createImapStore(account))
     }
 

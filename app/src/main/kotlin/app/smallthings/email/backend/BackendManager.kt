@@ -28,13 +28,17 @@ class BackendManager(
 
     fun getBackend(accountId: AccountId): Backend = checkNotNull(getBackend(accountId, activeOnly = false))
 
+    /** Select the backend with the same immutable settings that passed replay identity checks. */
+    fun getReplayBackend(account: LegacyAccount): Backend =
+        checkNotNull(getBackend(account.id, activeOnly = false, snapshot = account))
+
     // Pending removal hides the account before deleting its stores.
     fun getActiveBackendOrNull(accountId: AccountId): Backend? = getBackend(accountId, activeOnly = true)
 
-    private fun getBackend(accountId: AccountId, activeOnly: Boolean): Backend? {
+    private fun getBackend(accountId: AccountId, activeOnly: Boolean, snapshot: LegacyAccount? = null): Backend? {
         val newBackend = synchronized(backendCache) {
             val container = backendCache[accountId]
-            val account = if (activeOnly) {
+            val account = snapshot ?: if (activeOnly) {
                 accountManager.findById(accountId)?.takeIf { it.isFinishedSetup } ?: return null
             } else {
                 accountManager.requireAccount(accountId)
@@ -55,6 +59,7 @@ class BackendManager(
                 backend,
                 account.incomingServerSettings,
                 account.outgoingServerSettings,
+                account.folderPathDelimiter,
             )
             backend
         }
@@ -66,7 +71,8 @@ class BackendManager(
 
     private fun isBackendStillValid(container: BackendContainer, account: LegacyAccount): Boolean {
         return container.incomingServerSettings == account.incomingServerSettings &&
-            container.outgoingServerSettings == account.outgoingServerSettings
+            container.outgoingServerSettings == account.outgoingServerSettings &&
+            container.folderPathDelimiter == account.folderPathDelimiter
     }
 
     fun removeBackend(accountId: AccountId) {
@@ -80,7 +86,7 @@ class BackendManager(
     private fun createBackend(account: LegacyAccount): Backend {
         val serverType = account.incomingServerSettings.type
         val backendFactory = backendFactories[serverType] ?: error("Unsupported account type")
-        return backendFactory.createBackend(account.id)
+        return backendFactory.createBackend(account)
     }
 
     fun addListener(listener: BackendChangedListener) {
@@ -102,6 +108,7 @@ private data class BackendContainer(
     val backend: Backend,
     val incomingServerSettings: ServerSettings,
     val outgoingServerSettings: ServerSettings,
+    val folderPathDelimiter: String,
 )
 
 fun interface BackendChangedListener {

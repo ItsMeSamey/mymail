@@ -6,12 +6,13 @@ import app.smallthings.email.core.common.mail.Flag
 
 internal class CommandSetFlag(private val imapStore: ImapStore) {
 
-    fun setFlag(folderServerId: String, messageServerIds: List<String>, flag: Flag, newState: Boolean) {
+    fun setFlag(folderServerId: String, messageServerIds: List<String>, flag: Flag, newState: Boolean, uidValidity: Long? = null) {
         if (messageServerIds.isEmpty()) return
 
         val remoteFolder = imapStore.getFolder(folderServerId)
         try {
             remoteFolder.open(OpenMode.READ_WRITE)
+            remoteFolder.checkReplayUidValidity(uidValidity)
 
             val messages = messageServerIds.map { uid -> remoteFolder.getMessage(uid) }
 

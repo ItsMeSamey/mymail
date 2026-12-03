@@ -6,6 +6,7 @@ import app.smallthings.email.legacy.controller.UiMessageDeletion
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import app.smallthings.email.core.ui.theme.api.ReverbSheetWindowOwner
 import android.app.SearchManager
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -123,10 +124,12 @@ open class MessageHomeActivity :
     MessageViewFragmentListener,
     MessageViewContainerListener,
     FragmentManager.OnBackStackChangedListener,
-    ReaderBodyPool.Owner {
+    ReaderBodyPool.Owner,
+    ReverbSheetWindowOwner {
 
     private val deleteUndo by lazy { ViewModelProvider(this)[DeleteUndoViewModel::class.java] }
     private val deleteNotice by lazy { DeleteUndoNotice(findViewById(android.R.id.content), deleteUndo) }
+    override val sheetWindowListener: View.OnAttachStateChangeListener get() = deleteNotice
     private var deleteWindowGeneration = 0L
     private val preparingDeletions = mutableSetOf<Pair<Boolean, Set<UiDeleteRow>>>()
     private val accountManager: LegacyAccountManager by inject()

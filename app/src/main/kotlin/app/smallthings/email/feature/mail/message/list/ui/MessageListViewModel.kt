@@ -23,6 +23,8 @@ class MessageListViewModel(
     private val mutableLoadFailed = MutableLiveData(false)
     val loadFailed: LiveData<Boolean> = mutableLoadFailed
 
+    internal val selectionState = MessageListSelectionState()
+
     val messageSortOverrides = LinkedList<Pair<MessageReference, MessageSortOverride>>()
 
     fun getMessageListLiveData(): LiveData<MessageListInfo> {

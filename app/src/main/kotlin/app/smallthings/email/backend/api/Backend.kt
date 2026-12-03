@@ -47,6 +47,9 @@ interface Backend {
     @Throws(MessagingException::class)
     fun setFlag(folderServerId: String, messageServerIds: List<String>, flag: Flag, newState: Boolean)
 
+    /** Bind pending UID operations to their original IMAP mailbox incarnation. */
+    fun forUidValidity(uidValidity: Long, journal: ImapTransferJournal? = null): Backend = throw MessagingException("Generation-bound replay is unavailable")
+
     @Throws(MessagingException::class)
     fun markAllAsRead(folderServerId: String)
 
@@ -131,3 +134,9 @@ interface Backend {
 }
 
 data class MailboxSearchResult(val serverIds: List<String>, val uidValidity: Long?)
+
+/** Journal the submission boundary and COPYUID response before a retryable follow-up. */
+interface ImapTransferJournal {
+    fun submitting()
+    fun acknowledged(uidValidity: Long?, mapping: Map<String, String>, withoutUidMap: Boolean)
+}

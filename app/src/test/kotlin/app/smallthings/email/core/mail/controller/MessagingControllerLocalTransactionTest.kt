@@ -1,5 +1,11 @@
 package app.smallthings.email.legacy.controller
 
+import app.smallthings.email.legacy.mail.store.imap.ImapMoveReceipt
+import app.smallthings.email.legacy.mail.store.imap.ImapFolder
+import app.smallthings.email.legacy.mail.store.imap.ImapMessage
+import app.smallthings.email.legacy.backend.imap.ImapBackend
+import app.smallthings.email.legacy.backend.imap.TestImapStore
+import app.smallthings.email.legacy.backend.imap.TestImapFolder
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import app.smallthings.email.compat.legacy.mailstore.MessageStore
@@ -158,6 +164,8 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         whenever(accounts.findById(accountId)).thenAnswer { account }
         whenever(accounts.findAll()).thenAnswer { listOf(account) }
         whenever(backends.getBackend(accountId)).thenReturn(backend)
+        whenever(backends.getReplayBackend(any())).thenAnswer { backends.getBackend(it.getArgument<LegacyAccount>(0).id) }
+        whenever(backend.forUidValidity(any(), anyOrNull())).thenReturn(backend)
         whenever(backend.supportsUpload).thenAnswer {
             if (observeEditor.get()) editorEnteredNativeSave.countDown()
             false // Native offline draft path, so no remote pending commands are scheduled.
@@ -210,7 +218,7 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
     private fun checkConsumerFolderMove(destination: ConsumerDestination): Unit = runBlocking {
         fun folder(serverId: String, name: String, type: FolderType) = store.createFolders(listOf(CreateFolderInfo(
             serverId = serverId, name = name, type = type, settings = FolderSettings(25, true, false, false, false, false),
-        ))).single()
+        ))).single().also { store.setFolderExtraNumber(it, "imapUidValidity", 1L) }
         val inbox = folder("mail/main", "Entrada", FolderType.INBOX)
         val spam = folder("mail/junk", "Indésirables", FolderType.SPAM)
         val trash = folder("mail/deleted", "Papierkorb", FolderType.REGULAR)
@@ -2015,7 +2023,7 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         fun createFolder(serverId: String, type: FolderType) = store.createFolders(listOf(CreateFolderInfo(
             serverId = serverId, name = serverId, type = type,
             settings = FolderSettings(25, true, false, false, false, false),
-        ))).single()
+        ))).single().also { store.setFolderExtraNumber(it, "imapUidValidity", 1L) }
         val inbox = createFolder("synthetic-transfer-inbox", FolderType.INBOX)
         val target = createFolder("synthetic-transfer-target", FolderType.REGULAR)
         account = account.copy(inboxFolderId = inbox)
@@ -2081,6 +2089,7 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
             serverId = serverFolder, name = "Synthetic Inbox", type = FolderType.INBOX,
             settings = FolderSettings(25, true, false, false, false, false),
         ))).single()
+        store.setFolderExtraNumber(inbox, "imapUidValidity", 1L)
         account = account.copy(inboxFolderId = inbox)
         val message = mail("Change local star").apply { this.uid = uid }
         store.saveRemoteMessage(inbox, uid, saveData.createSaveMessageData(message, MessageDownloadState.FULL))
@@ -2450,11 +2459,207 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         verify(backends, never()).deleteAllMessages(any(), any())
     }
 
+    @Test fun committedOfflineDeleteChecksRemoteGenerationBeforeTheFirstSync() = replayStagedDelete(remoteGeneration = 12L)
+    @Test fun committedOfflineDeleteStillAppliesInTheOriginalGeneration() = replayStagedDelete(remoteGeneration = 11L)
+
+    private fun replayStagedDelete(remoteGeneration: Long) {
+        val folder = remoteEmptyTarget("delete-inbox")
+        account = account.copy(trashFolderId = folder, deletePolicy = DeletePolicy.ON_DELETE)
+        whenever(deleteDecider.isDeleteImmediately(accountId, folder)).thenReturn(true)
+        store.setFolderExtraNumber(folder, "imapUidValidity", 11L)
+        val selected = remoteDraft(folder, "Original cached mail", "1")
+        var deletions = 0
+        val remote = object : TestImapFolder("delete-inbox") {
+            override fun deleteMessages(messages: List<ImapMessage>) {
+                assertThat(mode).isEqualTo(OpenMode.READ_WRITE)
+                assertThat(messages.map { it.uid }).isEqualTo(listOf("1"))
+                deletions++
+            }
+        }.apply { setUidValidity(remoteGeneration) }
+        val folders = TestImapStore().apply { addFolder(remote) }
+        val imap = ImapBackend("test", mock(), folders, mock(), mock(), mock(), mock())
+        whenever(backends.getBackend(accountId)).thenReturn(imap)
+        val done = CompletableFuture<Int>()
+        controller.prepareUiDeletion(listOf(deleteRow(folder, selected)), false).submit { done.complete(it) }
+        assertThat(done.get(10, TimeUnit.SECONDS)).isEqualTo(0)
+        awaitConsumerReplay()
+        val originalGeneration = remoteGeneration == 11L
+        assertThat(deletions).isEqualTo(if (originalGeneration) 1 else 0)
+        assertThat(localStore.pendingCommands.isEmpty()).isEqualTo(originalGeneration)
+        assertThat(remote.isClosed).isTrue()
+        createController(notifications).also { fresh ->
+            try { fresh.processPendingCommandsSynchronous(accountId) } finally { fresh.stop() }
+        }
+        assertThat(deletions).isEqualTo(if (originalGeneration) 1 else 0)
+        assertNoTransport()
+    }
+
+    private enum class ReplayTransfer { RETRY_FLAG, REBUILT_DESTINATION, NO_UIDPLUS, PARTIAL_RECEIPT, INTERRUPTED }
+
+    @Test fun restartCompletesOnlyTheAcknowledgedMoveReadFlag() = checkTransferReplay(ReplayTransfer.RETRY_FLAG)
+    @Test fun rebuiltDestinationKeepsLocalCopyAndNeverFlagsReusedUid() = checkTransferReplay(ReplayTransfer.REBUILT_DESTINATION)
+    @Test fun nonUidPlusMoveMarksSourceAndRecordsSuccessWithoutDestinationUids() = checkTransferReplay(ReplayTransfer.NO_UIDPLUS)
+    @Test fun partialCopyUidRetainsLocalPayloadWithoutMovingAgain() = checkTransferReplay(ReplayTransfer.PARTIAL_RECEIPT)
+    @Test fun interruptedTransferRetainsLocalPayloadWithoutMovingAgain() = checkTransferReplay(ReplayTransfer.INTERRUPTED)
+
+    private fun checkTransferReplay(scenario: ReplayTransfer) {
+        val source = remoteEmptyTarget("source")
+        val target = remoteEmptyTarget("target")
+        store.setFolderExtraNumber(source, "imapUidValidity", 11)
+        store.setFolderExtraNumber(target, "imapUidValidity", 22)
+        val id = remoteDraft(source, "Local payload", "1")
+        var moves = 0
+        var sourceReads = 0
+        var targetReads = 0
+        val origin = object : TestImapFolder("source") {
+            override val supportsUidPlus = scenario != ReplayTransfer.NO_UIDPLUS
+            override fun setFlags(messages: List<ImapMessage>, flags: Set<Flag>, value: Boolean) {
+                assertThat(messages.map { it.uid }).isEqualTo(listOf("1"))
+                assertThat(flags).isEqualTo(setOf(Flag.SEEN))
+                assertThat(value).isTrue()
+                sourceReads++
+            }
+
+            override fun moveWithReceipt(messages: List<ImapMessage>, folder: ImapFolder): ImapMoveReceipt? {
+                moves++
+                return when (scenario) {
+                    ReplayTransfer.NO_UIDPLUS -> null
+                    ReplayTransfer.INTERRUPTED -> throw MessagingException("Disconnected during synthetic transfer")
+                    ReplayTransfer.PARTIAL_RECEIPT -> ImapMoveReceipt(22L, mapOf("2" to "41"))
+                    else -> ImapMoveReceipt(22L, mapOf("1" to "41"))
+                }
+            }
+        }.apply { setUidValidity(11L) }
+        var allowFlags = false
+        val destination = object : TestImapFolder("target") {
+            override fun setFlags(messages: List<ImapMessage>, flags: Set<Flag>, value: Boolean) {
+                assertThat(messages.map { it.uid }).isEqualTo(listOf("41"))
+                if (!allowFlags) throw MessagingException("Destination temporarily offline")
+                targetReads++
+            }
+        }.apply { setUidValidity(22L) }
+        val folders = TestImapStore().apply { addFolder(origin); addFolder(destination) }
+        val imap = ImapBackend("test", mock(), folders, mock(), mock(), mock(), mock())
+        whenever(backends.getBackend(accountId)).thenReturn(imap)
+        val message = checkNotNull(localStore.getFolder(source).getLiveMessage(id))
+        val moved = controller.moveOrCopyMessageSynchronous(accountId, source, listOf(message), target,
+            MessagingController.MoveOrCopyFlavor.MOVE_AND_MARK_AS_READ).getValue(id)
+        awaitConsumerReplay()
+        assertThat(moves).isEqualTo(1)
+        allowFlags = true
+        if (scenario == ReplayTransfer.REBUILT_DESTINATION) destination.setUidValidity(23L)
+        createController(notifications).also { fresh ->
+            try {
+                repeat(2) { runCatching { fresh.processPendingCommandsSynchronous(accountId) } }
+            } finally { fresh.stop() }
+        }
+        assertThat(moves).isEqualTo(1)
+        assertThat(sourceReads).isEqualTo(if (scenario == ReplayTransfer.NO_UIDPLUS) 1 else 0)
+        assertThat(targetReads).isEqualTo(if (scenario == ReplayTransfer.RETRY_FLAG) 1 else 0)
+        val completed = scenario == ReplayTransfer.NO_UIDPLUS || scenario == ReplayTransfer.RETRY_FLAG
+        assertThat(localStore.pendingCommands.isEmpty()).isEqualTo(completed)
+        if (!completed) {
+            val held = localStore.pendingCommands.single() as MessagingControllerCommands.PendingFolderMutation
+            assertThat(held.needsReview).isTrue()
+            assertThat(messageSubject(moved)).isEqualTo("Local payload")
+        }
+        assertNoTransport()
+    }
+
+    @Test
+    fun laterSuccessfulSyncCannotSupplyOriginalGenerationForAnOfflineQueuedFlag() {
+        val folder = remoteEmptyTarget("once-unverified")
+        val selected = remoteDraft(folder, "Local cached copy", "1")
+        localStore.addPendingCommand(MessagingControllerCommands.PendingSetFlag.create(folder, true, Flag.FLAGGED, listOf("1")).apply {
+            mailboxScope = IncomingMailboxScope(account)
+            sourceServerId = "once-unverified"
+            uidValidity = null
+        })
+        store.setFolderExtraNumber(folder, "imapUidValidity", 27L)
+        localStore.addPendingCommand(MessagingControllerCommands.PendingSetFlag.create(folder, true, Flag.SEEN, listOf("2")).apply {
+            mailboxScope = IncomingMailboxScope(account)
+            sourceServerId = "once-unverified"
+            uidValidity = 27L
+        })
+        runCatching { controller.processPendingCommandsSynchronous(accountId) }
+        controller.processPendingCommandsSynchronous(accountId)
+        val held = localStore.pendingCommands.single() as MessagingControllerCommands.PendingSetFlag
+        assertThat(held.needsReview).isTrue()
+        assertThat(held.uidValidity == null).isTrue()
+        assertThat(held.uids).isEqualTo(listOf("1"))
+        assertThat(messageSubject(selected)).isEqualTo("Local cached copy")
+        verify(backend, never()).setFlag("once-unverified", listOf("1"), Flag.FLAGGED, true)
+        verify(backend).setFlag("once-unverified", listOf("2"), Flag.SEEN, true)
+        assertNoTransport()
+    }
+
+    @Test
+    fun reviewRequiredWorkRetainsItsEvidenceWhileLaterBoundWorkProceeds() {
+        val folder = remoteEmptyTarget("source")
+        val second = remoteEmptyTarget("other")
+        val stale = MessagingControllerCommands.PendingSetFlag.create(folder, true, Flag.SEEN, listOf("1"))
+        val valid = MessagingControllerCommands.PendingSetFlag.create(second, true, Flag.FLAGGED, listOf("1")).apply {
+            sourceServerId = "other"
+            mailboxScope = IncomingMailboxScope(account)
+            uidValidity = 1
+        }
+        localStore.addPendingCommand(stale)
+        localStore.addPendingCommand(valid)
+        val id = localStore.pendingCommands.first().databaseId
+        runCatching { controller.processPendingCommandsSynchronous(accountId) }
+        controller.processPendingCommandsSynchronous(accountId)
+        val held = localStore.pendingCommands.single() as MessagingControllerCommands.PendingSetFlag
+        assertThat(held.databaseId).isEqualTo(id)
+        assertThat(held.needsReview).isTrue()
+        assertThat(held.uids).isEqualTo(listOf("1"))
+        verify(backend, never()).setFlag("source", listOf("1"), Flag.SEEN, true)
+        verify(backend).setFlag("other", listOf("1"), Flag.FLAGGED, true)
+    }
+
+    @Test
+    fun queuedPopDeletionUsesItsOriginalMailboxButRequiresNoImapGeneration() {
+        val folder = remoteEmptyTarget("pop-inbox")
+        val settings = account.incomingServerSettings.copy(type = "pop3")
+        account = account.copy(incomingServerSettings = settings)
+        val original = account
+        fun enqueue() = localStore.addPendingCommand(MessagingControllerCommands.PendingDelete.create(folder, listOf("opaque-id")).apply {
+            sourceServerId = "pop-inbox"
+            mailboxScope = IncomingMailboxScope(original)
+        })
+        enqueue()
+        controller.processPendingCommandsSynchronous(accountId)
+        verify(backend).deleteMessages("pop-inbox", listOf("opaque-id"))
+        enqueue()
+        account = original.copy(incomingServerSettings = settings.copy(host = "different.invalid"))
+        runCatching { controller.processPendingCommandsSynchronous(accountId) }
+        val held = localStore.pendingCommands.single() as MessagingControllerCommands.PendingDelete
+        assertThat(held.needsReview).isTrue()
+        verify(backend, times(1)).deleteMessages("pop-inbox", listOf("opaque-id"))
+    }
+
+    @Test
+    fun upgradedUidOnlyReadCommandKeepsItsEvidenceAndLeavesTheReplacementUnread() {
+        val folder = remoteEmptyTarget("legacy-inbox")
+        store.setFolderExtraNumber(folder, "imapUidValidity", 12L)
+        val replacement = remoteDraft(folder, "Replacement in a different incarnation", "1")
+        localStore.addPendingCommand(MessagingControllerCommands.PendingSetFlag.create(folder, true, Flag.SEEN, listOf("1")))
+        val id = localStore.pendingCommands.single().databaseId
+        repeat(2) { runCatching { controller.processPendingCommandsSynchronous(accountId) } }
+        verify(backend, never()).setFlag("legacy-inbox", listOf("1"), Flag.SEEN, true)
+        assertThat(localStore.pendingCommands.map { it.databaseId }).isEqualTo(listOf(id))
+        assertThat(messageSubject(replacement)).isEqualTo("Replacement in a different incarnation")
+        assertNoTransport()
+    }
+
     @Test
     fun deniedImapDnsKeepsQueuedReadFlagForNextSync() {
         val folderId = remoteEmptyTarget("INBOX")
         val uids = listOf("101")
-        localStore.addPendingCommand(MessagingControllerCommands.PendingSetFlag.create(folderId, true, Flag.SEEN, uids))
+        localStore.addPendingCommand(MessagingControllerCommands.PendingSetFlag.create(folderId, true, Flag.SEEN, uids).apply {
+            mailboxScope = IncomingMailboxScope(account)
+            sourceServerId = "INBOX"
+            uidValidity = 1L
+        })
         val commandId = localStore.pendingCommands.single().databaseId
         val denial = SecurityException("Synthetic network denial")
         var lookups = 0
@@ -2543,7 +2748,7 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
     private fun remoteEmptyTarget(serverId: String): Long = store.createFolders(listOf(CreateFolderInfo(
         serverId = serverId, name = serverId, type = FolderType.REGULAR,
         settings = FolderSettings(25, true, false, false, false, false),
-    ))).single()
+    ))).single().also { store.setFolderExtraNumber(it, "imapUidValidity", 1L) }
 
     @Test
     fun failedDeliveryClaimRollsBackBeforeTransport() {
@@ -3446,6 +3651,7 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
             type = FolderType.DRAFTS,
             settings = FolderSettings(25, true, false, false, false, false),
         ))).single()
+        store.setFolderExtraNumber(folder, "imapUidValidity", 1L)
         account = account.copy(draftsFolderId = folder)
         return folder
     }

@@ -2,9 +2,16 @@ package app.smallthings.email.core.ui.theme.api
 
 import android.content.Context
 import android.view.View
+import androidx.lifecycle.findViewTreeLifecycleOwner
+import app.smallthings.email.compat.core.android.common.activity.findActivity
 import smallthingz.ui.components.NativeActionSheet
 import smallthingz.ui.components.NativeActionSheetStyle
 import smallthingz.ui.components.NativeMaterialButtonView
+
+/** An Activity that needs to distinguish an actual modal takeover from transient window focus loss. */
+interface ReverbSheetWindowOwner {
+    val sheetWindowListener: View.OnAttachStateChangeListener
+}
 
 /** Mail owns dismissal; Back, backdrop and explicit actions retain the shared sheet lifecycle. */
 fun reverbActionSheet(
@@ -16,6 +23,9 @@ fun reverbActionSheet(
 ): NativeActionSheet = NativeActionSheet.create(anchor, style, title, onDismiss, entryEdge = entryEdge).apply {
     // This existing library option also owns Back and once-only dismissal admission.
     setAnimateCloseButton(true)
+    val owner = anchor.rootView.findViewTreeLifecycleOwner() as? ReverbSheetWindowOwner
+        ?: (anchor.context.findActivity() as? ReverbSheetWindowOwner)
+    if (owner != null) window?.decorView?.addOnAttachStateChangeListener(owner.sheetWindowListener)
 }
 
 /** The library owns merged shape, minimum targets, narrow-width stacking and footer clearance. */

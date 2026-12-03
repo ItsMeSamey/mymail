@@ -9,6 +9,23 @@ import app.smallthings.email.readerdiagnostic.DigestCssHost
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
 import app.smallthings.email.legacy.mailstore.MessageListCache
 import app.smallthings.email.legacy.mailstore.LocalMessage
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelProvider
+import app.smallthings.email.feature.mail.folder.api.OutboxFolderManager
+import app.smallthings.email.legacy.controller.MessagingController
+import app.smallthings.email.legacy.fragment.ConfirmationDialogFragment
+import app.smallthings.email.legacy.mailstore.OutboxDeliveryStatus
+import app.smallthings.email.legacy.mailstore.OutboxDraftMoveResult
+import app.smallthings.email.legacy.ui.messagelist.LegacyMessageListFragment
+import app.smallthings.email.legacy.ui.messagelist.MessageListAdapter
+import app.smallthings.email.legacy.ui.settings.general.GeneralSettingsDataStore
+import java.util.concurrent.CompletableFuture
+import org.mockito.kotlin.any
+import org.mockito.kotlin.never
+import org.mockito.kotlin.verify
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowViewRootImpl
+import smallthingz.ui.components.NativeActionSheet
 import android.content.Context
 import android.os.Looper
 import android.os.SystemClock
@@ -167,6 +184,123 @@ class SelectedWireHomeTest {
 
     @Test fun accountChooserPreservesAnActionableUndoWindowAfterLongBrowsing() =
         journey(background = false, deleteUndo = true, holdChooser = true)
+
+    @Test fun secondMessagesDeleteConfirmationReleasesTheOutboxOwnerWithoutSending() {
+        val app = ApplicationProvider.getApplicationContext<WireReopenApplication>()
+        val graph = GlobalContext.get()
+        val manager = graph.get<LegacyAccountManager>()
+        val account = graph.get<AccountDefaultsProvider>().applyDefaults(UiFakeLegacyAccount.create(
+            email = "fixture@example.invalid", identities = listOf(Identity(email = "fixture@example.invalid")),
+        )).copy(automaticCheckIntervalMinutes = -1, folderSyncMode = FolderMode.NONE, folderPushMode = FolderMode.NONE,
+            isNotifyNewMail = false, isNotifySync = false, isFinishedSetup = false)
+        runBlocking { manager.create(account) }
+        val store = graph.get<LocalStoreProvider>().getInstance(account.id)
+        val drafts = store.createLocalFolder("Drafts", FolderType.DRAFTS)
+        val folder = graph.get<OutboxFolderManager>().getOutboxFolderIdSync(account.id)
+        runBlocking { checkNotNull(manager.update(account.id) { it.copy(isFinishedSetup = true, draftsFolderId = drafts) }) }
+        val controller = graph.get<MessagingController>()
+        val backend = graph.get<BackendManager>().getBackend(account.id)
+        fun queue(subject: String): LocalMessage {
+            val wire = "From: fixture@example.invalid\r\nTo: target@example.invalid\r\nSubject: $subject\r\n" +
+                "Message-ID: <$subject@example.invalid>\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n$subject"
+            val id = controller.queueMessageForSending(account.id, MimeMessage.parseMimeMessage(wire.byteInputStream(), false), null)
+            return checkNotNull(store.getFolder(folder).getMessage(id))
+        }
+        val first = queue("first")
+        val second = queue("second")
+        // B represents an earlier abandoned Delete. A is ready to send when the user selects it.
+        check(store.outboxStateRepository.pauseForDelete(second.databaseId, folder, second.uid))
+        val settings = graph.get<GeneralSettingsDataStore>()
+        val confirmations = checkNotNull(settings.getStringSet("confirm_actions", null))
+        try {
+            settings.putStringSet("confirm_actions", (confirmations + "delete").toMutableSet())
+            check("delete" in settings.getStringSet("confirm_actions", null).orEmpty())
+            val search = LocalMessageSearch().apply { addAccountId(account.id); addAllowedFolder(folder) }
+            val intent = MessageHomeActivity.intentDisplaySearch(app, search, true, false, false)
+            Robolectric.buildActivity(MessageHomeActivity::class.java, intent).setup().visible().use { owner ->
+                owner.windowFocusChanged(true)
+                val home = owner.get()
+                val root = home.window.decorView as ViewGroup
+                val model = ViewModelProvider(home)[DeleteUndoViewModel::class.java]
+                fun row(id: Long): NativeMessageItemView? {
+                    val list = home.findViewById<RecyclerView>(R.id.message_list) ?: return null
+                    return root.descendants.filterIsInstance<NativeMessageItemView>().singleOrNull {
+                        it.isShown && (list.findContainingViewHolder(it) as? NativeMessageViewHolder)?.actionableItem?.databaseId == id
+                    }
+                }
+                fun confirmation(message: LocalMessage): NativeActionSheet {
+                    await("original Outbox row ${message.databaseId}") { row(message.databaseId) != null }
+                    check(checkNotNull(row(message.databaseId)).performLongClick())
+                    val list = checkNotNull(home.findViewById<RecyclerView>(R.id.message_list))
+                    check((list.adapter as MessageListAdapter).selectedMessages.single().databaseId == message.databaseId)
+                    var delete: View? = null
+                    await("selected Outbox row's contextual Delete") {
+                        delete = root.descendants.singleOrNull {
+                            it.id == R.id.delete && it.isEnabled && it.isShown && it.width > 0 && it.height > 0
+                        }
+                        delete != null
+                    }
+                    tap(root, checkNotNull(delete))
+                    val tag = "dialog-${R.id.dialog_confirm_delete}"
+                    var dialog: NativeActionSheet? = null
+                    await("registered Delete confirmation for ${message.databaseId}") {
+                        val fragment = home.supportFragmentManager.findFragmentByTag(tag) as? ConfirmationDialogFragment
+                        dialog = fragment?.dialog as? NativeActionSheet
+                        fragment?.isResumed == true && dialog?.isShowing == true && dialog?.window?.decorView?.isAttachedToWindow == true
+                    }
+                    val active = checkNotNull(dialog)
+                    val decor = checkNotNull(active.window).decorView as ViewGroup
+                    val viewRoot = ReflectionHelpers.callInstanceMethod<Any>(decor, "getViewRootImpl")
+                    val registered: ShadowViewRootImpl = Shadow.extract(viewRoot)
+                    registered.callDispatchResized()
+                    owner.windowFocusChanged(false)
+                    registered.callWindowFocusChanged(true)
+                    await("registered foreground Delete sheet") { active.hasCurrentWindowFocus && active.acceptsContentActions }
+                    return active
+                }
+                withNormalBackFrames {
+                    await("both messages in the real Outbox") {
+                        val list = home.supportFragmentManager.findFragmentById(R.id.message_list_container) as? LegacyMessageListFragment
+                        list?.isOutbox == true && row(first.databaseId) != null && row(second.databaseId) != null
+                    }
+                    val a = confirmation(first)
+                    val decor = checkNotNull(a.window).decorView as ViewGroup
+                    val positive = decor.descendants.filterIsInstance<NativeMaterialButtonView>().single {
+                        it.label.getText() == home.getString(R.string.dialog_confirm_delete_confirm_button)
+                    }
+                    check(positive.performClick())
+                    await("A confirmation finishes") { !a.isShowing }
+                    owner.windowFocusChanged(true)
+                    await("actionable A Undo with B still visible in the same Outbox") {
+                        model.current?.holdsOutbox == true && row(first.databaseId) == null && row(second.databaseId) != null &&
+                            root.descendants.filterIsInstance<NativeNoticeHost>().any { it.acceptsNativeInput && it.isShown && it.hasWindowFocus() }
+                    }
+                    check(controller.getOutboxDeliveryStatus(first.makeMessageReference()) == OutboxDeliveryStatus.SENDING)
+                    controller.sendPendingMessagesSynchronous(account.id)
+                    val b = confirmation(second)
+                    shadowOf(Looper.getMainLooper()).idleFor(6, TimeUnit.SECONDS)
+                    check(b.isShowing && home.lifecycle.currentState == Lifecycle.State.RESUMED)
+                    check(model.current == null && controller.getOutboxDeliveryStatus(first.makeMessageReference()) == OutboxDeliveryStatus.PAUSED_FOR_DELETE) {
+                        "B's registered Delete confirmation retained A's Outbox ownership"
+                    }
+                    controller.sendPendingMessagesSynchronous(account.id)
+                    verify(backend, never()).sendMessage(any())
+                    b.onBackPressedDispatcher.onBackPressed()
+                    await("Back dismisses B's confirmation") { !b.isShowing }
+                    owner.windowFocusChanged(true)
+                    val intact = checkNotNull(store.getFolder(folder).getLiveMessage(second.databaseId))
+                    check(intact.uid == second.uid && store.outboxStateRepository.isPausedForDelete(second.databaseId))
+                    val result = CompletableFuture<OutboxDraftMoveResult>()
+                    controller.moveToDraftsFolder(account.id, folder, listOf(first.makeMessageReference()), false) { result.complete(it) }
+                    await("A returns to Drafts without delivery") { result.isDone }
+                    check(result.get() == OutboxDraftMoveResult.MOVED)
+                    verify(backend, never()).sendMessage(any())
+                }
+            }
+        } finally {
+            settings.putStringSet("confirm_actions", confirmations.toMutableSet())
+        }
+    }
 
     private fun journey(
         background: Boolean,

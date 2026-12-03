@@ -15,6 +15,7 @@ import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doReturnConsecutively
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.stub
+import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
@@ -131,6 +132,25 @@ internal class CachingContactRepositoryTest {
         val result = testSubject.hasAnyContactFor(listOf(CONTACT_EMAIL_ADDRESS))
 
         assertThat(result).isTrue()
+    }
+
+    @Test
+    fun invalidationDuringLookupKeepsTheNewerCachedContact() {
+        var lookups = 0
+        whenever(dataSource.getContactFor(CONTACT_EMAIL_ADDRESS)).thenAnswer {
+            if (++lookups == 1) {
+                // The first lookup completes after a cache reset and a second lookup for the same address.
+                testSubject.clearCache()
+                assertThat(testSubject.getContactFor(CONTACT_EMAIL_ADDRESS)).isEqualTo(CONTACT)
+                null
+            } else {
+                CONTACT
+            }
+        }
+
+        assertThat(testSubject.getContactFor(CONTACT_EMAIL_ADDRESS)).isNull()
+        assertThat(testSubject.getContactFor(CONTACT_EMAIL_ADDRESS)).isEqualTo(CONTACT)
+        assertThat(lookups).isEqualTo(2)
     }
 
     @Test

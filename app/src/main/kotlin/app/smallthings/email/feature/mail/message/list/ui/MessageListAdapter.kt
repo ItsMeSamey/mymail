@@ -244,7 +244,9 @@ class MessageListAdapter internal constructor(
             val current = getItem(position)
             current.account.id == messageListItem.account.id &&
                 current.folderId == messageListItem.folderId &&
-                current.messageUid == messageListItem.messageUid && current.uidValidity == messageListItem.uidValidity
+                current.databaseId == messageListItem.databaseId && current.messageUid == messageListItem.messageUid &&
+                current.uidValidity == messageListItem.uidValidity &&
+                (committedThreading != true || current.threadRoot == messageListItem.threadRoot)
         }
     }
 
@@ -375,12 +377,13 @@ class MessageListAdapter internal constructor(
         selected = emptySet()
     }
 
-    fun restoreSelected(selectedIds: Set<Long>) {
-        if (selectedIds.isEmpty()) {
-            clearSelected()
-        } else {
-            selected = selectedIds.intersect(messagePositions.keys)
-        }
+    internal fun captureSelection(): MessageListSelection? {
+        val threaded = committedThreading ?: return null
+        return MessageListSelection.capture(selectedMessages, threaded)
+    }
+
+    internal fun restoreSelection(snapshot: MessageListSelection) {
+        selected = snapshot.matchingIds(committedThreading, ::getItemById)
     }
 
     private fun calculateSelectionCount(): Int {

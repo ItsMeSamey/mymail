@@ -15,8 +15,13 @@ import app.smallthings.email.legacy.mailstore.CryptoResultAnnotation
 import app.smallthings.email.legacy.mailstore.MessageRepository
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.view.MessageCryptoDisplayStatus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,66 +54,73 @@ internal class MessageDetailsViewModel(
     private val eventChannel = Channel<MessageDetailEvent>()
     val uiEvents = eventChannel.receiveAsFlow()
 
+    private var loadJob: Job? = null
     private var messageReference: MessageReference? = null
     var cryptoResult: CryptoResultAnnotation? = null
 
     fun initialize(messageReference: MessageReference) {
         this.messageReference = messageReference
-        loadData(messageReference)
+        loadJob?.cancel()
+        internalUiState.value = MessageDetailsState.Loading
     }
 
     fun reload() {
-        messageReference?.let { messageReference ->
-            if (contactRepository is CachingRepository) {
-                contactRepository.clearCache()
-            }
+        val reference = messageReference ?: return
+        loadJob?.cancel()
+        internalUiState.value = MessageDetailsState.Loading
+        (contactRepository as? CachingRepository)?.clearCache()
 
-            loadData(messageReference)
+        loadJob = viewModelScope.launch {
+            val state = withContext(ioDispatcher) {
+                try {
+                    readDetails(reference)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    MessageDetailsState.Error
+                }
+            }
+            ensureActive()
+            internalUiState.value = state
         }
     }
 
-    private fun loadData(messageReference: MessageReference) {
-        viewModelScope.launch(ioDispatcher) {
-            internalUiState.value = try {
-                val account = accountManager.findById(messageReference.accountId) ?: error("Account not found")
-                val messageDetails = messageRepository.getMessageDetails(messageReference)
+    private suspend fun readDetails(messageReference: MessageReference): MessageDetailsState.DataLoaded {
+        val account = accountManager.findById(messageReference.accountId) ?: error("Account not found")
+        val messageDetails = messageRepository.getMessageDetails(messageReference)
 
-                val folder = folderQueryRepository.findById(account.id, folderId = messageReference.folderId)
-                    .fold(
-                        onSuccess = { it },
-                        onFailure = { error ->
-                            when (val throwable = error.throwable) {
-                                null -> null
-                                else -> throw throwable
-                            }
-                        },
-                    )
+        val folder = folderQueryRepository.findById(account.id, folderId = messageReference.folderId)
+            .fold(
+                onSuccess = { it },
+                onFailure = { error ->
+                    when (val throwable = error.throwable) {
+                        null -> null
+                        else -> throw throwable
+                    }
+                },
+            )
 
-                val senderList = messageDetails.sender?.let { listOf(it) } ?: emptyList()
-                val messageDetailsUi = MessageDetailsUi(
-                    date = messageDetails.date,
-                    cryptoDetails = cryptoResult?.toCryptoDetails(),
-                    from = messageDetails.from.toParticipants(account, isSender = true),
-                    sender = senderList.toParticipants(account, isSender = true),
-                    replyTo = messageDetails.replyTo.toParticipants(account, isSender = false),
-                    to = messageDetails.to.toParticipants(account, isSender = false),
-                    cc = messageDetails.cc.toParticipants(account, isSender = false),
-                    bcc = messageDetails.bcc.toParticipants(account, isSender = false),
-                    folder = folder?.toFolderInfo(),
-                )
+        val senderList = messageDetails.sender?.let { listOf(it) } ?: emptyList()
+        val messageDetailsUi = MessageDetailsUi(
+            date = messageDetails.date,
+            cryptoDetails = cryptoResult?.toCryptoDetails(),
+            from = messageDetails.from.toParticipants(account, isSender = true),
+            sender = senderList.toParticipants(account, isSender = true),
+            replyTo = messageDetails.replyTo.toParticipants(account, isSender = false),
+            to = messageDetails.to.toParticipants(account, isSender = false),
+            cc = messageDetails.cc.toParticipants(account, isSender = false),
+            bcc = messageDetails.bcc.toParticipants(account, isSender = false),
+            folder = folder?.toFolderInfo(),
+        )
 
-                val messageDetailsAppearance = MessageDetailsAppearance(
-                    showContactPicture = contactSettingsProvider.isShowContactPicture,
-                )
+        val messageDetailsAppearance = MessageDetailsAppearance(
+            showContactPicture = contactSettingsProvider.isShowContactPicture,
+        )
 
-                MessageDetailsState.DataLoaded(
-                    appearance = messageDetailsAppearance,
-                    details = messageDetailsUi,
-                )
-            } catch (e: Exception) {
-                MessageDetailsState.Error
-            }
-        }
+        return MessageDetailsState.DataLoaded(
+            appearance = messageDetailsAppearance,
+            details = messageDetailsUi,
+        )
     }
 
     private fun CryptoResultAnnotation.toCryptoDetails(): CryptoDetails {
@@ -121,8 +133,9 @@ internal class MessageDetailsViewModel(
         )
     }
 
-    private fun List<Address>.toParticipants(account: LegacyAccount, isSender: Boolean): List<Participant> {
+    private suspend fun List<Address>.toParticipants(account: LegacyAccount, isSender: Boolean): List<Participant> {
         return this.map { address ->
+            currentCoroutineContext().ensureActive()
             val displayName = participantFormatter.getDisplayName(address, account, isSender)
             val emailAddress = address.address
 

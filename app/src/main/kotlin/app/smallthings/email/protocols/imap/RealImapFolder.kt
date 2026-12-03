@@ -69,6 +69,8 @@ internal class RealImapFolder(
     override val isOpen: Boolean
         get() = connection != null
 
+    override val supportsUidPlus: Boolean get() = connection.hasCapability(Capabilities.UID_PLUS)
+
     override fun getUidValidity(): Long? {
         check(isOpen) { "ImapFolder needs to be open" }
         return uidValidity
@@ -319,7 +321,10 @@ internal class RealImapFolder(
      * @return The mapping of original message UIDs to the new server UIDs.
      */
     @Throws(MessagingException::class)
-    override fun copyMessages(messages: List<ImapMessage>, folder: ImapFolder): Map<String, String>? {
+    override fun copyMessages(messages: List<ImapMessage>, folder: ImapFolder): Map<String, String>? =
+        copyWithReceipt(messages, folder)?.uidMapping
+
+    override fun copyWithReceipt(messages: List<ImapMessage>, folder: ImapFolder): ImapMoveReceipt? {
         require(folder is RealImapFolder) { "'folder' needs to be a RealImapFolder instance" }
 
         if (messages.isEmpty()) {
@@ -340,14 +345,17 @@ internal class RealImapFolder(
                 ids = uids,
             )
 
-            UidCopyResponse.parse(imapResponses)?.uidMapping
+            UidCopyResponse.parse(imapResponses)
         } catch (ioe: IOException) {
             throw ioExceptionHandler(connection, ioe)
         }
     }
 
     @Throws(MessagingException::class)
-    override fun moveMessages(messages: List<ImapMessage>, folder: ImapFolder): Map<String, String>? {
+    override fun moveMessages(messages: List<ImapMessage>, folder: ImapFolder): Map<String, String>? =
+        moveWithReceipt(messages, folder)?.uidMapping
+
+    override fun moveWithReceipt(messages: List<ImapMessage>, folder: ImapFolder): ImapMoveReceipt? {
         if (messages.isEmpty()) {
             return null
         }
@@ -361,7 +369,7 @@ internal class RealImapFolder(
         }
     }
 
-    private fun moveMessagesUsingMoveExtension(messages: List<ImapMessage>, folder: ImapFolder): Map<String, String>? {
+    private fun moveMessagesUsingMoveExtension(messages: List<ImapMessage>, folder: ImapFolder): ImapMoveReceipt? {
         require(folder is RealImapFolder) { "'folder' needs to be a RealImapFolder instance" }
 
         val uids = messages.map { it.uid.toLong() }.toSet()
@@ -376,16 +384,16 @@ internal class RealImapFolder(
                 ids = uids,
             )
 
-            UidCopyResponse.parse(imapResponses, allowUntaggedResponse = true)?.uidMapping
+            UidCopyResponse.parse(imapResponses, allowUntaggedResponse = true)
         } catch (ioe: IOException) {
             throw ioExceptionHandler(connection, ioe)
         }
     }
 
-    private fun moveMessagesUsingCopyAndDelete(messages: List<ImapMessage>, folder: ImapFolder): Map<String, String>? {
+    private fun moveMessagesUsingCopyAndDelete(messages: List<ImapMessage>, folder: ImapFolder): ImapMoveReceipt? {
         val uids = messages.map { it.uid }
 
-        val uidMapping = copyMessages(messages, folder)
+        val uidMapping = copyWithReceipt(messages, folder)
         setFlags(messages, setOf(Flag.DELETED), true)
         expungeUidsAfterDelete(uids)
 

@@ -18,10 +18,11 @@ internal class CommandDelete(private val imapStore: ImapStore) {
     }
 
     @Throws(MessagingException::class)
-    fun deleteMessages(folderServerId: String, messageServerIds: List<String>) {
+    fun deleteMessages(folderServerId: String, messageServerIds: List<String>, uidValidity: Long? = null) {
         val remoteFolder = imapStore.getFolder(folderServerId)
         try {
             remoteFolder.open(OpenMode.READ_WRITE)
+            remoteFolder.checkReplayUidValidity(uidValidity)
 
             val messages = messageServerIds.map { uid -> remoteFolder.getMessage(uid) }
 

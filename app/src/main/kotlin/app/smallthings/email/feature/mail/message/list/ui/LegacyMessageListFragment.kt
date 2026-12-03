@@ -263,12 +263,12 @@ open class LegacyMessageListFragment :
     )
     private var activeMessages: PendingMessageAction? = null
     private var requestedThreading = false
-    private var restoredSelectionThreading: Boolean? = null
     private val showingThreadedList: Boolean
         get() = if (::adapter.isInitialized) adapter.committedThreading ?: requestedThreading else requestedThreading
     private var isThreadDisplay = false
     private var activeMessage: MessageReference? = null
-    private var rememberedSelected: Set<Long>? = null
+    private var rememberedSelected: MessageListSelection? = null
+    private var cachedListBeforeSelectionRestore: MessageListInfo? = null
     private var lastMessageClick = 0L
 
     lateinit var localSearch: LocalMessageSearch
@@ -376,20 +376,12 @@ open class LegacyMessageListFragment :
                     deleteUidValidities = savedInstanceState.getLongArray(STATE_DELETE_UID_VALIDITIES)?.toList(),
                 )
             }
-        restoreSelectedMessages(savedInstanceState)
+        rememberedSelected = legacyViewModel.selectionState.restore(savedInstanceState)
         isRemoteSearch = savedInstanceState.getBoolean(STATE_REMOTE_SEARCH_PERFORMED)
         initialSearchViewQuery = savedInstanceState.getString(STATE_SEARCH_VIEW_QUERY)
         initialSearchViewIconified = savedInstanceState.getBoolean(STATE_SEARCH_VIEW_ICONIFIED, true)
         val messageReferenceString = savedInstanceState.getString(STATE_ACTIVE_MESSAGE)
         activeMessage = MessageReference.parse(messageReferenceString)
-    }
-
-    private fun restoreSelectedMessages(savedInstanceState: Bundle) {
-        rememberedSelected = savedInstanceState.getLongArray(STATE_SELECTED_MESSAGES)?.toSet()
-        if (rememberedSelected != null) {
-            // Older states did not record the scope of the selection. Keep those IDs individual.
-            restoredSelectionThreading = savedInstanceState.getBoolean(STATE_SELECTION_THREADED)
-        }
     }
 
     internal fun applyThreadingPreference(enabled: Boolean): Boolean {
@@ -515,7 +507,9 @@ open class LegacyMessageListFragment :
         )
 
         if (error == null) {
-            legacyViewModel.getMessageListLiveData().observe(viewLifecycleOwner, ::setMessageList)
+            val messageList = legacyViewModel.getMessageListLiveData()
+            cachedListBeforeSelectionRestore = if (rememberedSelected == null) null else messageList.value
+            messageList.observe(viewLifecycleOwner, ::setMessageList)
             legacyViewModel.loadFailed.observe(viewLifecycleOwner, ::showLoadFailure)
             initializeMessageListLayout(view)
         } else {
@@ -573,7 +567,7 @@ open class LegacyMessageListFragment :
         // This needs to be done before loading the message list below
         initializeSortSettings()
 
-        loadMessageList()
+        loadMessageList(forceUpdate = cachedListBeforeSelectionRestore != null)
     }
 
     private fun initializeSwipeRefreshLayout(view: View) {
@@ -1043,8 +1037,7 @@ open class LegacyMessageListFragment :
 
         if (error != null) return
 
-        outState.putLongArray(STATE_SELECTED_MESSAGES, (rememberedSelected ?: adapter.selected).toLongArray())
-        outState.putBoolean(STATE_SELECTION_THREADED, restoredSelectionThreading ?: showingThreadedList)
+        legacyViewModel.selectionState.save(outState, rememberedSelected ?: adapter.captureSelection())
         outState.putBoolean(STATE_REMOTE_SEARCH_PERFORMED, isRemoteSearch)
         searchView?.let { searchView ->
             outState.putString(STATE_SEARCH_VIEW_QUERY, searchView.query.toString())
@@ -2250,6 +2243,9 @@ open class LegacyMessageListFragment :
     private var listUpdate: Job? = null
 
     private fun setMessageList(messageListInfo: MessageListInfo) {
+        // The retained LiveData may replay the previous window's rows before its new query finishes.
+        if (messageListInfo === cachedListBeforeSelectionRestore) return
+        cachedListBeforeSelectionRestore = null
         listUpdate?.cancel()
         val messageListItems = messageListInfo.messageListItems
         if (isThreadDisplay && messageListItems.isEmpty()) {
@@ -2298,10 +2294,7 @@ open class LegacyMessageListFragment :
 
         rememberedSelected?.let {
             rememberedSelected = null
-            if (restoredSelectionThreading == null || restoredSelectionThreading == messageListInfo.showingThreadedList) {
-                adapter.restoreSelected(it)
-            }
-            restoredSelectionThreading = null
+            adapter.restoreSelection(it)
         }
 
         messageListItems.mapTo(mutableSetOf()) { it.account.id }
@@ -3062,7 +3055,6 @@ open class LegacyMessageListFragment :
         private const val ARG_ALLOW_THREADING = "allowThreading"
         private const val ARG_IS_THREAD_DISPLAY = "isThreadedDisplay"
 
-        private const val STATE_SELECTED_MESSAGES = "selectedMessages"
         private const val ARG_EMPTY_SCOPE = "emptyMailboxScope"
         private const val ARG_EMPTY_ACCOUNT = "emptyAccount"
         private const val ARG_EMPTY_FOLDER = "emptyFolder"
@@ -3071,7 +3063,6 @@ open class LegacyMessageListFragment :
         private const val STATE_DELETE_UID_VALIDITIES = "deleteUidValidities"
         private const val STATE_DELETE_ROW_IDS = "deleteRowIds"
         private const val STATE_ACTION_THREADED = "activeMessagesThreaded"
-        private const val STATE_SELECTION_THREADED = "selectedMessagesThreaded"
         private const val STATE_ACTIVE_MESSAGE = "activeMessage"
         private const val STATE_REMOTE_SEARCH_PERFORMED = "remoteSearchPerformed"
         private const val STATE_SEARCH_VIEW_QUERY = "searchViewQuery"

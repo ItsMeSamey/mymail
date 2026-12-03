@@ -503,6 +503,105 @@ class MessageListAdapterTest : RobolectricTest() {
     }
 
     @Test
+    fun restoredAndLiveSelectionsKeepOnlyTheOriginalRowsAndThreadRoots() {
+        val account = createLegacyAccount()
+        val originals = (1L..7L).map { id ->
+            createMessageListItem(account = account, uniqueId = id, databaseId = id, folderId = 12L,
+                messageUid = id.toString(), threadRoot = id, threadCount = 2).copy(uidValidity = 18L)
+        }
+        val adapter = createAdapter()
+        adapter.replaceRows(*originals.map { MessageListViewItem.Message(it) }.toTypedArray())
+        adapter.selectAll()
+        val state = android.os.Bundle()
+        MessageListSelectionState().save(state, adapter.captureSelection())
+
+        val otherAccount = account.copy(id = AccountIdFactory.of("3beb6b85-35f4-43be-a3d3-4d7367af0e77"))
+        val replacements = listOf(
+            originals[0].copy(isRead = true, threadCount = 3, subject = "Updated"),
+            originals[1].copy(messageUid = "replacement"),
+            originals[2].copy(uidValidity = 19L),
+            originals[3].copy(folderId = 13L),
+            originals[4].copy(account = otherAccount),
+            originals[5].copy(threadRoot = 20L),
+            originals[6].copy(databaseId = 21L),
+        ).reversed().map { MessageListViewItem.Message(it) }.toTypedArray()
+        adapter.replaceRows(*replacements)
+        val survivor = replacements.last().item
+        assertThat(adapter.selectedMessages).isEqualTo(listOf(survivor))
+        assertThat(adapter.selectedCount).isEqualTo(3)
+
+        val restored = createAdapter()
+        restored.replaceRows(*replacements)
+        val selection = checkNotNull(MessageListSelectionState().restore(state))
+        restored.restoreSelection(selection)
+        assertThat(restored.selectedMessages).isEqualTo(listOf(survivor))
+        assertThat(restored.selectedCount).isEqualTo(3)
+
+        val flat = createAdapter(showingThreadedList = false)
+        flat.replaceRows(*replacements)
+        flat.restoreSelection(selection)
+        assertThat(flat.selectedCount).isEqualTo(0)
+        flat.selectMessage(survivor)
+        val individual = checkNotNull(flat.captureSelection())
+        val rethreaded = survivor.copy(threadRoot = 120L)
+        flat.replaceRows(MessageListViewItem.Message(rethreaded))
+        flat.clearSelected()
+        flat.restoreSelection(individual)
+        assertThat(flat.selectedMessages).isEqualTo(listOf(rethreaded))
+        assertThat(flat.selectedCount).isEqualTo(1)
+    }
+
+    @Test
+    fun missingOrIncompleteSavedProofCannotRestoreASelection() {
+        val old = android.os.Bundle().apply {
+            putLongArray("selectedMessages", longArrayOf(1))
+            putBoolean("selectedMessagesThreaded", false)
+        }
+        assertThat(MessageListSelectionState().restore(old)).isNull()
+
+        val adapter = createAdapter()
+        val row = createMessageListItem(uniqueId = 1)
+        adapter.replaceRows(MessageListViewItem.Message(row))
+        adapter.selectMessage(row)
+        val state = android.os.Bundle()
+        MessageListSelectionState().save(state, adapter.captureSelection())
+        checkNotNull(state.getBundle("selectedRowIdentities")).putLongArray("uidValidities", longArrayOf())
+        adapter.clearSelected()
+        adapter.restoreSelection(checkNotNull(MessageListSelectionState().restore(state)))
+        assertThat(adapter.selectedCount).isEqualTo(0)
+    }
+
+    @Test
+    fun largeSelectAllRestoresOnlyWithItsRetainedOwnerAndMatchingToken() {
+        val item = createMessageListItem()
+        val all = (1L..700L).map { id ->
+            MessageListViewItem.Message(item.copy(databaseId = id, uniqueId = id, messageUid = id.toString()))
+        }.toTypedArray()
+        val adapter = createAdapter(showingThreadedList = false)
+        adapter.replaceRows(*all)
+        adapter.selectAll()
+        val selected = checkNotNull(adapter.captureSelection())
+        val owner = MessageListSelectionState()
+        val state = android.os.Bundle()
+        owner.save(state, selected)
+        val parcel = android.os.Parcel.obtain()
+        try {
+            parcel.writeBundle(state)
+            assertThat(parcel.dataSize() < 1024).isTrue()
+        } finally {
+            parcel.recycle()
+        }
+        assertThat(MessageListSelectionState().restore(state)).isNull()
+        adapter.clearSelected()
+        adapter.restoreSelection(checkNotNull(owner.restore(state)))
+        assertThat(adapter.selectedCount).isEqualTo(all.size)
+
+        val newer = android.os.Bundle()
+        owner.save(newer, selected)
+        assertThat(owner.restore(state)).isNull()
+    }
+
+    @Test
     fun selectedThreadCountUpdatesWhenTheListRefreshes() {
         val adapter = createAdapter()
         val item = createMessageListItem(uniqueId = 8, threadCount = 2)

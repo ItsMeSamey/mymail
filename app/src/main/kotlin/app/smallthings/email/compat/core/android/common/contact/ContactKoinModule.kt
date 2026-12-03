@@ -22,7 +22,7 @@ internal val contactModule = module {
             contactPermissionResolver = get(),
         )
     }
-    factory<ContactRepository> {
+    single<ContactRepository> {
         CachingContactRepository(
             cache = get(named(CACHE_NAME)),
             dataSource = get(),

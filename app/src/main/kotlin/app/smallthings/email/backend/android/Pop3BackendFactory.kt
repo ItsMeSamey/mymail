@@ -21,11 +21,12 @@ class DefaultPop3BackendFactory(
     private val trustedSocketFactory: TrustedSocketFactory,
 ) : Pop3BackendFactory {
 
-    override fun createBackend(accountId: AccountId): Backend {
-        val account = accountManager.requireAccount(accountId)
+    override fun createBackend(accountId: AccountId): Backend = createBackend(accountManager.requireAccount(accountId))
+
+    override fun createBackend(account: LegacyAccount): Backend {
         // TODO: should we pass the account name or userId here?
         val accountName = account.profile.name
-        val backendStorage = backendStorageFactory.createBackendStorage(accountId)
+        val backendStorage = backendStorageFactory.createBackendStorage(account.id)
         val pop3Store = createPop3Store(account)
         val smtpTransport = createSmtpTransport(account)
         return Pop3Backend(accountName, backendStorage, pop3Store, smtpTransport)
