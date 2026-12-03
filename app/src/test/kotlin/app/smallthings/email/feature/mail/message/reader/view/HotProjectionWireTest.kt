@@ -5,7 +5,8 @@ import java.nio.file.Files
 import java.util.Base64
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import org.junit.Assert.*
+import assertk.assertThat
+import assertk.assertions.*
 import org.junit.Test
 import org.mockito.kotlin.*
 import org.smallthingz.blitz.EmailHtmlView.LayoutWire
@@ -36,8 +37,8 @@ class HotProjectionWireTest {
             fun selection() = NativeReaderProjection(canonical, colors, false, "--quote", true).apply { selectedOwner = owner }
             disk.observeForQa = { if (it == "disk-store") baseStored.countDown() }
             val first = selection()
-            assertEquals(source, first.compactSource())
-            assertTrue(baseStored.await(10, TimeUnit.SECONDS))
+            assertThat(first.compactSource()).isEqualTo(source)
+            assertThat(baseStored.await(10, TimeUnit.SECONDS)).isTrue()
             // Genuine compact output of the pinned renderer for exactly this document and geometry.
             val packed = Base64.getDecoder().decode(GOLDEN_WIRE)
             val original = checkNotNull(LayoutWire.importRecord(packed, ByteArray(32), 1080, 2390, 2.625f, 1f, false))
@@ -55,22 +56,22 @@ class HotProjectionWireTest {
             cache.retireSelectedWire()
             val epoch = cache.currentWireEpoch()
             val fresh = selection()
-            assertEquals(source, fresh.compactSource())
-            assertNull(fresh.previousWire(epoch, owner))
+            assertThat(fresh.compactSource()).isEqualTo(source)
+            assertThat(fresh.previousWire(epoch, owner)).isNull()
             clearInvocations(files)
-            assertNull(fresh.portableWire(epoch, owner.copy(uid = "different"), 1080, 2390, 2.625f, 1f))
+            assertThat(fresh.portableWire(epoch, owner.copy(uid = "different"), 1080, 2390, 2.625f, 1f)).isNull()
             verify(files, never()).readWire(any(), any())
             val restored = checkNotNull(fresh.portableWire(epoch, owner, 1080, 2390, 2.625f, 1f))
             verify(files, times(1)).readWire(any(), any())
-            assertArrayEquals(packed, restored.exportRecord(ByteArray(32), 1f))
+            assertThat(restored.exportRecord(ByteArray(32), 1f)?.contentEquals(packed)).isEqualTo(true)
             fresh.rememberSelected(owner, restored, epoch, 1f)
-            assertSame(restored, fresh.previousWire(epoch, owner))
+            assertThat(fresh.previousWire(epoch, owner)).isSameInstanceAs(restored)
             verify(files, times(1)).readWire(any(), any())
-            assertArrayEquals(bytes, firstSize.readBytes())
+            assertThat(firstSize.readBytes().contentEquals(bytes)).isTrue()
             files.trim(0)
-            assertNull(fresh.portableWire(epoch, owner, 1080, 2390, 2.625f, 1f))
+            assertThat(fresh.portableWire(epoch, owner, 1080, 2390, 2.625f, 1f)).isNull()
             cache.clear()
-            assertNull(fresh.portableWire(epoch, owner, 1080, 2390, 2.625f, 1f))
+            assertThat(fresh.portableWire(epoch, owner, 1080, 2390, 2.625f, 1f)).isNull()
         } finally {
             disk.observeForQa = observer
             backend.set(disk, previous)
