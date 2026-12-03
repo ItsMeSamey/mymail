@@ -2,11 +2,14 @@ package app.smallthings.email.legacy.view
 
 import android.app.Activity
 import android.net.Uri
+import android.util.Base64
+import android.util.Base64InputStream
 import android.webkit.WebResourceRequest
 import app.smallthings.email.core.android.testing.RobolectricTest
 import app.smallthings.email.core.android.webkit.WebViewConfig
 import assertk.assertThat
 import assertk.assertions.*
+import java.io.IOException
 import org.jsoup.Jsoup
 import org.junit.Test
 import org.mockito.kotlin.mock
@@ -270,6 +273,48 @@ class ExtendedMessageDocumentTest : RobolectricTest() {
             assertThat(stream.read()).isEqualTo(-1)
             assertThat(request(handle)).isNull()
             verify(remote).openNativePicture(remoteUrl)
+        }
+    }
+
+    @Test
+    fun inlineDataImagesMatchTheAsciiDecoderThroughInterceptionAndRetirement() {
+        val bytes = ByteArray(32 * 1024) { it.toByte() }.also { pngHeader.copyInto(it) }
+        val plain = Base64.encodeToString(bytes, Base64.NO_WRAP)
+        val payloads = listOf(
+            plain,
+            // Place a supplementary character across the encoder's 8192-char input boundary.
+            plain.take(8191) + "😀\uD800\u0100 \r\n" + plain.drop(8191),
+            plain.take(8191) + "%20" + plain.drop(8191),
+            plain.dropLast(1) + "=A",
+        )
+        val source = payloads.joinToString("") { "<img src='DATA:IMAGE/PNG;BASE64,$it'>" }
+        val document = ExtendedMessageDocument.prepare(source)
+        val handles = Jsoup.parse(document.html).select("img").map { it.attr("src") }
+        Robolectric.buildActivity(Activity::class.java).setup().use { activity ->
+            val view = ExtendedMessageView(activity.get(), document, WebViewConfig(false, true, 100),
+                null, null, false, {}, {}) {}
+            fun open(handle: String): java.io.InputStream? {
+                val request = mock<WebResourceRequest>()
+                whenever(request.url).thenReturn(Uri.parse(handle))
+                whenever(request.method).thenReturn("GET")
+                return view.webViewClient.shouldInterceptRequest(view, request)?.data
+            }
+            fun decode(block: () -> ByteArray?): ByteArray? = try { block() } catch (_: IOException) { null }
+            for ((index, handle) in handles.withIndex()) {
+                val expected = decode {
+                    Base64InputStream(payloads[index].byteInputStream(Charsets.US_ASCII), Base64.DEFAULT)
+                        .use { it.readBytes() }
+                }
+                val actual = decode { open(handle)?.use { it.readBytes() } }
+                assertThat(actual.contentEquals(expected)).isTrue()
+                if (index < 2) assertThat(bytes.contentEquals(expected)).isTrue()
+            }
+            val partial = checkNotNull(open(handles.first()))
+            partial.use {
+                assertThat(it.read()).isEqualTo(137)
+                view.retireDocument()
+                assertThat(it.read()).isEqualTo(-1)
+            }
         }
     }
 

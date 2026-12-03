@@ -14,6 +14,7 @@ import app.smallthings.email.legacy.mailstore.AttachmentResolver
 import java.io.BufferedInputStream
 import java.io.IOException
 import java.io.InputStream
+import java.io.StringReader
 import java.util.UUID
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -21,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.apache.commons.io.input.ReaderInputStream
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.TextNode
 import org.jsoup.parser.Parser
@@ -462,8 +464,9 @@ internal class ExtendedMessageView(
                     uri?.let { context.contentResolver.openInputStream(it) }
                 }
                 source.startsWith("data:", true) -> {
-                    val encoded = source.substringAfter(',')
-                    Base64InputStream(encoded.byteInputStream(Charsets.US_ASCII), Base64.DEFAULT)
+                    val payload = StringReader(source).apply { skip((source.indexOf(',') + 1).toLong()) }
+                    val encoded = ReaderInputStream.builder().setReader(payload).setCharset(Charsets.US_ASCII).get()
+                    Base64InputStream(encoded, Base64.DEFAULT)
                 }
                 remoteAllowed && !blockedAlternative -> remote?.openNativePicture(source)
                 else -> {
