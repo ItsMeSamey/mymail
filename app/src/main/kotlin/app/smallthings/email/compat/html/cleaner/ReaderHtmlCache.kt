@@ -100,6 +100,7 @@ class ReaderHtmlCache internal constructor(
         val key: Key, val owner: ProjectionOwner, val style: ProjectionStyle, val result: ProjectionResult,
         private val projectionBytes: Long,
     ) {
+        var hadCommittedWire = false
         var wire: LayoutWire? = null
         val bytes: Long get() = projectionBytes + (wire?.retainedBytes() ?: 0L)
     }
@@ -145,6 +146,12 @@ class ReaderHtmlCache internal constructor(
             selectedEntry(owner, source)?.key == stored.key
     }
 
+    /** A retired windowed table may still have a verified layout in the disk record. */
+    @Synchronized internal fun hadCommittedWire(
+        epoch: Long, owner: ProjectionOwner, style: ProjectionStyle, source: String, result: ProjectionResult,
+    ): Boolean = epoch == wireEpoch && selectedProjection?.hadCommittedWire == true &&
+        selectedResult(owner, style, source) === result
+
     @Synchronized internal fun selectedWire(
         epoch: Long, owner: ProjectionOwner, style: ProjectionStyle, source: String, result: ProjectionResult,
     ): LayoutWire? {
@@ -157,6 +164,7 @@ class ReaderHtmlCache internal constructor(
     ) {
         if (epoch != wireEpoch || selectedResult(owner, style, source) !== result) return
         val entry = selectedProjection ?: return
+        entry.hadCommittedWire = true
         if (entry.wire === wire) return
         val pendingCharge = pending?.wire?.takeUnless { it === wire }?.retainedBytes() ?: 0L
         val optional = wire.retainedBytes() + pendingCharge

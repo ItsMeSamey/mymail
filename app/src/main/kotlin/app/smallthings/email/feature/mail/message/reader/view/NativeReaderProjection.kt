@@ -54,8 +54,11 @@ internal class NativeReaderProjection(
     internal fun portableWire(epoch: Long, owner: ReaderHtmlCache.ProjectionOwner, width: Int, height: Int,
                               density: Float, scale: Float): LayoutWire? {
         val value = completed ?: return null
-        val ticket = value.ticket ?: return null
         val cache = ReaderHtmlCache.shared
+        val ticket = value.ticket ?: run {
+            if (!cache.hadCommittedWire(epoch, owner, value.key, source, value.result)) return null
+            RenderedMessageCache.ticket(owner, value.key, source) ?: return null
+        }
         if (value.owner != owner || epoch != cache.currentWireEpoch() || !cache.ownsSelectedSource(owner,source)) return null
         return RenderedMessageCache.readWire(ticket,width,height,density,scale,dark)?.takeIf {
             epoch == cache.currentWireEpoch() && cache.ownsSelectedSource(owner,source)

@@ -106,6 +106,29 @@ class SelectedProjectionCacheTest {
         assertThat(cache.selectedResult(owner, style, canonical)).isSameInstanceAs(value)
     }
 
+    @Test fun onlyTheSamePreviouslyCommittedWindowedResultMayReopenItsDiskLayout() {
+        val cache = ReaderHtmlCache()
+        val owner = owner(cache)
+        val canonical = store(cache, owner)
+        cache.rememberSelectedResult(owner, style, canonical, value)
+        val epoch = cache.currentWireEpoch()
+        assertThat(cache.hadCommittedWire(epoch, owner, style, canonical, value)).isEqualTo(false)
+        val wire = mock<LayoutWire>()
+        whenever(wire.retainedBytes()).thenReturn(73_890L)
+        cache.rememberSelectedWire(epoch, owner, style, canonical, value, wire)
+        cache.retireSelectedWire()
+        val next = cache.currentWireEpoch()
+        assertThat(cache.selectedWire(next, owner, style, canonical, value)).isNull()
+        assertThat(cache.hadCommittedWire(next, owner, style, canonical, value)).isTrue()
+        assertThat(cache.hadCommittedWire(epoch, owner, style, canonical, value)).isEqualTo(false)
+        assertThat(cache.hadCommittedWire(next, owner.copy(folder=2), style, canonical, value)).isEqualTo(false)
+        assertThat(cache.hadCommittedWire(next, owner, style.copy(dark=true), canonical, value)).isEqualTo(false)
+        assertThat(cache.hadCommittedWire(next, owner, style, String(canonical.toCharArray()), value)).isEqualTo(false)
+        assertThat(cache.hadCommittedWire(next, owner, style, canonical, value.copy())).isEqualTo(false)
+        cache.invalidateSelectedProjection()
+        assertThat(cache.hadCommittedWire(next, owner, style, canonical, value)).isEqualTo(false)
+    }
+
     @Test fun sanitizerPolicySizeGenerationAndBudgetEvictionLeaveNoRetainedDerivative() {
         val cache = ReaderHtmlCache(maxEntries=1)
         val key = owner(cache)
