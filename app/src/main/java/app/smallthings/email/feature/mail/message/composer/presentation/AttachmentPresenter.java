@@ -41,8 +41,8 @@ public class AttachmentPresenter {
     private static final String STATE_KEY_COMPLETE_MESSAGE_DOWNLOAD = "completeMessageDownload";
 
     private static final String LOADER_ARG_ATTACHMENT = "attachment";
-    private static final int LOADER_ID_MASK = 1 << 6;
-    private static final int MAX_TOTAL_LOADERS = LOADER_ID_MASK - 1;
+    private static final int FIRST_ATTACHMENT_LOADER_ID = 64;
+    private static final int MAX_LOADER_OFFSET = Integer.MAX_VALUE - FIRST_ATTACHMENT_LOADER_ID;
     public static final int REQUEST_CODE_ATTACHMENT_URI = 1;
 
 
@@ -429,10 +429,25 @@ public class AttachmentPresenter {
     }
 
     private int getNextFreeLoaderId() {
-        if (nextLoaderId >= MAX_TOTAL_LOADERS) {
-            throw new AssertionError("more than " + MAX_TOTAL_LOADERS + " attachments? hum.");
+        // The saved value is the offset used by earlier versions, not the LoaderManager ID.
+        if (nextLoaderId < 0 || nextLoaderId > MAX_LOADER_OFFSET) nextLoaderId = 0;
+        int firstOffset = nextLoaderId;
+        do {
+            int id = FIRST_ATTACHMENT_LOADER_ID + nextLoaderId;
+            nextLoaderId = nextLoaderId == MAX_LOADER_OFFSET ? 0 : nextLoaderId + 1;
+            if (loaderManager.getLoader(id) == null && !hasAttachmentLoaderId(id)) return id;
+        } while (nextLoaderId != firstOffset);
+        throw new IllegalStateException("No attachment loader IDs available");
+    }
+
+    private boolean hasAttachmentLoaderId(int id) {
+        for (Attachment attachment : attachments.values()) {
+            if (attachment.loaderId == id) return true;
         }
-        return LOADER_ID_MASK | nextLoaderId++;
+        for (InlineAttachment inline : inlineAttachments.values()) {
+            if (inline.getAttachment().loaderId == id) return true;
+        }
+        return false;
     }
 
     private LoaderManager.LoaderCallbacks<Attachment> mAttachmentInfoLoaderCallback =

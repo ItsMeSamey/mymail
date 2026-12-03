@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.os.Looper
 import androidx.loader.app.LoaderManager
 import androidx.loader.app.LoaderManager.LoaderCallbacks
+import androidx.loader.content.Loader
 import androidx.test.core.app.ApplicationProvider
 import assertk.assertThat
 import assertk.assertions.hasSize
@@ -69,6 +70,44 @@ class AttachmentPresenterTest : LegacyUiRobolectricTest() {
             loaderManager,
             listener,
         )
+    }
+
+    @Test
+    fun repeatedAttachmentSelectionsContinuePastTheOldLimit() {
+        val manager = mock<LoaderManager>()
+        val presenter = AttachmentPresenter(ApplicationProvider.getApplicationContext(), FakeAttachmentMvpView(), manager, listener)
+        repeat(130) { offset ->
+            presenter.addExternalAttachment(URI, MIME_TYPE)
+            assertThat(presenter.createAttachmentList().single().loaderId).isEqualTo(64 + offset)
+            presenter.onClickRemoveAttachment(URI)
+        }
+        assertThat(presenter.attachments).isEmpty()
+    }
+
+    @Test
+    fun wrappingRestoredOrdinalSkipsRegularInlineAndActiveLoaderIds() {
+        val manager = mock<LoaderManager>()
+        fun presenter() = AttachmentPresenter(ApplicationProvider.getApplicationContext(), FakeAttachmentMvpView(), manager, listener)
+        val original = presenter()
+        original.addExternalAttachment(SECOND_URI, MIME_TYPE)
+        val part = LocalBodyPart(ACCOUNT_ID, mock(), MESSAGE_ID, SIZE).apply {
+            addHeader(MimeHeader.HEADER_CONTENT_ID, CONTENT_ID)
+        }
+        original.loadAllAvailableAttachments(messageViewInfoWith(
+            AttachmentViewInfo(MIME_TYPE, ATTACHMENT_NAME, SIZE, URI, true, part, true),
+        ))
+        val saved = Bundle().apply {
+            original.onSaveInstanceState(this)
+            putInt("nextLoaderId", Int.MAX_VALUE - 64)
+        }
+        val restored = presenter()
+        restored.onRestoreInstanceState(saved)
+        val active = mock<Loader<Attachment>>()
+        whenever(manager.getLoader<Attachment>(66)).thenReturn(active)
+        restored.addExternalAttachment(Uri.parse("content://compose.test/last"), MIME_TYPE)
+        restored.addExternalAttachment(Uri.parse("content://compose.test/wrapped"), MIME_TYPE)
+        assertThat(restored.createAttachmentList().map { it.loaderId }).isEqualTo(listOf(64, Int.MAX_VALUE, 67))
+        assertThat((restored.inlineAttachments.getValue(CONTENT_ID) as Attachment).loaderId).isEqualTo(65)
     }
 
     @Test
