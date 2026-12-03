@@ -205,9 +205,7 @@ class McpPolicyEngine(
             if (request.state != ConnectionRequestState.APPROVED &&
                 !(usesBrokerSessionApproval && request.state == ConnectionRequestState.PENDING)
             ) fail(PolicyError.DENIED)
-            if (reusable == null && (state.connections.size >= limits.maxConnectionRecords ||
-                    state.connections.values.count { !it.revoked } >= limits.maxConnections)
-            ) fail(PolicyError.LIMIT_REACHED)
+            val connections = if (reusable == null) connectionsForNewClaim(state) else state.connections
             val policy = connectedAccountIds?.let { fullConnectionPolicy(it()) } ?: request.approvedPolicy
                 ?: fail(PolicyError.DENIED)
             val id = reusable?.id ?: freshSecret(state)
@@ -231,12 +229,29 @@ class McpPolicyEngine(
             val claimed = request.copy(state = ConnectionRequestState.CLAIMED, approvedPolicy = null, connectionId = id)
             PolicyUpdate(
                 state.copy(
-                    connections = state.connections + (id to connection),
+                    connections = connections + (id to connection),
                     connectionRequests = state.connectionRequests + (requestId to claimed),
                 ),
                 ClaimedConnection(id, token),
             )
         }
+
+    private fun connectionsForNewClaim(state: PolicyState): Map<String, ConnectionRecord> {
+        val connections = state.connections
+        if (connections.size > limits.maxConnectionRecords ||
+            connections.values.count { !it.revoked } >= limits.maxConnections
+        ) fail(PolicyError.LIMIT_REACHED)
+        if (connections.size < limits.maxConnectionRecords) return connections
+
+        // Retained receipts, recovery records and handshake proofs keep their original connection.
+        val referenced = state.operations.values.mapTo(mutableSetOf()) { it.connectionId }
+        state.connectionRequests.values.mapNotNullTo(referenced) { it.connectionId }
+        val oldest = connections.values.asSequence()
+            .filter { it.revoked && it.id !in referenced }
+            .minWithOrNull(compareBy<ConnectionRecord> { it.createdAt }.thenBy { it.id })
+            ?: fail(PolicyError.LIMIT_REACHED)
+        return connections - oldest.id
+    }
 
     private fun sessionExpiration(connection: ConnectionRecord, token: String, digest: String, now: Long): Long? {
         val key = connection.sessionSigningKey

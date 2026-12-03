@@ -4,16 +4,20 @@ import app.smallthings.email.feature.mcp.policy.CallerIdentity
 import app.smallthings.email.feature.mcp.policy.Capability
 import app.smallthings.email.feature.mcp.policy.ClaimedConnection
 import app.smallthings.email.feature.mcp.policy.ConnectionPolicy
+import app.smallthings.email.feature.mcp.policy.ConnectionRequestState
 import app.smallthings.email.feature.mcp.policy.McpPolicyEngine
 import app.smallthings.email.feature.mcp.policy.McpPolicyException
 import app.smallthings.email.feature.mcp.policy.OperationSpec
 import app.smallthings.email.feature.mcp.policy.OperationState
 import app.smallthings.email.feature.mcp.policy.PolicyError
+import app.smallthings.email.feature.mcp.policy.PolicyLimits
 import app.smallthings.email.feature.mcp.policy.PolicyRepository
 import app.smallthings.email.feature.mcp.policy.PolicyState
 import app.smallthings.email.feature.mcp.policy.PolicyStateCodec
 import app.smallthings.email.feature.mcp.policy.PolicyUpdate
 import app.smallthings.email.feature.mcp.protocol.McpJson
+import assertk.assertThat
+import assertk.assertions.isEqualTo
 import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -300,6 +304,83 @@ class BrokerWireAccessTest {
         assertEquals(OperationState.READY, fixture.policy.operationForLocalUi(fixture.submit(caller, current, "new")).state)
     }
 
+    @Test
+    fun `repeated revocation leaves room for a newly approved session after restart`() {
+        val limits = PolicyLimits(maxConnections = 1, maxConnectionRecords = 2)
+        val fixture = Fixture(limits)
+        val caller = fixture.caller(0)
+        val first = fixture.approve(caller)
+        val retired = fixture.connect(caller)
+        fixture.revoke(caller, first.revision)
+        fixture.now += 2 * limits.connectionRequestTtlMs
+        val second = fixture.approve(caller)
+        val proof = fixture.policy.requestConnection(caller, "Second session")
+        val recent = fixture.policy.claimConnection(caller, proof.requestId, proof.proof)
+        fixture.revoke(caller, second.revision)
+        fixture.restart()
+
+        val third = fixture.approve(caller)
+        val current = fixture.connect(caller)
+        fixture.restart()
+
+        assertThat(fixture.policy.connectionsForLocalUi().map { it.id }.toSet())
+            .isEqualTo(setOf(recent.connectionId, current.connectionId))
+        expectPolicy(PolicyError.ALREADY_CLAIMED) { fixture.policy.claimConnection(caller, proof.requestId, proof.proof) }
+        for (old in listOf(retired, recent)) {
+            expectPolicy(PolicyError.DENIED) { fixture.policy.authorizePrepare(caller, old.token, Capability.READ, setOf(ACCOUNT)) }
+        }
+        assertThat(fixture.brokers.history(caller))
+            .isEqualTo(BrokerWireHistory(issued = third.revision, revokedThrough = second.revision, approved = third.revision))
+        fixture.now += 2 * limits.connectionRequestTtlMs
+        val other = fixture.caller(1)
+        fixture.approve(other)
+        expectPolicy(PolicyError.LIMIT_REACHED) { fixture.connect(other) }
+        assertThat(fixture.policy.authorizePrepare(caller, current.token, Capability.READ, setOf(ACCOUNT)).connectionId)
+            .isEqualTo(current.connectionId)
+    }
+
+    @Test
+    fun `reclamation preserves operation history and retained proofs and commits with the claim`() {
+        val limits = PolicyLimits(maxConnections = 1, maxConnectionRecords = 2)
+        val fixture = Fixture(limits)
+        val caller = fixture.caller(0)
+        val first = fixture.approve(caller)
+        val owner = fixture.connect(caller)
+        val done = fixture.submit(caller, owner, "completed")
+        val completed = fixture.policy.startOperation(done, FINGERPRINT)
+        fixture.policy.withCommitPermit(completed, FINGERPRINT) { Unit }
+        fixture.policy.completeOperation(completed, "{}")
+        val interrupted = fixture.submit(caller, owner, "interrupted")
+        val running = fixture.policy.startOperation(interrupted, FINGERPRINT)
+        fixture.policy.withCommitPermit(running, FINGERPRINT) { Unit }
+        fixture.restart()
+        fixture.revoke(caller, first.revision)
+        fixture.now += 2 * limits.connectionRequestTtlMs
+        val second = fixture.approve(caller)
+        val recent = fixture.connect(caller)
+        fixture.revoke(caller, second.revision)
+        fixture.approve(caller)
+        expectPolicy(PolicyError.LIMIT_REACHED) { fixture.connect(caller) }
+
+        fixture.now += 2 * limits.connectionRequestTtlMs
+        val proof = fixture.policy.requestConnection(caller, "Replacement")
+        fixture.journal.failWrites = true
+        expectFailure<IOException> { fixture.policy.claimConnection(caller, proof.requestId, proof.proof) }
+        fixture.restart()
+        assertThat(fixture.policy.connectionRequestStatus(caller, proof.requestId, proof.proof))
+            .isEqualTo(ConnectionRequestState.APPROVED)
+        assertThat(fixture.policy.connectionsForLocalUi().filter { it.revoked }.map { it.id }.toSet())
+            .isEqualTo(setOf(owner.connectionId, recent.connectionId))
+
+        val replacement = fixture.policy.claimConnection(caller, proof.requestId, proof.proof)
+        fixture.restart()
+        assertThat(fixture.policy.connectionsForLocalUi().map { it.id }.toSet())
+            .isEqualTo(setOf(owner.connectionId, replacement.connectionId))
+        assertThat(fixture.policy.operationForLocalUi(done).resultJson).isEqualTo("{}")
+        assertThat(fixture.policy.unresolvedUnknownOperationsForLocalUi().single().id).isEqualTo(interrupted)
+        expectPolicy(PolicyError.OUTCOME_UNKNOWN) { fixture.submit(caller, replacement, "new-attempt") }
+    }
+
     private fun legacyRow(caller: CallerIdentity, revision: Long) = mapOf(
         "caller" to mapOf(
             "uid" to caller.uid, "package" to caller.packageName,
@@ -310,7 +391,7 @@ class BrokerWireAccessTest {
         "allowed" to true,
     )
 
-    private class Fixture {
+    private class Fixture(private val limits: PolicyLimits = PolicyLimits()) {
         var now = 1_000_000L
         val persistence = MemoryBrokers()
         val journal = MemoryPolicy()
@@ -323,7 +404,7 @@ class BrokerWireAccessTest {
         )
 
         private fun newPolicy() = McpPolicyEngine(
-            journal, { brokers.allowed(it) }, { now },
+            journal, { brokers.allowed(it) }, { now }, limits = limits,
             connectedAccountIds = { setOf(ACCOUNT) }, hasFullBrokerApproval = { brokers.hasFullAccess(it) },
         )
 
@@ -339,6 +420,8 @@ class BrokerWireAccessTest {
         fun request(caller: CallerIdentity) = brokers.request(caller, "Synthetic broker")
 
         fun issueConsent(caller: CallerIdentity) = brokers.issueConsent(caller, "Synthetic broker")
+
+        fun approve(caller: CallerIdentity) = issueConsent(caller).also { brokers.approve(it.nonce) }
 
         fun legacyAwareHistory(caller: CallerIdentity): BrokerWireHistory = policy.withBrokerRevocation {
             policy.legacyAwareHistory(brokers, caller)
