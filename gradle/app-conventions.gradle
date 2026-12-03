@@ -67,10 +67,14 @@ dependencies {
     implementation platform(libs.kotlin.bom)
     implementation platform(libs.koin.bom)
     implementation platform(libs.tb.mobile.components.bom)
-    implementation libs.bundles.shared.android.app
-    implementation libs.bundles.shared.tmc.components
-    testImplementation libs.bundles.shared.android.app.test
-    testImplementation libs.bundles.shared.tmc.components.test
+    implementation libs.androidx.core.splashscreen
+    implementation libs.tb.mobile.components.core.outcome
+    implementation libs.tb.mobile.components.core.logging.core
+    testImplementation libs.assertk
+    testImplementation libs.koin.test
+    testImplementation libs.kotlin.test
+    testImplementation libs.kotlin.test.junit
+    testImplementation libs.tb.mobile.components.core.logging.testing
 }
 
 tasks.register('testsOnCi') {
