@@ -92,6 +92,7 @@ internal class HomeFolderMenu(private val anchor: View, private val viewModel: D
         chooser.show(DropdownContent<String?>(context.getString(R.string.choose_folder_title), state.selectedFolderId,
             options.keys.toList()) { id -> options[id]?.let(::folderLabel).orEmpty() },
             NativeDropdownChoicePresentation(minimumWidthDp = 280, optionContent = ::optionContent, footer = footer),
+            onTerminal = ::clearChoices,
         ) { id ->
             val current = viewModel.state.value
             if (current.selectedAccountId == source) {
@@ -135,6 +136,10 @@ internal class HomeFolderMenu(private val anchor: View, private val viewModel: D
         chooser.close()
         commands?.close()
         commands = null
+        clearChoices()
+    }
+
+    private fun clearChoices() {
         snapshot = null
         options = emptyMap()
     }

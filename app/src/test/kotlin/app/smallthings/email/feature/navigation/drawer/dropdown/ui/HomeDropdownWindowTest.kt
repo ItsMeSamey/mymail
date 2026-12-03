@@ -15,6 +15,14 @@ import assertk.assertions.isEqualTo
 import assertk.assertions.isTrue
 import assertk.assertions.isFalse
 import assertk.assertions.isSameAs
+import app.smallthings.email.feature.account.UnifiedAccountId
+import app.smallthings.email.feature.mail.folder.FolderRole
+import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.UnifiedDisplayAccount
+import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.UnifiedDisplayFolder
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.account.avatar.Avatar
 import app.smallthings.email.feature.account.avatar.ui.NativeAvatarView
@@ -39,6 +47,81 @@ import smallthingz.ui.components.NativeDropdown
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @LooperMode(LooperMode.Mode.PAUSED)
 class HomeDropdownWindowTest {
+    @Test fun folderChoicesReleaseTheirIndexOnDismissAndFailedAdmission() {
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java)
+        val previousPause = ShadowChoreographer.isPaused()
+        val previousDelay = ShadowChoreographer.getFrameDelay()
+        val looper = shadowOf(Looper.getMainLooper())
+        fun await(ready: () -> Boolean) {
+            repeat(100) {
+                if (ready()) return
+                looper.idleFor(Duration.ofMillis(16))
+            }
+            assertThat(ready()).isTrue()
+        }
+        try {
+            ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+            ShadowChoreographer.setPaused(false)
+            val activity = controller.get().apply { setTheme(R.style.Theme_Email_Light) }
+            controller.create()
+            val anchor = View(activity)
+            activity.setContentView(FrameLayout(activity).apply {
+                addView(anchor, FrameLayout.LayoutParams(48, 48, Gravity.TOP or Gravity.START).apply { topMargin = 16 })
+            })
+            controller.start().postCreate(null).resume().postResume().visible()
+            await { anchor.isAttachedToWindow && anchor.width > 0 }
+            controller.windowFocusChanged(true)
+            ShadowChoreographer.setPaused(true)
+
+            val inbox = UnifiedDisplayFolder(FolderRole.INBOX, 0, 0)
+            val archive = UnifiedDisplayFolder(FolderRole.ARCHIVE, 0, 0)
+            val account = MailDisplayAccount(AccountIdFactory.create(), "Personal", "test@example.invalid", 0,
+                hasAutoExpandFolder = false, unreadMessageCount = 0, starredMessageCount = 0, hasError = false)
+            val state = DrawerContract.State(accounts = persistentListOf(UnifiedDisplayAccount(0, 0, false), account),
+                selectedAccountId = UnifiedAccountId, folders = persistentListOf(inbox, archive), selectedFolderId = inbox.folderId)
+            val model = mock<DrawerViewModel>()
+            whenever(model.state).thenReturn(MutableStateFlow(state))
+            val host = activity.findViewById<FrameLayout>(android.R.id.content)
+            HomeFolderMenu(anchor, model).use { menu ->
+                val field = HomeFolderMenu::class.java.getDeclaredField("options").apply { isAccessible = true }
+                fun optionCount() = (field.get(menu) as Map<*, *>).size
+                fun overlay() = host.getChildAt(1) as ViewGroup
+                fun open() {
+                    menu.show()
+                    await { menu.isShowing && overlay().getChildAt(2).let { it.isFocusable && it.width > 0 } }
+                    assertThat(optionCount()).isEqualTo(2)
+                }
+                open()
+                activity.onBackPressedDispatcher.onBackPressed()
+                await { !menu.isShowing }
+                assertThat(optionCount()).isEqualTo(0)
+
+                anchor.visibility = View.GONE
+                menu.show()
+                assertThat(menu.isShowing).isFalse()
+                assertThat(optionCount()).isEqualTo(0)
+                anchor.visibility = View.VISIBLE
+
+                open()
+                assertThat(overlay().dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN))).isTrue()
+                assertThat(overlay().dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_DOWN))).isTrue()
+                activity.onBackPressedDispatcher.onBackPressed()
+                await { !menu.isShowing }
+                verify(model).event(DrawerContract.Event.OnFolderClick(archive))
+                assertThat(optionCount()).isEqualTo(0)
+
+                open()
+                assertThat(overlay().getChildAt(2).performClick()).isTrue()
+                verify(model).event(DrawerContract.Event.OnManageFoldersClick(account.id, UnifiedAccountId))
+                assertThat(optionCount()).isEqualTo(0)
+            }
+        } finally {
+            controller.close()
+            ShadowChoreographer.setPaused(previousPause)
+            ShadowChoreographer.setFrameDelay(previousDelay)
+        }
+    }
+
     @Test fun accountChoiceCommitsOnBackAndOutsideTapWhileFooterDiscardsIt() {
         val controller = Robolectric.buildActivity(FragmentActivity::class.java)
         val previousPause = ShadowChoreographer.isPaused()

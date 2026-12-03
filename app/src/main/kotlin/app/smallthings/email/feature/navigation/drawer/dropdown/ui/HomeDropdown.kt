@@ -29,18 +29,32 @@ internal class HomeDropdown(private val anchor: View) : AutoCloseable {
     private var dropdown: NativeAnchoredDropdown? = null
     val isShowing: Boolean get() = dropdown?.isShowing == true
 
-    fun <T> show(content: DropdownContent<T>, presentation: NativeDropdownChoicePresentation<T>, onSelected: (T) -> Unit) {
+    fun <T> show(
+        content: DropdownContent<T>,
+        presentation: NativeDropdownChoicePresentation<T>,
+        onTerminal: () -> Unit = {},
+        onSelected: (T) -> Unit,
+    ) {
         close()
-        if (!admitsInput()) return
-        val host = anchor.rootView.findViewById<FrameLayout>(android.R.id.content) ?: return
+        val host = anchor.rootView.findViewById<FrameLayout>(android.R.id.content)
+        if (host == null || !admitsInput()) {
+            onTerminal()
+            return
+        }
         val context = anchor.context
         val control = NativeAnchoredDropdown.forChoiceAnchor(context, host,
             ControlTheme.resolve(context, context.reverbUiEnvironment().darkTheme))
         dropdown = control
-        val opened = control.openChoices(anchor, content, presentation, onTerminal = {
-            if (dropdown === control) dropdown = null
-        }) { if (dropdown === control && admitsInput()) onSelected(it) }
-        if (!opened && dropdown === control) dropdown = null
+        fun retire() {
+            if (dropdown === control) {
+                dropdown = null
+                onTerminal()
+            }
+        }
+        val opened = control.openChoices(anchor, content, presentation, onTerminal = ::retire) {
+            if (dropdown === control && admitsInput()) onSelected(it)
+        }
+        if (!opened) retire()
     }
 
     fun admitsInput(): Boolean = anchor.isAttachedToWindow && anchor.isShown && anchor.hasWindowFocus() &&
