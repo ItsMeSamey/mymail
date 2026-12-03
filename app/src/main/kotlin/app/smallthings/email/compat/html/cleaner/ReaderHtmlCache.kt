@@ -142,10 +142,10 @@ class ReaderHtmlCache internal constructor(
         selectedProjection = StoredProjection(entry.key, owner, style, result, retained)
     }
 
-    /** UI scheduling hint only. The worker still validates the exact result, appearance and viewport. */
+    /** Defer a previously committed table until selected. The worker checks RAM, disk, source and viewport. */
     @Synchronized internal fun hasCommittedWire(owner: ProjectionOwner, source: String): Boolean {
         val stored = selectedProjection ?: return false
-        return stored.wire != null && stored.owner == owner && owner.epoch == projectionEpoch &&
+        return stored.hadCommittedWire && stored.owner == owner && owner.epoch == projectionEpoch &&
             selectedEntry(owner, source)?.key == stored.key
     }
 

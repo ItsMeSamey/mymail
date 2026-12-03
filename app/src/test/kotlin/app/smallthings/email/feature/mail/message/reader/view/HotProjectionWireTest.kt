@@ -13,7 +13,11 @@ import org.smallthingz.blitz.EmailHtmlView.LayoutWire
 import smallthingz.ui.components.NativeColorScheme
 
 class HotProjectionWireTest {
-    @Test fun freshSelectionRestoresTheExactWindowedLayoutAfterRetiringOnlyItsRamWire() {
+    @Test fun freshSelectionRestoresTheExactWindowedLayoutAfterRetiringOnlyItsRamWire() = exercise(false)
+
+    @Test fun premeasuredSelectedPaneCanRestoreAPersistedWireThatNeverFitRam() = exercise(true)
+
+    private fun exercise(pressure: Boolean) {
         val dir = Files.createTempDirectory("hot-windowed-projection").toFile()
         val disk = RenderedMessageCache
         val cache = ReaderHtmlCache.shared
@@ -42,6 +46,18 @@ class HotProjectionWireTest {
             // Genuine compact output of the pinned renderer for exactly this document and geometry.
             val packed = Base64.getDecoder().decode(GOLDEN_WIRE)
             val original = checkNotNull(LayoutWire.importRecord(packed, ByteArray(32), 1080, 2390, 2.625f, 1f, false))
+            if (pressure) {
+                // Leave room for the real projected HTML and less than one authentic wire.
+                val chars = ((2L * 1024 * 1024 - 2L * canonical.length - 2L * source.length -
+                    original.retainedBytes() / 2) / 8).toInt()
+                val filler = "x".repeat(chars)
+                val display = HtmlDisplayPolicy("<meta name=reader>", null, listOf("mail"))
+                for (i in 1..4) {
+                    val other = checkNotNull(cache.message(owner.account, owner.folder, i.toLong(), "filler-$i"))
+                    cache.render(other, filler, display, false) { filler }
+                }
+            }
+            assertThat(cache.hasCommittedWire(owner, canonical)).isFalse()
             first.rememberSelected(owner, original, cache.currentWireEpoch(), 1f)
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
             // Observe the ordinary atomic update independently of the selected consumer's read count.
@@ -53,21 +69,34 @@ class HotProjectionWireTest {
                 check(System.nanoTime() < deadline)
                 Thread.sleep(5)
             }
+            if (pressure) assertThat(first.previousWire(cache.currentWireEpoch(), owner)).isNull()
             cache.retireSelectedWire()
             val epoch = cache.currentWireEpoch()
             val fresh = selection()
             assertThat(fresh.compactSource()).isEqualTo(source)
             assertThat(fresh.previousWire(epoch, owner)).isNull()
+            assertThat(cache.hasCommittedWire(owner.copy(account = "other"), canonical)).isFalse()
+            assertThat(cache.hasCommittedWire(owner, String(canonical.toCharArray()))).isFalse()
             clearInvocations(files)
+            // This is the sole UI scheduling predicate in displayMessageViewContainer().
+            assertThat(cache.hasCommittedWire(owner, canonical)).isTrue()
+            verifyNoInteractions(files)
             assertThat(fresh.portableWire(epoch, owner.copy(uid = "different"), 1080, 2390, 2.625f, 1f)).isNull()
             verify(files, never()).readWire(any(), any())
             val restored = checkNotNull(fresh.portableWire(epoch, owner, 1080, 2390, 2.625f, 1f))
             verify(files, times(1)).readWire(any(), any())
             assertThat(restored.exportRecord(ByteArray(32), 1f)?.contentEquals(packed)).isEqualTo(true)
             fresh.rememberSelected(owner, restored, epoch, 1f)
-            assertThat(fresh.previousWire(epoch, owner)).isSameInstanceAs(restored)
+            if (pressure) {
+                assertThat(fresh.previousWire(epoch, owner)).isNull()
+            } else {
+                assertThat(fresh.previousWire(epoch, owner)).isSameInstanceAs(restored)
+            }
             verify(files, times(1)).readWire(any(), any())
             assertThat(firstSize.readBytes().contentEquals(bytes)).isTrue()
+            assertThat(fresh.portableWire(epoch, owner, 810, 2390, 2.625f, 1f)).isNull()
+            assertThat(firstSize.delete()).isTrue()
+            assertThat(fresh.portableWire(epoch, owner, 1080, 2390, 2.625f, 1f)).isNull()
             files.trim(0)
             assertThat(fresh.portableWire(epoch, owner, 1080, 2390, 2.625f, 1f)).isNull()
             cache.clear()
