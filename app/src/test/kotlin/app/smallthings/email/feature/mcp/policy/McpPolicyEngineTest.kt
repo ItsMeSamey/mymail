@@ -1,5 +1,7 @@
 package app.smallthings.email.feature.mcp.policy
 
+import assertk.assertThat
+import assertk.assertions.isSameInstanceAs
 import java.io.IOException
 import java.math.BigDecimal
 import java.util.concurrent.CountDownLatch
@@ -449,6 +451,80 @@ class McpPolicyEngineTest {
         expect(PolicyError.DENIED) { fixture.engine.operationStatus(fixture.caller, two.token, first.id) }
         val second = fixture.submit(two, "same-client-key")
         assertFalse(first.id == second.id)
+    }
+
+    @Test
+    fun `unchanged reads reuse the bounds admitted for the current journal instance`() {
+        val fixture = Fixture()
+        val connection = fixture.connect()
+        val submitted = fixture.submit(connection, "history")
+        fixture.engine.denyOperationLocally(submitted.id, FINGERPRINT)
+        val template = fixture.repository.state.operations.getValue(submitted.id)
+        var historyAccountVisits = 0
+        val accounts = object : AbstractSet<String>() {
+            override val size = template.requestedAccountIds.size
+            override fun iterator(): Iterator<String> {
+                historyAccountVisits++
+                return template.requestedAccountIds.iterator()
+            }
+        }
+        val history = (1..24).associate { index ->
+            val id = index.toString(16).padStart(64, '0')
+            id to template.copy(id = id, clientOperationId = "history-$index", requestedAccountIds = accounts)
+        }
+        val initial = fixture.repository.state.copy(operations = history)
+        val repository = MemoryRepository(initial)
+        val engine = McpPolicyEngine(repository, { true }, clock = { fixture.now })
+
+        assertTrue(historyAccountVisits > 0)
+        assertThat(repository.state).isSameInstanceAs(initial)
+        historyAccountVisits = 0
+        repeat(3) { engine.globalPolicyForLocalUi() }
+        assertEquals(0, historyAccountVisits)
+        assertThat(repository.state).isSameInstanceAs(initial)
+
+        repository.state = initial.copy()
+        engine.globalPolicyForLocalUi()
+        assertTrue(historyAccountVisits > 0)
+        historyAccountVisits = 0
+        repository.failWhen = { true }
+        expectException<IOException> { engine.globalPolicyForLocalUi() }
+        repository.failWhen = null
+        engine.globalPolicyForLocalUi()
+        assertTrue(historyAccountVisits > 0)
+    }
+
+    @Test
+    fun `unchanged reads still persist clock driven expiry and prune requests`() {
+        val fixture = Fixture()
+        val connection = fixture.connect()
+        val request = fixture.engine.requestConnection(fixture.caller, "Waiting")
+        val pending = fixture.submit(connection, "waiting")
+        val read = fixture.engine.submit(
+            fixture.grant(connection, Capability.READ), "read", OperationSpec(COMMAND, FINGERPRINT, "Read"),
+        )
+        val permit = fixture.engine.startOperation(read.id, FINGERPRINT)
+        fixture.engine.withCommitPermit(permit, FINGERPRINT) { Unit }
+        fixture.engine.completeOperation(permit, "{}")
+
+        val beforeExpiry = fixture.repository.state
+        fixture.engine.globalPolicyForLocalUi()
+        assertThat(fixture.repository.state).isSameInstanceAs(beforeExpiry)
+        fixture.now += fixture.limits.operationTtlMs
+        fixture.repository.failWhen = { it.operations.getValue(pending.id).state == OperationState.EXPIRED }
+        expectException<IOException> { fixture.engine.globalPolicyForLocalUi() }
+        assertThat(fixture.repository.state).isSameInstanceAs(beforeExpiry)
+        fixture.repository.failWhen = null
+        fixture.engine.globalPolicyForLocalUi()
+        val expired = fixture.repository.state
+        assertEquals(OperationState.EXPIRED, expired.operations.getValue(pending.id).state)
+        assertEquals("result_expired", expired.operations.getValue(read.id).errorCode)
+        assertNull(expired.operations.getValue(read.id).resultJson)
+        assertEquals(ConnectionRequestState.EXPIRED, expired.connectionRequests.getValue(request.requestId).state)
+        fixture.now += fixture.limits.connectionRequestTtlMs
+        fixture.engine.globalPolicyForLocalUi()
+        assertTrue(fixture.repository.state.connectionRequests.isEmpty())
+        assertEquals(2, fixture.repository.state.operations.size)
     }
 
     @Test
@@ -997,9 +1073,7 @@ class McpPolicyEngineTest {
             engine.submit(grant(connection, Capability.SEND), key, spec())
     }
 
-    private class MemoryRepository : PolicyRepository {
-        var state = PolicyState()
-            private set
+    private class MemoryRepository(var state: PolicyState = PolicyState()) : PolicyRepository {
         var failWhen: ((PolicyState) -> Boolean)? = null
 
         fun reload() {

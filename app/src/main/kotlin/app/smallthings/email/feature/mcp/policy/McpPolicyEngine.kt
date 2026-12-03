@@ -42,14 +42,14 @@ class McpPolicyEngine(
         require(limits.maxPendingOperations > 0 && limits.maxStoredOperations > 0)
         require(limits.maxCommandBytes in 1..65_536 && limits.maxResultBytes in 1..16_384)
         transaction { state ->
-            val recovered = state.operations.mapValues { (_, operation) ->
+            val recovered = state.operations.updateRecords { operation ->
                 if (operation.state == OperationState.STARTED) {
                     operation.copy(state = OperationState.UNKNOWN, errorCode = "outcome_unknown", dispatchNonce = null, canonicalCommand = null)
                 } else {
                     operation
                 }
             }
-            PolicyUpdate(state.copy(operations = recovered), Unit)
+            PolicyUpdate(if (recovered === state.operations) state else state.copy(operations = recovered), Unit)
         }
     }
 
@@ -956,16 +956,15 @@ class McpPolicyEngine(
 
     private fun cleanup(state: PolicyState): PolicyState {
         val now = clock()
-        val requests = state.connectionRequests
-            .filterValues { it.expiresAt > now - limits.connectionRequestTtlMs }
-            .mapValues { (_, request) ->
-                if (request.expiresAt <= now && request.state in openConnectionRequests) {
+        val requests = state.connectionRequests.updateRecords { request ->
+            when {
+                request.expiresAt <= now - limits.connectionRequestTtlMs -> null
+                request.expiresAt <= now && request.state in openConnectionRequests ->
                     request.copy(state = ConnectionRequestState.EXPIRED, approvedPolicy = null)
-                } else {
-                    request
-                }
+                else -> request
             }
-        val operations = state.operations.mapValues { (_, operation) ->
+        }
+        val operations = state.operations.updateRecords { operation ->
             when {
                 operation.expiresAt <= now && operation.state in waitingOperations -> operation.copy(
                     state = OperationState.EXPIRED, canonicalCommand = null, summary = "", errorCode = "expired",
@@ -977,9 +976,21 @@ class McpPolicyEngine(
                 else -> operation
             }
         }
+        if (requests === state.connectionRequests && operations === state.operations) return state
         return state.copy(connectionRequests = requests, operations = operations)
     }
 
+    /** Copy a journal map only when a record changes or expires. A null result removes the record. */
+    private inline fun <T : Any> Map<String, T>.updateRecords(update: (T) -> T?): Map<String, T> {
+        var changed: MutableMap<String, T>? = null
+        for ((id, record) in this) {
+            val next = update(record)
+            if (next === record) continue
+            val copy = changed ?: toMutableMap().also { changed = it }
+            if (next == null) copy.remove(id) else copy[id] = next
+        }
+        return changed ?: this
+    }
 
     private fun boundState(state: PolicyState): PolicyState {
         var operations = state.operations
@@ -998,18 +1009,18 @@ class McpPolicyEngine(
             operations = operations + (operation.id to operation.copy(resultJson = null, errorCode = "result_expired"))
         }
         if (retained > limits.maxRetainedPayloadBytes) fail(PolicyError.LIMIT_REACHED)
-        var bounded = state.copy(operations = operations)
-        if (PolicyStateCodec.estimatedEncodedBytes(bounded) > PolicyStateCodec.MAX_PAYLOAD_BYTES) {
-            // Drop output contents only. Never forget an executed key or replay a successful operation.
-            operations = operations.mapValues { (_, operation) ->
-                if (operation.state == OperationState.SUCCEEDED && operation.resultJson != null) {
-                    operation.copy(resultJson = null, errorCode = "result_expired")
-                } else {
-                    operation
-                }
+        var bounded = if (operations === state.operations) state else state.copy(operations = operations)
+        if (PolicyStateCodec.estimatedEncodedBytes(bounded) <= PolicyStateCodec.MAX_PAYLOAD_BYTES) return bounded
+        // Drop output contents only. Never forget an executed key or replay a successful operation.
+        operations = operations.updateRecords { operation ->
+            if (operation.state == OperationState.SUCCEEDED && operation.resultJson != null) {
+                operation.copy(resultJson = null, errorCode = "result_expired")
+            } else {
+                operation
             }
-            bounded = state.copy(operations = operations)
         }
+        if (operations === bounded.operations) fail(PolicyError.LIMIT_REACHED)
+        bounded = state.copy(operations = operations)
         if (PolicyStateCodec.estimatedEncodedBytes(bounded) > PolicyStateCodec.MAX_PAYLOAD_BYTES) {
             fail(PolicyError.LIMIT_REACHED)
         }
@@ -1021,9 +1032,12 @@ class McpPolicyEngine(
         try {
             val result = repository.transact { state ->
                 val update = change(cleanup(state))
-                val bounded = boundState(update.state)
-                next = bounded
-                PolicyUpdate(bounded, update.value)
+                // Expiry and the caller's policy checks still run on every access.
+                val bounded = if (update.state === state && state === committedState) state else boundState(update.state)
+                // AtomicPolicyRepository keeps its original instance when an update is structurally equal.
+                val persisted = if (bounded == state) state else bounded
+                next = persisted
+                PolicyUpdate(persisted, update.value)
             }
             committedState = next
             result
