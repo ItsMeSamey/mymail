@@ -22,6 +22,7 @@ import android.content.res.Configuration
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Bundle
+import java.lang.ref.WeakReference
 import java.util.UUID
 import java.util.WeakHashMap
 import android.os.Parcelable
@@ -304,6 +305,8 @@ class MessageViewFragment :
         androidx.lifecycle.ViewModelProvider(requireActivity())[ReaderColorChoices::class.java]
     }
     private val colorMenuOwners = WeakHashMap<MenuItem, MessageContainerView>()
+    // The current menu preparation or outstanding refresh. Older item bindings only authorize dispatch.
+    private var preparedColorOwner: WeakReference<MessageContainerView>? = null
     private class AttachmentMenuAction(val menu: Menu, val item: MenuItem, val owner: MessageViewInfo)
 
     private var attachmentMenuAction: AttachmentMenuAction? = null
@@ -315,6 +318,8 @@ class MessageViewFragment :
             item.setOnMenuItemClickListener { changeMessageColors(it) }
         }
         item.isVisible = body != null && colorMenuOwners[item] === body
+        val visibleOwner = body.takeIf { item.isVisible }
+        if (preparedColorOwner?.get() !== visibleOwner) preparedColorOwner = visibleOwner?.let(::WeakReference)
         item.setTitle(if (body?.originalColors == true) R.string.reader_match_app_theme else R.string.reader_show_original_colors)
     }
 
@@ -1433,6 +1438,7 @@ class MessageViewFragment :
         retireReaderActionMenu()
         presentedReaderActionMode = null
         colorMenuOwners.clear()
+        preparedColorOwner = null
         retireAttachmentPresentation()
         (parentFragment as? MessageViewContainerFragment)?.retireSwipeDocumentFallback(messageReference, this)
         retireSwipeDocument()
@@ -1511,7 +1517,10 @@ class MessageViewFragment :
             drawnGeneration = ReaderHtmlCache.shared.currentGeneration()
             drawnRow = parent?.currentReaderRow(messageReference)
             val colorOwner = messageTopView.colorMenuOwner()
-            if (isActive && colorOwner != null && colorMenuOwners.values.none { it === colorOwner }) invalidateMenu()
+            if (isActive && colorOwner != null && preparedColorOwner?.get() !== colorOwner) {
+                preparedColorOwner = WeakReference(colorOwner)
+                invalidateMenu()
+            }
             if (isResumed && isActive) parent?.prepareNextInFolder(messageReference)
         }
         trace?.mark("selected-account-start")

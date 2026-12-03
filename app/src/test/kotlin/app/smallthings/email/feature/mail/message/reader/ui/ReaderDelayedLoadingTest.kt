@@ -4014,6 +4014,77 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         assertTrue(top.originalColors)
     }
 
+    class ForwardColorMenuHost : Host() {
+        var refreshToolbar: (() -> Unit)? = null
+        override fun invalidateMenu() {
+            val refresh = refreshToolbar
+            if (refresh == null) super.invalidateMenu() else refresh()
+        }
+    }
+
+    class ColorToolbarActivity : androidx.appcompat.app.AppCompatActivity() {
+        lateinit var toolbar: androidx.appcompat.widget.Toolbar
+        override fun onCreate(savedInstanceState: Bundle?) {
+            setTheme(androidx.appcompat.R.style.Theme_AppCompat_Light_NoActionBar)
+            super.onCreate(savedInstanceState)
+            toolbar = androidx.appcompat.widget.Toolbar(this)
+            setContentView(toolbar)
+            setSupportActionBar(toolbar)
+        }
+    }
+
+    @Test
+    fun colorRedrawRestoresCommandAfterAppCompatRecreatesItemDuringLoad() =
+        exercise(focusWindow = true, activityClass = ForwardColorMenuHost::class.java) {
+            startReader()
+            callbacks.onMessageDataLoadFinished(localMessage)
+            callbacks.onMessageViewInfoLoadFinished(decodedBody())
+            captureCompletion(currentBodyRenderer(), "<p>Body</p>").onFinished(null)
+            ReflectionHelpers.setField(reader, "isActive", true)
+            val forward = host as ForwardColorMenuHost
+            Robolectric.buildActivity(ColorToolbarActivity::class.java).setup().visible().use { toolbarController ->
+                val activity = toolbarController.get()
+                val menu = activity.toolbar.menu
+                var requests = 0
+                forward.refreshToolbar = { requests++; activity.invalidateMenu() }
+                try {
+                    activity.addMenuProvider(object : androidx.core.view.MenuProvider {
+                        override fun onCreateMenu(menu: Menu, inflater: android.view.MenuInflater) {
+                            menu.add(Menu.NONE, R.id.toggle_message_colors, Menu.NONE, R.string.reader_show_original_colors)
+                        }
+                        override fun onPrepareMenu(menu: Menu) {
+                            ReflectionHelpers.callInstanceMethod<Unit>(reader, "prepareColorMenu",
+                                ReflectionHelpers.ClassParameter.from(Menu::class.java, menu))
+                        }
+                        override fun onMenuItemSelected(item: MenuItem) = false
+                    })
+                    advance(100)
+                    val old = checkNotNull(menu.findItem(R.id.toggle_message_colors))
+                    assertTrue(old.isVisible)
+                    assertTrue(menu.performIdentifierAction(old.itemId, 0))
+                    advance(100)
+                    val pending = checkNotNull(menu.findItem(old.itemId))
+                    assertFalse(old === pending)
+                    assertFalse(pending.isVisible)
+                    val next = argumentCaptor<org.smallthingz.blitz.MessageBodyView.RenderListener>()
+                    verify(currentBodyRenderer(), times(2)).display(eq("<p>Body</p>"), anyOrNull(), any(), any(), next.capture())
+                    next.lastValue.onFinished(null)
+                    checkNotNull(top.onBodyDrawn).invoke()
+                    val afterDraw = requests
+                    checkNotNull(top.onBodyDrawn).invoke()
+                    assertEquals(afterDraw, requests)
+                    advance(100)
+                    val fresh = checkNotNull(menu.findItem(old.itemId))
+                    assertTrue(fresh.isVisible)
+                    assertEquals(host.getString(R.string.reader_match_app_theme), fresh.title.toString())
+                    assertTrue(menu.performIdentifierAction(fresh.itemId, 0))
+                    assertFalse(top.originalColors)
+                } finally {
+                    forward.refreshToolbar = null
+                }
+            }
+        }
+
     @Test
     fun readerHeaderOnlyWritesChangedSubjectText() = exercise {
         val header = top.findViewById<MessageHeader>(R.id.header_container)
