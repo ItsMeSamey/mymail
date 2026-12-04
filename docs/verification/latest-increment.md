@@ -1,6 +1,18 @@
 # Current verification increment
 
-## Installed checkpoint bb3e7c21
+## Installed checkpoint 62fcf3ee
+
+CM installed the signed ARM64 build of `62fcf3ee` over `bb3e7c21`. The installed SHA-256 is `2e718384141adbd28a60ff3cfba6e387739455f8585cb7326b3b156c23fd7b4b`. The enrolled certificate, UID 10842, checked data metadata and OS grants matched. Personal Mail remained closed, and CM retained the signed bb3e APK for rollback. The receipt is `accepted-build-delivery/integrated-62fcf3eee5b8/cm-operator-closure.json`.
+
+Setup and the server form share Latvian and Norwegian Bokmål strings for the password field and both visibility actions. Stock returned English in Android configuration tests for lv, nb and nb-NO. The six focused app checks passed on this exact release tree, including all three configurations, the mounted Arabic setup screen and two reader compatibility checks. Both optimized resource tables retain the 53 supported locales and resolve all 265 expected setup labels. In each APK nb-NO inherits the generic Bokmål strings.
+
+The renderer shares parsed legacy-table declarations within a single document, retaining up to 1 KiB of key text. All four stock Android libraries reproduced byte for byte before the paired builds. The native suite passed 19 cases, and 102 wire comparisons and 54 recovery requests matched. Earlier resident Linux trials reduced small-class allocation from 394,144 to 379,712 bytes per Exa render and from 178,336 to 173,728 for Vercel. Resident Vercel CPU medians fell in both runs. The second fresh-process Vercel series instead rose from 1,410.4 to 1,538.5 µs. Physical Android first-glyph and end-to-end latency remain open.
+
+With the other bb3e inputs fixed, the renderer added 544 packed bytes on ARM64 and 3,192 on universal. This release also changes localized resources. Its optimized ARM64 and universal sizes are 8,773,762 and 13,998,299 bytes. The release evidence is under `adversarial-dec03/retail-setup-back-d51c/`.
+
+The private predictive Back candidate for Settings reproduced an AppCompat child-ownership exception on restored filter collapse and failed an intermediate General Settings search transition. Further tests are pending. The portable native chart and Reverb experiments also remain separate from installed Mail.
+
+## Earlier checkpoint bb3e7c21
 
 CM installed the signed ARM64 build of `bb3e7c21` over `ead1bc67`. The installed SHA-256 is `9d061d9f40f4e401624e8651445fbdff880d7c6b8279603f75bc4686b4bbd3a1`. The in-place update retained UID 10842, the enrolled certificate, checked app-data metadata and OS grants. Personal Mail remained closed, and CM retained the prior signed APK for rollback. The receipt is `accepted-build-delivery/integrated-bb3e7c216826/cm-operator-closure.json`.
 
