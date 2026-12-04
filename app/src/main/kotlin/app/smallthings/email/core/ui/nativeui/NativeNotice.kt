@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -41,6 +42,7 @@ import smallthingz.ui.components.NativeSurface
 import smallthingz.ui.components.NativeSurfaceStyle
 import smallthingz.ui.components.NativeText
 import smallthingz.ui.components.NativeTextStyle
+import smallthingz.ui.interaction.view.isNativeClickActivationKey
 import smallthingz.ui.text.NativeTypographyRole
 
 /**
@@ -330,10 +332,57 @@ class NativeNoticeHost internal constructor(
         this.text = text
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
     }
-    private val action = NativeMaterialButtonView(
+    private val action = object : NativeMaterialButtonView(
         context, environment.appearance.buttons.text, environment.textDensity, environment.fontResolver,
         onClick = { if (acceptsNativeInput) performAction?.invoke() },
-    ).apply { filterTouchesWhenObscured = true }
+    ) {
+        private val heldKeys = mutableSetOf<Int>()
+        init { filterTouchesWhenObscured = true }
+
+        override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+            val handled = super.onKeyDown(keyCode, event)
+            if (handled && isFocused && isNativeClickActivationKey(keyCode) && heldKeys.add(keyCode)) {
+                pause?.invoke(HELD_KEY, true)
+            }
+            return handled
+        }
+
+        override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+            if (isFocused && !event.isCanceled) {
+                when (keyCode) {
+                    KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> pause?.invoke(NAVIGATION_FOCUS, true)
+                }
+            }
+            val handled = super.onKeyUp(keyCode, event)
+            if (heldKeys.remove(keyCode) && heldKeys.isEmpty()) pause?.invoke(HELD_KEY, false)
+            return handled
+        }
+
+        private fun releaseHeldKeys() {
+            if (heldKeys.isEmpty()) return
+            heldKeys.clear()
+            pause?.invoke(HELD_KEY, false)
+        }
+
+        override fun onFocusChanged(focused: Boolean, direction: Int, rect: Rect?) {
+            super.onFocusChanged(focused, direction, rect)
+            if (!focused) releaseHeldKeys()
+            // Ordinary directional traversal supplies the previous control's bounds.
+            // Android may assign initial focus without any keyboard input.
+            pause?.invoke(NAVIGATION_FOCUS, focused && rect != null)
+        }
+
+        override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+            super.onWindowFocusChanged(hasWindowFocus)
+            if (!hasWindowFocus && heldKeys.isNotEmpty()) cancelPendingInputEvents()
+        }
+
+        override fun onCancelPendingInputEvents() {
+            super.onCancelPendingInputEvents()
+            releaseHeldKeys()
+        }
+    }
     private val actionTarget = NativeButtonTouchTarget(action)
     private val row = NoticeRow(context, label, actionTarget)
     private var actionLabel: String? = null
@@ -602,7 +651,13 @@ class NativeNoticeHost internal constructor(
     }
 
     private fun dp(value: Float) = (value * resources.displayMetrics.density).roundToInt()
-    private companion object { const val TOUCH = 1; const val ACCESSIBILITY = 2; const val WINDOW = 4 }
+    private companion object {
+        const val TOUCH = 1
+        const val ACCESSIBILITY = 2
+        const val WINDOW = 4
+        const val HELD_KEY = 8
+        const val NAVIGATION_FOCUS = 16
+    }
 }
 
 /** Stack the action when a long label or large font would squeeze the message. */

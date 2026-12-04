@@ -85,12 +85,20 @@ run_phase() {
 run_phase resources 2450 resources-runtime.json \
     :app:processFossDeliveryResources :app:compileFossDeliveryKotlin :app:compileFossDeliveryJavaWithJavac
 run_phase shrink 2500 shrink-runtime.json \
-    :app:minifyFossDeliveryWithR8 :app:l8DexDesugarLibFossDelivery :app:compileFossDeliveryArtProfile :app:lintVitalFossDelivery
+    :app:minifyFossDeliveryWithR8 :app:l8DexDesugarLibFossDelivery :app:compileFossDeliveryArtProfile
 phase=runtime-inventory
 cmp "$receipt/resources-runtime.json" "$receipt/shrink-runtime.json"
+phase=shrink-mapping
+sha256sum app/build/outputs/mapping/fossDelivery/mapping.txt > "$receipt/r8-mapping.sha256"
+run_phase lint 1800 lint-runtime.json :app:lintVitalFossDelivery
+phase=verify-lint
+cmp "$receipt/shrink-runtime.json" "$receipt/lint-runtime.json"
+sha256sum --check "$receipt/r8-mapping.sha256"
 run_phase package 1700 runtime.json :app:assembleFossDelivery
 phase=runtime-inventory
-cmp "$receipt/shrink-runtime.json" "$receipt/runtime.json"
+cmp "$receipt/lint-runtime.json" "$receipt/runtime.json"
+phase=package-mapping
+sha256sum --check "$receipt/r8-mapping.sha256"
 phase=final-source
 verify_source
 phase=complete

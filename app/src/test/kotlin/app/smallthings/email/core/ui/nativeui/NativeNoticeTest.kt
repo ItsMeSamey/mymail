@@ -9,11 +9,18 @@ import app.smallthings.email.legacy.controller.UiMessageDeletion
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.Application
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.InputEvent
+import android.view.KeyCharacterMap
 import android.os.Looper
 import android.provider.Settings
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
+import android.widget.Button
 import android.widget.FrameLayout
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -38,6 +45,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
+import org.robolectric.util.ReflectionHelpers
 import org.robolectric.shadows.ShadowChoreographer
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.interaction.view.readCachedAnimatorDurationScale
@@ -158,6 +166,8 @@ class NativeNoticeTest {
         notice.show()
         layout()
         val button = findButton(notice.view)
+        // Initial, non-directional focus must still allow an unattended action to expire.
+        assertTrue(button.requestFocusFromTouch())
         idleFor(Duration.ofMillis(1499))
         assertNotNull(notice.view.parent)
         idleFor(Duration.ofMillis(1))
@@ -165,6 +175,67 @@ class NativeNoticeTest {
         button.performClick()
         notice.dismiss()
         assertEquals(0, actions)
+        assertEquals(listOf(NativeNotice.Callback.DISMISS_EVENT_TIMEOUT), reasons)
+    }
+
+    @Test fun attachedWindowTabsBetweenTwoStandardButtons() {
+        val first = prepareKeyboardSibling()
+        val second = Button(controller.get()).apply { text = "Open" }
+        content.addView(second, FrameLayout.LayoutParams(-2, -2, android.view.Gravity.BOTTOM))
+        idleFor(Duration.ofMillis(64))
+        tabBetweenButtons(first, second, explicitOrder = true)
+        assertTrue(second.isFocused)
+    }
+
+    @Test fun keyboardFocusKeepsUndoAvailableForEnter() {
+        val reasons = mutableListOf<Int>()
+        var actions = 0
+        val sibling = prepareKeyboardSibling()
+        val notice = notice(5000).setAction("Undo") { actions++ }.addCallback(callback(reasons))
+        notice.show()
+        idleFor(Duration.ofMillis(64))
+        tabBetweenButtons(sibling, findButton(notice.view))
+        idleFor(Duration.ofSeconds(6))
+        assertTrue("Undo disappeared after Tab; dismissals=$reasons", notice.view.acceptsNativeInput)
+        val window = controller.get().window.decorView
+        assertTrue(window.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER)))
+        assertTrue(window.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER)))
+        idleFor(Duration.ofSeconds(6))
+        assertEquals(1, actions)
+        assertEquals(listOf(NativeNotice.Callback.DISMISS_EVENT_ACTION), reasons)
+    }
+
+    @Test fun holdingEnterOnInitiallyFocusedUndoDoesNotRaceTheDeadline() {
+        val reasons = mutableListOf<Int>()
+        var actions = 0
+        val notice = notice(5000).setAction("Undo") { actions++ }.addCallback(callback(reasons))
+        notice.show()
+        layout()
+        assertTrue(findButton(notice.view).requestFocusFromTouch())
+        idleFor(Duration.ofMillis(4999))
+        val window = controller.get().window.decorView
+        assertTrue(window.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER)))
+        idleFor(Duration.ofMillis(200))
+        assertTrue(window.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER)))
+        assertEquals(1, actions)
+        assertEquals(listOf(NativeNotice.Callback.DISMISS_EVENT_ACTION), reasons)
+    }
+
+    @Test fun movingKeyboardFocusOffUndoResumesTheRemainingTime() {
+        val reasons = mutableListOf<Int>()
+        val sibling = prepareKeyboardSibling()
+        val notice = notice(5000).setAction("Undo") { error("Timeout activated Undo") }.addCallback(callback(reasons))
+        notice.show()
+        idleFor(Duration.ofMillis(64))
+        idleFor(Duration.ofMillis(3936))
+        tabBetweenButtons(sibling, findButton(notice.view))
+        idleFor(Duration.ofSeconds(6))
+        assertTrue("Undo disappeared after Tab; dismissals=$reasons", notice.view.acceptsNativeInput)
+        assertTrue(sibling.requestFocus())
+        // Four seconds elapsed before Tab; up to four 32ms key sequences may precede focus.
+        idleFor(Duration.ofMillis(850))
+        assertTrue(reasons.isEmpty())
+        idleFor(Duration.ofMillis(150))
         assertEquals(listOf(NativeNotice.Callback.DISMISS_EVENT_TIMEOUT), reasons)
     }
 
@@ -184,6 +255,57 @@ class NativeNoticeTest {
         notice.dismiss()
         assertEquals(listOf("action", "dismiss:" + NativeNotice.Callback.DISMISS_EVENT_ACTION), events)
         assertNull(notice.view.parent)
+    }
+
+    @Test fun heldEnterOnDeleteUndoReleasesTheStagedDeletionExactlyOnce() {
+        verifyHeldDeleteUndoKey(cancel = false)
+    }
+
+    @Test fun cancelledEnterOnDeleteUndoResumesTheRemainingCommitTime() {
+        verifyHeldDeleteUndoKey(cancel = true)
+    }
+
+    private fun verifyHeldDeleteUndoKey(cancel: Boolean) {
+        val model = DeleteUndoViewModel()
+        val account = AccountIdFactory.create()
+        val row = UiDeleteRow(MessageReference(account, 5L, "synthetic-key"), 17L, 0L)
+        val submitted = mutableListOf<Long>()
+        var releases = 0
+        model.add(UiMessageDeletion(setOf(row), false, { releases++ }) { selected, done ->
+            submitted += selected.map { it.databaseId }
+            done(0)
+        })
+        val owner = DeleteUndoNotice(anchor, model)
+        try {
+            owner.show()
+            layout()
+            val button = findButton(content)
+            assertTrue(button.requestFocusFromTouch())
+            val decor = controller.get().window.decorView
+            assertSame(button, decor.findFocus())
+            idleFor(Duration.ofMillis(4900))
+            val down = android.os.SystemClock.uptimeMillis()
+            assertTrue(decor.dispatchKeyEvent(KeyEvent(down, down, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER, 0)))
+            idleFor(Duration.ofMillis(200))
+            assertTrue("A held, accepted press must keep the deletion pending", model.current != null)
+            assertTrue(submitted.isEmpty())
+            assertEquals(0, releases)
+            val flags = if (cancel) KeyEvent.FLAG_CANCELED else 0
+            assertTrue(decor.dispatchKeyEvent(KeyEvent(down, android.os.SystemClock.uptimeMillis(), KeyEvent.ACTION_UP,
+                KeyEvent.KEYCODE_ENTER, 0, 0, android.view.KeyCharacterMap.VIRTUAL_KEYBOARD, 0, flags)))
+            if (cancel) {
+                idleFor(Duration.ofMillis(99))
+                assertTrue(submitted.isEmpty())
+                assertEquals(0, releases)
+                idleFor(Duration.ofMillis(1))
+            }
+            assertNull(model.current)
+            idleFor(Duration.ofSeconds(6))
+            assertEquals(if (cancel) listOf(17L) else emptyList(), submitted)
+            assertEquals(1, releases)
+        } finally {
+            owner.detach()
+        }
     }
 
     @Test fun replacementRetiresPreviousHandleWithoutExecutingItsAction() {
@@ -581,6 +703,60 @@ class NativeNoticeTest {
         val beforeFocus = android.os.SystemClock.uptimeMillis()
         controller.windowFocusChanged(focused)
         assertEquals("Focus dispatch must not consume the notice timeout", beforeFocus, android.os.SystemClock.uptimeMillis())
+    }
+
+    private fun prepareKeyboardSibling(): Button {
+        val sibling = Button(controller.get()).apply {
+            id = View.generateViewId()
+            text = "Messages"
+        }
+        anchor.addView(sibling)
+        // Finish the real window traversal before starting the notice timeout.
+        idleFor(Duration.ofMillis(64))
+        assertTrue(sibling.requestFocusFromTouch())
+        idleFor(Duration.ofMillis(32))
+        assertSame(sibling, controller.get().window.decorView.findFocus())
+        return sibling
+    }
+
+    private fun tabBetweenButtons(sibling: Button, button: View, explicitOrder: Boolean = false) {
+        if (explicitOrder) {
+            button.id = View.generateViewId()
+            sibling.nextFocusForwardId = button.id
+        }
+        val decor = controller.get().window.decorView
+        assertSame(sibling, decor.findFocus())
+        val inputs = mutableListOf<String>()
+        val keys = View.OnKeyListener { view, _, event ->
+            inputs += "${view.javaClass.simpleName} key=${event.action}"
+            false
+        }
+        val focus = ViewTreeObserver.OnGlobalFocusChangeListener { old, next ->
+            inputs += "focus ${old?.javaClass?.simpleName} -> ${next?.javaClass?.simpleName}"
+        }
+        sibling.setOnKeyListener(keys)
+        button.setOnKeyListener(keys)
+        decor.viewTreeObserver.addOnGlobalFocusChangeListener(focus)
+        try {
+            val root = ReflectionHelpers.callInstanceMethod<Any>(decor, "getViewRootImpl")
+            repeat(4) {
+                if (decor.findFocus() === button) return
+                val downTime = SystemClock.uptimeMillis()
+                for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+                    val event = KeyEvent(downTime, SystemClock.uptimeMillis(), action, KeyEvent.KEYCODE_TAB, 0,
+                        0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD)
+                    ReflectionHelpers.callInstanceMethod<Unit>(root, "dispatchInputEvent",
+                        ReflectionHelpers.ClassParameter.from(InputEvent::class.java, event))
+                    idleFor(Duration.ofMillis(16))
+                }
+            }
+            assertSame("Tab traversal: touch=${decor.isInTouchMode}, next=${sibling.focusSearch(View.FOCUS_FORWARD)}, " +
+                "window=${decor.hasWindowFocus()}, events=$inputs", button, decor.findFocus())
+        } finally {
+            decor.viewTreeObserver.removeOnGlobalFocusChangeListener(focus)
+            button.setOnKeyListener(null)
+            sibling.setOnKeyListener(null)
+        }
     }
 
     private fun findButton(view: View): NativeMaterialButtonView {
