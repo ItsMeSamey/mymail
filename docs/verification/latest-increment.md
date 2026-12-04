@@ -1,6 +1,12 @@
 # Current verification increment
 
-## Installed checkpoint f1ae34cb
+## Installed checkpoint 292bd3d1
+
+CM installed the signed ARM64 build of `292bd3d1` over `f1ae34cb` using the enrolled certificate. Package UID 10842 and the checked package metadata and OS grants were preserved. Its signed APK SHA-256 was `6b97a13a5e1f4147f58b4dd18e16eb08b401ce153ffbc86c7d5d61d8cfce0bc7`. The in-place installation receipt is `accepted-build-delivery/integrated-292bd3d16355/cm-operator-closure.json`. Private message rows were not opened during this update.
+
+The portable menu library at `2ce3a06` passed 24 host tests. The Android Mail release above uses its existing Kotlin picker.
+
+## Earlier checkpoint f1ae34cb
 
 CM installed the signed ARM64 build of `f1ae34cb` over `3d783711` using the enrolled certificate. The package retained UID 10842, its existing app-data ownership and checked OS grants. Personal Mail remained closed. The operator did not open private databases or count their rows during this update. The signed APK SHA-256 was `f168569bd2919ca5efab13bb9a1d42d4de6ea6e0127a203d372281363909272f`. The installation record is `accepted-build-delivery/integrated-f1ae34cb3082/cm-operator-closure.json`.
 
