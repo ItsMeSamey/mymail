@@ -1,6 +1,18 @@
 # Current verification increment
 
-## Installed checkpoint e56bdc78
+## Installed checkpoint b5ba4436
+
+CM installed the signed ARM64 build of `b5ba4436` over `e56bdc78`. The update retained the enrolled certificate, UID 10842, OS grants and checked app-data metadata. Personal Mail remained closed and CM retained the previous signed APK for rollback. The installed SHA-256 is `bbfb2521b4000208f005d602c1a851661cd17b4103687941274e78ec4f28090f`. The receipt is `accepted-build-delivery/integrated-b5ba443651dc/cm-operator-closure.json`.
+
+Both optimized APKs resolved all 265 expected onboarding strings across 53 locale configurations. The mounted Arabic setup screen exposed the translated email and password hints, both password visibility actions and Retry through Android accessibility. Six generic Latvian and Norwegian Bokmål password labels still use the English fallback.
+
+The Storage category heading fits on two lines at 320 dp and double text size in English and Arabic. The standard-size title remains on one line. The Arabic category and retry screens keep the original filenames, and local-copy removal has its own confirmation. Twelve folder action tests passed, including mixed-account selection, colliding folder IDs and a stale result after a replacement picker opened.
+
+The reader reuses a gradient contrast calculation for repeated matching text and backgrounds. In the 256-element host fixture, allocated bytes fell from 513,416 to 25,856 and thread CPU from 1.156 ms to 0.130 ms. The physical V3 paint comparison separately verified the earlier invalid-direction and partial-coverage repairs in Light and Dark. Its package predates the neutral-surface change. The current paired timing APKs are sealed. Device admission stopped before installation, so selected-message tap-to-visible-glyph latency remains unmeasured.
+
+Release R8, lint, dependency notices, native alignment and both optimized package checks passed. The shipping account picker and Storage views retain their Kotlin implementations. The portable UI library separately published Common Select at revision `67d73b8e` after host ABI and Android cross-link checks. The private minified native menu added 367,678 bytes to its matched ARM64 control. The native preference experiment reduced managed allocation but increased host save time for each of the three workloads.
+
+## Earlier checkpoint e56bdc78
 
 CM installed the signed ARM64 update over `1ad67158` with the enrolled certificate. The installed SHA-256 is `2e9bfff1af139ae36f7d3f8fd55a971119d1e286373524fcdfa8b47913d97c32`. The in-place update preserved UID 10842, checked app-data metadata and OS grants. Personal Mail remained closed. The receipt is `accepted-build-delivery/integrated-e56bdc786702/cm-operator-closure.json`.
 
