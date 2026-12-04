@@ -2,8 +2,10 @@ package app.smallthings.email.legacy.ui.base.toolbar
 
 import android.content.Context
 import android.content.res.Configuration
+import android.content.res.ColorStateList
 import android.graphics.drawable.Drawable
 import android.os.Parcelable
+import android.text.TextUtils
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.Menu
@@ -12,6 +14,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import androidx.appcompat.view.menu.MenuBuilder
 import androidx.appcompat.view.menu.MenuItemImpl
@@ -26,18 +29,18 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import app.smallthings.email.android.R
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import smallthingz.ui.components.NativeDecorativeIconView
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
+import org.smallthingz.ui.NativeRichTextView
+import org.smallthingz.ui.NativeSemanticPalette
+import org.smallthingz.ui.NativeSurfaceMaterial
 import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.components.NativeTopBarAction
 import smallthingz.ui.controls.textSurfaceForeground
 import smallthingz.ui.graphics.NoiseDrawable
 import smallthingz.ui.components.NativeToolbarBackground
-import smallthingz.ui.text.NativeTypographyRole
-import smallthingz.ui.text.style.TextOverflow
-import smallthingz.ui.text.view.ParagraphView
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -84,10 +87,11 @@ class NativeMailToolbar @JvmOverloads constructor(
     private var collapsedHeadingAction = View.NO_ID
     private var presentedIds = emptySet<Int>()
     private var presentedActionOrder = emptyList<Int>()
-    private val titleLabel = label(NativeTypographyRole.TITLE_LARGE)
-    private val subtitleLabel = label(NativeTypographyRole.TITLE_MEDIUM)
-    private val folderChevron = NativeDecorativeIconView(context,
-        requireNotNull(ContextCompat.getDrawable(context, Icons.Outlined.ExpandMore)), ui.colors.ink).apply {
+    private val titleLabel = label(R.style.TextAppearance_Email_TitleLarge)
+    private val subtitleLabel = label(R.style.TextAppearance_Email_TitleMedium)
+    private val folderChevron = ImageView(context).apply {
+        setImageDrawable(requireNotNull(ContextCompat.getDrawable(context, Icons.Outlined.ExpandMore)).mutate())
+        scaleType = ImageView.ScaleType.FIT_CENTER
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         visibility = View.GONE
     }
@@ -95,7 +99,7 @@ class NativeMailToolbar @JvmOverloads constructor(
         orientation = LinearLayout.HORIZONTAL
         gravity = android.view.Gravity.CENTER_VERTICAL
         addView(titleLabel, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, 1f))
-        val size = (24f * ui.textDensity.density).roundToInt()
+        val size = (24f * resources.displayMetrics.density).roundToInt()
         addView(folderChevron, LinearLayout.LayoutParams(size, size))
     }
     private val heading = LinearLayout(context).apply {
@@ -204,9 +208,25 @@ class NativeMailToolbar @JvmOverloads constructor(
         else 64f
     })
 
-    private fun label(role: NativeTypographyRole) = ParagraphView(context, ui.appearance.typography[role],
-        ui.textDensity, ui.fontResolver, ui.colors.ink).apply {
-        setTextLayout(softWrap = false, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    private fun label(appearance: Int) = NativeRichTextView(context).apply {
+        setTextAppearance(appearance)
+        includeFontPadding = false
+        textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+    }
+
+    private fun bindHeadingTypography(label: NativeRichTextView, appearance: Int) {
+        val values = context.obtainStyledAttributes(appearance, intArrayOf(android.R.attr.textSize, android.R.attr.lineHeight))
+        try {
+            val size = TypedValue.complexToFloat(requireNotNull(values.peekValue(0)).data)
+            val height = TypedValue.complexToFloat(requireNotNull(values.peekValue(1)).data)
+            val metrics = NativeSurfaceMaterial.textMetrics(context, size, height)
+            label.setTextSize(TypedValue.COMPLEX_UNIT_PX, metrics.sizePx)
+            label.setLineHeight(metrics.lineHeightPx)
+        } finally {
+            values.recycle()
+        }
     }
 
     private fun action() = NativeTopBarAction(context, ui.textDensity.density, { this }, "",
@@ -235,7 +255,7 @@ class NativeMailToolbar @JvmOverloads constructor(
     }
 
     internal fun allowTitleWrapping() {
-        titleLabel.setTextLayout(softWrap = true)
+        titleLabel.maxLines = Int.MAX_VALUE
     }
 
     fun setHeading(title: CharSequence?, subtitle: CharSequence? = null) {
@@ -595,11 +615,19 @@ class NativeMailToolbar @JvmOverloads constructor(
             (8 * ui.textDensity.density).roundToInt(), 0, (8 * ui.textDensity.density).roundToInt())
         backdrop.bind(ui.appearance.toolbars, ui.colors)
         publishHeadingInk()
-        titleLabel.setTypography(ui.appearance.typography[NativeTypographyRole.TITLE_LARGE], ui.textDensity, ui.fontResolver)
-        subtitleLabel.setTypography(ui.appearance.typography[NativeTypographyRole.TITLE_MEDIUM], ui.textDensity, ui.fontResolver)
-        folderChevron.setColor(ui.colors.ink)
-        titleLabel.animateTextColor(ui.colors.ink)
-        subtitleLabel.animateTextColor(ui.colors.muted)
+        bindHeadingTypography(titleLabel, R.style.TextAppearance_Email_TitleLarge)
+        bindHeadingTypography(subtitleLabel, R.style.TextAppearance_Email_TitleMedium)
+        val palette = NativeSemanticPalette.resolve(context, context.nativeThemeIsDark())
+        val chevronSize = (24f * resources.displayMetrics.density).roundToInt()
+        val chevron = folderChevron.layoutParams
+        if (chevron.width != chevronSize || chevron.height != chevronSize) {
+            chevron.width = chevronSize
+            chevron.height = chevronSize
+            folderChevron.layoutParams = chevron
+        }
+        folderChevron.imageTintList = ColorStateList.valueOf(palette.onSurface)
+        titleLabel.animateTextColor(palette.onSurface)
+        subtitleLabel.animateTextColor(palette.onSurfaceVariant)
         actionViews.values.filterIsInstance<NativeSearchView>().forEach(NativeSearchView::rebindEnvironment)
         bindHeading()
         bindNavigation()
