@@ -43,6 +43,10 @@ options=(--no-daemon --max-workers=1 --no-parallel --console=plain --no-configur
     -Dorg.gradle.unsafe.isolated-projects=false -Dorg.gradle.isolated-projects=false
     -Pkotlin.compiler.execution.strategy=in-process -PbuildOptimizedDelivery=true
     -I scripts/runtime-notices.init.gradle -PemailNoticeVariant=fossDelivery)
+# Gradle's output journal lock must use the same path as its cache directory.
+if [[ -L .gradle && -d .gradle ]]; then
+    options+=("--project-cache-dir=$(cd -- .gradle && pwd -P)")
+fi
 for option in "$@"; do
     case "$option" in
         --offline|--no-build-cache|--info|--stacktrace|-PdeliveryArm64=true|-PmailPortableUiSource=?*|-PmailNativeDistribution=?*|-PmailNativeNdkToolchain=?*)
