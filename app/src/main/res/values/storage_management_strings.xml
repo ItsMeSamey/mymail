@@ -4,7 +4,9 @@
     <string name="storage_offline_messages">Offline messages</string>
     <string name="storage_other_cache">Other cache</string>
     <string name="storage_other_data">Other app data</string>
-    <string name="storage_total_a11y">%1$s storage used</string>
+    <string name="storage_data_and_cache">Data and cache %1$s</string>
+    <string name="storage_measured_files">Measured files %1$s</string>
+    <string name="storage_android_package_total">Android total %1$s (app %2$s)</string>
     <string name="storage_android_data_breakdown">Data %1$s · Cache %2$s</string>
     <string name="storage_unassigned">Unassigned</string>
     <string name="storage_other_volumes_size">External data on other volumes %1$s</string>

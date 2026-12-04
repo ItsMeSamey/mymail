@@ -1,0 +1,66 @@
+{
+  "storage": {
+    "bit": 1,
+    "sources": [
+      [
+        "ui",
+        "app/mail/android/storage_overview.cpp"
+      ]
+    ],
+    "exports": [
+      "Java_org_smallthingz_ui_NativeStorageOverview_bindNative",
+      "Java_org_smallthingz_ui_NativeStorageOverview_eventNative",
+      "Java_org_smallthingz_ui_NativeStorageOverview_closeNative"
+    ],
+    "crates": [
+      "smallthingz-native-ui"
+    ]
+  },
+  "home": {
+    "bit": 2,
+    "sources": [
+      [
+        "ui",
+        "app/mail/android/account_menu.cpp"
+      ]
+    ],
+    "exports": [
+      "Java_org_smallthingz_ui_NativeAccountMenu_project",
+      "Java_org_smallthingz_ui_NativeAccountMenu_finish",
+      "Java_org_smallthingz_ui_NativeAccountMenu_close"
+    ],
+    "crates": [
+      "smallthingz-native-ui"
+    ]
+  },
+  "imap": {
+    "crates": [
+      "mail-backend"
+    ],
+    "sources": [
+      [
+        "mail",
+        "native/mail-backend/android/imap_jni.c"
+      ]
+    ],
+    "exports": [
+      "Java_app_smallthings_email_backend_MailBackend_imapPlanV1"
+    ]
+  },
+  "storage-accounting": {
+    "crates": [
+      "mail-backend"
+    ],
+    "sources": [
+      [
+        "mail",
+        "native/mail-backend/android/storage_jni.c"
+      ]
+    ],
+    "exports": [
+      "Java_app_smallthings_email_backend_StorageBackend_reconcile",
+      "Java_app_smallthings_email_backend_StorageBackend_sumVolumes",
+      "Java_app_smallthings_email_backend_StorageBackend_addFileSizes"
+    ]
+  }
+}

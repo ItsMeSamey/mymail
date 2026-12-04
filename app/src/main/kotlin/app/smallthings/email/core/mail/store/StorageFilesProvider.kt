@@ -14,3 +14,14 @@ interface StorageFilesProvider {
      */
     fun getAttachmentDirectory(): File
 }
+
+/** Android supplies paths without creating directories. Decorators use their own public path getters. */
+internal interface InspectableStorageFiles : StorageFilesProvider {
+    fun getAttachmentDirectoryForReading(): File
+}
+
+internal fun StorageFilesProvider.databaseForInspection(): File =
+    if (this is InspectableStorageFiles) getDatabaseFileForReading() else getDatabaseFile()
+
+internal fun StorageFilesProvider.attachmentsForInspection(): File =
+    if (this is InspectableStorageFiles) getAttachmentDirectoryForReading() else getAttachmentDirectory()

@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="email_storage_preferences">مساحة التخزين</string>
+    <string name="storage_data_and_cache">البيانات والذاكرة المؤقتة \u2068%1$s\u2069</string>
+    <string name="storage_measured_files">الملفات المقيسة \u2068%1$s\u2069</string>
+    <string name="storage_android_package_total">إجمالي Android \u2068%1$s\u2069 (التطبيق \u2068%2$s\u2069)</string>
+    <string name="storage_android_data_breakdown">البيانات %1$s · الذاكرة المؤقتة %2$s</string>
+    <string name="storage_partial_breakdown">تفصيل جزئي</string>
+    <string name="storage_android_unavailable">إجمالي Android غير متاح</string>
+    <string name="storage_other_volumes_size">بيانات خارجية على وحدات تخزين أخرى %1$s</string>
+
+    <string name="email_storage_mail_database">قواعد بيانات البريد</string>
+    <string name="email_storage_attachments">المرفقات المنزّلة</string>
+    <string name="storage_offline_messages">رسائل متاحة بلا اتصال</string>
+    <string name="email_storage_remote_images">ذاكرة الصور البعيدة المؤقتة</string>
+    <string name="storage_other_cache">ذاكرة مؤقتة أخرى</string>
+    <string name="storage_other_data">بيانات التطبيق الأخرى</string>
+    <string name="storage_rendered_messages">تخطيطات الرسائل المحفوظة</string>
+    <string name="storage_unassigned">مساحة غير مصنّفة</string>
+
+    <string name="email_storage_calculating">جارٍ الحساب…</string>
+    <string name="email_storage_unavailable">غير متاح</string>
+    <string name="email_storage_refresh">تحديث استخدام التخزين</string>
+    <string name="email_storage_updated">آخر تحديث %1$s، %2$s</string>
+    <string name="email_storage_refresh_failed">تعذّر تحديث استخدام التخزين</string>
+
+    <string name="storage_item_protected">عنصر محمي</string>
+    <string name="storage_item_removable">نسخة محلية قابلة للإزالة</string>
+
+    <string name="storage_off">متوقف</string>
+    <string name="storage_limit_at">الحد %1$s</string>
+    <string name="storage_target_at">المساحة المستهدفة للنسخ القابلة للإزالة %1$s</string>
+    <string name="storage_preview_target_at">المساحة المستهدفة للمعاينات %1$s</string>
+    <string name="storage_warning_at">تنبيه عند تجاوز %1$s</string>
+    <string name="storage_warning_exceeded">تجاوز الاستخدام حد التنبيه البالغ %1$s</string>
+
+    <string name="storage_warning_label">تنبيه استخدام المساحة</string>
+    <string name="storage_target_label">المساحة المستهدفة للذاكرة المؤقتة</string>
+    <string name="storage_image_cap_label">حد الذاكرة المؤقتة</string>
+    <string name="storage_preview_target_label">المساحة المستهدفة للمعاينات منتهية الصلاحية</string>
+    <string name="storage_above_warning">تجاوز الاستخدام حد التنبيه</string>
+    <string name="storage_target_explanation">قد يزيل التنظيف التلقائي التنزيلات من عدة حسابات. يحتفظ التطبيق بالنسخ الأصلية المحلية وبالملفات التي تنتظر الرفع.</string>
+    <string name="storage_setting_applied">تم تحديث %1$s · \u2068%2$s\u2069</string>
+    <string name="storage_setting_failed">تعذّر تحديث الإعداد. حاول مرة أخرى.</string>
+</resources>

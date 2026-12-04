@@ -2,6 +2,8 @@ package app.smallthings.email.legacy.storage.messages
 
 import app.smallthings.email.legacy.UiFakeLegacyAccount
 import app.smallthings.email.legacy.logging.Log
+import app.smallthings.email.legacy.mailstore.StorageFilesProvider
+import java.io.File
 import app.smallthings.email.legacy.storage.RobolectricTest
 import app.smallthings.email.legacy.ui.settings.general.StorageCategory
 import java.nio.file.Files
@@ -46,6 +48,31 @@ class ManagedMailPartsTest : RobolectricTest() {
     }
     private fun row(id: Long) = owner.batch(0,100).single { it.id == id }
     private fun flags() = db.readMessages().single().flags
+
+    @Test fun diskCatalogResolvesOneAccountDirectoryAndPreservesTextDispositions() = kotlinx.coroutines.runBlocking {
+        val pdf = attachment("1")
+        val body = attachment("2")
+        val textAttachment = attachment("3")
+        db.execSQL("UPDATE message_parts SET mime_type='TEXT/HTML', display_name=NULL, header=NULL WHERE id=?",
+            arrayOf(body))
+        db.execSQL("UPDATE message_parts SET mime_type='text/plain', display_name=NULL, header=? WHERE id=?",
+            arrayOf<Any>("Content-Disposition: attachment".toByteArray(), textAttachment))
+        var directoryReads = 0
+        val paths = object : StorageFilesProvider {
+            override fun getDatabaseFile(): File = fixture.files.getDatabaseFile()
+            override fun getAttachmentDirectory(): File {
+                directoryReads++
+                return fixture.files.getAttachmentDirectory()
+            }
+        }
+        val catalog = ManagedMailParts({ error("Expected read-only catalog") }, paths) { account }
+        val entries = mutableMapOf<File, StorageCategory>()
+        catalog.visitDiskCategories { path, category -> entries[path] = category }
+        assertThat(entries).isEqualTo(mapOf(dir.resolve(pdf.toString()) to StorageCategory.ATTACHMENTS,
+            dir.resolve(body.toString()) to StorageCategory.OFFLINE_MESSAGES,
+            dir.resolve(textAttachment.toString()) to StorageCategory.ATTACHMENTS))
+        assertThat(directoryReads).isEqualTo(1)
+    }
 
     @Test fun selectingSiblingsRetiresOnlyThoseCopiesAndKeepsReaderFlagsAndMetadata() {
         val first = attachment("2")

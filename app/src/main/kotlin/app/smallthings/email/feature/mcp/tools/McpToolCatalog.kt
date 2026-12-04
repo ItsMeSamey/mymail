@@ -229,8 +229,8 @@ object McpToolCatalog {
             key.keys + "format", Capability.APPLICATION),
         mail("storage.usage", "Measure mail_database_bytes and attachment_bytes for accounts available to this connection. " +
             "remote_image_cache_bytes is shared across Email and requires full app approval covering every account. " +
-            "An unavailable or out-of-scope category is null. Optional view=app returns the Storage screen totals " +
-            "and category estimates in bytes including saved message layouts. Requires full app approval and a nonempty grant covering every local account. " +
+            "An unavailable or out-of-scope category is null. Optional view=app returns package totals across measured volumes " +
+            "and logical category estimates. install_volume gives the Android totals shown in Storage. Requires full app approval and a nonempty grant covering every local account. " +
             "data_bytes includes cache_bytes. Unavailable measurements are null.",
             mapOf("view" to choice("accounts", "app")), emptySet()),
     )

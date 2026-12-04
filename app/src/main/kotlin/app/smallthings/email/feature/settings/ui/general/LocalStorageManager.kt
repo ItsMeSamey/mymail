@@ -20,6 +20,9 @@ internal data class StorageOverview(
     val breakdownMatchesTotal: Boolean = false,
     val unattributedBytes: Long? = null,
     val otherVolumesBytes: Long? = null,
+    val installVolume: PackageBytes? = null,
+    val installVolumeTotalBytes: Long? = null,
+    val nonCacheDataBytes: Long? = null,
 )
 
 internal data class StorageItem(

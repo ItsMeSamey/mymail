@@ -54,6 +54,11 @@ import org.robolectric.util.ReflectionHelpers
 import org.robolectric.annotation.ConscryptMode
 import smallthingz.ui.animation.view.ViewColorTransition
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
+import app.smallthings.email.feature.mail.folder.FolderType
+import app.smallthings.email.feature.mail.folder.api.Folder
+import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayFolder
+import smallthingz.ui.components.NativeDecorativeIconView
+import smallthingz.ui.components.NativeDropdown
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.navigation.drawer.dropdown.DropDownDrawer
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayAccount
@@ -125,6 +130,10 @@ class NativeMailToolbarTest {
     @Config(qualifiers = "night")
     @Test fun homeChooserReportsCurrentIndividualUnifiedAndExpandedState() = exerciseHomeChooser(true)
 
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "ar-ldrtl-notnight")
+    @Test fun homeChooserArabicFolderIdentityAndKeyboard() = exerciseHomeChooser(false)
+
     private fun exerciseHomeChooser(semantics: Boolean) {
         assertEquals(2f, activity.resources.configuration.fontScale, 0f)
         assertEquals(semantics, activity.reverbUiEnvironment().darkTheme)
@@ -132,8 +141,14 @@ class NativeMailToolbarTest {
         val first = MailDisplayAccount(AccountIdFactory.create(), "Work", "one@example.invalid", 0,
             hasAutoExpandFolder = false, unreadMessageCount = 0, starredMessageCount = 0, hasError = false)
         val second = first.copy(id = AccountIdFactory.create(), email = "two@example.invalid")
+        val inbox = MailDisplayFolder(second.id, Folder(182L, "same", FolderType.REGULAR, false),
+            false, 101, 2, "/")
+        val another = inbox.copy(folder = inbox.folder.copy(id = Long.MAX_VALUE), unreadMessageCount = 0)
+        val foreign = inbox.copy(accountId = first.id)
+        val placeholder = inbox.copy(folder = inbox.folder.copy(id = 0L), isPlaceholder = true)
         val data = MutableStateFlow(DrawerContract.State(accounts = persistentListOf(unified, first, second),
-            selectedAccountId = second.id))
+            selectedAccountId = second.id, selectedFolderId = another.folderId,
+            folders = persistentListOf(inbox, another, foreign, placeholder)))
         val vm = org.mockito.kotlin.mock<DrawerViewModel>()
         org.mockito.kotlin.whenever(vm.state).thenReturn(data)
         org.mockito.kotlin.whenever(vm.effect).thenReturn(MutableSharedFlow())
@@ -142,6 +157,12 @@ class NativeMailToolbarTest {
         }
         try {
             val drawer = DropDownDrawer(activity, {}, { _, _ -> }, {}, {}, {}, toolbar)
+            fun verifyProjection(field: String) {
+                val expected = System.getProperty("smallthingz.requireNativeMenu")?.toBooleanStrict() ?: return
+                val menu = drawer.javaClass.getDeclaredField(field).apply { isAccessible = true }.get(drawer)
+                val getter = menu.javaClass.declaredMethods.singleOrNull { it.name.startsWith("getUsesPortableMenu") }
+                assertEquals("Expected backend for the retail toolbar's $field", expected, getter?.invoke(menu) == true)
+            }
             val bar = checkNotNull(activity.supportActionBar)
             bar.setDisplayHomeAsUpEnabled(true)
             bar.setHomeAsUpIndicator(android.R.drawable.ic_menu_revert)
@@ -243,14 +264,33 @@ class NativeMailToolbarTest {
                 tabTo(account)
                 key(decor, KeyEvent.KEYCODE_ENTER)
                 val accounts = popup(R.string.navigation_drawer_dropdown_avount_view_selection_title)
+                verifyProjection("accountMenu")
                 if (semantics) { checkMenu(account, true); checkMenu(folder, false) }
                 dismiss(accounts, account, R.string.add_account_action)
                 if (semantics) checkMenu(account, false)
                 tabTo(folder)
                 key(decor, KeyEvent.KEYCODE_ENTER)
                 val folders = popup(R.string.choose_folder_title)
+                verifyProjection("folderMenu")
                 if (semantics) { checkMenu(folder, true); checkMenu(account, false) }
                 dismiss(folders, folder, R.string.navigation_drawer_dropdown_action_manage_folders)
+                key(decor, KeyEvent.KEYCODE_ENTER)
+                val reopened = popup(R.string.choose_folder_title)
+                fun choices() = descendants(reopened).filterIsInstance<NativeDropdown<*>>().sortedBy { it.translationY }.toList()
+                awaitWindow("Both current-account folder rows must be exposed") {
+                    choices().size == 2 && choices().all { it.width > 0 }
+                }
+                val visible = choices()
+                assertEquals(listOf(true, false), visible.map { node(it).isSelected })
+                assertEquals(listOf("same", "same"), visible.map { node(it).contentDescription.toString() })
+                assertTrue(visible.all { descendants(it).any { child -> child is NativeDecorativeIconView } })
+                val expectedCounts = listOf(activity.getString(R.string.home_folder_unread_count, 101),
+                    activity.getString(R.string.home_folder_starred_count, 2)).joinToString(", ")
+                assertEquals(expectedCounts, node(visible.last()).stateDescription.toString())
+                key(decor, KeyEvent.KEYCODE_DPAD_DOWN)
+                activity.onBackPressedDispatcher.onBackPressed()
+                org.mockito.kotlin.verify(vm).event(DrawerContract.Event.OnFolderClick(inbox))
+                awaitWindow("Back releases the folder chooser") { !drawer.isOpen }
                 drawer.selectAccount(unified.id)
                 data.value = data.value.copy(selectedAccountId = unified.id)
                 repeat(4) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)) }

@@ -146,9 +146,8 @@ class NativeSettingsPreferencesTest {
         val total = views.filterIsInstance<NativeSettingsRow>().single()
         assertEquals(View.VISIBLE, chart.visibility)
         assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, chart.importantForAccessibility)
-        assertEquals(context.storageSize(100), total.titleView.createAccessibilityNodeInfo().text.toString())
-        assertEquals(context.getString(R.string.storage_total_a11y, context.storageSize(100)),
-            total.titleView.createAccessibilityNodeInfo().contentDescription.toString())
+        assertEquals(context.getString(R.string.storage_data_and_cache, context.storageSize(100)),
+            total.titleView.createAccessibilityNodeInfo().text.toString())
         val labels = context.getString(R.string.storage_android_data_breakdown,
             context.storageSize(75), context.storageSize(25))
         assertEquals(labels, total.detailView.createAccessibilityNodeInfo().text.toString())
@@ -156,7 +155,8 @@ class NativeSettingsPreferencesTest {
         preference.usage = syntheticOverview(50, null, 25).copy(estimated = true)
         preference.onBindViewHolder(holder)
         assertEquals(View.VISIBLE, chart.visibility)
-        assertEquals(context.storageSize(75), total.titleView.createAccessibilityNodeInfo().text.toString())
+        assertEquals(context.getString(R.string.storage_measured_files, context.storageSize(75)),
+            total.titleView.createAccessibilityNodeInfo().text.toString())
         assertEquals(context.getString(R.string.storage_android_unavailable), total.detailView.createAccessibilityNodeInfo().text.toString())
     }
 

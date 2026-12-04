@@ -35,7 +35,7 @@ class HomeAccountMenuTest {
         assertThat(targets.map { context.accountLabel(it, targets) }).isEqualTo(listOf(unnamed.email, work.name))
     }
 
-    @Test fun accountChoicesDispatchDistinctCurrentIdentities() {
+    @Test fun duplicateAccountNamesAndSelectedIdentityUseCurrentOwnerChoices() {
         val context = ContextThemeWrapper(ApplicationProvider.getApplicationContext<Context>(),
             androidx.appcompat.R.style.Theme_AppCompat)
         val events = mutableListOf<DrawerContract.Event>()
@@ -49,14 +49,7 @@ class HomeAccountMenuTest {
         assertThat(chooser.sameAccountChoices(state, state.copy(accounts = persistentListOf(
             unified.copy(unreadMessageCount = 1), first.copy(starredMessageCount = 2), second)))).isTrue()
         assertThat(context.selectedAccountLabel(state)).isEqualTo("Work (second@example.invalid)")
-        state.accounts.forEach { chooser.selectAccount(it.id) }
-        assertThat(events.toList()).isEqualTo(listOf(DrawerContract.Event.OnAccountClick(unified),
-            DrawerContract.Event.OnAccountClick(first), DrawerContract.Event.OnAccountClick(second)))
         state = state.copy(accounts = persistentListOf(unified, second))
-        events.clear()
-        chooser.selectAccount(first.id)
-        chooser.selectAccount(null)
-        assertThat(events.isEmpty()).isTrue()
         assertThat(context.selectedAccountLabel(state)).isEqualTo(second.name)
         assertThat(context.selectedAccountLabel(state.copy(selectedAccountId = unified.id)))
             .isEqualTo(context.getString(R.string.integrated_inbox_title))

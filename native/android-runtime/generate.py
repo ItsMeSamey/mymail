@@ -1,0 +1,77 @@
+"""Generate Mail's registered platform bindings, notices, and Android libraries."""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+from packaged import LIBRARY, copy_verified, verified
+from ui_source import resolve
+
+
+def generate_bindings(ui, mail, out, release):
+    for destination, entry in release["bindings"].items():
+        copy_verified(ui / entry["source"], out / destination, entry["sha256"])
+    for source, entry in release["legal"].items():
+        verified(ui / source, entry["sha256"])
+        if "existing" in entry:
+            verified(mail / entry["existing"], entry["sha256"])
+        else:
+            copy_verified(ui / source, out / "assets" / entry["asset"], entry["sha256"])
+
+
+def generate_libraries(ui, mail, out, release, args):
+    for source, checksum in release["inputs"].items():
+        verified(mail / source, checksum)
+    if not set(release["keep"]) <= set((mail / "app/proguard-rules.pro").read_text().splitlines()):
+        raise ValueError("Missing native runtime shrinker rules")
+    with tempfile.TemporaryDirectory(prefix="mail-android-runtime-") as scratch:
+        libraries = args.distribution
+        if libraries is None:
+            toolchain = args.toolchain
+            if toolchain is None:
+                ndk = os.environ.get("ANDROID_NDK_HOME")
+                if not ndk and args.sdk:
+                    ndk = args.sdk / "ndk" / "27.3.13750724"
+                if not ndk:
+                    raise ValueError("Install Android NDK r27d and supply --sdk, ANDROID_NDK_HOME or --toolchain")
+                toolchain = Path(ndk) / "toolchains/llvm/prebuilt/linux-x86_64"
+            if not (toolchain / "bin/clang").is_file():
+                raise ValueError(f"Missing NDK r27d toolchain at {toolchain}")
+            libraries = Path(scratch)
+            command = [sys.executable, str(Path(__file__).with_name("build.py")), "--offline",
+                       "--ui-source", ui, "--mail-source", mail, "--toolchain", toolchain, "--out", libraries]
+            for component in release["components"]:
+                command.extend(["--component", component])
+            for abi in release["android"]:
+                subprocess.run([*command, "--abi", abi], check=True)
+        for abi, checksum in release["android"].items():
+            verified(libraries / abi / LIBRARY, checksum)
+        for abi, checksum in release["android"].items():
+            copy_verified(libraries / abi / LIBRARY, out / abi / LIBRARY, checksum)
+
+
+def main():
+    script = Path(__file__).resolve().parent
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("target", choices=["bindings", "jni"])
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--ui-source", type=Path)
+    parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--distribution", type=Path, help="Previously built and registered four-ABI output")
+    parser.add_argument("--toolchain", type=Path)
+    parser.add_argument("--sdk", type=Path)
+    args = parser.parse_args()
+    release = json.loads((script / "artifacts.json").read_text())
+    ui = resolve(args.ui_source, args.offline)
+    mail = script.parents[1]
+    if args.target == "bindings":
+        generate_bindings(ui, mail, args.out, release)
+    else:
+        generate_libraries(ui, mail, args.out, release, args)
+
+
+if __name__ == "__main__":
+    main()

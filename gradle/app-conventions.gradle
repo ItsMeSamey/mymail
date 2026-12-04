@@ -47,6 +47,37 @@ android {
         }
     }
 }
+// JVM protocol tests call the same native entry points as the Android app.
+def runtimeSources = repositoryDirectory.dir('native/android-runtime')
+def portableUiOverride = providers.gradleProperty('mailPortableUiSource')
+def hostPrebuilt = providers.gradleProperty('mailNativeHostPrebuilt')
+def hostRuntimeOutput = layout.buildDirectory.dir('mail-native-runtime')
+def hostLibrary = hostRuntimeOutput.map { it.file('host/libsmallthingz_ui_jni.so') }
+def buildHostMailRuntime = tasks.register('buildHostMailRuntime', Exec) {
+    inputs.dir(runtimeSources)
+    inputs.files(fileTree(repositoryDirectory.dir('native/mail-backend')) { exclude 'target/**' })
+    inputs.property('hostArchitecture', providers.systemProperty('os.arch'))
+    if (portableUiOverride.isPresent()) {
+        inputs.files(fileTree(portableUiOverride.get()) {
+            exclude '.git/**', 'target/**', 'build/**'
+        })
+    }
+    if (hostPrebuilt.isPresent()) inputs.file(file(hostPrebuilt.get()))
+    outputs.file(hostLibrary)
+    environment 'JAVA_HOME', providers.systemProperty('java.home').get()
+    commandLine 'python3', runtimeSources.file('build.py').asFile, '--abi', 'host',
+        '--mail-source', repositoryDirectory.asFile, '--out', hostRuntimeOutput.get().asFile,
+        '--component', 'storage', '--component', 'home', '--component', 'imap', '--component', 'storage-accounting'
+    if (gradle.startParameter.offline) args '--offline'
+    if (hostPrebuilt.isPresent()) args '--host-prebuilt', file(hostPrebuilt.get()).absolutePath
+    if (portableUiOverride.isPresent()) args '--ui-source', file(portableUiOverride.get()).absolutePath
+}
+tasks.withType(Test).matching { it.name.endsWith('UnitTest') }.configureEach {
+    dependsOn buildHostMailRuntime
+    inputs.file(hostLibrary).withPathSensitivity(PathSensitivity.NONE)
+    def search = [hostLibrary.get().asFile.parent, providers.systemProperty('java.library.path').getOrElse('')]
+    systemProperty 'java.library.path', search.join(File.pathSeparator)
+}
 tasks.withType(Test).configureEach {
     // Robolectric releases native libraries and per-test Android data when its worker exits.
     maxParallelForks = 1

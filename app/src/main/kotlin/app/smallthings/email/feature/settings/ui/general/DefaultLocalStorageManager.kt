@@ -85,10 +85,11 @@ internal class DefaultLocalStorageManager(
     private suspend fun measure(readOnlyAccounts: Set<String>?): StorageOverview = withContext(Dispatchers.IO) {
         val usage = available { parts.usage(readOnlyAccounts) }
         val raw = available { measureLocalFiles(databases(readOnlyAccounts).map { it.path }) }
-        val databases = if (raw != null && usage != null && raw >= usage.inline) raw - usage.inline else null
-        reconcileStorage(platform.read(), available { measureLocalFiles(platform.installedApks()) },
-            databases, usage?.attachments, usage?.bodies, available { measureLocalFiles(listOf(ReaderImageStore.cacheDirectory(context))) },
-            usage?.eligible.orEmpty(), available { RenderedMessageCache.snapshotBytes() })
+        val (allVolumes, install) = platform.read()
+        val apkBytes = if (allVolumes == null) available { measureLocalFiles(platform.installedApks()) } else null
+        reconcileStorage(allVolumes, apkBytes,
+            raw, usage?.attachments, usage?.bodies, available { measureLocalFiles(listOf(ReaderImageStore.cacheDirectory(context))) },
+            usage?.eligible.orEmpty(), available { RenderedMessageCache.snapshotBytes() }, installVolume = install, inline = usage?.inline)
     }
 
     override suspend fun list(category: StorageCategory, after: String?): StoragePage = withContext(Dispatchers.IO) {

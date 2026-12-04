@@ -7,6 +7,7 @@ import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.common.mail.Protocols
 import app.smallthings.email.legacy.mailstore.LockableDatabase
 import app.smallthings.email.legacy.mailstore.StorageFilesProvider
+import app.smallthings.email.legacy.mailstore.attachmentsForInspection
 import app.smallthings.email.legacy.ui.settings.general.StorageCategory
 import app.smallthings.email.legacy.ui.settings.general.StorageItem
 import app.smallthings.email.legacy.ui.settings.general.storageLinkCount
@@ -50,8 +51,12 @@ internal class ManagedMailParts(
     /** A whole-app RPC may measure an existing store but must never migrate it or resume pending removals. */
     suspend fun visitReadOnly(consume: (ManagedPart) -> Unit) = readRows(MEASURE_QUERY) { consume(part(it)) }
 
-    suspend fun visitDiskCategories(consume: (File, StorageCategory) -> Unit) = readRows(DISK_QUERY) { row ->
-        consume(file(row.getLong(0)), managedPartCategory(row.getString(1), row.getString(2), row.getInt(3) != 0))
+    suspend fun visitDiskCategories(consume: (File, StorageCategory) -> Unit) {
+        val directory = files.attachmentsForInspection()
+        readRows(DISK_QUERY) { row ->
+            val category = managedPartCategory(row.getString(1), row.getString(2), row.getInt(3) != 0)
+            consume(File(directory, row.getLong(0).toString()), category)
+        }
     }
 
     private suspend fun readRows(query: String, consume: (Cursor) -> Unit): Unit =
@@ -234,7 +239,8 @@ internal class ManagedMailParts(
         val ATTACHMENT_DISPOSITION = """(instr(lower(CAST(p.header AS TEXT)), 'content-disposition: attachment') > 0
                  OR instr(lower(CAST(p.header AS TEXT)), 'filename=') > 0)"""
         val DISK_QUERY = """
-            SELECT p.id, p.mime_type, substr(p.display_name,1,160), $ATTACHMENT_DISPOSITION
+            SELECT p.id, p.mime_type, substr(p.display_name,1,160),
+                CASE WHEN substr(p.mime_type,1,5) = 'text/' COLLATE NOCASE THEN $ATTACHMENT_DISPOSITION ELSE 0 END
             FROM message_parts p WHERE p.data_location = ${DataLocation.ON_DISK}
         """.trimIndent()
         val QUERY = """

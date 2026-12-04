@@ -95,6 +95,24 @@ def verify_mail_classes(data):
         raise SystemExit('Missing Native UI controls: ' + ', '.join(sorted(required)))
 
 
+
+def chart_frame_patch():
+    spec = SOURCE['artifact']['chart_frame_patch']
+    patch = ROOT / 'third_party/native-ui' / spec['name']
+    if hashlib.sha256(patch.read_bytes()).hexdigest() != spec['sha256']:
+        raise SystemExit('Native UI Storage chart patch differs from the source pin.')
+    return patch
+
+
+def apply_chart_frame(module):
+    spec = SOURCE['artifact']['chart_frame_patch']
+    patch = chart_frame_patch()
+    subprocess.run(['git', 'apply', '--', str(patch)], cwd=module, check=True)
+    result = module / spec['source']
+    if hashlib.sha256(result.read_bytes()).hexdigest() != spec['result_sha256']:
+        raise SystemExit('Patched Native UI Storage chart differs from the source pin.')
+
+
 def rebuild(checkout, output):
     producer = SOURCE['artifact']['producer']
     with TemporaryDirectory(prefix='native-ui-producer-') as temp:
@@ -106,6 +124,7 @@ def rebuild(checkout, output):
             destination = module / name
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(checkout / name, destination)
+        apply_chart_frame(module)
         (root / 'settings.gradle').write_text(
             "pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }\n"
             "dependencyResolutionManagement { repositories { google(); mavenCentral() } }\n"
@@ -156,6 +175,7 @@ def main():
                     raise
     verify_checkout(cache)
     verify_inputs(cache)
+    chart_frame_patch()
     if args.rebuild:
         rebuild(cache, args.rebuild)
     print(f'Native UI ready at {REVISION}.')

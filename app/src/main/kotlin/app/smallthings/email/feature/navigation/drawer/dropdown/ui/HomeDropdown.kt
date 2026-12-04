@@ -26,10 +26,19 @@ internal fun Context.homeOptionContent(
     unread: Int,
     starred: Int,
     previous: NativeDropdownOptionContent?,
+): NativeDropdownOptionContent = homeOptionContent(leading, unread, starred, previous, null, null)
+
+internal fun Context.homeOptionContent(
+    leading: View,
+    unread: Int,
+    starred: Int,
+    previous: NativeDropdownOptionContent?,
+    unreadForm: Int?,
+    starredForm: Int?,
 ): NativeDropdownOptionContent {
     val badge = if (unread > 0 || starred > 0) {
-        (previous?.trailing as? HomeOptionCounts)?.also { it.bind(unread, starred) }
-            ?: HomeOptionCounts(this).apply { bind(unread, starred) }
+        (previous?.trailing as? HomeOptionCounts)?.also { it.bind(unread, starred, unreadForm, starredForm) }
+            ?: HomeOptionCounts(this).apply { bind(unread, starred, unreadForm, starredForm) }
     } else null
     val description = listOfNotNull(
         unread.takeIf { it > 0 }?.let { getString(R.string.home_folder_unread_count, it) },
@@ -56,16 +65,20 @@ private class HomeOptionCounts(context: Context) : LinearLayout(context) {
         addView(starredBadge, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
     }
 
-    fun bind(unread: Int, starred: Int) {
+    fun bind(unread: Int, starred: Int, unreadForm: Int?, starredForm: Int?) {
         unreadBadge.visibility = if (unread > 0) VISIBLE else GONE
         starredBadge.visibility = if (starred > 0) VISIBLE else GONE
-        if (unread > 0) unreadBadge.setContent(unreadIcon, countLabel(unread))
-        if (starred > 0) starredBadge.setContent(starredIcon, countLabel(starred))
+        if (unread > 0) unreadBadge.setContent(unreadIcon, countLabel(unread, unreadForm))
+        if (starred > 0) starredBadge.setContent(starredIcon, countLabel(starred, starredForm))
     }
 
-    private fun countLabel(count: Int): String = when {
-        count > 1000 -> context.getString(R.string.navigation_drawer_dropdown_folder_item_badge_count_greater_than_1_000)
-        count > 99 -> context.getString(R.string.navigation_drawer_dropdown_folder_item_badge_count_greater_than_99)
+    private fun countLabel(count: Int, projected: Int?): String = when (projected ?: when {
+        count > 1000 -> 3
+        count > 99 -> 2
+        else -> 1
+    }) {
+        3 -> context.getString(R.string.navigation_drawer_dropdown_folder_item_badge_count_greater_than_1_000)
+        2 -> context.getString(R.string.navigation_drawer_dropdown_folder_item_badge_count_greater_than_99)
         else -> format.format(count)
     }
 }

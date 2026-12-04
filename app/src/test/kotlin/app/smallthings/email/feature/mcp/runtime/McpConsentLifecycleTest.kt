@@ -382,7 +382,7 @@ class McpConsentLifecycleTest {
             scans++
             assertEquals(setOf(first.id.toString(),other.id.toString()),ids)
             if (changeDuringRead) accounts.updateSync(other.id) { it.copy(isFinishedSetup = false) }
-            reconcileStorage(PackageBytes(40,700,100),30,100,200,100,60,emptyMap())
+            reconcileStorage(PackageBytes(40,700,100),30,100,200,100,60,emptyMap(), installVolume = PackageBytes(40,400,80))
         }
         var runtime = newRuntime(accounts, storage, appOverview = appOverview)
         val controller = DefaultMcpUiController(runtime)
@@ -439,7 +439,12 @@ class McpConsentLifecycleTest {
         assertEquals(740L, whole.getLong("total_bytes"))
         assertEquals(700L, whole.getLong("data_bytes"))
         assertEquals(100L, whole.getLong("cache_bytes"))
-        assertEquals(7, whole.getJSONObject("categories").length())
+        val install = whole.getJSONObject("install_volume")
+        assertEquals(440L, install.getLong("total_bytes"))
+        assertEquals(400L, install.getLong("data_bytes"))
+        assertEquals(80L, install.getLong("cache_bytes"))
+        assertEquals(40L, install.getLong("app_bytes"))
+        assertEquals(8, whole.getJSONObject("categories").length())
         assertEquals(200L, whole.getJSONObject("categories").getLong("other_data"))
         assertTrue(whole.getBoolean("breakdown_matches_total"))
         assertFalse(whole.getBoolean("estimated"))

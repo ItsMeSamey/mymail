@@ -89,6 +89,9 @@ class HomeDropdownWindowTest {
                 fun overlay() = host.getChildAt(1) as ViewGroup
                 fun open() {
                     menu.show()
+                    System.getProperty("smallthingz.requireNativeMenu")?.let {
+                        assertThat(menu.usesPortableMenu).isEqualTo(it.toBooleanStrict())
+                    }
                     await { menu.isShowing && overlay().choiceFooterCommand().let { it.isFocusable && it.width > 0 } }
                     assertThat(optionCount()).isEqualTo(2)
                 }
@@ -166,13 +169,31 @@ class HomeDropdownWindowTest {
                 avatar = Avatar.Monogram(secondId, "W"), unreadMessageCount = 0, starredMessageCount = 0)
             var state = DrawerContract.State(accounts = persistentListOf(first, second), selectedAccountId = firstId)
             val events = mutableListOf<DrawerContract.Event>()
-            val menu = HomeAccountMenu(anchor, { state }) { events.add(it) }
+            lateinit var menu: HomeAccountMenu
+            var reopenFromFooter = false
+            var replaceBeforeFooter = false
+            val owner = app.smallthings.email.core.ui.theme.api.MailChoiceDropdown(anchor) { visible ->
+                if (!visible && replaceBeforeFooter) {
+                    replaceBeforeFooter = false
+                    menu.show(state)
+                }
+            }
+            menu = HomeAccountMenu(anchor, { state }, owner) {
+                events.add(it)
+                if (it == DrawerContract.Event.OnAddAccountClick && reopenFromFooter) {
+                    reopenFromFooter = false
+                    menu.show(state)
+                }
+            }
             anchor.setOnClickListener { menu.show(state) }
             fun overlay() = host.getChildAt(1) as ViewGroup
             fun footer() = overlay().choiceFooterCommand()
             fun open() {
                 assertThat(anchor.performClick()).isTrue()
                 assertThat(menu.isShowing, "The actual shared choice overlay must mount").isTrue()
+                if (System.getProperty("smallthingz.requireNativeMenu") == "true") {
+                    assertThat(menu.usesPortableMenu, "This qualification requires the native opening").isTrue()
+                }
                 await("The command row must finish opening") { menu.isShowing && footer().isFocusable && footer().width > 0 }
             }
             fun browse() {
@@ -240,6 +261,83 @@ class HomeDropdownWindowTest {
                 }
                 assertThat(events.count { it == DrawerContract.Event.OnAddAccountClick }).isEqualTo(3)
                 assertThat(events.count { it is DrawerContract.Event.OnAccountClick }).isEqualTo(2)
+
+                state = state.copy(accounts = persistentListOf(first, second), selectedAccountId = firstId)
+                open()
+                val staleFooter = footer()
+                replaceBeforeFooter = true
+                assertThat(staleFooter.performClick()).isTrue()
+                await("Replacement survives the old footer") {
+                    menu.isShowing && footer() !== staleFooter && footer().isFocusable
+                }
+                assertThat(events.count { it == DrawerContract.Event.OnAddAccountClick }).isEqualTo(3)
+                reopenFromFooter = true
+                assertThat(footer().performClick()).isTrue()
+                await("Deferred cleanup keeps the new opening usable") {
+                    menu.isShowing && footer().isFocusable
+                }
+                assertThat(events.count { it == DrawerContract.Event.OnAddAccountClick }).isEqualTo(4)
+                menu.close()
+
+                val unified = UnifiedDisplayAccount(0, 0, false)
+                state = state.copy(accounts = persistentListOf(unified, first), selectedAccountId = first.id)
+                open()
+                browse()
+                activity.onBackPressedDispatcher.onBackPressed()
+                assertThat(events.last()).isEqualTo(DrawerContract.Event.OnAccountClick(unified))
+                await("Unified selection closes the opening") { !menu.isShowing }
+                open()
+                assertThat(footer().performClick()).isTrue()
+                assertThat(events.count { it == DrawerContract.Event.OnAddAccountClick }).isEqualTo(5)
+
+                val sameLabel = second.copy(name = first.name, email = first.email)
+                state = state.copy(accounts = persistentListOf(first, sameLabel), selectedAccountId = first.id)
+                open()
+                browse()
+                activity.onBackPressedDispatcher.onBackPressed()
+                assertThat(events.last()).isEqualTo(DrawerContract.Event.OnAccountClick(sameLabel))
+                await("Duplicate labels close after selecting the second UUID") { !menu.isShowing }
+
+                open()
+                browse()
+                state = state.copy(accounts = persistentListOf(first))
+                val before = events.size
+                activity.onBackPressedDispatcher.onBackPressed()
+                assertThat(events.size).isEqualTo(before)
+                await("A removed target cannot dispatch") { !menu.isShowing }
+                state = state.copy(accounts = persistentListOf(first, second), selectedAccountId = first.id)
+                open()
+                browse()
+                state = state.copy(selectedAccountId = second.id)
+                activity.onBackPressedDispatcher.onBackPressed()
+                assertThat(events.size).isEqualTo(before)
+                await("Back cannot deliver after the authoritative selection changed") { !menu.isShowing }
+                open()
+                state = state.copy(accounts = persistentListOf(second, first))
+                footer().performClick()
+                assertThat(events.size).isEqualTo(before)
+                open()
+                state = state.copy(accounts = persistentListOf(second.copy(unreadMessageCount = 44), first))
+                footer().performClick()
+                assertThat(events.size).isEqualTo(before + 1)
+
+                val raw = first.copy(name = "X" + Char.MIN_HIGH_SURROGATE)
+                state = state.copy(accounts = persistentListOf(raw, second), selectedAccountId = second.id)
+                menu.show(state)
+                assertThat(menu.isShowing).isTrue()
+                assertThat(menu.usesPortableMenu).isFalse()
+                await("The lossless Kotlin fallback must expose the original name") {
+                    val wheel = overlay().getChildAt(1) as ViewGroup
+                    (0 until wheel.childCount).map(wheel::getChildAt).any { it.createAccessibilityNodeInfo().contentDescription == raw.name }
+                }
+                browse()
+                activity.onBackPressedDispatcher.onBackPressed()
+                assertThat(events.last()).isEqualTo(DrawerContract.Event.OnAccountClick(raw))
+                await("The fallback releases after selection") { !menu.isShowing }
+                state = state.copy(accounts = persistentListOf(first, first.copy(name = "Duplicate identity")))
+                menu.show(state)
+                assertThat(menu.isShowing).isFalse()
+
             } finally {
                 menu.close()
             }
@@ -249,4 +347,26 @@ class HomeDropdownWindowTest {
             ShadowChoreographer.setFrameDelay(previousDelay)
         }
     }
+    @Test
+    @Config(sdk = [28], qualifiers = "ar-ldrtl-w360dp-h700dp-mdpi")
+    fun localizedPortableRowsResolveAndroidResourcesAndRestoreRawTextOnRefusal() {
+        org.junit.Assume.assumeTrue(System.getProperty("smallthingz.requireNativeMenu") == "true")
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val a = MailDisplayAccount(AccountIdFactory.create(), "بريد 📩", "א@example.invalid", 0,
+            hasAutoExpandFolder = false, unreadMessageCount = 1001, starredMessageCount = 2, hasError = false)
+        val b = a.copy(id = AccountIdFactory.create(), email = "ب@example.invalid")
+        val unified = UnifiedDisplayAccount(0, 0, false)
+        val state = DrawerContract.State(accounts = persistentListOf(unified, a, b), selectedAccountId = b.id)
+        assertThat(org.smallthingz.ui.NativeUi.hasComponent(org.smallthingz.ui.NativeUi.HOME)).isTrue()
+        PortableAccountOpening().use { opening ->
+            assertThat(opening.project(state)).isEqualTo(org.smallthingz.ui.NativeAccountMenu.REFRESH)
+            assertThat(opening.ids).isEqualTo(listOf(b.id, unified.id, a.id))
+            assertThat(opening.label(context, a.id)).isEqualTo(context.getString(R.string.home_manage_account_label, a.name, a.email))
+            assertThat(opening.label(context, unified.id)).isEqualTo(context.getString(R.string.integrated_inbox_title))
+            val bad = a.copy(name = "X" + Char.MIN_HIGH_SURROGATE)
+            assertThat(opening.project(state.copy(accounts = persistentListOf(bad)))).isEqualTo(org.smallthingz.ui.NativeAccountMenu.BAD_TEXT)
+            assertThat(context.accountLabel(bad, listOf(bad))).isEqualTo(bad.name)
+        }
+    }
+
 }

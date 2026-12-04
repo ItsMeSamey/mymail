@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.mail.store.imap
 
+import app.smallthings.email.backend.MailBackend
 import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.Authentication
 import app.smallthings.email.legacy.mail.AuthenticationFailedException
@@ -766,13 +767,7 @@ internal class RealImapConnection(
         commandSuffix: String,
         ids: Set<Long>,
     ): List<ImapResponse> {
-        val groupedIds = IdGrouper.groupIds(ids)
-        val splitCommands = ImapCommandSplitter.splitCommand(
-            prefix = commandPrefix,
-            suffix = commandSuffix,
-            groupedIds = groupedIds,
-            lengthLimit = lineLengthLimit,
-        )
+        val splitCommands = MailBackend.imapCommands(commandPrefix, commandSuffix, ids) { lineLengthLimit }
 
         return splitCommands.flatMap { splitCommand ->
             executeSimpleCommand(splitCommand)

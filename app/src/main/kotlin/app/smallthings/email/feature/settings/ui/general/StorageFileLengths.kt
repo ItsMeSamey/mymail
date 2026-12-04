@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.ui.settings.general
 
+import app.smallthings.email.backend.StorageBackend
 import java.io.File
 import java.io.IOException
 import java.nio.file.FileVisitResult
@@ -17,7 +18,7 @@ internal suspend fun measureLocalFiles(roots: List<File>, vararg excluded: File)
     val excludedPaths = excluded.map { it.toPath() }.toSet()
     val active = coroutineContext
     val links = mutableSetOf<Any>()
-    var total = 0L
+    val total = StorageBackend.ByteCounter()
     val visitor = object : SimpleFileVisitor<Path>() {
         override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
             active.ensureActive()
@@ -27,7 +28,7 @@ internal suspend fun measureLocalFiles(roots: List<File>, vararg excluded: File)
             active.ensureActive()
             if (attrs.isRegularFile && file !in excludedPaths) {
                 if (storageLinkCount(file) == 1L || links.add(attrs.fileKey() ?: throw IOException("File identity unavailable"))) {
-                    total = Math.addExact(total, attrs.size())
+                    total.add(attrs.size())
                 }
             }
             return FileVisitResult.CONTINUE
@@ -42,7 +43,7 @@ internal suspend fun measureLocalFiles(roots: List<File>, vararg excluded: File)
             if (!Files.notExists(root.toPath(), NOFOLLOW_LINKS)) throw IOException("Storage changed during measurement")
         }
     }
-    return total
+    return total.finish()
 }
 
 internal fun storageLinkCount(path: Path): Long = try {

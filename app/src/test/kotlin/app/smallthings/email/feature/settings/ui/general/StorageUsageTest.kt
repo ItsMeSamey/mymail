@@ -89,6 +89,19 @@ class StorageUsageTest {
     }
 
     @Test
+    fun decoratedDatabaseFailureKeepsReadableEmptyAttachmentsAndImages() {
+        val workingStore = newStore("empty")
+        workingStore.getDatabaseFile().writeBytes(ByteArray(7))
+        check(workingStore.getAttachmentDirectory().mkdir())
+        val images = temp.newFolder("empty-images")
+        val store = object : StorageFilesProvider by workingStore {
+            override fun getDatabaseFile(): File = throw IOException("Database path unavailable")
+        }
+        assertEquals(StorageUsage(null, 0, 0), runBlocking { readStorageUsage(listOf(store), images) })
+        assertEquals(StorageUsage(7, 0, 0), runBlocking { readStorageUsage(listOf(workingStore), images) })
+    }
+
+    @Test
     fun failedRefreshKeepsTheLastCompleteSnapshotAndTimestampUntilRetrySucceeds() {
         val original = syntheticOverview(19, 31, 17)
         val first = StorageUsageReport().complete(original, completedAtMillis = 100)
@@ -181,7 +194,8 @@ class StorageUsageTest {
                             emit(whole)
                         }
                         1 -> emit(platform)
-                        else -> emit(platform.copy(totalBytes = 900, dataBytes = 900))
+                        2 -> emit(settingsStorageOverview(PackageBytes(code = 25, data = 800, cache = 100)))
+                        else -> emit(settingsStorageOverview(PackageBytes(code = 25, data = 900, cache = 100)))
                     }
                 }
             }) { report, calculating -> shown += report to calculating }
@@ -199,6 +213,10 @@ class StorageUsageTest {
         assertTrue(shown.last().first.refreshFailed)
         assertEquals(whole, shown.last().first.usage)
         assertEquals(timestamp, shown.last().first.updatedAtMillis)
+        assertTrue(refresh.request())
+        runCurrent()
+        assertEquals(825L, shown.last().first.usage?.installVolumeTotalBytes)
+        assertNull(shown.last().first.usage?.categorySlices())
         assertTrue(refresh.request())
         runCurrent()
         assertEquals(900L, shown.last().first.usage?.totalBytes)

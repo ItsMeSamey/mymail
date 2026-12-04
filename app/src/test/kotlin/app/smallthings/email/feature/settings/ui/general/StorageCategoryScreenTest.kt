@@ -646,17 +646,29 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
             val overview = checkNotNull(home.findPreference<StorageUsagePreference>("storage_usage"))
             fun verifyHeadline() {
                 val row = home.showRow("storage_usage")
-                val expected = activity.storageSize(800 * mb)
+                val expected = activity.getString(R.string.storage_data_and_cache, activity.storageSize(800 * mb))
                 val labels = activity.getString(R.string.storage_android_data_breakdown,
                     activity.storageSize(650 * mb), activity.storageSize(150 * mb))
                 assertThat(row.titleView.text.toString()).isEqualTo(expected)
-                assertThat(row.titleView.createAccessibilityNodeInfo().contentDescription.toString())
-                    .isEqualTo(activity.getString(R.string.storage_total_a11y, expected))
-                assertThat(row.detailView.createAccessibilityNodeInfo().text.toString().startsWith(labels)).isTrue()
+                assertThat(row.titleView.createAccessibilityNodeInfo().text.toString()).isEqualTo(expected)
+                val packageTotal = activity.getString(R.string.storage_android_package_total,
+                    activity.storageSize(820 * mb), activity.storageSize(20 * mb))
+                assertThat(row.detailView.createAccessibilityNodeInfo().text.toString().startsWith("$labels\n$packageTotal")).isTrue()
             }
             fun chart() = (home.requireView() as ViewGroup).descendants.filterIsInstance<MailStorageChart>().single()
 
             await { overview.usage == first }
+            val native = org.smallthingz.ui.NativeStorageOverview.isAvailable()
+            System.getProperty("mail.storage.native.required")?.let { check(native == it.toBooleanStrict()) }
+            val presentation = overview.presentation
+            check((presentation != null) == native)
+            if (native) {
+                val model = requireNotNull(presentation)
+                await { model.frame != null && model.scene.totals[0] == 800 * mb }
+                check(model.scene.summary[0] == org.smallthingz.ui.NativeStorageOverview.TITLE_DATA)
+                check(model.scene.rows[14] == 0)
+                check(model.scene.totals[1] == 650 * mb && model.scene.totals[3] == 820 * mb)
+            }
             verifyHeadline()
             val firstChart = chart()
             assertThat(firstChart.visibility).isEqualTo(View.VISIBLE)
@@ -699,6 +711,13 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
             assertThat(home.pref("storage_unassigned").isSelectable).isFalse()
             capture("800-mib-classified-overview$suffix", activity.window.decorView)
 
+            if (native) {
+                val model = requireNotNull(presentation)
+                check(model.scene.rows[15] == palette[7] && model.scene.rows[5] == 0)
+                check(model.select(2) == StorageCategory.OFFLINE_MESSAGES && model.select(7) == null)
+                check(model.frame != null)
+                println("Retail native Storage binds rows, package totals, colors and category events")
+            }
             val renderedChart = chart()
             val angle = 2 * Math.PI * 150 / 800 - Math.PI / 2
             val radius = minOf(renderedChart.width - renderedChart.paddingLeft - renderedChart.paddingRight,

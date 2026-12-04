@@ -3,6 +3,9 @@ package app.smallthings.email.legacy.ui.settings.general
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.legacy.mailstore.StorageFilesProvider
 import app.smallthings.email.legacy.mailstore.StorageFilesProviderFactory
+import app.smallthings.email.legacy.mailstore.attachmentsForInspection
+import app.smallthings.email.legacy.mailstore.databaseForInspection
+import app.smallthings.email.backend.StorageBackend
 import java.io.File
 import java.io.IOException
 import java.nio.file.FileVisitResult
@@ -27,7 +30,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 private fun StorageOverview.hasNewAndroidTotals(previous: StorageOverview?): Boolean =
-    !estimated && dataBytes != null && (dataBytes != previous?.dataBytes || cacheBytes != previous?.cacheBytes)
+    !estimated && dataBytes != null && (dataBytes != previous?.dataBytes || cacheBytes != previous?.cacheBytes ||
+            installVolume?.code != previous?.installVolume?.code)
 
 internal data class StorageUsage(
     val mailDatabases: Long?,
@@ -174,14 +178,14 @@ internal suspend fun readStorageUsage(stores: List<StorageFilesProvider>?, remot
         mailDatabases = stores?.let { accounts ->
             measureFiles(seenFiles) {
                 accounts.flatMap { store ->
-                    val database = store.getDatabaseFile()
+                    val database = store.databaseForInspection()
                     listOf(database, File("${database.path}-wal"), File("${database.path}-shm"),
                         File("${database.path}-journal"))
                 }
             }
         },
         attachments = stores?.let { accounts ->
-            measureFiles(seenFiles) { accounts.map { it.getAttachmentDirectory() } }
+            measureFiles(seenFiles) { accounts.map { it.attachmentsForInspection() } }
         },
         remoteImages = remoteImages?.let { root -> measureFiles(seenFiles) { listOf(root) } },
     )
@@ -190,7 +194,7 @@ internal suspend fun readStorageUsage(stores: List<StorageFilesProvider>?, remot
 private suspend fun measureFiles(seenFiles: MutableSet<Any>, getRoots: () -> List<File>): Long? {
     val context = coroutineContext
     val categoryFiles = mutableSetOf<Any>()
-    var bytes = 0L
+    val bytes = StorageBackend.ByteCounter()
     val visitor = object : SimpleFileVisitor<Path>() {
         override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
             context.ensureActive()
@@ -201,7 +205,7 @@ private suspend fun measureFiles(seenFiles: MutableSet<Any>, getRoots: () -> Lis
             context.ensureActive()
             if (attrs.isRegularFile) {
                 val identity = attrs.fileKey() ?: file.toAbsolutePath().normalize()
-                if (identity !in seenFiles && categoryFiles.add(identity)) bytes += attrs.size()
+                if (identity !in seenFiles && categoryFiles.add(identity)) bytes.add(attrs.size())
             }
             return FileVisitResult.CONTINUE
         }
@@ -218,8 +222,9 @@ private suspend fun measureFiles(seenFiles: MutableSet<Any>, getRoots: () -> Lis
             context.ensureActive()
             Files.walkFileTree(root.toPath(), visitor)
         }
+        val measured = bytes.finish()
         seenFiles.addAll(categoryFiles)
-        bytes
+        measured
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {

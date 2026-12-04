@@ -45,7 +45,7 @@ options=(--no-daemon --max-workers=1 --no-parallel --console=plain --no-configur
     -I scripts/runtime-notices.init.gradle -PemailNoticeVariant=fossDelivery)
 for option in "$@"; do
     case "$option" in
-        --offline|--no-build-cache|--info|--stacktrace|-PdeliveryArm64=true)
+        --offline|--no-build-cache|--info|--stacktrace|-PdeliveryArm64=true|-PmailPortableUiSource=?*|-PmailNativeDistribution=?*|-PmailNativeNdkToolchain=?*)
             options+=("$option") ;;
         *) printf 'Unsupported delivery option: %s\n' "$option" >&2; exit 2 ;;
     esac

@@ -20,6 +20,7 @@ class PackageStorageUsageTest {
     @Test fun settingsShowsInstallVolumeDataAndKeepsOtherVolumesSeparate() {
         val android = PackageBytes(code = 20 * m, data = 800 * m, cache = 150 * m)
         val quick = settingsStorageOverview(android)
+        assertThat(quick.installVolumeTotalBytes).isEqualTo(820 * m)
         assertThat(quick.totalBytes).isEqualTo(800 * m)
         assertThat(quick.cacheBytes).isEqualTo(150 * m)
         assertThat(quick.categorySlices()).isNull()
@@ -47,7 +48,19 @@ class PackageStorageUsageTest {
         val fallback = settingsStorageOverview(null, categories - StorageCategory.ATTACHMENTS)
         assertThat(fallback.totalBytes).isEqualTo(325 * m)
         assertThat(fallback.estimated).isTrue()
+        assertThat(fallback.installVolume).isNull()
         assertThat(fallback.categorySlices()).isNull()
+    }
+
+    @Test fun packageComparisonAndDataChartUseTheirOwnDenominators() {
+        val report = settingsStorageOverview(PackageBytes(400 * m, 400 * m, 90 * m),
+            visibleStorageCategories.associateWith { if (it == StorageCategory.OTHER_DATA) 310 * m else 0L })
+        assertThat(report.installVolumeTotalBytes).isEqualTo(800 * m)
+        assertThat(report.totalBytes).isEqualTo(400 * m)
+        assertThat(report.categorySlices()?.sum()).isEqualTo(400 * m)
+        assertThat(report.unattributedBytes).isEqualTo(90 * m)
+        assertThat(report.categories[StorageCategory.APP_CODE]).isNull()
+        assertThat(settingsStorageOverview(PackageBytes(Long.MAX_VALUE, 1, 0)).installVolumeTotalBytes).isNull()
     }
 
     @Test fun synthetic740MiBIncludesCacheOnlyOnce() {

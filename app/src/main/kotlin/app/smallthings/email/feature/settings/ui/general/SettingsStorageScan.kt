@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.ui.settings.general
 
+import app.smallthings.email.backend.StorageBackend
 import android.content.Context
 import android.os.Build
 import android.os.Environment
@@ -123,7 +124,7 @@ private class AllocatedFiles {
     ): Map<StorageCategory, Long> {
         val active = coroutineContext
         val skip = excluded.map { it.toPath() }.toSet()
-        val totals = mutableMapOf<StorageCategory, Long>()
+        val totals = mutableMapOf<StorageCategory, StorageBackend.ByteCounter>()
         val pending = ArrayDeque<Path>()
         roots.forEach { pending.add(it.toPath()) }
         while (pending.isNotEmpty()) {
@@ -153,9 +154,9 @@ private class AllocatedFiles {
                     continue
                 }
             }
-            totals[category] = Math.addExact(totals.getOrDefault(category, 0L), Math.multiplyExact(stat.st_blocks, 512L))
+            totals.getOrPut(category) { StorageBackend.ByteCounter(allocatedBlocks = true) }.add(stat.st_blocks)
         }
-        return totals
+        return totals.mapValues { it.value.finish() }
     }
 }
 
@@ -163,26 +164,4 @@ internal fun settingsStorageOverview(
     stats: PackageBytes?,
     categories: Map<StorageCategory, Long?> = emptyMap(),
     otherVolumes: Long? = null,
-): StorageOverview {
-    val complete = visibleStorageCategories.all { categories[it] != null }
-    val cacheCategories = listOf(StorageCategory.REMOTE_IMAGES, StorageCategory.RENDERED_MESSAGES, StorageCategory.OTHER_CACHE)
-    fun sum(values: List<Long>): Long? =
-        try { values.fold(0L, Math::addExact) } catch (_: ArithmeticException) { null }
-    val measured = sum(visibleStorageCategories.mapNotNull(categories::get)).takeIf {
-        visibleStorageCategories.any { category -> categories[category] != null }
-    }
-    val cache = if (cacheCategories.all { categories[it] != null }) sum(cacheCategories.mapNotNull(categories::get)) else null
-    val remainder = if (complete && stats != null && measured != null && cache != null &&
-        cache <= stats.cache && measured - cache <= stats.data - stats.cache
-    ) stats.data - measured else null
-    return StorageOverview(
-        totalBytes = stats?.data ?: measured,
-        estimated = stats == null,
-        categories = categories,
-        cacheBytes = stats?.cache ?: cache,
-        dataBytes = stats?.data,
-        breakdownMatchesTotal = if (stats == null) complete && measured != null else remainder != null,
-        unattributedBytes = remainder,
-        otherVolumesBytes = otherVolumes,
-    )
-}
+): StorageOverview = StorageBackend.settings(stats, categories, otherVolumes)

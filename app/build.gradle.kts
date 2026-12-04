@@ -261,6 +261,7 @@ abstract class CompressDeliveryApks : DefaultTask() {
 
 apply(from = isolated.rootProject.projectDirectory.file("gradle/app-conventions.gradle").asFile)
 apply(from = isolated.rootProject.projectDirectory.file("third_party/native-ui/dependency.gradle").asFile)
+apply(from = isolated.rootProject.projectDirectory.file("native/android-runtime/package.gradle").asFile)
 apply(from = isolated.rootProject.projectDirectory.file("gradle/pii-safe/compiler.gradle").asFile)
 extra["emailBundleApk"] = com.android.build.api.artifact.SingleArtifact.APK_FROM_BUNDLE
 extra["emailMergedManifest"] = com.android.build.api.artifact.SingleArtifact.MERGED_MANIFEST

@@ -313,6 +313,9 @@ internal class McpRuntime(
                 verifyRoster()
                 mapOf("total_bytes" to report.totalBytes, "estimated" to report.estimated, "app_bytes" to report.appBytes,
                     "data_bytes" to report.dataBytes, "cache_bytes" to report.cacheBytes, "breakdown_matches_total" to report.breakdownMatchesTotal,
+                    "install_volume" to report.installVolume?.let {
+                        mapOf("total_bytes" to report.installVolumeTotalBytes, "app_bytes" to it.code, "data_bytes" to it.data, "cache_bytes" to it.cache)
+                    },
                     "categories" to report.categories.mapKeys { it.key.name.lowercase(Locale.ROOT) })
             }
         }

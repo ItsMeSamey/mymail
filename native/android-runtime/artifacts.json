@@ -1,0 +1,61 @@
+{
+  "android": {
+    "arm64-v8a": "c709a8fad47600fb1fc37b0067bcbdc332a89f3e5686ef99e86d0802b4a08fce",
+    "armeabi-v7a": "53f53ece6af67426fa6da75c9c3fc141e725b251cca84a2aee99cad58d136e63",
+    "x86": "a338651283ab395ebe31ef445e011b5a495f4ff0ec46cafa00fe20b866f26d6d",
+    "x86_64": "10267e5c244e9122b341592031e2c7fc9f2cc42238df6d20454cb273a2414434"
+  },
+  "bindings": {
+    "java/org/smallthingz/ui/NativeAccountMenu.java": {
+      "sha256": "23feb9612e94b4a459428cc8a304ec1d1573127e1186261d269222a1af7028e7",
+      "source": "app/mail/android/NativeAccountMenu.java"
+    },
+    "kotlin/org/smallthingz/ui/NativeStorageOverview.kt": {
+      "sha256": "55316e7ce59c6960836a7045d7bdf51f5006011c5b92150aa7da3bb3a0fcbbf2",
+      "source": "app/mail/android/NativeStorageOverview.kt"
+    },
+    "kotlin/org/smallthingz/ui/NativeUi.kt": {
+      "sha256": "459ad515991d203dc9604dfd6d091d8fce715e56b29a03a94ce9cb0105ad2348",
+      "source": "platform/android/NativeUi.kt"
+    }
+  },
+  "components": [
+    "home",
+    "imap",
+    "storage",
+    "storage-accounting"
+  ],
+  "inputs": {
+    "native/android-runtime/build.py": "f09ff62d85db3d6a1c4f47cbec9ca8df2cf760d0dffddd72cacfb06d55066887",
+    "native/android-runtime/components.json": "4a2dfc21e2150c9eaf3ec44ad15d40050ed20dfed0dd7f6243084d6bf8cb0856",
+    "native/android-runtime/generate.py": "a9258d21b8744927523e6d368a3592e54090282fa6cf6db2c8e6749c5ba60aa9",
+    "native/android-runtime/package.gradle": "489cdeab5778da0b27986b15fb416318b4fe3d998a9d7d9ffa29bc2e2d3e7c70",
+    "native/android-runtime/packaged.py": "a191b8d928617d9c38fcd171650fdb1ba1974d40c5e91898ddd080a500939b93",
+    "native/android-runtime/source.json": "911d2221a394734040015b2f4a5815f4be6bf4aea603ef2daae47091bd04feef",
+    "native/android-runtime/ui_source.py": "f356cdfe1a91a95a2810b6c0ac088022eb158a31f08823d19777554780eca04d",
+    "native/mail-backend/Cargo.toml": "bb161f4d39e49b33d7189571439c47178a06f3184e81a396f20048f60902d28c",
+    "native/mail-backend/android/imap_jni.c": "740b48786ca313ab609fb4f434bf24f52ef6829134d15e20084e0bb67bcd8593",
+    "native/mail-backend/android/imap_plan.h": "cf2638c1d2ab995bfffc680c378d1a3b9adae676fb81ed3f5a0833c2c1d3fcce",
+    "native/mail-backend/android/storage_jni.c": "8eee8dab85b930ee308544e669819f960a15bb09a769ba6b8f5129d0e0d035c0",
+    "native/mail-backend/src/ffi.rs": "031e2900a681b446d67f98d1e5357070b9c795f2262e1841d1b9f0774bce2e32",
+    "native/mail-backend/src/imap.rs": "67f87938fc2dbcd7b86b24b4aa31577ef8d0dcb63bfb67f790e17512130ba850",
+    "native/mail-backend/src/lib.rs": "e2f3955fc5fae64cc82468673c2ce79579c833402170364a3123a59a8123a847",
+    "native/mail-backend/src/storage.rs": "59036961ee40e350274f1cfd5dd2a5250c29be1667a1fa85ea1029bc0f29a3ac"
+  },
+  "keep": [
+    "-keep,allowoptimization class org.smallthingz.ui.NativeUi { native <methods>; }",
+    "-keep,allowoptimization class org.smallthingz.ui.NativeAccountMenu { native <methods>; }",
+    "-keep,allowoptimization class org.smallthingz.ui.NativeStorageOverview { native <methods>; }"
+  ],
+  "legal": {
+    "LICENSE": {
+      "existing": "app/src/main/assets/legal/LICENSE",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    "NOTICE": {
+      "asset": "legal/smallthingz-native-ui-NOTICE.txt",
+      "sha256": "2cea872b0e0d81e63b9f4039128e2ca5ef47c3fd49a708f318ea4bd3ea4460e0"
+    }
+  },
+  "linuxX86_64": "5f40156438a70f568cee1719cb5c8ed93a948499f5536e2153fc91f89db5f2cf"
+}

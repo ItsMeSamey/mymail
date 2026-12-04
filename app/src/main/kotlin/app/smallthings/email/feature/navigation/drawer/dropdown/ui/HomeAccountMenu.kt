@@ -2,7 +2,11 @@ package app.smallthings.email.feature.navigation.drawer.dropdown.ui
 
 import app.smallthings.email.core.ui.theme.api.MailChoiceDropdown
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.view.View
+import org.smallthingz.ui.NativeAccountMenu
+import org.smallthingz.ui.NativeUi
 import app.smallthings.email.android.R
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.feature.account.AccountId
@@ -22,34 +26,91 @@ internal class HomeAccountMenu(
     private val chooser: MailChoiceDropdown = MailChoiceDropdown(anchor),
     private val send: (DrawerContract.Event) -> Unit,
 ) {
-    private var selection: DrawerContract.State? = null
+    private class Opening(val native: PortableAccountOpening?, var state: DrawerContract.State) {
+        var consumed = false
+    }
+    private var opening: Opening? = null
+    private val main = Handler(Looper.getMainLooper())
+    private var linkUnavailable = false
+    internal val usesPortableMenu get() = opening?.native != null
     val isShowing: Boolean get() = chooser.isShowing
 
     fun show(state: DrawerContract.State) {
         close()
         val context = anchor.context
-        val labels = state.accounts.associate { it.id to context.menuAccountLabel(it, state.accounts) }
-        selection = state
-        chooser.show(DropdownContent<AccountId?>(context.getString(R.string.navigation_drawer_dropdown_avount_view_selection_title),
-            state.selectedAccountId, state.accounts.map { it.id }) { labels[it].orEmpty() },
-            NativeDropdownChoicePresentation(minimumWidthDp = 280, optionContent = ::optionContent,
-                footer = NativeDropdownFooter(context.getString(R.string.add_account_action),
-                    { context.homeOptionIcon(Icons.Outlined.PersonAdd) }) {
-                    if (chooser.admitsInput()) send(DrawerContract.Event.OnAddAccountClick)
-                }),
-            showSelectionMark = false,
-            onSelected = ::selectAccount,
-        )
+        val candidate = if (!linkUnavailable && NativeUi.hasComponent(NativeUi.HOME)) PortableAccountOpening() else null
+        val result = try {
+            candidate?.project(state)
+        } catch (_: UnsatisfiedLinkError) {
+            linkUnavailable = true
+            null
+        } catch (_: NoClassDefFoundError) {
+            linkUnavailable = true
+            null
+        }
+        if (result == NativeAccountMenu.DUPLICATE) return
+        val native = candidate.takeIf { result == NativeAccountMenu.REFRESH }
+        val labels = if (native == null) state.accounts.associate { it.id to context.menuAccountLabel(it, state.accounts) } else emptyMap()
+        if (native == null && (labels.size != state.accounts.size || state.accounts.any {
+            it is MailDisplayAccount && it.id == app.smallthings.email.feature.account.UnifiedAccountId
+        })) return
+        val current = Opening(native, state)
+        opening = current
+        try {
+            chooser.show(DropdownContent<AccountId?>(context.getString(R.string.navigation_drawer_dropdown_avount_view_selection_title),
+                if (native == null) state.selectedAccountId else native.selectedId, native?.ids ?: state.accounts.map { it.id }) { id ->
+                    native?.label(context, id) ?: labels[id].orEmpty()
+                },
+                NativeDropdownChoicePresentation(minimumWidthDp = 280, optionContent = { id, previous ->
+                    if (native != null) native.option(context, id, previous)
+                    else current.state.accounts.find { it.id == id }?.let { context.accountOptionContent(it, previous) }
+                }, footer = NativeDropdownFooter(context.getString(R.string.add_account_action),
+                    { context.homeOptionIcon(Icons.Outlined.PersonAdd) }) { addAccount(current) }),
+                showSelectionMark = false,
+                // The shared dropdown disposes before delivering its admitted footer command.
+                onTerminal = { main.post { if (opening === current) retire(current) } },
+                onSelected = { id -> if (id != null) selectAccount(current, id) },
+            )
+        } catch (failure: Throwable) {
+            if (opening === current) close()
+            throw failure
+        }
+    }
+
+    private fun consume(current: Opening, state: DrawerContract.State): Boolean {
+        if (opening !== current || current.consumed || !chooser.admitsInput()) return false
+        current.consumed = true
+        return sameAccountChoices(current.state, state)
+    }
+
+    private fun selectAccount(current: Opening, id: AccountId) {
+        val state = currentState()
+        if (!consume(current, state)) return
+        val chosen = state.accounts.singleOrNull { it.id == id }
+        val admitted = current.native?.select(id, chosen != null) ?: (chosen != null)
+        if (admitted && chosen != null) send(DrawerContract.Event.OnAccountClick(chosen))
+    }
+
+    private fun addAccount(current: Opening) {
+        if (consume(current, currentState()) && current.native?.add() != false) send(DrawerContract.Event.OnAddAccountClick)
     }
 
     fun bind(state: DrawerContract.State) {
-        val previous = selection ?: return
-        if (!isShowing || !sameAccountChoices(previous, state)) {
-            close()
-            return
+        val current = opening ?: return
+        if (!isShowing) { close(); return }
+        val previous = current.state
+        if (previous.accounts === state.accounts && previous.selectedAccountId == state.selectedAccountId) return
+        val change = current.native?.project(state) ?: when {
+            !sameAccountChoices(previous, state) -> NativeAccountMenu.RETIRE
+            previous.accounts != state.accounts -> NativeAccountMenu.REFRESH
+            else -> NativeAccountMenu.UNCHANGED
         }
-        selection = state
-        if (previous.accounts != state.accounts) chooser.refresh()
+        current.state = state
+        when (change) {
+            NativeAccountMenu.UNCHANGED -> Unit
+            NativeAccountMenu.REFRESH -> chooser.refresh()
+            else -> close()
+        }
     }
 
     internal fun sameAccountChoices(previous: DrawerContract.State, next: DrawerContract.State): Boolean {
@@ -57,23 +118,21 @@ internal class HomeAccountMenu(
         return previous.accounts.indices.all { index ->
             val old = previous.accounts[index]
             val new = next.accounts[index]
-            old.id == new.id && (old !is MailDisplayAccount || new is MailDisplayAccount &&
-                old.name == new.name && old.email == new.email)
+            old.id == new.id && when (old) {
+                is UnifiedDisplayAccount -> new is UnifiedDisplayAccount
+                is MailDisplayAccount -> new is MailDisplayAccount && old.name == new.name && old.email == new.email
+            }
         }
     }
 
-    private fun optionContent(id: AccountId?, previous: NativeDropdownOptionContent?): NativeDropdownOptionContent? {
-        val account = selection?.accounts?.find { it.id == id } ?: return null
-        return anchor.context.accountOptionContent(account, previous)
-    }
-
-    internal fun selectAccount(id: AccountId?) {
-        currentState().accounts.find { it.id == id }?.let { send(DrawerContract.Event.OnAccountClick(it)) }
-    }
-
     fun close() {
+        opening?.let(::retire)
         chooser.close()
-        selection = null
+    }
+
+    private fun retire(current: Opening) {
+        if (opening === current) opening = null
+        current.native?.close()
     }
 }
 
@@ -99,11 +158,13 @@ internal fun Context.accountOptionContent(
     account: DisplayAccount,
     previous: NativeDropdownOptionContent?,
 ): NativeDropdownOptionContent {
-    val leading = when (account) {
+    return homeOptionContent(accountLeading(account, previous), account.unreadMessageCount, account.starredMessageCount, previous)
+}
+
+internal fun Context.accountLeading(account: DisplayAccount, previous: NativeDropdownOptionContent?): View =
+    when (account) {
         is MailDisplayAccount -> (previous?.leading as? NativeAvatarView ?: NativeAvatarView(this)).apply {
             bind(account.avatar, account.color, AvatarSize.COMPACT)
         }
         is UnifiedDisplayAccount -> previous?.leading ?: homeOptionIcon(Icons.Outlined.Group)
     }
-    return homeOptionContent(leading, account.unreadMessageCount, account.starredMessageCount, previous)
-}

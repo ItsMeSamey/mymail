@@ -20,6 +20,10 @@ import kotlinx.coroutines.flow.combine
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.core.view.MenuProvider
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import app.smallthings.email.legacy.ui.settings.SettingsRowAppearance
+import org.smallthingz.ui.NativeStorageOverview
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.preference.ListPreference
@@ -397,6 +401,18 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
         val unassigned = requireNotNull(findPreference<StorageCategoryPreference>("storage_unassigned"))
         val owner = viewLifecycleOwner
         val appContext = requireContext().applicationContext
+        val presentation = if (NativeStorageOverview.isAvailable()) StorageOverviewPresentation() else null
+        val rowAppearance = presentation?.let { SettingsRowAppearance(preference.context) }
+        preference.presentation = presentation
+        if (presentation != null) owner.lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onDestroy(owner: LifecycleOwner) {
+                presentation.close()
+                if (preference.presentation === presentation) {
+                    preference.presentation = null
+                    preference.refreshPresentation = null
+                }
+            }
+        })
         preference.openCategory = { category ->
             if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && !isHidden) {
                 (activity as? GeneralSettingsActivity)?.openStorageCategory(category)
@@ -405,14 +421,48 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
         val rows = visibleStorageCategories.associateWith { category ->
             requireNotNull(findPreference<StorageCategoryPreference>("storage_${category.name}")).apply {
                 setOnPreferenceClickListener {
-                    preference.openCategory?.invoke(category)
+                    if (!owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || isHidden ||
+                        preference.presentation !== presentation) return@setOnPreferenceClickListener false
+                    if (presentation?.frame == null) preference.openCategory?.invoke(category)
+                    else presentation.select(visibleStorageCategories.indexOf(category))?.let { preference.openCategory?.invoke(it) }
                     true
                 }
             }
         }
         var calculating = true
+        var refreshFailed = false
         fun updateRows() {
             val overview = preference.usage
+            if (presentation != null && rowAppearance != null) {
+                rowAppearance.refresh(checkColors = true)
+                presentation.update(overview, calculating, refreshFailed) { category ->
+                    dataStore.getString(category.policyKey, null)?.toIntOrNull()
+                }
+                if (presentation.sync(rowAppearance.ui)) {
+                    val scene = presentation.scene
+                    val percent = NumberFormat.getPercentInstance(resources.configuration.locales[0])
+                    fun share(bytes: Long) = percent.format(bytes.toDouble() / scene.totals[0])
+                    rows.entries.forEachIndexed { slot, (category, row) ->
+                        val flags = scene.rows[slot * 2]
+                        val bytes = presentation.rowBytes(slot)
+                        row.isVisible = flags and NativeStorageOverview.VISIBLE != 0
+                        row.isSelectable = flags and NativeStorageOverview.ACTIONABLE != 0
+                        row.setNativeMarker(scene.rows[slot * 2 + 1], scene.spacing[2])
+                        row.summary = listOfNotNull(
+                            if (flags and NativeStorageOverview.SIZE != 0) appContext.storageSize(bytes) else null,
+                            if (flags and NativeStorageOverview.SHARE != 0 && bytes != null) share(bytes) else null,
+                            if (flags and NativeStorageOverview.POLICY != 0)
+                                appContext.storagePolicy(category, presentation.limits[slot], bytes) else null,
+                        ).joinToString(" · ")
+                    }
+                    val residual = presentation.rowBytes(7)
+                    unassigned.isVisible = scene.rows[14] and NativeStorageOverview.VISIBLE != 0
+                    unassigned.setNativeMarker(scene.rows[15], scene.spacing[2])
+                    unassigned.summary = if (unassigned.isVisible && residual != null)
+                        "${appContext.storageSize(residual)} · ${share(residual)}" else null
+                    return
+                }
+            }
             val slices = overview?.categorySlices()
             val percent = NumberFormat.getPercentInstance(resources.configuration.locales[0])
             fun share(bytes: Long) = percent.format(bytes.toDouble() / requireNotNull(overview?.totalBytes))
@@ -434,6 +484,7 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
             unassigned.markerIndex = residualIndex.takeIf { residual != null }
             unassigned.summary = residual?.let { "${appContext.storageSize(it)} · ${share(it)}" }
         }
+        if (presentation != null) preference.refreshPresentation = ::updateRows
         storageUsageRefresh.setHidden(isHidden)
         owner.lifecycleScope.launch {
             owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -456,8 +507,10 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
                         cached = localStorage::cachedOverview,
                     ) { report, inProgress ->
                         calculating = inProgress
+                        refreshFailed = report.refreshFailed
+                        val changed = preference.usage != report.usage
                         preference.usage = report.usage
-                        updateRows()
+                        if (!changed || preference.refreshPresentation == null) updateRows()
                         val updated = report.updatedAtMillis?.let { time ->
                             val date = Date(time)
                             getString(
@@ -466,7 +519,13 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
                                 DateFormat.getTimeFormat(appContext).format(date),
                             )
                         }
+                        val notes = presentation?.takeIf { it.frame != null }?.scene?.summary?.get(1)
                         val status = when {
+                            notes != null -> when {
+                                notes and NativeStorageOverview.REFRESH_CALCULATING != 0 -> getString(R.string.email_storage_calculating)
+                                notes and NativeStorageOverview.REFRESH_ERROR != 0 -> getString(R.string.email_storage_refresh_failed)
+                                else -> null
+                            }
                             calculating -> getString(R.string.email_storage_calculating)
                             report.refreshFailed -> getString(R.string.email_storage_refresh_failed)
                             else -> null
