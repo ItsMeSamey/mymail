@@ -85,7 +85,9 @@ class StorageCategoryFragment : PreferenceFragmentCompat() {
             screen.addPreference(this)
         }
         feedback = screen.row("storage_detail_feedback", "").apply { isVisible = false }
-        screen.row("storage_detail_refresh", getString(R.string.email_storage_refresh)) { load() }
+        screen.row("storage_detail_refresh", getString(R.string.email_storage_refresh)) {
+            if (model.state.value.usageFailed) model.measure(manager, category, groupId) else load()
+        }
         selection = screen.row("storage_detail_select", getString(R.string.storage_select)) {
             if (model.state.value.selecting) leaveSelection() else model.select()
         }
@@ -98,7 +100,7 @@ class StorageCategoryFragment : PreferenceFragmentCompat() {
         status = screen.row("storage_detail_status", "")
         paging = screen.row("storage_detail_page", getString(R.string.storage_more)) {
             val state = model.state.value
-            load(more = if (state.listFailed) state.failedMore else state.next != null && !state.usageFailed)
+            model.readPage(manager, category, more = !state.listFailed || state.failedMore, groupId = groupId)
         }
         itemRows.clear()
         lastItems = null
@@ -164,7 +166,7 @@ class StorageCategoryFragment : PreferenceFragmentCompat() {
         }
     }
 
-    private fun load(more: Boolean = false) = model.load(manager, category, more, groupId)
+    private fun load() = model.load(manager, category, groupId)
 
     private fun leaveSelection() {
         if (model.state.value.removing) return
@@ -251,7 +253,7 @@ class StorageCategoryFragment : PreferenceFragmentCompat() {
         val context = requireContext()
         val bytes = if (groupId == null) state.usage?.categories?.get(category) else state.group?.bytes
         val eligible = state.usage?.eligibleBytes?.get(category)?.takeIf { groupId == null }
-        val used = if (state.loading && state.usage == null && state.group == null) getString(R.string.email_storage_calculating) else context.storageSize(bytes)
+        val used = if (state.measuring && state.usage == null && state.group == null) getString(R.string.email_storage_calculating) else context.storageSize(bytes)
         usage.summary = listOfNotNull(used, eligible?.let { getString(R.string.storage_eligible_size, context.storageSize(it)) },
             getString(R.string.storage_usage_error).takeIf { state.usageFailed }).joinToString("\n")
         bindPolicy()
@@ -262,7 +264,7 @@ class StorageCategoryFragment : PreferenceFragmentCompat() {
         remove.isVisible = state.selected.isNotEmpty() && !state.removing
         remove.title = resources.getQuantityString(R.plurals.storage_remove_count, state.selected.size, state.selected.size)
         policy.isEnabled = !state.selecting && !state.removing
-        findPreference<Preference>("storage_detail_refresh")?.isEnabled = !state.removing && !state.selecting
+        findPreference<Preference>("storage_detail_refresh")?.isEnabled = !state.removing && (!state.selecting || state.usageFailed)
 
         val changedItems = lastItems !== state.items
         if (changedItems) {
@@ -312,8 +314,8 @@ class StorageCategoryFragment : PreferenceFragmentCompat() {
         }
         status.isVisible = info != null
         if (info != null) status.title = getString(info)
-        paging.isVisible = !state.loading && !state.removing && (state.next != null || state.listFailed || state.usageFailed)
-        paging.title = getString(if (state.listFailed || state.usageFailed) R.string.storage_retry else R.string.storage_more)
+        paging.isVisible = !state.loading && !state.removing && (state.next != null || state.listFailed)
+        paging.title = getString(if (state.listFailed) R.string.storage_retry else R.string.storage_more)
         state.result?.takeIf { it !== lastRemoval }?.let { result ->
             lastRemoval = result
             val success = resources.getQuantityString(R.plurals.storage_removed_count, result.removed, result.removed)

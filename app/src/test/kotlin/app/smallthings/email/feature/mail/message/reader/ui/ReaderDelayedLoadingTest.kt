@@ -29,6 +29,7 @@ import android.view.ViewStub
 import android.view.ViewTreeObserver
 import android.widget.ImageView
 import android.widget.TextView
+import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -5558,6 +5559,10 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         val active = top.findViewById<View>(R.id.show_pictures)
         assertTrue(active.isShown && active.isEnabled)
         assertTrue(active.requestFocusFromTouch())
+        val manager = shadowOf(requireNotNull(host.getSystemService(AccessibilityManager::class.java)))
+        manager.setEnabled(true)
+        manager.setTouchExplorationEnabled(true)
+        assertTrue(active.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null))
         val node = checkNotNull(active.createAccessibilityNodeInfo())
         assertEquals("android.widget.ImageButton", node.className.toString())
         assertEquals(host.getString(R.string.message_view_show_remote_images_action), node.contentDescription.toString())
@@ -5572,12 +5577,25 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         verify(currentBodyRenderer(), times(1)).showPictures()
         val hide = top.findViewById<View>(R.id.show_pictures)
         assertEquals(host.getString(R.string.message_view_hide_remote_images_action), hide.contentDescription)
+        assertTrue(hide.isAccessibilityFocused)
         assertTrue(hide.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null))
+        val forward = top.findViewById<View>(R.id.reader_header_forward)
+        assertTrue(forward.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null))
         flushAccount()
         assertTrue(content.hasHiddenExternalImages)
         assertFalse(content.showingRemoteImages)
-        assertEquals(host.getString(R.string.message_view_show_remote_images_action), top.findViewById<View>(R.id.show_pictures).contentDescription)
+        val showAgain = top.findViewById<View>(R.id.show_pictures)
+        assertEquals(host.getString(R.string.message_view_show_remote_images_action), showAgain.contentDescription)
+        assertTrue(forward.isAccessibilityFocused)
+        assertFalse(showAgain.isAccessibilityFocused)
 
+        assertTrue(showAgain.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null))
+        callbacks.onMessageViewInfoLoadFinished(decodedBody(html = "<img src='https://fixture.invalid/next.png'>"))
+        advance(32)
+        val nextBodyAction = top.findViewById<View>(R.id.show_pictures)
+        assertFalse(showAgain.isAttachedToWindow)
+        assertTrue(nextBodyAction.isEnabled && nextBodyAction.isShown)
+        assertFalse(nextBodyAction.isAccessibilityFocused)
     }
 
     @Test

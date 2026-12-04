@@ -60,6 +60,9 @@ import smallthingz.ui.components.NativeDropdown
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.components.NativeSettingsRow
 import smallthingz.ui.mail.MailStorageChart
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -104,7 +107,9 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
         }
         override suspend fun listGroup(category: StorageCategory, id: String, after: String?): StoragePage {
             if (category == StorageCategory.RENDERED_MESSAGES && id == "rendered-layouts") {
-                return StoragePage(listOf(StorageItem("opaque", "Layout 123456abcdef", null, renderedMiB * mb, false)), null)
+                val rows = if (renderedMiB == 0) emptyList() else
+                    listOf(StorageItem("opaque", "Layout 123456abcdef", null, renderedMiB * mb, removable = true))
+                return StoragePage(rows, null)
             }
             require(category == StorageCategory.OTHER_CACHE && id == ProtectedStorageFiles.CACHE)
             val expired = if (expiredPreview) listOf(
@@ -114,7 +119,7 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
             else StoragePage(listOf(StorageItem("page2", "Rendered thumbnail", null, 5 * mb, false)), null)
         }
         override suspend fun remove(category: StorageCategory, id: String): Boolean {
-            if (category == StorageCategory.RENDERED_MESSAGES && id == "rendered-layouts" && renderedMiB > 0) {
+            if (category == StorageCategory.RENDERED_MESSAGES && (id == "rendered-layouts" || id == "opaque") && renderedMiB > 0) {
                 renderedMiB = 0
                 return true
             }
@@ -199,6 +204,92 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
     }
 
     @Test
+    fun readyFilesCanBeInspectedAndPagedWhileCategoryTotalsArePending() {
+        val totals = CompletableDeferred<StorageOverview>()
+        var overviewCalls = 0
+        val storage = object : LocalStorageManager by owner {
+            override fun overviewUpdates() = flow { emit(owner.overview()) }
+            override suspend fun overview(): StorageOverview {
+                overviewCalls++
+                return when (overviewCalls) {
+                    1 -> totals.await()
+                    2 -> throw IOException("Synthetic measurement still unavailable")
+                    else -> StorageOverview(null, true, mapOf(StorageCategory.ATTACHMENTS to null))
+                }
+            }
+        }
+        withScreen(storage = storage) { activity ->
+            activity.screen().clickRow("storage_ATTACHMENTS")
+            val detail = activity.screen()
+            await { detail.findPreference<Preference>("item:first") != null }
+            val usage = detail.pref("storage_detail_usage")
+            assertThat(usage.summary).isEqualTo(activity.getString(R.string.email_storage_calculating))
+            detail.pref("item:original").performClick()
+            val inspection = focusedSheet()
+            assertThat(inspection.buttons().any { it.label.getText() == activity.getString(R.string.storage_select_item) }).isFalse()
+            inspection.choose(activity.getString(android.R.string.ok))
+
+            totals.completeExceptionally(IOException("Synthetic measurement unavailable"))
+            val usageError = activity.getString(R.string.storage_usage_error)
+            await { usage.summary.toString().contains(usageError) }
+            detail.pref("storage_detail_refresh").performClick()
+            await { overviewCalls == 2 && usage.summary.toString().contains(usageError) }
+            val paging = detail.pref("storage_detail_page")
+            assertThat(paging.isVisible).isTrue()
+            assertThat(paging.title).isEqualTo(activity.getString(R.string.storage_more))
+            paging.performClick()
+            await { paging.title == activity.getString(R.string.storage_retry) }
+            paging.performClick()
+            await { detail.findPreference<Preference>("item:second") != null }
+            assertThat(overviewCalls).isEqualTo(2)
+            assertThat(usage.summary.toString().contains(usageError)).isTrue()
+
+            detail.pref("storage_detail_refresh").performClick()
+            await { usage.summary == activity.getString(R.string.email_storage_unavailable) }
+            assertThat(overviewCalls).isEqualTo(3)
+            assertThat(detail.findPreference<Preference>("item:second")).isNotNull()
+        }
+    }
+
+    @Test
+    fun replacedCategoryReadsCannotPublishAfterTheNewPageAndTotals() {
+        var oldUsage: Continuation<StorageOverview>? = null
+        var oldPage: Continuation<StoragePage>? = null
+        val newPage = CompletableDeferred<StoragePage>()
+        val category = StorageCategory.ATTACHMENTS
+        val storage = object : LocalStorageManager by owner {
+            override fun overviewUpdates() = flow { emit(owner.overview()) }
+            override suspend fun overview(): StorageOverview = if (oldUsage == null) {
+                suspendCoroutine { oldUsage = it }
+            } else StorageOverview(null, true, mapOf(category to 7L))
+            override suspend fun list(category: StorageCategory, after: String?): StoragePage = if (oldPage == null) {
+                suspendCoroutine { oldPage = it }
+            } else newPage.await()
+        }
+        withScreen(storage = storage) { activity ->
+            activity.screen().clickRow("storage_ATTACHMENTS")
+            val detail = activity.screen()
+            val usage = detail.pref("storage_detail_usage")
+            try {
+                await { oldUsage != null && oldPage != null }
+                detail.pref("storage_detail_refresh").performClick()
+                await { usage.summary == activity.storageSize(7L) }
+                assertThat(detail.findPreference<Preference>("item:new")).isNull()
+                newPage.complete(StoragePage(listOf(StorageItem("new", "Current", null, 7L, false)), null))
+                await { detail.findPreference<Preference>("item:new") != null }
+            } finally {
+                // These owner doubles deliberately return even after their original caller was cancelled.
+                oldUsage?.resume(StorageOverview(null, true, mapOf(category to 99L)))
+                oldPage?.resume(StoragePage(listOf(StorageItem("stale", "Previous", null, 99L, true)), null))
+            }
+            shadowOf(Looper.getMainLooper()).idle()
+            assertThat(usage.summary).isEqualTo(activity.storageSize(7L))
+            assertThat(detail.findPreference<Preference>("item:new")).isNotNull()
+            assertThat(detail.findPreference<Preference>("item:stale")).isNull()
+        }
+    }
+
+    @Test
     fun renderedLayoutsCanBeInspectedClearedAndDisabled() = withScreen { activity ->
         activity.screen().clickRow("storage_RENDERED_MESSAGES")
         val detail = activity.screen() as StorageCategoryFragment
@@ -219,6 +310,44 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
         val setting = reopened.pref(StorageCategory.RENDERED_MESSAGES.policyKey) as ReverbDropdownPreference
         setting.callChangeListener("0")
         await { setting.value == "0" }
+    }
+
+    @Test
+    fun absentRenderedGroupClearsItsOldSizeAfterRemovalAndMeasurementRetry() {
+        var failNextParentRead = false
+        val storage = object : LocalStorageManager by owner {
+            override suspend fun list(category: StorageCategory, after: String?): StoragePage {
+                if (category == StorageCategory.RENDERED_MESSAGES && failNextParentRead) {
+                    failNextParentRead = false
+                    throw IOException("Synthetic parent read unavailable")
+                }
+                return owner.list(category, after)
+            }
+            override suspend fun remove(category: StorageCategory, id: String): Boolean {
+                val removed = owner.remove(category, id)
+                if (removed) failNextParentRead = true
+                return removed
+            }
+        }
+        withScreen(storage = storage) { activity ->
+            activity.screen().clickRow("storage_RENDERED_MESSAGES")
+            val category = activity.screen()
+            category.clickRow("item:rendered-layouts")
+            val group = activity.screen()
+            val usage = group.pref("storage_detail_usage")
+            val originalSize = activity.storageSize(4 * mb)
+            await { usage.summary == originalSize }
+
+            group.clickRow("item:opaque")
+            focusedSheet().choose(activity.getString(R.string.storage_select_item))
+            group.clickRow("storage_detail_remove")
+            focusedSheet().choose(activity.getString(R.string.storage_remove))
+            val usageError = activity.getString(R.string.storage_usage_error)
+            await { group.findPreference<Preference>("item:opaque") == null && usage.summary == "$originalSize\n$usageError" }
+            group.clickRow("storage_detail_refresh")
+            await { usage.summary == activity.getString(R.string.email_storage_unavailable) }
+            assertThat(group.pref("storage_detail_page").isVisible).isFalse()
+        }
     }
 
     @Test

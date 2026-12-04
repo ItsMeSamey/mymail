@@ -18,6 +18,9 @@ internal object AuthoredTextContrast {
         val needsInvisibleLayout: Boolean = false,
         private val hideFromAccessibility: Boolean = false,
         private val removeDirectContentOnly: Boolean = false,
+        private val fillImportant: Boolean = true,
+        private val inkImportant: Boolean = true,
+        private val localInk: Int? = null,
     ) {
         fun removeFromReadableCopy() {
             if (!removeDirectContentOnly || el.childrenSize() == 0) el.remove()
@@ -26,22 +29,23 @@ internal object AuthoredTextContrast {
         fun apply() {
             if (hideFromAccessibility) el.attr("aria-hidden", "true").attr("inert", "")
             val paint = buildString {
-                if (bg != null) append(";background-color:").append(css(bg)).append(" !important")
-                if (fg != null) append(";color:").append(css(fg)).append(" !important")
+                if (bg != null) append(";background-color:").append(css(bg)).append(if (fillImportant) " !important" else "")
+                if (fg != null) append(";color:").append(css(fg)).append(if (inkImportant) " !important" else "")
             }
             if (extendedInk != null) el.attr("data-email-reader-canvas-ink", css(extendedInk))
             if (paint.isNotEmpty()) el.attr("style", el.attr("style") + paint)
             if (textBacking != null) for (text in el.textNodes().filterNot { it.isBlank }) {
-                val span = Element("span").attr("style", "background-color:" + css(textBacking) + " !important;color:inherit")
+                val span = Element("span").attr("style", "background-color:" + css(textBacking) +
+                    " !important;color:" + (localInk?.let { css(it) + " !important" } ?: "inherit"))
                 text.before(span)
                 span.appendChild(text)
             }
         }
     }
-    private data class Decl(val value: String, val rank: Int)
+    private data class Decl(val value: String, val rank: Int, val important: Boolean = false, val shorthand: ReaderBackgroundShorthand? = null)
     private data class Context(val bg: Int, val sourceInk: Int, val ink: Int, val vars: Map<String, String>,
-        val hidden: Boolean = false, val adapted: Boolean = false, val button: Boolean = false, val image: String? = null, val invisibleOwner: Element? = null, val readableVisibilityHidden: Boolean = false, val browserBg: Int = bg)
-    private val props = setOf("background", "background-image", "background-color", "color", "display", "visibility", "opacity", "font-size")
+        val hidden: Boolean = false, val adapted: Boolean = false, val button: Boolean = false, val image: String? = null, val invisibleOwner: Element? = null, val readableVisibilityHidden: Boolean = false, val browserBg: Int = bg, val unprovenPaint: Boolean = false)
+    private val props = setOf("all", "background", "background-image", "background-color", "color", "display", "visibility", "opacity", "font-size")
     private val selector = Regex("""[a-zA-Z0-9_.*# >+~:\[\]="/-]{1,160}""")
     private val rgb = Regex("""rgba?\(([^)]{1,80})\)""", RegexOption.IGNORE_CASE)
     private val colorStop = Regex("""#[0-9a-f]{3,8}\b|rgba?\([^)]{1,80}\)|\b(?:white|black|navy|blue|red|yellow|green)\b""", RegexOption.IGNORE_CASE)
@@ -63,17 +67,32 @@ internal object AuthoredTextContrast {
         val cssRules = IdentityHashMap<Element, MutableMap<String, Decl>>()
         var matches = 0
         var count = 0
+        var incompletePaintRules = false
         for (sheet in doc.select("style")) {
-            if (sheet.attr("media").lowercase().trim() !in setOf("", "all", "screen") || sheet.data().length > 128 * 1024) continue
-            AuthoredNewsletterTheme.rules(sheet.data()) { selectors, properties, conditional ->
+            val media = sheet.attr("media").lowercase().trim()
+            if (media == "print" || sheet.attr("type").let { it.isNotEmpty() && !it.equals("text/css", true) }) continue
+            val css = sheet.data()
+            if (media !in setOf("", "all", "screen") || css.length > 128 * 1024 || "/*" in css || '\\' in css) {
+                incompletePaintRules = true
+                continue
+            }
+            if ('@' in css && maySetPaint(css)) incompletePaintRules = true
+            AuthoredNewsletterTheme.rules(css) { selectors, properties, conditional ->
+                if (count >= 256 && maySetPaint(properties)) incompletePaintRules = true
                 if (!conditional && matches < LIMIT && count < 256) {
                     val parsed = parse(properties, 0).let { all ->
                         if (readable) all.filterKeys { it.startsWith("--") || it in visibilityProps } else all
                     }
                     if (parsed.isNotEmpty()) for (raw in selectors.split(',')) {
                         val sel = raw.trim()
-                        if (count++ >= 256 || !selector.matches(sel) || sel.contains(':') && sel != ":root") continue
-                        val targets = try { doc.select(if (sel == ":root") "html" else sel) } catch (_: Selector.SelectorParseException) { continue }
+                        if (count++ >= 256 || !selector.matches(sel) || sel.contains(':') && sel != ":root") {
+                            if (maySetPaint(properties)) incompletePaintRules = true
+                            continue
+                        }
+                        val targets = try { doc.select(if (sel == ":root") "html" else sel) } catch (_: Selector.SelectorParseException) {
+                            if (maySetPaint(properties)) incompletePaintRules = true
+                            continue
+                        }
                         val rank = (sel.count { it == '#' } * 1024 + sel.count { it == '.' || it == '[' || it == ':' } * 32 +
                             sel.split(' ', '>', '+', '~').count { it.firstOrNull()?.isLetter() == true }) * 512 + count
                         for (el in targets) {
@@ -166,10 +185,29 @@ internal object AuthoredTextContrast {
             val visible = el.hasDirectText()
             val button = parent.button || name in buttonTags ||
                 name == "td" && el.childrenSize() == 1 && el.child(0).normalName() == "a" && !visible
-            val fill = parsedColor(prop("background-color") ?: el.attr("bgcolor"))
-            val image = prop("background-image")?.takeUnless { it == "none" } ?: el.attr("background").takeIf { it.isNotBlank() }
+            val fillDecl = rules["background-color"]
+            val imageDecl = rules["background-image"]
+            val fillPaint = fillDecl?.shorthand?.resolved(vars)
+            val imagePaint = if (imageDecl?.shorthand === fillDecl?.shorthand) fillPaint else imageDecl?.shorthand?.resolved(vars)
+            val fill = when (fillPaint) {
+                null -> parsedColor(prop("background-color") ?: el.attr("bgcolor"))
+                is ReaderBackgroundShorthand.Solid -> fillPaint.argb
+                is ReaderBackgroundShorthand.Image -> 0 // A lone image resets background-color.
+                else -> null
+            }
+            val image = when {
+                imagePaint is ReaderBackgroundShorthand.Image -> imagePaint.source
+                imagePaint != null -> null
+                imageDecl != null -> prop("background-image")?.takeUnless { it.equals("none", true) }
+                else -> el.attr("background").takeIf { it.isNotBlank() }
+            }
+            // A shorthand sets both longhands. A later declaration can replace either independently.
+            val qualifiedShorthand = (fillPaint as? ReaderBackgroundShorthand.Solid)?.hasRepeat == true ||
+                fillDecl?.shorthand is ReaderBackgroundShorthand.Variable
+            val unproven = fillPaint === ReaderBackgroundShorthand.Unproven || imagePaint === ReaderBackgroundShorthand.Unproven ||
+                (qualifiedShorthand && incompletePaintRules) || (parent.unprovenPaint && fill?.ushr(24) != 255)
             val activeImage = image ?: if (fill?.ushr(24) == 255) null else parent.image
-            val paper = !button && image == null && fill != null && fill ushr 24 == 255 && neutral(fill) &&
+            val paper = !unproven && !button && image == null && fill != null && fill ushr 24 == 255 && neutral(fill) &&
                 (if (dark) level(fill) >= 204 else level(fill) <= 72)
             val bg = if (paper) surface else if (fill == null) parent.bg else ReaderTextContrast.over(fill, parent.bg)
             val browserBg = when {
@@ -182,17 +220,17 @@ internal object AuthoredTextContrast {
                 val tone = if (if (dark) level(raw) < 64 else level(raw) > 195) ink else muted
                 (raw and -0x1000000) or (tone and 0xffffff)
             } else raw
-            val gradientReadable = visible && activeImage != null && safeGradient(activeImage, target)
+            val gradientReadable = visible && !unproven && activeImage != null && safeGradient(activeImage, target)
             val guarded = if (!visible || gradientReadable) target else ReaderTextContrast.foreground(target, bg)
             val matte = name == "img" && adapted && fill == null && (el.attr("src").startsWith("cid:", true) ||
                 el.attr("alt").contains("logo", true) || el.attr("height").toIntOrNull()?.let { it in 1..96 } == true)
             val old = if (explicit.isNullOrBlank() && name != "a") parent.ink else raw
             val needsInk = visible && raw ushr 24 > 0 && (guarded != old || guarded != raw)
-            val backing = if (visible && raw ushr 24 > 0 && activeImage != null && !gradientReadable) {
+            val backing = if (visible && raw ushr 24 > 0 && (unproven || activeImage != null) && !gradientReadable) {
                 if (ReaderTextContrast.foreground(target, 0xff000000.toInt()) == target) 0xff000000.toInt() else 0xffffffff.toInt()
             } else null
             val effective = if (backing != null) ReaderTextContrast.foreground(target, backing) else guarded
-            val extendedInk = if (visible && activeImage == null && bg != browserBg && raw ushr 24 > 0 &&
+            val extendedInk = if (visible && !unproven && activeImage == null && bg != browserBg && raw ushr 24 > 0 &&
                 ReaderTextContrast.foreground(guarded, browserBg) != guarded
             ) {
                 // Prefer the current normal/muted role for neutral copy. For brand ink first
@@ -206,11 +244,15 @@ internal object AuthoredTextContrast {
             } else null
             val fillEdit = when { paper -> surface; matte -> if (dark) 0xffffffff.toInt() else 0xff171717.toInt(); else -> null }
             if (fillEdit != null || needsInk || backing != null || extendedInk != null) {
-                val applied = if (needsInk || backing != null) effective else null
-                edits += Edit(el, fillEdit, applied, backing, extendedInk)
+                val localInk = if (unproven && backing != null) effective else null
+                val applied = if (localInk == null && (needsInk || backing != null)) effective else null
+                edits += Edit(el, fillEdit, applied, backing, extendedInk,
+                    fillImportant = !qualifiedShorthand || fillDecl?.important == true,
+                    inkImportant = !qualifiedShorthand || rules["color"]?.important == true,
+                    localInk = localInk)
             }
-            contexts[el] = Context(bg, raw, if (needsInk || backing != null) effective else old, vars,
-                adapted = adapted, button = button, image = activeImage, browserBg = browserBg)
+            contexts[el] = Context(bg, raw, if (!unproven && (needsInk || backing != null)) effective else old, vars,
+                adapted = adapted, button = button, image = activeImage, browserBg = browserBg, unprovenPaint = unproven)
         }
         for (owner in invisible) {
             val inlineAnimated = owner.attr("style").let { it.contains("animation", true) || it.contains("transition", true) }
@@ -250,19 +292,24 @@ internal object AuthoredTextContrast {
             below && ReaderTextContrast.foreground(ink, darkest) == ink
     }
 
+    private fun maySetPaint(css: String) = css.contains("background", true) || css.contains("color", true) ||
+        css.contains("all", true) || css.contains("--")
+
     private fun parse(css: String, base: Int): MutableMap<String, Decl> {
         val map = mutableMapOf<String, Decl>()
         for (part in AuthoredNewsletterTheme.split(css, ';')) {
             val k = part.substringBefore(':').trim()
             val name = if (k.startsWith("--")) k else k.lowercase()
             if (name !in props && (!name.startsWith("--") || name.length > 128)) continue
-            val raw = part.substringAfter(':', "").trim()
-            if (raw.isEmpty() || raw.length > 4096) continue
-            val important = raw.substringAfterLast('!', "").trim().equals("important", true)
-            val v = Decl(if (important) raw.substringBeforeLast('!').trim() else raw, base + if (important) 500000000 else 0)
-            if (name == "background") {
-                put(map, "background-color", v.copy(value = if (argb(v.value) != null || v.value.startsWith("var(")) v.value else "transparent"))
-                put(map, "background-image", v.copy(value = if (v.value.contains("gradient(", true) || v.value.contains("url(", true)) v.value else "none"))
+            val raw = part.substringAfter(':', "").trim { it in ReaderBackgroundShorthand.CSS_SPACE }
+            if (raw.isEmpty() || raw.length > 4096 && name != "background") continue
+            val important = raw.substringAfterLast('!', "").trim { it in ReaderBackgroundShorthand.CSS_SPACE }.equals("important", true)
+            val v = Decl(if (important) raw.substringBeforeLast('!').trim { it in ReaderBackgroundShorthand.CSS_SPACE } else raw, base + (if (important) 500000000 else 0), important)
+            if (name == "background" || name == "all") {
+                val paint = v.copy(shorthand = if (name == "all") ReaderBackgroundShorthand.Unproven
+                    else ReaderBackgroundShorthand.parse(v.value))
+                put(map, "background-color", paint)
+                put(map, "background-image", paint)
             } else put(map, name, v)
         }
         return map
@@ -277,7 +324,7 @@ internal object AuthoredTextContrast {
         val v = vars[args.substringBefore(',').trim()] ?: args.substringAfter(',', "").trim().takeIf { it.isNotEmpty() }
         return v?.let { resolve(it, vars, depth + 1) }
     }
-    private fun argb(input: String?): Int? {
+    internal fun argb(input: String?): Int? {
         val v = input?.trim()?.lowercase() ?: return null
         if (v == "transparent") return 0
         if (v.startsWith('#')) {

@@ -143,11 +143,19 @@ class AccountSelectionSpinner @JvmOverloads constructor(
             account.id to label
         }
         val collisions = named.values.groupingBy { it }.eachCount()
+        if (collisions.size == named.size) return named
         val number = NumberFormat.getIntegerInstance(resources.configuration.locales[0])
+        fun numbered(label: String, ordinal: Int) =
+            context.getString(R.string.home_manage_account_label, label, number.format(ordinal))
+        // An account name can itself look like a numbered label. Keep those names available to their owners.
+        val usedLabels = named.values.toMutableSet()
+        var spareOrdinal = values.size + 1
         return values.mapIndexed { index, account ->
             val label = named.getValue(account.id)
             account.id to if (collisions.getValue(label) > 1) {
-                context.getString(R.string.home_manage_account_label, label, number.format(index + 1))
+                var candidate = numbered(label, index + 1)
+                while (!usedLabels.add(candidate)) candidate = numbered(label, spareOrdinal++)
+                candidate
             } else label
         }.toMap()
     }

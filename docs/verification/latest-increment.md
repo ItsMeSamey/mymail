@@ -1,6 +1,10 @@
 # Current verification increment
 
-## Installed checkpoint 806e5425
+## Installed checkpoint 3d783711
+
+CM installed the signed ARM64 release from 3d783711 over 806e5425. The package retained UID 10842, the enrolled signing certificate and the checked package metadata and OS grants. The signed APK SHA-256 was f3246b051eb242b18d5bbfa4fa3b9c51b3c3b4c83b5840cee67deb8ab773d584. The fresh synthetic ART run 6e08269d94c1404fa7466457a392a179 (native-chain receipt 47f44c91) completed all five phases against the optimized candidate. The earlier c133 attempt has incomplete terminal evidence.
+
+## Earlier checkpoint 806e5425
 
 As of 2026-12-04, personal CM has Mail `806e5425e25fb55d7fc395622c9d6fa46d471502` installed by ordinary in-place replacement. The signed arm64 APK for `app.smallthings.email.debug`, version 0.1.0 (4), is 8,763,138 bytes, SHA-256 `2ac20c6c7db44e37df16f06a914945f43f291969c5ec68dbf1beab495569fea0`. Signing verified the enrolled certificate, 628 payload entries and 16 KiB native alignment. Optimized arm64 and universal packaging passed. The source uses mail-store schema 92 and SmallThingz UI `cbafb22be7ea37ac2d81f6ab1d181abdd85a8b51`, AAR SHA-256 `ae16bf219db5132ecc89b748f8f35ce6ddbb2e3521fb2f6901f2cd0e44bb235c`.
 

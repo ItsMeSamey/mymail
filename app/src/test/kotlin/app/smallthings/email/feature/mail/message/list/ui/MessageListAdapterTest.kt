@@ -132,6 +132,7 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.verifyNoInteractions
 import org.robolectric.Robolectric
+import org.robolectric.util.ReflectionHelpers
 
 private val SOME_ACCOUNT_ID = AccountIdFactory.of("6b84207b-25de-4dab-97c3-953bbf03fec6")
 private const val FIRST_LINE_DEFAULT_FONT_SIZE = 16f
@@ -211,7 +212,7 @@ class MessageListAdapterTest : RobolectricTest() {
             root.measure(View.MeasureSpec.makeMeasureSpec(360, viewport), View.MeasureSpec.makeMeasureSpec(640, viewport))
             root.layout(0, 0, 360, 640)
             fun settle() = advancePausedFrames(480)
-            fun pull(expectRefresh: Boolean) {
+            fun pull(expectRefresh: Boolean, afterRelease: () -> Unit = {}) {
                 val first = list.findViewHolderForAdapterPosition(0)?.itemView
                 val before = "firstTop=${first?.top} padding=${list.paddingTop} pending=${list.hasPendingAdapterUpdates()} " +
                     "canScroll=${surface.canChildScrollUp()} raw=${list.canScrollVertically(-1)} " +
@@ -229,6 +230,7 @@ class MessageListAdapterTest : RobolectricTest() {
                 touch(MotionEvent.ACTION_UP, 360)
                 assertTrue("Expected refresh=$expectRefresh on release. $before, measured=${root.height} surface=${surface.height}",
                     surface.isRefreshing == expectRefresh)
+                afterRelease()
                 settle()
                 if (expectRefresh) {
                     val indicator = (0 until surface.childCount).map(surface::getChildAt).firstOrNull { it is ImageView }
@@ -246,7 +248,16 @@ class MessageListAdapterTest : RobolectricTest() {
             val banner = list.findViewHolderForAdapterPosition(0)!!.itemView as FrameLayout
             assertThat(banner.getChildAt(0).visibility).isEqualTo(View.GONE)
             assertThat(banner.height).isEqualTo(0)
-            pull(expectRefresh = true)
+            // A background check can finish between accepting the gesture and delivering its listener.
+            val fragment = LegacyMessageListFragment()
+            val host = mock<MessageListFragmentListener>()
+            ReflectionHelpers.setField(fragment, "swipeRefreshLayout", surface)
+            ReflectionHelpers.setField(fragment, "fragmentListener", host)
+            pull(expectRefresh = true) {
+                assertThat(callbacks).isEqualTo(0)
+                fragment.progress(false)
+                verify(host).setMessageListProgressEnabled(false)
+            }
             verifyPulls(1)
             surface.isRefreshing = false
             settle()

@@ -83,6 +83,34 @@ class AccountSelectionSpinnerTest : RobolectricTest() {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS")
+    fun accountNamesThatLookLikeNumberedChoicesRemainDistinctInTheSelector() {
+        val address = "shared@example.invalid"
+        val first = UiFakeLegacyAccount.create(AccountIdFactory.create(), name = address, email = address)
+        val second = UiFakeLegacyAccount.create(AccountIdFactory.create(), name = address, email = address)
+        val spinner = newSpinner()
+        try {
+            fun numbered(ordinal: Int) =
+                spinner.context.getString(R.string.home_manage_account_label, address, ordinal.toString())
+            val customNames = listOf(numbered(1), numbered(2), numbered(6))
+            val roster = listOf(first, second) + customNames.mapIndexed { index, name ->
+                UiFakeLegacyAccount.create(AccountIdFactory.create(), name = name, email = "custom$index@example.invalid")
+            }
+            spinner.setAccounts(roster)
+            spinner.setTitle("Account settings")
+            val labels = roster.map { selected ->
+                spinner.selection = selected
+                spinner.visibleHeading().last()
+            }
+
+            assertEquals(roster.size, labels.toSet().size)
+            assertEquals(customNames, labels.drop(2))
+        } finally {
+            spinner.close()
+        }
+    }
+
+    @Test
     fun closingSingleAccountHeadingDoesNotCreateASelector() {
         val spinner = newSpinner()
         val first = account("First")

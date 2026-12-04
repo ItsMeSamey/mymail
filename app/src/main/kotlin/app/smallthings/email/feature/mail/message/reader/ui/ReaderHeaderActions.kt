@@ -5,6 +5,7 @@ import android.util.AttributeSet
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.ImageButton
 import androidx.appcompat.widget.TooltipCompat
 import app.smallthings.email.android.R
@@ -40,9 +41,16 @@ class ReaderHeaderActions(context: Context, attrs: AttributeSet?) : ViewGroup(co
         }
     }
 
-    internal fun bindImages(show: Boolean, enabled: Boolean, showing: Boolean = false, activate: (View) -> Unit) {
+    internal fun bindImages(
+        show: Boolean,
+        enabled: Boolean,
+        showing: Boolean = false,
+        sameBody: Boolean = false,
+        activate: (View) -> Unit,
+    ) {
         val old = findViewById<View>(R.id.show_pictures)
         val wasFocused = old?.hasFocus() == true
+        val restoreAccessibilityFocus = sameBody && old?.isAccessibilityFocused == true
         if (old != null) retire(old)
         val button = LayoutInflater.from(context).inflate(R.layout.reader_header_images, this, false) as ImageButton
         if (showing) {
@@ -56,6 +64,9 @@ class ReaderHeaderActions(context: Context, attrs: AttributeSet?) : ViewGroup(co
         button.visibility = if (show) VISIBLE else GONE
         button.enableAction(enabled, activate)
         if (enabled && wasFocused) button.requestFocus()
+        if (show && enabled && restoreAccessibilityFocus) {
+            button.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
+        }
     }
 
     private fun ImageButton.bindIcon(controls: ControlStyle, tint: Int) {

@@ -228,8 +228,11 @@ internal object AuthoredNewsletterTheme {
         return false
     }
 
-    private data class PaintValue(val source: String, val important: Boolean) {
-        val paper: Boolean get() = color(source)?.let(AuthoredNewsletterTheme::paper) == true
+    private data class PaintValue(val source: String, val important: Boolean, val shorthand: ReaderBackgroundShorthand? = null) {
+        val paper: Boolean get() {
+            val rgb = if (shorthand == null) color(source) else (shorthand as? ReaderBackgroundShorthand.Solid)?.argb?.takeIf { it ushr 24 == 255 }
+            return rgb?.let(AuthoredNewsletterTheme::paper) == true
+        }
         val gradient: Boolean get() = localGradient.matches(source) && !source.contains("url(", true) &&
             split(source.substringAfter('(').dropLast(1), ',').count { stop ->
                 val text = stop.trim()
@@ -252,10 +255,12 @@ internal object AuthoredNewsletterTheme {
         for (entry in split(css, ';')) {
             val name = entry.substringBefore(':').trim()
             if (!name.equals(property, true) && !name.equals("background", true) && !name.equals("all", true)) continue
-            val raw = entry.substringAfter(':', "").trim()
+            val raw = entry.substringAfter(':', "").trim { it in ReaderBackgroundShorthand.CSS_SPACE }
             val important = raw.substringAfterLast('!', "").trim().equals("important", true)
             if (result?.important == true && !important) continue
-            result = PaintValue(if (important) raw.substringBeforeLast('!').trim() else raw, important)
+            val value = if (important) raw.substringBeforeLast('!').trim { it in ReaderBackgroundShorthand.CSS_SPACE } else raw
+            val shorthand = if (name.equals("background", true) && !image) ReaderBackgroundShorthand.parse(value) else null
+            result = PaintValue(value, important, shorthand)
         }
         return result
     }
@@ -308,10 +313,12 @@ internal object AuthoredNewsletterTheme {
                 val sep = entry.indexOf(':')
                 if (sep < 0) return@map entry
                 val name = entry.substring(0, sep).trim().lowercase()
-                val raw = entry.substring(sep + 1).trim()
-                val value = raw.substringBeforeLast('!', raw).trim()
+                val raw = entry.substring(sep + 1).trim { it in ReaderBackgroundShorthand.CSS_SPACE }
+                val value = raw.substringBeforeLast('!', raw).trim { it in ReaderBackgroundShorthand.CSS_SPACE }
                 val priority = if (raw == value) "" else if (raw.substringAfterLast('!').trim().equals("important", true)) " !important" else return@map entry
-                val literal = color(value)
+                val shorthand = if (name == "background") ReaderBackgroundShorthand.parse(value) else null
+                val flat = shorthand as? ReaderBackgroundShorthand.Solid
+                val literal = if (shorthand == null) color(value) else flat?.argb?.takeIf { it ushr 24 == 255 }
                 when (name) {
                     "color" -> {
                         hasInk = true
@@ -329,6 +336,12 @@ internal object AuthoredNewsletterTheme {
                             "--mail-ink-backing:$backing$priority;color:$fg$priority"
                     }
                     "background", "background-color", "background-image" -> {
+                        if (shorthand is ReaderBackgroundShorthand.Image) {
+                            image = true
+                            imageImportant = priority
+                            return@map entry
+                        }
+                        if (shorthand != null && (flat == null || literal == null)) return@map entry
                         if (name != "background-color" && localGradient.matches(value) && value.contains(',') && !value.contains("url(", true)) {
                             image = true
                             imageImportant = priority
@@ -345,7 +358,9 @@ internal object AuthoredNewsletterTheme {
                         solid = literal
                         if (paper(literal)) {
                             val variable = if (luminance(literal) > .86) "--mail-paper" else "--mail-offwhite"
-                            "$name:var($variable,$value)$priority;--mail-use-dark:var(--mail-allow-dark)$priority;" +
+                            val fill = if (flat == null) "$name:var($variable,$value)$priority"
+                                else "$entry;background-color:var($variable,${flat.token})$priority"
+                            "$fill;--mail-use-dark:var(--mail-allow-dark)$priority;" +
                                 "--mail-use-source:var(--mail-allow-source)$priority;--mail-contrast:black$priority"
                         } else {
                             val contrast = if (luminance(literal) > .179) "black" else "white"

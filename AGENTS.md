@@ -194,8 +194,9 @@ actual installed revision, artifact identity and bounded build/device results.
 Keep each result attached to the revision and variant that produced it.
 GitHub's default and only development branch is main. Historical checkpoint refs
 and source snapshots are retained outside tracked source.
-The historical ART serialization replay requires a producer APK and
-compiled verifier that were absent from the available checkout artifacts.
+The synthetic historical ART serialization replay completed five on-device phases for
+release 3d783711. Its two historical producers, optimized consumer, reopen and
+cleanup receipts are recorded in the verification checkpoint.
 
 Preserve licensing, current-format data, compatible backups and requested
 OAuth values. Build, test, device and historical receipts are in

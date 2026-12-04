@@ -341,9 +341,15 @@ class MessageTopView(
         }
         val images = ImageBinding(body, consent, pendingPictureConsent || consent != null, consent?.body?.showingRemoteImages == true)
         if (imageBinding == images) return
+        val sameBody = body != null && imageBinding?.body === body
         imageBinding = images
         cancelHeaderCommands()
-        row.bindImages(images.show, body != null && consent?.body === body.view, images.showing) { anchor ->
+        row.bindImages(
+            show = images.show,
+            enabled = body != null && consent?.body === body.view,
+            showing = images.showing,
+            sameBody = sameBody,
+        ) { anchor ->
             if (body != null && consent != null) {
                 validateHeaderCommand(anchor, body, ownsAction = { imageBinding === images && ownsImageConsent(consent) }) {
                     toggleValidatedImages(consent, images.showing)

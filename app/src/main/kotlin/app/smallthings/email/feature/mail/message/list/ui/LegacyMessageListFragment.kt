@@ -594,6 +594,12 @@ open class LegacyMessageListFragment :
         this.swipeRefreshLayout = swipeRefreshLayout
     }
 
+    override fun onViewStateRestored(savedInstanceState: Bundle?) {
+        super.onViewStateRestored(savedInstanceState)
+        // SwipeRefreshLayout restores the spinner flag, but its callback belongs to the old view.
+        swipeRefreshLayout?.isRefreshing = false
+    }
+
     private fun initializeFloatingActionButton(view: View) {
         isShowFloatingActionButton = generalSettingsManager.getConfig()
             .display
@@ -832,8 +838,6 @@ open class LegacyMessageListFragment :
 
     fun progress(progress: Boolean) {
         if (!progress) {
-            if (!homeRefreshInProgress) swipeRefreshLayout?.isRefreshing = false
-
             // A sync that finds no messages doesn't change the message list, so reload it to update the empty state.
             if (isShowingUnsyncedFolders) {
                 loadMessageList(forceUpdate = true)
@@ -2271,8 +2275,9 @@ open class LegacyMessageListFragment :
         hasRemoteFolders = messageListInfo.hasRemoteFolders
         remoteFolderTargets = messageListInfo.remoteFolderTargets
         swipeRefreshLayout?.let { swipeRefreshLayout ->
-            if (!homeRefreshInProgress) swipeRefreshLayout.isRefreshing = false
-            swipeRefreshLayout.isEnabled = isPullToRefreshAllowed
+            val allowed = isPullToRefreshAllowed
+            if (!allowed && !homeRefreshInProgress) swipeRefreshLayout.isRefreshing = false
+            swipeRefreshLayout.isEnabled = allowed
         }
 
         if (isThreadDisplay) {
@@ -2338,7 +2343,6 @@ open class LegacyMessageListFragment :
         root.findViewById<View>(R.id.message_list_load_error_panel).isVisible = failed
         if (failed) {
             root.findViewById<View>(R.id.message_list_retry).isEnabled = true
-            swipeRefreshLayout?.isRefreshing = false
             isShowingUnsyncedFolders = false
             emptyView?.isVisible = false
         }
@@ -2394,6 +2398,7 @@ open class LegacyMessageListFragment :
     }
 
     fun remoteSearchFinished() {
+        if (isRemoteSearch) swipeRefreshLayout?.isRefreshing = false
         remoteSearchFuture = null
         legacyViewModel.getMessageListLiveData().value?.let(::updateEmptyState)
     }

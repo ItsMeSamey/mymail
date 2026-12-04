@@ -4,7 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -18,6 +18,7 @@ internal data class StorageCategoryState(
     val items: List<StorageItem> = emptyList(),
     val next: String? = null,
     val loading: Boolean = true,
+    val measuring: Boolean = true,
     val usageFailed: Boolean = false,
     val listFailed: Boolean = false,
     val failedMore: Boolean = false,
@@ -32,23 +33,44 @@ internal class StorageCategoryModel : ViewModel() {
     private val current = MutableStateFlow(StorageCategoryState())
     val state = current.asStateFlow()
     private var reading: Job? = null
+    private var measurement: Job? = null
 
-    fun load(owner: LocalStorageManager, category: StorageCategory, more: Boolean = false, groupId: String? = null) {
+    fun load(owner: LocalStorageManager, category: StorageCategory, groupId: String? = null) {
+        measure(owner, category, groupId)
+        readPage(owner, category, false, groupId)
+    }
+
+    fun measure(owner: LocalStorageManager, category: StorageCategory, groupId: String?) {
+        if (current.value.removing) return
+        measurement?.cancel()
+        current.update { it.copy(measuring = true, usageFailed = false) }
+        measurement = viewModelScope.launch {
+            val usage = if (groupId == null) attempt { owner.overview() } else null
+            val groups = if (groupId != null) attempt { owner.list(category) } else null
+            val group = groups?.items?.firstOrNull { it.id == groupId && it.browsable }
+            ensureActive()
+            current.update {
+                it.copy(
+                    usage = usage ?: it.usage,
+                    group = if (groups == null) it.group else group,
+                    measuring = false,
+                    usageFailed = usage == null && groups == null,
+                )
+            }
+        }
+    }
+
+    fun readPage(owner: LocalStorageManager, category: StorageCategory, more: Boolean, groupId: String?) {
         val before = current.value
         if (before.removing || (more && before.loading)) return
         val cursor = if (more) before.next ?: return else null
         reading?.cancel()
         current.update { it.copy(loading = true, listFailed = false) }
         reading = viewModelScope.launch {
-            val totals = if (!more && groupId == null) async { attempt { owner.overview() } } else null
-            val measureGroup = if (!more && groupId != null) async {
-                attempt { owner.list(category).items.firstOrNull { it.id == groupId && it.browsable } }
-            } else null
             val page = attempt {
                 if (groupId == null) owner.list(category, cursor) else owner.listGroup(category, groupId, cursor)
             }
-            val usage = totals?.await()
-            val group = measureGroup?.await()
+            ensureActive()
             current.update { old ->
                 val items = when {
                     page == null -> old.items
@@ -58,9 +80,7 @@ internal class StorageCategoryModel : ViewModel() {
                 val selected = if (!more && page != null) {
                     old.selected.intersect(items.filter { it.removable }.map { it.id }.toSet())
                 } else old.selected
-                old.copy(usage = usage ?: old.usage, group = group ?: old.group,
-                    usageFailed = if (more) old.usageFailed else if (groupId != null) group == null else usage == null,
-                    items = items, next = if (page == null) old.next else page.next,
+                old.copy(items = items, next = if (page == null) old.next else page.next,
                     loading = false, listFailed = page == null, failedMore = more && page == null, selected = selected)
             }
         }
@@ -85,7 +105,8 @@ internal class StorageCategoryModel : ViewModel() {
         val before = current.value
         if (before.removing || confirmed.isEmpty() || confirmed != before.selected) return
         reading?.cancel()
-        current.update { it.copy(removing = true, loading = false, result = null) }
+        measurement?.cancel()
+        current.update { it.copy(removing = true, loading = false, measuring = false, result = null) }
         viewModelScope.launch {
             var removed = 0
             for (id in confirmed) {
