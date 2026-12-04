@@ -1,6 +1,8 @@
 package app.smallthings.email.compat.feature.account.server.settings.ui.common
 
 import android.animation.ValueAnimator
+import org.smallthingz.ui.MailFormGroup
+import org.smallthingz.ui.MailFormEditor
 import android.os.Bundle
 import android.os.Looper
 import android.os.Parcelable
@@ -13,8 +15,7 @@ import android.view.WindowManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import androidx.core.view.descendants
-import smallthingz.ui.components.NativeMaterialButtonView
-import smallthingz.ui.components.NativeGroupLayout
+import org.smallthingz.ui.RaisedIconAction
 import androidx.activity.OnBackPressedCallback
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -42,10 +43,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
-import smallthingz.ui.interaction.view.readCachedAnimatorDurationScale
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28])
+@Config(sdk = [28], application = android.app.Application::class)
 @LooperMode(LooperMode.Mode.PAUSED)
 class NativeServerFormTest {
     @Test
@@ -165,14 +165,25 @@ class NativeServerFormTest {
             val version = form.field(ServerEditorRole.ClientVersion) {}
             form.collect(joinIdentityRows = true) {}
             activity.setContentView(form)
-            val rows = (form.body.getChildAt(0) as NativeGroupLayout).pointerContent
+            val rows = form.body.getChildAt(0) as MailFormGroup
             assertThat(form.body.childCount).isEqualTo(1)
             assertThat(List(rows.childCount, rows::getChildAt)).isEqualTo(
                 listOf<View>(toggle, profile, name.container, version.container),
             )
 
-            fun dividers() = List(rows.childCount) {
-                (rows.getChildAt(it).layoutParams as NativeGroupLayout.LayoutParams).dividerTop
+            fun dividers(): List<Boolean> {
+                rows.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+                rows.layout(0, 0, rows.measuredWidth, rows.measuredHeight)
+                var lastBottom: Int? = null
+                return List(rows.childCount) { index ->
+                    val child = rows.getChildAt(index)
+                    if (child.visibility == View.GONE) false else {
+                        val divided = lastBottom?.let { child.top > it } ?: false
+                        lastBottom = child.bottom
+                        divided
+                    }
+                }
             }
             form.bind {
                 name.bind("draft", visible = false)
@@ -371,12 +382,15 @@ class NativeServerFormTest {
         val scaleKey = Settings.Global.ANIMATOR_DURATION_SCALE
         val originalScaleSetting = Settings.Global.getString(resolver, scaleKey)
         val previousScale = Settings.Global.getFloat(resolver, scaleKey, 1f)
+        val wasPaused = org.robolectric.shadows.ShadowChoreographer.isPaused()
+        val previousDelay = org.robolectric.shadows.ShadowChoreographer.getFrameDelay()
         try {
+            org.robolectric.shadows.ShadowChoreographer.setPaused(true)
+            org.robolectric.shadows.ShadowChoreographer.setFrameDelay(java.time.Duration.ofMillis(16))
             // This test advances the warning timer, not decorative motion. Native color
             // transitions mix real nanoTime with Robolectric's virtual frame timestamps.
             assertThat(Settings.Global.putFloat(resolver, scaleKey, 0f)).isTrue()
             assertThat(ValueAnimator.areAnimatorsEnabled()).isFalse()
-            assertThat(readCachedAnimatorDurationScale(activity)).isEqualTo(0f)
             val form = NativeServerForm(activity, "Server", activity, {}, {})
             val field = form.password(InteractionMode.Edit,
                 Authenticator { Outcome.Failure(AuthenticationError.NotAvailable) }) {}
@@ -404,6 +418,8 @@ class NativeServerFormTest {
                 // the original setting representation, including an absent setting.
                 Settings.Global.putFloat(resolver, scaleKey, previousScale)
                 Settings.Global.putString(resolver, scaleKey, originalScaleSetting)
+                org.robolectric.shadows.ShadowChoreographer.setFrameDelay(previousDelay)
+                org.robolectric.shadows.ShadowChoreographer.setPaused(wasPaused)
             }
         }
     }
@@ -433,8 +449,8 @@ class NativeServerFormTest {
         }
     }
 
-    private fun View.eye(): NativeMaterialButtonView {
-        if (this is NativeMaterialButtonView && (
+    private fun View.eye(): RaisedIconAction {
+        if (this is RaisedIconAction && (
             contentDescription == context.getString(R.string.account_server_settings_password_show_action) ||
                 contentDescription == context.getString(R.string.account_server_settings_password_hide_action)
         )) return this

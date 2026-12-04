@@ -24,7 +24,7 @@ import org.robolectric.annotation.LooperMode
 import org.smallthingz.ui.NativeChoiceField
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [28, 35], application = android.app.Application::class)
 @LooperMode(LooperMode.Mode.PAUSED)
 class ServerFormBackTakeoverTest {
     @Test

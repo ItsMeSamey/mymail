@@ -8,6 +8,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.appcompat.R as AppCompatR
 import androidx.lifecycle.findViewTreeLifecycleOwner
+import java.lang.ref.WeakReference
 import java.util.Collections
 import java.util.WeakHashMap
 import org.smallthingz.ui.NativeSurfaceMaterial
@@ -29,6 +30,7 @@ class ReverbDropdownOwner(
     private var configuration = Configuration(root.resources.configuration)
     private val fields = Collections.newSetFromMap(WeakHashMap<ReverbChoiceField<*>, Boolean>())
     private var closed = false
+    internal var beforeChoiceOpens: () -> Unit = {}
 
     init {
         root.addOnAttachStateChangeListener(this)
@@ -42,12 +44,13 @@ class ReverbDropdownOwner(
         onSelected: (T) -> Unit,
     ): ReverbChoiceField<T> {
         check(!closed)
+        val owner = WeakReference(this)
         return ReverbChoiceField(context, content, {
             val target = inputRoot?.invoke() ?: root
             !closed && root.isAttachedToWindow && root.isShown && root.hasWindowFocus() &&
                 target.isAttachedToWindow && target.isShown && target.hasWindowFocus() &&
                 lifecycleOwner?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) != false && inputAllowed()
-        }, onSelected, { fields.remove(it) }).also { fields.add(it) }
+        }, { owner.get()?.beforeChoiceOpens?.invoke() }, onSelected, { fields.remove(it) }).also { fields.add(it) }
     }
 
     private fun isDark() = NativeSurfaceMaterial.isDark(root.context, AppCompatR.attr.isLightTheme)

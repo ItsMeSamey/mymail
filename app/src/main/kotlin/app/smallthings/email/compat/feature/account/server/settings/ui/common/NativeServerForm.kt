@@ -3,6 +3,7 @@ package app.smallthings.email.compat.feature.account.server.settings.ui.common
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.os.Bundle
 import android.security.KeyChain
@@ -12,16 +13,18 @@ import android.text.InputType
 import android.text.SpannableStringBuilder
 import android.text.TextWatcher
 import android.text.method.PasswordTransformationMethod
-import android.view.inputmethod.EditorInfo
 import android.view.Gravity
 import android.view.View
-import app.smallthings.email.core.ui.theme.api.bindPasswordGlyph
 import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.Space
-import smallthingz.ui.components.NativeBackPreview
+import android.widget.TextView
+import androidx.activity.BackEventCompat
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.OnBackPressedDispatcherOwner
+import androidx.appcompat.R as AppCompatR
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -29,12 +32,11 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.savedstate.SavedStateRegistryOwner
-import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
 import app.smallthings.email.android.R
+import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
 import app.smallthings.email.core.ui.theme.api.NativeToolbarBackAction
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
-import app.smallthings.email.core.ui.theme.api.ReverbStartTopBarLayout
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.passwordGlyph
 import app.smallthings.email.feature.account.server.settings.ui.common.AuthenticationError
 import app.smallthings.email.feature.account.server.settings.ui.common.Authenticator
 import app.smallthings.email.feature.account.server.settings.ui.common.BiometricAuthenticator
@@ -43,21 +45,18 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import net.thunderbird.components.core.outcome.Outcome
-import smallthingz.ui.components.NativeButtonTouchTarget
-import smallthingz.ui.components.NativeGroupLayout
-import smallthingz.ui.components.NativeLabeledTextField
+import org.smallthingz.ui.MailFormEditor
+import org.smallthingz.ui.MailFormGroup
 import org.smallthingz.ui.MaterialActionButton
-import smallthingz.ui.components.NativeMaterialButtonView
+import org.smallthingz.ui.NativeReaderPalette
+import org.smallthingz.ui.NativeRichTextView
+import org.smallthingz.ui.NativeSemanticPalette
+import org.smallthingz.ui.NativeSurfaceMaterial
+import org.smallthingz.ui.NativeWindowBackdrop
+import org.smallthingz.ui.RaisedIconAction
+import org.smallthingz.ui.ToolbarIconAction
 import org.smallthingz.ui.SettingsSwitchMark
-import smallthingz.ui.components.NativeText
-import smallthingz.ui.components.NativeTextField
-import smallthingz.ui.components.NativeTextRole
-import smallthingz.ui.components.NativeTextStyle
 import org.smallthingz.ui.SettingsToggleRow
-import smallthingz.ui.components.NativeToolbarBackground
-import smallthingz.ui.text.NativeTypographyRole
-import smallthingz.ui.text.view.ParagraphView
-import app.smallthings.email.android.R as CommonR
 
 /** Keys are saved in an entry's transient view state and stay stable across resource optimization. */
 internal enum class ServerEditorRole(val stateKey: String, @androidx.annotation.StringRes val label: Int) {
@@ -78,7 +77,11 @@ internal class NativeServerForm(
     context: Context, title: String, private val owner: LifecycleOwner,
     private val back: () -> Unit, next: () -> Unit,
 ) : LinearLayout(context) {
-    private var ui = context.reverbUiEnvironment()
+    private val dark get() = NativeSurfaceMaterial.isDark(context, AppCompatR.attr.isLightTheme)
+    private var palette = NativeReaderPalette.resolve(context, dark)
+    private var errorInk = NativeSemanticPalette.resolve(context, dark).error
+    private var backGestureActive = false
+    private var discardBackCompletion = false
     private val dropdowns = ReverbDropdownOwner(this) { owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }
     private val paletteBindings = mutableListOf<() -> Unit>()
     private val cleanups = mutableListOf<() -> Unit>()
@@ -89,17 +92,19 @@ internal class NativeServerForm(
     private var binding = false
     private var pendingEditorFocus: Bundle? = null
     val body = LinearLayout(context).apply { orientation = VERTICAL }
-    private val titleView = ParagraphView(context, ui.appearance.typography[ui.appearance.toolbars.centeredTitleRole],
-        ui.textDensity, ui.fontResolver, ui.appearance.toolbars.contentColor(ui.colors)).apply {
-            setText(title)
-            isAccessibilityHeading = true
-        }
+    private val titleView = nativeText(title, R.style.TextAppearance_Email_TitleLarge).apply {
+        isAccessibilityHeading = true
+    }
     private val backButton = NativeToolbarBackAction(context)
-    private val topBar = ReverbStartTopBarLayout(context, ui.textDensity.density,
-        backButton, titleView, Space(context), ui.appearance.toolbars)
-    private val pageBackdrop = ui.appearance.backdrops.attachPage(this, ui.colors)
-    private val toolbarBackdrop = NativeToolbarBackground(topBar, ui.appearance.toolbars,
-        ui.appearance.toolbars.backgroundColor(ui.colors))
+    private val topBar = LinearLayout(context).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = dp(64)
+        setPaddingRelative(dp(4), 0, dp(16), 0)
+        addView(backButton, LayoutParams(dp(48), dp(48)))
+        addView(titleView, LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
+    }
+    private val pageBackdrop = NativeWindowBackdrop(palette.background, dark)
+    private val toolbarBackdrop = NativeWindowBackdrop.foreground(palette.background, dark)
     private val footer = LinearLayout(context).apply {
         orientation = HORIZONTAL
         gravity = Gravity.END or Gravity.CENTER_VERTICAL
@@ -109,14 +114,14 @@ internal class NativeServerForm(
         isFillViewport = true
         addView(body, android.widget.FrameLayout.LayoutParams(-1, -2))
     }
-    private val status = nativeText("", NativeTypographyRole.BODY_MEDIUM).apply {
+    private val status = nativeText("", R.style.TextAppearance_Email_BodyMedium).apply {
         gravity = Gravity.CENTER
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         visibility = GONE
     }
     private var loadState = ServerSettingsLoadState.Ready
     private var retryLoad: (() -> Unit)? = null
-    private val nextButton = button(context.getString(CommonR.string.account_common_button_next), true) {
+    private val nextButton = MaterialActionButton(context, MaterialActionButton.Role.FILLED) {
         val retry = retryLoad
         if (retry != null) retry() else {
             next()
@@ -130,10 +135,17 @@ internal class NativeServerForm(
 
     init {
         orientation = VERTICAL
+        dropdowns.beforeChoiceOpens = {
+            if (backGestureActive) {
+                translationX = 0f
+                discardBackCompletion = true
+            }
+        }
         isFocusableInTouchMode = true
         addView(topBar, LayoutParams(-1, -2))
         addView(scroll, LayoutParams(-1, 0, 1f))
         addView(status, LayoutParams(-1, 0, 1f))
+        retirement += nextButton::close
         footer.addView(nextButton)
         addView(footer, LayoutParams(-1, -2))
         bindAppearance()
@@ -173,70 +185,43 @@ internal class NativeServerForm(
         status.visibility = if (ready) GONE else VISIBLE
         if (!ready) status.text = context.getString(if (failed) R.string.generic_loading_error else R.string.account_server_loading)
         nextButton.bind(
-            context.getString(if (failed) R.string.account_server_validation_retry else CommonR.string.account_common_button_next),
-            ready || failed, ui.darkTheme,
+            context.getString(if (failed) R.string.account_server_validation_retry else R.string.account_common_button_next),
+            ready || failed, dark,
         )
     }
 
     fun dp(value: Int): Int = (value * resources.displayMetrics.density + .5f).toInt()
 
-    private fun textStyle(role: NativeTypographyRole): NativeTextStyle {
-        val style = ui.appearance.typography[role]
-        return NativeTextStyle(
-            sizeSp = if (style.fontSize.isSp) style.fontSize.value else role.style.fontSizeSp,
-            lineHeightSp = if (style.lineHeight.isSp) style.lineHeight.value else null,
-            weight = style.fontWeight?.weight ?: role.style.fontWeight,
-            letterSpacingSp = if (style.letterSpacing.isSp) style.letterSpacing.value else null,
-            includeFontPadding = style.platformStyle?.includeFontPadding,
-            lineHeightStyle = style.lineHeightStyle,
-        )
+    private fun nativeText(value: String, style: Int, muted: Boolean = false) = NativeRichTextView(context).apply {
+        text = value
+        fun refresh() {
+            setTextAppearance(style)
+            setTextColor(if (muted) palette.onSurfaceVariant else palette.onSurface)
+        }
+        refresh()
+        paletteBindings += ::refresh
     }
 
-    private fun nativeText(value: String, role: NativeTypographyRole, muted: Boolean = false, grouped: Boolean = false): NativeText {
-        val text = NativeText(context, if (grouped) ui.colors.settingsControls else ui.colors.pageControls,
-            textStyle(role), if (muted) NativeTextRole.MUTED else NativeTextRole.CONTENT).apply { this.text = value }
-        paletteBindings += {
-            text.applyPalette(if (grouped) ui.colors.settingsControls else ui.colors.pageControls)
-            text.applyStyle(textStyle(role))
-        }
-        return text
-    }
-
-    fun button(label: String, filled: Boolean = false, action: () -> Unit) =
-        MaterialActionButton(context,
-            if (filled) MaterialActionButton.Role.FILLED else MaterialActionButton.Role.NEUTRAL_TEXT,
-            action,
-        ).apply {
-            bind(label, true, ui.darkTheme)
-            retirement += this::close
-            paletteBindings += {
-                bind(this@apply.label, isEnabled, ui.darkTheme)
-            }
-        }
-
-    fun text(value: String) = nativeText(value, NativeTypographyRole.BODY_SMALL, muted = true).apply {
+    fun text(value: String) = nativeText(value, R.style.TextAppearance_Email_BodySmall, muted = true).apply {
         body.addView(this, itemLayout())
     }
 
-    private fun itemLayout() = LayoutParams(-1, -2).apply {
-        bottomMargin = dp(ui.appearance.settingsSelectors.recordingSection.bodyGapDp)
-    }
+    private fun itemLayout() = LayoutParams(-1, -2).apply { bottomMargin = dp(8) }
 
     private fun bindAppearance() {
-        ui = context.reverbUiEnvironment()
+        palette = NativeReaderPalette.resolve(context, dark)
+        errorInk = NativeSemanticPalette.resolve(context, dark).error
         dropdowns.bindTheme()
-        ui.appearance.backdrops.bindPage(pageBackdrop, ui.colors)
-        toolbarBackdrop.bind(ui.appearance.toolbars, ui.appearance.toolbars.backgroundColor(ui.colors))
+        pageBackdrop.bind(palette.background, dark)
+        toolbarBackdrop.bind(palette.background, dark)
+        background = pageBackdrop
+        topBar.background = toolbarBackdrop
         backButton.bind(onBack = back)
-        topBar.bindStartStyle(ui.textDensity.density, ui.appearance.toolbars)
-        titleView.setTypography(ui.appearance.typography[ui.appearance.toolbars.centeredTitleRole], ui.textDensity, ui.fontResolver)
-        titleView.animateTextColor(ui.appearance.toolbars.contentColor(ui.colors))
-        val layout = ui.appearance.settingsSelectors.recordingSection
-        body.setPadding(dp(layout.sideInsetDp), dp(layout.bodyGapDp), dp(layout.sideInsetDp), dp(layout.bodyGapDp))
-        footer.setPadding(dp(layout.sideInsetDp), dp(ui.appearance.settingsSelectors.retentionSection.stackedGapDp),
-            dp(layout.sideInsetDp), dp(layout.bodyGapDp))
+        body.setPaddingRelative(dp(16), dp(8), dp(16), dp(8))
+        footer.setPaddingRelative(dp(16), dp(8), dp(16), dp(8))
         paletteBindings.forEach { it() }
-        groups.forEach { it.bindPalette() }
+        titleView.setTextColor(palette.pageInk().toInt())
+        groups.forEach { it.view.bindPalette(palette, dark) }
         bindLoadState()
     }
 
@@ -250,7 +235,7 @@ internal class NativeServerForm(
     }?.editor?.requestFocus() == true
 
     fun field(role: ServerEditorRole, input: Int = InputType.TYPE_CLASS_TEXT, changed: (String) -> Unit): Field {
-        val editor = NativeTextField(context, ui.colors.pageControls).apply {
+        val editor = EditText(context).apply {
             id = View.generateViewId()
             inputType = input
             setSingleLine(true)
@@ -274,8 +259,10 @@ internal class NativeServerForm(
             })
         }
         // Applying the recipe after inputType also restores native SansSerif password typography.
-        val decoration = ui.appearance.joinedFields.createField(context, ui.colors,
-            context.getString(role.label), editor)
+        val decoration = MailFormEditor(context, context.getString(role.label), editor,
+            R.style.TextAppearance_Email_BodySmall, R.style.TextAppearance_Email_BodyLarge)
+        paletteBindings += { decoration.bindPalette(palette, errorInk) }
+        decoration.bindPalette(palette, errorInk)
         body.addView(decoration, itemLayout())
         return Field(role, decoration, editor).also(fields::add)
     }
@@ -290,20 +277,20 @@ internal class NativeServerForm(
     }
 
     fun toggle(label: Int, changed: (Boolean) -> Unit) =
-        Toggle(nativeText(context.getString(label), NativeTypographyRole.BODY_MEDIUM, grouped = true), changed).also {
+        Toggle(nativeText(context.getString(label), R.style.TextAppearance_Email_BodyMedium), changed).also {
             body.addView(it, itemLayout())
             paletteBindings += it::bindAppearance
             retirement += it::close
         }
 
-    inner class Toggle(private val labelView: NativeText, changed: (Boolean) -> Unit) :
+    inner class Toggle(private val labelView: TextView, changed: (Boolean) -> Unit) :
         SettingsToggleRow(this@NativeServerForm.context, labelView, null,
-            SettingsSwitchMark(this@NativeServerForm.context, darkTheme = ui.darkTheme),
+            SettingsSwitchMark(this@NativeServerForm.context, darkTheme = dark),
             onChanged = { value -> if (!binding) changed(value) }) {
         var isChecked: Boolean = false
             set(value) { field = value; bindAppearance() }
         init { bindAppearance() }
-        fun bindAppearance() = bindToggle(isChecked, isEnabled, ui.darkTheme, ui.textDensity.density)
+        fun bindAppearance() = bindToggle(isChecked, isEnabled, dark, resources.displayMetrics.density)
     }
 
     fun certificate(currentAlias: () -> String?, changed: (String?) -> Unit): Field {
@@ -318,11 +305,15 @@ internal class NativeServerForm(
                 )
             }
         }
-        val clear = button(context.getString(R.string.account_server_clear_certificate)) {
-            if (field.editor.isEnabled && currentAlias() != null) changed(null)
+        val clear = ToolbarIconAction(context, requireNotNull(context.getDrawable(R.drawable.ic_close)),
+            context.getString(R.string.account_server_clear_certificate), AppCompatR.attr.isLightTheme).apply {
+            bindAction(true) { if (field.editor.isEnabled && currentAlias() != null) changed(null) }
         }
         field.decoration.setTrailingContent(clear)
-        field.onBound = { clear.visibility = if (currentAlias() == null) GONE else VISIBLE }
+        field.onBound = {
+            clear.isEnabled = field.editor.isEnabled
+            clear.visibility = if (currentAlias() == null) GONE else VISIBLE
+        }
         return field
     }
     fun password(mode: InteractionMode, authenticator: Authenticator? = null, changed: (String) -> Unit): Field {
@@ -344,8 +335,7 @@ internal class NativeServerForm(
         }
         val activity = context.activity()
         val wasSecure = (activity?.window?.attributes?.flags ?: 0) and WindowManager.LayoutParams.FLAG_SECURE != 0
-        val eye = android.widget.ImageView(context)
-        lateinit var revealButton: NativeMaterialButtonView
+        lateinit var revealButton: RaisedIconAction
         fun reveal(value: Boolean) {
             visible = value
             val shown = value && field.editor.isEnabled && field.container.visibility == VISIBLE
@@ -359,12 +349,11 @@ internal class NativeServerForm(
             }
             if (shown) activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             else if (!wasSecure) activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            eye.bindPasswordGlyph(visible = shown)
-            revealButton.bindTypography(ui.textDensity, ui.fontResolver)
-            revealButton.bind("", field.editor.isEnabled, ui.colors.buttonPalette)
+            if (revealButton.isSelected != shown) revealButton.setImageDrawable(context.passwordGlyph(shown))
+            revealButton.imageTintList = ColorStateList.valueOf(if (field.hasError) errorInk else palette.onSurfaceVariant)
+            revealButton.isEnabled = field.editor.isEnabled
             revealButton.contentDescription = context.getString(if (shown)
                 R.string.account_server_settings_password_hide_action else R.string.account_server_settings_password_show_action)
-            revealButton.setLeadingImageTint(if (field.hasError) ui.colors.error else ui.colors.muted)
             revealButton.isSelected = shown
         }
         fun togglePasswordVisibility() {
@@ -392,10 +381,11 @@ internal class NativeServerForm(
                 }
             }
         }
-        revealButton = NativeMaterialButtonView(context, ui.appearance.buttons.raisedIcon,
-            ui.textDensity, ui.fontResolver, onClick = ::togglePasswordVisibility).apply { setLeadingView(eye) }
-        field.decoration.setTrailingContent(NativeButtonTouchTarget(revealButton))
-        retirement += revealButton::close
+        revealButton = RaisedIconAction(context, context.passwordGlyph(false),
+            context.getString(R.string.account_server_settings_password_show_action), AppCompatR.attr.isLightTheme).apply {
+            bindAction(true, ::togglePasswordVisibility)
+        }
+        field.decoration.setTrailingContent(revealButton)
         field.onBound = {
             if (field.container.visibility != VISIBLE) {
                 authJob?.cancel()
@@ -471,7 +461,28 @@ internal class NativeServerForm(
     fun collect(joinIdentityRows: Boolean = false, block: suspend CoroutineScope.() -> Unit) {
         if (joinIdentityRows) assembleIdentityGroup() else assembleGroups()
         var job: Job? = null
-        val callback = NativeBackPreview(true, target = { this }) { back() }
+        val callback = object : OnBackPressedCallback(true) {
+            override fun handleOnBackStarted(backEvent: BackEventCompat) {
+                backGestureActive = true
+                discardBackCompletion = false
+                translationX = 0f
+            }
+            override fun handleOnBackProgressed(backEvent: BackEventCompat) {
+                if (discardBackCompletion || !android.animation.ValueAnimator.areAnimatorsEnabled()) return
+                val sign = if (backEvent.swipeEdge == BackEventCompat.EDGE_LEFT) 1 else -1
+                translationX = sign * dp(32) * backEvent.progress.coerceIn(0f, 1f)
+            }
+            override fun handleOnBackCancelled() {
+                backGestureActive = false
+                discardBackCompletion = false
+                translationX = 0f
+            }
+            override fun handleOnBackPressed() {
+                translationX = 0f
+                backGestureActive = false
+                if (discardBackCompletion) discardBackCompletion = false else back()
+            }
+        }
         val dispatcher = (context.activity() as? OnBackPressedDispatcherOwner)?.onBackPressedDispatcher
         addOnAttachStateChangeListener(object : OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) {
@@ -484,6 +495,9 @@ internal class NativeServerForm(
                 job?.start()
             }
             override fun onViewDetachedFromWindow(v: View) {
+                backGestureActive = false
+                discardBackCompletion = false
+                translationX = 0f
                 callback.remove()
                 owner.lifecycle.removeObserver(formLifecycle)
                 dropdowns.dismiss()
@@ -493,82 +507,53 @@ internal class NativeServerForm(
             }
         })
     }
-    private data class GroupBinding(
-        val view: NativeGroupLayout, val rows: List<View>, val bindPalette: () -> Unit,
-    )
+    private data class GroupBinding(val view: MailFormGroup, val rows: List<View>)
 
-    private fun assembleIdentityGroup() {
+    private fun assembleIdentityGroup() = assembleGroups(joinAll = true)
+
+    private fun assembleGroups(joinAll: Boolean = false) {
         if (groupsBuilt) return
         groupsBuilt = true
-        val rows = List(body.childCount, body::getChildAt)
+        val children = List(body.childCount, body::getChildAt)
         body.removeAllViews()
-        val fields = rows.filterIsInstance<NativeLabeledTextField>()
-        val joined = ui.appearance.joinedFields.createGroup(context, ui.colors, *fields.toTypedArray())
-        rows.forEachIndexed { index, row ->
-            if (row !is NativeLabeledTextField) joined.view.addRow(index, row, NativeGroupLayout.LayoutParams(-1, -2))
+        var previousKind = -1
+        var group: MailFormGroup? = null
+        children.forEach { row ->
+            val kind = when {
+                joinAll || row is MailFormEditor -> 1
+                row is NativeServerChoiceField<*> || row is Toggle -> 2
+                else -> 0
+            }
+            if (kind == 0) body.addView(row, itemLayout())
+            else {
+                if (kind != previousKind) {
+                    group = MailFormGroup(context).also {
+                        it.bindPalette(palette, dark)
+                        body.addView(it, itemLayout())
+                    }
+                }
+                checkNotNull(group).addView(row, LayoutParams(-1, -2))
+            }
+            previousKind = kind
         }
-        groups += GroupBinding(joined.view, rows) { joined.bindPalette(ui.colors) }
-        body.addView(joined.view, itemLayout())
-        updateVisibleGroups()
-    }
-
-    private fun assembleGroups() {
-        if (groupsBuilt) return
-        groupsBuilt = true
-        var index = 0
-        while (index < body.childCount) {
-            val first = body.getChildAt(index)
-            val fields = first is NativeLabeledTextField
-            val choices = first is Toggle || first is NativeServerChoiceField<*>
-            if (!fields && !choices) { index++; continue }
-            val rows = mutableListOf<View>()
-            while (index < body.childCount) {
-                val row = body.getChildAt(index)
-                if ((fields && row !is NativeLabeledTextField) || (choices && row !is Toggle && row !is NativeServerChoiceField<*>)) break
-                body.removeViewAt(index)
-                rows += row
-            }
-            val group = if (fields) {
-                val joined = ui.appearance.joinedFields.createGroup(context, ui.colors,
-                    *rows.filterIsInstance<NativeLabeledTextField>().toTypedArray())
-                GroupBinding(joined.view, rows) { joined.bindPalette(ui.colors) }
-            } else {
-                val recipe = ui.appearance.groupSurfaces.settingsGroup
-                val view = recipe.create(context)
-                rows.forEach { view.addRow(it, NativeGroupLayout.LayoutParams(-1, -2)) }
-                recipe.bind(view, ui.colors)
-                GroupBinding(view, rows) { recipe.bind(view, ui.colors) }
-            }
-            groups += group
-            body.addView(group.view, index, itemLayout())
-            index++
+        for (i in 0 until body.childCount) {
+            val view = body.getChildAt(i) as? MailFormGroup ?: continue
+            groups += GroupBinding(view, List(view.childCount, view::getChildAt))
         }
         updateVisibleGroups()
     }
 
     private fun updateVisibleGroups() {
         groups.forEach { group ->
-            var hasVisibleRow = false
-            var dividersChanged = false
-            group.rows.forEach { row ->
-                val visible = row.visibility != View.GONE
-                val params = row.layoutParams as NativeGroupLayout.LayoutParams
-                val divider = visible && hasVisibleRow
-                if (params.dividerTop != divider) {
-                    params.dividerTop = divider
-                    dividersChanged = true
-                }
-                if (visible) hasVisibleRow = true
-            }
-            group.view.visibility = if (hasVisibleRow) View.VISIBLE else View.GONE
-            if (dividersChanged) {
-                group.view.requestLayout()
-                group.view.invalidate()
+            val visible = group.rows.filter { it.visibility != GONE }
+            group.view.visibility = if (visible.isEmpty()) GONE else VISIBLE
+            visible.forEachIndexed { index, row ->
+                if (row is NativeServerChoiceField<*>) row.setGroupEdges(index == 0, index == visible.lastIndex)
             }
         }
     }
 
-    class Field(val role: ServerEditorRole, val container: NativeLabeledTextField, val editor: NativeTextField) {
+    class Field(val role: ServerEditorRole, val container: MailFormEditor, val editor: EditText) {
         val decoration get() = container
         var onBound: (() -> Unit)? = null
         var hasError = false

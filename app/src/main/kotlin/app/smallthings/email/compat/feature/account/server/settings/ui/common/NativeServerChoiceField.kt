@@ -21,6 +21,8 @@ internal class NativeServerChoiceField<T>(
     private val onChanged: (T) -> Unit,
 ) : FrameLayout(context), AutoCloseable {
     private var closed = false
+    private var groupFirst = true
+    private var groupLast = true
     private var requestedEnabled = true
     private var requestedVisible = true
     private val readOnly = SettingsActionRow(context, AppCompatR.attr.isLightTheme)
@@ -51,6 +53,14 @@ internal class NativeServerChoiceField<T>(
         readOnly.refreshMaterial()
         readOnly.isEnabled = enabled
         if (!editable) readOnly.bind(label, display(value), null)
+    }
+
+    fun setGroupEdges(first: Boolean, last: Boolean) {
+        if (first == groupFirst && last == groupLast) return
+        groupFirst = first
+        groupLast = last
+        dropdown.view.setEdges(first, last)
+        readOnly.setEdges(first, last)
     }
 
     fun refreshAppearance() = bind(requestedEnabled, requestedVisible)

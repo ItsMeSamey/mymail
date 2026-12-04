@@ -149,6 +149,10 @@
     "java/org/smallthingz/ui/MaterialButtonNative.java": {
       "source": "platform/android/MaterialButtonNative.java",
       "sha256": "2eb9d42e5e92de64d89fe3a4c06100a83f5cb3f420c5453ed12def6739c2a03a"
+    },
+    "kotlin/org/smallthingz/ui/MailFormEditor.kt": {
+      "source": "app/mail/android/MailFormEditor.kt",
+      "sha256": "440c0bea2adf60e4f726055e73cfc99492791c60e278d29fcc32a8117c5417e7"
     }
   },
   "components": [
@@ -176,7 +180,7 @@
     "native/android-runtime/generate.py": "c21319a7d5f5af3a019332b8462e099eb52c2de2899d388795f75255d13a5b7a",
     "native/android-runtime/package.gradle": "a9d80d678c53a8cd21355cf5af257d780a9b9f32a62b7ecbdfd5a78513e57173",
     "native/android-runtime/packaged.py": "a191b8d928617d9c38fcd171650fdb1ba1974d40c5e91898ddd080a500939b93",
-    "native/android-runtime/source.json": "1d9fa33e7ebd874cfe725a299a01252fceb9fc3937e437dd3469d1771ce96d98",
+    "native/android-runtime/source.json": "cc32530002795c51443cf398d094bdb1b8dc98856797fc6e26dd3f97e5dd8cff",
     "native/android-runtime/ui_source.py": "4de200cc556746081ebe3cbea5884ec57c8d545fd58a30f922684663cffc8ca7",
     "native/mail-backend/Cargo.toml": "bb161f4d39e49b33d7189571439c47178a06f3184e81a396f20048f60902d28c",
     "native/mail-backend/android/imap_jni.c": "740b48786ca313ab609fb4f434bf24f52ef6829134d15e20084e0bb67bcd8593",

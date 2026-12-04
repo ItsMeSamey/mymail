@@ -26,8 +26,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import smallthingz.ui.components.NativeMaterialButtonView
-import smallthingz.ui.icons.MaterialRoundedIcon
-import smallthingz.ui.icons.MaterialRoundedIconDrawable
+import org.smallthingz.ui.NativeReaderPalette
+import org.smallthingz.ui.NativeSemanticPalette
+import org.smallthingz.ui.RaisedIconAction
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 35])
@@ -68,11 +69,11 @@ class PasswordGlyphConsumersTest {
             activity.setContentView(form)
             form.bind { field.bind("sample") }
             val server = form.button(R.string.account_server_settings_password_show_action)
-            checkGlyph(server, false, R.string.account_server_settings_password_show_action, colors.muted)
+            checkGlyph(server, false, R.string.account_server_settings_password_show_action, NativeReaderPalette.resolve(activity, dark).onSurfaceVariant)
             form.bind { field.bind("sample", "invalid") }
-            checkGlyph(server, false, R.string.account_server_settings_password_show_action, colors.error)
+            checkGlyph(server, false, R.string.account_server_settings_password_show_action, NativeSemanticPalette.resolve(activity, dark).error)
             server.performClick()
-            checkGlyph(server, true, R.string.account_server_settings_password_hide_action, colors.error)
+            checkGlyph(server, true, R.string.account_server_settings_password_hide_action, NativeSemanticPalette.resolve(activity, dark).error)
             assertThat(field.editor.transformationMethod == null).isEqualTo(true)
             assertThat(activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0).isEqualTo(true)
             activity.setContentView(FrameLayout(activity))
@@ -101,17 +102,17 @@ class PasswordGlyphConsumersTest {
         }
     }
 
-    private fun checkGlyph(button: NativeMaterialButtonView, visible: Boolean, label: Int, tint: Int) {
-        val image = button.descendants().filterIsInstance<ImageView>().single()
-        val drawable = image.drawable as MaterialRoundedIconDrawable
-        assertThat(drawable.icon).isEqualTo(if (visible) MaterialRoundedIcon.VisibilityOff else MaterialRoundedIcon.Visibility)
+    private fun checkGlyph(button: View, visible: Boolean, label: Int, tint: Int) {
+        val image = button as? ImageView ?: button.descendants().filterIsInstance<ImageView>().single()
+        val drawable = image.drawable
+        assertThat(drawable is android.graphics.drawable.ShapeDrawable).isEqualTo(visible)
         assertThat(drawable.intrinsicWidth).isEqualTo((24f * image.resources.displayMetrics.density).roundToInt())
         assertThat(image.imageTintList?.defaultColor).isEqualTo(tint)
         assertThat(button.isSelected).isEqualTo(visible)
         assertThat(button.contentDescription.toString()).isEqualTo(button.context.getString(label))
     }
 
-    private fun View.button(label: Int) = descendants().filterIsInstance<NativeMaterialButtonView>().single {
+    private fun View.button(label: Int) = descendants().filter { it is NativeMaterialButtonView || it is RaisedIconAction }.single {
         it.isShown && it.contentDescription == context.getString(label)
     }
 

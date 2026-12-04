@@ -1,5 +1,6 @@
 package app.smallthings.email.compat.feature.account.server.settings.ui.outgoing
 
+import app.smallthings.email.compat.feature.account.common.domain.entity.AuthenticationType
 import android.content.Context
 import android.text.InputType
 import android.view.View
@@ -59,7 +60,8 @@ fun OutgoingServerSettingsScreen(
                 authentication.bind()
                 username.bind(state.username.value, state.username.error?.toResourceString(resources), state.isUsernameFieldVisible)
                 password.bind(state.password.value, state.password.error?.toResourceString(resources), state.isPasswordFieldVisible)
-                certificate.bind(state.clientCertificateAlias ?: context.getString(R.string.account_server_settings_client_certificate_none_selected))
+                certificate.bind(state.clientCertificateAlias ?: context.getString(R.string.account_server_settings_client_certificate_none_selected),
+                    visible = state.security != ConnectionSecurity.None || state.authenticationType == AuthenticationType.ClientCertificate)
             } }
         }
         if (!loaded) { loaded = true; viewModel.event(Event.LoadAccountState) }

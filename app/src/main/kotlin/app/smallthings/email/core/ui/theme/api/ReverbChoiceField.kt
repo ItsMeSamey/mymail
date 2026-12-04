@@ -17,10 +17,14 @@ internal class ReverbChoiceField<T>(
     context: Context,
     content: ReverbChoiceContent<T>,
     allowsInput: () -> Boolean,
+    beforeOpen: () -> Unit,
     private val onSelected: (T) -> Unit,
     private val release: (ReverbChoiceField<T>) -> Unit,
 ) : AutoCloseable {
-    val view = NativeChoiceField(context, NativeMailChoice::open, AppCompatR.attr.isLightTheme)
+    val view = NativeChoiceField(context, { count, selected ->
+        beforeOpen()
+        NativeMailChoice.open(count, selected)
+    }, AppCompatR.attr.isLightTheme)
     private var closed = false
     val trigger: View get() = view.inputTarget
     private var inputSuspended = false

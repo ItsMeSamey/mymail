@@ -139,7 +139,8 @@ private fun NativeServerForm.connectionFields(
         authentication.bind()
         username.bind(state.username.value, state.username.error?.toResourceString(resources))
         password.bind(state.password.value, state.password.error?.toResourceString(resources), state.isPasswordFieldVisible)
-        certificate.bind(state.clientCertificateAlias ?: context.getString(R.string.account_server_settings_client_certificate_none_selected))
+        certificate.bind(state.clientCertificateAlias ?: context.getString(R.string.account_server_settings_client_certificate_none_selected),
+                    visible = state.security != ConnectionSecurity.None || state.authenticationType == AuthenticationType.ClientCertificate)
         val imap = state.protocolType == IncomingProtocolType.IMAP
         autoNamespace.visibility = if (imap) View.VISIBLE else View.GONE
         autoNamespace.isChecked = state.imapAutodetectNamespaceEnabled
