@@ -9,6 +9,12 @@ import org.smallthingz.blitz.ReaderTextContrast
 import kotlin.math.roundToInt
 
 internal object AuthoredTextContrast {
+    private const val DEFAULT_LINK_MARKER = "data-email-reader-default-link"
+    private const val BROWSER_LINK = 0xff0000ee.toInt()
+
+    fun defaultLinkRule(link: Int) =
+        ":where(body:not([link]) a[$DEFAULT_LINK_MARKER]:link:not(:active)){color:${css(link)}}"
+
     internal class Edit(
         private val el: Element,
         private val bg: Int? = null,
@@ -16,6 +22,7 @@ internal object AuthoredTextContrast {
         private val textBacking: Int? = null,
         private val extendedInk: Int? = null,
         val needsInvisibleLayout: Boolean = false,
+        val needsDefaultLink: Boolean = false,
         private val hideFromAccessibility: Boolean = false,
         private val removeDirectContentOnly: Boolean = false,
         private val fillImportant: Boolean = true,
@@ -27,6 +34,7 @@ internal object AuthoredTextContrast {
             else el.textNodes().forEach { it.remove() }
         }
         fun apply() {
+            if (needsDefaultLink) el.attr(DEFAULT_LINK_MARKER, "")
             if (hideFromAccessibility) el.attr("aria-hidden", "true").attr("inert", "")
             val paint = buildString {
                 if (bg != null) append(";background-color:").append(css(bg)).append(if (fillImportant) " !important" else "")
@@ -146,6 +154,7 @@ internal object AuthoredTextContrast {
             }
         }
         val contexts = IdentityHashMap<Element, Context>()
+        val hasBodyLinkColor = doc.body().hasAttr("link")
         // A transparent page can show the native backdrop or Chromium's ordinary system canvas.
         // The latter was sampled on a fully transparent selected document in both color schemes.
         val defaults = Context(surface, ink, ink, emptyMap(), browserBg = if (dark) 0xff121212.toInt() else -1)
@@ -293,13 +302,18 @@ internal object AuthoredTextContrast {
                 } ?: adjusted
             } else null
             val fillEdit = when { paper || exposedPaper -> surface; matte -> if (dark) 0xffffffff.toInt() else 0xff171717.toInt(); else -> null }
-            if (fillEdit != null || needsInk || backing != null || extendedInk != null) {
+            // Chromium can paint LinkText on a dark authored island even when the window
+            // prefers dark. Recover the projected link role only on a proven shared paper.
+            val needsDefaultLink = name == "a" && el.hasAttr("href") && explicit.isNullOrBlank() &&
+                !hasBodyLinkColor && !unproven && activeImage == null && bg == browserBg &&
+                ReaderTextContrast.foreground(BROWSER_LINK, bg) != BROWSER_LINK
+            if (fillEdit != null || needsInk || backing != null || extendedInk != null || needsDefaultLink) {
                 val localInk = if (unproven && backing != null) effective else null
                 val applied = if (localInk == null && (needsInk || backing != null)) effective else null
                 edits += Edit(el, fillEdit, applied, backing, extendedInk,
                     fillImportant = !qualifiedShorthand || fillDecl?.important == true,
                     inkImportant = !qualifiedShorthand || rules["color"]?.important == true,
-                    localInk = localInk)
+                    localInk = localInk, needsDefaultLink = needsDefaultLink)
             }
             contexts[el] = Context(bg, raw, if (!unproven && (needsInk || backing != null)) effective else old, vars,
                 adapted = adapted, button = button, image = activeImage, browserBg = browserBg, unprovenPaint = unproven, obscuredImage = obscuredImage)

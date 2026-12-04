@@ -171,6 +171,9 @@ internal object AuthoredNewsletterTheme {
         val adapt = !originalColors && dark && addedPaint <= MAX_ADDED_PAINT && surface ushr 24 == 255 && ink ushr 24 == 255 &&
             selected(false, possiblePaper)
         if (!adapt && !hasGradient && guard.isEmpty() && legacyCss.isEmpty() && pagePaper.isEmpty()) return html
+        if (guard.any { it.needsDefaultLink }) {
+            doc.head().prependElement("style").appendChild(DataNode(AuthoredTextContrast.defaultLinkRule(link)))
+        }
         if (adapt) {
             changes.forEach { it() }
             body.attr(PAPER, "")
