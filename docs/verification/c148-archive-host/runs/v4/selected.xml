@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="app.smallthings.email.feature.mail.message.list.internal.ui.dialog.ArchiveSheetRenderHostTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-11-26T08:01:13.074Z" hostname="63da7a34de92" time="10.553">
-  <properties/>
-  <testcase name="inspectAttachedArchiveSheetAtRegularAndDoubleFontScale" classname="app.smallthings.email.feature.mail.message.list.internal.ui.dialog.ArchiveSheetRenderHostTest" time="9.528"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

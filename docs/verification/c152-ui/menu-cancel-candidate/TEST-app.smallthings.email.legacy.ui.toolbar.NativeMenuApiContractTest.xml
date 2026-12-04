@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="app.smallthings.email.legacy.ui.toolbar.NativeMenuApiContractTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-11-26T10:34:26.380Z" hostname="63da7a34de92" time="0.224">
-  <properties/>
-  <testcase name="composerPopupRetiresOnCloseOrAnchorDetachAndRejectsDetachedShow" classname="app.smallthings.email.legacy.ui.toolbar.NativeMenuApiContractTest" time="0.114"/>
-  <testcase name="registeredPopupRetiresOnCloseOrAnchorDetachAndRejectsDetachedShow" classname="app.smallthings.email.legacy.ui.toolbar.NativeMenuApiContractTest" time="0.101"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

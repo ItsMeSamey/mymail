@@ -43,7 +43,8 @@ The renderer source and Android rebuild instructions are in
 - [Agent and project instructions](AGENTS.md)
 - [Native UI source pin](third_party/native-ui/README.md)
 - [MCP interface](docs/MCP.md)
-- [Historical verification records](docs/verification/)
+- [Requirements and evidence](docs/requirements.md)
+- [Build and installation receipts](docs/verification/latest-increment.md)
 
 Verification records apply only to their recorded source revision and variant.
 They do not establish that the current checkout has been built or tested.

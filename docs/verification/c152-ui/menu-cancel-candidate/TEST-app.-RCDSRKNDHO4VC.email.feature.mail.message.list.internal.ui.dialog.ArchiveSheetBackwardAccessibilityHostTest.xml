@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="app.smallthings.email.feature.mail.message.list.internal.ui.dialog.ArchiveSheetBackwardAccessibilityHostTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-11-26T10:34:40.398Z" hostname="63da7a34de92" time="9.882">
-  <properties/>
-  <testcase name="scrollingBackwardToTheStartKeepsTheErrorSheetExpanded" classname="app.smallthings.email.feature.mail.message.list.internal.ui.dialog.ArchiveSheetBackwardAccessibilityHostTest" time="8.63"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

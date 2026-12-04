@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="app.smallthings.email.legacy.ui.toolbar.NativeMailToolbarTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-11-26T09:09:47.720Z" hostname="63da7a34de92" time="1.7">
-  <properties/>
-  <testcase name="navigationGlyphsRemainCenteredInsideInsetNativeBounds" classname="app.smallthings.email.legacy.ui.toolbar.NativeMailToolbarTest" time="1.002"/>
-  <testcase name="freshTapUsesReplacementButAnAdmittedPressCannotSwitchOwners" classname="app.smallthings.email.legacy.ui.toolbar.NativeMailToolbarTest" time="0.648"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

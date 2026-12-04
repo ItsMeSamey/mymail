@@ -200,7 +200,7 @@ cleanup receipts are recorded in the verification checkpoint.
 
 Preserve licensing, current-format data, compatible backups and requested
 OAuth values. Build, test, device and historical receipts are in
-docs/verification/latest-increment.md and docs/verification/current-fork-status.md.
+[the installation record](docs/verification/latest-increment.md) and its linked historical status index.
 
 ## Commit attribution
 

@@ -146,5 +146,5 @@ existing key and complete artifact/update compatibility checks before updating
 the personal app. Preserve its data. Report the exact artifact hashes and
 individual checks; the unminified pass is not an optimized pass.
 
-See [current fork status](../verification/current-fork-status.md) for the broader
+See [current fork status](https://github.com/ItsMeSamey/email/blob/0cf0cad96185d4fbcca69c95704fdb913968809d/docs/verification/current-fork-status.md) for the broader
 source snapshot and remaining validation limits.

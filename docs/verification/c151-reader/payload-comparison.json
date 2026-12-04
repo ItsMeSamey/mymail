@@ -1,9 +1,0 @@
-{
-  "raw_bytes": 18948596,
-  "compact_bytes": 13535884,
-  "identical_compressed_and_decoded_entries": 765,
-  "raw_gap_bytes": 5414285,
-  "compact_gap_bytes": 0,
-  "raw_sha256": "691d049b7bae29201b62fe6bb1d004c64e1bae38c0c1cc15db058790b0520a71",
-  "compact_sha256": "cb4c6f7f930f228c61930406911d411661703be3eae446bcc2b0fc0018d63c17"
-}

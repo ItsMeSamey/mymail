@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="app.smallthings.email.feature.mail.message.list.internal.ui.dialog.ArchiveKeyboardSaveLightHostTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-11-26T13:28:33.647Z" hostname="63da7a34de92" time="14.968">
-  <properties/>
-  <testcase name="keyboardTraversalAndFailedSaveRecovery" classname="app.smallthings.email.feature.mail.message.list.internal.ui.dialog.ArchiveKeyboardSaveLightHostTest" time="14.258"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

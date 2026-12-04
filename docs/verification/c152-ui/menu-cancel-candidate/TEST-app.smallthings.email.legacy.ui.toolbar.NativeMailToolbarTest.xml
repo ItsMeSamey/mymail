@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="app.smallthings.email.legacy.ui.toolbar.NativeMailToolbarTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-26T10:34:21.305Z" hostname="63da7a34de92" time="5.061">
-  <properties/>
-  <testcase name="cancellingAPendingMenuKeyKeepsFocusAndAllowsTheNextActivation" classname="app.smallthings.email.legacy.ui.toolbar.NativeMailToolbarTest" time="3.492"/>
-  <testcase name="directlyAnchoredSortMenuShowsOnlyItsChoicesAndTheirCheckedState" classname="app.smallthings.email.legacy.ui.toolbar.NativeMailToolbarTest" time="0.118"/>
-  <testcase name="listOverflowAlignsActionIconsAndUsesErrorInkOnlyForDeletion" classname="app.smallthings.email.legacy.ui.toolbar.NativeMailToolbarTest" time="0.561"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

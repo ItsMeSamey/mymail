@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="app.smallthings.email.core.ui.nativeui.NativeXmlTextViewTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-11-26T11:19:31.406Z" hostname="63da7a34de92" time="3.234">
-  <properties/>
-  <testcase name="preservesXmlLiveRegionsWhenStatusTextChanges" classname="app.smallthings.email.core.ui.nativeui.NativeXmlTextViewTest" time="2.356"/>
-  <system-out><![CDATA[WARN: No type identifier when getting name for resource number 0x01000000
-WARN: No type identifier when getting name for resource number 0x01000000
-]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

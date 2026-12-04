@@ -13,3 +13,7 @@ The initial APK comparison used the published Thunderbird 25.0 release. Its
 measurements describe that original release, not a completed fork build.
 Reference evidence, issue snapshots and independent reviews retain their original
 source names and URLs for traceability.
+
+## Historical evidence
+
+The [verification archive](https://github.com/ItsMeSamey/email/tree/0cf0cad96185d4fbcca69c95704fdb913968809d/docs/verification) includes the original screenshots, failed runs, issue snapshots and release measurements. To read the reports or replay a fixture with its original neighbors, open a separate checkout with `git worktree add --detach ../mail-evidence 0cf0cad96185d4fbcca69c95704fdb913968809d`. Each report identifies the revision and variant it tested.

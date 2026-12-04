@@ -262,7 +262,7 @@ This section describes the different types of tests we use in the project. Each 
 
 ### 📸 Screenshot Tests
 
-Coverage remains partial. Follow the [isolated capture harness](../visual-parity/HARNESS.md) for source/build binding, window safeguards, evidence retention and QA app cleanup. Never target the personal Email installation with synthetic fixtures.
+Coverage remains partial. Follow the [isolated QA guide](../../tools/qa/README.md) for source/build binding, window safeguards, evidence retention and QA app cleanup. Never target the personal Email installation with synthetic fixtures.
 
 > **Screenshot tests verify the visual appearance of UI components.**
 

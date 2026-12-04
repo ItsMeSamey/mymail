@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="app.smallthings.email.feature.mail.message.list.internal.ui.dialog.ArchiveSheetLightRecoveryPaintHostTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-11-26T10:03:41.263Z" hostname="63da7a34de92" time="12.609">
-  <properties/>
-  <testcase name="lightSheetShowsTheSelectedFolderAndReachableRetryAtBothTextSizes" classname="app.smallthings.email.feature.mail.message.list.internal.ui.dialog.ArchiveSheetLightRecoveryPaintHostTest" time="11.071"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

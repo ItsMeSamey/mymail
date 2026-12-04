@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="app.smallthings.email.feature.mail.message.list.internal.ui.dialog.ArchiveExplicitFocusHostTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-11-26T13:38:07.697Z" hostname="63da7a34de92" time="13.864">
-  <properties/>
-  <testcase name="failurePreservesTheTargetChosenDuringSave" classname="app.smallthings.email.feature.mail.message.list.internal.ui.dialog.ArchiveExplicitFocusHostTest" time="12.947"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

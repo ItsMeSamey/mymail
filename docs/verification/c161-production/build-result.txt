@@ -1,7 +1,0 @@
-> Task :app-email:minifyFossDebugWithR8
-> Task :app-email:convertShrunkResourcesToBinaryFossDebug
-> Task :app-email:packageFossDebug
-> Task :app-email:assembleFossDebug
-> Task :app-email:writeEmailRuntimeArtifactInventory
-BUILD SUCCESSFUL in 3m 16s
-2187 actionable tasks: 71 executed, 2116 up-to-date
