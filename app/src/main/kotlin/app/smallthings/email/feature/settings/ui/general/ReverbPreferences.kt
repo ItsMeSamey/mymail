@@ -13,9 +13,11 @@ import app.smallthings.email.android.R
 import smallthingz.ui.common.DropdownContent
 import smallthingz.ui.common.DropdownField
 import smallthingz.ui.components.*
-import smallthingz.ui.common.ToggleState
-import smallthingz.ui.reverb.ReverbDesign
-import smallthingz.ui.reverb.settings.ReverbSettingsToggle
+import android.widget.TextView
+import android.widget.ImageView
+import org.smallthingz.ui.NativeSurfaceMaterial
+import org.smallthingz.ui.SettingsSwitchMark
+import org.smallthingz.ui.SettingsToggleRow
 
 /** Preference continues to own persisted values, dependencies, validation and search identity. */
 open class ReverbListPreference @JvmOverloads constructor(
@@ -184,7 +186,10 @@ internal class ReverbPreferenceContent(
     private var gapOwner: View? = null
     private var group: NativeGroupLayout? = null
     private var action: NativeSettingsRow? = null
-    private var toggle: ReverbSettingsToggle? = null
+    private var toggle: SettingsToggleRow? = null
+    private var toggleTitle: TextView? = null
+    private var toggleSummary: TextView? = null
+    private var toggleIcon: ImageView? = null
     private var dropdownOwner: ReverbDropdownOwner? = null
     private var dropdown: DropdownField<PreferenceChoice>? = null
     private var dropdownContent: DropdownContent<PreferenceChoice>? = null
@@ -244,12 +249,14 @@ internal class ReverbPreferenceContent(
         val container = ui.appearance.groupSurfaces.settingsGroup.create(context)
         group = container
         val control: View = when (kind) {
-            "toggle" -> ReverbSettingsToggle(context, toggleTheme(),
-                (preference as TwoStatePreference).toggleState()) {
-                // Preference owns persistence, vetoes and specialized click listeners.
-                dispatchPreferenceClick()
-                paint()
-            }.also { toggle = it }.view
+            "toggle" -> {
+                val title = toggleLabel(16f, 24f, .5f).also { toggleTitle = it }
+                val summary = toggleLabel(12f, 16f, .4f).also { toggleSummary = it }
+                SettingsToggleRow(context, title, summary, SettingsSwitchMark(context, darkTheme = ui.darkTheme)) {
+                    dispatchPreferenceClick()
+                    paint()
+                }.also { toggle = it }
+            }
             "dropdown" -> {
                 checkNotNull(dropdownOwner).field(context, checkNotNull(dropdownContent), onSelected = ::selectChoice)
                     .also { dropdown = it }.view
@@ -261,10 +268,47 @@ internal class ReverbPreferenceContent(
         addView(container, LayoutParams(-1, -2))
     }
 
-    private fun toggleTheme() = ReverbDesign.windowTheme(ui.textDensity, ui.fontResolver, ui.colors)
+    private fun toggleLabel(sizeSp: Float, lineHeightSp: Float, trackingSp: Float): TextView =
+        object : TextView(context) {
+            init {
+                letterSpacing = trackingSp / sizeSp
+                includeFontPadding = false
+                updateMetrics()
+            }
 
-    private fun TwoStatePreference.toggleState() =
-        ToggleState(title?.toString().orEmpty(), isChecked, isEnabled, summary?.toString()?.takeIf { it.isNotEmpty() })
+            private fun updateMetrics() {
+                val metrics = NativeSurfaceMaterial.textMetrics(context, sizeSp, lineHeightSp)
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, metrics.sizePx)
+                setLineSpacing(metrics.lineHeightPxF - paint.getFontMetricsInt(null), 1f)
+            }
+
+            override fun onConfigurationChanged(newConfig: Configuration) {
+                super.onConfigurationChanged(newConfig)
+                updateMetrics()
+            }
+        }
+
+    private fun bindSwitch(selected: TwoStatePreference) {
+        val row = toggle ?: return
+        toggleTitle?.apply {
+            text = selected.title
+            setTextColor(NativeSurfaceMaterial.color(context, ui.darkTheme, NativeSurfaceMaterial.NEUTRAL_INK))
+        }
+        toggleSummary?.apply {
+            text = selected.summary
+            visibility = if (text.isNullOrEmpty()) View.GONE else View.VISIBLE
+            setTextColor(NativeSurfaceMaterial.color(context, ui.darkTheme, NativeSurfaceMaterial.MUTED_INK))
+        }
+        val drawable = selected.icon
+        if (drawable == null) {
+            row.setLeadingView(null)
+            toggleIcon = null
+        } else {
+            val icon = toggleIcon ?: ImageView(context).also { toggleIcon = it; row.setLeadingView(it) }
+            icon.setImageDrawable(drawable)
+        }
+        row.bindToggle(selected.isChecked, selected.isEnabled && selected.isSelectable, ui.darkTheme, ui.textDensity.density)
+    }
 
     private fun bindPanel() {
         val layout = ui.appearance.settingsSelectors.retentionSection
@@ -287,7 +331,7 @@ internal class ReverbPreferenceContent(
             action?.applyPalette(ui.colors.settingsControls)
         }
         isEnabled = selected.isEnabled
-        if (selected is TwoStatePreference) toggle?.bind(selected.toggleState(), toggleTheme())
+        if (selected is TwoStatePreference) bindSwitch(selected)
         action?.apply {
             when (currentKind) {
                 "read_only" -> {
@@ -401,6 +445,9 @@ internal class ReverbPreferenceContent(
         toggle?.close()
         dropdown = null
         toggle = null
+        toggleTitle = null
+        toggleSummary = null
+        toggleIcon = null
         action = null; group = null
         removeAllViews()
     }

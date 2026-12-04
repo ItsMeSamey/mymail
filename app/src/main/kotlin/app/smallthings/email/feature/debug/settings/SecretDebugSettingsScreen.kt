@@ -31,6 +31,7 @@ import app.smallthings.email.core.ui.theme.api.NativeToolbarBackAction
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.core.ui.theme.api.ReverbSegmentedTouchTarget
 import app.smallthings.email.core.ui.theme.api.ReverbStartTopBarLayout
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
 import app.smallthings.email.core.ui.theme.api.nativeButtonPalette
@@ -54,11 +55,11 @@ import smallthingz.ui.components.NativeChoice
 import smallthingz.ui.components.NativeLabeledTextField
 import smallthingz.ui.components.NativeToolbarBackground
 import smallthingz.ui.components.NativeMaterialButtonView
-import smallthingz.ui.components.NativeMaterialSwitchView
+import org.smallthingz.ui.SettingsSwitchMark
 import smallthingz.ui.components.NativeModalWindowRuntime
 import smallthingz.ui.components.NativeSettingsRow
 import smallthingz.ui.components.NativeTextRole
-import smallthingz.ui.components.NativeToggleRow
+import org.smallthingz.ui.SettingsToggleRow
 import smallthingz.ui.components.NativeText
 import smallthingz.ui.components.NativeTextStyle
 import smallthingz.ui.components.NativeUiAppearance
@@ -311,8 +312,8 @@ private class NativeDebugSettingsScreen(
         private var retired = false
         private val title = NativeText(context, palette, NativeTextStyle(16f, 24f))
         private val detail = NativeText(context, palette, NativeTextStyle(12f, 16f), NativeTextRole.MUTED)
-        private val row = NativeToggleRow(
-            context, title, detail, NativeMaterialSwitchView(context, ui.colors),
+        private val row = SettingsToggleRow(
+            context, title, detail, SettingsSwitchMark(context, darkTheme = ui.darkTheme),
             onChanged = {
                 if (!retired && acceptsTabInput(SecretDebugSettingsRoute.Tab.FeatureFlag) &&
                     key in flagViewModel.state.value.defaults
@@ -347,7 +348,7 @@ private class NativeDebugSettingsScreen(
             title.text = (if (changed) context.getString(R.string.debug_settings_feature_flag_modified_indicator) else "") + key.key
             detail.text = key.description
             detail.visibility = if (key.description.isNullOrEmpty()) View.GONE else View.VISIBLE
-            row.bindToggle(checked, true, colors)
+            row.bindToggle(checked, true, context.nativeThemeIsDark())
             explanation.text = context.getString(R.string.debug_settings_feature_flag_overridden) + " " +
                 context.getString(R.string.debug_settings_feature_flag_default_value, default)
             reveal.bindVisible(overridden)

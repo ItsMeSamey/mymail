@@ -81,7 +81,6 @@ def verify_mail_classes(data):
         'smallthingz/ui/email/EmailComposerFields.class',
         'smallthingz/ui/mail/MailKt.class',
         'smallthingz/ui/reverb/ReverbDesign.class',
-        'smallthingz/ui/reverb/settings/ReverbSettingsToggle.class',
     }
     with zipfile.ZipFile(io.BytesIO(data)) as aar:
         for name in aar.namelist():

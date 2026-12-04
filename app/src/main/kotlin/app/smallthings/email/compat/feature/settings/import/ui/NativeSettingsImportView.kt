@@ -21,9 +21,9 @@ import smallthingz.ui.components.NativeFeedbackTone
 import smallthingz.ui.components.NativeGroupEdges
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeMaterialButtonView
-import smallthingz.ui.components.NativeMaterialSwitchView
+import org.smallthingz.ui.SettingsSwitchMark
 import smallthingz.ui.components.NativeSettingsRow
-import smallthingz.ui.components.NativeToggleRow
+import org.smallthingz.ui.SettingsToggleRow
 import smallthingz.ui.platform.AndroidUiDispatcher
 import smallthingz.ui.runtime.MonotonicFrameClock
 import smallthingz.ui.text.NativeTypographyRole
@@ -207,8 +207,8 @@ internal class NativeSettingsImportView(
     private inner class ItemHolder : RecyclerView.ViewHolder(appearance.groupSurfaces.settingsGroup.create(context)), AutoCloseable {
         private val group = itemView as NativeGroupLayout
         private val label = paragraph("", NativeTypographyRole.BODY_LARGE)
-        private val toggle = NativeToggleRow(context, label, null,
-            NativeMaterialSwitchView(context, ui.colors), onChanged = {
+        private val toggle = SettingsToggleRow(context, label, null,
+            SettingsSwitchMark(context, darkTheme = ui.darkTheme), onChanged = {
                 activate()
             })
         private val result = NativeSettingsRow(context, ui.colors.settingsControls)
@@ -224,6 +224,7 @@ internal class NativeSettingsImportView(
             }
         }
         fun bind(item: SettingsListItem, edges: NativeGroupEdges) {
+            toggle.bindInputOwner(if (item is SettingsListItem.Account) item.accountIndex.toLong() + 1L else 0L)
             val title = when (item) {
                 is SettingsListItem.GeneralSettings -> context.getString(R.string.settings_import_general_settings_item)
                 is SettingsListItem.Account -> item.displayName
@@ -235,7 +236,7 @@ internal class NativeSettingsImportView(
             label.animateTextColor(ui.colors.settingsControls.content)
             val selecting = item.importStatus == ImportStatus.NOT_AVAILABLE
             toggle.isVisible = selecting
-            toggle.bindToggle(item.selected, item.enabled && listEnabled, ui.colors, ui.textDensity.density)
+            toggle.bindToggle(item.selected, item.enabled && listEnabled, ui.darkTheme, ui.textDensity.density)
             result.isVisible = !selecting
             result.applyPalette(ui.colors.settingsControls)
             val detail = when (item.importStatus) {

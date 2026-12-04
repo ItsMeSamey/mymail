@@ -204,6 +204,10 @@ def main():
     with tempfile.TemporaryDirectory(prefix="mail-android-link.") as temp:
         work = Path(temp).resolve()
         archive = build_archive(work, crates, origins, args, target, target_linker, [registry[n] for n in names])
+        component_defines = sorted({define for name in names for define in registry[name].get("defines", [])})
+        if any(not re.fullmatch(r"[A-Z_][A-Z_0-9]*", define) for define in component_defines):
+            raise ValueError("Invalid component compiler definition")
+        compile_flags.extend("-D"+define for define in component_defines)
         objects = []
         for i, source in enumerate(sources):
             cpp = source.suffix == ".cpp"

@@ -8,11 +8,6 @@ import smallthingz.ui.components.NativeActionSheet
 import smallthingz.ui.components.NativeActionSheetStyle
 import smallthingz.ui.components.NativeMaterialButtonView
 
-/** An Activity that needs to distinguish an actual modal takeover from transient window focus loss. */
-interface ReverbSheetWindowOwner {
-    val sheetWindowListener: View.OnAttachStateChangeListener
-}
-
 /** Mail owns dismissal; Back, backdrop and explicit actions retain the shared sheet lifecycle. */
 fun reverbActionSheet(
     anchor: View,

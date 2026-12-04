@@ -224,7 +224,7 @@
         <item name="openpgp_grey">#bbb</item>
         <item name="openpgp_dark_grey">#888</item>
     </style>
-    <color name="email_startup_background">@color/native_default_light_background</color>
+    <color name="email_startup_background">#F6F6F6</color>
     <style name="Theme.Email.Startup" parent="Theme2.Main.Startup">
         <item name="android:colorBackground">@color/email_startup_background</item>
         <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/email_startup_background</item>

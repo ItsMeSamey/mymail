@@ -13,9 +13,9 @@ import app.smallthings.email.core.ui.theme.api.ReverbSegmentedTouchTarget
 import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeMaterialButtonView
-import smallthingz.ui.components.NativeMaterialSwitchView
+import org.smallthingz.ui.SettingsSwitchMark
 import smallthingz.ui.components.NativeSettingsRow
-import smallthingz.ui.components.NativeToggleRow
+import org.smallthingz.ui.SettingsToggleRow
 import smallthingz.ui.text.NativeTypographyRole
 import smallthingz.ui.text.view.ParagraphView
 import kotlin.math.roundToInt
@@ -66,15 +66,15 @@ internal class McpNativeStyle(
     fun toggle(title: String, detail: String?, onChange: (Boolean) -> Unit): McpToggle {
         val titleView = text(title)
         val detailView = detail?.let { text(it, secondary = true) }
-        val switch = NativeMaterialSwitchView(context, environment.colors)
-        lateinit var row: NativeToggleRow
-        row = NativeToggleRow(context, titleView, detailView, switch, onChanged = { checked ->
+        val switch = SettingsSwitchMark(context, darkTheme = environment.darkTheme)
+        lateinit var row: SettingsToggleRow
+        row = SettingsToggleRow(context, titleView, detailView, switch, onChanged = { checked ->
             if (row.mcpInputAllowed()) onChange(checked)
         })
         row.filterTouchesWhenObscured = true
         val toggle = McpToggle(row, titleView, detailView)
         bindings[row] = { env ->
-            row.bindToggle(toggle.checked, toggle.enabled, env.colors, env.textDensity.density)
+            row.bindToggle(toggle.checked, toggle.enabled, env.darkTheme, env.textDensity.density)
         }
         controls += row
         return toggle
@@ -109,7 +109,7 @@ internal class McpNativeStyle(
         toggle.checked = checked
         toggle.enabled = enabled
         val env = environment
-        toggle.view.bindToggle(checked, enabled, env.colors, env.textDensity.density)
+        toggle.view.bindToggle(checked, enabled, env.darkTheme, env.textDensity.density)
     }
 
     fun bind(button: McpButton, enabled: Boolean, label: String = button.label) {
@@ -158,7 +158,7 @@ internal class McpNativeStyle(
 }
 
 internal class McpToggle(
-    val view: NativeToggleRow,
+    val view: SettingsToggleRow,
     val title: ParagraphView,
     val detail: ParagraphView?,
     var checked: Boolean = false,

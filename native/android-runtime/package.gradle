@@ -10,6 +10,7 @@ abstract class MailNativeVariantFiles extends DefaultTask {
 
     @OutputDirectory abstract DirectoryProperty getJavaOutput()
     @OutputDirectory abstract DirectoryProperty getKotlinOutput()
+    @OutputDirectory abstract DirectoryProperty getResOutput()
     @OutputDirectory abstract DirectoryProperty getAssetsOutput()
     @OutputDirectory abstract DirectoryProperty getJniOutput()
 
@@ -19,6 +20,7 @@ abstract class MailNativeVariantFiles extends DefaultTask {
         def source = bindingsInput.get()
         copyDirectory(source.dir('java'), javaOutput)
         copyDirectory(source.dir('kotlin'), kotlinOutput)
+        copyDirectory(source.dir('res'), resOutput)
         copyDirectory(source.dir('assets'), assetsOutput)
         copyDirectory(librariesInput, jniOutput)
     }
@@ -97,6 +99,7 @@ androidComponents.onVariants(androidComponents.selector().all()) { variant ->
     }
     variant.sources.java.addGeneratedSourceDirectory(stage) { it.javaOutput }
     variant.sources.kotlin.addGeneratedSourceDirectory(stage) { it.kotlinOutput }
+    variant.sources.res.addGeneratedSourceDirectory(stage) { it.resOutput }
     variant.sources.assets.addGeneratedSourceDirectory(stage) { it.assetsOutput }
     variant.sources.jniLibs.addGeneratedSourceDirectory(stage) { it.jniOutput }
 }

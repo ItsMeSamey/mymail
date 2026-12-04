@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.ui.settings
 
+import org.smallthingz.ui.NativeSettingsLabel
 import android.view.View
 import app.smallthings.email.android.R
 import com.mikepenz.fastadapter.FastAdapter
@@ -16,14 +17,14 @@ internal class SettingsDividerItem(
     override fun getViewHolder(v: View) = ViewHolder(createReverbSettingsSectionTitle(v))
 
     class ViewHolder(view: View) : FastAdapter.ViewHolder<SettingsDividerItem>(view) {
-        val text: smallthingz.ui.text.view.ParagraphView = view.findViewById(R.id.text)
+        val text: NativeSettingsLabel = view.findViewById(R.id.text)
 
         override fun bindView(item: SettingsDividerItem, payloads: List<Any>) {
-            text.setText(item.text)
+            text.setLabel(item.text)
         }
 
         override fun unbindView(item: SettingsDividerItem) {
-            text.setText("")
+            text.setLabel("")
         }
     }
 }

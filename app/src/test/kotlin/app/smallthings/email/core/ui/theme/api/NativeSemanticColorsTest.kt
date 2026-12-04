@@ -130,7 +130,6 @@ class NativeSemanticColorsTest {
             if (dark) assertEquals("Dark pages use the AMOLED black background", Color.BLACK, window.nativeColorScheme().background)
             assertEquals(expected.pageControls, window.nativePalette())
             assertEquals(expected.buttonPalette, window.nativeButtonPalette())
-            assertEquals(expected.switchPalette, window.nativeSwitchPalette())
             assertEquals(NativeUiAppearance.Default.groupSurfaces.feedback.fillColor(expected, NativeFeedbackTone.INFO),
                 window.nativeInfoContainerColor())
             assertEquals(expected.onSecondary, window.nativeOnSecondaryColor())

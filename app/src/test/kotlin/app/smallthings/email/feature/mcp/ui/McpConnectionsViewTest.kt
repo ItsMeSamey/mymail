@@ -37,7 +37,7 @@ import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowChoreographer
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.components.NativeSettingsRow
-import smallthingz.ui.components.NativeToggleRow
+import org.smallthingz.ui.SettingsToggleRow
 import smallthingz.ui.text.view.ParagraphView
 
 @RunWith(RobolectricTestRunner::class)
@@ -52,7 +52,7 @@ class McpConnectionsViewTest {
         val grant = snapshots.value.brokers.single()
         val session = connection("session", "Assistant")
         update(session)
-        val toggle = list.descendants.filterIsInstance<NativeToggleRow>().single { it.isShown }
+        val toggle = list.descendants.filterIsInstance<SettingsToggleRow>().single { it.isShown }
         val row = rows(session.name).single()
         assertSame(toggle.parent, row.parent)
         assertTrue(row.isFocusable && row.hasAccessibilityClick())
@@ -83,7 +83,7 @@ class McpConnectionsViewTest {
         assertTrue(rows(old.name).isEmpty())
         assertEquals(old, snapshots.value.connections.single { it.id == old.id })
         val parent = firstRow.parent as android.view.ViewGroup
-        val toggles = list.descendants.filterIsInstance<NativeToggleRow>().filter { it.isShown }.toList()
+        val toggles = list.descendants.filterIsInstance<SettingsToggleRow>().filter { it.isShown }.toList()
         assertEquals(2, toggles.size)
         assertEquals(parent.indexOfChild(toggles[0]) + 1, parent.indexOfChild(firstRow))
         assertEquals(parent.indexOfChild(toggles[1]) + 1, parent.indexOfChild(secondRow))
@@ -145,7 +145,7 @@ class McpConnectionsViewTest {
         val choice = McpUiAvailableBroker("hint", app, Long.MAX_VALUE)
         snapshots.value = snapshots.value.copy(savedPairings = listOf(McpUiSavedPairing(grant, choice)))
         rebind()
-        assertEquals(1, list.descendants.filterIsInstance<NativeToggleRow>().count { it.isShown })
+        assertEquals(1, list.descendants.filterIsInstance<SettingsToggleRow>().count { it.isShown })
         val review = rows(app.label).single()
         assertTrue(host.getString(R.string.mcp_review_available_app) in review.accessibleLabel())
         activate(review)
@@ -180,7 +180,7 @@ class McpConnectionsViewTest {
         rebind()
         assertTrue(rows(choice.broker.label).isEmpty())
         assertSame(prior, rows(existing.name).single())
-        assertEquals(1, list.descendants.filterIsInstance<NativeToggleRow>().count { it.isShown })
+        assertEquals(1, list.descendants.filterIsInstance<SettingsToggleRow>().count { it.isShown })
     }
 
     @Test
@@ -189,7 +189,7 @@ class McpConnectionsViewTest {
         val second = connection("second-B1234WXYZ", "Assistant")
         update(first, second)
         val (firstRow, secondRow) = rows("Assistant")
-        assertEquals(1, list.descendants.filterIsInstance<NativeToggleRow>().count { it.isShown })
+        assertEquals(1, list.descendants.filterIsInstance<SettingsToggleRow>().count { it.isShown })
         assertTrue(rows(host.getString(R.string.mcp_no_connections)).isEmpty())
         val firstRef = host.getString(R.string.mcp_connection_reference, "A1234WXYZ")
         val secondRef = host.getString(R.string.mcp_connection_reference, "B1234WXYZ")
@@ -243,7 +243,7 @@ class McpConnectionsViewTest {
     fun disconnectRefreshShowsTheCurrentStateAndEmptyListDoesNotRemoveTheBroker() = exercise {
         val none = host.getString(R.string.mcp_no_connections)
         assertTrue(rows(none).isEmpty())
-        assertEquals(1, list.descendants.filterIsInstance<NativeToggleRow>().count { it.isShown })
+        assertEquals(1, list.descendants.filterIsInstance<SettingsToggleRow>().count { it.isShown })
 
         val active = connection("active-1234AAAA", "Assistant")
         val disabled = connection("disabled-1234BBBB", "Assistant").copy(enabled = false)
@@ -316,7 +316,7 @@ class McpConnectionsViewTest {
         assertEquals(settledSnapshot, snapshots.value)
         assertEquals(controllerCalls, mockingDetails(controller).invocations.size)
         assertTrue(rows(none).isEmpty())
-        assertEquals(1, list.descendants.filterIsInstance<NativeToggleRow>().count { it.isShown })
+        assertEquals(1, list.descendants.filterIsInstance<SettingsToggleRow>().count { it.isShown })
     }
 
     private fun NativeSettingsRow.hasAccessibilityClick(): Boolean =

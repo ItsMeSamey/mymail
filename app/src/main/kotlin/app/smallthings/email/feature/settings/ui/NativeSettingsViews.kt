@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.ui.settings
 
+import androidx.appcompat.R as AppCompatR
 import android.content.Context
 import android.content.res.Configuration
 import android.widget.FrameLayout
@@ -12,6 +13,7 @@ import android.view.ViewGroup
 import smallthingz.ui.components.NativeGroupEdges
 import app.smallthings.email.android.R
 import smallthingz.ui.components.NativeSettingsRow
+import org.smallthingz.ui.NativeSettingsLabel
 import smallthingz.ui.text.NativeTypographyRole
 import smallthingz.ui.text.view.ParagraphView
 import kotlin.math.roundToInt
@@ -149,10 +151,7 @@ internal fun createReverbSettingsSectionTitle(original: View): View =
 
 private class ReverbSettingsHeader(context: Context) : FrameLayout(context) {
     private val initial = context.reverbUiEnvironment()
-    private val label = smallthingz.ui.text.view.ParagraphView(
-        context, initial.appearance.settingsSelectors.sectionTitle,
-        initial.textDensity, initial.fontResolver, initial.colors.ink,
-    ).apply { id = R.id.text }
+    private val label = NativeSettingsLabel(context, NativeSettingsLabel.Role.SECTION_TITLE, AppCompatR.attr.isLightTheme).apply { id = R.id.text }
 
     init {
         addView(label, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -167,8 +166,6 @@ private class ReverbSettingsHeader(context: Context) : FrameLayout(context) {
 
     private fun bindAppearance(ui: ReverbUiEnvironment) {
         val layout = ui.appearance.settingsSelectors
-        label.setTypography(layout.sectionTitle, ui.textDensity, ui.fontResolver)
-        label.animateTextColor(ui.colors.ink)
         val side = (layout.recordingSection.sideInsetDp * ui.textDensity.density).toInt()
         setPaddingRelative(side, (layout.recordingSection.titleTopInsetDp * ui.textDensity.density).toInt(),
             side, (layout.retentionSection.stackedGapDp * ui.textDensity.density).toInt())

@@ -55,16 +55,15 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.SQLiteMode
-import org.robolectric.util.ReflectionHelpers
 import org.robolectric.shadows.ShadowChoreographer
-import smallthingz.ui.components.NativeMaterialSwitchView
+import org.smallthingz.ui.SettingsSwitchMark
 import smallthingz.ui.components.NativeDropdown
 import smallthingz.ui.components.NativeSegmentedChoice
 import smallthingz.ui.components.NativeSegmentedControl
 import smallthingz.ui.components.NativeSettingsRow
 import smallthingz.ui.components.NativeTextField
 import smallthingz.ui.components.NativeThemeSelector
-import smallthingz.ui.components.NativeToggleRow
+import org.smallthingz.ui.SettingsToggleRow
 import smallthingz.ui.text.view.ParagraphView
 
 @RunWith(RobolectricTestRunner::class)
@@ -161,6 +160,8 @@ class NativeSettingsPreferencesTest {
     }
 
     @Test
+    @Config(sdk = [29])
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun `toggle retains the native track and thumb surface when the window changes theme`() {
         val activity = controller.get()
         activity.setTheme(app.smallthings.email.android.R.style.Theme2_Main_Light)
@@ -170,23 +171,23 @@ class NativeSettingsPreferencesTest {
             onPreferenceChangeListener = Preference.OnPreferenceChangeListener { _, _ -> writes++; true }
         }
         val holder = bind(preference)
-        val row = descendants(holder.itemView).filterIsInstance<NativeToggleRow>().single()
-        val mark = descendants(row).filterIsInstance<NativeMaterialSwitchView>().single()
-        fun verifyWindowSurface(dark: Boolean): Any {
-            val environment = activity.reverbUiEnvironment()
-            assertEquals(dark, environment.darkTheme)
-            val expected = checkNotNull(ReflectionHelpers.getField<Any?>(environment.colors, "surfacePreset"))
-            assertEquals(expected, ReflectionHelpers.getField<Any?>(mark, "surfacePreset"))
-            assertEquals(environment.colors.switchPalette, ReflectionHelpers.getField<Any>(mark, "boundPalette"))
-            assertNotNull(ReflectionHelpers.getField<Any?>(mark, "trackGrain"))
-            assertNotNull(ReflectionHelpers.getField<Any?>(mark, "thumbGrain"))
-            return expected
+        val row = descendants(holder.itemView).filterIsInstance<SettingsToggleRow>().single()
+        val mark = descendants(row).filterIsInstance<SettingsSwitchMark>().single()
+        fun verifyWindowSurface(dark: Boolean): Int {
+            assertEquals(dark, activity.reverbUiEnvironment().darkTheme)
+            mark.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+            mark.layout(0, 0, mark.measuredWidth, mark.measuredHeight)
+            val bitmap = android.graphics.Bitmap.createBitmap(mark.width, mark.height, android.graphics.Bitmap.Config.ARGB_8888)
+            mark.draw(android.graphics.Canvas(bitmap))
+            val color = bitmap.getPixel(mark.width / 2, mark.height / 2)
+            assertTrue(android.graphics.Color.alpha(color) > 0)
+            return color
         }
         val light = verifyWindowSurface(dark = false)
         activity.setTheme(app.smallthings.email.android.R.style.Theme2_Main_Dark)
         preference.onBindViewHolder(holder)
-        assertSame(row, descendants(holder.itemView).filterIsInstance<NativeToggleRow>().single())
-        assertSame(mark, descendants(row).filterIsInstance<NativeMaterialSwitchView>().single())
+        assertSame(row, descendants(holder.itemView).filterIsInstance<SettingsToggleRow>().single())
+        assertSame(mark, descendants(row).filterIsInstance<SettingsSwitchMark>().single())
         assertNotEquals(light, verifyWindowSurface(dark = true))
         assertEquals(0, writes)
         assertTrue(row.performClick())
@@ -208,7 +209,7 @@ class NativeSettingsPreferencesTest {
             onPreferenceClickListener = Preference.OnPreferenceClickListener { clicks++; true }
         }
         val holder = bind(preference)
-        val toggle = descendants(holder.itemView).filterIsInstance<NativeToggleRow>().single()
+        val toggle = descendants(holder.itemView).filterIsInstance<SettingsToggleRow>().single()
         assertTrue(toggle.isAttachedToWindow && toggle.isShown)
         assertTrue(toggle.performClick())
         assertEquals(1, changes)
@@ -277,7 +278,7 @@ class NativeSettingsPreferencesTest {
             }
         }
         val holder = bind(preference)
-        val toggle = descendants(holder.itemView).filterIsInstance<NativeToggleRow>().single()
+        val toggle = descendants(holder.itemView).filterIsInstance<SettingsToggleRow>().single()
         assertTrue(toggle.isAttachedToWindow && toggle.isShown)
         assertTrue(toggle.performClick())
         assertEquals(1, clicks)

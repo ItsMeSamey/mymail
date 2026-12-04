@@ -29,8 +29,8 @@ import smallthingz.ui.components.NativeActionSheet
 import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeLabeledTextField
 import smallthingz.ui.components.NativeMaterialButtonView
-import smallthingz.ui.components.NativeMaterialSwitchView
-import smallthingz.ui.components.NativeToggleRow
+import org.smallthingz.ui.SettingsSwitchMark
+import org.smallthingz.ui.SettingsToggleRow
 import smallthingz.ui.geometry.Size
 import smallthingz.ui.input.NativeAndroidInteropHost
 import smallthingz.ui.input.NativeAndroidInteropRequests
@@ -156,13 +156,13 @@ class PasswordPromptDialogFragment : DialogFragment() {
             ui.textDensity, ui.fontResolver, ui.colors.settingsControls.content).apply {
             setText(getString(R.string.settings_import_use_same_password_for_outgoing_server))
         }
-        lateinit var same: NativeToggleRow
+        lateinit var same: SettingsToggleRow
         fun bindSamePassword() {
-            same.bindToggle(state.samePassword, true, ui.colors, ui.textDensity.density)
+            same.bindToggle(state.samePassword, true, ui.darkTheme, ui.textDensity.density)
             outgoingField.visibility = if (inputOutgoingServerPassword &&
                 !(inputIncomingServerPassword && state.samePassword)) View.VISIBLE else View.GONE
         }
-        same = NativeToggleRow(context, sameTitle, null, NativeMaterialSwitchView(context, ui.colors),
+        same = SettingsToggleRow(context, sameTitle, null, SettingsSwitchMark(context, darkTheme = ui.darkTheme),
             onChanged = { checked -> state.samePassword = checked; bindSamePassword() }).apply {
             id = R.id.settings_import_use_same_password_checkbox
             visibility = if (inputIncomingServerPassword && inputOutgoingServerPassword) View.VISIBLE else View.GONE

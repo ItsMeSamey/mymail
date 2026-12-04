@@ -31,11 +31,11 @@ import app.smallthings.email.legacy.ui.choosefolder.ChooseFolderResultContract
 import org.koin.android.ext.android.inject
 import smallthingz.ui.components.NativeGroupEdges
 import smallthingz.ui.components.NativeGroupLayout
-import smallthingz.ui.components.NativeMaterialSwitchView
+import org.smallthingz.ui.SettingsSwitchMark
 import smallthingz.ui.components.NativeSettingsRow
 import smallthingz.ui.components.NativeText
 import smallthingz.ui.components.NativeTextRole
-import smallthingz.ui.components.NativeToggleRow
+import org.smallthingz.ui.SettingsToggleRow
 
 @Suppress("TooManyFunctions")
 class UnreadWidgetConfigurationFragment : Fragment() {
@@ -250,8 +250,8 @@ private class WidgetConfigurationView(
     private val folder = NativeSettingsRow(context, initial.colors.settingsControls)
     private val toggleTitle = NativeText(context, initial.colors.settingsControls)
     private val toggleDetail = NativeText(context, initial.colors.settingsControls, role = NativeTextRole.MUTED)
-    private val toggle = NativeToggleRow(
-        context, toggleTitle, toggleDetail, NativeMaterialSwitchView(context, initial.colors),
+    private val toggle = SettingsToggleRow(
+        context, toggleTitle, toggleDetail, SettingsSwitchMark(context, darkTheme = initial.darkTheme),
         onChanged = { value -> if (!closed && canChooseFolder) onFolderCountRequest?.invoke(value) },
     )
     private var closed = false
@@ -305,7 +305,7 @@ private class WidgetConfigurationView(
         toggleDetail.text = context.getString(R.string.unread_widget_folder_enabled_summary)
         toggleTitle.setTextColor(ui.colors.ink)
         toggleDetail.setTextColor(ui.colors.muted)
-        toggle.bindToggle(folderCountEnabled, canChooseFolder, ui.colors, ui.textDensity.density)
+        toggle.bindToggle(folderCountEnabled, canChooseFolder, ui.darkTheme, ui.textDensity.density)
         folder.applyPalette(ui.colors.settingsControls)
         folder.bind(context.getString(R.string.unread_widget_folder_title), detail = folderSummary) {
             if (!closed && canChooseFolder && folderCountEnabled) onFolderRequest?.invoke()

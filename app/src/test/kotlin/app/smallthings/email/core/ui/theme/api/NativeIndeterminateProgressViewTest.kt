@@ -1,5 +1,6 @@
 package app.smallthings.email.core.ui.theme.api
 
+import app.smallthings.email.android.R
 import android.app.Activity
 import android.os.Looper
 import android.provider.Settings
@@ -185,7 +186,7 @@ class NativeIndeterminateProgressViewTest {
             assertEquals("Loading accounts", info.contentDescription)
             assertNull(info.rangeInfo)
             assertEquals(
-                activity.getString(smallthingz.ui.R.string.in_progress),
+                activity.getString(R.string.email_shared_in_progress),
                 AccessibilityNodeInfoCompat.wrap(info).stateDescription,
             )
             assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, native.getChildAt(0).importantForAccessibility)

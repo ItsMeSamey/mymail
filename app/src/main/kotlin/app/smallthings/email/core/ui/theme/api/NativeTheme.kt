@@ -13,7 +13,6 @@ import androidx.appcompat.R as AppCompatR
 import smallthingz.ui.components.NativeButtonPalette
 import smallthingz.ui.components.NativeColorScheme
 import smallthingz.ui.components.NativeFeedbackTone
-import smallthingz.ui.components.NativeMaterialSwitchPalette
 import smallthingz.ui.components.NativeTextStyle
 import smallthingz.ui.components.NativeUiAppearance
 import smallthingz.ui.controls.ControlPalette
@@ -71,8 +70,6 @@ fun Context.nativeBackIcon(): Drawable = checkNotNull(getDrawable(R.drawable.ic_
 fun Context.nativeExpandMoreIcon(): Drawable = checkNotNull(getDrawable(R.drawable.ic_expand_more)).mutate()
 
 fun Context.nativeButtonPalette(): NativeButtonPalette = nativeColorScheme().buttonPalette
-
-fun Context.nativeSwitchPalette(): NativeMaterialSwitchPalette = nativeColorScheme().switchPalette
 
 /** Use with the same feedback recipe's INFO inkColor. */
 fun Context.nativeInfoContainerColor(): Int =

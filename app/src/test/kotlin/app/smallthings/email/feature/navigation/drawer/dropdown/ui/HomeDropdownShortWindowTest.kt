@@ -107,7 +107,7 @@ class HomeDropdownShortWindowTest {
                 for (action in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
                     assertThat(overlay.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_DPAD_DOWN))).isTrue()
                 }
-                val previousLabel = context.getString(smallthingz.ui.R.string.native_dropdown_previous_option)
+                val previousLabel = context.getString(R.string.email_shared_native_dropdown_previous_option)
                 await("The previous arrow must be visible above the browsed option") {
                     val children = (0 until wheel.childCount).map(wheel::getChildAt)
                     children.any { it.isShown && it.contentDescription == previousLabel } &&

@@ -19,12 +19,12 @@ import kotlin.math.roundToInt
 import smallthingz.ui.components.NativeActionSheet
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeMaterialButtonView
-import smallthingz.ui.components.NativeMaterialSwitchView
+import org.smallthingz.ui.SettingsSwitchMark
 import smallthingz.ui.components.NativeSettingsRow
 import smallthingz.ui.components.NativeSettingsRowStyle
 import smallthingz.ui.components.NativeText
 import smallthingz.ui.components.NativeTextStyle
-import smallthingz.ui.components.NativeToggleRow
+import org.smallthingz.ui.SettingsToggleRow
 import smallthingz.ui.geometry.Size
 import smallthingz.ui.input.NativeAndroidInteropHost
 import smallthingz.ui.input.NativeAndroidInteropRequests
@@ -59,7 +59,7 @@ class AccountCryptoPrompt(anchor: View, title: String, onDismiss: Runnable) : Au
     private val linkedMessages = mutableListOf<LinkedMessage>()
     private val rows = mutableListOf<NativeSettingsRow>()
     private val toggleBindings = mutableListOf<() -> Unit>()
-    private val toggles = mutableListOf<NativeToggleRow>()
+    private val toggles = mutableListOf<SettingsToggleRow>()
     private val buttonBindings = mutableListOf<() -> Unit>()
     private val buttons = mutableListOf<NativeMaterialButtonView>()
 
@@ -131,16 +131,16 @@ class AccountCryptoPrompt(anchor: View, title: String, onDismiss: Runnable) : Au
             initial.fontResolver,
             initial.colors.settingsControls.content,
         ).apply { setText(label) }
-        lateinit var row: NativeToggleRow
+        lateinit var row: SettingsToggleRow
         fun bind() {
             val ui = dialog.context.reverbUiEnvironment()
             title.setTypography(ui.appearance.typography[NativeTypographyRole.BODY_LARGE], ui.textDensity, ui.fontResolver)
             title.animateTextColor(ui.colors.settingsControls.content)
-            row.bindToggle(current, true, ui.colors, ui.textDensity.density)
+            row.bindToggle(current, true, ui.darkTheme, ui.textDensity.density)
         }
-        row = NativeToggleRow(
+        row = SettingsToggleRow(
             dialog.context, title, null,
-            NativeMaterialSwitchView(dialog.context, initial.colors),
+            SettingsSwitchMark(dialog.context, darkTheme = initial.darkTheme),
             onChanged = { value ->
                 if (!closed && dialog.acceptsContentActions) {
                     current = value
@@ -212,7 +212,7 @@ class AccountCryptoPrompt(anchor: View, title: String, onDismiss: Runnable) : Au
         closed = true
         bodyInput.close()
         actionInput.close()
-        toggles.forEach(NativeToggleRow::close)
+        toggles.forEach(SettingsToggleRow::close)
         buttons.forEach(NativeMaterialButtonView::close)
     }
 

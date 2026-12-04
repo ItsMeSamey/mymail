@@ -21,8 +21,8 @@ import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeChoice
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeMaterialButtonView
-import smallthingz.ui.components.NativeMaterialSwitchView
-import smallthingz.ui.components.NativeToggleRow
+import org.smallthingz.ui.SettingsSwitchMark
+import org.smallthingz.ui.SettingsToggleRow
 import smallthingz.ui.text.NativeTypographyRole
 import smallthingz.ui.text.view.ParagraphView
 
@@ -164,12 +164,12 @@ internal class SignatureContent(
         }
 
     private fun toggle(title: Int, detail: Int? = null, changed: (Boolean) -> Unit) =
-        NativeToggleRow(context, label(title), detail?.let { label(it, NativeTypographyRole.BODY_MEDIUM) },
-            NativeMaterialSwitchView(context, ui.colors), onChanged = {
+        SettingsToggleRow(context, label(title), detail?.let { label(it, NativeTypographyRole.BODY_MEDIUM) },
+            SettingsSwitchMark(context, darkTheme = ui.darkTheme), onChanged = {
                 if (!binding && !closed) changed(it)
             })
 
-    private fun group(row: NativeToggleRow) = appearance.groupSurfaces.settingsGroup.create(context).apply {
+    private fun group(row: SettingsToggleRow) = appearance.groupSurfaces.settingsGroup.create(context).apply {
         addRow(row, NativeGroupLayout.LayoutParams(-1, -2))
     }
 
@@ -189,8 +189,8 @@ internal class SignatureContent(
     }
 
     private fun bindControls(state: AccountSetupCompositionContract.State) {
-        useSignature.bindToggle(state.useSignature, true, ui.colors, ui.textDensity.density)
-        html.bindToggle(state.saveSignatureAsHtml, state.useSignature, ui.colors, ui.textDensity.density)
+        useSignature.bindToggle(state.useSignature, true, ui.darkTheme, ui.textDensity.density)
+        html.bindToggle(state.saveSignatureAsHtml, state.useSignature, ui.darkTheme, ui.textDensity.density)
         locations.bind(state.signatureLocations.map { NativeChoice(it.first.toString(), it.second, enabled = state.useSignature) },
             state.selectedSignatureLocations.first.toString(), ui.colors.settingsControls, ui.textDensity.density)
     }

@@ -23,8 +23,8 @@ import smallthingz.ui.components.NativeFeedbackTone
 import smallthingz.ui.components.NativeGroupEdges
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeMaterialButtonView
-import smallthingz.ui.components.NativeMaterialSwitchView
-import smallthingz.ui.components.NativeToggleRow
+import org.smallthingz.ui.SettingsSwitchMark
+import org.smallthingz.ui.SettingsToggleRow
 import smallthingz.ui.platform.AndroidUiDispatcher
 import smallthingz.ui.runtime.MonotonicFrameClock
 import smallthingz.ui.text.NativeTypographyRole
@@ -180,8 +180,8 @@ internal class NativeSettingsExportView(
         private var bound: SettingsListItem? = null
         private val title = paragraph(NativeTypographyRole.BODY_LARGE)
         private val detail = if (account) paragraph(NativeTypographyRole.BODY_MEDIUM) else null
-        private val row = NativeToggleRow(
-            context, title, detail, NativeMaterialSwitchView(context, ui.colors),
+        private val row = SettingsToggleRow(
+            context, title, detail, SettingsSwitchMark(context, darkTheme = ui.darkTheme),
             onChanged = { checked ->
                 bound?.takeIf { state.isSettingsListEnabled }?.let {
                     dispatch(SettingsExportContract.Event.OnSettingsItemSelectionChange(it.stableId, checked))
@@ -201,6 +201,7 @@ internal class NativeSettingsExportView(
         }
 
         fun bind(setting: SettingsListItem, first: Boolean, last: Boolean) {
+            row.bindInputOwner(setting.stableId)
             bound = setting
             title.setText(when (setting) {
                 is SettingsListItem.GeneralSettings -> itemView.context.getString(R.string.general_settings_title)
@@ -220,7 +221,7 @@ internal class NativeSettingsExportView(
             detail?.setTypography(appearance.typography[NativeTypographyRole.BODY_MEDIUM], ui.textDensity, ui.fontResolver)
             detail?.animateTextColor(ui.colors.settingsControls.muted)
             bound?.let {
-                row.bindToggle(it.selected, state.isSettingsListEnabled, ui.colors, ui.textDensity.density)
+                row.bindToggle(it.selected, state.isSettingsListEnabled, ui.darkTheme, ui.textDensity.density)
             }
         }
 

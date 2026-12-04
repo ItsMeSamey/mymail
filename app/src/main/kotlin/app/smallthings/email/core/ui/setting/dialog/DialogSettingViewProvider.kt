@@ -36,7 +36,7 @@ import smallthingz.ui.components.NativeChoiceStyle
 import smallthingz.ui.components.NativeChoiceSemantics
 import smallthingz.ui.components.NativeTextRole
 import smallthingz.ui.components.NativeGroupLayout
-import smallthingz.ui.components.NativeToggleRow
+import org.smallthingz.ui.SettingsToggleRow
 import smallthingz.ui.common.DropdownContent
 import smallthingz.ui.text.view.ParagraphView
 import smallthingz.ui.text.NativeTypographyRole
@@ -47,7 +47,7 @@ import smallthingz.ui.geometry.Size
 import smallthingz.ui.input.NativeAndroidInteropHost
 import smallthingz.ui.input.NativeAndroidInteropRequests
 import smallthingz.ui.input.phase.NativeAndroidInteropNode
-import smallthingz.ui.components.NativeMaterialSwitchView
+import org.smallthingz.ui.SettingsSwitchMark
 import smallthingz.ui.components.NativeSettingsRow
 import smallthingz.ui.controls.ControlPalette
 
@@ -470,7 +470,7 @@ private class NativeSettingScreen(
     private fun switchContent(initial: SettingValue.Switch): BoundContent {
         var current = initial
         val container = FrameLayout(context)
-        var row: NativeToggleRow? = null
+        var row: SettingsToggleRow? = null
         var title: ParagraphView? = null
         var summary: ParagraphView? = null
         var hasSummary = false
@@ -492,8 +492,8 @@ private class NativeSettingScreen(
                 val summaryNode = description?.let { text -> label(text, 14f, muted = true) }
                 title = titleNode
                 summary = summaryNode
-                val control = NativeMaterialSwitchView(context, ui.colors, current.value, current.enabled)
-                row = NativeToggleRow(context, titleNode, summaryNode, control, onChanged = { checked ->
+                val control = SettingsSwitchMark(context, current.value, current.enabled, darkTheme = ui.darkTheme)
+                row = SettingsToggleRow(context, titleNode, summaryNode, control, onChanged = { checked ->
                     if (current.enabled) onChange(current.copy(value = checked))
                 }).also { next ->
                     container.addView(next, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -508,7 +508,7 @@ private class NativeSettingScreen(
                 applyPalette(palette)
             }
             val bound = checkNotNull(row)
-            bound.bindToggle(current.value, current.enabled, ui.colors, ui.textDensity.density)
+            bound.bindToggle(current.value, current.enabled, ui.darkTheme, ui.textDensity.density)
             if (current.enabled && restoreFocus) bound.requestFocus()
             if (current.enabled && restoreAccessibilityFocus) {
                 bound.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)

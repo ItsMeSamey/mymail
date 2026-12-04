@@ -21,8 +21,8 @@ import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.Accou
 import app.smallthings.email.core.common.provider.BrandNameProvider
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeMaterialButtonView
-import smallthingz.ui.components.NativeMaterialSwitchView
-import smallthingz.ui.components.NativeToggleRow
+import org.smallthingz.ui.SettingsSwitchMark
+import org.smallthingz.ui.SettingsToggleRow
 
 internal fun AccountAutoDiscoveryScreen(
     context: Context,
@@ -86,11 +86,11 @@ internal fun AccountAutoDiscoveryScreen(
             detailsReveal.visible(expanded)
         }
     }
-    val approval = NativeToggleRow(
+    val approval = SettingsToggleRow(
         context,
         screen.label(context.getString(R.string.account_setup_auto_discovery_result_approval_checkbox_label)),
         null,
-        NativeMaterialSwitchView(context, screen.environment.colors),
+        SettingsSwitchMark(context, darkTheme = screen.environment.darkTheme),
         onChanged = { viewModel.event(Event.ResultApprovalChanged(it)) },
     )
     val approvalGroup = groupRecipe.create(context).apply {
@@ -124,8 +124,7 @@ internal fun AccountAutoDiscoveryScreen(
     screen.onEnvironmentChanged { environment ->
         groupRecipe.bind(summary, environment.colors)
         groupRecipe.bind(approvalGroup, environment.colors)
-        approval.bindToggle(viewModel.state.value.configurationApproved.value == true, true,
-            environment.colors, environment.textDensity.density)
+        approval.bindToggle(viewModel.state.value.configurationApproved.value == true, true, environment.darkTheme, environment.textDensity.density)
         approvalError.setTextColor(environment.colors.error)
         passwordToggle.bind(context.getString(if (passwordVisible) R.string.account_setup_native_hide_password
             else R.string.account_setup_native_show_password), true, environment.colors.buttonPalette)
@@ -184,8 +183,7 @@ internal fun AccountAutoDiscoveryScreen(
         val needsApproval = ready && settings != null && !settings.isTrusted
         approvalGroup.visibility = if (needsApproval) View.VISIBLE else View.GONE
         val environment = screen.environment
-        approval.bindToggle(state.configurationApproved.value == true, true,
-            environment.colors, environment.textDensity.density)
+        approval.bindToggle(state.configurationApproved.value == true, true, environment.darkTheme, environment.textDensity.density)
         val error = state.configurationApproved.error?.toAutoDiscoveryValidationErrorString(context.resources)
         approvalError.text = error
         approvalError.visibility = if (needsApproval && error != null) View.VISIBLE else View.GONE

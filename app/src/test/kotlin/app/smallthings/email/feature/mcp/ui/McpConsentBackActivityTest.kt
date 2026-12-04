@@ -31,7 +31,7 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowChoreographer
 import smallthingz.ui.components.NativeSettingsRow
-import smallthingz.ui.components.NativeToggleRow
+import org.smallthingz.ui.SettingsToggleRow
 
 @Config(sdk = [28], qualifiers = "w360dp-h640dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -163,7 +163,7 @@ class McpConsentBackActivityTest : LegacyUiRobolectricTest() {
                 }
                 assertFalse(accepted.isCompleted)
                 assertEquals(listOf(existing), facade.snapshots.value.brokers)
-                assertEquals(1, root.descendants.filterIsInstance<NativeToggleRow>().count { it.isShown })
+                assertEquals(1, root.descendants.filterIsInstance<SettingsToggleRow>().count { it.isShown })
             }
         } finally {
             issued.cancel()

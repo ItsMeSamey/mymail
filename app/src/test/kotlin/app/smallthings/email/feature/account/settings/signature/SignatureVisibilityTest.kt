@@ -31,7 +31,7 @@ import org.robolectric.shadows.ShadowChoreographer
 import smallthingz.ui.components.NativeLabeledTextField
 import smallthingz.ui.components.NativeChip
 import smallthingz.ui.components.NativeMaterialButtonView
-import smallthingz.ui.components.NativeToggleRow
+import org.smallthingz.ui.SettingsToggleRow
 import java.time.Duration
 
 @Config(sdk = [28])
@@ -256,7 +256,7 @@ class SignatureVisibilityTest : RobolectricTest() {
         assertTrue(editor.hasFocus())
         val clear = descendants(content).filterIsInstance<NativeMaterialButtonView>()
             .single { it.label.getText().toString() == controller.get().getString(R.string.account_settings_signature_clear_label) }
-        val html = descendants(content).filterIsInstance<NativeToggleRow>().last()
+        val html = descendants(content).filterIsInstance<SettingsToggleRow>().last()
         val below = descendants(content).filterIsInstance<NativeChip>().last()
         html.performClick()
         assertTrue(events.contains(AccountSetupCompositionContract.Event.OnFormatSignatureAsHtmlCheck(true)))

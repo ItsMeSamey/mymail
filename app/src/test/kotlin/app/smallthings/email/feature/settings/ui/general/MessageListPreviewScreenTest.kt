@@ -45,7 +45,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowChoreographer
-import smallthingz.ui.components.NativeToggleRow
+import org.smallthingz.ui.SettingsToggleRow
 import smallthingz.ui.unit.Density
 import smallthingz.ui.unit.sp
 import kotlin.math.roundToInt
@@ -65,7 +65,7 @@ class MessageListPreviewScreenTest : LegacyUiRobolectricTest() {
             val senderChoice = requireNotNull(screen.findPreference<ReverbCheckBoxPreference>("messagelist_sender_above_subject"))
             val wasSenderFirst = senderChoice.isChecked
             assertThat(sample.firstLine() == subject).isEqualTo(!wasSenderFirst)
-            val toggle = screen.item(senderChoice.key).descendants.filterIsInstance<NativeToggleRow>().single()
+            val toggle = screen.item(senderChoice.key).descendants.filterIsInstance<SettingsToggleRow>().single()
             assertThat(toggle.requestFocusFromTouch()).isTrue()
             for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
                 assertThat(toggle.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_DPAD_CENTER))).isTrue()

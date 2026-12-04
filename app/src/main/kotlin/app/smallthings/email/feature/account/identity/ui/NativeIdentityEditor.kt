@@ -16,8 +16,8 @@ import app.smallthings.email.android.R
 import app.smallthings.email.legacy.view.NativeMessageBodyView
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeLabeledTextField
-import smallthingz.ui.components.NativeMaterialSwitchView
-import smallthingz.ui.components.NativeToggleRow
+import org.smallthingz.ui.SettingsSwitchMark
+import org.smallthingz.ui.SettingsToggleRow
 import smallthingz.ui.text.NativeTypographyRole
 import smallthingz.ui.text.view.ParagraphView
 import kotlin.math.roundToInt
@@ -175,8 +175,8 @@ class NativeIdentityToggle(
             setText(context.getString(stringId))
         }
     }
-    private val nativeSwitch = NativeMaterialSwitchView(context, ui.colors)
-    private var row: NativeToggleRow? = null
+    private val nativeSwitch = SettingsSwitchMark(context, darkTheme = ui.darkTheme)
+    private var row: SettingsToggleRow? = null
 
     var isChecked: Boolean = false
         set(value) {
@@ -186,7 +186,7 @@ class NativeIdentityToggle(
 
     init {
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        row = NativeToggleRow(context, titleView, detailView, nativeSwitch,
+        row = SettingsToggleRow(context, titleView, detailView, nativeSwitch,
             onChanged = { checked ->
                 if (!closed && isEnabled && isShown && isAttachedToWindow && checked != isChecked) {
                     isChecked = checked
@@ -201,7 +201,7 @@ class NativeIdentityToggle(
     }
 
     private fun bindToggle() {
-        row?.bindToggle(isChecked, isEnabled, ui.colors, ui.textDensity.density)
+        row?.bindToggle(isChecked, isEnabled, ui.darkTheme, ui.textDensity.density)
     }
 
     fun rebind(environment: ReverbUiEnvironment) {

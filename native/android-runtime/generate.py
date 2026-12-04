@@ -6,12 +6,38 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 
 from packaged import LIBRARY, copy_verified, verified
 from ui_source import resolve
 
 
+def generate_shared_labels(ui, out):
+    keys = {"in_progress", "native_theme_title", "native_dropdown_previous_option"}
+    catalogs = ui / "translations"
+    if not (catalogs / "en/strings.xml").is_file():
+        raise ValueError("Missing default shared catalog")
+    for previous in out.glob("values*/shared_labels.xml"):
+        previous.unlink()
+    for catalog in sorted(catalogs.glob("*/strings.xml")):
+        locale = catalog.parent.name
+        language, _, region = locale.partition("-")
+        qualifier = language + ("-r" + region if region else "")
+        directory = out / ("values" if locale == "en" else "values-" + qualifier)
+        resources = ET.Element("resources")
+        for string in ET.parse(catalog).getroot().findall("string"):
+            key = string.get("name")
+            if key in keys:
+                ET.SubElement(resources, "string", name="email_shared_" + key).text = string.text
+        if locale == "en" and len(resources) != len(keys):
+            raise ValueError("Missing default shared accessibility or theme label")
+        if len(resources):
+            directory.mkdir(parents=True, exist_ok=True)
+            ET.ElementTree(resources).write(directory / "shared_labels.xml", encoding="utf-8", xml_declaration=True)
+
+
 def generate_bindings(ui, engine, mail, out, release):
+    generate_shared_labels(ui, out / "res")
     for destination, entry in release["bindings"].items():
         copy_verified(ui / entry["source"], out / destination, entry["sha256"])
     for source, entry in release["legal"].items():

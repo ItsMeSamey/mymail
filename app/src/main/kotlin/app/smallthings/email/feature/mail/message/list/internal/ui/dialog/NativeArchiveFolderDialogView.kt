@@ -33,8 +33,8 @@ import smallthingz.ui.components.NativeChoiceColor
 import smallthingz.ui.components.NativeChoiceSemantics
 import smallthingz.ui.components.NativeChoiceStyle
 import smallthingz.ui.components.NativeMaterialButtonView
-import smallthingz.ui.components.NativeMaterialSwitchView
-import smallthingz.ui.components.NativeToggleRow
+import org.smallthingz.ui.SettingsSwitchMark
+import org.smallthingz.ui.SettingsToggleRow
 import smallthingz.ui.components.NativeExpansionContent
 import smallthingz.ui.components.NativeExpansionView
 import smallthingz.ui.components.NativeText
@@ -69,9 +69,9 @@ internal class NativeArchiveFolderDialogView(
     private data class Action(val view: NativeMaterialButtonView, val label: String, val allowed: (State) -> Boolean, val recipe: NativeButtonRecipe)
     private val guardedButtons = mutableListOf<Action>()
     private val actionSemantics = mutableListOf<AutoCloseable>()
-    private val doNotShow = NativeToggleRow(context,
+    private val doNotShow = SettingsToggleRow(context,
         context.listText(context.getString(R.string.setup_archive_folder_dialog_dont_show_again)),
-        null, NativeMaterialSwitchView(context, ui.colors),
+        null, SettingsSwitchMark(context, darkTheme = ui.darkTheme),
         onChanged = { checked ->
             if (admitted() && state is State.EmailCantBeArchived) dispatch(Event.OnDoNotShowDialogAgainChanged(checked))
         })
@@ -161,7 +161,7 @@ internal class NativeArchiveFolderDialogView(
     }
 
     private fun bindToggle(next: State) {
-        doNotShow.bindToggle(next.isDoNotShowDialogAgainChecked, started, ui.colors, ui.textDensity.density)
+        doNotShow.bindToggle(next.isDoNotShowDialogAgainChecked, started, ui.darkTheme, ui.textDensity.density)
     }
 
     private fun bindActions(next: State) {

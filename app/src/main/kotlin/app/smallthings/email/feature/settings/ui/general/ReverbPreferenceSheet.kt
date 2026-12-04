@@ -15,9 +15,9 @@ import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeMaterialButtonView
-import smallthingz.ui.components.NativeMaterialSwitchView
+import org.smallthingz.ui.SettingsSwitchMark
 import smallthingz.ui.components.NativeText
-import smallthingz.ui.components.NativeToggleRow
+import org.smallthingz.ui.SettingsToggleRow
 import smallthingz.ui.geometry.Size
 import smallthingz.ui.input.NativeAndroidInteropHost
 import smallthingz.ui.input.NativeAndroidInteropRequests
@@ -61,7 +61,7 @@ internal class ReverbPreferenceSheet(
     private val body = InteropFrame(sheet.context) { bindAppearance() }
     private val actions = InteropFrame(sheet.context) { bindAppearance() }
     private val group = initial.appearance.groupSurfaces.settingsGroup.create(sheet.context)
-    private val toggleRows = mutableListOf<Pair<String, NativeToggleRow>>()
+    private val toggleRows = mutableListOf<Pair<String, SettingsToggleRow>>()
     private val buttons = mutableListOf<NativeMaterialButtonView>()
     private val primaryButtons = mutableSetOf<NativeMaterialButtonView>()
     private val toggleLabels = mutableListOf<NativeText>()
@@ -78,11 +78,11 @@ internal class ReverbPreferenceSheet(
             val label = NativeText(sheet.context, initial.colors.settingsControls).apply {
                 text = labels[index]
             }.also { toggleLabels += it }
-            val row = NativeToggleRow(
+            val row = SettingsToggleRow(
                 sheet.context,
                 label,
                 null,
-                NativeMaterialSwitchView(sheet.context, initial.colors),
+                SettingsSwitchMark(sheet.context, darkTheme = initial.darkTheme),
                 onChanged = { checked ->
                     if (!closed && sheet.acceptsContentActions && preference.isEnabled) {
                         val changed = if (checked) pending.add(id) else pending.remove(id)
@@ -172,7 +172,7 @@ internal class ReverbPreferenceSheet(
         timePicker?.apply { bindEnabled(preference.isEnabled); bindAppearance() }
         toggleLabels.forEach { it.setTextColor(ui.colors.ink) }
         toggleRows.forEach { (id, row) ->
-            row.bindToggle(id in pending, preference.isEnabled, ui.colors, ui.textDensity.density)
+            row.bindToggle(id in pending, preference.isEnabled, ui.darkTheme, ui.textDensity.density)
         }
         buttons.forEach {
             it.bindTypography(ui.textDensity, ui.fontResolver)

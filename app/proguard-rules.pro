@@ -119,3 +119,12 @@
 -keep,allowoptimization class org.smallthingz.ui.NativeUi { native <methods>; }
 -keep,allowoptimization class org.smallthingz.ui.NativeAccountMenu { native <methods>; }
 -keep,allowoptimization class org.smallthingz.ui.NativeStorageOverview { native <methods>; }
+
+-keep class org.smallthingz.ui.SettingsToggleRow { native <methods>; long measureChildSlot(int,int,int); }
+
+-keep,allowoptimization class org.smallthingz.ui.NativeInspection { native <methods>; }
+-keep,allowoptimization class org.smallthingz.ui.InspectionFooterGeometry { native <methods>; long measureAction(int,int,int); }
+-keep,allowoptimization class app.smallthings.email.core.ui.dialog.InspectionActionSurface { native <methods>; }
+-keep,allowoptimization class org.smallthingz.ui.NativeBoundedDialog { native <methods>; long measureSlot(int,int,int); }
+
+-keep,allowoptimization class org.smallthingz.ui.NativeSettingsLabel { native <methods>; }

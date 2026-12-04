@@ -167,10 +167,95 @@
     "exports": [
       "Java_org_smallthingz_ui_NativeSurfaceMaterial_colorNative",
       "Java_org_smallthingz_ui_NativeSurfaceMaterial_grainNative",
-      "Java_org_smallthingz_ui_NativeSurfaceMaterial_pageInk"
+      "Java_org_smallthingz_ui_NativeSurfaceMaterial_pageInk",
+      "Java_org_smallthingz_ui_NativeSurfaceMaterial_textMetricsNative"
     ],
     "crates": [
       "smallthingz-native-ui"
-    ]
+    ],
+    "features": {
+      "smallthingz-native-ui": [
+        "text-metrics"
+      ]
+    }
+  },
+  "settings-toggle": {
+    "bit": 128,
+    "sources": [
+      [
+        "ui",
+        "platform/android/settings_toggle.cpp"
+      ]
+    ],
+    "exports": [
+      "Java_org_smallthingz_ui_SettingsToggleRow_layoutNative"
+    ],
+    "crates": [
+      "smallthingz-native-ui"
+    ],
+    "features": {
+      "smallthingz-native-ui": [
+        "settings-toggle"
+      ]
+    }
+  },
+  "outbox-dialog": {
+    "bit": 256,
+    "sources": [
+      [
+        "ui",
+        "platform/android/inspection.cpp"
+      ],
+      [
+        "ui",
+        "platform/android/bounded_dialog.cpp"
+      ]
+    ],
+    "defines": [
+      "STUI_INSPECTION_ACTION_SURFACE"
+    ],
+    "exports": [
+      "Java_org_smallthingz_ui_NativeInspection_openNative",
+      "Java_org_smallthingz_ui_NativeInspection_bindNative",
+      "Java_org_smallthingz_ui_NativeInspection_eventNative",
+      "Java_org_smallthingz_ui_NativeInspection_frameNative",
+      "Java_org_smallthingz_ui_NativeInspection_textNative",
+      "Java_org_smallthingz_ui_NativeInspection_releaseNative",
+      "Java_org_smallthingz_ui_NativeInspection_selectCatalogNative",
+      "Java_org_smallthingz_ui_NativeInspection_closeNative",
+      "Java_org_smallthingz_ui_NativeInspection_validateNative",
+      "Java_org_smallthingz_ui_InspectionFooterGeometry_nativeLayout",
+      "Java_org_smallthingz_ui_NativeBoundedDialog_measureNative",
+      "Java_app_smallthings_email_core_ui_dialog_InspectionActionSurface_containsNative"
+    ],
+    "crates": [
+      "smallthingz-native-ui"
+    ],
+    "features": {
+      "smallthingz-native-ui": [
+        "bounded-dialog",
+        "inspection-action-surface"
+      ]
+    }
+  },
+  "settings-label": {
+    "bit": 1024,
+    "sources": [
+      [
+        "ui",
+        "app/mail/android/settings_label.cpp"
+      ]
+    ],
+    "exports": [
+      "Java_org_smallthingz_ui_NativeSettingsLabel_styleNative"
+    ],
+    "crates": [
+      "smallthingz-native-ui"
+    ],
+    "features": {
+      "smallthingz-native-ui": [
+        "mail-settings-label"
+      ]
+    }
   }
 }

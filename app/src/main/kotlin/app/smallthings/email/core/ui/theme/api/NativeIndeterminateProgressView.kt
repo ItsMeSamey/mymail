@@ -169,6 +169,6 @@ class NativeIndeterminateProgressView @JvmOverloads constructor(
         info.className = "android.widget.ProgressBar"
         info.rangeInfo = null
         AccessibilityNodeInfoCompat.wrap(info).stateDescription =
-            context.getString(smallthingz.ui.R.string.in_progress)
+            context.getString(R.string.email_shared_in_progress)
     }
 }

@@ -1,14 +1,12 @@
 package app.smallthings.email.legacy.ui.messagelist
 
-import android.content.DialogInterface
 import android.widget.Toast
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.lifecycleScope
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.legacy.controller.MessagingControllerWrapper
-import app.smallthings.email.legacy.fragment.NativeLegacyDialogSheet
+import app.smallthings.email.core.ui.dialog.PortableActionDialog
 import app.smallthings.email.legacy.mailstore.OutboxDeliveryStatus
 import app.smallthings.email.legacy.mailstore.OutboxDraftMoveResult
 import app.smallthings.email.legacy.mailstore.OutboxFilingResult
@@ -117,46 +115,12 @@ private data class DeliveryAction(
 )
 
 private fun Fragment.presentOutboxAction(lifecycle: Lifecycle, action: DeliveryAction) {
-    lateinit var sheet: NativeLegacyDialogSheet
-    var decided = false
-    sheet = NativeLegacyDialogSheet.confirmation(
-        requireActivity().window.decorView,
-        getString(R.string.outbox_delivery_title),
-        getString(action.message),
-        action.confirm?.let { getString(it) },
-        getString(action.dismissLabel),
-        { button ->
-            if (!decided && button == DialogInterface.BUTTON_POSITIVE &&
-                lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-            ) {
-                decided = true
-                action.onConfirm?.invoke()
-            }
-            sheet.dialog.dismiss()
-        },
-        { sheet.dialog.dismiss() },
-    )
-    val observer = LifecycleEventObserver { _, event ->
-        when (event) {
-            Lifecycle.Event.ON_RESUME -> sheet.setOwnerResumed(true)
-            Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_DESTROY -> {
-                sheet.setOwnerResumed(false)
-                sheet.dialog.dismiss()
-            }
-            else -> Unit
-        }
-    }
-    sheet.dialog.setOnDismissListener {
-        lifecycle.removeObserver(observer)
-        sheet.close()
-    }
-    lifecycle.addObserver(observer)
-    try {
-        sheet.dialog.show()
-    } catch (e: RuntimeException) {
-        lifecycle.removeObserver(observer)
-        sheet.close()
-        throw e
+    PortableActionDialog.show(
+        requireView(), lifecycle,
+        getString(R.string.outbox_delivery_title), getString(action.message),
+        getString(action.dismissLabel), action.confirm?.let { getString(it) },
+    ) {
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) action.onConfirm?.invoke()
     }
 }
 

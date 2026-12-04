@@ -16,13 +16,13 @@ import app.smallthings.email.feature.notification.VibratePattern
 import app.smallthings.email.android.R
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeMaterialButtonView
-import smallthingz.ui.components.NativeMaterialSwitchView
+import org.smallthingz.ui.SettingsSwitchMark
 import smallthingz.ui.components.NativeSettingsRow
 import smallthingz.ui.components.NativeSlider
 import smallthingz.ui.components.NativeSliderKeyboardPolicy
 import smallthingz.ui.text.NativeTypographyRole
 import smallthingz.ui.text.view.ParagraphView
-import smallthingz.ui.components.NativeToggleRow
+import org.smallthingz.ui.SettingsToggleRow
 import smallthingz.ui.geometry.Size
 import smallthingz.ui.input.NativeAndroidInteropHost
 import smallthingz.ui.input.NativeAndroidInteropRequests
@@ -67,11 +67,11 @@ internal class VibrationNativeSheet(
         dialog.context, initial.appearance.typography[NativeTypographyRole.BODY_LARGE],
         initial.textDensity, initial.fontResolver, initial.colors.ink,
     ).apply { setText(context.getString(R.string.account_settings_vibrate_enable)) }
-    private val toggle = NativeToggleRow(
+    private val toggle = SettingsToggleRow(
         dialog.context, toggleLabel, null,
-        NativeMaterialSwitchView(dialog.context, initial.colors),
+        SettingsSwitchMark(dialog.context, darkTheme = initial.darkTheme),
         onChanged = { enabled ->
-            if (!disposed) {
+            if (!disposed && dialog.acceptsContentActions) {
                 isVibrationEnabled = enabled
                 bindAppearance()
             }
@@ -201,7 +201,7 @@ internal class VibrationNativeSheet(
             ui.appearance.typography[NativeTypographyRole.BODY_LARGE], ui.textDensity, ui.fontResolver,
         )
         toggleLabel.animateTextColor(ui.colors.ink)
-        toggle.bindToggle(isVibrationEnabled, true, ui.colors, ui.textDensity.density)
+        toggle.bindToggle(isVibrationEnabled, true, ui.darkTheme, ui.textDensity.density)
         patternRows.forEachIndexed { index, row ->
             row.applyPalette(ui.colors.settingsControls)
             row.isSelected = index == checkedEntryIndex

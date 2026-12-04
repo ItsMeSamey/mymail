@@ -47,12 +47,12 @@ import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeLabeledTextField
 import smallthingz.ui.components.NativeMaterialButtonView
-import smallthingz.ui.components.NativeMaterialSwitchView
+import org.smallthingz.ui.SettingsSwitchMark
 import smallthingz.ui.components.NativeText
 import smallthingz.ui.components.NativeTextField
 import smallthingz.ui.components.NativeTextRole
 import smallthingz.ui.components.NativeTextStyle
-import smallthingz.ui.components.NativeToggleRow
+import org.smallthingz.ui.SettingsToggleRow
 import smallthingz.ui.components.NativeToolbarBackground
 import smallthingz.ui.text.NativeTypographyRole
 import smallthingz.ui.text.view.ParagraphView
@@ -297,13 +297,13 @@ internal class NativeServerForm(
         }
 
     inner class Toggle(private val labelView: NativeText, changed: (Boolean) -> Unit) :
-        NativeToggleRow(this@NativeServerForm.context, labelView, null,
-            NativeMaterialSwitchView(this@NativeServerForm.context, ui.colors),
+        SettingsToggleRow(this@NativeServerForm.context, labelView, null,
+            SettingsSwitchMark(this@NativeServerForm.context, darkTheme = ui.darkTheme),
             onChanged = { value -> if (!binding) changed(value) }) {
         var isChecked: Boolean = false
             set(value) { field = value; bindAppearance() }
         init { bindAppearance() }
-        fun bindAppearance() = bindToggle(isChecked, isEnabled, ui.colors, ui.textDensity.density)
+        fun bindAppearance() = bindToggle(isChecked, isEnabled, ui.darkTheme, ui.textDensity.density)
     }
 
     fun certificate(currentAlias: () -> String?, changed: (String?) -> Unit): Field {

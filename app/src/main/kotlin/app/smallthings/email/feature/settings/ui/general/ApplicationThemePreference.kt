@@ -219,7 +219,7 @@ internal class ApplicationThemeView(
     }
 
     private fun content(mode: NativeThemeMode) = DropdownContent(
-        context.getString(smallthingz.ui.R.string.native_theme_title), mode, NativeThemeMode.entries,
+        context.getString(R.string.email_shared_native_theme_title), mode, NativeThemeMode.entries,
     ) { context.getString(it.labelRes) }
 
     private fun createDropdown(owner: ReverbDropdownOwner) {
