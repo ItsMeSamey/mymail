@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="account_setup_native_retry">Retry</string>
-    <string name="account_setup_native_email_address">Email address</string>
-    <string name="account_setup_native_password">Password</string>
-    <string name="account_setup_native_show_password">Show password</string>
-    <string name="account_setup_native_hide_password">Hide password</string>
+    <item type="string" name="account_setup_native_retry">@string/account_server_validation_retry</item>
+    <item type="string" name="account_setup_native_email_address">@string/edit_identity_email_label</item>
+    <item type="string" name="account_setup_native_password">@string/account_server_settings_password_input_label</item>
+    <item type="string" name="account_setup_native_show_password">@string/account_server_settings_password_show_action</item>
+    <item type="string" name="account_setup_native_hide_password">@string/account_server_settings_password_hide_action</item>
 </resources>

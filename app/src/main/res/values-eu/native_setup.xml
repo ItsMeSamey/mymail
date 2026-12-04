@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account_setup_native_retry">Saiatu berriro</string>
+    <string name="account_setup_native_email_address">E-mail helbidea</string>
+    <string name="account_setup_native_password">Pasahitza</string>
+</resources>

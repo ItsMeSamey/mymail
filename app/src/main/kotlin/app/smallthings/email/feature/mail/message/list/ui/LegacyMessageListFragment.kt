@@ -86,6 +86,7 @@ import app.smallthings.email.android.BuildConfig
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.choosefolder.ChooseFolderActivity
 import app.smallthings.email.legacy.ui.choosefolder.ChooseFolderResultContract
+import app.smallthings.email.legacy.ui.choosefolder.ListFolderChoiceContract
 import app.smallthings.email.legacy.ui.helper.RelativeDateTimeFormatter
 import app.smallthings.email.legacy.ui.messagelist.MessageListFragmentListener.Companion.MAX_PROGRESS
 import app.smallthings.email.legacy.ui.messagelist.debug.AuthDebugActions
@@ -200,16 +201,12 @@ open class LegacyMessageListFragment :
     private val relativeDateTimeFormatter: RelativeDateTimeFormatter by inject()
 
     private val chooseFolderForMoveLauncher: ActivityResultLauncher<ChooseFolderResultContract.Input> =
-        registerForActivityResult(ChooseFolderResultContract(ChooseFolderActivity.Action.MOVE)) { result ->
-            handleChooseFolderResult(result) { folderId, action ->
-                copyOrMove(action.messages, folderId, FolderOperation.MOVE, action.threaded)
-            }
+        registerForActivityResult(ListFolderChoiceContract(ChooseFolderActivity.Action.MOVE)) { result ->
+            handleChooseFolderResult(result, FolderOperation.MOVE)
         }
     private val chooseFolderForCopyLauncher: ActivityResultLauncher<ChooseFolderResultContract.Input> =
-        registerForActivityResult(ChooseFolderResultContract(ChooseFolderActivity.Action.COPY)) { result ->
-            handleChooseFolderResult(result) { folderId, action ->
-                copyOrMove(action.messages, folderId, FolderOperation.COPY, action.threaded)
-            }
+        registerForActivityResult(ListFolderChoiceContract(ChooseFolderActivity.Action.COPY)) { result ->
+            handleChooseFolderResult(result, FolderOperation.COPY)
         }
 
     private lateinit var fragmentListener: MessageListFragmentListener
@@ -260,6 +257,8 @@ open class LegacyMessageListFragment :
     private data class PendingMessageAction(
         val messages: List<MessageReference>, val threaded: Boolean, val deleteRowIds: List<Long>? = null,
         val deleteUidValidities: List<Long>? = null,
+        val folderOperation: FolderOperation? = null,
+        val folderRequestId: String? = null,
     )
     private var activeMessages: PendingMessageAction? = null
     private var requestedThreading = false
@@ -374,6 +373,8 @@ open class LegacyMessageListFragment :
                     threaded = savedInstanceState.getBoolean(STATE_ACTION_THREADED),
                     deleteRowIds = savedInstanceState.getLongArray(STATE_DELETE_ROW_IDS)?.toList(),
                     deleteUidValidities = savedInstanceState.getLongArray(STATE_DELETE_UID_VALIDITIES)?.toList(),
+                    folderOperation = FolderOperation.entries.firstOrNull { it.name == savedInstanceState.getString(STATE_FOLDER_OPERATION) },
+                    folderRequestId = savedInstanceState.getString(STATE_FOLDER_REQUEST_ID),
                 )
             }
         rememberedSelected = legacyViewModel.selectionState.restore(savedInstanceState)
@@ -1053,6 +1054,8 @@ open class LegacyMessageListFragment :
         )
         activeMessages?.let {
             outState.putBoolean(STATE_ACTION_THREADED, it.threaded)
+            it.folderOperation?.let { op -> outState.putString(STATE_FOLDER_OPERATION, op.name) }
+            it.folderRequestId?.let { id -> outState.putString(STATE_FOLDER_REQUEST_ID, id) }
             it.deleteUidValidities?.let { epochs -> outState.putLongArray(STATE_DELETE_UID_VALIDITIES, epochs.toLongArray()) }
             it.deleteRowIds?.let { ids -> outState.putLongArray(STATE_DELETE_ROW_IDS, ids.toLongArray()) }
         }
@@ -1765,20 +1768,7 @@ open class LegacyMessageListFragment :
     }
 
     private fun onMove(messages: List<MessageReference>) {
-        if (!checkCopyOrMovePossible(messages, FolderOperation.MOVE)) return
-
-        val folderId = when {
-            isThreadDisplay -> messages.first().folderId
-            isSingleFolderMode -> currentFolder!!.databaseId
-            else -> null
-        }
-
-        displayFolderChoice(
-            operation = FolderOperation.MOVE,
-            sourceFolderId = folderId,
-            accountId = messages.first().accountId,
-            messages = messages,
-        )
+        displayFolderChoice(FolderOperation.MOVE, messages)
     }
 
     private fun onCopy(message: MessageReference) {
@@ -1786,34 +1776,22 @@ open class LegacyMessageListFragment :
     }
 
     private fun onCopy(messages: List<MessageReference>) {
-        if (!checkCopyOrMovePossible(messages, FolderOperation.COPY)) return
-
-        val folderId = when {
-            isThreadDisplay -> messages.first().folderId
-            isSingleFolderMode -> currentFolder!!.databaseId
-            else -> null
-        }
-
-        displayFolderChoice(
-            operation = FolderOperation.COPY,
-            sourceFolderId = folderId,
-            accountId = messages.first().accountId,
-            messages = messages,
-        )
+        displayFolderChoice(FolderOperation.COPY, messages)
     }
 
-    private fun displayFolderChoice(
-        operation: FolderOperation,
-        sourceFolderId: Long?,
-        accountId: AccountId,
-        messages: List<MessageReference>,
-    ) {
-        // Remember the selected messages so they are available in the registerForActivityResult() callbacks
-        activeMessages = PendingMessageAction(messages, showingThreadedList)
+    private fun displayFolderChoice(operation: FolderOperation, messages: List<MessageReference>) {
+        val owner = messages.commonTransferAccount() ?: return
+        if (!checkCopyOrMovePossible(messages, operation)) return
 
+        // Remember the selected messages so they are available in the registerForActivityResult() callbacks
+        val requestId = java.util.UUID.randomUUID().toString()
+        activeMessages = PendingMessageAction(messages, showingThreadedList, folderOperation = operation, folderRequestId = requestId)
+
+        val first = messages.first()
         val input = ChooseFolderResultContract.Input(
-            accountId = accountId,
-            currentFolderId = sourceFolderId,
+            accountId = owner,
+            requestId = requestId,
+            currentFolderId = first.folderId.takeIf { folderId -> messages.all { it.folderId == folderId } },
         )
         when (operation) {
             FolderOperation.COPY -> chooseFolderForCopyLauncher.launch(input)
@@ -1821,27 +1799,21 @@ open class LegacyMessageListFragment :
         }
     }
 
-    private fun handleChooseFolderResult(
-        result: ChooseFolderResultContract.Result?,
-        action: (Long, PendingMessageAction) -> Unit,
-    ) {
-        if (result == null) return
-
-        val destinationFolderId = result.folderId
-        val pending = activeMessages ?: return
-
-        if (destinationFolderId != -1L) {
-            activeMessages = null
-
-            setLastSelectedFolder(pending.messages, destinationFolderId)
-
-            action(destinationFolderId, pending)
-        }
+    private fun List<MessageReference>.commonTransferAccount(): AccountId? {
+        val owner = firstOrNull()?.accountId ?: return null
+        return owner.takeIf { all { message -> message.accountId == owner } }
     }
 
-    private fun setLastSelectedFolder(messages: List<MessageReference>, folderId: Long) {
-        val firstMessage = messages.firstOrNull() ?: return
-        lastSelectedFolderStore.set(firstMessage.accountId, folderId)
+    private fun handleChooseFolderResult(reply: ListFolderChoiceContract.Reply, operation: FolderOperation) {
+        val pending = activeMessages ?: return
+        if (reply.requestId == null || reply.requestId != pending.folderRequestId || pending.folderOperation != operation) return
+        activeMessages = null
+        val result = reply.selection ?: return
+        if (result.folderId <= 0L) return
+        val owner = pending.messages.commonTransferAccount() ?: return
+        if (copyOrMove(pending.messages, result.folderId, operation, pending.threaded)) {
+            lastSelectedFolderStore.set(owner, result.folderId)
+        }
     }
 
     private fun onArchive(message: MessageReference) {
@@ -1927,26 +1899,19 @@ open class LegacyMessageListFragment :
         destinationFolderId: Long,
         operation: FolderOperation,
         threaded: Boolean,
-    ) {
-        if (!checkCopyOrMovePossible(messages, operation)) return
+    ): Boolean {
+        val owner = messages.commonTransferAccount() ?: return false
+        if (!checkCopyOrMovePossible(messages, operation)) return false
 
         val folderMap = messages.asSequence()
             .filterNot { it.folderId == destinationFolderId }
             .groupBy { it.folderId }
 
         for ((folderId, messagesInFolder) in folderMap) {
-            val account = accountManager.findById(messagesInFolder.first().accountId)
-            if (account == null) {
-                logger.debug(logTag) {
-                    "Account for message ${messagesInFolder.first()} not found, skipping copy/move operation"
-                }
-                continue
-            }
-
             when (operation) {
                 FolderOperation.MOVE if threaded -> {
                     messagingController.moveMessagesInThread(
-                        account.id,
+                        owner,
                         folderId,
                         messagesInFolder,
                         destinationFolderId,
@@ -1955,7 +1920,7 @@ open class LegacyMessageListFragment :
 
                 FolderOperation.MOVE -> {
                     messagingController.moveMessages(
-                        account.id,
+                        owner,
                         folderId,
                         messagesInFolder,
                         destinationFolderId,
@@ -1964,7 +1929,7 @@ open class LegacyMessageListFragment :
 
                 FolderOperation.COPY if threaded -> {
                     messagingController.copyMessagesInThread(
-                        account.id,
+                        owner,
                         folderId,
                         messagesInFolder,
                         destinationFolderId,
@@ -1973,7 +1938,7 @@ open class LegacyMessageListFragment :
 
                 FolderOperation.COPY -> {
                     messagingController.copyMessages(
-                        account.id,
+                        owner,
                         folderId,
                         messagesInFolder,
                         destinationFolderId,
@@ -1981,6 +1946,7 @@ open class LegacyMessageListFragment :
                 }
             }
         }
+        return folderMap.isNotEmpty()
     }
 
     private fun onMoveToDraftsFolder(messages: List<MessageReference>) {
@@ -2168,9 +2134,7 @@ open class LegacyMessageListFragment :
     }
 
     fun onMove() {
-        selectedMessage?.let { message ->
-            onMove(message)
-        }
+        selectedMessageListItem?.takeUnless { it.isInOutbox }?.let { onMove(it.messageReference) }
     }
 
     fun onArchive() {
@@ -2180,9 +2144,7 @@ open class LegacyMessageListFragment :
     }
 
     fun onCopy() {
-        selectedMessage?.let { message ->
-            onCopy(message)
-        }
+        selectedMessageListItem?.takeUnless { it.isInOutbox }?.let { onCopy(it.messageReference) }
     }
 
     val isOutbox: Boolean
@@ -2624,7 +2586,7 @@ open class LegacyMessageListFragment :
             }
 
             SwipeAction.Delete -> true
-            SwipeAction.Move -> !isOutbox && messagingController.isMoveCapable(item.account.id)
+            SwipeAction.Move -> !isOutbox && !item.isInOutbox && messagingController.isMoveCapable(item.account.id)
             SwipeAction.Spam -> !isOutbox && item.account.hasSpamFolder() && item.folderId != item.account.spamFolderId
         }
     }
@@ -2826,6 +2788,12 @@ open class LegacyMessageListFragment :
             isOutbox || it.folderId == it.account.draftsFolderId || showingThreadedList && it.threadCount > 1
         }?.messageReference
 
+        private fun transferSelection(): List<MessageReference>? {
+            val rows = adapter.selectedMessages
+            if (isOutbox || rows.any { it.isInOutbox }) return null
+            return rows.map { it.messageReference }.takeIf { it.commonTransferAccount() != null }
+        }
+
         override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
             menu.findItem(R.id.open_as_plain_text).isVisible = readableSelection() != null
             selectAll = menu.findItem(R.id.select_all)
@@ -2840,9 +2808,6 @@ open class LegacyMessageListFragment :
                     accountManager.findById(AccountIdFactory.of(accountUuid))
                 }
 
-                menu.findItem(R.id.move).isVisible = true
-                menu.findItem(R.id.copy).isVisible = true
-
                 // Disable archive/spam options here and maybe enable below when checking account capabilities
                 menu.findItem(R.id.archive).isVisible = false
                 menu.findItem(R.id.spam).isVisible = false
@@ -2851,6 +2816,10 @@ open class LegacyMessageListFragment :
                     setContextCapabilities(account, menu)
                 }
             }
+
+            val transferOwner = transferSelection()?.first()?.accountId?.let(accountManager::findById)
+            menu.findItem(R.id.move).isVisible = transferOwner?.let { messagingController.isMoveCapable(it.id) } == true
+            menu.findItem(R.id.copy).isVisible = transferOwner?.let { messagingController.isCopyCapable(it.id) } == true
 
             return true
         }
@@ -3001,7 +2970,7 @@ open class LegacyMessageListFragment :
                 }
 
                 R.id.move -> {
-                    onMove(selectedMessages)
+                    onMove(transferSelection() ?: return false)
                     true
                 }
 
@@ -3011,7 +2980,7 @@ open class LegacyMessageListFragment :
                 }
 
                 R.id.copy -> {
-                    onCopy(selectedMessages)
+                    onCopy(transferSelection() ?: return false)
                     true
                 }
 
@@ -3065,6 +3034,8 @@ open class LegacyMessageListFragment :
         private const val ARG_EMPTY_FOLDER = "emptyFolder"
         private const val ARG_EMPTY_SERVER_ID = "emptyServerId"
         private const val STATE_ACTIVE_MESSAGES = "activeMessages"
+        private const val STATE_FOLDER_OPERATION = "activeFolderOperation"
+        private const val STATE_FOLDER_REQUEST_ID = "activeFolderRequestId"
         private const val STATE_DELETE_UID_VALIDITIES = "deleteUidValidities"
         private const val STATE_DELETE_ROW_IDS = "deleteRowIds"
         private const val STATE_ACTION_THREADED = "activeMessagesThreaded"

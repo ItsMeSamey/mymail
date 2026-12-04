@@ -8,6 +8,7 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
@@ -16,6 +17,7 @@ import java.io.ByteArrayInputStream
 import java.io.File
 import java.nio.file.Files
 import java.util.ArrayDeque
+import java.util.Locale
 import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
 import assertk.assertThat
@@ -123,10 +125,19 @@ class TemporaryFileCleanupReceiverTest : LegacyMailRobolectricTest() {
         val original = File(provider, "attachment-82.pending").apply { writeText("old"); setLastModified(past) }
         val complete = File(provider, "complete-attachment-83").apply { writeText("shared"); setLastModified(past) }
         val fresh = File(provider, "attachment-84.pending").apply { writeText("fresh") }
-        val browser = ProtectedStorageFiles(cache, data)
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val browser = ProtectedStorageFiles(cache, data, context::getString)
         suspend fun entries() = browser.page(StorageCategory.OTHER_CACHE, ProtectedStorageFiles.CACHE, null).items
         val presented = entries().single { it.removable }
         assertThat(presented.label).isEqualTo("Expired temporary attachment copy")
+        val arabicContext = context.createConfigurationContext(Configuration(context.resources.configuration).apply {
+            setLocale(Locale.forLanguageTag("ar-SA"))
+        })
+        val arabicRow = ProtectedStorageFiles(cache, data, arabicContext::getString)
+            .page(StorageCategory.OTHER_CACHE, ProtectedStorageFiles.CACHE, null).items.single { it.removable }
+        assertThat(arabicRow.label).isEqualTo("نسخة مؤقتة من مرفق انتهت صلاحيتها")
+        assertThat(arabicRow.id).isEqualTo(presented.id)
+        assertThat(arabicRow.detail?.substringBefore(" · ")).isEqualTo(original.name)
         assertThat(original.renameTo(File(data, "retired-fixture"))).isTrue()
         original.writeText("new")
         original.setLastModified(past)
@@ -148,7 +159,7 @@ class TemporaryFileCleanupReceiverTest : LegacyMailRobolectricTest() {
             writeText("keep")
             setLastModified(System.currentTimeMillis() - 4 * 60_000L)
         }
-        val id = ProtectedStorageFiles(cache, data).page(StorageCategory.OTHER_CACHE, ProtectedStorageFiles.CACHE, null)
+        val id = ProtectedStorageFiles(cache, data, ApplicationProvider.getApplicationContext<Context>()::getString).page(StorageCategory.OTHER_CACHE, ProtectedStorageFiles.CACHE, null)
             .items.single().id
         val elsewhere = File(data, "moved")
         assertThat(directory.renameTo(elsewhere)).isTrue()

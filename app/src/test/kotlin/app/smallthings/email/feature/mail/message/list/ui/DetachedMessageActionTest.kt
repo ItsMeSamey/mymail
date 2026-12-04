@@ -1,5 +1,9 @@
 package app.smallthings.email.legacy.ui.messagelist
 
+import android.app.Activity
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.result.ActivityResultLauncher
 import androidx.fragment.app.Fragment
 import assertk.assertions.isFalse
 import assertk.assertions.isTrue
@@ -11,6 +15,10 @@ import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.android.testing.RobolectricTest
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.legacy.controller.MessagingControllerWrapper
+import app.smallthings.email.legacy.ui.choosefolder.ChooseFolderActivity
+import app.smallthings.email.legacy.ui.choosefolder.ChooseFolderResultContract
+import app.smallthings.email.legacy.ui.choosefolder.ListFolderChoiceContract
+import app.smallthings.email.legacy.ui.messageview.LastSelectedFolderStore
 import app.smallthings.email.android.R
 import java.lang.reflect.InvocationTargetException
 import org.junit.After
@@ -24,6 +32,7 @@ import org.junit.Test
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
 import org.koin.dsl.module
+import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.clearInvocations
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
@@ -49,6 +58,8 @@ class DetachedMessageActionTest : RobolectricTest() {
     private val accountManager: LegacyAccountManager = mock()
     private val messagingController: MessagingControllerWrapper = mock()
 
+    private val recentFolders = LastSelectedFolderStore()
+
     @Before
     fun setUp() {
         whenever(account.id).thenReturn(accountId)
@@ -60,6 +71,7 @@ class DetachedMessageActionTest : RobolectricTest() {
                 module {
                     single { accountManager }
                     single { messagingController }
+                    single { recentFolders }
                 },
             )
         }
@@ -68,6 +80,217 @@ class DetachedMessageActionTest : RobolectricTest() {
     @After
     fun tearDown() {
         stopKoin()
+    }
+
+    @Test
+    fun searchMoveAndCopyExcludeOnlyTheFolderSharedByAllSelectedMessages() {
+        val owner = Robolectric.buildActivity(ActionHostActivity::class.java).setup()
+        try {
+            val fragment = LegacyMessageListFragment()
+            owner.get().supportFragmentManager.beginTransaction()
+                .add(fragment, "search-actions")
+                .setMaxLifecycle(fragment, Lifecycle.State.INITIALIZED)
+                .commitNow()
+            val second = message.copy(uid = "test-second")
+            val otherFolder = second.copy(folderId = 2L)
+            for (ref in listOf(message, second, otherFolder)) {
+                whenever(messagingController.isMoveCapable(ref)).thenReturn(true)
+                whenever(messagingController.isCopyCapable(ref)).thenReturn(true)
+            }
+            for (action in listOf("Move", "Copy")) {
+                val launcher = mock<ActivityResultLauncher<ChooseFolderResultContract.Input>>()
+                org.robolectric.util.ReflectionHelpers.setField(fragment, "chooseFolderFor${action}Launcher", launcher)
+                val input = argumentCaptor<ChooseFolderResultContract.Input>()
+                for ((selection, expectedSource) in listOf(
+                    listOf(message) to message.folderId,
+                    listOf(message, second) to message.folderId,
+                    listOf(message, otherFolder) to null,
+                )) {
+                    invoke(fragment, "on$action", arrayOf(List::class.java), selection)
+                    verify(launcher).launch(input.capture())
+                    assertEquals(accountId, input.lastValue.accountId)
+                    assertEquals(expectedSource, input.lastValue.currentFolderId)
+                    invokeFolderResult(fragment, action.uppercase(), input.lastValue.requestId, null)
+                    clearInvocations(launcher)
+                }
+            }
+        } finally {
+            owner.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun unifiedSelectionChecksTheActualAccountsBeforeOpeningEitherPicker() {
+        val host = Robolectric.buildActivity(ActionHostActivity::class.java).setup()
+        try {
+            val fragment = LegacyMessageListFragment()
+            host.get().supportFragmentManager.beginTransaction()
+                .add(fragment, "unified").setMaxLifecycle(fragment, Lifecycle.State.INITIALIZED).commitNow()
+            val otherId = AccountIdFactory.of("00000000-0000-4000-8000-000000009078")
+            val other = message.copy(accountId = otherId)
+            val otherAccount = mock<LegacyAccount>()
+            whenever(otherAccount.id).thenReturn(otherId)
+            whenever(accountManager.findById(otherId)).thenReturn(otherAccount)
+            whenever(messagingController.isMoveCapable(otherId)).thenReturn(true)
+            whenever(messagingController.isCopyCapable(otherId)).thenReturn(false)
+            configureMessageCapability(true)
+            whenever(messagingController.isMoveCapable(other)).thenReturn(true)
+            whenever(messagingController.isCopyCapable(other)).thenReturn(true)
+            val adapter = mock<MessageListAdapter>()
+            val rows = listOf(message, other).map { ref ->
+                mock<MessageListItem>().also {
+                    whenever(it.messageReference).thenReturn(ref)
+                    whenever(it.account).thenReturn(if (ref.accountId == accountId) account else otherAccount)
+                    whenever(it.folderId).thenReturn(ref.folderId)
+                }
+            }
+            val mode = mock<androidx.appcompat.view.ActionMode>()
+            val menu = androidx.appcompat.view.menu.MenuBuilder(host.get())
+            androidx.appcompat.view.SupportMenuInflater(host.get()).inflate(R.menu.message_list_context_menu, menu)
+            org.robolectric.util.ReflectionHelpers.setField(fragment, "adapter", adapter)
+            val callback = fragment.ActionModeCallback()
+            for (initialSingleAccount in listOf(false, true)) {
+                org.robolectric.util.ReflectionHelpers.setField(fragment, "isSingleAccountMode", initialSingleAccount)
+                for ((selection, visible) in listOf(
+                    rows to (false to false),
+                    listOf(rows[0]) to (true to true),
+                    listOf(rows[1]) to (true to false),
+                )) {
+                    whenever(adapter.selectedMessages).thenReturn(selection)
+                    callback.onPrepareActionMode(mode, menu)
+                    assertEquals(visible.first, menu.findItem(R.id.move).isVisible)
+                    assertEquals(visible.second, menu.findItem(R.id.copy).isVisible)
+                }
+                whenever(rows[1].isInOutbox).thenReturn(true)
+                callback.onPrepareActionMode(mode, menu)
+                assertFalse(menu.findItem(R.id.move).isVisible)
+                assertFalse(menu.findItem(R.id.copy).isVisible)
+                whenever(rows[1].isInOutbox).thenReturn(false)
+            }
+            for (action in listOf("Move", "Copy")) {
+                val launcher = mock<ActivityResultLauncher<ChooseFolderResultContract.Input>>()
+                org.robolectric.util.ReflectionHelpers.setField(fragment, "chooseFolderFor${action}Launcher", launcher)
+                invoke(fragment, "on$action", arrayOf(List::class.java), listOf(message, other))
+                verifyNoInteractions(launcher)
+            }
+        } finally {
+            host.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun restoredPickerRequiresOriginalOwnerBeforeRememberingOrDispatchingDestination() {
+        val host = Robolectric.buildActivity(ActionHostActivity::class.java).setup()
+        try {
+            val fragment = LegacyMessageListFragment()
+            host.get().supportFragmentManager.beginTransaction()
+                .add(fragment, "restored-picker").setMaxLifecycle(fragment, Lifecycle.State.INITIALIZED).commitNow()
+            val vm = mock<MessageListViewModel>()
+            whenever(vm.selectionState).thenReturn(MessageListSelectionState())
+            org.robolectric.util.ReflectionHelpers.setField(fragment, "legacyViewModel\$delegate", lazyOf(vm))
+            val otherId = AccountIdFactory.of("00000000-0000-4000-8000-000000009078")
+            val other = message.copy(accountId = otherId)
+            val destination = 2L
+            val result = ChooseFolderResultContract.Result(destination, "Deleted Items", message.toIdentityString())
+            fun restore(selected: List<MessageReference>, requestId: String = "current", op: String = "MOVE") {
+                val state = Bundle().apply {
+                    putStringArray("activeMessages", selected.map { it.toIdentityString() }.toTypedArray())
+                    putString("activeFolderOperation", op)
+                    putString("activeFolderRequestId", requestId)
+                }
+                invoke(fragment, "restoreInstanceState", arrayOf(Bundle::class.java), state)
+            }
+            // The two stores use equal numeric folder IDs and may have equal UIDs.
+            restore(listOf(message, other))
+            invokeFolderResult(fragment, "MOVE", "current", result)
+            restore(listOf(other.copy(folderId = destination)), requestId = "newer")
+            invokeFolderResult(fragment, "MOVE", "current", result)
+            restore(listOf(message), op = "OBSOLETE")
+            invokeFolderResult(fragment, "MOVE", "current", result)
+            restore(listOf(message))
+            invokeFolderResult(fragment, "MOVE", "current", null)
+            invokeFolderResult(fragment, "MOVE", "current", result)
+            assertNull(recentFolders.get(accountId))
+            assertNull(recentFolders.get(otherId))
+            verifyNoInteractions(messagingController)
+
+            configureMessageCapability(true)
+            val alreadyThere = message.copy(folderId = destination)
+            whenever(messagingController.isMoveCapable(alreadyThere)).thenReturn(true)
+            restore(listOf(message, alreadyThere))
+            invokeFolderResult(fragment, "MOVE", "abandoned", null)
+            invokeFolderResult(fragment, "MOVE", "abandoned", result)
+            invokeFolderResult(fragment, "COPY", "current", result)
+            invokeFolderResult(fragment, "MOVE", "current", result)
+            verify(messagingController).moveMessages(accountId, message.folderId, listOf(message), destination)
+            assertEquals(destination, recentFolders.get(accountId))
+            assertNull(recentFolders.get(otherId))
+        } finally {
+            host.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun explicitReselectionReplacesAbandonedPickerAndOldRepliesCannotMoveNewRows() {
+        val host = Robolectric.buildActivity(ActionHostActivity::class.java).setup()
+        try {
+            val fragment = LegacyMessageListFragment()
+            host.get().supportFragmentManager.beginTransaction()
+                .add(fragment, "reselection").setMaxLifecycle(fragment, Lifecycle.State.INITIALIZED).commitNow()
+            val launcher = mock<ActivityResultLauncher<ChooseFolderResultContract.Input>>()
+            org.robolectric.util.ReflectionHelpers.setField(fragment, "chooseFolderForMoveLauncher", launcher)
+            val second = message.copy(uid = "second")
+            configureMessageCapability(true)
+            whenever(messagingController.isMoveCapable(second)).thenReturn(true)
+            val captured = argumentCaptor<ChooseFolderResultContract.Input>()
+            fun launch(rows: List<MessageReference>): String {
+                invoke(fragment, "onMove", arrayOf(List::class.java), rows)
+                verify(launcher).launch(captured.capture())
+                clearInvocations(launcher)
+                return requireNotNull(captured.lastValue.requestId)
+            }
+            val original = launch(listOf(message))
+            invokeFolderResult(fragment, "MOVE", "stale", null)
+            val updated = listOf(message, second)
+            val replacement = launch(updated)
+            assertFalse(original == replacement)
+            val result = ChooseFolderResultContract.Result(2L, "Deleted Items", null)
+            invokeFolderResult(fragment, "MOVE", original, result)
+            invokeFolderResult(fragment, "MOVE", original, null)
+            assertNull(recentFolders.get(accountId))
+            invokeFolderResult(fragment, "MOVE", replacement, result)
+            invokeFolderResult(fragment, "MOVE", replacement, result)
+            verify(messagingController).moveMessages(accountId, message.folderId, updated, 2L)
+            assertEquals(2L, recentFolders.get(accountId))
+        } finally {
+            host.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun folderContractPreservesRequestIdentityForSelectionAndCancellation() {
+        val host = Robolectric.buildActivity(ActionHostActivity::class.java).setup()
+        try {
+            val contract = ListFolderChoiceContract(ChooseFolderActivity.Action.MOVE)
+            val launch = contract.createIntent(host.get(), ChooseFolderResultContract.Input(accountId, requestId = "request"))
+            val reply = Intent().putExtra(ListFolderChoiceContract.REQUEST_ID, launch.getStringExtra(ListFolderChoiceContract.REQUEST_ID))
+            assertEquals(ListFolderChoiceContract.Reply("request", null), contract.parseResult(Activity.RESULT_CANCELED, reply))
+            reply.putExtra(ChooseFolderActivity.RESULT_SELECTED_FOLDER_ID, 19L)
+            reply.putExtra(ChooseFolderActivity.RESULT_FOLDER_DISPLAY_NAME, "Deleted Items")
+            val ok = contract.parseResult(Activity.RESULT_OK, reply)
+            assertEquals("request", ok.requestId)
+            assertEquals(19L, ok.selection?.folderId)
+        } finally {
+            host.pause().stop().destroy()
+        }
+    }
+
+    private fun invokeFolderResult(
+        fragment: Fragment, action: String, requestId: String?, result: ChooseFolderResultContract.Result?,
+    ) {
+        val op = operation(fragment, action)
+        val reply = ListFolderChoiceContract.Reply(requestId, result)
+        invoke(fragment, "handleChooseFolderResult", arrayOf(ListFolderChoiceContract.Reply::class.java, op.javaClass), reply, op)
     }
 
     @Test
@@ -283,7 +506,7 @@ class DetachedMessageActionTest : RobolectricTest() {
         LegacyMessageListFragment::class.java.declaredClasses.single { it.simpleName == "FolderOperation" }
             .enumConstants.single { (it as Enum<*>).name == name }
 
-    private fun invoke(fragment: Fragment, name: String, types: Array<Class<*>>, vararg arguments: Any): Any? {
+    private fun invoke(fragment: Fragment, name: String, types: Array<Class<*>>, vararg arguments: Any?): Any? {
         val method = LegacyMessageListFragment::class.java.getDeclaredMethod(name, *types).apply { isAccessible = true }
         return try {
             method.invoke(fragment, *arguments)

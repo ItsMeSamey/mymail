@@ -246,6 +246,42 @@ class ReaderEffectiveColorsTest {
     }
 
     @Test
+    fun inheritedGradientProofRespectsEachLinksInkImageAndCoverage() {
+        val source = """<html><head><style>
+            .card{--sea:linear-gradient(to right,#09274d,#004963);background-image:var(--sea);background-color:white}
+            .light{--sea:linear-gradient(to right,#fff,#e4ffff)}
+            .partial{background-size:20% 100%;background-repeat:no-repeat}
+            .card a{color:white}
+            </style></head><body>
+            <div class="card"><a href="#navy">Harbor</a><a href="#navyAgain">Arrival</a>
+            <a href="#wrongInk" style="color:black">Bell</a><a href="#restored">Forecast</a></div>
+            <div class="card light"><a href="#wrongImage">Noon</a><a href="#black" style="color:black">Clock</a>
+            <a href="#translucent" style="color:rgba(0,0,0,.75)">Pier</a></div>
+            <div class="card"><a href="#full">Ship</a>
+            <span style="background-color:rgba(255,255,255,.5)"><a href="#overlay">Map</a></span></div>
+            <div class="card partial"><a href="#partial">Wake</a></div>
+            <div class="card"><a href="#fullAgain">Sail</a></div></body></html>"""
+        val backing = mapOf("wrongInk" to -1, "wrongImage" to 0xff000000.toInt(), "translucent" to -1,
+            "overlay" to 0xff000000.toInt(), "partial" to 0xff000000.toInt())
+        for (dark in listOf(false, true)) for (original in listOf(false, true)) {
+            val projection = NativeReaderProjection(source, NativeColorScheme.fallback(dark), dark, "--quote", original)
+            val doc = Jsoup.parse(ExtendedMessageDocument.prepare(projection.layoutSource()).html)
+            val links = doc.select("a")
+            assertThat(links.map { it.attr("href") }).isEqualTo(
+                listOf("#navy", "#navyAgain", "#wrongInk", "#restored", "#wrongImage", "#black", "#translucent",
+                    "#full", "#overlay", "#partial", "#fullAgain"))
+            for (link in links) {
+                val expected = backing[link.attr("href").removePrefix("#")]
+                if (original || expected == null) assertThat(link.childrenSize()).isEqualTo(0)
+                else {
+                    assertThat(link.childrenSize()).isEqualTo(1)
+                    assertThat(lastColor(link.child(0), "background-color")).isEqualTo(expected)
+                }
+            }
+        }
+    }
+
+    @Test
     fun exposedNeutralGradientFallbackUsesSelectedSurfaceWhileTheInkStaysBackedAcrossTheEdge() {
         val gradient = "linear-gradient(to right,#09274d,#004963)"
         val common = "background-image:$gradient;background-size:50% 100%;background-repeat:no-repeat;text-align:center"

@@ -155,6 +155,10 @@ internal object AuthoredTextContrast {
             css.contains("opacity", true) && (css.contains("animation", true) || css.contains("transition", true) ||
                 css.contains(":hover", true) || css.contains(":focus", true))
         }
+        // Siblings often see the same immutable image source and exact ink during this plan.
+        var previousImage: String? = null
+        var previousInk = 0
+        var previousReadable = false
         for (el in elements) {
             val name = el.normalName()
             if (name in nonContentTags) continue
@@ -255,7 +259,13 @@ internal object AuthoredTextContrast {
                 val tone = if (if (dark) level(raw) < 64 else level(raw) > 195) ink else muted
                 (raw and -0x1000000) or (tone and 0xffffff)
             } else raw
-            val gradientReadable = visible && !unproven && !obscuredImage && activeImage != null && safeGradient(activeImage, target)
+            val gradientReadable = visible && !unproven && !obscuredImage && activeImage != null &&
+                if (activeImage === previousImage && target == previousInk) previousReadable else {
+                    previousImage = activeImage
+                    previousInk = target
+                    previousReadable = safeGradient(activeImage, target)
+                    previousReadable
+                }
             val guarded = if (!visible || gradientReadable) target else ReaderTextContrast.foreground(target, bg)
             val matte = name == "img" && adapted && fill == null && (el.attr("src").startsWith("cid:", true) ||
                 el.attr("alt").contains("logo", true) || el.attr("height").toIntOrNull()?.let { it in 1..96 } == true)

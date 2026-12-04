@@ -66,6 +66,7 @@ class ChooseFolderActivity : BaseActivity() {
         super.onCreate(savedInstanceState)
         setLayout(R.layout.folder_list)
 
+        listFolderReply()?.let { setResult(Activity.RESULT_CANCELED, it) }
         if (!decodeArguments(savedInstanceState)) {
             finish()
             return
@@ -270,8 +271,12 @@ class ChooseFolderActivity : BaseActivity() {
         invalidateOptionsMenu()
     }
 
+    private fun listFolderReply(): Intent? = intent.getStringExtra(ListFolderChoiceContract.REQUEST_ID)?.let { id ->
+        Intent().putExtra(ListFolderChoiceContract.REQUEST_ID, id)
+    }
+
     private fun returnResult(folderId: Long, displayName: String) {
-        val result = Intent().apply {
+        val result = (listFolderReply() ?: Intent()).apply {
             putExtra(RESULT_SELECTED_FOLDER_ID, folderId)
             putExtra(RESULT_FOLDER_DISPLAY_NAME, displayName)
             putExtra(RESULT_MESSAGE_REFERENCE, messageReference)

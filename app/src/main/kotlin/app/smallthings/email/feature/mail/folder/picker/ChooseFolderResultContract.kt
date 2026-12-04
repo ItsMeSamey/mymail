@@ -38,6 +38,7 @@ class ChooseFolderResultContract(
         val currentFolderId: Long? = null,
         val scrollToFolderId: Long? = null,
         val messageReference: MessageReference? = null,
+        val requestId: String? = null,
     )
 
     data class Result(
@@ -45,4 +46,22 @@ class ChooseFolderResultContract(
         val folderDisplayName: String,
         val messageReference: String?,
     )
+}
+
+/** Associates a list picker's selection or cancellation with the selection that launched it. */
+internal class ListFolderChoiceContract(action: Action) :
+    ActivityResultContract<ChooseFolderResultContract.Input, ListFolderChoiceContract.Reply>() {
+    private val folders = ChooseFolderResultContract(action)
+
+    override fun createIntent(context: Context, input: ChooseFolderResultContract.Input): Intent =
+        folders.createIntent(context, input).putExtra(REQUEST_ID, requireNotNull(input.requestId))
+
+    override fun parseResult(resultCode: Int, intent: Intent?): Reply =
+        Reply(intent?.getStringExtra(REQUEST_ID), folders.parseResult(resultCode, intent))
+
+    data class Reply(val requestId: String?, val selection: ChooseFolderResultContract.Result?)
+
+    companion object {
+        const val REQUEST_ID = "listFolderRequestId"
+    }
 }

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account_setup_native_retry">Prøv igen</string>
+    <string name="account_setup_native_email_address">Email adresse</string>
+    <string name="account_setup_native_password">Kodeord</string>
+</resources>

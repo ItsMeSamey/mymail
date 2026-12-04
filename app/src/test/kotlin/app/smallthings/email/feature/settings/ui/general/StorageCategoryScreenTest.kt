@@ -28,6 +28,7 @@ import app.smallthings.email.core.ui.theme.manager.ThemeManager
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.LegacyUiRobolectricTest
 import app.smallthings.email.legacy.ReaderTestApp
+import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
 import app.smallthings.email.legacy.controller.push.PushController
 import java.io.File
 import java.io.IOException
@@ -60,7 +61,9 @@ import smallthingz.ui.components.NativeActionSheet
 import smallthingz.ui.components.NativeDropdown
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.components.NativeSettingsRow
+import smallthingz.ui.components.NativeTopBarAction
 import smallthingz.ui.mail.MailStorageChart
+import smallthingz.ui.text.view.ParagraphView
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
@@ -160,7 +163,15 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
     }
 
     @Test
-    fun overviewToSelectionRetryThenConfirmedPartialCleanupRefreshesUsage() = withScreen { activity ->
+    fun overviewToSelectionRetryThenConfirmedPartialCleanupRefreshesUsage() = verifyCategoryCleanup(arabic = false)
+
+    @Test
+    @Config(qualifiers = "ar-rSA-ldrtl-w360dp-h800dp")
+    fun arabicStorageCategoryShowsUsageRetryAndPartialRemovalInTheActiveLocale() = verifyCategoryCleanup(arabic = true)
+
+    private fun verifyCategoryCleanup(arabic: Boolean) = withScreen { activity ->
+        val observed = mutableListOf<String>()
+        val framePrefix = if (arabic) "ar-" else ""
         val home = activity.screen()
         await { home.findPreference<StorageUsagePreference>("storage_usage")?.usage?.totalBytes == 660 * mb }
         assertThat(home.findPreference<Preference>("storage_APP_CODE")).isNull()
@@ -169,8 +180,19 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
             assertThat(row.isSelectable && row.onPreferenceClickListener != null).isTrue()
             assertThat(row.summary.toString().contains(activity.storageSize(listOf(80, 440, 100, 0, 60, 4, 52, 4)[category.ordinal] * mb))).isTrue()
         }
-        capture("light-overview", activity.window.decorView)
-        home.clickRow("storage_ATTACHMENTS")
+        capture(framePrefix + "light-overview", activity.window.decorView)
+        if (arabic) {
+            home.clickRow("storage_MAIL_DATABASES")
+            val databases = activity.screen()
+            val status = databases.pref("storage_detail_status")
+            await { status.title == activity.getString(R.string.storage_aggregate_only) }
+            observed += databases.pref("storage_detail_usage").title.toString()
+            observed += databases.pref("storage_detail_items").title.toString()
+            observed += status.title.toString()
+            capture("ar-database-category", activity.window.decorView)
+            activity.onBackPressedDispatcher.onBackPressed()
+        }
+        activity.screen().clickRow("storage_ATTACHMENTS")
         val detail = activity.screen() as StorageCategoryFragment
         await { detail.findPreference<Preference>("item:first") != null }
         val notice = detail.pref("storage_detail_policy_info")
@@ -181,9 +203,9 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
             .isEqualTo(activity.getString(R.string.storage_target_explanation))
         assertThat(notice.summary).isEqualTo(null)
         detail.showRow("item:first")
-        capture("attachment-files", activity.window.decorView)
+        capture(framePrefix + "attachment-files", activity.window.decorView)
         detail.showRow("storage_detail_usage")
-        capture("light-attachments", activity.window.decorView)
+        capture(framePrefix + "light-attachments", activity.window.decorView)
         detail.clickRow("item:original")
         val inspect = focusedSheet()
         assertThat(inspect.buttons().any { it.label.getText() == activity.getString(R.string.storage_select_item) }).isFalse()
@@ -193,14 +215,20 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
         await { detail.pref("storage_detail_remove").isVisible }
         detail.clickRow("storage_detail_page")
         await { detail.pref("storage_detail_page").title == activity.getString(R.string.storage_retry) }
+        if (arabic) {
+            observed += detail.pref("storage_detail_status").title.toString()
+            observed += detail.pref("storage_detail_page").title.toString()
+        }
         detail.showRow("storage_detail_page")
-        capture("page-retry", activity.window.decorView)
+        capture(framePrefix + "page-retry", activity.window.decorView)
         detail.clickRow("storage_detail_page")
         await { detail.findPreference<Preference>("item:second") != null }
         detail.pref("item:second").performClick()
-        await { detail.pref("storage_detail_remove").title.toString().contains("2") }
+        val twoCopies = activity.resources.getQuantityString(R.plurals.storage_remove_count, 2, 2)
+        await { detail.pref("storage_detail_remove").title.toString() == twoCopies }
+        if (arabic) observed += twoCopies
         detail.showRow("storage_detail_remove")
-        capture("selected-local-copies", activity.window.decorView)
+        capture(framePrefix + "selected-local-copies", activity.window.decorView)
         detail.clickRow("storage_detail_remove")
         val cancelled = focusedSheet()
         val modalDecor = requireNotNull(cancelled.window).decorView
@@ -212,7 +240,7 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
                     visible.height() == button.height && visible.width() == button.width
             }
         }
-        capture("confirm-copy-removal", modalDecor)
+        capture(framePrefix + "confirm-copy-removal", modalDecor)
         cancelled.choose(activity.getString(android.R.string.cancel))
         assertThat(owner.removed.isEmpty()).isTrue()
         detail.clickRow("storage_detail_remove")
@@ -220,7 +248,23 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
         await { detail.findPreference<Preference>("item:first") == null && detail.pref("storage_detail_feedback").isVisible }
         assertThat(owner.removed).isEqualTo(listOf("first"))
         val result = detail.pref("storage_detail_feedback").title.toString()
-        assertThat(result.contains("Removed 1") && result.contains("1 item could not")).isTrue()
+        if (arabic) {
+            observed += result
+            assertThat(observed).isEqualTo(listOf(
+                "المساحة المستخدمة", "العناصر المحلية", "لا تتوفر قائمة بالملفات التي يشملها هذا الإجمالي",
+                "تعذّر تحميل العناصر المحلية", "إعادة المحاولة", "إزالة نسختين محليتين",
+                "أُزيلت نسخة محلية واحدة · تعذّرت إزالة عنصر واحد",
+            ))
+            val forms = listOf(0, 1, 2, 3, 11, 100).map { count ->
+                activity.resources.getQuantityString(R.plurals.storage_remove_count, count, count)
+            }
+            assertThat(forms).isEqualTo(listOf(
+                "لا توجد نسخ محلية لإزالتها", "إزالة نسخة محلية واحدة", "إزالة نسختين محليتين",
+                "إزالة ٣ نسخ محلية", "إزالة ١١ نسخة محلية", "إزالة ١٠٠ نسخة محلية",
+            ))
+        } else {
+            assertThat(result.contains("Removed 1") && result.contains("1 item could not")).isTrue()
+        }
         assertThat(detail.findPreference<Preference>("item:original")).isNotNull()
         activity.onBackPressedDispatcher.onBackPressed()
         val again = activity.screen()
@@ -673,6 +717,67 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
             val event = MotionEvent.obtain(time, time + action, action, x, y, 0)
             try { view.dispatchTouchEvent(event) } finally { event.recycle() }
         }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h640dp-night")
+    fun narrowEnglishToolbarShowsCompleteStorageCategory() =
+        checkCategoryHeading(StorageCategory.ATTACHMENTS, View.LAYOUT_DIRECTION_LTR, large = true)
+
+    @Test
+    @Config(qualifiers = "ar-rSA-ldrtl-w320dp-h640dp-night")
+    fun narrowArabicToolbarShowsCompleteStorageCategory() =
+        checkCategoryHeading(StorageCategory.MAIL_DATABASES, View.LAYOUT_DIRECTION_RTL, large = true)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h640dp")
+    fun fittingStorageCategoryKeepsSingleLineToolbarHeight() =
+        checkCategoryHeading(StorageCategory.ATTACHMENTS, View.LAYOUT_DIRECTION_LTR, large = false)
+
+    private fun checkCategoryHeading(category: StorageCategory, direction: Int, large: Boolean) = withScreen(dark = large) { activity ->
+        val home = activity.screen()
+        val toolbar = activity.findViewById<NativeMailToolbar>(R.id.toolbar)
+        fun actions() = toolbar.descendants.filterIsInstance<NativeTopBarAction>().filter { it.isShown }.toList()
+        fun bounds(view: View) = Rect().also { visible ->
+            check(view.getGlobalVisibleRect(visible) && visible.width() == view.width && visible.height() == view.height)
+        }
+        await { actions().size == 2 && actions().all { it.width > 0 } && !toolbar.isLayoutRequested }
+        val actionSizes = actions().map { bounds(it.accessibilityAction).run { width() to height() } }
+        val homeHeight = toolbar.height
+
+        home.clickRow("storage_${category.name}")
+        val detail = activity.screen()
+        val title = activity.getString(category.titleRes)
+        val label = toolbar.descendants.filterIsInstance<ParagraphView>().single { it.isShown && it.getText() == title }
+        await { !toolbar.isLayoutRequested && label.currentParagraph != null && detail.listView.height > 0 }
+        val paragraph = requireNotNull(label.currentParagraph)
+        val labelBounds = bounds(label)
+        val toolbarBounds = bounds(toolbar)
+        val last = paragraph.lineCount - 1
+        assertThat(label.layoutDirection).isEqualTo(direction)
+        assertThat(requireNotNull(label.createAccessibilityNodeInfo()).text.toString()).isEqualTo(title)
+        assertThat((0..last).any(paragraph::isLineEllipsized)).isFalse()
+        assertThat(paragraph.getLineEnd(last, visibleEnd = true)).isEqualTo(title.length)
+        assertThat(paragraph.getLineBottom(last) <= label.height).isTrue()
+        assertThat(toolbarBounds.contains(labelBounds)).isTrue()
+        assertThat(toolbarBounds.bottom <= bounds(detail.listView).top).isTrue()
+        assertThat(last > 0).isEqualTo(large)
+        if (large) assertThat(toolbar.height > homeHeight).isTrue() else assertThat(toolbar.height).isEqualTo(homeHeight)
+
+        val back = toolbar.navigationAnchor as NativeTopBarAction
+        val search = actions().single { it !== back }
+        val backBounds = bounds(back.accessibilityAction)
+        val searchBounds = bounds(search.accessibilityAction)
+        assertThat(actions().map { bounds(it.accessibilityAction).run { width() to height() } }).isEqualTo(actionSizes)
+        if (direction == View.LAYOUT_DIRECTION_RTL) {
+            assertThat(searchBounds.right <= labelBounds.left && labelBounds.right <= backBounds.left).isTrue()
+        } else {
+            assertThat(backBounds.right <= labelBounds.left && labelBounds.right <= searchBounds.left).isTrue()
+        }
+        capture("storage-heading-${category.name}-$direction-$large", activity.window.decorView)
+        activity.onBackPressedDispatcher.onBackPressed()
+        assertThat(activity.screen()).isSameInstanceAs(home)
+        await { toolbar.height == homeHeight }
     }
 
     @Test

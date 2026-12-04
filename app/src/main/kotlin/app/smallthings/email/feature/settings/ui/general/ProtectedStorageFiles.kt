@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.ui.settings.general
 
+import app.smallthings.email.android.R
 import app.smallthings.email.legacy.provider.AttachmentTempFileProvider
 import java.io.File
 import java.io.IOException
@@ -14,8 +15,12 @@ import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.ensureActive
 
 /** One-level detail for files with an established Mail owner. Input cursors are compared, never resolved as paths. */
-internal class ProtectedStorageFiles(private val cache: File, private val data: File) {
-    private data class Source(val key: String, val directory: File, val label: (String) -> String?)
+internal class ProtectedStorageFiles(
+    private val cache: File,
+    private val data: File,
+    private val resolveString: (Int) -> String,
+) {
+    private data class Source(val key: String, val directory: File, val labelRes: (String) -> Int?)
 
     suspend fun page(category: StorageCategory, group: String, after: String?): StoragePage {
         require(after == null || after.length <= 240)
@@ -23,20 +28,20 @@ internal class ProtectedStorageFiles(private val cache: File, private val data: 
             category == StorageCategory.OTHER_CACHE && group == CACHE -> listOf(
                 Source("cache", cache) { name ->
                     when {
-                        EXPORTED.matches(name) -> "Attachment preview"
-                        TEMP_ATTACHMENT.matches(name) -> "Attachment in progress"
-                        TEMP_BODY.matches(name) -> "Temporary message body"
+                        EXPORTED.matches(name) -> R.string.storage_files_attachment_preview
+                        TEMP_ATTACHMENT.matches(name) -> R.string.storage_files_attachment_in_progress
+                        TEMP_BODY.matches(name) -> R.string.storage_files_temporary_body
                         else -> null
                     }
                 },
                 Source("preview", AttachmentTempFileProvider.existingCacheDirectory(cache)) { name ->
-                    if (PREVIEW.matches(name)) "Attachment viewer copy" else null
+                    if (PREVIEW.matches(name)) R.string.storage_files_viewer_copy else null
                 },
-                Source("camera", File(cache, "captureImage")) { name -> if (CAMERA.matches(name)) "Camera image" else null },
+                Source("camera", File(cache, "captureImage")) { name -> if (CAMERA.matches(name)) R.string.storage_files_camera_image else null },
             )
             category == StorageCategory.OTHER_DATA && group == DATA -> listOf(
-                Source("data", data) { name -> if (name == "email-sync-debug.txt") "Sync debug log" else null },
-                Source("avatar", File(data, "account_avatars")) { name -> if (AVATAR.matches(name)) "Account image" else null },
+                Source("data", data) { name -> if (name == "email-sync-debug.txt") R.string.storage_files_sync_debug else null },
+                Source("avatar", File(data, "account_avatars")) { name -> if (AVATAR.matches(name)) R.string.storage_files_account_image else null },
             )
             else -> throw IllegalArgumentException("Unknown storage group")
         }
@@ -50,7 +55,7 @@ internal class ProtectedStorageFiles(private val cache: File, private val data: 
                 for (path in entries) {
                     coroutineContext.ensureActive()
                     val name = path.fileName.toString()
-                    val label = source.label(name) ?: continue
+                    val label = source.labelRes(name) ?: continue
                     val key = "${source.key}/$name"
                     if ((after != null && key <= after) || (next.size == 41 && key >= next.lastKey())) continue
                     val stat = try { Files.readAttributes(path, BasicFileAttributes::class.java, NOFOLLOW_LINKS) }
@@ -60,8 +65,8 @@ internal class ProtectedStorageFiles(private val cache: File, private val data: 
                     val expiredId = if (source.key == "preview" && name.endsWith(".pending")) {
                         AttachmentTempFileProvider.expiredCopyId(cache, name, stat)
                     } else null
-                    val title = if (expiredId != null) "Expired temporary attachment copy" else label
-                    next[key] = StorageItem(expiredId ?: key, title, "$name · $date", stat.size(), expiredId != null)
+                    val title = if (expiredId != null) R.string.storage_files_expired_copy else label
+                    next[key] = StorageItem(expiredId ?: key, resolveString(title), "$name · $date", stat.size(), expiredId != null)
                     if (next.size > 41) next.pollLastEntry()
                 }
             }

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account_setup_native_retry">மீண்டும் முயற்சிக்கவும்</string>
+    <string name="account_setup_native_email_address">மின்னஞ்சல் முகவரி</string>
+    <string name="account_setup_native_password">கடவுச்சொல்</string>
+</resources>

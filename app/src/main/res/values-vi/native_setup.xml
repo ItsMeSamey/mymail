@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account_setup_native_retry">Thử lại</string>
+    <string name="account_setup_native_email_address">Địa chỉ email</string>
+    <string name="account_setup_native_password">Mật khẩu</string>
+</resources>

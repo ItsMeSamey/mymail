@@ -109,13 +109,13 @@ internal class DefaultLocalStorageManager(
         val roots = when (category) {
             StorageCategory.APP_CODE -> platform.installedApks().map { Group(it, it.name) }
             StorageCategory.MAIL_DATABASES -> databases()
-            StorageCategory.OTHER_CACHE -> listOf(Group(context.cacheDir, "Application cache", childId = ProtectedStorageFiles.CACHE),
-                Group(context.codeCacheDir, "Code cache")) +
-                context.externalCacheDirs.filterNotNull().map { Group(it, "External cache") }
-            StorageCategory.OTHER_DATA -> listOf(Group(context.filesDir, "Application files", childId = ProtectedStorageFiles.DATA),
-                Group(File(context.applicationInfo.dataDir, "shared_prefs"), "Preferences"),
-                Group(context.noBackupFilesDir, "Private application data")) +
-                context.getExternalFilesDirs(null).filterNotNull().map { Group(it, "External application files") }
+            StorageCategory.OTHER_CACHE -> listOf(Group(context.cacheDir, context.getString(R.string.storage_files_app_cache), childId = ProtectedStorageFiles.CACHE),
+                Group(context.codeCacheDir, context.getString(R.string.storage_files_code_cache))) +
+                context.externalCacheDirs.filterNotNull().map { Group(it, context.getString(R.string.storage_files_external_cache)) }
+            StorageCategory.OTHER_DATA -> listOf(Group(context.filesDir, context.getString(R.string.storage_files_app_files), childId = ProtectedStorageFiles.DATA),
+                Group(File(context.applicationInfo.dataDir, "shared_prefs"), context.getString(R.string.storage_files_preferences)),
+                Group(context.noBackupFilesDir, context.getString(R.string.storage_files_private_data))) +
+                context.getExternalFilesDirs(null).filterNotNull().map { Group(it, context.getString(R.string.storage_files_external_files)) }
             else -> error("Unknown storage category")
         }.distinctBy { it.path.absolutePath }
         val skip = after?.toInt()?.also { require(it >= 0) } ?: 0
@@ -142,7 +142,7 @@ internal class DefaultLocalStorageManager(
                 }
                 StoragePage(rows, if (files.size > 40) files[39].id else null)
             } else {
-                ProtectedStorageFiles(context.cacheDir, context.filesDir).page(category, id, after)
+                ProtectedStorageFiles(context.cacheDir, context.filesDir, context::getString).page(category, id, after)
             }
         }
 

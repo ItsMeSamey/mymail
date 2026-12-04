@@ -22,6 +22,7 @@ import app.smallthings.email.legacy.ui.base.BaseActivity
 import app.smallthings.email.legacy.ui.base.extensions.fragmentTransaction
 import app.smallthings.email.legacy.ui.base.extensions.fragmentTransactionWithBackStack
 import app.smallthings.email.legacy.ui.base.extensions.withSettingsRouteMotion
+import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
 import app.smallthings.email.legacy.ui.base.toolbar.NativeSearchView
 import app.smallthings.email.feature.mcp.api.McpSettingsNavigation
 import app.smallthings.email.core.featureflag.FeatureFlagProvider
@@ -56,6 +57,7 @@ class GeneralSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback 
             ?: intent.getBooleanExtra(EXTRA_OPEN_SEARCH, false)
         restoreSearch = savedInstanceState?.getBoolean(KEY_SEARCH_ENABLED) ?: homeSearchPending
         setLayout(R.layout.general_settings)
+        findViewById<NativeMailToolbar>(R.id.toolbar).allowTitleWrapping()
         requireNotNull(supportActionBar).setDisplayHomeAsUpEnabled(true)
         supportFragmentManager.addOnBackStackChangedListener {
             val showing = searchFragment() != null

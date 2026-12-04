@@ -110,7 +110,7 @@ class PackageStorageUsageTest {
         Files.createSymbolicLink(cache.resolve("body999.tmp").toPath(), data.toPath())
         data.resolve("email-sync-debug.txt").writeText("never returned as content")
         data.resolve("credentials").writeText("fixture")
-        val browser = ProtectedStorageFiles(cache, data)
+        val browser = ProtectedStorageFiles(cache, data, Int::toString)
         val first = browser.page(StorageCategory.OTHER_CACHE, ProtectedStorageFiles.CACHE, null)
         val last = browser.page(StorageCategory.OTHER_CACHE, ProtectedStorageFiles.CACHE, first.next)
         assertThat(first.items.size).isEqualTo(40)
@@ -118,7 +118,7 @@ class PackageStorageUsageTest {
         assertThat(last.next).isNull()
         assertThat((first.items + last.items).distinctBy { it.id }.size).isEqualTo(45)
         val logs = browser.page(StorageCategory.OTHER_DATA, ProtectedStorageFiles.DATA, null)
-        assertThat(logs.items.single().label).isEqualTo("Sync debug log")
+        assertThat(logs.items.single().label).isEqualTo(app.smallthings.email.android.R.string.storage_files_sync_debug.toString())
         assertThat(logs.items.single().removable).isFalse()
         assertFailure { browser.page(StorageCategory.OTHER_DATA, "../other", null) }.isInstanceOf<IllegalArgumentException>()
     }

@@ -233,6 +233,10 @@ class NativeMailToolbar @JvmOverloads constructor(
         if (callerHeading === owner) setHeadingView(null)
     }
 
+    internal fun allowTitleWrapping() {
+        titleLabel.setTextLayout(softWrap = true)
+    }
+
     fun setHeading(title: CharSequence?, subtitle: CharSequence? = null) {
         hasCustomHeading = true
         customTitle = title
