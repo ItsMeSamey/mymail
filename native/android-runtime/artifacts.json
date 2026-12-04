@@ -106,6 +106,10 @@
       "source": "platform/android/AnchoredChoiceHeading.kt",
       "sha256": "6a00c749f0a575856e86b177b0680e3b20e78f82a0228dfe1a81109b340a88a0"
     },
+    "kotlin/org/smallthingz/ui/AnchoredCommandMenu.kt": {
+      "source": "platform/android/AnchoredCommandMenu.kt",
+      "sha256": "db6e88080c81ef728b4199ca2d22bf56e1363a75dec991c8db6707bad8d3a0d4"
+    },
     "kotlin/org/smallthingz/ui/AnchoredChoiceMenu.kt": {
       "source": "platform/android/AnchoredChoiceMenu.kt",
       "sha256": "4e3b27361d7129b4d4969b392833a71ac54b28ee86584e7741d74659bc08c7f8"
@@ -180,7 +184,7 @@
     "native/android-runtime/generate.py": "c21319a7d5f5af3a019332b8462e099eb52c2de2899d388795f75255d13a5b7a",
     "native/android-runtime/package.gradle": "a9d80d678c53a8cd21355cf5af257d780a9b9f32a62b7ecbdfd5a78513e57173",
     "native/android-runtime/packaged.py": "a191b8d928617d9c38fcd171650fdb1ba1974d40c5e91898ddd080a500939b93",
-    "native/android-runtime/source.json": "bc5681b5021c14a9a82417679845d97e3dcb0eff444f461671726a29c11377a6",
+    "native/android-runtime/source.json": "50b3931cbdd3cf5be11c320f74eeeaedacff7f849f21bc4c89a15840adf77b5a",
     "native/android-runtime/ui_source.py": "4de200cc556746081ebe3cbea5884ec57c8d545fd58a30f922684663cffc8ca7",
     "native/mail-backend/Cargo.toml": "bb161f4d39e49b33d7189571439c47178a06f3184e81a396f20048f60902d28c",
     "native/mail-backend/android/imap_jni.c": "740b48786ca313ab609fb4f434bf24f52ef6829134d15e20084e0bb67bcd8593",

@@ -111,8 +111,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowViewRootImpl
-import smallthingz.ui.components.NativePopupMenu
-import smallthingz.ui.text.view.ParagraphView
+import org.smallthingz.ui.AnchoredCommandMenu
+import org.smallthingz.ui.NativeRichTextView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -544,7 +544,8 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         val overflow = sheetView.findViewById<View>(R.id.menu_overflow)
         assertTrue(overflow.isShown && overflow.performClick())
         fun focusedPopup(): ViewGroup {
-            val window = WindowInspector.getGlobalWindowViews().filterIsInstance<NativePopupMenu<*>>().single()
+            val window = WindowInspector.getGlobalWindowViews().filterIsInstance<AnchoredCommandMenu>()
+                .single { it.parent != null }
             traverse(window)
             val root = checkNotNull(ReflectionHelpers.callInstanceMethod<Any>(window, "getViewRootImpl"))
             Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(true)
@@ -552,8 +553,8 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
             assertTrue(window.hasWindowFocus())
             return window
         }
-        fun menuRow(window: ViewGroup, label: Int): View = window.descendants.filterIsInstance<ParagraphView>()
-            .single { it.getText() == host.getString(label) }.parent as View
+        fun menuRow(window: ViewGroup, label: Int): View = window.descendants.filterIsInstance<NativeRichTextView>()
+            .single { it.text == host.getString(label) }.parent as View
         val popup = focusedPopup()
         assertTrue(menuRow(popup, R.string.action_compose_message_to).isShown)
         val oldCopy = menuRow(popup, R.string.action_copy_email_address)

@@ -2,6 +2,8 @@ package app.smallthings.email.legacy.ui.toolbar
 
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Rect
 import android.graphics.drawable.AnimationDrawable
 import android.graphics.drawable.ColorDrawable
@@ -19,6 +21,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.RadioButton
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.MenuProvider
 import androidx.core.view.ViewCompat
@@ -31,6 +34,7 @@ import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
 import app.smallthings.email.legacy.ui.base.toolbar.NativeSearchView
 import app.smallthings.email.legacy.ui.messageview.ReaderToggleIcons
 import java.time.Duration
+import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -53,7 +57,6 @@ import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowViewRootImpl
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.annotation.ConscryptMode
-import smallthingz.ui.animation.view.ViewColorTransition
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.feature.mail.folder.api.Folder
@@ -69,7 +72,7 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import org.smallthingz.ui.ToolbarIconAction
-import smallthingz.ui.text.view.ParagraphView
+import org.smallthingz.ui.NativeRichTextView
 import org.smallthingz.ui.NativeSemanticPalette
 import org.smallthingz.ui.NativeSurfaceMaterial
 import org.smallthingz.ui.NativeWindowBackdrop
@@ -87,6 +90,7 @@ class NativeMailToolbarTest {
     private var previousChoreographerState: Pair<Boolean, Duration>? = null
     @get:org.junit.Rule val testName = org.junit.rules.TestName()
     private val homeFixture get() = testName.methodName.startsWith("homeChooser")
+    private val largeSortFixture get() = testName.methodName.startsWith("largeRtlSort")
     private var originalScale: Float? = null
     private lateinit var controller: ActivityController<AppCompatActivity>
     private lateinit var activity: AppCompatActivity
@@ -96,13 +100,13 @@ class NativeMailToolbarTest {
         // Own virtual frames before native controls schedule their recurring work.
         previousChoreographerState = ShadowChoreographer.isPaused() to ShadowChoreographer.getFrameDelay()
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
-        if (homeFixture) {
+        if (homeFixture || largeSortFixture) {
             originalScale = org.robolectric.RuntimeEnvironment.getApplication().resources.configuration.fontScale
             org.robolectric.RuntimeEnvironment.setFontScale(2f)
         }
         controller = Robolectric.buildActivity(AppCompatActivity::class.java)
         activity = controller.get()
-        activity.setTheme(if (homeFixture) app.smallthings.email.android.provider.TbThemeProvider().appThemeResourceId
+        activity.setTheme(if (homeFixture || largeSortFixture) app.smallthings.email.android.provider.TbThemeProvider().appThemeResourceId
             else androidx.appcompat.R.style.Theme_AppCompat_Light_NoActionBar)
         // Bootstrap the empty window, then keep native frame time under test control.
         try {
@@ -490,8 +494,9 @@ class NativeMailToolbarTest {
         val viewRoot = checkNotNull(ReflectionHelpers.callInstanceMethod<Any>(popup, "getViewRootImpl"))
         Shadow.extract<ShadowViewRootImpl>(viewRoot).callWindowFocusChanged(true)
         awaitWindow { popup.hasWindowFocus() }
-        val label = descendants(popup).filterIsInstance<ParagraphView>().single { it.getText() == title }
+        val label = descendants(popup).filterIsInstance<NativeRichTextView>().single { it.text == title }
         val row = label.parent as View
+        awaitWindow { row.isLaidOut && row.width > 0 && row.height > 0 && !row.isLayoutRequested }
         assertTrue(row.requestFocusFromTouch())
         assertSame(row, popup.findFocus())
         return row
@@ -553,11 +558,42 @@ class NativeMailToolbarTest {
     }
 
     @Test
+    fun replacementMenuCommandCannotReceiveAnAlreadyAdmittedKey() {
+        val calls = mutableListOf<MenuItem>()
+        val model = toolbar.menu
+        fun add(label: String) = model.add(Menu.NONE, 813, Menu.NONE, label).setOnMenuItemClickListener {
+            calls.add(it)
+            true
+        }
+        val original = add("Original participant action")
+        NativeMailMenu(toolbar, model).use { menu ->
+            menu.show()
+            val root = ReflectionHelpers.getField<View>(menu, "popup")
+            val retired = focusPopupRow(root, original.title)
+            fun send(action: Int) = root.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_ENTER))
+            assertTrue(send(KeyEvent.ACTION_DOWN))
+
+            model.removeItem(original.itemId)
+            val replacement = add("Replacement participant action")
+            menu.rebind()
+            focusPopupRow(root, replacement.title)
+            send(KeyEvent.ACTION_UP)
+            assertFalse(retired.performClick())
+            assertTrue(calls.isEmpty())
+
+            assertTrue(send(KeyEvent.ACTION_DOWN))
+            assertTrue(send(KeyEvent.ACTION_UP))
+            assertSame(replacement, calls.single())
+            assertFalse(menu.isShowing)
+        }
+    }
+
+    @Test
     fun directlyAnchoredSortMenuShowsOnlyItsChoicesAndTheirCheckedState() {
         val sort = toolbar.menu.addSubMenu(Menu.NONE, 809, Menu.NONE, "Sort by")
-        val date = sort.add(1, 810, Menu.NONE, "Date")
-        val sender = sort.add(1, 811, Menu.NONE, "Sender")
-        sort.setGroupCheckable(1, true, true)
+        val date = sort.add(R.id.native_menu_single_choice, 810, Menu.NONE, "Date")
+        val sender = sort.add(R.id.native_menu_single_choice, 811, Menu.NONE, "Sender")
+        sort.setGroupCheckable(R.id.native_menu_single_choice, true, true)
         date.isChecked = true
         toolbar.menu.add(Menu.NONE, 812, Menu.NONE, "Root action")
 
@@ -565,15 +601,82 @@ class NativeMailToolbarTest {
             menu.show()
             assertTrue(menu.isShowing)
             val root = ReflectionHelpers.getField<View>(menu, "popup")
-            val labels = descendants(root).filterIsInstance<ParagraphView>().toList()
-            assertEquals(listOf("Date", "Sender"), labels.map(ParagraphView::getText))
-            assertTrue((labels.first().parent as View).createAccessibilityNodeInfo().isChecked)
+            val labels = descendants(root).filterIsInstance<NativeRichTextView>().toList()
+            assertEquals(listOf("Date", "Sender"), labels.map { it.text.toString() })
+            val dateRow = focusPopupRow(root, date.title)
+            val selection = descendants(dateRow).filterIsInstance<RadioButton>().single()
+            assertTrue(selection.left > labels.first().right)
+            assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, selection.importantForAccessibility)
+            val selectedNode = dateRow.createAccessibilityNodeInfo()
+            assertTrue(selectedNode.isChecked && selectedNode.isCheckable)
+            assertEquals(RadioButton::class.java.name, selectedNode.className)
             assertFalse((labels.last().parent as View).createAccessibilityNodeInfo().isChecked)
 
             sender.isChecked = true
             menu.rebind()
             assertFalse((labels.first().parent as View).createAccessibilityNodeInfo().isChecked)
             assertTrue((labels.last().parent as View).createAccessibilityNodeInfo().isChecked)
+            assertSame(dateRow, root.findFocus())
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "ar-ldrtl-night")
+    fun largeRtlSortKeepsItsTrailingSelectorAndTopEdgeDuringOverflowMotion() = withEnabledAnimations {
+        toolbar.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        activity.menuInflater.inflate(R.menu.message_list_option_menu, toolbar.menu)
+        val sort = toolbar.menu.findItem(R.id.set_sort)
+        val date = sort.subMenu!!.findItem(R.id.set_sort_date)
+        val sender = sort.subMenu!!.findItem(R.id.set_sort_sender)
+        date.isChecked = true
+        var selected: MenuItem? = null
+        sender.setOnMenuItemClickListener { selected = it; true }
+        toolbar.bindMenu(toolbar.menu)
+        drain()
+        assertTrue(toolbar.showOverflowMenu())
+        val menu = ReflectionHelpers.getField<NativeMailMenu>(toolbar, "popup")
+        val root = ReflectionHelpers.getField<ViewGroup>(menu, "popup")
+        val panel = root.getChildAt(0)
+        val main = shadowOf(Looper.getMainLooper())
+        repeat(8) {
+            if (panel.clipBounds?.height()?.let { it in 1 until panel.height } != true) {
+                main.idleFor(Duration.ofMillis(16))
+            }
+        }
+        assertTrue("Overflow must reveal downward from its anchor", panel.clipBounds!!.height() in 1 until panel.height)
+        val top = panel.top
+        recordCommandWindow(root, "sort-dark-rtl-overflow-first")
+        main.idleFor(Duration.ofMillis(240))
+        assertNull(panel.clipBounds)
+        assertEquals(top, panel.top)
+        recordCommandWindow(root, "sort-dark-rtl-overflow-settled")
+
+        assertTrue(focusPopupRow(root, sort.title).performClick())
+        val dateRow = focusPopupRow(root, date.title)
+        val dateLabel = descendants(dateRow).filterIsInstance<NativeRichTextView>().single()
+        val mark = descendants(dateRow).filterIsInstance<RadioButton>().single()
+        assertTrue(mark.right < dateLabel.left)
+        assertTrue(mark.isChecked && dateRow.createAccessibilityNodeInfo().isChecked)
+        assertEquals(2f, activity.resources.configuration.fontScale, 0f)
+        assertTrue(NativeSurfaceMaterial.isDark(activity, androidx.appcompat.R.attr.isLightTheme))
+        recordCommandWindow(root, "sort-dark-rtl-selection")
+        val row = focusPopupRow(root, sender.title)
+        assertTrue(row.performAccessibilityAction(AccessibilityNodeInfoCompat.ACTION_CLICK, null))
+        assertSame(sender, selected)
+    }
+
+    private fun recordCommandWindow(root: ViewGroup, label: String) {
+        val folder = System.getProperty("emailGraphicsEvidenceDir") ?: return
+        val panel = root.getChildAt(0)
+        val frame = Bitmap.createBitmap(panel.width, panel.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(frame)
+        canvas.translate(-panel.left.toFloat(), -panel.top.toFloat())
+        root.draw(canvas)
+        try {
+            File(folder, "$label.png").outputStream().use { frame.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        } finally {
+            frame.recycle()
         }
     }
 
@@ -598,7 +701,7 @@ class NativeMailToolbarTest {
             actions.performClick()
             val menu = ReflectionHelpers.getField<NativeMailMenu>(toolbar, "popup")
             val pane = ReflectionHelpers.getField<View>(menu, "popup")
-            val labels = descendants(pane).filterIsInstance<ParagraphView>().map { it.getText().toString() }.toList()
+            val labels = descendants(pane).filterIsInstance<NativeRichTextView>().map { it.text.toString() }.toList()
             assertFalse(labels.contains(model.findItem(command).title.toString()))
             if (command == R.id.home_settings) {
                 assertEquals(1, labels.count { it == model.findItem(R.id.set_sort).title.toString() })
@@ -623,22 +726,20 @@ class NativeMailToolbarTest {
             menu.show()
             assertTrue(menu.isShowing)
             val root = ReflectionHelpers.getField<View>(menu, "popup")
-            val labels = descendants(root).filterIsInstance<ParagraphView>().toList()
+            val labels = descendants(root).filterIsInstance<NativeRichTextView>().toList()
             val strings = listOf(R.string.batch_select_all, R.string.mark_all_as_read, R.string.empty_trash_action)
-            assertEquals(strings.map(activity::getString), labels.map(ParagraphView::getText))
+            assertEquals(strings.map(activity::getString), labels.map { it.text.toString() })
 
-            val palette = activity.reverbUiEnvironment().colors
-            val ink = labels.map { label ->
-                ReflectionHelpers.getField<ViewColorTransition>(label, "colorTransition").color(0)
-            }
-            assertEquals(listOf(palette.ink, palette.ink, palette.error), ink)
+            val dark = NativeSurfaceMaterial.isDark(activity, androidx.appcompat.R.attr.isLightTheme)
+            val palette = NativeSemanticPalette.resolve(activity, dark)
+            assertEquals(listOf(palette.onSurface, palette.onSurface, palette.error), labels.map { it.currentTextColor })
 
             val leadingIconBounds = labels.map { label ->
                 val row = label.parent as ViewGroup
                 row.measure(View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY), 0)
                 row.layout(0, 0, row.measuredWidth, row.measuredHeight)
                 val icon = descendants(row).filterIsInstance<ImageView>().single()
-                assertTrue("Action icon must be present for ${label.getText()}", icon.drawable != null)
+                assertTrue("Action icon must be present for ${label.text}", icon.drawable != null)
                 assertTrue("Action icon must have a gap before its label", label.left > icon.right)
                 listOf(icon.left, icon.right, label.left)
             }

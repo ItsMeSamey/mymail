@@ -1,6 +1,5 @@
 package app.smallthings.email.legacy.ui.toolbar
 
-import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
@@ -10,7 +9,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
+import android.widget.FrameLayout
 import androidx.appcompat.app.AppCompatActivity
+import app.smallthings.email.android.provider.TbThemeProvider
 import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
 import app.smallthings.email.legacy.ui.base.toolbar.NativeSearchView
@@ -43,7 +44,7 @@ import org.smallthingz.ui.ToolbarIconAction
 @RunWith(RobolectricTestRunner::class)
 @LooperMode(LooperMode.Mode.PAUSED)
 @Config(sdk = [28])
-@GraphicsMode(GraphicsMode.Mode.LEGACY)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @SQLiteMode(SQLiteMode.Mode.LEGACY)
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class NativeSearchViewTest {
@@ -64,10 +65,7 @@ class NativeSearchViewTest {
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
         controller = Robolectric.buildActivity(AppCompatActivity::class.java)
         activity = controller.get()
-        val dark = activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
-            Configuration.UI_MODE_NIGHT_YES
-        activity.setTheme(if (dark) androidx.appcompat.R.style.Theme_AppCompat_NoActionBar
-            else androidx.appcompat.R.style.Theme_AppCompat_Light_NoActionBar)
+        activity.setTheme(TbThemeProvider().appThemeResourceId)
         try {
             ShadowChoreographer.setPaused(false)
             controller.setup().visible().windowFocusChanged(true)
@@ -75,7 +73,10 @@ class NativeSearchViewTest {
             ShadowChoreographer.setPaused(true)
         }
         toolbar = NativeMailToolbar(activity)
-        activity.setContentView(toolbar)
+        activity.setContentView(FrameLayout(activity).apply {
+            addView(toolbar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT))
+        })
         activity.setSupportActionBar(toolbar)
         refresh()
         search = NativeSearchView(activity)
@@ -113,7 +114,6 @@ class NativeSearchViewTest {
     }
 
     @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun collapsedActionUsesItsOwnerAndBackClearsItsDraft() {
         val item = addSearch(MenuItem.SHOW_AS_ACTION_ALWAYS or MenuItem.SHOW_AS_ACTION_COLLAPSE_ACTION_VIEW)
         var allowExpansion = false
@@ -200,7 +200,6 @@ class NativeSearchViewTest {
 
     @Test
     @Config(qualifiers = "ar-ldrtl-night")
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun largeRtlSearchRetainsItsEditorAndRestoredQueryAcrossMenuPreparation() {
         val previousScale = activity.resources.configuration.fontScale
         try {

@@ -26,6 +26,7 @@ import androidx.appcompat.widget.AppCompatEditText
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.findViewTreeLifecycleOwner
+import app.smallthings.email.android.R
 import org.smallthingz.ui.NativeSemanticPalette
 import org.smallthingz.ui.NativeSurfaceMaterial
 import org.smallthingz.ui.ToolbarIconAction
@@ -41,8 +42,9 @@ class NativeSearchView @JvmOverloads constructor(context: Context, attrs: Attrib
     }
 
     private val searchGlyph = ContextCompat.getDrawable(context, androidx.appcompat.R.drawable.abc_ic_search_api_material)
-    private val leadingGlyph = searchGlyph?.constantState?.newDrawable(resources, context.theme)?.mutate()
+    private val leadingGlyph = ContextCompat.getDrawable(context, androidx.appcompat.R.drawable.abc_ic_search_api_material)?.mutate()
     private val clearGlyph = ContextCompat.getDrawable(context, androidx.appcompat.R.drawable.abc_ic_clear_material)
+    private val doneGlyph = ContextCompat.getDrawable(context, R.drawable.native_menu_check)
     private val lightThemeAttribute = androidx.appcompat.R.attr.isLightTheme
     private var palette = resolvePalette()
     private val editor = AppCompatEditText(context)
@@ -120,7 +122,7 @@ class NativeSearchView @JvmOverloads constructor(context: Context, attrs: Attrib
     var queryHint: CharSequence?
         get() = editor.hint
         set(value) { editor.hint = value; bindSearchDescription() }
-    val query: CharSequence get() = editor.text
+    val query: CharSequence get() = editor.text ?: ""
     var isIconified: Boolean = true
         set(value) {
             if (field == value) return
@@ -172,7 +174,7 @@ class NativeSearchView @JvmOverloads constructor(context: Context, attrs: Attrib
 
     fun setQuery(value: CharSequence?, submit: Boolean) {
         val next = value?.toString().orEmpty()
-        if (editor.text.toString() != next) {
+        if (query.toString() != next) {
             editor.setText(next)
             editor.setSelection(editor.length())
         }
@@ -284,6 +286,7 @@ class NativeSearchView @JvmOverloads constructor(context: Context, attrs: Attrib
             clear.cancelInput()
             clearCommand = command
             clear.contentDescription = command?.let { context.getString(it.label) }
+            if (command != null) clear.bindGlyph(if (command == ClearCommand.DONE) doneGlyph else clearGlyph, 20f)
         }
         clear.visibility = if (command == null) View.GONE else View.VISIBLE
         editor.setPaddingRelative(dp(16f), dp(8f), dp(if (command == null) 16f else 48f), dp(8f))
@@ -314,7 +317,6 @@ class NativeSearchView @JvmOverloads constructor(context: Context, attrs: Attrib
         editor.setCompoundDrawablesRelative(leadingGlyph, null, null, null)
         editor.compoundDrawablePadding = dp(12f)
         search.bindInk(toolbarInk ?: palette.onSurface)
-        clear.bindGlyph(clearGlyph, 20f)
         clear.bindInk(palette.onSurfaceVariant)
         bindSearchDescription()
         bindVisibility()

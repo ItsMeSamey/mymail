@@ -43,6 +43,7 @@ import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowViewRootImpl
 import org.robolectric.util.ReflectionHelpers
+import org.smallthingz.ui.NativeRichTextView
 import smallthingz.ui.components.NativeCenteredTopBarLayout
 import smallthingz.ui.text.view.ParagraphView
 import kotlin.math.roundToInt
@@ -197,7 +198,7 @@ class NativeMenuApiContractTest {
 
         assertTrue(toolbar.showOverflowMenu())
         val popup = visiblePopup(ReflectionHelpers.getField(toolbar, "popup"))
-        assertEquals(listOf(save.title), popupLabels(popup).map { it.getText() }.toList())
+        assertEquals(listOf(save.title), popupLabels(popup).map { it.text }.toList())
         assertTrue((popupLabels(popup).single().parent as View).performClick())
         assertSame(save, selected)
         assertFalse(toolbar.isOverflowMenuShowing())
@@ -222,7 +223,7 @@ class NativeMenuApiContractTest {
             menu.show()
             val popup = visiblePopup(menu)
             val attachFile = model.menu.findItem(R.id.attach_file)
-            assertEquals(listOf(attachFile.title), popupLabels(popup).map { it.getText() }.toList())
+            assertEquals(listOf(attachFile.title), popupLabels(popup).map { it.text }.toList())
             assertTrue((popupLabels(popup).single().parent as View).performClick())
             assertSame(attachFile, selected)
             assertFalse(menu.isShowing)
@@ -239,8 +240,8 @@ class NativeMenuApiContractTest {
         return popup
     }
 
-    private fun popupLabels(view: View): Sequence<ParagraphView> = sequence {
-        if (view is ParagraphView) yield(view)
+    private fun popupLabels(view: View): Sequence<NativeRichTextView> = sequence {
+        if (view is NativeRichTextView) yield(view)
         if (view is ViewGroup) {
             for (index in 0 until view.childCount) yieldAll(popupLabels(view.getChildAt(index)))
         }
