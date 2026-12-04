@@ -1,5 +1,7 @@
 # Mail requirements and evidence
 
+The requirements below retain the evidence recorded at `0bdd9191`. Personal CM has since received `3e4d8481`. See the [installed checkpoint and open verification](verification/latest-increment.md#installed-checkpoint-3e4d8481).
+
 Evidence baseline, 2026-12-03. Mail `0bdd91912aa6cc43fcd945b6378a4536a75bdd34`. Carry open rows forward alongside new work. When a later instruction changes a row, record the old and new intent, date and exact affected scope. A completed change, review or installation closes only the specific outcome its evidence demonstrates.
 
 Private evidence identifiers below are relative to the Mail custody directory. For the baseline APK, `delivery/` denotes `accepted-build-delivery/integrated-0bdd91912aa6/`.

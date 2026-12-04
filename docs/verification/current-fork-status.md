@@ -1,5 +1,7 @@
 # Current fork status
 
+Personal CM has `3e4d8481` installed as of 2026-12-04. The sections below are historical snapshots. The current signed artifact, preservation evidence and open verification are recorded in the [installed checkpoint](latest-increment.md#installed-checkpoint-3e4d8481).
+
 ## C197 source, build and installed revisions
 
 | Revision | Verified result |

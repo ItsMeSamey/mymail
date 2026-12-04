@@ -1,5 +1,19 @@
 # Current verification increment
 
+## Installed checkpoint 3e4d8481
+
+As of 2026-12-04, personal CM has published Mail `3e4d84810e511c00b8f714f210b016bc3bac1801` installed with SmallThingz UI `cbafb22be7ea37ac2d81f6ab1d181abdd85a8b51` and AAR SHA-256 `ae16bf219db5132ecc89b748f8f35ce6ddbb2e3521fb2f6901f2cd0e44bb235c`. CM installed the signed arm64 APK for `app.smallthings.email.debug`, version 0.1.0 (4), by ordinary in-place replacement. Its SHA-256 is `408f3f4ec43f5ef92a622767569c7ff09b5f10b404bd93d28f2fcc3e33d04649` (8,754,890 bytes). Both optimized arm64 and universal outputs passed packaging checks.
+
+UID `10842`, first-install time, app-root ownership and inodes, package grants, notification mode, MCP policy and preference-store fingerprint matched before and after installation. All 15 recorded aggregates matched across accounts, mail stores, folders, messages and parts, flags, drafts, pending work and MCP connections. The operator closed its runs without launching personal Mail. Private custody receipts are `accepted-build-delivery/integrated-3e4d84810e51/{build-handoff.json,cm-sign-receipt.json,cm-in-place-update.json,cm-operator-closure.json}`.
+
+The preceding published settings increment passed 52 distinct host cases. The focused retail editor correction reproduced both stock failures and passed 14 candidate controls. Physical settings Back, IME, TalkBack and whole-app acceptance remain open. The separate portable native UI source retains catalogs for 53 packaged locales. Its minified Mail consumer and physical route verification remain open.
+
+The private compact reader pipeline passed corrected unit-source compilation. Its eleven-class test invocation then failed at the resumed-reader spinner check (`ReaderDelayedLoadingTest.kt:5955`) and subsequently reported `ENOSPC` and Java heap exhaustion, with no fresh JUnit XML. It has no runtime or performance qualification. Private custody tracks these separately in `adversarial-dec03/sole-builder-queue.md`.
+
+The isolated CM floating-window reader check stopped before input because it could not establish trusted presentation. RD yielded to Vesper's active lease before installing or dispatching selectors. The reader error and Undo actions remain unrun in these attempts. The original error selector covers dialog visibility and Back dismissal only. Actual Retry interaction, completed Undo and touch-to-visible-glyph timing still need physical evidence. Private receipts are `r31-floating-functional/v3/operator/error-closure.json` and `r31-physical-1f1ae0a0/rd-functional-admission-52518.json`.
+
+Earlier sections below retain the outcomes and installation identities recorded at each checkpoint.
+
 ## C197 reader source and verification
 
 The isolated benchmark pair at `d839cd1e` used Native UI `eb6f30a5` and passed its one-test startup guard. The plain-text open–Back–reopen route then failed in Android’s `FrameLayout.layoutChildren` after Back. The first verified body took 1,060.628 ms from touch-up dispatch start, and 9 of 82 frames missed their deadlines. The failure ended the run before a three-open aggregate or the HTML route. [Benchmark evidence](c196-reader/README.md#successful-runner-startup-and-failed-reader-replay)
