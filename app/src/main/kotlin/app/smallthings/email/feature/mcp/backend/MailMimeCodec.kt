@@ -977,7 +977,7 @@ class MailMimeCodec(
         if (offset < 0 || length < 0 || offset > value.length || length > value.length - offset) fail("invalid_draft_metadata")
     }
     private fun boundary(): String = BoundaryGenerator.getInstance().generateBoundary()
-    private fun ByteArray.hex(): String = joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    private fun ByteArray.hex(): String = toHexString()
     private fun DataOutputStream.framed(value: String) = framed(value.toByteArray(Charsets.UTF_8))
     private fun DataOutputStream.framed(value: ByteArray) { writeInt(value.size); write(value) }
     private fun fail(code: String): Nothing = throw MailBackendException(code)

@@ -1014,7 +1014,7 @@ class LegacyMailBackend(
             digest.update(ByteBuffer.allocate(4).putInt(bytes?.size ?: -1).array())
             if (bytes != null) digest.update(bytes)
         }
-        return digest.digest().joinToString("") { "%02x".format(it) }
+        return digest.digest().toHexString()
     }
 
     private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")
