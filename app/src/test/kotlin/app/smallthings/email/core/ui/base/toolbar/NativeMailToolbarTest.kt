@@ -68,7 +68,7 @@ import app.smallthings.email.feature.navigation.drawer.dropdown.ui.DrawerViewMod
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
-import smallthingz.ui.components.NativeTopBarAction
+import org.smallthingz.ui.ToolbarIconAction
 import smallthingz.ui.text.view.ParagraphView
 import org.smallthingz.ui.NativeSemanticPalette
 import org.smallthingz.ui.NativeSurfaceMaterial
@@ -175,7 +175,7 @@ class NativeMailToolbarTest {
             drawer.selectAccount(second.id)
             drawer.unlock()
             repeat(4) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)) }
-            val account = (toolbar.navigationAnchor as NativeTopBarAction).accessibilityAction
+            val account = toolbar.accountAccessibilityAnchor
             val folder = toolbar.folderAnchor
             fun node(v: View) = AccessibilityNodeInfoCompat.wrap(v.createAccessibilityNodeInfo())
             fun checkMenu(v: View, expanded: Boolean) {
@@ -441,9 +441,9 @@ class NativeMailToolbarTest {
                 View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.AT_MOST))
             toolbar.layout(0, 0, width, toolbar.measuredHeight)
         }
-        fun direct() = descendants(toolbar).filterIsInstance<NativeTopBarAction>().singleOrNull { it.id == R.id.delete && it.isShown }
+        fun direct() = descendants(toolbar).filterIsInstance<ToolbarIconAction>().singleOrNull { it.id == R.id.delete && it.isShown }
         resize(320)
-        val previous = requireNotNull(direct()).accessibilityAction
+        val previous = requireNotNull(direct())
         resize(168)
         assertNull(direct())
         previous.performClick()
@@ -472,7 +472,7 @@ class NativeMailToolbarTest {
         assertFalse(toolbar.isOverflowMenuShowing())
         assertSame(item, model.findItem(R.id.delete))
         controller.windowFocusChanged(true)
-        assertTrue(requireNotNull(direct()).accessibilityAction.performClick())
+        assertTrue(requireNotNull(direct()).performClick())
         assertEquals(2, dispatched.size)
         assertSame(item, dispatched.last())
     }
@@ -585,17 +585,17 @@ class NativeMailToolbarTest {
             activity.menuInflater.inflate(resource, model)
             toolbar.bindMenu(model)
             drain()
-            val promoted = descendants(toolbar).filterIsInstance<NativeTopBarAction>().single { it.id == command && it.isShown }
-            val actions = ReflectionHelpers.getField<NativeTopBarAction>(toolbar, "overflow")
+            val promoted = descendants(toolbar).filterIsInstance<ToolbarIconAction>().single { it.id == command && it.isShown }
+            val actions = ReflectionHelpers.getField<ToolbarIconAction>(toolbar, "overflow")
             val row = promoted.parent as ViewGroup
             assertSame(row, actions.parent)
             assertEquals(row.indexOfChild(promoted) - 1, row.indexOfChild(actions))
-            assertEquals(activity.getString(actionsLabel), actions.accessibilityAction.createAccessibilityNodeInfo().contentDescription.toString())
+            assertEquals(activity.getString(actionsLabel), actions.createAccessibilityNodeInfo().contentDescription.toString())
             var clicks = 0
             model.findItem(command).setOnMenuItemClickListener { clicks++; true }
-            promoted.accessibilityAction.performClick()
+            promoted.performClick()
             assertEquals(1, clicks)
-            actions.accessibilityAction.performClick()
+            actions.performClick()
             val menu = ReflectionHelpers.getField<NativeMailMenu>(toolbar, "popup")
             val pane = ReflectionHelpers.getField<View>(menu, "popup")
             val labels = descendants(pane).filterIsInstance<ParagraphView>().map { it.getText().toString() }.toList()
@@ -673,12 +673,14 @@ class NativeMailToolbarTest {
             toolbar.setNavigationOnClickListener { }
             toolbar.layoutDirection = direction
             drain()
-            val action = descendants(toolbar).filterIsInstance<NativeTopBarAction>().single { it.isShown }
+            val action = descendants(toolbar).filterIsInstance<ToolbarIconAction>().single { it.isShown }
+            action.clearFocus()
             val bitmap = android.graphics.Bitmap.createBitmap(72, 80, android.graphics.Bitmap.Config.ARGB_8888)
             try {
                 val canvas = android.graphics.Canvas(bitmap)
+                canvas.translate(bounds.exactCenterX() - action.width / 2f, bounds.exactCenterY() - action.height / 2f)
                 val saves = canvas.saveCount
-                checkNotNull(action.iconPainter).invoke(canvas, bounds, android.graphics.Color.BLACK)
+                action.draw(canvas)
                 assertEquals("Glyph rendering must restore the caller canvas", saves, canvas.saveCount)
                 val ink = android.graphics.Rect()
                 for (y in 0 until bitmap.height) for (x in 0 until bitmap.width) {
@@ -712,8 +714,8 @@ class NativeMailToolbarTest {
             }
         })
         drain()
-        val nativeAction = descendants(toolbar).filterIsInstance<NativeTopBarAction>()
-            .first { it.id == 42 && it.isShown }.accessibilityAction
+        val nativeAction = descendants(toolbar).filterIsInstance<ToolbarIconAction>()
+            .first { it.id == 42 && it.isShown }
         assertTrue(toolbar.hasWindowFocus())
         assertTrue(nativeAction.performClick())
         assertEquals(1, callbacks)
@@ -750,16 +752,24 @@ class NativeMailToolbarTest {
         }
         addCommand(id, "Mark unread")
         drain()
-        val action = descendants(toolbar).filterIsInstance<NativeTopBarAction>().single { it.id == id && it.isShown }
+        fun presentedAction() = descendants(toolbar).filterIsInstance<ToolbarIconAction>()
+            .single { it.id == id && it.isShown }
+        var action = presentedAction()
         fun bounds() = Rect(0, 0, action.width, action.height).also { toolbar.offsetDescendantRectToMyCoords(action, it) }
         var downTime = 0L
         fun touch(phase: Int) {
             val now = SystemClock.uptimeMillis()
-            if (phase == MotionEvent.ACTION_DOWN) downTime = now
+            if (phase == MotionEvent.ACTION_DOWN) {
+                action = presentedAction()
+                downTime = now
+            }
             val rect = bounds()
             assertTrue(!rect.isEmpty)
             val event = MotionEvent.obtain(downTime, now, phase, rect.exactCenterX(), rect.exactCenterY(), 0)
             try { toolbar.dispatchTouchEvent(event) } finally { event.recycle() }
+            // Framework View activation queues performClick after release. Leave preparation
+            // pending through DOWN and UP, then drain the active Looper before asserting delivery.
+            if (phase == MotionEvent.ACTION_UP) shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
         }
         fun tap() { touch(MotionEvent.ACTION_DOWN); touch(MotionEvent.ACTION_UP) }
 
@@ -902,15 +912,15 @@ class NativeMailToolbarTest {
         drain()
         val description = toolbar.collapseContentDescription ?: activity.getString(
             androidx.appcompat.R.string.abc_action_bar_up_description)
-        val back = descendants(toolbar).filterIsInstance<NativeTopBarAction>()
+        val back = descendants(toolbar).filterIsInstance<ToolbarIconAction>()
             .first { action ->
                 if (!action.isShown) false else {
                     // Native actions merge their semantic child's label into the node.
-                    val node = action.accessibilityAction.createAccessibilityNodeInfo()
+                    val node = action.createAccessibilityNodeInfo()
                     try { node?.contentDescription?.toString() == description.toString() }
                     finally { node?.recycle() }
                 }
-            }.accessibilityAction
+            }
         assertTrue(back.isEnabled)
         assertTrue(back.performClick())
         assertEquals(1, collapses)

@@ -128,7 +128,7 @@
     },
     "kotlin/org/smallthingz/ui/ToolbarIconAction.kt": {
       "source": "platform/android/ToolbarIconAction.kt",
-      "sha256": "19d3bdabf9d87033b49bbee5bd7dde6666da5215577caf16fd96ad17a96b6c2a"
+      "sha256": "cb7ac733a8a152dbed45ae7ebc7768c4437263a94d1c04f3b4a1eb0752362d94"
     },
     "kotlin/org/smallthingz/ui/CircularProgressView.kt": {
       "source": "platform/android/CircularProgressView.kt",
@@ -180,7 +180,7 @@
     "native/android-runtime/generate.py": "c21319a7d5f5af3a019332b8462e099eb52c2de2899d388795f75255d13a5b7a",
     "native/android-runtime/package.gradle": "a9d80d678c53a8cd21355cf5af257d780a9b9f32a62b7ecbdfd5a78513e57173",
     "native/android-runtime/packaged.py": "a191b8d928617d9c38fcd171650fdb1ba1974d40c5e91898ddd080a500939b93",
-    "native/android-runtime/source.json": "159838e1e114f5a67ed3056dda43c45e38f2e42d0d96346738ac353b37f1fc24",
+    "native/android-runtime/source.json": "bc5681b5021c14a9a82417679845d97e3dcb0eff444f461671726a29c11377a6",
     "native/android-runtime/ui_source.py": "4de200cc556746081ebe3cbea5884ec57c8d545fd58a30f922684663cffc8ca7",
     "native/mail-backend/Cargo.toml": "bb161f4d39e49b33d7189571439c47178a06f3184e81a396f20048f60902d28c",
     "native/mail-backend/android/imap_jni.c": "740b48786ca313ab609fb4f434bf24f52ef6829134d15e20084e0bb67bcd8593",

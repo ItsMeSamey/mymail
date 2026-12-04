@@ -3,7 +3,6 @@ package app.smallthings.email.legacy.ui.base.toolbar
 import android.content.Context
 import android.content.res.Configuration
 import android.content.res.ColorStateList
-import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.os.Parcelable
 import android.text.TextUtils
@@ -30,13 +29,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import app.smallthings.email.android.R
+import app.smallthings.email.core.ui.theme.api.NativeToolbarBackAction
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import org.smallthingz.ui.NativeRichTextView
 import org.smallthingz.ui.NativeSurfaceMaterial
+import org.smallthingz.ui.ToolbarIconAction
 import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeMaterialButtonView
-import smallthingz.ui.components.NativeTopBarAction
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -61,14 +61,22 @@ class NativeMailToolbar @JvmOverloads constructor(
     attrs: AttributeSet? = null,
     defStyleAttr: Int = androidx.appcompat.R.attr.toolbarStyle,
 ) : Toolbar(context, attrs, defStyleAttr), AutoCloseable {
+    private data class NavigationPresentation(
+        val icon: Drawable?,
+        val avatar: View?,
+        val description: String?,
+        val listener: OnClickListener?,
+    )
+
     private var content: LinearLayout? = null
     private var navigationListener: OnClickListener? = null
+    private var navigationPresentation: NavigationPresentation? = null
     private var menuModel: Menu? = null
     private var popup: NativeMailMenu? = null
     private var lifecycle: Lifecycle? = null
     private var closed = false
     private var queued = false
-    private var ui = context.reverbUiEnvironment()
+    private val density get() = resources.displayMetrics.density
     private var customTitle: CharSequence? = null
     private var customSubtitle: CharSequence? = null
     private var hasCustomHeading = false
@@ -76,6 +84,8 @@ class NativeMailToolbar @JvmOverloads constructor(
     private var activeSearch: NativeSearchView? = null
     private var expandedSearchSurface: View? = null
     private var measuredExpandedOwner: View? = null
+    private var expandedBackOwner: MenuItem? = null
+    private var overflowCommand = View.NO_ID
     private val buttons = linkedMapOf<Int, MenuAction>()
     private val textButtons = linkedMapOf<Int, NativeMaterialButtonView>()
     private val textTargets = linkedMapOf<Int, NativeButtonTouchTarget>()
@@ -113,7 +123,7 @@ class NativeMailToolbar @JvmOverloads constructor(
             ContextCompat.getDrawable(context, value.resourceId) else null
     }
     internal val navigationAnchor: View get() = navigation
-    internal val accountAccessibilityAnchor: View get() = navigation.accessibilityAction
+    internal val accountAccessibilityAnchor: View get() = navigation
     internal val folderAnchor: View get() = headingHost
     private var folderClick: (() -> Unit)? = null
 
@@ -144,16 +154,17 @@ class NativeMailToolbar @JvmOverloads constructor(
     private val overflow = action()
     private val actions = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
     private val actionsHost = FrameLayout(context).apply { addView(actions) }
-    private val expandedBack = action()
+    private val expandedBack = NativeToolbarBackAction(context)
+    private val defaultCollapseGlyph = expandedBack.drawable
     private val backdrop = MailToolbarBackdrop(this) { ink, muted ->
         publishHeadingInk(ink)
         titleLabel.setTextColor(ink)
         subtitleLabel.setTextColor(muted)
         folderChevron.imageTintList = ColorStateList.valueOf(ink)
-        navigation.visual.invalidate()
-        overflow.visual.invalidate()
-        expandedBack.visual.invalidate()
-        buttons.values.forEach { it.visual.invalidate() }
+        navigation.bindInk(ink)
+        overflow.bindInk(ink)
+        expandedBack.bindInk(ink)
+        buttons.values.forEach { it.bindInk(ink) }
     }
     private val refresh = Runnable {
         queued = false
@@ -201,12 +212,13 @@ class NativeMailToolbar @JvmOverloads constructor(
         rebindEnvironment()
     }
 
-    private fun toolbarStyle() = ui.appearance.toolbars.copy(centeredHeightDp = run {
+    private fun toolbarHeightPx(): Int {
         val value = TypedValue()
-        if (context.theme.resolveAttribute(androidx.appcompat.R.attr.actionBarSize, value, true))
-            TypedValue.complexToDimension(value.data, resources.displayMetrics) / ui.textDensity.density
-        else 64f
-    })
+        val height = if (context.theme.resolveAttribute(androidx.appcompat.R.attr.actionBarSize, value, true)) {
+            TypedValue.complexToDimension(value.data, resources.displayMetrics)
+        } else 64f * resources.displayMetrics.density
+        return height.roundToInt()
+    }
 
     private fun label(appearance: Int) = NativeRichTextView(context).apply {
         setTextAppearance(appearance)
@@ -229,9 +241,7 @@ class NativeMailToolbar @JvmOverloads constructor(
         }
     }
 
-    private fun action() = NativeTopBarAction(context, ui.textDensity.density, { this }, "",
-        selectionWrapper = true, sharedSurface = true, rolePresent = true, initialTint = ui.colors.ink,
-        actionStyle = ui.appearance.toolbars.action)
+    private fun action() = ToolbarIconAction(context, null, "", androidx.appcompat.R.attr.isLightTheme)
 
     private fun publishHeadingInk(ink: Int) {
         (callerHeading as? ToolbarHeadingInk)?.setToolbarHeadingInk(ink)
@@ -275,6 +285,7 @@ class NativeMailToolbar @JvmOverloads constructor(
     fun bindMenu(menu: Menu) {
         if (closed) return
         if (menuModel !== menu) {
+            overflow.cancelInput()
             (menuModel as? MenuBuilder)?.removeMenuPresenter(menuObserver)
             hideOverflowMenu()
             menuModel = menu
@@ -324,10 +335,8 @@ class NativeMailToolbar @JvmOverloads constructor(
         }
     }
 
-    private inner class MenuAction : NativeTopBarAction(
-        this@NativeMailToolbar.context, ui.textDensity.density, { this@NativeMailToolbar }, "",
-        selectionWrapper = true, sharedSurface = true, rolePresent = true, initialTint = ui.colors.ink,
-        actionStyle = ui.appearance.toolbars.action,
+    private inner class MenuAction : ToolbarIconAction(
+        this@NativeMailToolbar.context, null, "", androidx.appcompat.R.attr.isLightTheme,
     ) {
         private var owner: MenuItem? = null
         private var ownerMenu: Menu? = null
@@ -341,7 +350,7 @@ class NativeMailToolbar @JvmOverloads constructor(
             owner = item
             ownerMenu = menuModel
             rendered = RenderedCommand(item, presentedActionOrder)
-            bindAction(ui.textDensity.density, item.isEnabled, ui.colors.ink, ui.colors.ink) {
+            bindAction(item.isEnabled) {
                 val model = menuModel
                 if (admitted() && model != null && model === ownerMenu && model.findItem(item.itemId) === item &&
                     matchesPresentation(model, item)
@@ -371,33 +380,12 @@ class NativeMailToolbar @JvmOverloads constructor(
         }
     }
 
-    private fun glyph(button: NativeTopBarAction, drawable: Drawable?, activeAccountIcon: Boolean = false) {
-        val glyph = drawable?.let { it.constantState?.newDrawable()?.mutate() ?: it.mutate() }
-        var appliedTint = backdrop.ink
-        glyph?.setTint(appliedTint)
-        button.iconPainter = if (glyph == null) null else { canvas, bounds, sampledTint ->
-            // Home selects an account immediately. Its icon should paint at full toolbar contrast
-            // even when navigation was initially bound before AppCompat supplied its listener.
-            val tint = if (activeAccountIcon) backdrop.ink else
-                (backdrop.ink and 0x00ffffff) or (Color.alpha(sampledTint) shl 24)
-            // DrawerArrowDrawable expects a local origin; the native action supplies an inset glyph rectangle.
-            glyph.layoutDirection = button.visual.layoutDirection
-            glyph.setBounds(0, 0, bounds.width(), bounds.height())
-            if (appliedTint != tint) { appliedTint = tint; glyph.setTint(tint) }
-            val save = canvas.save()
-            try {
-                canvas.translate(bounds.left.toFloat(), bounds.top.toFloat())
-                glyph.draw(canvas)
-            } finally {
-                canvas.restoreToCount(save)
-            }
-        }
-    }
-
-    private fun describe(button: NativeTopBarAction, description: CharSequence?) {
+    private fun describe(button: ToolbarIconAction, description: CharSequence?) {
         val text = description?.toString().orEmpty()
-        button.setDescription(text)
-        TooltipCompat.setTooltipText(button.accessibilityAction, text)
+        if (button.contentDescription != text) {
+            button.contentDescription = text
+            TooltipCompat.setTooltipText(button, text)
+        }
     }
 
     private fun refreshMenu() {
@@ -436,6 +424,7 @@ class NativeMailToolbar @JvmOverloads constructor(
             }
         }
         val desired = mutableListOf<View>()
+        val textUi by lazy(LazyThreadSafetyMode.NONE) { context.reverbUiEnvironment() }
         for (item in allocated) {
             val actionView = item.actionView
             if (actionView is NativeSearchView && !item.isActionViewExpanded) {
@@ -452,6 +441,7 @@ class NativeMailToolbar @JvmOverloads constructor(
                     }
                 } else desired += surface
             } else if (!item.isActionViewExpanded && actionView == null && item.icon == null) {
+                val ui = textUi
                 val button = textButtons.getOrPut(item.itemId) {
                     NativeMaterialButtonView(context, ui.appearance.buttons.neutralText,
                         ui.textDensity, ui.fontResolver, onClick = {})
@@ -468,10 +458,10 @@ class NativeMailToolbar @JvmOverloads constructor(
             } else if (!item.isActionViewExpanded && actionView == null) {
                 val button = buttons.getOrPut(item.itemId) { MenuAction() }
                 button.id = item.itemId
-                button.bindStyle(ui.appearance.toolbars.action)
-                glyph(button, item.icon)
+                button.bindGlyph(item.icon)
+                button.bindInk(backdrop.ink)
                 describe(button, MenuItemCompat.getContentDescription(item) ?: item.title)
-                button.accessibilityAction.isSelected = item.isChecked
+                button.isSelected = item.isChecked
                 button.bindOwner(item)
                 desired += button
             }
@@ -495,6 +485,10 @@ class NativeMailToolbar @JvmOverloads constructor(
             model.findItem(R.id.select_all) != null -> R.id.select_all
             else -> View.NO_ID
         }
+        if (overflowCommand != trailingCommand) {
+            overflow.cancelInput()
+            overflowCommand = trailingCommand
+        }
         val description = when (trailingCommand) {
             R.id.home_settings -> R.string.mailbox_actions_title
             R.id.select_all -> R.string.selected_message_actions_title
@@ -505,11 +499,11 @@ class NativeMailToolbar @JvmOverloads constructor(
         } else {
             ContextCompat.getDrawable(context, R.drawable.ic_filter_list)
         }
-        overflow.bindStyle(ui.appearance.toolbars.action)
-        glyph(overflow, icon)
+        overflow.bindGlyph(icon)
+        overflow.bindInk(backdrop.ink)
         describe(overflow, context.getString(description))
         overflow.visibility = if (visible) View.VISIBLE else View.GONE
-        overflow.bindAction(ui.textDensity.density, visible, ui.colors.ink, ui.colors.ink) { showOverflowMenu() }
+        overflow.bindAction(visible) { if (menuModel === model) showOverflowMenu() }
         if (visible) {
             // Settings and Select All share the list's trailing command position.
             val index = desired.indexOfFirst { trailingCommand != View.NO_ID && it.id == trailingCommand }
@@ -572,7 +566,7 @@ class NativeMailToolbar @JvmOverloads constructor(
         headingHost.isClickable = folderSelector
         headingHost.isFocusable = folderSelector
         headingHost.foreground = if (folderSelector) headingFeedback else null
-        headingHost.minimumHeight = if (folderSelector) (48f * ui.textDensity.density).roundToInt() else 0
+        headingHost.minimumHeight = if (folderSelector) (48f * density).roundToInt() else 0
         headingHost.importantForAccessibility = if (folderSelector) View.IMPORTANT_FOR_ACCESSIBILITY_YES else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         heading.importantForAccessibility = if (folderSelector) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         headingHost.contentDescription = if (folderSelector) {
@@ -588,27 +582,35 @@ class NativeMailToolbar @JvmOverloads constructor(
 
     private fun bindNavigation() {
         if (content == null) return
-        val activeAccountIcon = folderClick != null && navigationAvatar == null &&
-            navigationIcon != null && navigationListener != null
-        val actionStyle = ui.appearance.toolbars.action
-        navigation.bindStyle(if (activeAccountIcon) actionStyle.copy(glyphDp = 32f) else actionStyle)
-        navigation.visibility = if (navigationIcon == null) View.GONE else View.VISIBLE
-        glyph(navigation, navigationIcon.takeIf { navigationAvatar == null }, activeAccountIcon)
-        describe(navigation, navigationContentDescription)
-        navigation.bindAction(ui.textDensity.density, navigationIcon != null && navigationListener != null,
-            ui.colors.ink, ui.colors.ink) {
-            if (admitted()) navigationListener?.onClick(navigation)
+        val next = NavigationPresentation(navigationIcon, navigationAvatar, navigationContentDescription?.toString(), navigationListener)
+        val previous = navigationPresentation
+        val presentation = if (previous != null && previous.icon === next.icon && previous.avatar === next.avatar &&
+            previous.description == next.description && previous.listener === next.listener
+        ) {
+            previous
+        } else {
+            navigation.cancelInput()
+            navigationPresentation = next
+            next
+        }
+        val shown = presentation.icon != null || presentation.avatar != null
+        val accountGlyph = folderClick != null && presentation.avatar == null && presentation.listener != null
+        navigation.visibility = if (shown) View.VISIBLE else View.GONE
+        navigation.bindGlyph(presentation.icon.takeIf { presentation.avatar == null }, if (accountGlyph) 32f else null)
+        navigation.bindInk(backdrop.ink)
+        describe(navigation, presentation.description)
+        navigation.bindAction(shown && presentation.listener != null) {
+            if (admitted() && navigationPresentation === presentation) presentation.listener?.onClick(navigation)
         }
     }
 
     fun rebindEnvironment() {
         if (closed || content == null) return
-        ui = context.reverbUiEnvironment()
-        content?.minimumHeight = (toolbarStyle().centeredHeightDp * ui.textDensity.density).roundToInt()
-        content?.setPaddingRelative((4 * ui.textDensity.density).roundToInt(), 0,
-            (4 * ui.textDensity.density).roundToInt(), 0)
-        heading.setPaddingRelative((8 * ui.textDensity.density).roundToInt(),
-            (8 * ui.textDensity.density).roundToInt(), 0, (8 * ui.textDensity.density).roundToInt())
+        content?.minimumHeight = toolbarHeightPx()
+        val side = (4 * density).roundToInt()
+        val headingInset = (8 * density).roundToInt()
+        content?.setPaddingRelative(side, 0, side, 0)
+        heading.setPaddingRelative(headingInset, headingInset, 0, headingInset)
         backdrop.bind()
         bindHeadingTypography(titleLabel, R.style.TextAppearance_Email_TitleLarge)
         bindHeadingTypography(subtitleLabel, R.style.TextAppearance_Email_TitleMedium)
@@ -710,9 +712,9 @@ class NativeMailToolbar @JvmOverloads constructor(
         val priority = callerHeading as? ToolbarHeadingSpace
         val compactId = if (priority != null && MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
             // Reserve the existing navigation, optional inline action, and overflow slots.
-            val slots = if (navigationIcon != null) 3 else 2
-            val slotWidth = (ui.appearance.toolbars.action.sizeDp * ui.textDensity.density).roundToInt()
-            val headingWidth = (priority.preferredHeadingWidthDp * ui.textDensity.density).roundToInt()
+            val slots = if (navigationIcon != null || navigationAvatar != null) 3 else 2
+            val slotWidth = (48f * density).roundToInt()
+            val headingWidth = (priority.preferredHeadingWidthDp * density).roundToInt()
             if (innerWidth - native.paddingLeft - native.paddingRight < headingWidth + slots * slotWidth)
                 priority.collapsibleActionId else View.NO_ID
         } else View.NO_ID
@@ -741,10 +743,14 @@ class NativeMailToolbar @JvmOverloads constructor(
         }
         if (expanded != null && expanded.parent === this && item != null) {
             if (expandedBack.parent == null) super.addView(expandedBack)
-            expandedBack.bindStyle(ui.appearance.toolbars.action)
-            glyph(expandedBack, collapseIcon ?: ContextCompat.getDrawable(context, androidx.appcompat.R.drawable.abc_ic_ab_back_material))
+            if (expandedBackOwner !== item) {
+                expandedBack.cancelInput()
+                expandedBackOwner = item
+            }
+            expandedBack.bindGlyph(collapseIcon ?: defaultCollapseGlyph)
+            expandedBack.bindInk(backdrop.ink)
             describe(expandedBack, collapseContentDescription ?: context.getString(androidx.appcompat.R.string.abc_action_bar_up_description))
-            expandedBack.bindAction(ui.textDensity.density, true, ui.colors.ink, ui.colors.ink) {
+            expandedBack.bind {
                 if (admitted() && expandedItem() === item) item.collapseActionView()
             }
             expandedBack.measure(MeasureSpec.makeMeasureSpec(innerWidth, MeasureSpec.AT_MOST), heightMeasureSpec)
@@ -754,6 +760,7 @@ class NativeMailToolbar @JvmOverloads constructor(
                 expandedBack.measuredHeight)) + paddingTop + paddingBottom, heightMeasureSpec))
         } else {
             if (expandedBack.parent === this) super.removeView(expandedBack)
+            expandedBackOwner = null
             native.measure(MeasureSpec.makeMeasureSpec((width - paddingLeft - paddingRight).coerceAtLeast(0), MeasureSpec.EXACTLY),
                 getChildMeasureSpec(heightMeasureSpec, paddingTop + paddingBottom, LayoutParams.WRAP_CONTENT))
             setMeasuredDimension(resolveSize(width, widthMeasureSpec),
@@ -849,7 +856,10 @@ class NativeMailToolbar @JvmOverloads constructor(
         }
         textButtons.values.forEach { it.close() }
         textButtons.clear()
+        navigation.setOnClickListener(null)
         navigationListener = null
+        navigationPresentation = null
+        expandedBackOwner = null
         menuModel = null
     }
 }
