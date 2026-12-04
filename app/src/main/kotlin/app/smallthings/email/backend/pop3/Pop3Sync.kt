@@ -15,7 +15,6 @@ import app.smallthings.email.legacy.mail.store.pop3.Pop3Store
 import java.lang.Exception
 import java.util.ArrayList
 import java.util.Date
-import java.util.HashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
 import app.smallthings.email.core.common.exception.MessagingException
@@ -100,8 +99,8 @@ internal class Pop3Sync(
                 visibleLimit = syncConfig.defaultVisibleLimit
             }
 
-            val remoteMessages: MutableList<Pop3Message?> = ArrayList<Pop3Message?>()
-            val remoteUidMap: MutableMap<String?, Pop3Message?> = HashMap<String?, Pop3Message?>()
+            val remoteMessages = ArrayList<Pop3Message>()
+            val remoteUids = HashSet<String?>()
 
             Log.v(TAG, "SYNC: Remote message count for folder %s is %d", folder, remoteMessageCount)
 
@@ -127,6 +126,7 @@ internal class Pop3Sync(
                 val remoteMessageArray = remoteFolder.getMessages(remoteStart, remoteMessageCount, null)
 
                 val messageCount = remoteMessageArray.size
+                if (syncConfig.earliestPollDate == null) remoteMessages.ensureCapacity(messageCount)
 
                 for (thisMess in remoteMessageArray) {
                     headerProgress.incrementAndGet()
@@ -138,16 +138,16 @@ internal class Pop3Sync(
 
                     if (localMessages.isWithinDateWindow(thisMess.uid)) {
                         remoteMessages.add(thisMess)
-                        remoteUidMap[thisMess.uid] = thisMess
+                        remoteUids.add(thisMess.uid)
                     }
                 }
 
-                Log.v(TAG, "SYNC: Got %d messages for folder %s", remoteUidMap.size, folder)
+                Log.v(TAG, "SYNC: Got %d messages for folder %s", remoteUids.size, folder)
 
                 listener.syncHeadersFinished(
                     folderServerId = folder,
                     totalMessagesInMailbox = headerProgress.get(),
-                    numNewMessages = remoteUidMap.size,
+                    numNewMessages = remoteUids.size,
                 )
             } else if (remoteMessageCount < 0) {
                 throw Exception("Message count $remoteMessageCount for folder $folder")
@@ -160,7 +160,7 @@ internal class Pop3Sync(
             if (syncConfig.syncRemoteDeletions) {
                 val destroyMessageUids: MutableList<String> = ArrayList<String>()
                 for (localMessageUid in localMessages.serverIds) {
-                    if (remoteUidMap[localMessageUid] == null) {
+                    if (localMessageUid !in remoteUids) {
                         destroyMessageUids.add(localMessageUid)
                     }
                 }
@@ -260,7 +260,7 @@ internal class Pop3Sync(
         syncConfig: SyncConfig,
         remoteFolder: Pop3Folder,
         backendFolder: BackendFolder,
-        inputMessages: MutableList<Pop3Message?>,
+        inputMessages: List<Pop3Message>,
         listener: SyncListener,
     ): Int {
         val earliestDate = syncConfig.earliestPollDate
@@ -275,9 +275,7 @@ internal class Pop3Sync(
         var unsyncedMessages: MutableList<Pop3Message> = ArrayList<Pop3Message>()
         val newMessages = AtomicInteger(0)
 
-        val messages: MutableList<Pop3Message> = ArrayList<Pop3Message>(inputMessages)
-
-        for (message in messages) {
+        for (message in inputMessages) {
             evaluateMessageForDownload(message, folder, backendFolder, unsyncedMessages, syncFlagMessages, listener)
         }
 
@@ -287,7 +285,6 @@ internal class Pop3Sync(
 
         Log.d(TAG, "SYNC: Have %d unsynced messages", unsyncedMessages.size)
 
-        messages.clear()
         val largeMessages: MutableList<Pop3Message> = ArrayList<Pop3Message>()
         val smallMessages: MutableList<Pop3Message> = ArrayList<Pop3Message>()
         if (!unsyncedMessages.isEmpty()) {

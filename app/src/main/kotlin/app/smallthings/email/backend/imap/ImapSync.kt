@@ -116,8 +116,8 @@ internal class ImapSync(
                 visibleLimit = syncConfig.defaultVisibleLimit
             }
 
-            val remoteMessages = mutableListOf<ImapMessage>()
-            val remoteUidMap = mutableMapOf<String, ImapMessage>()
+            val remoteMessages = ArrayList<ImapMessage>()
+            val remoteUids = HashSet<String>()
 
             Log.v(TAG, "SYNC: Remote message count for folder %s is %d", folder, remoteMessageCount)
 
@@ -151,6 +151,7 @@ internal class ImapSync(
                 )
 
                 val messageCount = remoteMessageArray.size
+                if (syncConfig.earliestPollDate == null) remoteMessages.ensureCapacity(messageCount)
 
                 for (thisMess in remoteMessageArray) {
                     headerProgress.incrementAndGet()
@@ -167,16 +168,16 @@ internal class ImapSync(
 
                     if (localMessages.isWithinDateWindow(thisMess.uid)) {
                         remoteMessages.add(thisMess)
-                        remoteUidMap[thisMess.uid] = thisMess
+                        remoteUids.add(thisMess.uid)
                     }
                 }
 
-                Log.v(TAG, "SYNC: Got %d messages for folder %s", remoteUidMap.size, folder)
+                Log.v(TAG, "SYNC: Got %d messages for folder %s", remoteUids.size, folder)
 
                 listener.syncHeadersFinished(
                     folderServerId = folder,
                     totalMessagesInMailbox = headerProgress.get(),
-                    numNewMessages = remoteUidMap.size,
+                    numNewMessages = remoteUids.size,
                 )
             } else if (remoteMessageCount < 0) {
                 throw Exception("Message count $remoteMessageCount for folder $folder")
@@ -189,7 +190,7 @@ internal class ImapSync(
             if (syncConfig.syncRemoteDeletions) {
                 val destroyMessageUids = mutableListOf<String>()
                 for (localMessageUid in localMessages.serverIds) {
-                    if (remoteUidMap[localMessageUid] == null) {
+                    if (localMessageUid !in remoteUids) {
                         destroyMessageUids.add(localMessageUid)
                     }
                 }
@@ -310,8 +311,7 @@ internal class ImapSync(
         var unsyncedMessages = mutableListOf<ImapMessage>()
         val downloadedMessageCount = AtomicInteger(0)
 
-        val messages = inputMessages.toMutableList()
-        for (message in messages) {
+        for (message in inputMessages) {
             evaluateMessageForDownload(
                 message,
                 backendFolder,
@@ -326,7 +326,6 @@ internal class ImapSync(
 
         Log.d(TAG, "SYNC: Have %d unsynced messages", unsyncedMessages.size)
 
-        messages.clear()
         val largeMessages = mutableListOf<ImapMessage>()
         val smallMessages = mutableListOf<ImapMessage>()
         if (unsyncedMessages.isNotEmpty()) {
