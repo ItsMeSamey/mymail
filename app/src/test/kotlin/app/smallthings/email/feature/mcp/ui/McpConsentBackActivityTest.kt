@@ -4,7 +4,9 @@ import android.app.Activity
 import android.content.Intent
 import android.view.Gravity
 import android.os.Looper
+import android.view.View
 import android.view.ViewGroup
+import android.widget.TextView
 import androidx.core.view.descendants
 import app.smallthings.email.android.R
 import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
@@ -65,8 +67,10 @@ class McpConsentBackActivityTest : LegacyUiRobolectricTest() {
                 ShadowChoreographer.setPaused(true)
                 val host = settings.get()
                 val root = host.window.decorView as ViewGroup
-                fun notice(res: Int) = root.descendants.filterIsInstance<smallthingz.ui.text.view.ParagraphView>()
-                    .any { it.isShown && it.getText().toString() == host.getString(res) }
+                fun notice(res: Int) = root.descendants.filterIsInstance<TextView>().any {
+                    it.isShown && it.accessibilityLiveRegion == View.ACCESSIBILITY_LIVE_REGION_POLITE &&
+                        it.text.toString() == host.getString(res)
+                }
                 fun retry() = root.descendants.filterIsInstance<smallthingz.ui.components.NativeMaterialButtonView>()
                     .singleOrNull { it.isShown && it.label.getText().toString() == host.getString(R.string.mcp_reload) }
                 awaitUi { entered.isCompleted && notice(R.string.mcp_loading) }
