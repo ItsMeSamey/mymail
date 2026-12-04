@@ -1,6 +1,14 @@
 # Current verification increment
 
-## Installed checkpoint 62fcf3ee
+## Installed checkpoint e3fdea6c
+
+CM installed signed ARM64 `e3fdea6c` over `62fcf3ee`. The installed SHA-256 is `6b5e5d2bacfb2851e4d540c3d1b76840ba65af671e6a811c8f0179fc3b1307a3`. The enrolled certificate, UID 10842, checked data metadata and 14 OS grant rows matched. Personal Mail remained closed and CM retained the signed 62fc APK for rollback. The receipt is `accepted-build-delivery/integrated-e3fdea6c7df0/cm-operator-closure.json`.
+
+The normal Home chooser uses the portable runtime for account and folder selections. Storage uses it for chart and legend presentation, category actions and byte reconciliation. IMAP delegates command planning to the Mail Rust crate before writing to the connection. Host checks exercised synthetic streams, mounted Home and Storage screens, a change of classification during a press, and an authenticated MCP session. An unavailable attachment provider initially produced zero. The correction restored unknown size and passed all ten tests in the affected class.
+
+Gradle generated three shared UI bridge sources and the legal notice from pinned portable source `12a652da`. Each of the four ABIs has one aggregate library. The optimized ARM64 and universal APKs measured 9,176,633 and 15,500,607 bytes, up 402,871 and 1,502,308 bytes over 62fc. All eleven JNI definitions retained executable DEX callers. Both artifacts resolved the 265 setup and 212 Storage summary strings checked across 53 locales. Source and package receipts are under `retail-composition-62fc/` and `adversarial-dec03/retail-native-62fc/`. Device UI, newsletter latency and physical IME checks have separate evidence.
+
+## Earlier checkpoint 62fcf3ee
 
 CM installed the signed ARM64 build of `62fcf3ee` over `bb3e7c21`. The installed SHA-256 is `2e718384141adbd28a60ff3cfba6e387739455f8585cb7326b3b156c23fd7b4b`. The enrolled certificate, UID 10842, checked data metadata and OS grants matched. Personal Mail remained closed, and CM retained the signed bb3e APK for rollback. The receipt is `accepted-build-delivery/integrated-62fcf3eee5b8/cm-operator-closure.json`.
 
