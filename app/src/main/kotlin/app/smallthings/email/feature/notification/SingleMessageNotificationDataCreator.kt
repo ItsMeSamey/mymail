@@ -8,6 +8,8 @@ import app.smallthings.email.core.preference.interaction.InteractionSettingsPref
 import app.smallthings.email.core.preference.notification.NOTIFICATION_PREFERENCE_MAX_MESSAGE_ACTIONS_SHOWN
 import app.smallthings.email.core.preference.notification.NotificationPreferenceManager
 import app.smallthings.email.feature.account.AccountId
+import org.smallthingz.ui.NativeMailNotification
+import org.smallthingz.ui.NativeUi
 
 internal class SingleMessageNotificationDataCreator(
     private val interactionPreferences: InteractionSettingsPreferenceManager,
@@ -29,13 +31,14 @@ internal class SingleMessageNotificationDataCreator(
         val account = accountManager.findById(accountId)
             ?: throw IllegalArgumentException("Account not found")
 
+        val plan = nativePlan(account)
         return SingleNotificationData(
             notificationId = notificationId,
             isSilent = true,
             timestamp = timestamp,
             content = content,
-            actions = createSingleNotificationActions(account),
-            wearActions = createSingleNotificationWearActions(account),
+            actions = createSingleNotificationActions(account, plan),
+            wearActions = createSingleNotificationWearActions(account, plan),
             addLockScreenNotification = addLockScreenNotification,
         )
     }
@@ -45,23 +48,41 @@ internal class SingleMessageNotificationDataCreator(
         timestamp: Long,
         silent: Boolean,
     ): SummarySingleNotificationData {
+        val plan = nativePlan(data.account)
         return SummarySingleNotificationData(
             SingleNotificationData(
                 notificationId = getNotificationId(data.account.id),
                 isSilent = silent,
                 timestamp = timestamp,
                 content = data.activeNotifications.first().content,
-                actions = createSingleNotificationActions(data.account),
-                wearActions = createSingleNotificationWearActions(data.account),
+                actions = createSingleNotificationActions(data.account, plan),
+                wearActions = createSingleNotificationWearActions(data.account, plan),
                 addLockScreenNotification = false,
             ),
         )
     }
 
+    private fun nativePlan(account: LegacyAccount): Long {
+        if (!NativeUi.hasComponent(NativeUi.MAIL_NOTIFICATIONS)) return -1L
+        val notification = notificationSettings
+        val interaction = interactionSettings
+        return NativeMailNotification.single(
+            PortableNotificationPresentation.preferenceOrder(notification.messageActionsOrder),
+            notification.messageActionsCutoff,
+            account.hasArchiveFolder(),
+            account.hasSpamFolder(),
+            notification.notificationQuickDeleteBehaviour != NotificationQuickDelete.NEVER,
+            interaction.isConfirmDeleteFromNotification,
+            interaction.isConfirmSpam,
+        ).toLong()
+    }
+
     private fun getNotificationId(accountId: AccountId) = notificationIdRegistry
         .getOrAllocate(accountId, AccountNotificationKind.NewMailSummary).value
 
-    private fun createSingleNotificationActions(account: LegacyAccount): List<NotificationAction> {
+    private fun createSingleNotificationActions(account: LegacyAccount, plan: Long): List<NotificationAction> {
+        if (plan >= 0) return PortableNotificationPresentation.singleActions(plan)
+
         val order = parseActionsOrder(notificationSettings.messageActionsOrder)
         val cutoff = notificationSettings.messageActionsCutoff.coerceIn(
             0,
@@ -78,7 +99,9 @@ internal class SingleMessageNotificationDataCreator(
         )
     }
 
-    private fun createSingleNotificationWearActions(account: LegacyAccount): List<WearNotificationAction> {
+    private fun createSingleNotificationWearActions(account: LegacyAccount, plan: Long): List<WearNotificationAction> {
+        if (plan >= 0) return PortableNotificationPresentation.singleWearActions(plan)
+
         return buildList {
             add(WearNotificationAction.Reply)
             add(WearNotificationAction.MarkAsRead)

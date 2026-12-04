@@ -35,11 +35,27 @@ import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.contact.ContactIntentHelper
 import app.smallthings.email.core.common.mail.Flag
 import app.smallthings.email.legacy.logging.Log
+import org.smallthingz.ui.NativeComposer
 import org.openintents.openpgp.OpenPgpApiManager
 import org.openintents.openpgp.OpenPgpApiManager.OpenPgpApiManagerCallback
 import org.openintents.openpgp.OpenPgpApiManager.OpenPgpProviderError
 import org.openintents.openpgp.OpenPgpApiManager.OpenPgpProviderState
 import org.openintents.openpgp.util.OpenPgpApi
+
+private val nativeMenuItems = arrayOf(
+    NativeComposer.Action.ATTACH to R.id.add_attachment,
+    NativeComposer.Action.SEND to R.id.send,
+    NativeComposer.Action.CONTACTS to R.id.add_from_contacts,
+    NativeComposer.Action.SAVE to R.id.save,
+    NativeComposer.Action.DISCARD to R.id.discard,
+    NativeComposer.Action.RECEIPT to R.id.read_receipt,
+    NativeComposer.Action.ENABLE_ENCRYPTION to R.id.openpgp_encrypt_enable,
+    NativeComposer.Action.DISABLE_ENCRYPTION to R.id.openpgp_encrypt_disable,
+    NativeComposer.Action.ENABLE_SIGN_ONLY to R.id.openpgp_sign_only,
+    NativeComposer.Action.DISABLE_SIGN_ONLY to R.id.openpgp_sign_only_disable,
+    NativeComposer.Action.ENABLE_INLINE to R.id.openpgp_inline_enable,
+    NativeComposer.Action.DISABLE_INLINE to R.id.openpgp_inline_disable,
+)
 
 private const val TAG = "RecipientPresenter"
 
@@ -405,6 +421,22 @@ class RecipientPresenter @JvmOverloads constructor(
         cancelRecipientMetadataLookup()
     }
 
+    fun bindNativeMenu(menu: Menu, busy: Boolean): Boolean {
+        if (!NativeComposer.isAvailable()) return false
+        val status = currentCachedCryptoStatus
+        val plan = NativeComposer.menu(
+            account.hasDraftsFolder(), busy, hasContactPermission() && hasContactPicker(),
+            status?.isProviderStateOk() == true, status?.isEncryptionEnabled == true, status?.isSignOnly == true,
+            status?.isPgpInlineModeEnabled == true, account.isOpenPgpHideSignOnly,
+        )
+        for ((action, id) in nativeMenuItems) {
+            val item = menu.findItem(id) ?: continue
+            item.isVisible = plan.visible(action)
+            item.isEnabled = plan.enabled(action)
+        }
+        return true
+    }
+
     fun onPrepareOptionsMenu(menu: Menu) {
         val currentCryptoStatus = currentCachedCryptoStatus
 
@@ -481,12 +513,30 @@ class RecipientPresenter @JvmOverloads constructor(
     }
 
     fun onClickRecipientExpander() {
+        if (bindNativeRecipientFields(expand = true)) return
         recipientMvpView.setCcVisibility(true)
         recipientMvpView.setBccVisibility(true)
         updateRecipientExpanderVisibility()
     }
 
+    private fun bindNativeRecipientFields(expand: Boolean): Boolean {
+        if (!NativeComposer.isAvailable()) return false
+        val ccContent = !expand && (recipientMvpView.ccAddresses.isNotEmpty() || !recipientMvpView.isCcTextEmpty)
+        val bccContent = !expand && (recipientMvpView.bccAddresses.isNotEmpty() || !recipientMvpView.isBccTextEmpty)
+        val event = if (expand) NativeComposer.RecipientEvent.EXPAND else NativeComposer.RecipientEvent.LEAVE
+        val fields = NativeComposer.fields(event, recipientMvpView.isCcVisible, recipientMvpView.isBccVisible, ccContent, bccContent)
+        if (expand || !ccContent) recipientMvpView.setCcVisibility(fields.cc)
+        if (expand || !bccContent) recipientMvpView.setBccVisibility(fields.bcc)
+        recipientMvpView.setRecipientExpanderVisibility(fields.expander)
+        if (!expand && ((lastFocusedType == RecipientType.CC && !ccContent) ||
+                (lastFocusedType == RecipientType.BCC && !bccContent))) {
+            lastFocusedType = RecipientType.TO
+        }
+        return true
+    }
+
     private fun hideEmptyExtendedRecipientFields() {
+        if (bindNativeRecipientFields(expand = false)) return
         if (recipientMvpView.ccAddresses.isEmpty() && recipientMvpView.isCcTextEmpty) {
             recipientMvpView.setCcVisibility(false)
             if (lastFocusedType == RecipientType.CC) {

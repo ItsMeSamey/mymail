@@ -32,6 +32,11 @@ import android.os.Bundle
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
+import kotlin.math.roundToInt
+import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import smallthingz.ui.components.NativeTopBarAction
+import smallthingz.ui.components.NativeCenteredTopBarLayout
+import org.robolectric.RuntimeEnvironment
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
@@ -92,6 +97,20 @@ import smallthingz.ui.interaction.view.readCachedAnimatorDurationScale
 import org.junit.Test
 import org.koin.core.context.loadKoinModules
 import org.koin.dsl.module
+import org.koin.core.qualifier.named
+import app.smallthings.email.legacy.LegacyUiTestApp
+import app.smallthings.email.compat.legacy.di.DI
+import app.smallthings.email.legacy.notification.NotificationController
+import app.smallthings.email.legacy.readerStartupModule
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import java.util.concurrent.ConcurrentLinkedQueue
 import org.mockito.kotlin.*
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
@@ -107,11 +126,41 @@ import smallthingz.ui.common.DropdownContent
 import smallthingz.ui.components.NativeDropdown
 import smallthingz.ui.components.NativeLabeledTextField
 
+/** Exercise notification startup before each Activity fixture replaces the account owner. */
+class ComposerDraftTestApp : LegacyUiTestApp() {
+    private val startup = SupervisorJob()
+    private val failures = ConcurrentLinkedQueue<Throwable>()
+    private val scope = CoroutineScope(startup + Dispatchers.Default + CoroutineExceptionHandler { _, error ->
+        failures.add(error)
+    })
+
+    override fun onCreate() {
+        val appScope = module { single<CoroutineScope>(named("AppCoroutineScope")) { scope } }
+        var existing = emptySet<kotlinx.coroutines.Job>()
+        startTestApplication(listOf(readerStartupModule, appScope)) {
+            DI.get<NotificationController>()
+            existing = startup.children.toSet()
+        }
+        // Bind only children launched by Core.init. Earlier process-lifetime observers stay active.
+        val children = startup.children.filterNot(existing::contains).toList()
+        println("COMPOSE_STARTUP_JOBS earlier=" + existing.size + " new=" + children.size)
+        runBlocking { withTimeout(10_000) { children.joinAll() } }
+        failures.peek()?.let { throw AssertionError("Application notification startup failed", it) }
+        println("COMPOSE_STARTUP_SETTLED")
+    }
+
+    override fun onTerminate() {
+        scope.cancel()
+        super.onTerminate()
+    }
+}
+
 /**
  * Keeps database/network boundaries controlled, but exercises the actual composer,
  * loader callback, body binding, SimpleMessageBuilder and SaveMessageTask together.
  */
-@Config(sdk = [28], shadows = [WeightAwareTypefaceShadow::class])
+// Start Core with a finite account snapshot and the real notification controller before test overrides.
+@Config(application = ComposerDraftTestApp::class, sdk = [28], shadows = [WeightAwareTypefaceShadow::class])
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
 @SQLiteMode(SQLiteMode.Mode.LEGACY)
 @ConscryptMode(ConscryptMode.Mode.OFF)
@@ -271,6 +320,62 @@ class MessageComposeIncompleteDraftTest : LegacyUiRobolectricTest() {
         assertEquals(fullText, body(activity).text.toString())
         assertNoWrites()
         controller.pause().stop().destroy()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w760dp-h860dp")
+    fun mountedDraftAtLargeTextKeepsStartTitleIconsFocusAndRecipientError() {
+        val oldScale = RuntimeEnvironment.getFontScale()
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            val controller = start()
+            try {
+                val activity = controller.get()
+                val session = sessions.single()
+                session.local(complete())
+                session.decoded(viewInfo(fullText))
+                shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(32))
+                System.getProperty("mail.qa.expectComposerNative")?.let { expected ->
+                    assertEquals(expected.toBooleanStrict(), org.smallthingz.ui.NativeUi.hasComponent(8))
+                }
+                assertEquals(2f, activity.resources.configuration.fontScale, 0f)
+                val toolbar = activity.findViewById<androidx.appcompat.widget.Toolbar>(R.id.toolbar)
+                assertEquals(activity.getString(R.string.compose_title_compose), toolbar.title.toString())
+                val ui = activity.reverbUiEnvironment()
+                val width = (760 * ui.textDensity.density).roundToInt()
+                toolbar.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+                toolbar.layout(0, 0, width, toolbar.measuredHeight)
+                val header = toolbar.getChildAt(0) as NativeCenteredTopBarLayout
+                val gap = (ui.appearance.toolbars.centeredPaddingDp * ui.textDensity.density).roundToInt()
+                val inset = (ui.appearance.toolbars.centeredTitleStartDp * ui.textDensity.density).roundToInt()
+                assertEquals(maxOf(inset, header.navigationView.right + gap), header.titleView.left)
+                assertTrue(header.titleView.right <= header.actionView.left - gap)
+                for (id in listOf(R.id.add_attachment, R.id.send)) {
+                    val item = toolbar.menu.findItem(id)
+                    val action = toolbar.findViewById<NativeTopBarAction>(id)
+                    assertNotNull(item.icon)
+                    assertNotNull(ReflectionHelpers.getField<android.graphics.drawable.Drawable?>(action, "glyph"))
+                    assertTrue(action.descendants.any { child -> child.contentDescription == item.title })
+                    assertTrue(action.isShown && action.accessibilityAction.isEnabled)
+                }
+                assertTrue(body(activity).hasFocus())
+                assertEquals(fullText, body(activity).text.toString())
+                val callbacks = ReflectionHelpers.getField<Any>(activity, "messageLoaderCallbacks")
+                val recipients = ReflectionHelpers.getField<RecipientMvpView>(callbacks, "recipientMvpView")
+                recipients.showCcUncompletedError()
+                val cc = activity.findViewById<View>(R.id.cc)
+                assertTrue(cc.isShown && cc.hasFocus())
+                val info = cc.createAccessibilityNodeInfo()
+                assertTrue(info.isContentInvalid)
+                assertEquals(activity.getString(R.string.compose_error_incomplete_recipient), info.error.toString())
+                assertNoWrites()
+            } finally {
+                controller.pause().stop().destroy()
+            }
+        } finally {
+            RuntimeEnvironment.setFontScale(oldScale)
+        }
     }
 
     @Test
@@ -1187,6 +1292,11 @@ class MessageComposeIncompleteDraftTest : LegacyUiRobolectricTest() {
             val restored = controller.get()
             assertNotSame(original, restored)
             assertEquals(listOf("retained.bin"), attachmentNames(restored))
+            val row = attachmentRows(restored).getChildAt(0)
+            assertTrue(row.isShown)
+            assertEquals(View.GONE, row.findViewById<View>(R.id.progressBar).visibility)
+            assertEquals(View.GONE, row.findViewById<View>(R.id.attachment_preview).visibility)
+            assertTrue(row.findViewById<View>(R.id.attachment_delete).isShown)
             assertEquals(listOf(retained), attachments(restored).map { it.uri })
             assertEquals(LoadingState.COMPLETE, attachments(restored).single().state)
             assertEquals("keep the body", body(restored).text.toString())

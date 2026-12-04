@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.activity.compose
 
+import org.smallthingz.ui.NativeComposer
 import android.app.PendingIntent
 import android.text.TextWatcher
 import android.view.View
@@ -296,14 +297,26 @@ class RecipientMvpView(private val activity: MessageCompose) : View.OnFocusChang
     }
 
     fun showCcUncompletedError() {
-        setCcVisibility(true)
-        setRecipientExpanderVisibility(!isBccVisible)
+        if (NativeComposer.isAvailable()) {
+            val fields = NativeComposer.fields(NativeComposer.RecipientEvent.CC_ERROR, isCcVisible, isBccVisible, false, false)
+            setCcVisibility(fields.cc)
+            setRecipientExpanderVisibility(fields.expander)
+        } else {
+            setCcVisibility(true)
+            setRecipientExpanderVisibility(!isBccVisible)
+        }
         ccView.showValidationError(ccView.context.getString(R.string.compose_error_incomplete_recipient))
     }
 
     fun showBccUncompletedError() {
-        setBccVisibility(true)
-        setRecipientExpanderVisibility(!isCcVisible)
+        if (NativeComposer.isAvailable()) {
+            val fields = NativeComposer.fields(NativeComposer.RecipientEvent.BCC_ERROR, isCcVisible, isBccVisible, false, false)
+            setBccVisibility(fields.bcc)
+            setRecipientExpanderVisibility(fields.expander)
+        } else {
+            setBccVisibility(true)
+            setRecipientExpanderVisibility(!isCcVisible)
+        }
         bccView.showValidationError(bccView.context.getString(R.string.compose_error_incomplete_recipient))
     }
 

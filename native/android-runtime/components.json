@@ -14,7 +14,12 @@
     ],
     "crates": [
       "smallthingz-native-ui"
-    ]
+    ],
+    "features": {
+      "smallthingz-native-ui": [
+        "mail"
+      ]
+    }
   },
   "home": {
     "bit": 2,
@@ -31,7 +36,12 @@
     ],
     "crates": [
       "smallthingz-native-ui"
-    ]
+    ],
+    "features": {
+      "smallthingz-native-ui": [
+        "mail"
+      ]
+    }
   },
   "imap": {
     "crates": [
@@ -62,5 +72,46 @@
       "Java_app_smallthings_email_backend_StorageBackend_sumVolumes",
       "Java_app_smallthings_email_backend_StorageBackend_addFileSizes"
     ]
+  },
+  "composer": {
+    "bit": 8,
+    "sources": [
+      [
+        "ui",
+        "app/mail/android/composer.cpp"
+      ]
+    ],
+    "exports": [
+      "Java_org_smallthingz_ui_NativeComposer_projectNative"
+    ],
+    "crates": [
+      "smallthingz-native-ui"
+    ],
+    "features": {
+      "smallthingz-native-ui": [
+        "mail-composer"
+      ]
+    }
+  },
+  "notifications": {
+    "bit": 16,
+    "sources": [
+      [
+        "ui",
+        "app/mail/android/notification.cpp"
+      ]
+    ],
+    "exports": [
+      "Java_org_smallthingz_ui_NativeMailNotification_singleNative",
+      "Java_org_smallthingz_ui_NativeMailNotification_summaryNative"
+    ],
+    "crates": [
+      "smallthingz-native-ui"
+    ],
+    "features": {
+      "smallthingz-native-ui": [
+        "mail-notifications"
+      ]
+    }
   }
 }

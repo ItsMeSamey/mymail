@@ -24,7 +24,7 @@ class ReaderTestApp : LegacyUiTestApp() {
     }
 }
 
-private val readerStartupModule = module {
+internal val readerStartupModule = module {
     single<LegacyAccountManager> {
         mock {
             on { findAll() }.thenReturn(emptyList())

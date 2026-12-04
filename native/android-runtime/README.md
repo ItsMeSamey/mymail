@@ -1,6 +1,6 @@
 # Android native runtime
 
-Mail builds one API 28, 16 KiB-aligned `libsmallthingz_ui_jni.so` for each of its four Android ABIs. The ordinary app build generates the three platform bindings and upstream notice under the app build directory. The exact source revision and repository are in `source.json`. The selected components, release inputs and expected output hashes are in `artifacts.json`.
+Mail builds one API 28, 16 KiB-aligned `libsmallthingz_ui_jni.so` for each of its four Android ABIs. The ordinary app build generates the selected platform bindings and upstream notice under the app build directory. The exact source revision and repository are in `source.json`. The selected components, release inputs and expected output hashes are in `artifacts.json`.
 
 For a Linux source build, put Cargo and rustc nightly-2026-11-25 on PATH and install the Rust targets `aarch64-linux-android`, `armv7-linux-androideabi`, `i686-linux-android` and `x86_64-linux-android`. Install NDK r27d under the Android SDK, or use `-PmailNativeNdkToolchain=/path/to/ndk/toolchains/llvm/prebuilt/linux-x86_64`. The first portable source lookup uses normal private Git access. To reuse an exact clean checkout, pass `-PmailPortableUiSource=/path/to/native-ui-components`. Gradle offline mode requires an existing pinned checkout or cached source.
 

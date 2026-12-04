@@ -2,6 +2,8 @@ package app.smallthings.email.legacy.notification
 
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.preference.GeneralSettingsManager
+import org.smallthingz.ui.NativeMailNotification
+import org.smallthingz.ui.NativeUi
 
 private const val MAX_NUMBER_OF_MESSAGES_FOR_SUMMARY_NOTIFICATION = 5
 
@@ -33,19 +35,40 @@ internal class SummaryNotificationDataCreator(
         timestamp: Long,
         silent: Boolean,
     ): SummaryNotificationData {
+        val plan = if (NativeUi.hasComponent(NativeUi.MAIL_NOTIFICATIONS)) {
+            NativeMailNotification.summary(
+                data.activeNotifications.size,
+                data.newMessagesCount,
+                data.account.hasArchiveFolder(),
+                interactionSettings.isConfirmDeleteFromNotification,
+            )
+        } else {
+            -1L
+        }
+        val lines = if (plan >= 0) {
+            NativeMailNotification.lineCount(plan)
+        } else {
+            minOf(MAX_NUMBER_OF_MESSAGES_FOR_SUMMARY_NOTIFICATION, data.activeNotifications.size)
+        }
         return SummaryInboxNotificationData(
             notificationId = NotificationIds.getNewMailSummaryNotificationId(data.account.accountNumber),
             isSilent = silent,
             timestamp = timestamp,
-            content = data.summaryContent,
-            additionalMessagesCount = data.additionalMessagesCount,
+            content = List(lines) { index -> data.activeNotifications[index].content.summary },
+            additionalMessagesCount = if (plan >= 0) {
+                NativeMailNotification.additionalCount(plan)
+            } else {
+                data.additionalMessagesCount
+            },
             messageReferences = data.activeMessageReferences,
-            actions = createSummaryNotificationActions(),
-            wearActions = createSummaryWearNotificationActions(data.account),
+            actions = createSummaryNotificationActions(plan),
+            wearActions = createSummaryWearNotificationActions(data.account, plan),
         )
     }
 
-    private fun createSummaryNotificationActions(): List<SummaryNotificationAction> {
+    private fun createSummaryNotificationActions(plan: Long): List<SummaryNotificationAction> {
+        if (plan >= 0) return PortableNotificationPresentation.summaryActions(plan)
+
         return buildList {
             add(SummaryNotificationAction.MarkAsRead)
 
@@ -53,7 +76,12 @@ internal class SummaryNotificationDataCreator(
         }
     }
 
-    private fun createSummaryWearNotificationActions(account: LegacyAccount): List<SummaryWearNotificationAction> {
+    private fun createSummaryWearNotificationActions(
+        account: LegacyAccount,
+        plan: Long,
+    ): List<SummaryWearNotificationAction> {
+        if (plan >= 0) return PortableNotificationPresentation.summaryWearActions(plan)
+
         return buildList {
             add(SummaryWearNotificationAction.MarkAsRead)
 
@@ -74,14 +102,6 @@ internal class SummaryNotificationDataCreator(
 
     private val NotificationData.latestTimestamp: Long
         get() = activeNotifications.first().timestamp
-
-    private val NotificationData.summaryContent: List<CharSequence>
-        get() {
-            return activeNotifications.asSequence()
-                .map { it.content.summary }
-                .take(MAX_NUMBER_OF_MESSAGES_FOR_SUMMARY_NOTIFICATION)
-                .toList()
-        }
 
     private val NotificationData.additionalMessagesCount: Int
         get() = (newMessagesCount - MAX_NUMBER_OF_MESSAGES_FOR_SUMMARY_NOTIFICATION).coerceAtLeast(0)

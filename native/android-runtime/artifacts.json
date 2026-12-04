@@ -1,9 +1,9 @@
 {
   "android": {
-    "arm64-v8a": "c709a8fad47600fb1fc37b0067bcbdc332a89f3e5686ef99e86d0802b4a08fce",
-    "armeabi-v7a": "53f53ece6af67426fa6da75c9c3fc141e725b251cca84a2aee99cad58d136e63",
-    "x86": "a338651283ab395ebe31ef445e011b5a495f4ff0ec46cafa00fe20b866f26d6d",
-    "x86_64": "10267e5c244e9122b341592031e2c7fc9f2cc42238df6d20454cb273a2414434"
+    "arm64-v8a": "78ea2c24e9639b12d5302b9deb23163cf50d019bd86eb6a507c16b175413e21b",
+    "armeabi-v7a": "ee6562afca850e85b1aefaeaf3909623452f262dc7823d00d43c6c410482f8c8",
+    "x86": "dd47544777dbaca58c530d7d9123c75d472f22fc40b6bf65a609974ce2b5a29a",
+    "x86_64": "c824f5312be062ad8594e3d3d677e5efd776d6d22bdd8e27b452f6c4c7bcd95e"
   },
   "bindings": {
     "java/org/smallthingz/ui/NativeAccountMenu.java": {
@@ -17,17 +17,27 @@
     "kotlin/org/smallthingz/ui/NativeUi.kt": {
       "sha256": "ea290ec4a52cdb697b5625c5cc898800c0152308fb7c3b82fc4ea0477162d19a",
       "source": "platform/android/NativeUi.kt"
+    },
+    "java/org/smallthingz/ui/NativeComposer.java": {
+      "source": "app/mail/android/NativeComposer.java",
+      "sha256": "af7d090a373c4b106321ba678ab5f621abdff13464a47f16ac63cd869f897089"
+    },
+    "java/org/smallthingz/ui/NativeMailNotification.java": {
+      "source": "app/mail/android/NativeMailNotification.java",
+      "sha256": "385e2c387b95ad053ce9b088522671852b4cf4cfe0862dc400ac8c8a7628f61d"
     }
   },
   "components": [
+    "composer",
     "home",
     "imap",
+    "notifications",
     "storage",
     "storage-accounting"
   ],
   "inputs": {
-    "native/android-runtime/build.py": "f09ff62d85db3d6a1c4f47cbec9ca8df2cf760d0dffddd72cacfb06d55066887",
-    "native/android-runtime/components.json": "4a2dfc21e2150c9eaf3ec44ad15d40050ed20dfed0dd7f6243084d6bf8cb0856",
+    "native/android-runtime/build.py": "1d2b2542f0d71addda0eacddd2375ae8042662cc3dfda9a5c1821672379d319d",
+    "native/android-runtime/components.json": "f8ed6193b119a96bb3d632d2ec2cbc3be43e1025768f9beb465d819d687659ff",
     "native/android-runtime/generate.py": "a9258d21b8744927523e6d368a3592e54090282fa6cf6db2c8e6749c5ba60aa9",
     "native/android-runtime/package.gradle": "489cdeab5778da0b27986b15fb416318b4fe3d998a9d7d9ffa29bc2e2d3e7c70",
     "native/android-runtime/packaged.py": "a191b8d928617d9c38fcd171650fdb1ba1974d40c5e91898ddd080a500939b93",
@@ -45,7 +55,9 @@
   "keep": [
     "-keep,allowoptimization class org.smallthingz.ui.NativeUi { native <methods>; }",
     "-keep,allowoptimization class org.smallthingz.ui.NativeAccountMenu { native <methods>; }",
-    "-keep,allowoptimization class org.smallthingz.ui.NativeStorageOverview { native <methods>; }"
+    "-keep,allowoptimization class org.smallthingz.ui.NativeStorageOverview { native <methods>; }",
+    "-keep,allowoptimization class org.smallthingz.ui.NativeComposer { native <methods>; }",
+    "-keep,allowoptimization class org.smallthingz.ui.NativeMailNotification { native <methods>; }"
   ],
   "legal": {
     "LICENSE": {
@@ -57,5 +69,5 @@
       "sha256": "2cea872b0e0d81e63b9f4039128e2ca5ef47c3fd49a708f318ea4bd3ea4460e0"
     }
   },
-  "linuxX86_64": "5f40156438a70f568cee1719cb5c8ed93a948499f5536e2153fc91f89db5f2cf"
+  "linuxX86_64": "8ebdc3bbe8d7314d67c4c293bb62d11530bb29eb42d504eba787889e3bacb1f9"
 }

@@ -66,8 +66,9 @@ def buildHostMailRuntime = tasks.register('buildHostMailRuntime', Exec) {
     outputs.file(hostLibrary)
     environment 'JAVA_HOME', providers.systemProperty('java.home').get()
     commandLine 'python3', runtimeSources.file('build.py').asFile, '--abi', 'host',
-        '--mail-source', repositoryDirectory.asFile, '--out', hostRuntimeOutput.get().asFile,
-        '--component', 'storage', '--component', 'home', '--component', 'imap', '--component', 'storage-accounting'
+        '--mail-source', repositoryDirectory.asFile, '--out', hostRuntimeOutput.get().asFile
+    def components = new groovy.json.JsonSlurper().parse(runtimeSources.file('artifacts.json').asFile).components
+    components.each { component -> args '--component', component }
     if (gradle.startParameter.offline) args '--offline'
     if (hostPrebuilt.isPresent()) args '--host-prebuilt', file(hostPrebuilt.get()).absolutePath
     if (portableUiOverride.isPresent()) args '--ui-source', file(portableUiOverride.get()).absolutePath

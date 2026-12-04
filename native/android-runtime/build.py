@@ -72,17 +72,18 @@ def selected_inputs(names, registry, origins):
             exports.add(symbol)
     return mask, sources, crates, exports
 
-def build_archive(work, crates, origins, args, target, linker):
+def build_archive(work, crates, origins, args, target, linker, selected):
     package = work / "rust"
     package.mkdir()
     declarations, dependencies = [], []
     for name in sorted(crates):
         if name == "smallthingz-native-ui":
-            path, features = origins["ui"], ["mail"]
+            path = origins["ui"]
         elif name == "mail-backend":
-            path, features = origins["mail"] / "native/mail-backend", []
+            path = origins["mail"] / "native/mail-backend"
         else:
             raise ValueError(f"Unknown Rust domain {name}")
+        features = sorted({feature for component in selected for feature in component.get("features", {}).get(name, [])})
         # Cargo assigns workspace-relative package identities. A temporary workspace
         # keeps each crate's symbol hashes independent of the user's checkout path.
         local = package / name
@@ -182,7 +183,7 @@ def main():
     directory.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="mail-android-link.") as temp:
         work = Path(temp).resolve()
-        archive = build_archive(work, crates, origins, args, target, target_linker)
+        archive = build_archive(work, crates, origins, args, target, target_linker, [registry[n] for n in names])
         objects = []
         for i, source in enumerate(sources):
             cpp = source.suffix == ".cpp"

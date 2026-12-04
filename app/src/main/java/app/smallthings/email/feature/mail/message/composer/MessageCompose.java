@@ -160,6 +160,8 @@ import app.smallthings.email.feature.notification.api.content.NotificationFactor
 import app.smallthings.email.feature.notification.api.content.SentFolderNotFoundNotification;
 import app.smallthings.email.feature.notification.api.dismisser.NotificationDismisser;
 import app.smallthings.email.feature.notification.api.dismisser.compat.NotificationDismisserCompat;
+import org.smallthingz.ui.NativeComposer;
+
 import app.smallthings.email.feature.notification.api.sender.NotificationSender;
 import app.smallthings.email.feature.notification.api.sender.compat.NotificationSenderCompat;
 import app.smallthings.email.feature.search.legacy.LocalMessageSearch;
@@ -1085,7 +1087,12 @@ public class MessageCompose extends BaseActivity implements
     }
 
     private void setTitle() {
-        setTitle(action.getTitleResource());
+        Action heading = action;
+        if (NativeComposer.isAvailable()) {
+            NativeComposer.Mode mode = NativeComposer.Mode.valueOf(action.name());
+            heading = Action.valueOf(NativeComposer.title(mode).name());
+        }
+        setTitle(heading.getTitleResource());
     }
 
     @Nullable
@@ -1653,8 +1660,9 @@ public class MessageCompose extends BaseActivity implements
         }
         super.onPrepareOptionsMenu(menu);
 
-        recipientPresenter.onPrepareOptionsMenu(menu);
-        if (isDraftInitializationPending()) {
+        boolean projected = recipientPresenter.bindNativeMenu(menu, isDraftInitializationPending() || hasPendingWrite());
+        if (!projected) recipientPresenter.onPrepareOptionsMenu(menu);
+        if (!projected && isDraftInitializationPending()) {
             for (int index = 0; index < menu.size(); index++) {
                 menu.getItem(index).setEnabled(false);
             }
@@ -2310,6 +2318,7 @@ public class MessageCompose extends BaseActivity implements
     }
 
     private void showQueueProgress() {
+        if (NativeComposer.isAvailable()) invalidateOptionsMenu();
         FragmentManager manager = getSupportFragmentManager();
         if (manager.isStateSaved() || manager.findFragmentByTag(FRAGMENT_QUEUEING_MESSAGE) != null) return;
         ComposeCryptoStatus cryptoStatus = recipientPresenter.getCurrentCachedCryptoStatus();
@@ -2323,6 +2332,7 @@ public class MessageCompose extends BaseActivity implements
     }
 
     private void dismissQueueProgress() {
+        if (NativeComposer.isAvailable()) invalidateOptionsMenu();
         Fragment progress = getSupportFragmentManager().findFragmentByTag(FRAGMENT_QUEUEING_MESSAGE);
         if (progress instanceof ProgressDialogFragment) {
             ((ProgressDialogFragment) progress).dismissAllowingStateLoss();
@@ -2523,7 +2533,13 @@ public class MessageCompose extends BaseActivity implements
 
             if (!initializingEditor) return;
 
-            if (!recipientPresenter.isToAddressAdded()) {
+            if (NativeComposer.isAvailable()) {
+                switch (NativeComposer.editorFocus(recipientPresenter.isToAddressAdded(), subjectView.length() != 0)) {
+                    case TO: recipientMvpView.requestFocusOnToField(); break;
+                    case SUBJECT: subjectView.requestFocus(); break;
+                    case BODY: messageContentView.requestFocus(); break;
+                }
+            } else if (!recipientPresenter.isToAddressAdded()) {
                 recipientMvpView.requestFocusOnToField();
             } else if (subjectView.getText().length() == 0) {
                 subjectView.requestFocus();
@@ -2728,36 +2744,38 @@ public class MessageCompose extends BaseActivity implements
             }
 
             TextView nameView = view.findViewById(R.id.attachment_name);
-            boolean hasMetadata = (attachment.getState() != Attachment.LoadingState.URI_ONLY);
-            if (hasMetadata) {
+            boolean metadata = attachment.getState() != Attachment.LoadingState.URI_ONLY;
+            boolean complete = attachment.getState() == Attachment.LoadingState.COMPLETE;
+            boolean image = complete && attachment.isSupportedImage();
+            NativeComposer.AttachmentRow row = NativeComposer.isAvailable()
+                    ? NativeComposer.attachment(metadata, complete, image) : null;
+            if (row != null ? row.named : metadata) {
                 nameView.setText(attachment.getName());
             } else {
                 nameView.setText(R.string.loading_attachment);
             }
 
+            TextView sizeView = view.findViewById(R.id.attachment_size);
             if (attachment.getSize() != null && attachment.getSize() >= 0) {
-                TextView sizeView = view.findViewById(R.id.attachment_size);
                 sizeView.setText(sizeFormatter.formatSize(attachment.getSize()));
+            } else {
+                sizeView.setText(null);
             }
 
             View progressBar = view.findViewById(R.id.progressBar);
-            boolean isLoadingComplete = (attachment.getState() == Attachment.LoadingState.COMPLETE);
-            if (isLoadingComplete) {
-                if (attachment.isSupportedImage()) {
-                    ImageView attachmentTypeView = view.findViewById(R.id.attachment_type);
-                    attachmentTypeView.setImageResource(Icons.Outlined.Image);
-
-                    ImageView preview = view.findViewById(R.id.attachment_preview);
-                    preview.setVisibility(View.VISIBLE);
-                    Glide.with(MessageCompose.this)
-                            .load(new File(attachment.getFileName()))
-                            .centerCrop()
-                            .diskCacheStrategy(DiskCacheStrategy.NONE)
-                            .into(preview);
-                }
-                progressBar.setVisibility(View.GONE);
-            } else {
-                progressBar.setVisibility(View.VISIBLE);
+            boolean loading = row != null ? row.loading : !complete;
+            progressBar.setVisibility(loading ? View.VISIBLE : View.GONE);
+            boolean previewVisible = row != null ? row.preview : image;
+            ImageView preview = view.findViewById(R.id.attachment_preview);
+            preview.setVisibility(previewVisible ? View.VISIBLE : View.GONE);
+            ImageView type = view.findViewById(R.id.attachment_type);
+            type.setImageResource(previewVisible ? Icons.Outlined.Image : R.drawable.ic_draft);
+            if (previewVisible) {
+                Glide.with(MessageCompose.this)
+                        .load(new File(attachment.getFileName()))
+                        .centerCrop()
+                        .diskCacheStrategy(DiskCacheStrategy.NONE)
+                        .into(preview);
             }
         }
 
