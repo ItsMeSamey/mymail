@@ -205,8 +205,13 @@ internal object ReaderTextEdges {
             if (edges == 0 || depth > 24 || --budget < 0 || el.hasAttr("data-email-reader-prose")) return
             val name = el.normalName()
             if (name !in blocks && name !in containers) return
-            if (el.attr("dir").equals("auto", true)) return
-            val box = Box(edges, when (el.attr("dir")) { "ltr" -> false; "rtl" -> true; else -> rtl })
+            val elementRtl = when (el.attr("dir").lowercase()) {
+                "auto" -> return
+                "ltr" -> false
+                "rtl" -> true
+                else -> rtl
+            }
+            val box = Box(edges, elementRtl)
             if (el.hasAttr("width")) {
                 if (el.attr("width") == "100%") box.fullWidth = true else return
             }

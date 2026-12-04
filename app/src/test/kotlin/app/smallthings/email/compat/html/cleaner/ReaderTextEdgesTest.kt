@@ -40,6 +40,25 @@ class ReaderTextEdgesTest {
         }
     }
 
+    @Test fun mixedCaseDirectionOverridesItsParentForExteriorCellPadding() {
+        for ((direction, firstSide, lastSide) in listOf(
+            Triple("RtL", "right", "left"),
+            Triple("LtR", "left", "right"),
+        )) {
+            val parent = if (firstSide == "right") "ltr" else "rtl"
+            val reset = "padding:0!important"
+            val html = """<body dir="$parent"><table dir="$direction" width="100%" cellspacing="0" cellpadding="0"><tr>
+                <td style="$reset" align="$firstSide">First</td><td>Middle</td><td style="$reset" align="$lastSide">Last</td>
+                </tr></table></body>"""
+            val cells = Jsoup.parse(processor.processForDisplay(html)).select("td")
+            val gutter = "var(--smallthings-email-text-edge-gutter, 0px)"
+            assertThat(cells.map { it.attr(marker) }).isEqualTo(listOf(firstSide, "", lastSide))
+            assertThat(cells.map { it.attr("style") }).isEqualTo(listOf(
+                "$reset;padding-$firstSide:$gutter!important", "", "$reset;padding-$lastSide:$gutter!important",
+            ))
+        }
+    }
+
     @Test fun anUnstyledChildlessSpanContributesNoInkToAnExteriorTextCell() {
         fun table(first: String, tag: String = "td") =
             "<table width='100%' cellspacing='0' cellpadding='0'><tr><$tag id='first'>$first</$tag>" +
