@@ -3,6 +3,7 @@ package app.smallthings.email.legacy.ui.base.toolbar
 import android.content.Context
 import android.content.res.Configuration
 import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.os.Parcelable
 import android.text.TextUtils
@@ -29,18 +30,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import app.smallthings.email.android.R
-import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import org.smallthingz.ui.NativeRichTextView
-import org.smallthingz.ui.NativeSemanticPalette
 import org.smallthingz.ui.NativeSurfaceMaterial
 import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.components.NativeTopBarAction
-import smallthingz.ui.controls.textSurfaceForeground
-import smallthingz.ui.graphics.NoiseDrawable
-import smallthingz.ui.components.NativeToolbarBackground
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -149,11 +145,15 @@ class NativeMailToolbar @JvmOverloads constructor(
     private val actions = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
     private val actionsHost = FrameLayout(context).apply { addView(actions) }
     private val expandedBack = action()
-    private val backdrop = NativeToolbarBackground(this, ui.appearance.toolbars,
-        ui.colors) {
-        publishHeadingInk()
-        titleLabel.invalidate()
-        subtitleLabel.invalidate()
+    private val backdrop = MailToolbarBackdrop(this) { ink, muted ->
+        publishHeadingInk(ink)
+        titleLabel.setTextColor(ink)
+        subtitleLabel.setTextColor(muted)
+        folderChevron.imageTintList = ColorStateList.valueOf(ink)
+        navigation.visual.invalidate()
+        overflow.visual.invalidate()
+        expandedBack.visual.invalidate()
+        buttons.values.forEach { it.visual.invalidate() }
     }
     private val refresh = Runnable {
         queued = false
@@ -233,10 +233,8 @@ class NativeMailToolbar @JvmOverloads constructor(
         selectionWrapper = true, sharedSurface = true, rolePresent = true, initialTint = ui.colors.ink,
         actionStyle = ui.appearance.toolbars.action)
 
-    private fun publishHeadingInk() {
-        val target = callerHeading as? ToolbarHeadingInk ?: return
-        val surface = (background as? NoiseDrawable)?.paintedTextSurface ?: 0L
-        target.setToolbarHeadingInk(textSurfaceForeground(surface, ui.appearance.toolbars.contentColor(ui.colors)))
+    private fun publishHeadingInk(ink: Int) {
+        (callerHeading as? ToolbarHeadingInk)?.setToolbarHeadingInk(ink)
     }
 
     /** A retained caller-owned selector may replace the textual heading. This toolbar never closes it. */
@@ -245,7 +243,7 @@ class NativeMailToolbar @JvmOverloads constructor(
         callerHeading?.let { if (it.parent === headingHost) headingHost.removeView(it) }
         callerHeading = view
         view?.let { (it.parent as? ViewGroup)?.removeView(it); headingHost.addView(it) }
-        publishHeadingInk()
+        publishHeadingInk(backdrop.ink)
         bindHeading()
         requestLayout()
     }
@@ -375,15 +373,13 @@ class NativeMailToolbar @JvmOverloads constructor(
 
     private fun glyph(button: NativeTopBarAction, drawable: Drawable?, activeAccountIcon: Boolean = false) {
         val glyph = drawable?.let { it.constantState?.newDrawable()?.mutate() ?: it.mutate() }
-        var appliedTint = ui.colors.ink
+        var appliedTint = backdrop.ink
         glyph?.setTint(appliedTint)
         button.iconPainter = if (glyph == null) null else { canvas, bounds, sampledTint ->
             // Home selects an account immediately. Its icon should paint at full toolbar contrast
             // even when navigation was initially bound before AppCompat supplied its listener.
-            val tint = if (activeAccountIcon) {
-                val surface = (background as? NoiseDrawable)?.paintedTextSurface ?: 0L
-                textSurfaceForeground(surface, ui.appearance.toolbars.contentColor(ui.colors))
-            } else sampledTint
+            val tint = if (activeAccountIcon) backdrop.ink else
+                (backdrop.ink and 0x00ffffff) or (Color.alpha(sampledTint) shl 24)
             // DrawerArrowDrawable expects a local origin; the native action supplies an inset glyph rectangle.
             glyph.layoutDirection = button.visual.layoutDirection
             glyph.setBounds(0, 0, bounds.width(), bounds.height())
@@ -613,11 +609,9 @@ class NativeMailToolbar @JvmOverloads constructor(
             (4 * ui.textDensity.density).roundToInt(), 0)
         heading.setPaddingRelative((8 * ui.textDensity.density).roundToInt(),
             (8 * ui.textDensity.density).roundToInt(), 0, (8 * ui.textDensity.density).roundToInt())
-        backdrop.bind(ui.appearance.toolbars, ui.colors)
-        publishHeadingInk()
+        backdrop.bind()
         bindHeadingTypography(titleLabel, R.style.TextAppearance_Email_TitleLarge)
         bindHeadingTypography(subtitleLabel, R.style.TextAppearance_Email_TitleMedium)
-        val palette = NativeSemanticPalette.resolve(context, context.nativeThemeIsDark())
         val chevronSize = (24f * resources.displayMetrics.density).roundToInt()
         val chevron = folderChevron.layoutParams
         if (chevron.width != chevronSize || chevron.height != chevronSize) {
@@ -625,9 +619,6 @@ class NativeMailToolbar @JvmOverloads constructor(
             chevron.height = chevronSize
             folderChevron.layoutParams = chevron
         }
-        folderChevron.imageTintList = ColorStateList.valueOf(palette.onSurface)
-        titleLabel.animateTextColor(palette.onSurface)
-        subtitleLabel.animateTextColor(palette.onSurfaceVariant)
         actionViews.values.filterIsInstance<NativeSearchView>().forEach(NativeSearchView::rebindEnvironment)
         bindHeading()
         bindNavigation()
@@ -836,6 +827,7 @@ class NativeMailToolbar @JvmOverloads constructor(
     }
     override fun onDetachedFromWindow() {
         cancelPendingNativeInput()
+        backdrop.settle()
         removeCallbacks(refresh)
         queued = false
         lifecycle?.removeObserver(lifecycleObserver)
@@ -845,6 +837,7 @@ class NativeMailToolbar @JvmOverloads constructor(
     override fun close() {
         if (closed) return
         cancelPendingNativeInput()
+        backdrop.settle()
         closed = true
         removeCallbacks(refresh)
         (menuModel as? MenuBuilder)?.removeMenuPresenter(menuObserver)

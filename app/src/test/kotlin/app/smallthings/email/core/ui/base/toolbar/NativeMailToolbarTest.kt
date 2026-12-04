@@ -25,6 +25,7 @@ import androidx.core.view.ViewCompat
 import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.android.R
+import app.smallthings.email.legacy.ui.base.toolbar.MailToolbarBackdrop
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailMenu
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
 import app.smallthings.email.legacy.ui.base.toolbar.NativeSearchView
@@ -69,6 +70,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import smallthingz.ui.components.NativeTopBarAction
 import smallthingz.ui.text.view.ParagraphView
+import org.smallthingz.ui.NativeSemanticPalette
+import org.smallthingz.ui.NativeSurfaceMaterial
+import org.smallthingz.ui.NativeWindowBackdrop
 
 @RunWith(RobolectricTestRunner::class)
 @LooperMode(LooperMode.Mode.PAUSED)
@@ -338,34 +342,27 @@ class NativeMailToolbarTest {
     @Test fun readerSenderUsesTheCurrentPaintThroughoutLiveThemeChanges() = withEnabledAnimations {
         val sender = app.smallthings.email.legacy.view.ReaderSenderHeading(activity) {}
         toolbar.setHeadingView(sender)
-        val backdrop = toolbar.background as smallthingz.ui.graphics.NoiseDrawable
-        val binding = ReflectionHelpers.getField<smallthingz.ui.components.NativeToolbarBackground>(toolbar, "backdrop")
-        val motion = ReflectionHelpers.getField<ViewColorTransition>(binding, "motion")
+        val backdrop = toolbar.background as NativeWindowBackdrop
+        val binding = ReflectionHelpers.getField<MailToolbarBackdrop>(toolbar, "backdrop")
         for (dark in listOf(true, false)) {
             activity.setTheme(if (dark) androidx.appcompat.R.style.Theme_AppCompat_NoActionBar
                 else androidx.appcompat.R.style.Theme_AppCompat_Light_NoActionBar)
-            val ui = activity.reverbUiEnvironment()
-            assertEquals(dark, ui.darkTheme)
             toolbar.rebindEnvironment()
-            val target = ui.appearance.toolbars.contentColor(ui.colors)
-            val paints = mutableSetOf<Long>()
-            // Retarget uses System.nanoTime(). Supply frames from that exact epoch to the retained owner.
-            val state = ReflectionHelpers.getField<smallthingz.ui.animation.ColorTransition>(motion, "state")
-            val start = requireNotNull(ReflectionHelpers.getField<Long?>(state, "lastFrame")) {
-                "Attached toolbar must start a live palette transition"
+            val palette = NativeSemanticPalette.resolve(activity, dark)
+            val animation = checkNotNull(ReflectionHelpers.getField<ValueAnimator?>(binding, "animation"))
+            val fills = mutableSetOf<Int>()
+            for (frame in 0..10) {
+                animation.currentPlayTime = frame * 16L
+                val fill = ReflectionHelpers.getField<Int>(binding, "fill")
+                fills.add(fill)
+                val ink = NativeSurfaceMaterial.pageInk(
+                    fill, NativeSurfaceMaterial.foregroundGrainAlpha(dark), palette.onSurface,
+                ).toInt()
+                assertEquals(ink, sender.sender.currentTextColor)
             }
-            var intermediate = false
-            for (frame in 0..16) {
-                android.view.Choreographer.getInstance().removeFrameCallback(motion)
-                motion.doFrame(start + frame * 16_000_000L)
-                intermediate = intermediate || motion.isInterpolating
-                val surface = backdrop.paintedTextSurface
-                paints.add(surface)
-                assertEquals(smallthingz.ui.controls.textSurfaceForeground(surface, target), sender.sender.currentTextColor)
-            }
-            assertTrue("Must sample an interpolated frame", intermediate)
-            assertFalse("Transition must settle", motion.isInterpolating)
-            assertTrue("Attached toolbar must exercise a live palette transition", paints.size > 2)
+            animation.end()
+            assertEquals(palette.surfaceContainerHigh, ReflectionHelpers.getField<Int>(binding, "fill"))
+            assertTrue("Attached toolbar must exercise a live palette transition", fills.size > 2)
             assertSame(backdrop, toolbar.background)
         }
     }
