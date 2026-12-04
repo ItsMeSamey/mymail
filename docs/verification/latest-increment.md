@@ -1,8 +1,25 @@
 # Current verification increment
 
-## Installed checkpoint f6cbfd7e
+## Installed checkpoint 15fd461f
 
-CM installed the signed ARM64 build of `f6cbfd7e` over `2434f93b`. The in-place update retained the enrolled certificate, package UID, checked OS grants and previous signed APK for rollback. The installed `app.smallthings.email.debug` is version `0.1.0` (4), 9,189,353 bytes, with SHA-256 `f82ffc5ea790a79369f59c4ce29d5ec346f8b469c53df3c9e86818c2b646be95`. The later source-only commit `fa07df321` removes the duplicate debug logo. Debug and delivery inherit byte-identical vector XML from `main`. This cleanup did not produce an APK. [Installed source](https://github.com/ItsMeSamey/email/commit/f6cbfd7e89e2f986e659edb3732b9d0e309ab46e) · [Logo cleanup](https://github.com/ItsMeSamey/email/commit/fa07df321596044b299def730b7969a1ed701bb5)
+On December 4, 2026, CM installed signed ARM64 `15fd461f` over `f6cbfd7e`. Independent package readback confirmed the enrolled certificate, package UID and checked OS grants matched. CM retained the previous signed APK for rollback. The installed `app.smallthings.email.debug` is version `0.1.0` (4), 9,193,449 bytes, with SHA-256 `92e8c96140ed3f1329e19025117c0a38628b368ed4eb178b063044e763c65850`. Device verification covered installation and package state. Settings gestures, physical keyboard and TalkBack behavior, and live IMAP provider behavior remain unverified by this run. [Installed source](https://github.com/ItsMeSamey/email/commit/15fd461f73b61959fe9cfc38a223ccc1a225aea2)
+
+Resource compilation, R8, release lint and packaging passed. The R8 mapping SHA-256 is `2cfc1b2aafd644a844233e777fc2f6d0e0321ef34a2e420bc11836f4a5703337`. The four Android libraries for the portable runtime match `f6cbfd7e` byte for byte, with feature mask `31`.
+
+| Unsigned optimized APK | Bytes | Change from `f6cbfd7e` | SHA-256 |
+| --- | ---: | ---: | --- |
+| ARM64 | 9,186,049 | +2,064 | `8ad9e060c542bc864d844f3e2dcb6a15682b0c64842e5bb4e73a45b88929b255` |
+| Universal | 15,517,851 | +2,196 | `aa600c881af667d3b12ca8ca5a0c942ebf3a74179062a3e1e326a63bccddcba1` |
+
+- **General Settings Search.** All three API 35 host cases passed after the predictive Back correction. LTR and RTL previews retained the query, cancellation restored Search, and commit returned to the original subsection. The reduced-motion preview stayed stationary, and immediate reopen worked in the LTR case. The predictive Back tests used AndroidX gesture dispatch in Robolectric. All three API 28 toolbar regressions also passed. Physical swipe and IME arbitration remain open.
+- **Message list date/time.** One API 28 host test used the release's unminified delivery classes and the shipping Kotlin chooser. Across four Activity instances in one process, Escape and pause preserved the setting, an outside tap saved the browsed choice, and reopening restored the saved selection. Physical interaction and fresh-process persistence remain unverified.
+- **IMAP COPYUID.** The Kotlin correction kept successful transfers with missing destination mappings distinct from malformed or partial receipts and prevented retrying an acknowledged transfer to resolve a pending flag change. Its source-matched host tests passed 68 protocol and journal controls and ten API 28 SQLite controller and recovery cases. [COPYUID source](https://github.com/ItsMeSamey/email/commit/63b1696d178e989abb51dc6f7a3164a362c0aa67)
+
+<a id="installed-checkpoint-f6cbfd7e"></a>
+
+## Earlier checkpoint f6cbfd7e
+
+CM installed the signed ARM64 build of `f6cbfd7e` over `2434f93b`. The in-place update retained the enrolled certificate, package UID, checked OS grants and previous signed APK for rollback. The signed `app.smallthings.email.debug` was version `0.1.0` (4), 9,189,353 bytes, with SHA-256 `f82ffc5ea790a79369f59c4ce29d5ec346f8b469c53df3c9e86818c2b646be95`. The intervening source-only commit `fa07df321` removed the duplicate debug logo. Debug and delivery inherited byte-identical vector XML from `main`. [Installed source](https://github.com/ItsMeSamey/email/commit/f6cbfd7e89e2f986e659edb3732b9d0e309ab46e) · [Logo cleanup](https://github.com/ItsMeSamey/email/commit/fa07df321596044b299def730b7969a1ed701bb5)
 
 The optimized build passed resource compilation, R8, release lint and packaging. R8 mapping SHA-256 is `03d69240c3a0ada2d6edafe366729d072529706bef59d58b9f6d266b78a5bb4f`. The optimized DEX retains the calls from the primary RecyclerView row bind to `projectNative` and from header measurement to `stacksNative`. All four Android libraries expose both methods. Feature mask `31` covers Home, Storage, Inbox rows, composer and notifications. Portable reader presentation bit `32` is disabled. The standalone producer is pinned at `f828cd61f71b140cda6d48815472a71d51cf62d8`. [Producer pin](../../native/android-runtime/source.json) · [Registered outputs](../../native/android-runtime/artifacts.json)
 
@@ -39,7 +56,7 @@ The renderer shares parsed legacy-table declarations within a single document, r
 
 With the other bb3e inputs fixed, the renderer added 544 packed bytes on ARM64 and 3,192 on universal. This release also changes localized resources. Its optimized ARM64 and universal sizes are 8,773,762 and 13,998,299 bytes. The release evidence is under `adversarial-dec03/retail-setup-back-d51c/`.
 
-The private predictive Back candidate for Settings reproduced an AppCompat child-ownership exception on restored filter collapse and failed an intermediate General Settings search transition. Further tests are pending. The portable native chart and Reverb experiments also remain separate from installed Mail.
+The private predictive Back candidate for Settings reproduced an AppCompat child-ownership exception on restored filter collapse and failed an intermediate General Settings search transition. The later General Settings correction has separate evidence at `15fd461f`. The portable native chart and Reverb experiments also remained separate from this release.
 
 ## Earlier checkpoint bb3e7c21
 
