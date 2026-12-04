@@ -56,8 +56,6 @@ internal object AuthoredNewsletterTheme {
         }
         val body = doc.body()
         val legacyCss = if (legacyPossible) legacyHints(doc) else ""
-        val guard = if (originalColors && !opacityPossible) emptyList() else
-            AuthoredTextContrast.plan(doc, elements, dark, surface, ink, mutedInk, link, visibilityOnly = originalColors)
         val pagePaper = if (!originalColors && surface ushr 24 == 255) NewsletterPagePaper.find(doc) else emptyList()
         val theme = Paint(surface, ink, mutedInk, link)
         val hints = linkedMapOf<String, String>()
@@ -170,15 +168,24 @@ internal object AuthoredNewsletterTheme {
         val hasGradient = gradientPossible && selected(true, possibleGradient)
         val adapt = !originalColors && dark && addedPaint <= MAX_ADDED_PAINT && surface ushr 24 == 255 && ink ushr 24 == 255 &&
             selected(false, possiblePaper)
+        val buttonPapers = if (adapt) ArrayList<Element>() else null
+        val guard = if (originalColors && !opacityPossible) emptyList() else
+            AuthoredTextContrast.plan(doc, elements, dark, surface, ink, mutedInk, link,
+                visibilityOnly = originalColors, buttonPapers = buttonPapers)
         if (!adapt && !hasGradient && guard.isEmpty() && legacyCss.isEmpty() && pagePaper.isEmpty()) return html
         if (guard.any { it.needsDefaultLink }) {
             doc.head().prependElement("style").appendChild(DataNode(AuthoredTextContrast.defaultLinkRule(link)))
         }
         if (adapt) {
             changes.forEach { it() }
+            buttonPapers?.forEach { it.attr("data-email-reader-button-paper", "") }
             body.attr(PAPER, "")
             val css = buildString {
                 append(theme.defaults())
+                if (!buttonPapers.isNullOrEmpty()) {
+                    append(":where([data-email-reader-button-paper]){--mail-paper:initial;--mail-offwhite:initial;" +
+                        "--mail-allow-dark: ;--mail-allow-source:initial}")
+                }
                 for ((declarations, id) in hints) append(":where([data-email-reader-paint=\"").append(id).append("\"]){").append(declarations).append('}')
             }
             doc.head().prependElement("style").appendChild(DataNode(css))
@@ -480,7 +487,7 @@ internal object AuthoredNewsletterTheme {
     private fun green(c: Int) = c ushr 8 and 255
     private fun blue(c: Int) = c and 255
     private fun chroma(c: Int) = maxOf(red(c), green(c), blue(c)) - minOf(red(c), green(c), blue(c))
-    private fun paper(c: Int) = chroma(c) <= 20 && minOf(red(c), green(c), blue(c)) >= 205
+    internal fun paper(c: Int) = chroma(c) <= 20 && minOf(red(c), green(c), blue(c)) >= 205
     private fun hex(c: Int) = "#" + (c and 0xffffff).toString(16).padStart(6, '0')
     private fun mix(a: Int, b: Int, weight: Double): Int {
         fun channel(x: Int, y: Int) = (x + (y - x) * weight).roundToInt()

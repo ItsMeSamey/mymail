@@ -96,7 +96,7 @@ internal object AuthoredTextContrast {
     }
 
     fun plan(doc: Document, elements: List<Element>, dark: Boolean, surface: Int, ink: Int, muted: Int, link: Int,
-        visibilityOnly: Boolean = false, readable: Boolean = false): List<Edit> {
+        visibilityOnly: Boolean = false, readable: Boolean = false, buttonPapers: MutableList<Element>? = null): List<Edit> {
         if (surface ushr 24 != 255 || ink ushr 24 != 255) return emptyList()
         val cssRules = IdentityHashMap<Element, MutableMap<String, Decl>>()
         var matches = 0
@@ -257,6 +257,11 @@ internal object AuthoredTextContrast {
                     (fillDecl != null || el.hasAttr("bgcolor")) && !provenTransparent(fill, fillDecl, fillPaint, vars))
             val oppositePaper = !unproven && fill != null && fill ushr 24 == 255 && neutral(fill) &&
                 (if (dark) level(fill) >= 204 else level(fill) <= 72)
+            // The adaptive stylesheet must preserve the same opaque control paper used
+            // below when checking its label. Its CSS variables otherwise inherit page paint.
+            if (buttonPapers != null && button && !unproven && !incompletePaintRules && activeImage == null &&
+                fill != null && fill ushr 24 == 255 && AuthoredNewsletterTheme.paper(fill)
+            ) buttonPapers.add(el)
             val paper = oppositePaper && !button && image == null
             // Change only a proven neutral fallback. A blending image would take its colors from that fill.
             val exposedPaper = oppositePaper && image != null && obscuredImage && !incompletePaintRules &&
