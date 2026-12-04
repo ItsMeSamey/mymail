@@ -1,5 +1,9 @@
 # Current verification increment
 
+## Renderer source verification
+
+Commit `bc8266461fb2` exposes the Mail renderer under `native/mail-renderer`. The normal Gradle generator produced the shipping AAR (SHA-256 `a68f79fe81cb6beb3e7170e7d3d5a9ad111c1d61052d5712f5603416b4233811`). The next invocation reused its configuration and reported the generator up to date. The assembled FossDebug APK contained the same renderer bytes as the installed release for all four ABIs. All 68 freshly compiled Java classes matched. The decoder accepted 12 matching native outputs and rejected each truncated counterpart. CM remains on the installed checkpoint below.
+
 ## Installed checkpoint e3fdea6c
 
 CM installed signed ARM64 `e3fdea6c` over `62fcf3ee`. The installed SHA-256 is `6b5e5d2bacfb2851e4d540c3d1b76840ba65af671e6a811c8f0179fc3b1307a3`. The enrolled certificate, UID 10842, checked data metadata and 14 OS grant rows matched. Personal Mail remained closed and CM retained the signed 62fc APK for rollback. The receipt is `accepted-build-delivery/integrated-e3fdea6c7df0/cm-operator-closure.json`.
