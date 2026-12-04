@@ -34,8 +34,6 @@ constructor(
 ) : ReverbDropdownPreference(context, attrs, defStyleAttr, defStyleRes), KoinComponent {
     private val folderNameFormatter: FolderNameFormatter by inject { parametersOf(context) }
     private val noFolderSelectedName = context.getString(R.string.account_settings_no_folder_selected).italicize()
-    private var automaticFolderOption: CharSequence? = null
-    private var loadFailed = false
 
     init {
         entries = emptyArray()
@@ -63,7 +61,6 @@ constructor(
             automaticFolderName,
         ).italicize()
 
-        automaticFolderOption = automaticOption
         entries = (listOf(automaticOption) + noFolderSelectedName + getFolderDisplayNames(folders)).toTypedArray()
         entryValues =
             (listOf(automaticFolderValue) + NO_FOLDER_SELECTED_VALUE + getFolderValues(folders)).toTypedArray()
@@ -72,23 +69,22 @@ constructor(
         notifyChanged()
     }
 
-    fun setFolderLoadFailed(failed: Boolean) {
-        if (loadFailed != failed) {
-            loadFailed = failed
-            if (failed) isEnabled = false
-            notifyChanged()
-        }
-    }
-
     override fun getSummary(): CharSequence? {
-        return when {
-            loadFailed -> context.getString(R.string.special_folders_unavailable)
-            !isEnabled || entries.isEmpty() -> context.getString(R.string.special_folders_loading)
-            value == PENDING_IMPORTED_FOLDER_VALUE -> context.getString(R.string.imported_auto_select_folder_pending)
-            value == NO_FOLDER_SELECTED_VALUE -> noFolderSelectedName
-            value?.startsWith(AUTOMATIC_PREFIX) == true -> automaticFolderOption ?: super.getSummary()
-            else -> super.getSummary()
+        val stored = value ?: return null
+        if (stored == PENDING_IMPORTED_FOLDER_VALUE) return context.getString(R.string.imported_auto_select_folder_pending)
+        if (stored == NO_FOLDER_SELECTED_VALUE) return noFolderSelectedName
+        entry?.let { return it }
+
+        if (stored.startsWith(AUTOMATIC_PREFIX)) {
+            val id = stored.removePrefix(AUTOMATIC_PREFIX)
+            val manualIndex = findIndexOfValue(MANUAL_PREFIX + id)
+            if (manualIndex >= 0) {
+                return context.getString(R.string.account_settings_automatic_special_folder, entries[manualIndex])
+            }
+            return context.getString(R.string.folder_selection_automatic)
         }
+        // The account's ID can arrive before its label, or outlive the provider's folder.
+        return if (isEnabled) context.getString(R.string.folder_selection_unavailable) else null
     }
 
     private fun getFolderDisplayNames(folders: List<RemoteFolder>) = folders.map { folderNameFormatter.displayName(it) }

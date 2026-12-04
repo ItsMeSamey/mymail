@@ -10,6 +10,8 @@ import app.smallthings.email.legacy.mail.ServerSettings;
 /** Non-secret identifiers of the remote mailbox selected when a destructive action was confirmed. */
 public final class IncomingMailboxScope implements Serializable {
     private static final long serialVersionUID = 1L;
+    // Preserve unrecognized JSON when a held command is rewritten for review.
+    transient String unrecognizedJson;
     public final int version;
     public final String protocol;
     public final String host;

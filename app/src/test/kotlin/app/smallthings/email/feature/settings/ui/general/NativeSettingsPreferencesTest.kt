@@ -336,10 +336,10 @@ class NativeSettingsPreferencesTest {
     }
 
     @Test
-    fun `special folder load error and retry hide cached choices until the new result arrives`() {
+    fun `disabled folder field retains the selected provider name and never exposes choices`() {
         val preference = FolderListPreference(context()).apply {
-            title = "Archive folder"
-            entries = arrayOf("None", "Cached Archive")
+            title = "Trash folder"
+            entries = arrayOf("None", "Deleted Items")
             entryValues = arrayOf("MANUAL|", "MANUAL|42")
             value = "MANUAL|42"
             isEnabled = true
@@ -347,23 +347,21 @@ class NativeSettingsPreferencesTest {
         val holder = bind(preference)
         assertEquals(1, descendants(holder.itemView).filterIsInstance<NativeDropdown<*>>().count())
 
-        preference.setFolderLoadFailed(true)
+        preference.isEnabled = false
         preference.onBindViewHolder(holder)
-        val error = descendants(holder.itemView).filterIsInstance<NativeSettingsRow>().single()
-        assertEquals(context().getString(R.string.special_folders_unavailable), error.detailView.text.toString())
-        assertFalse(error.isEnabled)
+        val row = descendants(holder.itemView).filterIsInstance<NativeSettingsRow>().single()
+        assertEquals("Deleted Items", row.detailView.text.toString())
+        assertFalse(row.isEnabled)
         assertTrue(descendants(holder.itemView).none { it is NativeDropdown<*> })
+        assertEquals("MANUAL|42", preference.value)
 
-        preference.setFolderLoadFailed(false)
-        preference.onBindViewHolder(holder)
-        val loading = descendants(holder.itemView).filterIsInstance<NativeSettingsRow>().single()
-        assertEquals(context().getString(R.string.special_folders_loading), loading.detailView.text.toString())
-        assertFalse(loading.isEnabled)
-
+        // A newer account revision may change the ID before the next catalog arrives.
+        preference.value = "MANUAL|84"
+        assertEquals(null, preference.summary)
         preference.setFolders(emptyList())
         preference.onBindViewHolder(holder)
         assertEquals(1, descendants(holder.itemView).filterIsInstance<NativeDropdown<*>>().count())
-        assertEquals("MANUAL|42", preference.value)
+        assertEquals("MANUAL|84", preference.value)
     }
 
     @Test

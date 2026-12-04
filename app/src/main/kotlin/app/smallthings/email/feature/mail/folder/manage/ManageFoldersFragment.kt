@@ -10,11 +10,11 @@ import androidx.core.view.MenuHost
 import androidx.core.view.MenuProvider
 import androidx.lifecycle.Lifecycle
 import androidx.navigation.fragment.findNavController
-import androidx.preference.Preference
 import androidx.preference.PreferenceScreen
 import androidx.recyclerview.widget.ConcatAdapter
 import androidx.recyclerview.widget.RecyclerView
 import app.smallthings.email.legacy.ui.settings.account.AccountSettingsActivity
+import app.smallthings.email.legacy.ui.settings.account.FolderCatalogStatus
 import app.smallthings.email.legacy.ui.settings.account.AccountSettingsFragment
 import app.smallthings.email.compat.legacy.ui.folder.FolderIconProvider
 import app.smallthings.email.compat.legacy.ui.folder.FolderNameFormatter
@@ -94,18 +94,30 @@ class ManageFoldersFragment : AccountSettingsFragment() {
             Lifecycle.State.RESUMED,
         )
 
-        folders.observeNotNull(viewLifecycleOwner) { displayFolders ->
-            folderItems = displayFolders.map { displayFolder ->
-                val folder = displayFolder.folder
-                FolderListItem(
-                    folderId = folder.id,
-                    folderIconResource = folderIconProvider.getFolderIcon(folder.type),
-                    displayName = folderNameFormatter.displayName(folder),
-                )
+        showFolderRoles(folderQuery.isBlank())
+        folders.observeNotNull(viewLifecycleOwner) { result ->
+            when (result) {
+                DisplayFolderLoad.Loading, DisplayFolderLoad.Failed -> {
+                    folderItems = null
+                    folderListAdapter.submitList(emptyList())
+                    folderListStatus = if (result == DisplayFolderLoad.Failed) FolderCatalogStatus.Failed else FolderCatalogStatus.Loading
+                }
+                is DisplayFolderLoad.Loaded -> {
+                    folderItems = result.folders.map { displayFolder ->
+                        val folder = displayFolder.folder
+                        FolderListItem(
+                            folderId = folder.id,
+                            folderIconResource = folderIconProvider.getFolderIcon(folder.type),
+                            displayName = folderNameFormatter.displayName(folder),
+                        )
+                    }
+                    updateFolderList()
+                }
             }
-            updateFolderList()
         }
     }
+
+    internal override fun retryFolderList() = viewModel.retryFolders()
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
@@ -192,14 +204,17 @@ class ManageFoldersFragment : AccountSettingsFragment() {
     }
 
     private fun updateFolderList() {
+        val query = folderQuery
+        showFolderRoles(query.isBlank())
         val items = folderItems ?: return
-        val status = findPreference<Preference>("folder_list_status") ?: return
-        findPreference<Preference>("folder_roles")?.isVisible = folderQuery.isBlank()
-        folderListAdapter.submitFilteredFolders(items, folderQuery) { visibleRows ->
-            if (view != null && findPreference<Preference>("folder_list_status") === status) {
-                val message = if (items.isEmpty()) R.string.folder_list_empty else R.string.folder_list_no_matches
-                status.setTitle(message)
-                status.isVisible = visibleRows.isEmpty()
+        val owner = viewLifecycleOwner
+        folderListAdapter.submitFilteredFolders(items, query) { visibleRows ->
+            if (owner.lifecycle.currentState != Lifecycle.State.DESTROYED && folderItems === items && folderQuery == query) {
+                folderListStatus = when {
+                    items.isEmpty() -> FolderCatalogStatus.Empty
+                    visibleRows.isEmpty() -> FolderCatalogStatus.NoMatches
+                    else -> FolderCatalogStatus.Ready
+                }
             }
         }
     }

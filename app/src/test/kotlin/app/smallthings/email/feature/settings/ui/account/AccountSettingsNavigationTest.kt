@@ -11,6 +11,7 @@ import androidx.activity.BackEventCompat
 import androidx.preference.Preference
 import androidx.preference.TwoStatePreference
 import androidx.recyclerview.widget.ConcatAdapter
+import app.smallthings.email.compat.legacy.ui.folder.DisplayFolder
 import app.smallthings.email.compat.legacy.ui.folder.DisplayFolderRepository
 import app.smallthings.email.compat.legacy.ui.folder.FolderIconProvider
 import app.smallthings.email.compat.legacy.ui.folder.FolderNameFormatter
@@ -20,6 +21,7 @@ import app.smallthings.email.feature.account.settings.impl.ui.fetchingMail.Fetch
 import app.smallthings.email.feature.account.settings.impl.ui.fetchingMail.FetchingMailSettingsViewModel
 import app.smallthings.email.legacy.ui.managefolders.ManageFoldersFragment
 import app.smallthings.email.legacy.ui.managefolders.ManageFoldersViewModel
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import android.content.pm.ApplicationInfo
 import android.content.pm.ResolveInfo
@@ -81,6 +83,7 @@ import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.account.avatar.ui.NativeAvatarView
 import app.smallthings.email.feature.mail.folder.FolderType
+import app.smallthings.email.feature.mail.folder.api.Folder
 import app.smallthings.email.feature.mail.folder.api.SpecialFolderSelection
 import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings
 import app.smallthings.email.feature.mail.folder.api.RemoteFolder
@@ -96,6 +99,7 @@ import app.smallthings.email.legacy.controller.MessagingController
 import app.smallthings.email.legacy.controller.push.PushController
 import app.smallthings.email.legacy.notification.NotificationSettingsUpdater
 import app.smallthings.email.android.R
+import app.smallthings.email.legacy.ui.base.toolbar.NativeSearchView
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
 import app.smallthings.email.legacy.ui.settings.general.reverbDropdownOwner
 import java.time.Duration
@@ -165,6 +169,9 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
             return super.saveOverviewChoiceSync(accountId, field, displayed, value)
         }
     }
+    private var displayFolders = emptyList<DisplayFolder>()
+    private var failDisplayRead = false
+    private var displayReads = 0
     private var catalogReads = 0
     private var folderResult = CompletableDeferred<Outcome<List<RemoteFolder>, FolderError>>()
     private val folderQuery = object : RemoteFolderQueryRepository {
@@ -225,7 +232,11 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
             single { FolderIconProvider() }
             viewModel {
                 ManageFoldersViewModel(mock<DisplayFolderRepository> {
-                    on { getDisplayFoldersFlow(account.id, true) } doReturn flowOf(emptyList())
+                    on { getDisplayFoldersFlow(account.id, true) } doReturn flow {
+                        displayReads++
+                        if (failDisplayRead) throw java.io.IOException("Synthetic catalog failure")
+                        emit(displayFolders)
+                    }
                 })
             }
             single<Vibrator> { mock() }
@@ -825,6 +836,14 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         assertEquals(activity.getString(R.string.account_settings_client_identity_unknown), choice.summary)
         assertFalse(choice.entryValues.any { it == "imported-profile" })
         assertEquals("imported-profile", accounts.findById(account.id)?.incomingServerSettings?.extra?.get(ImapStoreSettings.CLIENT_ID_PRESET_KEY))
+    }
+
+    @Test
+    fun folderScreenHasOneVisibleLoadingLabel() {
+        val folders = openFolderLoading()
+        val loading = activity.getString(R.string.special_folders_loading)
+        await { visibleLabels(folders.listView).any { it.second == loading } }
+        assertEquals(1, visibleLabels(folders.listView).count { it.second == loading })
     }
 
     @Test
@@ -1468,7 +1487,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         val originalFirst = requireNotNull(layout.findViewByPosition(0))
         assertEquals(list.paddingTop, originalFirst.top)
         assertFalse(list.canScrollVertically(-1))
-        assertEquals(-1, folderPosition(folders, "retry_special_folders"))
+        assertEquals(0, folderPosition(folders, "folder_list_status"))
 
         failFolderQuery(folders)
 
@@ -1494,28 +1513,85 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         failFolderQuery(folders)
 
         assertTrue(list.canScrollVertically(-1))
-        assertEquals(prior + 1, layout.findFirstVisibleItemPosition())
-        assertEquals(priorTop, requireNotNull(layout.findViewByPosition(prior + 1)).top)
+        assertEquals(prior, layout.findFirstVisibleItemPosition())
+        assertEquals(priorTop, requireNotNull(layout.findViewByPosition(prior)).top)
+    }
+
+    @Test
+    fun failedChoiceRetryPreservesAccountAndReadsOnlyTheChoiceCatalog() {
+        val folders = openFolderLoading()
+        val saved = accounts.savedAccounts.size
+        val original = accounts.findById(account.id)
+        val title = activity.getString(R.string.special_folders_loading)
+        assertEquals(1, visibleLabels(folders.listView).count { it.second == title })
+        failFolderQuery(folders)
+        val failed = activity.getString(R.string.folder_choices_unavailable)
+        assertEquals(1, visibleLabels(folders.listView).count { it.second == failed })
+        folderResult = CompletableDeferred()
+        val status = requireNotNull(folders.findPreference<Preference>("folder_list_status"))
+        status.performClick()
+        await { catalogReads == 2 && status.title == title && !status.isSelectable }
+        folderResult.complete(Outcome.Success(emptyList()))
+        await { status.title == activity.getString(R.string.folder_list_empty) }
+        assertEquals(1, displayReads)
+        assertEquals(saved, accounts.savedAccounts.size)
+        assertEquals(original, accounts.findById(account.id))
+    }
+
+    @Test
+    fun failedDisplayRetryPreservesAvailableRoleChoicesAndReadsOnlyDisplayCatalog() {
+        failDisplayRead = true
+        folderResult.complete(Outcome.Success(emptyList()))
+        activity.showSettingsScreen(section("main"), "folders")
+        val folders = section("folders")
+        val status = requireNotNull(folders.findPreference<Preference>("folder_list_status"))
+        val archive = requireNotNull(folders.findPreference<ListPreference>("archive_folder"))
+        await { status.isSelectable && status.title == activity.getString(R.string.folder_list_unavailable) && archive.isEnabled }
+        failDisplayRead = false
+        status.performClick()
+        await { displayReads == 2 && status.title == activity.getString(R.string.folder_list_empty) && !status.isSelectable }
+        assertEquals(1, catalogReads)
+    }
+
+    @Test
+    fun filterShowsOnlyThePhysicalCatalogStatusAndRestoresFailedRoleChoicesOnClear() {
+        displayFolders = listOf(DisplayFolder(Folder(21, "Deleted Items", FolderType.TRASH, false), false, 0, 0, "/"))
+        val folders = openFolderLoading()
+        failFolderQuery(folders)
+        val status = requireNotNull(folders.findPreference<Preference>("folder_list_status"))
+        val item = menu.findItem(R.id.filter_folders)
+        assertTrue(item.expandActionView())
+        val search = item.actionView as NativeSearchView
+        search.setQuery("no match", false)
+        await { status.title == activity.getString(R.string.folder_list_no_matches) && !status.isSelectable && status.isVisible }
+        search.setQuery("Deleted", false)
+        await { !status.isVisible }
+        search.setQuery("", false)
+        await { status.title == activity.getString(R.string.folder_choices_unavailable) && status.isSelectable && status.isVisible }
+        assertEquals(1, catalogReads)
+        assertEquals(1, displayReads)
     }
 
     private fun openFolderLoading(): AccountSettingsFragment {
         activity.showSettingsScreen(section("main"), "folders")
         val folders = section("folders")
         val title = activity.getString(R.string.special_folders_loading)
+        val status = requireNotNull(folders.findPreference<Preference>("folder_list_status"))
         await {
-            !folders.listView.isLayoutRequested &&
-                folders.findPreference<ListPreference>("auto_select_folder")?.summary?.toString() == title
+            !folders.listView.isLayoutRequested && status.title == title && status.isVisible && !status.isSelectable &&
+                folders.findPreference<ListPreference>("auto_select_folder")?.isEnabled == false
         }
         return folders
     }
 
     private fun failFolderQuery(folders: AccountSettingsFragment) {
         check(folderResult.complete(Outcome.Failure(FolderError.Unavailable)))
-        val title = activity.getString(R.string.special_folders_unavailable)
+        val status = requireNotNull(folders.findPreference<Preference>("folder_list_status"))
+        val title = activity.getString(R.string.folder_choices_unavailable)
         await {
-            folderPosition(folders, "retry_special_folders") == 0 &&
+            folderPosition(folders, "folder_list_status") == 0 &&
                 !folders.listView.isLayoutRequested && !folders.listView.isAnimating &&
-                folders.findPreference<ListPreference>("auto_select_folder")?.summary?.toString() == title
+                status.title == title && status.isSelectable
         }
     }
 

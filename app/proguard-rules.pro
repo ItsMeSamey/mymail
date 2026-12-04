@@ -74,6 +74,10 @@
 -keep class app.smallthings.email.legacy.controller.MessagingControllerCommands$* { *; }
 
 
+# A queued command contains this nested Moshi object. Both JSON and Java saved
+# state use its descriptive fields, including the scope version.
+-keep class app.smallthings.email.legacy.controller.IncomingMailboxScope { <fields>; }
+
 # Java serialization invokes these private hooks to preserve the recipient photo URI.
 -keepclassmembers class app.smallthings.email.legacy.view.RecipientSelectView$Recipient {
     private void writeObject(java.io.ObjectOutputStream);

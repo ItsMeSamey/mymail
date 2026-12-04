@@ -31,11 +31,9 @@ import androidx.preference.PreferenceGroupAdapter
 import androidx.preference.PreferenceManager
 import androidx.preference.PreferenceScreen
 import androidx.preference.PreferenceViewHolder
-import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
-import app.smallthings.email.legacy.ui.settings.general.ReverbActionPreference
 import app.smallthings.email.legacy.ui.settings.general.ReverbDropdownPreference
 import app.smallthings.email.legacy.ui.settings.general.bindNative
 import app.smallthings.email.legacy.ui.settings.general.bindNativePreferenceEdges
@@ -100,7 +98,12 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
     private lateinit var dataStore: AccountSettingsDataStore
 
     private var dropdowns: ReverbDropdownOwner? = null
-    private var keepTopOnRetryInsert: (() -> Unit)? = null
+    private var folderChoicesStatus = FolderCatalogStatus.Loading
+    internal var folderListStatus = FolderCatalogStatus.Ready
+        set(value) {
+            field = value
+            bindFolderStatus()
+        }
     private var pendingMissingProviderNotice = false
     private var boundCryptoProvider: String? = null
     private var observedKey: Pair<String?, Long>? = null
@@ -154,14 +157,8 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
             init {
                 registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {
                     override fun onChanged() = scheduleRefresh()
-                    override fun onItemRangeInserted(positionStart: Int, itemCount: Int) {
-                        if (positionStart == 0 && getItem(0)?.key == PREFERENCE_RETRY_FOLDERS) {
-                            val keepTop = keepTopOnRetryInsert
-                            keepTopOnRetryInsert = null
-                            keepTop?.invoke()
-                        }
+                    override fun onItemRangeInserted(positionStart: Int, itemCount: Int) =
                         scheduleRefresh()
-                    }
                     override fun onItemRangeRemoved(positionStart: Int, itemCount: Int) =
                         scheduleRefresh()
                     override fun onItemRangeMoved(fromPosition: Int, toPosition: Int, itemCount: Int) =
@@ -227,7 +224,6 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
 
             override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
                 cachedDropdownHolders.toList().forEach(::releaseCachedDropdown)
-                keepTopOnRetryInsert = null
                 mainHandler.removeCallbacksAndMessages(null)
                 refreshPending = false
                 super.onDetachedFromRecyclerView(recyclerView)
@@ -259,7 +255,6 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
     }
 
     override fun onDestroyView() {
-        keepTopOnRetryInsert = null
         findPreference<AccountAvatarPreference>(PREFERENCE_GENERAL)?.onEditAvatar = null
         dropdowns?.close()
         dropdowns = null
@@ -644,16 +639,17 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
             findPreference<Preference>(PREFERENCE_TRASH_FOLDER).remove()
         }
 
-        preferenceScreen.addPreference(ReverbActionPreference(requireContext()).apply {
-            key = PREFERENCE_RETRY_FOLDERS
-            order = -1
-            isPersistent = false
-            isVisible = false
-            setTitle(R.string.special_folders_retry)
-            setIcon(Icons.Outlined.Sync)
-            onClick { viewModel.retryFolders(accountId) }
-        })
+        findPreference<Preference>(PREFERENCE_FOLDER_STATUS)?.onClick {
+            if (!ownsSection()) return@onClick
+            if (visibleFolderChoicesStatus == FolderCatalogStatus.Failed) viewModel.retryFolders(accountId)
+            if (folderListStatus == FolderCatalogStatus.Failed) {
+                folderListStatus = FolderCatalogStatus.Loading
+                retryFolderList()
+            }
+        }
     }
+
+    internal open fun retryFolderList() = Unit
 
     private fun observeFolders() {
         val owner = viewLifecycleOwner
@@ -676,14 +672,16 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
         owner.lifecycleScope.launch {
             owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 state.collect { loadState ->
-                    val failed = loadState == RemoteFolderLoadState.Failed
-                    updateFolderRetryVisibility(failed)
+                    folderChoicesStatus = when (loadState) {
+                        RemoteFolderLoadState.Loading -> FolderCatalogStatus.Loading
+                        RemoteFolderLoadState.Failed -> FolderCatalogStatus.Failed
+                        is RemoteFolderLoadState.Loaded -> FolderCatalogStatus.Ready
+                    }
+                    bindFolderStatus()
                     for ((key, role) in roles) {
                         val preference = findPreference<FolderListPreference>(key) ?: continue
-                        preference.setFolderLoadFailed(failed)
                         when (loadState) {
-                            RemoteFolderLoadState.Loading -> preference.isEnabled = false
-                            RemoteFolderLoadState.Failed -> Unit
+                            RemoteFolderLoadState.Loading, RemoteFolderLoadState.Failed -> preference.isEnabled = false
                             is RemoteFolderLoadState.Loaded -> {
                                 if (role == null) preference.setFolders(loadState.info.folders)
                                 else preference.setFolders(loadState.info.folders, loadState.info.automaticSpecialFolders[role])
@@ -695,40 +693,36 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
         }
     }
 
-    private fun updateFolderRetryVisibility(visible: Boolean) {
-        val retry = findPreference<Preference>(PREFERENCE_RETRY_FOLDERS) ?: return
-        if (retry.isVisible == visible) return
-        keepTopOnRetryInsert = if (visible) preserveFolderRetryTop() else null
-        retry.isVisible = visible
+    internal fun showFolderRoles(visible: Boolean) {
+        findPreference<Preference>("folder_roles")?.isVisible = visible
+        bindFolderStatus()
     }
 
-    private fun preserveFolderRetryTop(): (() -> Unit)? {
-        val list = listView
-        fun isIdleAndVisible() = list.isAttachedToWindow && list.isShown &&
-            list.scrollState == RecyclerView.SCROLL_STATE_IDLE && !list.isComputingLayout
-        if (!isIdleAndVisible() || !list.isLaidOut || list.isLayoutRequested || list.canScrollVertically(-1)) return null
+    private val visibleFolderChoicesStatus: FolderCatalogStatus
+        get() = if (findPreference<Preference>("folder_roles")?.isVisible == true) folderChoicesStatus else FolderCatalogStatus.Ready
 
-        val layout = list.layoutManager as? LinearLayoutManager ?: return null
-        val adapter = list.adapter ?: return null
-        val firstHolder = list.findViewHolderForAdapterPosition(0) ?: return null
-        val firstId = firstHolder.itemId
-        if (firstId == RecyclerView.NO_ID) return null
-        val first = firstHolder.itemView
-        val params = first.layoutParams as RecyclerView.LayoutParams
-        val top = list.paddingTop
-        fun firstStart() = layout.getDecoratedTop(first) - params.topMargin
-        if (firstStart() != top) return null
-
-        val owner = viewLifecycleOwner
-        return keepTop@{
-            // PreferenceGroupAdapter inserts on a later main-loop turn. A user can scroll in between.
-            if (!owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) || !isIdleAndVisible() ||
-                layout !== list.layoutManager || adapter !== list.adapter || first.parent !== list ||
-                firstHolder.itemId != firstId || list.paddingTop != top || firstStart() != top
-            ) return@keepTop
-            // The adapter already has Retry at zero. Anchor its next layout before the old row is restored.
-            layout.scrollToPositionWithOffset(0, 0)
+    private fun bindFolderStatus() {
+        val status = findPreference<Preference>(PREFERENCE_FOLDER_STATUS) ?: return
+        val choices = visibleFolderChoicesStatus
+        val listFailed = folderListStatus == FolderCatalogStatus.Failed
+        val choicesFailed = choices == FolderCatalogStatus.Failed
+        val failed = choicesFailed || listFailed
+        val title = when {
+            choicesFailed && listFailed -> R.string.special_folders_unavailable
+            choicesFailed -> R.string.folder_choices_unavailable
+            listFailed -> R.string.folder_list_unavailable
+            choices == FolderCatalogStatus.Loading || folderListStatus == FolderCatalogStatus.Loading ->
+                R.string.special_folders_loading
+            folderListStatus == FolderCatalogStatus.Empty -> R.string.folder_list_empty
+            folderListStatus == FolderCatalogStatus.NoMatches -> R.string.folder_list_no_matches
+            else -> null
         }
+        status.isSelectable = failed
+        status.summary = if (failed) getString(R.string.message_list_retry) else null
+        if (failed && status.icon == null) status.setIcon(Icons.Outlined.Sync)
+        if (!failed) status.icon = null
+        if (title != null) status.setTitle(title)
+        status.isVisible = title != null
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -797,7 +791,7 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
         private const val PREFERENCE_OPENPGP_KEY = "openpgp_key"
         private const val PREFERENCE_AUTOCRYPT_TRANSFER = "autocrypt_transfer"
         private const val PREFERENCE_AUTO_SELECT_FOLDER = "auto_select_folder"
-        private const val PREFERENCE_RETRY_FOLDERS = "retry_special_folders"
+        private const val PREFERENCE_FOLDER_STATUS = "folder_list_status"
         private const val PREFERENCE_SUBSCRIBED_FOLDERS_ONLY = "subscribed_folders_only"
         private const val PREFERENCE_ARCHIVE_FOLDER = "archive_folder"
         private const val PREFERENCE_DRAFTS_FOLDER = "drafts_folder"
@@ -827,3 +821,5 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
         }
     }
 }
+
+internal enum class FolderCatalogStatus { Loading, Failed, Ready, Empty, NoMatches }

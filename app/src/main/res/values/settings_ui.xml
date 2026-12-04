@@ -8,5 +8,8 @@
     <string name="imported_auto_select_folder_pending">Imported folder pending</string>
     <string name="special_folders_loading">Loading folders</string>
     <string name="special_folders_unavailable">Couldn\'t load folders</string>
-    <string name="special_folders_retry">Retry loading folders</string>
+    <string name="folder_choices_unavailable">Couldn\'t load folder choices</string>
+    <string name="folder_list_unavailable">Couldn\'t load the folder list</string>
+    <string name="folder_selection_automatic">Automatic</string>
+    <string name="folder_selection_unavailable">Selected folder unavailable</string>
 </resources>

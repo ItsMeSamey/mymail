@@ -3364,6 +3364,10 @@ class MessagingController internal constructor(
         mailboxScope: IncomingMailboxScope?,
         spam: Boolean,
     ) {
+        // Old targetless commands retire without a side effect. Preserve an unrecognized target in queue order.
+        if (mailboxScope?.unrecognizedJson != null || (mailboxScope == null && (folderId != 0L || folderServerId != null))) {
+            throw MessagingException("Queued empty-folder action retained: unrecognized mailbox scope")
+        }
         val (account, folder) = resolveEmptyFolder(accountId, folderId, folderServerId, mailboxScope, spam) ?: return
         if (folder.isLocalOnly || !backendManager.deleteAllMessages(account, folder.serverId)) return
         val (_, currentFolder) = resolveEmptyFolder(accountId, folderId, folderServerId, mailboxScope, spam) ?: return

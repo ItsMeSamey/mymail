@@ -2499,6 +2499,39 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         verify(backends, never()).deleteAllMessages(any(), any())
     }
 
+    @Test
+    fun unreadableTargetedEmptyCommandRetainsTheOriginalAndFollowingWorkInOrder() {
+        val folder = remoteEmptyTarget("current")
+        account = account.copy(trashFolderId = folder, spamFolderId = folder)
+        val unknown = """{"folderId":$folder,"folderServerId":"current","mailboxScope":{"future":2}}"""
+        val missing = """{"folderId":$folder,"folderServerId":"current"}"""
+        fun rows(): List<String> = localStore.database.execute(false) { db ->
+            db.rawQuery("SELECT data FROM pending_commands ORDER BY id", null).use { cursor ->
+                buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
+            }
+        }
+        for ((name, row) in listOf("empty_trash" to unknown, "empty_spam" to missing)) {
+            localStore.database.execute(true) {
+                it.execSQL("INSERT INTO pending_commands(command, data) VALUES(?, ?)", arrayOf(name, row))
+            }
+            localStore.addPendingCommand(MessagingControllerCommands.PendingEmptyTrash.create(
+                folder, "current", IncomingMailboxScope(account),
+            ))
+            val original = rows()
+            assertEquals(2, original.size)
+            repeat(2) {
+                val failure = assertThrows(MessagingException::class.java) {
+                    controller.processPendingCommandsSynchronous(accountId)
+                }
+                assertFalse(failure.isPermanentFailure)
+                assertEquals("Queued empty-folder action retained: unrecognized mailbox scope", failure.message)
+                assertEquals(original, rows())
+                verify(backends, never()).deleteAllMessages(any(), any())
+            }
+            localStore.database.execute(true) { it.delete("pending_commands", null, null) }
+        }
+    }
+
     @Test fun committedOfflineDeleteChecksRemoteGenerationBeforeTheFirstSync() = replayStagedDelete(remoteGeneration = 12L)
     @Test fun committedOfflineDeleteStillAppliesInTheOriginalGeneration() = replayStagedDelete(remoteGeneration = 11L)
 
