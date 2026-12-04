@@ -52,7 +52,7 @@ fun nativeHarmonize(color: Int, towards: Int): Int {
 }
 
 fun nativeHarmonizeWithPrimary(context: Context, color: Int): Int =
-    nativeHarmonize(color, context.nativeColorScheme().primary)
+    nativeHarmonize(color, context.nativeSemanticPalette().primary)
 
 /**
  * Adapt existing semantic-attribute callers to the same library-owned roles as native controls.
@@ -66,7 +66,7 @@ fun nativeThemeColor(context: Context, attribute: Int, fallback: Int): Int {
 
 /** Recognizes native scalar roles without flattening an unknown attribute's stateful resource. */
 fun nativeSemanticThemeColor(context: Context, attribute: Int): Int? =
-    nativeSemanticThemeColor(attribute) { NativeSemanticPalette.resolve(context, context.nativeThemeIsDark()) }
+    nativeSemanticThemeColor(attribute) { context.nativeSemanticPalette() }
 
 /** Resolves the scheme only for an attribute mapped to a scalar native role. */
 fun nativeSemanticThemeColor(attribute: Int, scheme: () -> NativeSemanticPalette): Int? =

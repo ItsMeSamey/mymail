@@ -4,7 +4,7 @@ import android.content.Context
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import app.smallthings.email.feature.account.avatar.Avatar
 import app.smallthings.email.feature.account.avatar.ui.AvatarColors
 import app.smallthings.email.feature.account.avatar.ui.AvatarSize
@@ -45,17 +45,17 @@ private class NativeAccountProfileView(context: Context) : FrameLayout(context) 
     }
 
     fun bind(color: Int, avatar: Avatar) {
-        val ui = context.reverbUiEnvironment()
+        val colors = context.nativeSemanticPalette()
         avatarView.bind(
             avatar = avatar,
             color = color,
             size = AvatarSize.LARGE,
             colors = AvatarColors(
-                monogramSurface = ui.colors.surface,
+                monogramSurface = colors.surface,
                 iconTint = accountAvatarIconTint(
                     accountColor = color,
-                    surfaceColor = ui.colors.surface,
-                    preferredColor = ui.colors.ink,
+                    surfaceColor = colors.surface,
+                    preferredColor = colors.onSurface,
                 ),
             ),
         )

@@ -25,7 +25,7 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
 import app.smallthings.email.compat.legacy.ui.folder.FolderNameFormatter
 import app.smallthings.email.core.ui.nativeui.NativeNotice
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativePageBackground
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.legacy.fragment.ConfirmationDialogFragment
 import app.smallthings.email.legacy.fragment.ConfirmationDialogFragment.ConfirmationDialogFragmentListener
@@ -51,8 +51,7 @@ class FolderSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFra
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        val ui = view.context.reverbUiEnvironment()
-        view.background = ui.appearance.backdrops.pageBackground(ui.colors)
+        view.background = view.context.nativePageBackground()
         setDivider(null)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ValueAnimator.areAnimatorsEnabled()) {
             listView.itemAnimator = null

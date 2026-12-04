@@ -15,7 +15,7 @@ import android.view.MenuItem
 import android.view.View
 import app.smallthings.email.core.ui.nativeui.NativeNotice
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativePageBackground
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.view.MenuProvider
 import androidx.lifecycle.Lifecycle
@@ -267,8 +267,7 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
         val owner = viewLifecycleOwner
         dropdowns = ReverbDropdownOwner(view) { ownsSection() && owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }
         super.onViewCreated(view, savedInstanceState)
-        val ui = requireContext().reverbUiEnvironment()
-        view.background = ui.appearance.backdrops.pageBackground(ui.colors)
+        view.background = view.context.nativePageBackground()
         setDivider(null)
         showMissingProviderNotice(view)
 

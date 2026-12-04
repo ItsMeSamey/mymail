@@ -7,6 +7,7 @@ import android.view.Gravity
 import android.view.View.OnClickListener
 import android.widget.LinearLayout
 import androidx.core.view.ViewCompat
+import app.smallthings.email.core.ui.theme.api.nativePalette
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.ui.NativeContactAvatarView
 import app.smallthings.email.legacy.ui.base.toolbar.ToolbarHeadingInk
@@ -27,14 +28,14 @@ internal class ReaderSenderHeading(context: Context, onDetails: OnClickListener)
     val avatar = NativeContactAvatarView(context).apply {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
     }
-    val sender = NativeText(context, context.reverbUiEnvironment().colors.pageControls).apply {
+    val sender = NativeText(context, context.nativePalette()).apply {
         textAlignment = TEXT_ALIGNMENT_VIEW_START
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
-    val address = NativeText(context, context.reverbUiEnvironment().colors.pageControls).apply {
+    val address = NativeText(context, context.nativePalette()).apply {
         textAlignment = TEXT_ALIGNMENT_VIEW_START
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.MIDDLE

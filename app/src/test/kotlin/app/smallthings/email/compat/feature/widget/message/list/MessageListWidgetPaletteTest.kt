@@ -15,7 +15,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import smallthingz.ui.components.NativeUiAppearance
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 30])
@@ -31,7 +31,7 @@ class MessageListWidgetPaletteTest {
     fun `dark widget uses shared colors and pre31 badge tint`() = assertWidgetPalette(darkTheme = true)
 
     private fun assertWidgetPalette(darkTheme: Boolean) {
-        val expected = NativeUiAppearance.Default.resolveColorScheme(context, darkTheme)
+        val expected = context.nativeSemanticPalette(darkTheme)
         val colors = context.messageListWidgetPalette()
         val widget = RemoteViews(context.packageName, R.layout.message_list_widget_layout).apply {
             bindMessageListWidgetHeader(colors)
@@ -66,6 +66,27 @@ class MessageListWidgetPaletteTest {
         assertEquals(colors.onPrimaryContainer, root.findViewById<TextView>(R.id.thread_count).currentTextColor)
         assertEquals(colors.primaryContainer, root.findViewById<TextView>(R.id.thread_count).backgroundTintList!!.defaultColor)
         assertEquals(colors.outlineVariant, (root.findViewById<View>(R.id.message_list_widget_separator).background as ColorDrawable).color)
+    }
+
+    @Test
+    fun `launcher reapply and fresh inflation display the same updated read row`() {
+        val colors = context.messageListWidgetPalette()
+        val parent = FrameLayout(context)
+        fun row(isRead: Boolean) = RemoteViews(context.packageName, R.layout.message_list_widget_list_item).apply {
+            setTextViewText(R.id.sender, "Sender")
+            setInt(R.id.chip, "setBackgroundColor", 0xff864213.toInt())
+            bindMessageListWidgetRow(colors, isRead)
+        }
+        val original = row(isRead = false).apply(context, parent)
+        val update = row(isRead = true)
+        update.reapply(context, original)
+        val cold = update.apply(context, parent)
+        for (actual in listOf(original, cold)) {
+            val sender = actual.findViewById<TextView>(R.id.sender)
+            assertEquals("Sender", sender.text.toString())
+            assertEquals(colors.onSurfaceVariant, sender.currentTextColor)
+            assertEquals(0xff864213.toInt(), (actual.findViewById<View>(R.id.chip).background as ColorDrawable).color)
+        }
     }
 
     @Test

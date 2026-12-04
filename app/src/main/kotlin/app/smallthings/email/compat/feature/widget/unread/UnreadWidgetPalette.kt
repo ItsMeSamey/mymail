@@ -6,11 +6,11 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.os.Build
 import android.widget.RemoteViews
-import smallthingz.ui.components.NativeUiAppearance
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 
 /** Keep the established light-on-transparent launcher label, artwork and red badge semantics. */
 internal fun RemoteViews.bindUnreadWidgetPalette(context: Context) {
-    val colors = NativeUiAppearance.Default.resolveColorScheme(context, darkTheme = true)
+    val colors = context.nativeSemanticPalette(dark = true)
     setTextColor(R.id.title, colors.onSurface)
     setTextColor(R.id.unread_count, colors.onError)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

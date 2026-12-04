@@ -9,7 +9,7 @@ import android.util.AttributeSet
 import android.widget.LinearLayout
 import androidx.core.graphics.ColorUtils
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativePalette
 import app.smallthings.email.android.R
 import smallthingz.ui.controls.ControlPalette
 import smallthingz.ui.controls.ControlStyle
@@ -38,8 +38,7 @@ class NativeMailFooterLayout @JvmOverloads constructor(
     }
 
     internal fun bindNativePalette() {
-        val ui = context.reverbUiEnvironment()
-        val palette = ui.colors.pageControls
+        val palette = context.nativePalette()
         val style = ControlStyle(context, palette)
         val ink = style.foregroundStates()
         if (feedbackPalette != palette) {

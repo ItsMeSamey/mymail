@@ -16,10 +16,11 @@ import androidx.core.view.doOnPreDraw
 import androidx.core.view.isVisible
 import app.smallthings.email.core.ui.nativeui.MailParagraph
 import app.smallthings.email.core.ui.nativeui.MailParagraphRole
-import app.smallthings.email.core.ui.nativeui.mailParagraphColors
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
-import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import org.smallthingz.ui.NativeSemanticPalette
 import app.smallthings.email.legacy.LegacyMail
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.view.RecipientSelectView
@@ -48,12 +49,12 @@ class NativeComposerFieldGroup @JvmOverloads constructor(
         val originalLayout = originalChildren.map { it.layoutParams }
         // This runs before attachment: no editor/input connection or popup is retired here.
         removeAllViews()
-        val ui = context.reverbUiEnvironment()
+        val dark = context.nativeThemeIsDark()
         val label = context.getText(R.string.message_compose_subject_hint)
         val content = EmailComposerFields(
-            context, ControlTheme.resolve(context, ui.darkTheme), label, LegacyMail.fontSizes.messageComposeInput.toFloat(),
+            context, ControlTheme.resolve(context, dark), label, LegacyMail.fontSizes.messageComposeInput.toFloat(),
         )
-        val errorInk = context.mailParagraphColors().error
+        val errorInk = context.nativeSemanticPalette(dark).error
         originalChildren.forEachIndexed { index, child ->
             val params = originalLayout[index]
             content.addRecipientRow(child, params)
@@ -134,19 +135,18 @@ class NativeComposerFieldGroup @JvmOverloads constructor(
         val ui = context.reverbUiEnvironment()
         // Plain retained TextViews change ink immediately, so their underlay must change atomically too.
         content.bindTheme(ControlTheme.resolve(context, ui.darkTheme))
-        recipientRows.forEach { bindTextAndDividers(it, ui) }
+        val colors = context.nativeSemanticPalette(ui.darkTheme)
+        recipientRows.forEach { bindTextAndDividers(it, colors, ui.colors.border) }
         val supportingPadding = (ui.appearance.outlinedField.supportingPaddingDp * ui.textDensity.density).roundToInt()
-        val errorInk = context.mailParagraphColors().error
         validationLabels.forEach { label ->
             label.setPaddingRelative(0, 0, 0, supportingPadding)
-            label.animateTextColor(errorInk)
+            label.animateTextColor(colors.error)
         }
     }
 
-    private fun bindTextAndDividers(view: View, ui: ReverbUiEnvironment) {
-        val colors = ui.colors
+    private fun bindTextAndDividers(view: View, colors: NativeSemanticPalette, divider: Int) {
         when {
-            view is EditText -> view.bindNativeComposerPalette(ui)
+            view is EditText -> view.bindNativeComposerPalette(colors)
             view is TextView -> {
                 val content = view.id == R.id.identity
                 view.setTextColor(if (content) colors.onSurface else colors.onSurfaceVariant)
@@ -157,9 +157,9 @@ class NativeComposerFieldGroup @JvmOverloads constructor(
                 }
                 // Do not replace text, token spans, cursor selection, focus or app listeners.
             }
-            view.javaClass == View::class.java -> view.setBackgroundColor(colors.border)
+            view.javaClass == View::class.java -> view.setBackgroundColor(divider)
             view is ViewGroup -> {
-                for (index in 0 until view.childCount) bindTextAndDividers(view.getChildAt(index), ui)
+                for (index in 0 until view.childCount) bindTextAndDividers(view.getChildAt(index), colors, divider)
             }
         }
     }

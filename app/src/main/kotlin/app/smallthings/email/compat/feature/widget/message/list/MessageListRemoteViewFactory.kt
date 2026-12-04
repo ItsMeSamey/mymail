@@ -17,7 +17,7 @@ import app.smallthings.email.core.preference.GeneralSettingsManager
 import app.smallthings.email.feature.search.legacy.SearchAccount
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
-import smallthingz.ui.components.NativeColorScheme
+import org.smallthingz.ui.NativeSemanticPalette
 
 @Suppress("TooManyFunctions")
 internal class MessageListRemoteViewFactory(
@@ -31,7 +31,7 @@ internal class MessageListRemoteViewFactory(
     private data class Rows(
         val items: List<MessageListItem>,
         val senderAboveSubject: Boolean,
-        val colors: NativeColorScheme,
+        val colors: NativeSemanticPalette,
     )
 
     @Volatile

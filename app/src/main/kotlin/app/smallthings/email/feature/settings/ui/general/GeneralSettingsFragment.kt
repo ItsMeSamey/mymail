@@ -45,7 +45,7 @@ import app.smallthings.email.core.preference.interaction.InteractionSettingsPref
 import app.smallthings.email.core.preference.network.NetworkSettingsPreferenceManager
 import app.smallthings.email.core.ui.nativeui.NativeNotice
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativePageBackground
 import app.smallthings.email.legacy.job.LegacyMailJobManager
 import app.smallthings.email.android.BuildConfig
 import app.smallthings.email.android.R
@@ -340,8 +340,7 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        val ui = requireContext().reverbUiEnvironment()
-        view.background = ui.appearance.backdrops.pageBackground(ui.colors)
+        view.background = view.context.nativePageBackground()
         val owner = viewLifecycleOwner
         dropdowns = ReverbDropdownOwner(view) { owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }
 

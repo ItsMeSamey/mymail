@@ -11,6 +11,7 @@ import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.widget.TextViewCompat
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativePalette
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
 import app.smallthings.email.legacy.FontSizes
@@ -49,8 +50,7 @@ class MessageHeaderChrome(private val header: MessageHeader, private val fonts: 
 
     fun showPaneControls() {
         if (paneControlsBound) return
-        val ui = header.context.reverbUiEnvironment()
-        bindPaneControls(ControlStyle(header.context, ui.colors.pageControls))
+        bindPaneControls(ControlStyle(header.context, header.context.nativePalette()))
     }
 
     private fun bindPaneControls(controls: ControlStyle) {

@@ -14,6 +14,7 @@ import android.util.TypedValue
 import androidx.emoji2.text.EmojiCompat
 import app.smallthings.email.android.R
 import org.smallthingz.ui.NativeRichTextView
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import org.smallthingz.ui.NativeSemanticPalette
 import org.smallthingz.ui.NativeSurfaceMaterial
 import kotlin.math.ceil
@@ -26,7 +27,7 @@ internal enum class MailParagraphRole(val appearance: Int) {
 }
 
 internal fun Context.mailParagraphColors(): NativeSemanticPalette =
-    NativeSemanticPalette.resolve(this, NativeSurfaceMaterial.isDark(this, androidx.appcompat.R.attr.isLightTheme))
+    nativeSemanticPalette()
 
 internal class MailParagraph(
     context: Context,

@@ -9,7 +9,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.ImageButton
 import androidx.appcompat.widget.TooltipCompat
 import app.smallthings.email.android.R
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativePalette
 import app.smallthings.email.feature.mail.message.reader.api.domain.ReplyAction
 import smallthingz.ui.controls.ControlStyle
 
@@ -30,12 +30,12 @@ class ReaderHeaderActions(context: Context, attrs: AttributeSet?) : ViewGroup(co
         for (id in messageActionIds) findViewById<View>(id)?.let(::retire)
         LayoutInflater.from(context).inflate(R.layout.reader_header_message_actions, this, true)
         findViewById<View>(R.id.show_pictures)?.let(::bringChildToFront)
-        val ui = context.reverbUiEnvironment()
-        val controls = ControlStyle(context, ui.colors.pageControls)
+        val palette = context.nativePalette()
+        val controls = ControlStyle(context, palette)
         for (id in messageActionIds) {
             val button = findViewById<ImageButton>(id)
             val enabled = active && (id != R.id.reader_header_reply || replies.isNotEmpty())
-            button.bindIcon(controls, ui.colors.primary)
+            button.bindIcon(controls, palette.accent)
             button.enableAction(enabled, activate)
             if (enabled && focusedId == button.id) button.requestFocus()
         }
@@ -58,9 +58,9 @@ class ReaderHeaderActions(context: Context, attrs: AttributeSet?) : ViewGroup(co
             button.contentDescription = context.getString(R.string.message_view_hide_remote_images_action)
         }
         addView(button)
-        val ui = context.reverbUiEnvironment()
-        val controls = ControlStyle(context, ui.colors.pageControls)
-        button.bindIcon(controls, ui.colors.primary)
+        val palette = context.nativePalette()
+        val controls = ControlStyle(context, palette)
+        button.bindIcon(controls, palette.accent)
         button.visibility = if (show) VISIBLE else GONE
         button.enableAction(enabled, activate)
         if (enabled && wasFocused) button.requestFocus()

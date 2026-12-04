@@ -5,7 +5,9 @@ import android.content.res.Configuration
 import android.util.AttributeSet
 import android.widget.EditText
 import android.widget.ScrollView
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativePageBackground
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.android.R
 
 /**
@@ -33,10 +35,11 @@ class NativeComposerContentView @JvmOverloads constructor(
     }
 
     private fun bindPalette() {
-        val ui = context.reverbUiEnvironment()
-        background = ui.appearance.backdrops.pageBackground(ui.colors)
+        val dark = context.nativeThemeIsDark()
+        val palette = context.nativeSemanticPalette(dark)
+        background = context.nativePageBackground(dark)
         // Subject and recipients are already owned by NativeComposerFieldGroup.
         intArrayOf(R.id.message_content, R.id.upper_signature, R.id.quoted_text, R.id.lower_signature)
-            .forEach { id -> findViewById<EditText>(id)?.bindNativeComposerPalette(ui) }
+            .forEach { id -> findViewById<EditText>(id)?.bindNativeComposerPalette(palette) }
     }
 }

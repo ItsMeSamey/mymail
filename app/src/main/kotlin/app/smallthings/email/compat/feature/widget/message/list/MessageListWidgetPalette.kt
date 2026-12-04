@@ -7,18 +7,17 @@ import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.os.Build
 import android.widget.RemoteViews
-import smallthingz.ui.components.NativeColorScheme
-import smallthingz.ui.components.NativeUiAppearance
+import org.smallthingz.ui.NativeSemanticPalette
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 
 /** Project the system color mode into launcher-owned views through the shared palette. */
-internal fun Context.messageListWidgetPalette(): NativeColorScheme =
-    NativeUiAppearance.Default.resolveColorScheme(
-        this,
-        darkTheme = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+internal fun Context.messageListWidgetPalette(): NativeSemanticPalette =
+    nativeSemanticPalette(
+        dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
             Configuration.UI_MODE_NIGHT_YES,
     )
 
-internal fun RemoteViews.bindMessageListWidgetHeader(colors: NativeColorScheme) {
+internal fun RemoteViews.bindMessageListWidgetHeader(colors: NativeSemanticPalette) {
     setInt(R.id.message_list_widget_root, "setBackgroundColor", colors.surface)
     setInt(R.id.top_controls, "setBackgroundColor", colors.surfaceContainerHighest)
     setInt(R.id.listView, "setBackgroundColor", colors.surface)
@@ -27,7 +26,7 @@ internal fun RemoteViews.bindMessageListWidgetHeader(colors: NativeColorScheme) 
     setInt(R.id.new_message, "setColorFilter", colors.onSurface)
 }
 
-internal fun RemoteViews.bindMessageListWidgetRow(colors: NativeColorScheme, isRead: Boolean) {
+internal fun RemoteViews.bindMessageListWidgetRow(colors: NativeSemanticPalette, isRead: Boolean) {
     val ink = if (isRead) colors.onSurfaceVariant else colors.onSurface
     setInt(R.id.message_list_widget_separator, "setBackgroundColor", colors.outlineVariant)
     for (id in intArrayOf(R.id.sender, R.id.mail_subject, R.id.mail_date, R.id.mail_preview)) {

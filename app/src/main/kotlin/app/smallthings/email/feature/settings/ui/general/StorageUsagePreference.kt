@@ -12,7 +12,7 @@ import android.widget.LinearLayout
 import android.view.ViewGroup
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.descendants
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import androidx.preference.Preference
 import androidx.preference.PreferenceViewHolder
 import app.smallthings.email.android.R
@@ -346,7 +346,7 @@ class StorageCategoryPreference(context: Context, attrs: AttributeSet) : ReverbA
         val row = (holder.itemView as ViewGroup).descendants.filterIsInstance<org.smallthingz.ui.SettingsActionRow>().firstOrNull() ?: return
         val index = markerIndex
         var dot = row.findViewWithTag<View>(MARKER_TAG)
-        val color = nativeInk ?: index?.let { storageSliceColors(context.reverbUiEnvironment().colors)[it] }
+        val color = nativeInk ?: index?.let { storageSliceColors(context.nativeSemanticPalette().background)[it] }
         if (color == null || color == 0) {
             dot?.visibility = View.GONE
             return
@@ -382,4 +382,7 @@ private val darkCategoryInks = listOf(
 )
 
 internal fun storageSliceColors(colors: NativeColorScheme): List<Int> =
-    if (ColorUtils.calculateLuminance(colors.background) > 0.5) lightCategoryInks else darkCategoryInks
+    storageSliceColors(colors.background)
+
+private fun storageSliceColors(background: Int): List<Int> =
+    if (ColorUtils.calculateLuminance(background) > 0.5) lightCategoryInks else darkCategoryInks

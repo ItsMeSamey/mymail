@@ -23,7 +23,7 @@ import androidx.preference.PreferenceViewHolder
 import androidx.recyclerview.widget.RecyclerView
 import app.smallthings.email.android.R
 import app.smallthings.email.core.preference.network.NetworkSettingsPreferenceManager
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativePageBackground
 import app.smallthings.email.legacy.fragment.NativeLegacyDialogSheet
 import app.smallthings.email.legacy.view.ReaderImageStore
 import kotlin.coroutines.resume
@@ -148,8 +148,7 @@ class StorageCategoryFragment : PreferenceFragmentCompat() {
         super.onViewCreated(view, savedInstanceState)
         // Loading and selection replace several rows together. Keep their text at final positions.
         listView.itemAnimator = null
-        val ui = requireContext().reverbUiEnvironment()
-        view.background = ui.appearance.backdrops.pageBackground(ui.colors)
+        view.background = view.context.nativePageBackground()
         requireActivity().onBackPressedDispatcher.addCallback(owner, back)
         owner.lifecycleScope.launch {
             owner.repeatOnLifecycle(Lifecycle.State.STARTED) {

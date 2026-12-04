@@ -13,6 +13,7 @@ import android.widget.FrameLayout
 import android.widget.RadioButton
 import app.smallthings.email.core.ui.theme.api.reverbActionSheet
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativeColorScheme
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import java.util.function.Consumer
 import kotlin.math.roundToInt
@@ -217,7 +218,7 @@ class AccountCryptoPrompt(anchor: View, title: String, onDismiss: Runnable) : Au
     }
 
     /** Android owns URLSpan input; project the actual role through NativeText's public style API. */
-    private class LinkedMessage(context: Context) : NativeText(context, context.reverbUiEnvironment().colors.settingsControls) {
+    private class LinkedMessage(context: Context) : NativeText(context, context.nativeColorScheme().settingsControls) {
         private var resolvedTypeface: Typeface? = null
 
         fun bindAppearance(ui: ReverbUiEnvironment) {

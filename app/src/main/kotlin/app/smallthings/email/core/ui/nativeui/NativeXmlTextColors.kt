@@ -14,6 +14,8 @@ import androidx.annotation.LayoutRes
 import androidx.annotation.StyleableRes
 import app.smallthings.email.android.R
 import app.smallthings.email.android.R as ThemeColorsR
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
+import app.smallthings.email.core.ui.theme.api.nativeTextStateColors
 import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.core.ui.theme.api.nativeSemanticThemeColor
 import kotlin.math.roundToInt
@@ -48,7 +50,7 @@ fun LayoutInflater.inflateWithNativeTextColors(@LayoutRes resource: Int, parent:
 /** Keeps color provenance until binding; resource IDs, never resolved RGB, identify owned selectors. */
 internal class NativeXmlTextColors(
     val context: Context,
-    resolveScheme: (Boolean) -> NativeSemanticPalette = { NativeSemanticPalette.resolve(context, it) },
+    resolveScheme: (Boolean) -> NativeSemanticPalette = { context.nativeSemanticPalette(it) },
 ) {
     // One instance per inflation or bind. A later bind observes even in-place window theme changes.
     private val darkWindow = context.nativeThemeIsDark()
@@ -84,10 +86,7 @@ internal class NativeXmlTextColors(
             NativeTextInk.ACCENT -> palette.accent
             NativeTextInk.ON_ACCENT -> palette.onAccent
         }
-        return ColorStateList(
-            arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf(android.R.attr.state_selected), intArrayOf()),
-            intArrayOf(palette.disabled, ink, ink),
-        )
+        return nativeTextStateColors(ink, palette.disabled)
     }
 
     fun attribute(attribute: Int, depth: Int = 0): ColorStateList? {

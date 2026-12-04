@@ -13,7 +13,7 @@ import android.widget.ImageView;
 
 import app.smallthings.email.core.ui.theme.api.NativeThemeKt;
 import app.smallthings.email.android.R;
-import smallthingz.ui.components.NativeColorScheme;
+import org.smallthingz.ui.NativeSemanticPalette;
 
 
 public class StatusIndicator extends ToolableViewAnimator {
@@ -59,7 +59,7 @@ public class StatusIndicator extends ToolableViewAnimator {
     private void bindAppearance() {
         // The XML preview can intentionally omit earlier states.
         if (getChildCount() != Status.values().length) return;
-        NativeColorScheme colors = NativeThemeKt.nativeColorScheme(getContext());
+        NativeSemanticPalette colors = NativeThemeKt.nativeSemanticPalette(getContext());
         ((ImageView) getChildAt(Status.IDLE.ordinal())).setImageTintList(ColorStateList.valueOf(colors.getOnSurfaceVariant()));
         ((ImageView) getChildAt(Status.OK.ordinal())).setImageTintList(ColorStateList.valueOf(colors.getPrimary()));
         ((ImageView) getChildAt(Status.ERROR.ordinal())).setImageTintList(ColorStateList.valueOf(colors.getError()));

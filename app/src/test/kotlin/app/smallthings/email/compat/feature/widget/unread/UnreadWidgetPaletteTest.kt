@@ -13,7 +13,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import smallthingz.ui.components.NativeUiAppearance
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 30])
@@ -22,7 +22,7 @@ class UnreadWidgetPaletteTest {
 
     @Test
     fun `real RemoteViews retains count visibility and uses canonical dark caption and badge roles`() {
-        val colors = NativeUiAppearance.Default.resolveColorScheme(context, darkTheme = true)
+        val colors = context.nativeSemanticPalette(dark = true)
         val views = RemoteViews(context.packageName, R.layout.unread_widget_layout).apply {
             setViewVisibility(R.id.unread_count, View.GONE)
             bindUnreadWidgetPalette(context)

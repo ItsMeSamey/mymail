@@ -7,7 +7,7 @@ import android.content.Intent
 import android.os.Bundle
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingsPreferenceManager
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativePageBackground
 import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
@@ -60,8 +60,7 @@ class SettingsListFragment : Fragment() {
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        val ui = requireContext().reverbUiEnvironment()
-        view.background = ui.appearance.backdrops.pageBackground(ui.colors)
+        view.background = view.context.nativePageBackground()
 
         val owner = viewLifecycleOwner
         dropdowns = ReverbDropdownOwner(view) { owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }

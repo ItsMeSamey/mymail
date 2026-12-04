@@ -24,8 +24,7 @@ import androidx.core.graphics.PathParser
 import com.bumptech.glide.Glide
 import com.bumptech.glide.RequestManager
 import kotlin.math.roundToInt
-import app.smallthings.email.core.ui.theme.api.nativeOnSecondaryColor
-import app.smallthings.email.core.ui.theme.api.nativePalette
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.feature.account.avatar.Avatar
 import app.smallthings.email.feature.account.avatar.DefaultAvatarIconCatalog
@@ -46,7 +45,7 @@ data class AvatarColors(
 
 internal fun Context.choiceAvatarPalette(
     dark: Boolean = nativeThemeIsDark(),
-): NativeSemanticPalette = NativeSemanticPalette.resolve(this, dark)
+): NativeSemanticPalette = nativeSemanticPalette(dark)
 
 internal fun NativeAvatarView.bindChoice(
     avatar: Avatar,
@@ -112,7 +111,16 @@ class NativeAvatarView private constructor(
             AvatarSize.MEDIUM -> 48f
             AvatarSize.LARGE -> 64f
         })
-        val surfaceColor = colors?.monogramSurface ?: context.nativePalette().raised
+        val surfaceColor: Int
+        val preferredIconTint: Int
+        if (colors == null) {
+            val palette = context.nativeSemanticPalette()
+            surfaceColor = palette.surfaceContainerHigh
+            preferredIconTint = palette.onSecondary
+        } else {
+            surfaceColor = colors.monogramSurface
+            preferredIconTint = colors.iconTint
+        }
         val backgroundColor = if (avatar is Avatar.Monogram) {
             ColorUtils.compositeColors(
                 ColorUtils.setAlphaComponent(color, 51),
@@ -121,10 +129,10 @@ class NativeAvatarView private constructor(
         } else {
             color
         }
-        val iconTint = colors?.iconTint ?: accountAvatarIconTint(
+        val iconTint = if (colors != null) preferredIconTint else accountAvatarIconTint(
             accountColor = backgroundColor,
             surfaceColor = surfaceColor,
-            preferredColor = context.nativeOnSecondaryColor(),
+            preferredColor = preferredIconTint,
         )
         val ownLayout = layoutParams
         if (ownLayout == null) {

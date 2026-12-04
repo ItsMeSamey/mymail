@@ -14,10 +14,12 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.test.core.app.ApplicationProvider
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import app.smallthings.email.android.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.smallthingz.ui.NativeWindowBackdrop
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -25,7 +27,6 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.util.ReflectionHelpers
-import smallthingz.ui.controls.ControlStyle
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], manifest = Config.NONE, application = android.app.Application::class)
@@ -58,7 +59,7 @@ class NativeComposerPaletteTest {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { textChanges++ }
             override fun afterTextChanged(s: Editable?) = Unit
         })
-        repeat(2) { editor.bindNativeComposerPalette(context.reverbUiEnvironment()) }
+        repeat(2) { editor.bindNativeComposerPalette(context.nativeSemanticPalette()) }
         assertSame(buffer, editor.text)
         assertEquals("Draft body", editor.text.toString())
         assertEquals(1, buffer.getSpanStart(authoredInk))
@@ -79,19 +80,47 @@ class NativeComposerPaletteTest {
     fun `retained editor uses native disabled ink hint selection and link roles`() {
         val context = context()
         val editor = EditText(context)
-        val ui = context.reverbUiEnvironment()
-        val palette = ui.colors.pageControls
-        editor.bindNativeComposerPalette(ui)
-        assertEquals(palette.content, editor.currentTextColor)
-        assertEquals(palette.muted, editor.currentHintTextColor)
-        assertEquals(palette.selection, editor.highlightColor)
-        assertEquals(palette.accent, editor.linkTextColors.defaultColor)
+        val palette = context.nativeSemanticPalette()
+        editor.bindNativeComposerPalette(palette)
+        assertEquals(palette.onSurface, editor.currentTextColor)
+        assertEquals(palette.onSurfaceVariant, editor.currentHintTextColor)
+        assertEquals(palette.pageSelection, editor.highlightColor)
+        assertEquals(palette.primary, editor.linkTextColors.defaultColor)
         editor.isEnabled = false
-        val expected = ControlStyle(context, palette)
-            .foregroundStates(normal = palette.content, selected = palette.content)
-        assertEquals(expected.getColorForState(editor.drawableState, expected.defaultColor), editor.currentTextColor)
+        assertEquals(palette.pageDisabledContent, editor.currentTextColor)
+        assertEquals(palette.pageDisabledContent, editor.linkTextColors.getColorForState(editor.drawableState, 0))
         editor.isEnabled = true
-        assertEquals(palette.content, editor.currentTextColor)
+        assertEquals(palette.onSurface, editor.currentTextColor)
+    }
+
+    @Test
+    @Config(sdk = [29])
+    fun `cursor and three selection handles keep their drawables and take the window accent`() {
+        class TintProbe : ColorDrawable(Color.WHITE) {
+            var ink: Int? = null
+            override fun setTint(tintColor: Int) {
+                ink = tintColor
+                super.setTint(tintColor)
+            }
+        }
+        val context = context()
+        val editor = EditText(context)
+        val cursor = TintProbe()
+        val handle = TintProbe()
+        val left = TintProbe()
+        val right = TintProbe()
+        editor.textCursorDrawable = cursor
+        editor.setTextSelectHandle(handle)
+        editor.setTextSelectHandleLeft(left)
+        editor.setTextSelectHandleRight(right)
+
+        val palette = context.nativeSemanticPalette()
+        editor.bindNativeComposerPalette(palette)
+        listOf(cursor, handle, left, right).forEach { assertEquals(palette.primary, it.ink) }
+        assertSame(cursor, editor.textCursorDrawable)
+        assertSame(handle, editor.textSelectHandle)
+        assertSame(left, editor.textSelectHandleLeft)
+        assertSame(right, editor.textSelectHandleRight)
     }
 
     @Test
@@ -113,13 +142,14 @@ class NativeComposerPaletteTest {
         val buffers = editors.map { it.text }
         ReflectionHelpers.callInstanceMethod<Unit>(host, "onFinishInflate")
         host.dispatchConfigurationChanged(Configuration(context.resources.configuration))
-        val palette = context.reverbUiEnvironment().colors.pageControls
+        val palette = context.nativeSemanticPalette()
+        assertTrue(host.background is NativeWindowBackdrop)
         editors.forEachIndexed { index, editor ->
             assertSame(buffers[index], editor.text)
             assertEquals("retained", editor.text.toString())
             assertEquals(3, editor.selectionStart)
-            assertEquals(palette.content, editor.currentTextColor)
-            assertEquals(palette.selection, editor.highlightColor)
+            assertEquals(palette.onSurface, editor.currentTextColor)
+            assertEquals(palette.pageSelection, editor.highlightColor)
         }
         assertSame(unownedBackground, unowned.background)
     }

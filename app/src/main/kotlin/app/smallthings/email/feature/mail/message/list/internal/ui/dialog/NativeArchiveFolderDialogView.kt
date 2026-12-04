@@ -18,6 +18,7 @@ import androidx.core.widget.doAfterTextChanged
 import kotlinx.coroutines.CoroutineScope
 import app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
 import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
+import app.smallthings.email.core.ui.theme.api.nativeErrorColor
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.feature.mail.folder.api.RemoteFolder
 import app.smallthings.email.android.R
@@ -452,7 +453,7 @@ internal class NativeArchiveFolderDialogView(
             }
 
             private fun bindErrorInk() {
-                setTextColor(context.reverbUiEnvironment().colors.error)
+                setTextColor(context.nativeErrorColor())
             }
         }
     private fun fullWidth() = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)

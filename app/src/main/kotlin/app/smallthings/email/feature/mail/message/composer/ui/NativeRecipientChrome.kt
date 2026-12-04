@@ -5,7 +5,8 @@ import android.text.TextPaint
 import android.text.style.CharacterStyle
 import android.text.style.UpdateAppearance
 import android.util.TypedValue
-import app.smallthings.email.core.ui.theme.api.nativePalette
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
+import org.smallthingz.ui.NativeSurfaceMaterial
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.android.R as NativeThemeR
 import smallthingz.ui.common.ControlTheme
@@ -28,7 +29,7 @@ internal class RecipientChromePalette(private val context: Context) {
         return if (resolved &&
             surfaceValue.type in TypedValue.TYPE_FIRST_COLOR_INT..TypedValue.TYPE_LAST_COLOR_INT) {
             surfaceValue.data
-        } else context.nativePalette().surface
+        } else NativeSurfaceMaterial.pageColor(context, context.nativeThemeIsDark())
     }
 
     /** A token does not receive hierarchy configuration callbacks; sample only paint identity at draw time. */

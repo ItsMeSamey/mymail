@@ -10,6 +10,7 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.LinearLayout
 import app.smallthings.email.core.ui.theme.api.ReverbSegmentedTouchTarget
+import app.smallthings.email.core.ui.theme.api.nativeColorScheme
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.android.R
 import java.text.DateFormatSymbols
@@ -143,17 +144,16 @@ internal class NativeSettingsTimeEditor(
     }
 
     fun bindAppearance() {
-        val ui = context.reverbUiEnvironment()
-        fields.bindPalette(ui.colors)
+        fields.bindPalette(context.nativeColorScheme())
         bindPeriod()
     }
 
     private fun bindPeriod() {
-        val ui = context.reverbUiEnvironment()
+        val control = period ?: return
         val labels = DateFormatSymbols(locale).amPmStrings
-        period?.bind(
+        control.bind(
             listOf(NativeChoice("am", labels[0]), NativeChoice("pm", labels[1])),
-            if (afternoon) "pm" else "am", ui.colors.settingsControls, ui.textDensity.density,
+            if (afternoon) "pm" else "am", context.nativeColorScheme().settingsControls, resources.displayMetrics.density,
         )
     }
 
