@@ -97,6 +97,34 @@ class MessageListPreviewScreenTest : LegacyUiRobolectricTest() {
     }
 
     @Test
+    fun threadedPreviewExposesItsVisibleMessageCountOnce() = withSettings { app ->
+        open(app, "display_preferences") { screen ->
+            val threaded = requireNotNull(screen.findPreference<ReverbCheckBoxPreference>("threaded_view"))
+            val countLabel = app.resources.getQuantityString(R.plurals.account_setup_options_email_display_count_messages, 3, 3)
+            val sampleLabel = app.getString(R.string.settings_message_list_sample)
+
+            for (grouped in listOf(true, false, true)) {
+                if (threaded.isChecked != grouped) threaded.performClick()
+                await {
+                    val count = screen.preview().findViewById<TextView>(R.id.message_list_thread_count)
+                    threaded.isChecked == grouped && count.visibility == (if (grouped) View.VISIBLE else View.GONE)
+                }
+                val item = screen.item("message_list_sample")
+                if (grouped) {
+                    assertThat(item.findViewById<TextView>(R.id.message_list_thread_count).text.toString()).isEqualTo("3")
+                }
+                val summary = item.descendants.single {
+                    it.isScreenReaderFocusable && it.contentDescription?.startsWith(sampleLabel) == true
+                }
+                val spoken = summary.createAccessibilityNodeInfo().contentDescription.toString().lines()
+                assertThat(spoken.count { it == countLabel }).isEqualTo(if (grouped) 1 else 0)
+                assertThat(screen.preview().importantForAccessibility)
+                    .isEqualTo(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS)
+            }
+        }
+    }
+
+    @Test
     @Config(qualifiers = "w320dp-h640dp-night")
     fun narrowDarkFontScreenUsesCurrentRolesAtDoubleTextSize() = withSettings(dark = true) { app ->
         open(app, "font_size") { screen ->

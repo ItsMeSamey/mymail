@@ -44,11 +44,36 @@ internal object AuthoredTextContrast {
     }
     private data class Decl(val value: String, val rank: Int, val important: Boolean = false, val shorthand: ReaderBackgroundShorthand? = null)
     private data class Context(val bg: Int, val sourceInk: Int, val ink: Int, val vars: Map<String, String>,
-        val hidden: Boolean = false, val adapted: Boolean = false, val button: Boolean = false, val image: String? = null, val invisibleOwner: Element? = null, val readableVisibilityHidden: Boolean = false, val browserBg: Int = bg, val unprovenPaint: Boolean = false)
-    private val props = setOf("all", "background", "background-image", "background-color", "color", "display", "visibility", "opacity", "font-size")
+        val hidden: Boolean = false, val adapted: Boolean = false, val button: Boolean = false, val image: String? = null, val invisibleOwner: Element? = null, val readableVisibilityHidden: Boolean = false, val browserBg: Int = bg, val unprovenPaint: Boolean = false, val obscuredImage: Boolean = false)
+    private val props = setOf("all", "background", "background-image", "background-color", "background-size", "background-repeat", "background-blend-mode", "background-position", "background-position-x", "background-position-y", "color", "display", "visibility", "opacity", "font-size")
     private val selector = Regex("""[a-zA-Z0-9_.*# >+~:\[\]="/-]{1,160}""")
     private val rgb = Regex("""rgba?\(([^)]{1,80})\)""", RegexOption.IGNORE_CASE)
-    private val colorStop = Regex("""#[0-9a-f]{3,8}\b|rgba?\([^)]{1,80}\)|\b(?:white|black|navy|blue|red|yellow|green)\b""", RegexOption.IGNORE_CASE)
+    private const val GRADIENT_NUMBER = """[+-]?(?:[0-9]{1,4}(?:\.[0-9]{1,4})?|\.[0-9]{1,4})"""
+    private const val STOP_POSITION = """(?:$GRADIENT_NUMBER%|0)"""
+    private val linearDirection = Regex(
+        """to\s+(?:(?:left|right)(?:\s+(?:top|bottom))?|(?:top|bottom)(?:\s+(?:left|right))?)|$GRADIENT_NUMBER(?:deg|turn|grad|rad)""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val angleDivision = Regex(
+        """calc\(\s*$GRADIENT_NUMBER(?:deg|turn|grad|rad)\s*/\s*($GRADIENT_NUMBER)\s*\)""",
+        RegexOption.IGNORE_CASE,
+    )
+    // AuthoredNewsletterTheme.color accepts exact opaque hex, supported names and legacy integer rgb().
+    private val gradientStop = java.util.regex.Pattern.compile(
+        """\s*(#[0-9a-f]{3,8}|[a-z]{1,16}|rgb\(\s*[0-9]{1,3}\s*,\s*[0-9]{1,3}\s*,\s*[0-9]{1,3}\s*\))""" +
+            """(?:\s+($STOP_POSITION))?(?:\s+($STOP_POSITION))?\s*([,)])""",
+        java.util.regex.Pattern.CASE_INSENSITIVE,
+    )
+    private val gradientShapes = setOf("linear-gradient", "radial-gradient", "conic-gradient")
+    // An unpositioned gradient has no natural dimensions. Auto and cover fill its positioning area.
+    private val fullTileSizes = setOf("auto", "auto auto", "100%", "100% auto", "auto 100%", "100% 100%", "contain", "cover", "initial", "unset")
+    private val normalBlend = setOf("normal", "initial", "unset")
+    private val fullRepeat = setOf("repeat", "repeat repeat", "initial", "unset")
+    private const val POSITIVE_TILE = """(?:auto|[1-9][0-9]{0,3}(?:%|px))"""
+    private val repeatableTile = Regex("""$POSITIVE_TILE(?:\s+$POSITIVE_TILE)?""")
+    // A percentage offsets the difference between the positioning area and the image. This is zero for a full-size tile.
+    private const val ALIGNED = """(?:left|right|top|bottom|center|0(?:px)?|[+-]?[0-9]{1,3}(?:\.[0-9]{1,3})?%)"""
+    private val alignedPosition = Regex("""$ALIGNED(?:\s+$ALIGNED)?""")
     private val visibilityProps = setOf("opacity", "display", "visibility", "font-size")
     private val nonContentTags = setOf("#root", "head", "style", "meta", "title", "link")
     private val buttonTags = setOf("a", "button", "input")
@@ -207,9 +232,19 @@ internal object AuthoredTextContrast {
             val unproven = fillPaint === ReaderBackgroundShorthand.Unproven || imagePaint === ReaderBackgroundShorthand.Unproven ||
                 (qualifiedShorthand && incompletePaintRules) || (parent.unprovenPaint && fill?.ushr(24) != 255)
             val activeImage = image ?: if (fill?.ushr(24) == 255) null else parent.image
-            val paper = !unproven && !button && image == null && fill != null && fill ushr 24 == 255 && neutral(fill) &&
+            // A transparent reset reveals the ancestor's gradient. Any intervening paint
+            // with unknown or nonzero coverage invalidates its stop colors for descendants.
+            val obscuredImage = if (image != null) gradientTileMayLeaveGaps(rules, vars)
+                else activeImage != null && (parent.obscuredImage ||
+                    (fillDecl != null || el.hasAttr("bgcolor")) && !provenTransparent(fill, fillDecl, fillPaint, vars))
+            val oppositePaper = !unproven && fill != null && fill ushr 24 == 255 && neutral(fill) &&
                 (if (dark) level(fill) >= 204 else level(fill) <= 72)
-            val bg = if (paper) surface else if (fill == null) parent.bg else ReaderTextContrast.over(fill, parent.bg)
+            val paper = oppositePaper && !button && image == null
+            // Change only a proven neutral fallback. A blending image would take its colors from that fill.
+            val exposedPaper = oppositePaper && image != null && obscuredImage && !incompletePaintRules &&
+                fillDecl != null && ("background-blend-mode" !in rules || prop("background-blend-mode")?.lowercase() in normalBlend) &&
+                provenFallback(fill, fillDecl, fillPaint, vars) && opaqueGradientStops(image) != null
+            val bg = if (paper || exposedPaper) surface else if (fill == null) parent.bg else ReaderTextContrast.over(fill, parent.bg)
             val browserBg = when {
                 paper || parent.browserBg == parent.bg -> bg
                 fill == null -> parent.browserBg
@@ -220,7 +255,7 @@ internal object AuthoredTextContrast {
                 val tone = if (if (dark) level(raw) < 64 else level(raw) > 195) ink else muted
                 (raw and -0x1000000) or (tone and 0xffffff)
             } else raw
-            val gradientReadable = visible && !unproven && activeImage != null && safeGradient(activeImage, target)
+            val gradientReadable = visible && !unproven && !obscuredImage && activeImage != null && safeGradient(activeImage, target)
             val guarded = if (!visible || gradientReadable) target else ReaderTextContrast.foreground(target, bg)
             val matte = name == "img" && adapted && fill == null && (el.attr("src").startsWith("cid:", true) ||
                 el.attr("alt").contains("logo", true) || el.attr("height").toIntOrNull()?.let { it in 1..96 } == true)
@@ -242,7 +277,7 @@ internal object AuthoredTextContrast {
                     ReaderTextContrast.foreground(it, browserBg) == it && ReaderTextContrast.foreground(it, bg) == it
                 } ?: adjusted
             } else null
-            val fillEdit = when { paper -> surface; matte -> if (dark) 0xffffffff.toInt() else 0xff171717.toInt(); else -> null }
+            val fillEdit = when { paper || exposedPaper -> surface; matte -> if (dark) 0xffffffff.toInt() else 0xff171717.toInt(); else -> null }
             if (fillEdit != null || needsInk || backing != null || extendedInk != null) {
                 val localInk = if (unproven && backing != null) effective else null
                 val applied = if (localInk == null && (needsInk || backing != null)) effective else null
@@ -252,7 +287,7 @@ internal object AuthoredTextContrast {
                     localInk = localInk)
             }
             contexts[el] = Context(bg, raw, if (!unproven && (needsInk || backing != null)) effective else old, vars,
-                adapted = adapted, button = button, image = activeImage, browserBg = browserBg, unprovenPaint = unproven)
+                adapted = adapted, button = button, image = activeImage, browserBg = browserBg, unprovenPaint = unproven, obscuredImage = obscuredImage)
         }
         for (owner in invisible) {
             val inlineAnimated = owner.attr("style").let { it.contains("animation", true) || it.contains("transition", true) }
@@ -269,10 +304,81 @@ internal object AuthoredTextContrast {
         return false
     }
 
+    private fun gradientTileMayLeaveGaps(rules: Map<String, Decl>, variables: Map<String, String>): Boolean {
+        val size = rules["background-size"]
+        val x = rules["background-position-x"]
+        val y = rules["background-position-y"]
+        if (size == null && x == null && y == null) return false
+        fun modeledReset(decl: Decl) = decl.shorthand?.resolved(variables)?.let { it !== ReaderBackgroundShorthand.Unproven } == true
+        fun aligned(decl: Decl?) = decl == null || modeledReset(decl) ||
+            decl.shorthand == null && resolve(decl.value, variables)?.lowercase()?.let(alignedPosition::matches) == true
+        val value = when {
+            size == null || modeledReset(size) -> "auto"
+            size.shorthand != null -> return true
+            else -> resolve(size.value, variables)?.lowercase() ?: return true
+        }
+        val fullSize = value in fullTileSizes
+        if (fullSize && aligned(x) && (x === y || aligned(y))) return false
+        val repeat = rules["background-repeat"]
+        val tilesBothAxes = when {
+            repeat == null || repeat.shorthand is ReaderBackgroundShorthand.Image -> true
+            repeat.shorthand != null -> false
+            else -> resolve(repeat.value, variables)?.lowercase() in fullRepeat
+        }
+        return !tilesBothAxes || !fullSize && !repeatableTile.matches(value)
+    }
+
+    private fun provenFallback(
+        fill: Int?, declaration: Decl, shorthand: ReaderBackgroundShorthand?, variables: Map<String, String>,
+    ): Boolean {
+        val paint = shorthand ?: ReaderBackgroundShorthand.parse(declaration.value).resolved(variables)
+        return paint is ReaderBackgroundShorthand.Solid && paint.argb == fill && paint.argb ushr 24 == 255
+    }
+
+    private fun provenTransparent(
+        fill: Int?, declaration: Decl?, shorthand: ReaderBackgroundShorthand?, variables: Map<String, String>,
+    ): Boolean {
+        if (fill?.ushr(24) != 0 || declaration == null) return false
+        // A parsed solid shorthand has already passed the exact-alpha and variable checks.
+        // Recheck bare longhand colors so an alpha rounded to zero cannot certify a clear layer.
+        val paint = shorthand ?: ReaderBackgroundShorthand.parse(declaration.value).resolved(variables)
+        return paint is ReaderBackgroundShorthand.Solid && paint.argb ushr 24 == 0
+    }
+
+    private fun opaqueGradientStops(image: String): List<Int>? {
+        if (image.length > 1024 || !image.endsWith(')')) return null
+        if (image.any { it !in ' '..'~' && it !in "\t\n\r\u000c" }) return null
+        val open = image.indexOf('(')
+        if (open < 0) return null
+        val shape = image.substring(0, open).lowercase().removePrefix("repeating-")
+        if (shape !in gradientShapes) return null
+        var start = open + 1
+        if (shape == "linear-gradient") {
+            val comma = image.indexOf(',', start)
+            if (comma < 0) return null
+            val direction = image.substring(start, comma).trim()
+            val divisor = angleDivision.matchEntire(direction)?.groupValues?.get(1)?.toDouble()
+            if (linearDirection.matches(direction) || divisor != null && divisor != 0.0) start = comma + 1
+        }
+        // Consume at most sixteen complete stops, even when many labels share an inherited image declaration.
+        val matcher = gradientStop.matcher(image)
+        val stops = ArrayList<Int>(4)
+        while (stops.size < 16) {
+            if (!matcher.region(start, image.length).lookingAt()) return null
+            val literal = AuthoredNewsletterTheme.color(matcher.group(1)) ?: return null
+            if (shape == "conic-gradient" && (matcher.group(2) == "0" || matcher.group(3) == "0")) return null
+            stops.add(literal or -0x1000000)
+            start = matcher.end()
+            if (image[start - 1] == ')') break
+        }
+        if (start != image.length || stops.size < 2) return null
+        return stops
+    }
+
     private fun safeGradient(image: String, ink: Int): Boolean {
-        if (!image.contains("gradient(", true) || image.contains("url(", true)) return false
-        val stops = colorStop.findAll(image).mapNotNull { argb(it.value) }.take(16).toList()
-        if (stops.size < 2 || stops.any { it ushr 24 != 255 }) return false
+        // Composited translucent ink varies with the backing, even between ordered color channels.
+        if (ink ushr 24 != 255) return false
+        val stops = opaqueGradientStops(image) ?: return false
         // Bound the entire channel envelope, including gradients with crossing RGB channels.
         // This also covers transitions whose lightest individual channels occur at different stops.
         var darkest = -0x1000000
@@ -306,10 +412,18 @@ internal object AuthoredTextContrast {
             val important = raw.substringAfterLast('!', "").trim { it in ReaderBackgroundShorthand.CSS_SPACE }.equals("important", true)
             val v = Decl(if (important) raw.substringBeforeLast('!').trim { it in ReaderBackgroundShorthand.CSS_SPACE } else raw, base + (if (important) 500000000 else 0), important)
             if (name == "background" || name == "all") {
+                if (name == "all") put(map, "background-blend-mode", v)
                 val paint = v.copy(shorthand = if (name == "all") ReaderBackgroundShorthand.Unproven
                     else ReaderBackgroundShorthand.parse(v.value))
                 put(map, "background-color", paint)
                 put(map, "background-image", paint)
+                put(map, "background-size", paint)
+                put(map, "background-repeat", paint)
+                put(map, "background-position-x", paint)
+                put(map, "background-position-y", paint)
+            } else if (name == "background-position") {
+                put(map, "background-position-x", v)
+                put(map, "background-position-y", v)
             } else put(map, name, v)
         }
         return map

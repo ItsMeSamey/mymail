@@ -35,7 +35,7 @@
     <string name="storage_usage_error">Couldn’t read storage usage</string>
     <string name="storage_more">Show more items</string>
     <string name="storage_select">Select items</string>
-    <string name="storage_select_item">Select</string>
+    <string name="storage_select_item">@string/swipe_action_select</string>
     <string name="storage_cancel_selection">Cancel selection</string>
     <string name="storage_remove">Remove local copies</string>
     <string name="storage_item_protected">Protected</string>

@@ -133,7 +133,10 @@ private class MessageListSampleView(context: Context) : LinearLayout(context) {
         }
         val first = if (options.senderAboveSubject) sample.sender.displayName else subject
         val second = if (options.senderAboveSubject) subject else sample.sender.displayName
-        contentDescription = listOfNotNull(label, first, second, sample.date, excerpt.takeIf { options.excerptLines > 0 })
+        val messageCount = if (threadCount > 1) {
+            resources.getQuantityString(R.plurals.account_setup_options_email_display_count_messages, threadCount, threadCount)
+        } else null
+        contentDescription = listOfNotNull(label, first, messageCount, second, sample.date, excerpt.takeIf { options.excerptLines > 0 })
             .joinToString("\n")
     }
 }

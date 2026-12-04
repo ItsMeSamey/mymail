@@ -137,6 +137,29 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-ldltr-w360dp-h800dp")
+    fun inspectionSelectUsesEnglishAction() = checkInspectionSelect("Select", dark = false)
+
+    @Test
+    @Config(qualifiers = "ar-rSA-ldrtl-w320dp-h640dp-night")
+    fun inspectionSelectUsesArabicAction() = checkInspectionSelect("حدد", dark = true)
+
+    private fun checkInspectionSelect(expected: String, dark: Boolean) = withScreen(dark = dark) { activity ->
+        activity.screen().clickRow("storage_ATTACHMENTS")
+        val detail = activity.screen()
+        await { detail.findPreference<Preference>("item:first") != null }
+        detail.clickRow("item:first")
+        val sheet = focusedSheet()
+        val actions = sheet.buttons().toList()
+        assertThat(actions.map { it.label.getText().toString() })
+            .isEqualTo(listOf(activity.getString(android.R.string.cancel), expected))
+        assertThat(actions.last().label.createAccessibilityNodeInfo()?.text?.toString()).isEqualTo(expected)
+        sheet.choose(expected)
+        await { detail.pref("storage_detail_remove").isVisible }
+        assertThat(owner.removed.isEmpty()).isTrue()
+    }
+
+    @Test
     fun overviewToSelectionRetryThenConfirmedPartialCleanupRefreshesUsage() = withScreen { activity ->
         val home = activity.screen()
         await { home.findPreference<StorageUsagePreference>("storage_usage")?.usage?.totalBytes == 660 * mb }
@@ -288,6 +311,27 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
             assertThat(detail.findPreference<Preference>("item:new")).isNotNull()
             assertThat(detail.findPreference<Preference>("item:stale")).isNull()
         }
+    }
+
+    @Test
+    @Config(qualifiers = "ar-rSA-ldrtl-w320dp-h640dp-night")
+    fun arabicInspectionDistinguishesRemovableAndProtectedItems() = withScreen(dark = true) { activity ->
+        activity.screen().clickRow("storage_ATTACHMENTS")
+        val detail = activity.screen()
+        await { detail.findPreference<Preference>("item:original") != null }
+        for ((id, expectedStatus) in listOf("first" to "نسخة محلية قابلة للإزالة", "original" to "عنصر محمي")) {
+            val item = owner.rows.single { it.id == id }
+            detail.clickRow("item:$id")
+            val sheet = focusedSheet()
+            val expected = listOf(activity.storageSize(item.bytes), item.detail, expectedStatus).joinToString("\n\n")
+            val paragraphs = (requireNotNull(sheet.window).decorView as ViewGroup).descendants
+                .filterIsInstance<smallthingz.ui.text.view.ParagraphView>().filter { it.isShown }.toList()
+            assertThat(paragraphs.any { it.getText().toString() == item.label }).isTrue()
+            val body = paragraphs.single { it.getText().toString() == expected }
+            assertThat(body.createAccessibilityNodeInfo()?.text?.toString()).isEqualTo(expected)
+            sheet.choose(activity.getString(if (item.removable) android.R.string.cancel else android.R.string.ok))
+        }
+        assertThat(owner.removed.isEmpty()).isTrue()
     }
 
     @Test
@@ -633,7 +677,13 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
 
     @Test
     @Config(qualifiers = "w320dp-h640dp-night")
-    fun protectedCategoryAndLargestWarningPersistAtDoubleTextSize() = withScreen(dark = true) { activity ->
+    fun protectedCategoryAndLargestWarningPersistAtDoubleTextSize() = verifyBoundWarningPolicy(arabic = false)
+
+    @Test
+    @Config(qualifiers = "ar-rSA-ldrtl-w320dp-h640dp-night")
+    fun arabicStoragePolicyKeepsItsBoundWarningAndLocalizedAmount() = verifyBoundWarningPolicy(arabic = true)
+
+    private fun verifyBoundWarningPolicy(arabic: Boolean) = withScreen(dark = true) { activity ->
         val home = activity.screen()
         await { home.findPreference<StorageUsagePreference>("storage_usage")?.usage != null }
         assertThat(kotlin.math.abs(activity.resources.configuration.fontScale - 2f) <= 0.01f).isTrue()
@@ -680,12 +730,19 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
         assertThat(wheel.performAccessibilityAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, null)).isTrue()
         await { atAnchor() == activity.limitLabel(64) }
         assertThat(policy.value).isEqualTo("0")
-        capture("dark-large-open-warning-options", activity.window.decorView)
+        capture(if (arabic) "ar-open-warning-options" else "dark-large-open-warning-options", activity.window.decorView)
         assertThat(scrim.performClick()).isTrue()
         await { !session.isExpanded && !popup.isAttachedToWindow && policy.value == "64" &&
             !list.hasPendingAdapterUpdates() && !list.isLayoutRequested }
         val warning = detail.pref("storage_detail_policy_info")
         assertThat(warning.summary).isEqualTo(null)
+        if (arabic) {
+            assertThat(detail.listView.layoutDirection).isEqualTo(View.LAYOUT_DIRECTION_RTL)
+            assertThat(activity.limitLabel(64)).isEqualTo("٦٤ MiB")
+            capture("ar-bound-warning", activity.window.decorView)
+            assertThat(policy.title.toString()).isEqualTo("تنبيه استخدام المساحة")
+            assertThat(warning.title.toString()).isEqualTo("تجاوز الاستخدام حد التنبيه")
+        }
         assertThat(warning.title.isNullOrBlank()).isFalse()
         assertThat(warning.title.toString().contains(activity.limitLabel(64))).isFalse()
         assertThat(detail.pref("storage_detail_feedback").isVisible).isFalse()
@@ -696,7 +753,7 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
         assertThat(detail.pref("storage_detail_policy_info").isVisible).isFalse()
         assertThat(warning.summary).isEqualTo(null)
         assertThat(detail.pref("storage_detail_feedback").isVisible).isFalse()
-        capture("dark-large-protected-warning", activity.window.decorView)
+        capture(if (arabic) "ar-protected-warning" else "dark-large-protected-warning", activity.window.decorView)
         activity.onBackPressedDispatcher.onBackPressed()
         activity.screen().clickRow("storage_MAIL_DATABASES")
         val reopened = activity.screen()
