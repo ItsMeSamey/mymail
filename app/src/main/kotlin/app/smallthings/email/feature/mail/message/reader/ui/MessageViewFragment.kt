@@ -1969,7 +1969,7 @@ class MessageViewFragment :
         override fun onParticipantsContainerClick() {
             if (message == null || !messageTopView.isSelectedReader()) return
             val messageDetailsFragment = MessageDetailsFragment.create(messageReference,
-                smallthingz.ui.components.NativeDialogEdge.fromTrigger(messageTopView.messageHeaderView))
+                app.smallthings.email.core.ui.dialog.NativeSheetEdge.fromTrigger(messageTopView.messageHeaderView))
             messageDetailsFragment.cryptoResult = messageCryptoPresenter.cryptoResultAnnotation
             messageDetailsFragment.show(parentFragmentManager, "message_details")
         }

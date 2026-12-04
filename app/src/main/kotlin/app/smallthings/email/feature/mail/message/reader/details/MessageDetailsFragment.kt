@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.ui.messagedetails
 
+import app.smallthings.email.core.ui.dialog.NativeSheetEdge
 import android.app.Dialog
 import android.app.PendingIntent
 import android.content.Intent
@@ -66,10 +67,10 @@ class MessageDetailsFragment : DialogFragment() {
 
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
         cryptoResult?.let { viewModel.cryptoResult = it }
-        val edge = smallthingz.ui.components.NativeDialogEdge.entries.firstOrNull {
+        val edge = NativeSheetEdge.entries.firstOrNull {
             it.name == arguments?.getString(ARG_ENTRY_EDGE)
-        } ?: smallthingz.ui.components.NativeDialogEdge.BOTTOM
-        val owner = MessageDetailsSheet(requireActivity().window.decorView, ::dismissAllowingStateLoss, edge)
+        } ?: NativeSheetEdge.BOTTOM
+        val owner = MessageDetailsSheet(requireActivity(), ::dismissAllowingStateLoss, edge)
         sheet = owner
         val view = owner.content
         val progressBar = view.findViewById<View>(R.id.message_details_progress)
@@ -139,8 +140,15 @@ class MessageDetailsFragment : DialogFragment() {
         super.onDestroyView()
     }
 
+    override fun onPause() {
+        sheet?.setOwnerResumed(false)
+        retireParticipantMenu()
+        super.onPause()
+    }
+
     override fun onResume() {
         super.onResume()
+        sheet?.setOwnerResumed(true)
 
         viewModel.reload()
     }
@@ -244,7 +252,7 @@ class MessageDetailsFragment : DialogFragment() {
             fastAdapter: FastAdapter<CryptoStatusItem>,
             item: CryptoStatusItem,
         ) {
-            if (item.cryptoDetails.isClickable) {
+            if (sheet?.acceptsContentAction() == true && item.cryptoDetails.isClickable) {
                 viewModel.onCryptoStatusClicked()
             }
         }
@@ -260,6 +268,7 @@ class MessageDetailsFragment : DialogFragment() {
         }
 
         override fun onClick(v: View, position: Int, fastAdapter: FastAdapter<ParticipantItem>, item: ParticipantItem) {
+            if (sheet?.acceptsContentAction() != true) return
             val contactLookupUri = item.participant.contactLookupUri ?: return
             showContact(contactLookupUri)
         }
@@ -281,6 +290,7 @@ class MessageDetailsFragment : DialogFragment() {
         }
 
         override fun onClick(v: View, position: Int, fastAdapter: FastAdapter<ParticipantItem>, item: ParticipantItem) {
+            if (sheet?.acceptsContentAction() != true) return
             val participant = item.participant
             val lookup = participant.contactLookupUri
             if (lookup != null) showContact(lookup) else addToContacts(participant.address)
@@ -309,6 +319,7 @@ class MessageDetailsFragment : DialogFragment() {
         }
 
         override fun onClick(v: View, position: Int, fastAdapter: FastAdapter<ParticipantItem>, item: ParticipantItem) {
+            if (sheet?.acceptsContentAction() != true) return
             showOverflowMenu(v, position, item.participant)
         }
     }
@@ -404,7 +415,7 @@ class MessageDetailsFragment : DialogFragment() {
         const val ACTION_SHOW_WARNING = "show_warning"
 
         fun create(messageReference: MessageReference,
-            entryEdge: smallthingz.ui.components.NativeDialogEdge = smallthingz.ui.components.NativeDialogEdge.BOTTOM,
+            entryEdge: NativeSheetEdge = NativeSheetEdge.BOTTOM,
         ): MessageDetailsFragment {
             return MessageDetailsFragment().withArguments {
                 putString(ARG_REFERENCE, messageReference.toIdentityString())

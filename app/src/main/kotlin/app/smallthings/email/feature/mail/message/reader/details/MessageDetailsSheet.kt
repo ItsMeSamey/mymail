@@ -1,191 +1,147 @@
 package app.smallthings.email.legacy.ui.messagedetails
 
 import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
 import android.content.res.ColorStateList
-import android.content.res.Configuration
+import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.graphics.drawable.StateListDrawable
 import android.os.Build
 import android.util.TypedValue
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.widget.FrameLayout
 import android.widget.ImageView
-import app.smallthings.email.core.ui.theme.api.reverbActionSheet
-import app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
 import android.widget.TextView
+import androidx.appcompat.R as AppCompatR
+import androidx.core.graphics.ColorUtils
 import androidx.core.widget.TextViewCompat
 import androidx.recyclerview.widget.RecyclerView
-import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.android.R
-import smallthingz.ui.components.NativeActionSheet
-import smallthingz.ui.components.NativeForeground
-import smallthingz.ui.components.NativeGroupLayout
-import smallthingz.ui.controls.ControlStyle
-import smallthingz.ui.graphics.NoiseDrawable
-import smallthingz.ui.geometry.Size
-import smallthingz.ui.input.NativeAndroidInteropHost
-import smallthingz.ui.input.NativeAndroidInteropRequests
-import smallthingz.ui.input.phase.NativeAndroidInteropNode
-import smallthingz.ui.text.NativeTypographyRole
+import app.smallthings.email.core.ui.dialog.NativeSheetEdge
+import app.smallthings.email.core.ui.dialog.PortableDialogWindow
+import app.smallthings.email.core.ui.dialog.SheetContentSlots
+import app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
+import app.smallthings.email.core.ui.theme.api.ReverbSheetWindowOwner
+import org.smallthingz.ui.NativeSurfaceMaterial
+import org.smallthingz.ui.NativeWindowBackdrop
+import org.smallthingz.ui.settingsGroupBackground
 import kotlin.math.roundToInt
 
-/** One native modal around the retained details list and its authoritative app models. */
-internal class MessageDetailsSheet(anchor: View, onDismiss: () -> Unit,
-    entryEdge: smallthingz.ui.components.NativeDialogEdge = smallthingz.ui.components.NativeDialogEdge.BOTTOM,
+/** The retained RecyclerView owns recycling and scrolling inside the bounded native window. */
+internal class MessageDetailsSheet(
+    private val activity: Activity,
+    onDismiss: () -> Unit,
+    entryEdge: NativeSheetEdge = NativeSheetEdge.BOTTOM,
 ) : AutoCloseable {
     private var closed = false
-    private var dismissRequested = false
-    private var ownedDialog: NativeActionSheet? = null
-    private val initial = anchor.context.reverbUiEnvironment()
-    val dialog = reverbActionSheet(
-        anchor,
-        initial.appearance.actionSheetStyle(initial.textDensity, initial.fontResolver, initial.colors),
-        anchor.context.getString(R.string.message_details_toolbar_title),
-        {
-            if (!closed && !dismissRequested && ownedDialog?.isShowing == true) {
-                dismissRequested = true
-                onDismiss()
-            }
-        },
-        entryEdge = entryEdge,
-    ).also { ownedDialog = it }
-
-    val content: View = LayoutInflater.from(dialog.context).inflate(R.layout.message_bottom_sheet, null, false)
+    val content: View = LayoutInflater.from(activity).inflate(R.layout.message_bottom_sheet, null, false)
     val recyclerView: RecyclerView = content.findViewById(R.id.message_details_list)
-    private val group = initial.appearance.groupSurfaces.settingsGroup.create(dialog.context).apply {
-        addRow(content, NativeGroupLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-    }
-    private val body = DetailsInteropFrame(dialog.context).apply {
-        addView(group, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-    }
-    private val footer = DetailsInteropFrame(dialog.context)
-    private var rowControls = ControlStyle(dialog.context, initial.colors.pageControls)
-    private val bodyInput = NativeAndroidInteropNode(body, body.nativeInteropRequests)
-    private val footerInput = NativeAndroidInteropNode(footer, footer.nativeInteropRequests)
+    private val light = AppCompatR.attr.isLightTheme
+    private var dark = NativeSurfaceMaterial.isDark(activity, light)
+    private fun color(role: Int) = NativeSurfaceMaterial.color(activity, dark, role)
+    private val window = PortableDialogWindow(
+        activity, activity.window, activity.getString(R.string.message_details_toolbar_title), "", "", null, light,
+        edge = entryEdge, takeover = (activity as? ReverbSheetWindowOwner)?.sheetWindowListener,
+        contentSlots = SheetContentSlots.withScrollingBody(content, recyclerView, onEnvironmentChanged = ::bindContent),
+    ) { if (!closed) onDismiss() }
+    val dialog get() = window.dialog
     private val childListener = object : RecyclerView.OnChildAttachStateChangeListener {
         override fun onChildViewAttachedToWindow(view: View) = bindRow(view)
         override fun onChildViewDetachedFromWindow(view: View) = Unit
     }
 
     init {
-        val nativeContent = dialog.contentContext
-        dialog.setContent(
-            body, footer,
-            listOf(
-                nativeContent.hit(body, listOf(bodyInput), minimumTouchTarget = Size.Zero),
-                nativeContent.hit(footer, listOf(footerInput), minimumTouchTarget = Size.Zero),
-            ),
-            // The retained RecyclerView owns scrolling and recycling. No nested native viewport.
-            scrollable = false,
-        )
-        val flags = anchor.context.findActivity()?.window?.attributes?.flags ?: 0
-        if (flags and WindowManager.LayoutParams.FLAG_SECURE != 0) {
+        if (activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0) {
             dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
         recyclerView.addOnChildAttachStateChangeListener(childListener)
-        body.onConfiguration = ::rebindEnvironment
-        rebindEnvironment()
     }
 
-    fun rebindEnvironment() {
+    fun rebindEnvironment() = window.rebindEnvironment()
+    fun setOwnerResumed(resumed: Boolean) = window.setOwnerResumed(resumed)
+    fun acceptsContentAction() = !closed && window.acceptsContentAction()
+
+    private fun bindContent() {
         if (closed) return
-        val ui = dialog.context.reverbUiEnvironment()
-        dialog.updateStyle(ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
-        rowControls = ControlStyle(dialog.context, ui.colors.pageControls)
-        val recipe = ui.appearance.groupSurfaces.settingsGroup
-        // Android labels publish ink immediately, so the native surface changes in that same frame.
-        recipe.bindImmediately(group, ui.colors)
-        content.findViewById<NativeIndeterminateProgressView>(R.id.message_details_progress).setProgressColor(ui.colors.primary)
-        bindRow(content.findViewById(R.id.message_details_error), ui)
-        for (index in 0 until recyclerView.childCount) bindRow(recyclerView.getChildAt(index), ui)
+        dark = NativeSurfaceMaterial.isDark(activity, light)
+        content.background = settingsGroupBackground(activity, light)
+        content.clipToOutline = true
+        content.findViewById<NativeIndeterminateProgressView>(R.id.message_details_progress)
+            .setProgressColor(color(NativeSurfaceMaterial.FILLED_FILL))
+        bindRow(content.findViewById(R.id.message_details_error))
+        for (index in 0 until recyclerView.childCount) bindRow(recyclerView.getChildAt(index))
     }
 
-    private fun bindRow(view: View, ui: ReverbUiEnvironment = dialog.context.reverbUiEnvironment()) {
+    private fun bindRow(view: View) {
         if (closed) return
         when (view) {
             is TextView -> {
-                val role = when (view.id) {
-                    R.id.name -> NativeTypographyRole.BODY_LARGE
-                    R.id.title, R.id.extra -> NativeTypographyRole.LABEL_MEDIUM
-                    R.id.date, R.id.crypto_status_description -> NativeTypographyRole.BODY_SMALL
-                    else -> NativeTypographyRole.BODY_MEDIUM
+                val heading = view.id == R.id.title || view.id == R.id.extra
+                val size = when (view.id) {
+                    R.id.name -> 16f
+                    R.id.title, R.id.extra, R.id.date, R.id.crypto_status_description -> 12f
+                    else -> 14f
                 }
-                val style = ui.appearance.typography[role]
-                view.setTextSize(TypedValue.COMPLEX_UNIT_SP, style.fontSize.value)
-                val weight = style.fontWeight?.weight ?: 400
+                val height = when (size) { 16f -> 24f; 14f -> 20f; else -> 16f }
+                val metrics = NativeSurfaceMaterial.textMetrics(activity, size, height)
+                view.setTextSize(TypedValue.COMPLEX_UNIT_PX, metrics.sizePx)
                 view.typeface = if (Build.VERSION.SDK_INT >= 28) {
-                    Typeface.create(view.typeface, weight, false)
+                    Typeface.create(view.typeface, if (heading) 500 else 400, false)
                 } else {
-                    Typeface.create(view.typeface, if (weight >= 600) Typeface.BOLD else Typeface.NORMAL)
+                    Typeface.create(view.typeface, Typeface.NORMAL)
                 }
-                view.letterSpacing = if (style.letterSpacing.isSp) {
-                    style.letterSpacing.value / style.fontSize.value
-                } else {
-                    0f
+                view.letterSpacing = if (heading) 0.5f / size else 0f
+                TextViewCompat.setLineHeight(view, metrics.lineHeightPx)
+                val muted = when (view.id) {
+                    R.id.email, R.id.date, R.id.extra, R.id.crypto_status_description -> true
+                    else -> false
                 }
-                TextViewCompat.setLineHeight(view, TypedValue.applyDimension(
-                    TypedValue.COMPLEX_UNIT_SP, style.lineHeight.value, view.resources.displayMetrics,
-                ).roundToInt())
-                val muted = view.id in listOf(R.id.email, R.id.date, R.id.extra, R.id.crypto_status_description)
-                view.setTextColor(if (muted) ui.colors.muted else ui.colors.ink)
+                view.setTextColor(color(if (muted) NativeSurfaceMaterial.MUTED_INK else NativeSurfaceMaterial.NEUTRAL_INK))
             }
-            is ImageView -> {
-                when (view.id) {
-                    R.id.menu_add_contact, R.id.menu_overflow -> {
-                        view.imageTintList = ColorStateList.valueOf(ui.colors.ink)
-                        val start = view.paddingStart
-                        val top = view.paddingTop
-                        val end = view.paddingEnd
-                        val bottom = view.paddingBottom
-                        view.background = rowControls.background()
-                        view.setPaddingRelative(start, top, end, bottom)
-                    }
-                    R.id.folder_icon -> view.imageTintList = ColorStateList.valueOf(ui.colors.ink)
+            is ImageView -> when (view.id) {
+                R.id.menu_add_contact, R.id.menu_overflow -> {
+                    view.imageTintList = ColorStateList.valueOf(color(NativeSurfaceMaterial.NEUTRAL_INK))
+                    val start = view.paddingStart
+                    val end = view.paddingEnd
+                    val top = view.paddingTop
+                    val bottom = view.paddingBottom
+                    view.background = participantActionBackground()
+                    view.setPaddingRelative(start, top, end, bottom)
                 }
-                // Contact pictures and crypto status tints retain their semantic owners.
+                R.id.folder_icon -> view.imageTintList = ColorStateList.valueOf(color(NativeSurfaceMaterial.NEUTRAL_INK))
             }
-            is ViewGroup -> for (index in 0 until view.childCount) bindRow(view.getChildAt(index), ui)
+            is ViewGroup -> for (index in 0 until view.childCount) bindRow(view.getChildAt(index))
             else -> if (view.javaClass == View::class.java) {
-                val retained = view.background as? NoiseDrawable
-                if (retained == null) {
-                    view.background = NativeForeground.foregroundBackground(ui.colors.pageControls, ui.colors.border)
-                } else {
-                    NativeForeground.bindForegroundBackground(retained, ui.colors.pageControls, ui.colors.border)
-                }
+                val fill = color(NativeSurfaceMaterial.DIVIDER)
+                val retained = view.background as? NativeWindowBackdrop
+                if (retained == null) view.background = NativeWindowBackdrop.foreground(fill, dark) else retained.bind(fill, dark)
             }
         }
+    }
+
+    private fun participantActionBackground(): RippleDrawable {
+        val density = activity.resources.displayMetrics.density
+        val accent = color(NativeSurfaceMaterial.FILLED_FILL)
+        fun shape(fill: Int, focused: Boolean = false) = GradientDrawable().apply {
+            setColor(fill)
+            cornerRadius = (12 * density).roundToInt().toFloat()
+            if (focused) setStroke((2 * density).roundToInt().coerceAtLeast(1), accent)
+        }
+        val states = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_enabled, android.R.attr.state_focused), shape(Color.TRANSPARENT, true))
+            addState(intArrayOf(), shape(Color.TRANSPARENT))
+        }
+        return RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(accent, 40)), states, shape(Color.WHITE))
     }
 
     override fun close() {
         if (closed) return
         closed = true
-        body.onConfiguration = {}
         recyclerView.removeOnChildAttachStateChangeListener(childListener)
         recyclerView.adapter = null
-        try { bodyInput.close() } finally { footerInput.close() }
-    }
-}
-
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.takeUnless { it === this }?.findActivity()
-    else -> null
-}
-
-private class DetailsInteropFrame(context: Context) : FrameLayout(context), NativeAndroidInteropHost {
-    override val nativeInteropRequests = NativeAndroidInteropRequests()
-    var onConfiguration: () -> Unit = {}
-    override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
-        nativeInteropRequests.request(disallowIntercept)
-        super.requestDisallowInterceptTouchEvent(disallowIntercept)
-    }
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        onConfiguration()
+        window.close()
     }
 }
