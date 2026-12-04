@@ -9,9 +9,10 @@ class DefaultAvatarIconCatalog : AvatarIconCatalog<AvatarIcon<Drawable>> {
 
     override val defaultIcon: AvatarIcon<Drawable> = DefaultAvatarIcons.Person
 
-    override fun get(id: String): AvatarIcon<Drawable> {
-        return DefaultAvatarIcons.entries.firstOrNull { it.id == id.lowercase() } ?: defaultIcon
-    }
+    override fun get(id: String): AvatarIcon<Drawable> = find(id)
+
+    internal fun find(id: String): DefaultAvatarIcons =
+        DefaultAvatarIcons.entries.firstOrNull { it.id == id.lowercase() } ?: DefaultAvatarIcons.Person
 
     override fun all(): List<AvatarIcon<Drawable>> = DefaultAvatarIcons.entries
 

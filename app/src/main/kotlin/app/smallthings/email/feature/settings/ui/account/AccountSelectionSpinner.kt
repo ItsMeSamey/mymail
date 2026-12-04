@@ -10,14 +10,16 @@ import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.ui.theme.api.MailChoiceDropdown
 import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.feature.account.AccountId
-import app.smallthings.email.feature.account.avatar.ui.AvatarSize
 import app.smallthings.email.feature.account.avatar.ui.NativeAvatarView
+import app.smallthings.email.feature.account.avatar.ui.bindChoice
+import app.smallthings.email.feature.account.avatar.ui.choiceAvatarPalette
 import app.smallthings.email.feature.account.storage.mapper.DefaultAvatarDataMapper
 import java.text.NumberFormat
 import app.smallthings.email.core.ui.theme.api.MailChoiceValues
 import app.smallthings.email.core.ui.theme.api.MailChoiceRows
 import org.smallthingz.ui.AnchoredChoiceHeading
 import org.smallthingz.ui.ChoiceDecoration
+import org.smallthingz.ui.NativeSemanticPalette
 
 /**
  * Retained native account heading. IDs, never positions or display labels, identify choices.
@@ -44,14 +46,15 @@ class AccountSelectionSpinner @JvmOverloads constructor(
     private var closed = false
     private var dark = context.nativeThemeIsDark()
     private var configuration = Configuration(resources.configuration)
+    private var avatarPalette: NativeSemanticPalette? = null
     private val avatars = DefaultAvatarDataMapper()
     private var chooser: MailChoiceDropdown? = null
     private var labels: Map<AccountId, String> = emptyMap()
 
     private var dropdown: AnchoredChoiceHeading? = null
     private val singleAccount = AnchoredChoiceHeading(context, interactive = false)
-    private val singleAvatar = NativeAvatarView(context)
-    private val triggerAvatar = NativeAvatarView(context)
+    private val singleAvatar = NativeAvatarView.forChoice(context)
+    private val triggerAvatar = NativeAvatarView.forChoice(context)
 
     init {
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -127,6 +130,7 @@ class AccountSelectionSpinner @JvmOverloads constructor(
             dismissPopup()
             dark = nextDark
             configuration = Configuration(resources.configuration)
+            avatarPalette = null
             labels = accountLabels(accounts.values.toList())
         }
         bindPresentation()
@@ -155,7 +159,8 @@ class AccountSelectionSpinner @JvmOverloads constructor(
     }
 
     private fun bindAvatar(view: NativeAvatarView, account: LegacyAccount) {
-        view.bind(avatars.toDomain(account.profile.avatar), account.profile.color, AvatarSize.COMPACT)
+        val palette = avatarPalette ?: context.choiceAvatarPalette(dark).also { avatarPalette = it }
+        view.bindChoice(avatars.toDomain(account.profile.avatar), account.profile.color, palette)
     }
 
     private fun showChoices() {
@@ -166,7 +171,7 @@ class AccountSelectionSpinner @JvmOverloads constructor(
             MailChoiceValues(sectionTitle, selected, accounts.keys.toList()) { labels.getValue(it) },
             MailChoiceRows(minimumWidthDp = 240, wrapAccountLabels = true, optionContent = { id, previous ->
                 accounts[id]?.let { account ->
-                    val avatar = previous?.leading as? NativeAvatarView ?: NativeAvatarView(context)
+                    val avatar = previous?.leading as? NativeAvatarView ?: NativeAvatarView.forChoice(context)
                     bindAvatar(avatar, account)
                     ChoiceDecoration(leading = avatar)
                 }

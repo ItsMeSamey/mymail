@@ -10,8 +10,9 @@ import org.smallthingz.ui.NativeUi
 import app.smallthings.email.android.R
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.feature.account.AccountId
-import app.smallthings.email.feature.account.avatar.ui.AvatarSize
 import app.smallthings.email.feature.account.avatar.ui.NativeAvatarView
+import app.smallthings.email.feature.account.avatar.ui.bindChoice
+import app.smallthings.email.feature.account.avatar.ui.choiceAvatarPalette
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayAccount
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayAccount
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.UnifiedDisplayAccount
@@ -19,6 +20,7 @@ import app.smallthings.email.core.ui.theme.api.MailChoiceValues
 import app.smallthings.email.core.ui.theme.api.MailChoiceRows
 import org.smallthingz.ui.ChoiceAction
 import org.smallthingz.ui.ChoiceDecoration
+import org.smallthingz.ui.NativeSemanticPalette
 
 internal class HomeAccountMenu(
     private val anchor: View,
@@ -57,13 +59,14 @@ internal class HomeAccountMenu(
         val current = Opening(native, state)
         opening = current
         try {
+            val avatarPalette = context.choiceAvatarPalette()
             chooser.show(MailChoiceValues<AccountId?>(context.getString(R.string.navigation_drawer_dropdown_avount_view_selection_title),
                 if (native == null) state.selectedAccountId else native.selectedId, native?.ids ?: state.accounts.map { it.id }) { id ->
                     native?.label(context, id) ?: labels[id].orEmpty()
                 },
                 MailChoiceRows(minimumWidthDp = 280, wrapAccountLabels = true, optionContent = { id, previous ->
-                    if (native != null) native.option(context, id, previous)
-                    else current.state.accounts.find { it.id == id }?.let { context.accountOptionContent(it, previous) }
+                    if (native != null) native.option(context, id, previous, avatarPalette)
+                    else current.state.accounts.find { it.id == id }?.let { context.accountOptionContent(it, previous, avatarPalette) }
                 }, footer = ChoiceAction(context.getString(R.string.add_account_action),
                     { context.homeOptionIcon(Icons.Outlined.PersonAdd) }) { addAccount(current) }),
                 showSelectionMark = false,
@@ -154,17 +157,24 @@ private fun Context.menuAccountLabel(account: DisplayAccount, accounts: List<Dis
     is MailDisplayAccount -> accountLabel(account, accounts)
 }
 
+@JvmOverloads
 internal fun Context.accountOptionContent(
     account: DisplayAccount,
     previous: ChoiceDecoration?,
+    avatarPalette: NativeSemanticPalette = choiceAvatarPalette(),
 ): ChoiceDecoration {
-    return homeOptionContent(accountLeading(account, previous), account.unreadMessageCount, account.starredMessageCount, previous)
+    return homeOptionContent(accountLeading(account, previous, avatarPalette), account.unreadMessageCount,
+        account.starredMessageCount, previous)
 }
 
-internal fun Context.accountLeading(account: DisplayAccount, previous: ChoiceDecoration?): View =
+internal fun Context.accountLeading(
+    account: DisplayAccount,
+    previous: ChoiceDecoration?,
+    avatarPalette: NativeSemanticPalette,
+): View =
     when (account) {
-        is MailDisplayAccount -> (previous?.leading as? NativeAvatarView ?: NativeAvatarView(this)).apply {
-            bind(account.avatar, account.color, AvatarSize.COMPACT)
+        is MailDisplayAccount -> (previous?.leading as? NativeAvatarView ?: NativeAvatarView.forChoice(this)).apply {
+            bindChoice(account.avatar, account.color, avatarPalette)
         }
         is UnifiedDisplayAccount -> previous?.leading ?: homeOptionIcon(Icons.Outlined.Group)
     }

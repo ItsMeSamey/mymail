@@ -6,7 +6,9 @@ import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.RippleDrawable
@@ -24,9 +26,11 @@ import com.bumptech.glide.RequestManager
 import kotlin.math.roundToInt
 import app.smallthings.email.core.ui.theme.api.nativeOnSecondaryColor
 import app.smallthings.email.core.ui.theme.api.nativePalette
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.feature.account.avatar.Avatar
 import app.smallthings.email.feature.account.avatar.DefaultAvatarIconCatalog
 import app.smallthings.email.feature.account.avatar.DefaultAvatarIcons
+import org.smallthingz.ui.NativeSemanticPalette
 import smallthingz.ui.components.CachedPathIconDrawable
 import smallthingz.ui.components.NativeDecorativeIconView
 import smallthingz.ui.components.NativePathIconMask
@@ -39,6 +43,23 @@ data class AvatarColors(
     val monogramSurface: Int,
     val iconTint: Int,
 )
+
+internal fun Context.choiceAvatarPalette(
+    dark: Boolean = nativeThemeIsDark(),
+): NativeSemanticPalette = NativeSemanticPalette.resolve(this, dark)
+
+internal fun NativeAvatarView.bindChoice(
+    avatar: Avatar,
+    color: Int,
+    palette: NativeSemanticPalette,
+    size: AvatarSize = AvatarSize.COMPACT,
+) {
+    val surface = palette.surfaceContainerHigh
+    bind(avatar, color, size, colors = AvatarColors(
+        monogramSurface = surface,
+        iconTint = accountAvatarIconTint(color, surface, palette.onSecondary),
+    ))
+}
 
 /** Creates a native avatar. Retain the result and call [NativeAvatarView.bind] for state changes. */
 @Suppress("FunctionNaming")
@@ -59,9 +80,14 @@ fun Avatar(
  * typography, icon paths and selection marker. Rebinding preserves the root,
  * focused click target and compatible content views.
  */
-class NativeAvatarView(context: Context) : FrameLayout(context) {
+class NativeAvatarView private constructor(
+    context: Context,
+    private val choicePresentation: Boolean,
+) : FrameLayout(context) {
+    constructor(context: Context) : this(context, choicePresentation = false)
+
     private val density = context.resources.displayMetrics.density
-    private val circle = AvatarCircle(context, density * 2f)
+    private val circle = AvatarCircle(context, density * 2f, clipContent = choicePresentation)
     private var contentView: View? = null
     private var clickAction: (() -> Unit)? = null
     private var selectionBadge: AvatarSelectionBadge? = null
@@ -136,7 +162,7 @@ class NativeAvatarView(context: Context) : FrameLayout(context) {
                 textView.resize(diameter, diameter)
             }
             is Avatar.Icon -> {
-                val iconView = contentView as? AvatarGlyphView ?: AvatarGlyphView(context).also {
+                val iconView = contentView as? AvatarGlyphView ?: AvatarGlyphView(context, ::iconDrawable).also {
                     replaceContent(it, diameter)
                 }
                 iconView.bind(avatar.name, iconTint)
@@ -148,7 +174,7 @@ class NativeAvatarView(context: Context) : FrameLayout(context) {
                 iconView.resize(iconSize, iconSize)
             }
             is Avatar.Image -> {
-                val imageView = contentView as? AvatarImageView ?: AvatarImageView(context).also {
+                val imageView = contentView as? AvatarImageView ?: AvatarImageView(context, ::iconDrawable).also {
                     replaceContent(it, diameter)
                 }
                 val inset = when (size) {
@@ -175,7 +201,16 @@ class NativeAvatarView(context: Context) : FrameLayout(context) {
         circle.addView(view, LayoutParams(diameter, diameter, Gravity.CENTER))
     }
 
+    private fun iconDrawable(name: String): Drawable {
+        val icon = DefaultAvatarIconCatalog().find(name)
+        return if (choicePresentation) icon.platformDrawable(density) else icon.icon
+    }
+
     private fun dp(value: Float): Int = (value * density).roundToInt()
+
+    companion object {
+        internal fun forChoice(context: Context): NativeAvatarView = NativeAvatarView(context, choicePresentation = true)
+    }
 }
 
 private class AvatarSelectionBadge(context: Context, density: Float) : FrameLayout(context) {
@@ -218,8 +253,9 @@ private fun View.resize(width: Int, height: Int) {
     }
 }
 
-private class AvatarCircle(context: Context, borderWidth: Float) : FrameLayout(context) {
+private class AvatarCircle(context: Context, borderWidth: Float, clipContent: Boolean) : FrameLayout(context) {
     private val fill = GradientDrawable().apply { shape = GradientDrawable.OVAL }
+    private val contentClip = if (clipContent) Path() else null
     private var ripple: RippleDrawable? = null
     private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -256,14 +292,30 @@ private class AvatarCircle(context: Context, borderWidth: Float) : FrameLayout(c
     }
 
     override fun dispatchDraw(canvas: Canvas) {
-        super.dispatchDraw(canvas)
+        val clip = contentClip
+        if (clip == null) {
+            super.dispatchDraw(canvas)
+        } else {
+            val checkpoint = canvas.save()
+            canvas.clipPath(clip)
+            super.dispatchDraw(canvas)
+            canvas.restoreToCount(checkpoint)
+        }
         canvas.drawCircle(width / 2f, height / 2f, (minOf(width, height) - border.strokeWidth) / 2f, border)
+    }
+
+    override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
+        super.onSizeChanged(width, height, oldWidth, oldHeight)
+        contentClip?.apply {
+            rewind()
+            addCircle(width / 2f, height / 2f, minOf(width, height) / 2f, Path.Direction.CW)
+        }
     }
 }
 
 // Explicit native glyph tint; framework ImageView is only the drawable payload.
 @SuppressLint("AppCompatCustomView")
-private class AvatarGlyphView(context: Context) : ImageView(context) {
+private class AvatarGlyphView(context: Context, private val icon: (String) -> Drawable) : ImageView(context) {
     private var iconName: String? = null
 
     init {
@@ -274,7 +326,7 @@ private class AvatarGlyphView(context: Context) : ImageView(context) {
     fun bind(name: String, tint: Int) {
         if (iconName != name) {
             iconName = name
-            setImageDrawable(DefaultAvatarIconCatalog().get(name).icon)
+            setImageDrawable(icon(name))
         }
         drawable?.setTint(tint)
         invalidate()
@@ -283,7 +335,7 @@ private class AvatarGlyphView(context: Context) : ImageView(context) {
 
 // Glide bitmap payload; the account avatar owns shape and placeholder styling.
 @SuppressLint("AppCompatCustomView")
-private class AvatarImageView(context: Context) : ImageView(context) {
+private class AvatarImageView(context: Context, private val icon: (String) -> Drawable) : ImageView(context) {
     private var uri: String? = null
     private var diameter = 0
     private var tint = Color.WHITE
@@ -320,7 +372,7 @@ private class AvatarImageView(context: Context) : ImageView(context) {
     private fun loadImage() {
         val imageUri = uri ?: return
         val manager = requestManager ?: return
-        val fallback = InsetDrawable(DefaultAvatarIcons.Image.icon.apply { setTint(tint) }, inset)
+        val fallback = InsetDrawable(icon(DefaultAvatarIcons.Image.id).apply { setTint(tint) }, inset)
         placeholder = fallback
         // A rebind may arrive before the ImageView is laid out at its new diameter.
         manager.load(Uri.parse(imageUri))

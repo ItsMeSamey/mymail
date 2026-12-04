@@ -37,11 +37,16 @@ enum class DefaultAvatarIcons(
     Rocket("M240.0,762.0l79.0,-32.0q-10.0,-29.0,-18.5,-59.0T287.0,611.0l-47.0,32.0l0.0,119.0Zm160.0,-42.0l160.0,0.0q18.0,-40.0,29.0,-97.5T600.0,505.0q0.0,-99.0,-33.0,-187.5T480.0,181.0q-54.0,48.0,-87.0,136.5T360.0,505.0q0.0,60.0,11.0,117.5t29.0,97.5Zm80.0,-200.0q-33.0,0.0,-56.5,-23.5T400.0,440.0q0.0,-33.0,23.5,-56.5T480.0,360.0q33.0,0.0,56.5,23.5T560.0,440.0q0.0,33.0,-23.5,56.5T480.0,520.0Zm240.0,242.0l0.0,-119.0l-47.0,-32.0q-5.0,30.0,-13.5,60.0T641.0,730.0l79.0,32.0ZM480.0,79.0q99.0,72.0,149.5,183.0T680.0,520.0l84.0,56.0q17.0,11.0,26.5,29.0t9.5,38.0l0.0,237.0l-199.0,-80.0L359.0,800.0L160.0,880.0l0.0,-237.0q0.0,-20.0,9.5,-38.0t26.5,-29.0l84.0,-56.0q0.0,-147.0,50.5,-258.0T480.0,79.0Z", 960.0f);
     override val id: String = name.lowercase()
 
-    private val mask: NativePathIconMask by lazy {
-        val path = requireNotNull(PathParser.createPathFromPathData(pathData))
-        path.transform(Matrix().apply { setScale(24f / viewport, 24f / viewport) })
-        NativePathIconMask(path)
+    private val path by lazy {
+        requireNotNull(PathParser.createPathFromPathData(pathData)).apply {
+            val scale = 24f / viewport
+            transform(Matrix().apply { setScale(scale, scale) })
+        }
     }
+
+    private val mask by lazy { NativePathIconMask(path) }
+
+    internal fun platformDrawable(density: Float): Drawable = AvatarPathDrawable(path, density)
 
     override val icon: Drawable
         get() = CachedPathIconDrawable(

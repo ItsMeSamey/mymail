@@ -6,9 +6,10 @@ import androidx.core.view.AccessibilityDelegateCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.appcompat.app.AppCompatActivity
-import app.smallthings.email.feature.account.avatar.ui.Avatar
 import app.smallthings.email.feature.account.avatar.ui.AvatarSize
 import app.smallthings.email.feature.account.avatar.ui.NativeAvatarView
+import app.smallthings.email.feature.account.avatar.ui.bindChoice
+import app.smallthings.email.feature.account.avatar.ui.choiceAvatarPalette
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayAccount
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
 import app.smallthings.email.feature.navigation.drawer.dropdown.ui.HomeFolderMenu
@@ -160,11 +161,11 @@ class DropDownDrawer(
             avatar = null
         } else {
             val current = avatar
+            val next = current ?: NativeAvatarView.forChoice(parent)
+            next.bindChoice(mail.avatar, mail.color, parent.choiceAvatarPalette(), AvatarSize.MEDIUM)
             if (current == null) {
-                avatar = Avatar(parent, mail.avatar, mail.color, AvatarSize.MEDIUM)
-                toolbar.setNavigationAvatar(avatar)
-            } else {
-                current.bind(mail.avatar, mail.color, AvatarSize.MEDIUM)
+                avatar = next
+                toolbar.setNavigationAvatar(next)
             }
         }
     }

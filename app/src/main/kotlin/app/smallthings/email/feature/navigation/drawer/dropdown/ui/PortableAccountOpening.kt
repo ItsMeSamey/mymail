@@ -12,6 +12,7 @@ import java.io.DataOutputStream
 import java.nio.ByteBuffer
 import org.smallthingz.ui.NativeAccountMenu
 import org.smallthingz.ui.ChoiceDecoration
+import org.smallthingz.ui.NativeSemanticPalette
 
 /** One immutable Android projection belongs to one Rust opening and one owner snapshot. */
 internal class PortableAccountOpening : AutoCloseable {
@@ -63,9 +64,14 @@ internal class PortableAccountOpening : AutoCloseable {
         }
     }
 
-    fun option(context: Context, id: AccountId?, previous: ChoiceDecoration?): ChoiceDecoration? {
+    fun option(
+        context: Context,
+        id: AccountId?,
+        previous: ChoiceDecoration?,
+        avatarPalette: NativeSemanticPalette,
+    ): ChoiceDecoration? {
         val at = indices[id] ?: return null
-        val leading = context.accountLeading(accounts[frame[at]], previous)
+        val leading = context.accountLeading(accounts[frame[at]], previous, avatarPalette)
         return context.homeOptionContent(leading, frame[at + 2], frame[at + 4], previous,
             unreadForm = frame[at + 3], starredForm = frame[at + 5])
     }
