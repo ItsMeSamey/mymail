@@ -596,6 +596,7 @@ androidComponents {
 }
 
 apply(from = isolated.rootProject.projectDirectory.file("native/mail-renderer/package.gradle").asFile)
+apply(from = isolated.rootProject.projectDirectory.file("gradle/app-distribution-inputs.gradle").asFile)
 
 dependencies {
     add(featureFlagTools.name, libs.networknt.jsonSchemaValidator)

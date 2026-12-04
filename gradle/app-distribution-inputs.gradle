@@ -1,0 +1,16 @@
+abstract class MailDistributionDirectory extends Exec {
+    @OutputDirectory abstract DirectoryProperty getGeneratedDirectory()
+}
+
+def script = isolated.rootProject.projectDirectory.file('scripts/generate-distribution-inputs.py').asFile
+def cache = new File(gradle.gradleUserHomeDir, 'caches/mail-distribution-inputs')
+def offline = gradle.startParameter.offline
+def widget = tasks.register('generateMailWidgetPreview', MailDistributionDirectory) {
+    inputs.file(script).withPathSensitivity(PathSensitivity.NONE)
+    generatedDirectory.set(layout.buildDirectory.dir('generated/mail-distribution/widget'))
+    commandLine 'python3', '-B', script, 'widget', '--cache', cache, '--out', generatedDirectory.get().asFile
+    if (offline) args '--offline'
+}
+androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+    variant.sources.res.addGeneratedSourceDirectory(widget) { it.generatedDirectory }
+}
