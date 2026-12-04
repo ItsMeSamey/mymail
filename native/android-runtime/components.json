@@ -113,5 +113,26 @@
         "mail-notifications"
       ]
     }
+  },
+  "inbox-row": {
+    "bit": 4,
+    "sources": [
+      [
+        "ui",
+        "app/mail/android/inbox_row.cpp"
+      ]
+    ],
+    "exports": [
+      "Java_org_smallthingz_ui_NativeInboxRow_projectNative",
+      "Java_org_smallthingz_ui_NativeInboxRow_stacksNative"
+    ],
+    "crates": [
+      "smallthingz-native-ui"
+    ],
+    "features": {
+      "smallthingz-native-ui": [
+        "mail-inbox-row"
+      ]
+    }
   }
 }

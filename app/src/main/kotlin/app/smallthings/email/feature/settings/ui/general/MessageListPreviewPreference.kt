@@ -10,10 +10,8 @@ import androidx.preference.Preference
 import androidx.preference.PreferenceViewHolder
 import app.smallthings.email.android.R
 import app.smallthings.email.core.preference.display.DisplaySettings
-import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.mail.message.list.preferences.MessageListPreferences
 import app.smallthings.email.feature.mail.message.list.ui.component.organism.NativeMessageItemView
-import app.smallthings.email.feature.mail.message.list.ui.state.Account
 import app.smallthings.email.feature.mail.message.list.ui.state.Avatar
 import app.smallthings.email.feature.mail.message.list.ui.state.ComposedAddressUi
 import app.smallthings.email.feature.mail.message.list.ui.state.MessageItemUi
@@ -90,7 +88,6 @@ private data class MessageListSample(val options: MessageListPreferences, val se
 private class MessageListSampleView(context: Context) : LinearLayout(context) {
     private val appearance = SettingsRowAppearance(context)
     private var row: NativeMessageItemView? = null
-    private val account = Account(AccountIdFactory.of("00000000-0000-4000-8000-000000000001"), 0)
     private val subject = context.getString(R.string.settings_sample_subject)
     private val excerpt = context.getString(R.string.settings_sample_excerpt)
     private val label = context.getString(R.string.settings_message_list_sample)
@@ -116,10 +113,10 @@ private class MessageListSampleView(context: Context) : LinearLayout(context) {
         val options = sample.options
         val threadCount = if (options.groupConversations) 3 else 0
         val state = MessageItemUi(
-            state = MessageItemUi.State.Read, id = "sample", messageReference = "sample", account = account,
+            state = MessageItemUi.State.Read,
             senders = sample.sender,
             subject = subject, excerpt = excerpt, formattedReceivedAt = sample.date,
-            hasAttachments = false, starred = false, encrypted = false, answered = false, forwarded = false,
+            hasAttachments = false, starred = false, answered = false, forwarded = false,
             selected = false, threadCount = threadCount,
         )
         val existing = row

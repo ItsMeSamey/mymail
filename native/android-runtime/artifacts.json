@@ -1,9 +1,9 @@
 {
   "android": {
-    "arm64-v8a": "78ea2c24e9639b12d5302b9deb23163cf50d019bd86eb6a507c16b175413e21b",
-    "armeabi-v7a": "ee6562afca850e85b1aefaeaf3909623452f262dc7823d00d43c6c410482f8c8",
-    "x86": "dd47544777dbaca58c530d7d9123c75d472f22fc40b6bf65a609974ce2b5a29a",
-    "x86_64": "c824f5312be062ad8594e3d3d677e5efd776d6d22bdd8e27b452f6c4c7bcd95e"
+    "arm64-v8a": "337802da9133ffa0c4329e1504f2c8caf376db5e602b6cc51ba4cc985600f653",
+    "armeabi-v7a": "3237aff9a32873df1ce8417f617be3fb42635d21b33b73c8262db6728b1cc0a5",
+    "x86": "aa3a2737359469ca0e43adc24accf1eacc814276da371dc8a4c977064d09d06a",
+    "x86_64": "ee2cb90cd79e525907d1d044f5966bffe33eca25b068ec160deccc54fd5a700c"
   },
   "bindings": {
     "java/org/smallthingz/ui/NativeAccountMenu.java": {
@@ -25,19 +25,24 @@
     "java/org/smallthingz/ui/NativeMailNotification.java": {
       "source": "app/mail/android/NativeMailNotification.java",
       "sha256": "385e2c387b95ad053ce9b088522671852b4cf4cfe0862dc400ac8c8a7628f61d"
+    },
+    "kotlin/org/smallthingz/ui/NativeInboxRow.kt": {
+      "source": "app/mail/android/NativeInboxRow.kt",
+      "sha256": "410cdc0c6f7abe9881d39c51c1ffe77937f11e681f69e330edf0196f75603bda"
     }
   },
   "components": [
     "composer",
     "home",
     "imap",
+    "inbox-row",
     "notifications",
     "storage",
     "storage-accounting"
   ],
   "inputs": {
     "native/android-runtime/build.py": "1d2b2542f0d71addda0eacddd2375ae8042662cc3dfda9a5c1821672379d319d",
-    "native/android-runtime/components.json": "f8ed6193b119a96bb3d632d2ec2cbc3be43e1025768f9beb465d819d687659ff",
+    "native/android-runtime/components.json": "dce459531ca2fc95b598eb6b752d29e25889abeb7139c880075a4580f6903886",
     "native/android-runtime/generate.py": "a9258d21b8744927523e6d368a3592e54090282fa6cf6db2c8e6749c5ba60aa9",
     "native/android-runtime/package.gradle": "489cdeab5778da0b27986b15fb416318b4fe3d998a9d7d9ffa29bc2e2d3e7c70",
     "native/android-runtime/packaged.py": "a191b8d928617d9c38fcd171650fdb1ba1974d40c5e91898ddd080a500939b93",
@@ -57,7 +62,8 @@
     "-keep,allowoptimization class org.smallthingz.ui.NativeAccountMenu { native <methods>; }",
     "-keep,allowoptimization class org.smallthingz.ui.NativeStorageOverview { native <methods>; }",
     "-keep,allowoptimization class org.smallthingz.ui.NativeComposer { native <methods>; }",
-    "-keep,allowoptimization class org.smallthingz.ui.NativeMailNotification { native <methods>; }"
+    "-keep,allowoptimization class org.smallthingz.ui.NativeMailNotification { native <methods>; }",
+    "-keep,allowoptimization class org.smallthingz.ui.NativeInboxRow { native <methods>; }"
   ],
   "legal": {
     "LICENSE": {
@@ -69,5 +75,5 @@
       "sha256": "2cea872b0e0d81e63b9f4039128e2ca5ef47c3fd49a708f318ea4bd3ea4460e0"
     }
   },
-  "linuxX86_64": "8ebdc3bbe8d7314d67c4c293bb62d11530bb29eb42d504eba787889e3bacb1f9"
+  "linuxX86_64": "2da749ed08d47f77d5bb5cccef3378586714dfd5e9d8bb38057c4a6bf9a09f63"
 }

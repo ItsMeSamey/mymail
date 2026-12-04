@@ -1,6 +1,7 @@
 package app.smallthings.email.legacy.ui.messagelist.item
 
 import android.content.Context
+import org.smallthingz.ui.NativeInboxRow as Row
 import smallthingz.ui.components.NativeColorScheme
 import app.smallthings.email.core.ui.theme.api.nativeColorScheme
 import android.text.Spanned
@@ -13,18 +14,16 @@ import app.smallthings.email.legacy.contacts.NativeContactAvatarRequestStyle
 import app.smallthings.email.legacy.ui.messagelist.MessageListAppearance
 import app.smallthings.email.legacy.ui.messagelist.MessageListItem
 import kotlin.time.ExperimentalTime
-import kotlinx.collections.immutable.ImmutableList
-import kotlinx.collections.immutable.toPersistentList
 import app.smallthings.email.feature.mail.message.list.preferences.MessageListPreferences
-import app.smallthings.email.android.R as MessageListR
 import app.smallthings.email.feature.mail.message.list.preferences.MessageListTypography
 import app.smallthings.email.feature.mail.message.list.ui.component.config.MessageItemAccountIndicator
 import app.smallthings.email.feature.mail.message.list.ui.component.organism.NativeMessageItemView
-import app.smallthings.email.feature.mail.message.list.ui.state.Account
 import app.smallthings.email.feature.mail.message.list.ui.state.Avatar
-import app.smallthings.email.feature.mail.message.list.ui.state.ComposedAddressStyle
 import app.smallthings.email.feature.mail.message.list.ui.state.ComposedAddressUi
 import app.smallthings.email.feature.mail.message.list.ui.state.MessageItemUi
+
+private fun Long.has(bit: Int, fallback: Boolean): Boolean =
+    if (this == Row.UNAVAILABLE) fallback else toInt() and bit != 0
 
 /** Creates the native message row while preserving the legacy mail model bridge. */
 @Suppress("LongParameterList")
@@ -42,61 +41,77 @@ internal fun MessageItemContent(
     appearance: MessageListAppearance,
     recycledView: NativeMessageItemView? = null,
     resolveColors: (Context) -> NativeColorScheme = Context::nativeColorScheme,
+    projection: Row?,
 ): NativeMessageItemView {
+    val colors = resolveColors(context)
+    val plan = if (projection == null) Row.UNAVAILABLE else {
+        var flags = 0
+        if (item.isRead) flags = flags or Row.READ
+        if (isSelected) flags = flags or Row.SELECTED
+        if (isActive) flags = flags or Row.ACTIVE
+        if (item.isStarred) flags = flags or Row.STARRED
+        if (item.isAnswered) flags = flags or Row.ANSWERED
+        if (item.isForwarded) flags = flags or Row.FORWARDED
+        if (item.hasAttachments) flags = flags or Row.ATTACHMENTS
+        if (appearance.showingThreadedList) flags = flags or Row.GROUPED
+        if (appearance.stars) flags = flags or Row.SHOW_STAR
+        if (appearance.showContactPicture) flags = flags or Row.SHOW_AVATAR
+        if (appearance.senderAboveSubject) flags = flags or Row.SENDER_FIRST
+        if (appearance.showAccountIndicator) flags = flags or Row.ACCOUNT_INDICATOR
+        if (item.isMessageEncrypted) flags = flags or Row.ENCRYPTED
+        if (!item.subject.isNullOrEmpty()) flags = flags or Row.HAS_SUBJECT
+        if (item.previewText.isNotEmpty()) flags = flags or Row.HAS_PREVIEW
+        if (colors.surfaceVariant == colors.surfaceContainerHigh) flags = flags or Row.SELECTION_COLORS_COLLIDE
+        projection.project(flags, item.threadCount, appearance.previewLines)
+    }
     val avatar = when {
         !appearance.showContactPicture -> null
-        item.displayAddress == null -> Avatar.Icon(MessageListR.drawable.message_list_check)
+        item.displayAddress == null -> Avatar.Icon(R.drawable.message_list_check)
         else -> Avatar.ImageRequest(contactsPictureLoader.contactImageModel(item.displayAddress), NativeContactAvatarRequestStyle)
     }
-    val state = item.toMessageItemUi(context, appearance, isSelected, isActive, avatar)
-    val preferences = appearance.rowPreferences()
+    val state = item.toMessageItemUi(context, appearance, isSelected, isActive, avatar, plan)
+    val preferences = appearance.rowPreferences(recycledView?.boundPreferences)
     val accountIndicator = if (appearance.showAccountIndicator) {
         MessageItemAccountIndicator(color = item.account.profile.color)
     } else null
-    val firstLine = if (appearance.senderAboveSubject) state.senders.displayName else state.subject
-    val firstLineContentDescription = if (item.isRead) null else {
+    val firstLine = if (plan.has(Row.SENDER_TITLE, appearance.senderAboveSubject)) state.senders.displayName else state.subject
+    val unread = plan.has(Row.BOLD, !item.isRead)
+    val firstLineContentDescription = if (!unread) null else {
         context.getString(R.string.message_list_content_description_unread_prefix, firstLine)
     }
     return recycledView?.apply {
-        bind(state, preferences, accountIndicator, firstLineContentDescription)
+        bindProjected(state, preferences, accountIndicator, firstLineContentDescription, colors, plan)
     } ?: NativeMessageItemView(
         context = context, state = state, preferences = preferences, accountIndicator = accountIndicator,
         onClick = onClick, onLongClick = onLongClick, onAvatarClick = onAvatarClick,
         onFavouriteChange = onFavouriteClick, firstLineContentDescription = firstLineContentDescription,
-        resolveColors = resolveColors,
+        resolveColors = resolveColors, initialColors = colors, initialPlan = plan, projection = projection,
     )
 }
 
-internal fun MessageListItem.toMessageItemUi(
+private fun MessageListItem.toMessageItemUi(
     context: Context,
     appearance: MessageListAppearance,
     isSelected: Boolean,
     isActive: Boolean,
     avatar: Avatar?,
+    plan: Long,
 ): MessageItemUi = MessageItemUi(
     state = if (isRead) MessageItemUi.State.Read else MessageItemUi.State.Unread,
-    id = messageUid,
-    messageReference = messageReference.toIdentityString(),
-    account = Account(
-        id = account.id,
-        color = account.profile.color,
-    ),
     senders = ComposedAddressUi(
-        displayName = if (displayName is Spanned) SpannedString(displayName) else displayName.toString(),
-        displayNameStyles = buildSenderStyles(),
+        displayName = if (displayName is Spanned) SpannedString.valueOf(displayName) else displayName.toString(),
         avatar = avatar,
         color = contactColor,
     ),
     subject = when {
-        subject.isNullOrEmpty() -> context.getString(R.string.general_no_subject)
-        appearance.showingThreadedList && threadCount > 1 -> Utility.stripSubject(subject)
-        else -> subject
+        plan.has(Row.NO_SUBJECT, subject.isNullOrEmpty()) -> context.getString(R.string.general_no_subject)
+        plan.has(Row.STRIP_SUBJECT, appearance.showingThreadedList && threadCount > 1) -> Utility.stripSubject(subject.orEmpty())
+        else -> subject.orEmpty()
     },
-    excerpt = if (isMessageEncrypted) context.getString(R.string.preview_encrypted) else previewText,
+    excerpt = if (plan.has(Row.ENCRYPTED_PREVIEW, isMessageEncrypted)) context.getString(R.string.preview_encrypted) else previewText,
     formattedReceivedAt = displayMessageDateTime,
     hasAttachments = hasAttachments,
     starred = isStarred,
-    encrypted = isMessageEncrypted,
     answered = isAnswered,
     forwarded = isForwarded,
     selected = isSelected,
@@ -104,33 +119,24 @@ internal fun MessageListItem.toMessageItemUi(
     active = isActive,
 )
 
-internal fun MessageListItem.buildSenderStyles(): ImmutableList<ComposedAddressStyle> = buildList {
-    when (val separatorIndex = displayName.indexOf(',')) {
-        -1 if !isRead -> add(ComposedAddressStyle.Bold(start = 0))
-        in 0..Int.MAX_VALUE if !isRead -> {
-            add(ComposedAddressStyle.Bold(start = 0, end = separatorIndex))
-            add(ComposedAddressStyle.Regular(start = separatorIndex))
-        }
-
-        else -> add(ComposedAddressStyle.Regular(start = 0))
-    }
-}.toPersistentList()
-
-internal fun MessageListAppearance.rowPreferences() = MessageListPreferences(
-    density = density,
-    groupConversations = showingThreadedList,
-    showCorrespondentNames = false,
-    showMessageAvatar = showContactPicture,
-    showFavouriteButton = stars,
-    senderAboveSubject = senderAboveSubject,
-    excerptLines = previewLines,
-    dateTimeFormat = dateTimeFormat,
-    typography = MessageListTypography(
-        senderSizeSp = fontSizes.messageListSender.messageListSizeSp(),
-        subjectSizeSp = fontSizes.messageListSubject.messageListSizeSp(),
-        previewSizeSp = fontSizes.messageListPreview.messageListSizeSp(),
-        dateSizeSp = fontSizes.messageListDate.messageListSizeSp(),
-    ),
-)
+internal fun MessageListAppearance.rowPreferences(previous: MessageListPreferences? = null): MessageListPreferences {
+    val sender = fontSizes.messageListSender.messageListSizeSp()
+    val subject = fontSizes.messageListSubject.messageListSizeSp()
+    val preview = fontSizes.messageListPreview.messageListSizeSp()
+    val date = fontSizes.messageListDate.messageListSizeSp()
+    if (previous != null && previous.density == density && previous.groupConversations == showingThreadedList &&
+        previous.showMessageAvatar == showContactPicture && previous.showFavouriteButton == stars &&
+        previous.senderAboveSubject == senderAboveSubject && previous.excerptLines == previewLines &&
+        previous.dateTimeFormat == dateTimeFormat && previous.typography.senderSizeSp == sender &&
+        previous.typography.subjectSizeSp == subject && previous.typography.previewSizeSp == preview &&
+        previous.typography.dateSizeSp == date && !previous.showCorrespondentNames) return previous
+    return MessageListPreferences(
+        density = density, groupConversations = showingThreadedList, showCorrespondentNames = false,
+        showMessageAvatar = showContactPicture, showFavouriteButton = stars, senderAboveSubject = senderAboveSubject,
+        excerptLines = previewLines, dateTimeFormat = dateTimeFormat,
+        typography = MessageListTypography(senderSizeSp = sender, subjectSizeSp = subject,
+            previewSizeSp = preview, dateSizeSp = date),
+    )
+}
 
 private fun Int.messageListSizeSp(): Float? = takeIf { it != FontSizes.FONT_DEFAULT && it > 0 }?.toFloat()

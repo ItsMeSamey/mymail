@@ -40,6 +40,7 @@ import app.smallthings.email.feature.mail.message.list.preferences.MessageListPr
 import app.smallthings.email.feature.mail.message.list.ui.component.config.MessageItemAccountIndicator
 import app.smallthings.email.feature.mail.message.list.ui.state.Avatar
 import app.smallthings.email.feature.mail.message.list.ui.state.MessageItemUi
+import org.smallthingz.ui.NativeInboxRow as Row
 import smallthingz.ui.components.NativeForeground
 import smallthingz.ui.components.NativeRoundedClipLayout
 import smallthingz.ui.components.NativeText
@@ -48,7 +49,7 @@ import smallthingz.ui.controls.ControlPalette
 import kotlin.math.roundToInt
 
 /** Native controls retaining the classic two-line compact mail-row contract. */
-class NativeMessageItemView(
+class NativeMessageItemView internal constructor(
     context: Context,
     private var state: MessageItemUi,
     private var preferences: MessageListPreferences,
@@ -59,34 +60,73 @@ class NativeMessageItemView(
     onFavouriteChange: (Boolean) -> Unit,
     firstLineContentDescription: CharSequence? = null,
     private val resolveColors: (Context) -> NativeColorScheme = Context::nativeColorScheme,
+    initialColors: NativeColorScheme,
+    initialPlan: Long,
+    private val projection: Row?,
 ) : FrameLayout(context) {
-    private var unread = state.state != MessageItemUi.State.Read
-    private var colors = resolveColors(context)
-    // Keep the existing selection surface when the palette separates it from the unread tint.
-    private val selectionUsesPrimaryContainer: Boolean
-        get() = colors.surfaceVariant == colors.surfaceContainerHigh
+    constructor(
+        context: Context,
+        state: MessageItemUi,
+        preferences: MessageListPreferences,
+        accountIndicator: MessageItemAccountIndicator?,
+        onClick: () -> Unit,
+        onLongClick: () -> Unit,
+        onAvatarClick: () -> Unit,
+        onFavouriteChange: (Boolean) -> Unit,
+        firstLineContentDescription: CharSequence? = null,
+        resolveColors: (Context) -> NativeColorScheme = Context::nativeColorScheme,
+    ) : this(
+        context, state, preferences, accountIndicator, onClick, onLongClick, onAvatarClick,
+        onFavouriteChange, firstLineContentDescription, resolveColors, resolveColors(context), Row.UNAVAILABLE, null,
+    )
 
-    private val selectionInk: Int
-        get() = if (selectionUsesPrimaryContainer) colors.onPrimaryContainer else colors.onSurfaceVariant
+    internal val boundPreferences: MessageListPreferences get() = preferences
+    private var plan = initialPlan
+    private var colors = initialColors
 
-    private fun rowFill(): Int = when {
-        state.selected -> if (selectionUsesPrimaryContainer) colors.primaryContainer else colors.surfaceVariant
-        state.active -> colors.secondaryContainer
-        unread -> colors.surfaceContainerHigh
+    private fun role(bit: Int, source: Boolean): Boolean =
+        if (plan == Row.UNAVAILABLE) source else plan.toInt() and bit != 0
+    private val unread get() = role(Row.BOLD, state.state != MessageItemUi.State.Read)
+    private val selectedRow get() = role(Row.SELECT, state.selected)
+    private val activeRow get() = role(Row.ACTIVATE, state.active)
+    private val filledStar get() = role(Row.FILLED_STAR, state.starred)
+    private val showAvatar get() = role(Row.AVATAR_ACTION, preferences.showMessageAvatar)
+    private val showStar get() = role(Row.STAR_ACTION, preferences.showFavouriteButton)
+    private val senderFirst get() = role(Row.SENDER_TITLE, preferences.senderAboveSubject)
+    private val showCount get() = role(Row.THREAD_COUNT, preferences.groupConversations && state.threadCount > 1)
+    private val shownLines get() = if (plan == Row.UNAVAILABLE) preferences.excerptLines.coerceAtLeast(1) else (plan ushr 32).toInt()
+    private fun statusIcon(): Int {
+        val index = if (plan != Row.UNAVAILABLE) (plan.toInt() ushr 3) and 3 else
+            (if (state.answered) 1 else 0) or (if (state.forwarded) 2 else 0)
+        return when (index) {
+            1 -> R.drawable.message_list_reply
+            2 -> R.drawable.message_list_forward
+            3 -> R.drawable.message_list_compare_arrows
+            else -> 0
+        }
+    }
+    private val surface: Int get() = if (plan != Row.UNAVAILABLE) plan.toInt() and 7 else when {
+        state.selected && colors.surfaceVariant == colors.surfaceContainerHigh -> Row.SELECTED_PRIMARY
+        state.selected -> Row.SELECTED_SURFACE
+        state.active -> Row.ACTIVE_SURFACE
+        unread -> Row.UNREAD_SURFACE
+        else -> Row.PAGE
+    }
+    private fun rowFill(): Int = when (surface) {
+        Row.SELECTED_PRIMARY -> colors.primaryContainer
+        Row.SELECTED_SURFACE -> colors.surfaceVariant
+        Row.ACTIVE_SURFACE -> colors.secondaryContainer
+        Row.UNREAD_SURFACE -> colors.surfaceContainerHigh
         else -> Color.TRANSPARENT
     }
-
-    private var foregroundColor = when {
-        state.selected -> selectionInk
-        state.active -> colors.onSecondaryContainer
-        !unread -> colors.onSurfaceVariant
-        else -> colors.onSurface
-    }
-    private var previewColor = when {
-        state.selected -> selectionInk
-        state.active -> colors.onSecondaryContainer
+    private fun ink(preview: Boolean): Int = when (surface) {
+        Row.SELECTED_PRIMARY -> colors.onPrimaryContainer
+        Row.ACTIVE_SURFACE -> colors.onSecondaryContainer
+        Row.UNREAD_SURFACE -> if (preview) colors.onSurfaceVariant else colors.onSurface
         else -> colors.onSurfaceVariant
     }
+    private var foregroundColor = ink(false)
+    private var previewColor = ink(true)
     private var palette = colors.pageControls.copy(content = foregroundColor, muted = previewColor)
     private val rowSurface = NativeForeground.foregroundBackground(palette, rowFill())
 
@@ -94,7 +134,7 @@ class NativeMessageItemView(
     private var boundAccountIndicator = accountIndicator
     private var boundFirstLineDescription = firstLineContentDescription
 
-    private val header = MessageRowHeader(context)
+    private val header = MessageRowHeader(context).apply { invalidateProjection(initialPlan) }
 
     private var gestureInProgress = false
     private var suppressGesture = false
@@ -105,8 +145,8 @@ class NativeMessageItemView(
 
     init {
         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        isSelected = state.selected
-        isActivated = state.active
+        isSelected = selectedRow
+        isActivated = activeRow
         isFocusable = true
         minimumHeight = dp(48)
         background = RippleDrawable(
@@ -126,7 +166,7 @@ class NativeMessageItemView(
         addView(row, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         val avatar = avatar().apply {
             id = R.id.message_list_avatar_graphic
-            visibility = if (preferences.showMessageAvatar) VISIBLE else GONE
+            visibility = if (showAvatar) VISIBLE else GONE
         }
         row.addView(avatar, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(16); topMargin = dp(4) })
 
@@ -135,27 +175,22 @@ class NativeMessageItemView(
         content.addView(header, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         header.addView(View(context).apply {
             id = R.id.message_list_account_indicator
-            visibility = if (accountIndicator == null) GONE else VISIBLE
+            visibility = if (role(Row.ACCOUNT, accountIndicator != null)) VISIBLE else GONE
             setBackgroundColor(accountIndicator?.color ?: Color.TRANSPARENT)
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         }, LinearLayout.LayoutParams(dp(3), dp(12)).apply { marginEnd = dp(4) })
         val status = ImageView(context).apply {
             id = R.id.message_list_status
-            val icon = when {
-                state.answered && state.forwarded -> R.drawable.message_list_compare_arrows
-                state.answered -> R.drawable.message_list_reply
-                state.forwarded -> R.drawable.message_list_forward
-                else -> null
-            }
-            visibility = if (icon == null) GONE else VISIBLE
-            icon?.let(::setImageResource)
+            val icon = statusIcon()
+            visibility = if (icon == 0) GONE else VISIBLE
+            if (icon != 0) setImageResource(icon)
             imageTintList = ColorStateList.valueOf(foregroundColor)
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         header.addView(status, LinearLayout.LayoutParams(dp(18), dp(20)).apply { marginEnd = dp(2) })
 
-        val firstText = if (preferences.senderAboveSubject) state.senders.displayName else state.subject
-        val firstSize = if (preferences.senderAboveSubject) preferences.typography.senderSizeSp else preferences.typography.subjectSizeSp
+        val firstText = if (senderFirst) state.senders.displayName else state.subject
+        val firstSize = if (senderFirst) preferences.typography.senderSizeSp else preferences.typography.subjectSizeSp
         header.addView(label(boldWhenUnread(firstText), firstSize, large = true).apply {
             id = R.id.message_list_first_line
             contentDescription = firstLineContentDescription
@@ -163,14 +198,14 @@ class NativeMessageItemView(
         header.addView(label(state.threadCount.toString(), preferences.typography.subjectSizeSp).apply {
             id = R.id.message_list_thread_count
             setTextColor(previewColor)
-            visibility = if (preferences.groupConversations && state.threadCount > 1) VISIBLE else GONE
+            visibility = if (showCount) VISIBLE else GONE
             isFocusable = false
         }, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(4) })
         header.addView(ImageView(context).apply {
             id = R.id.message_list_attachment
             setImageResource(R.drawable.message_list_attachment)
             imageTintList = ColorStateList.valueOf(foregroundColor)
-            visibility = if (state.hasAttachments) VISIBLE else GONE
+            visibility = if (role(Row.ATTACHMENT, state.hasAttachments)) VISIBLE else GONE
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         }, LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(4) })
         header.addView(label(boldWhenUnread(state.formattedReceivedAt), preferences.typography.dateSizeSp).apply {
@@ -184,36 +219,36 @@ class NativeMessageItemView(
         content.addView(secondLine, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         secondLine.addView(label(previewText(), preferences.typography.previewSizeSp).apply {
             id = R.id.message_list_second_line
-            maxLines = preferences.excerptLines.coerceAtLeast(1)
+            maxLines = shownLines
         }, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
-            marginEnd = if (preferences.showFavouriteButton) dp(8) else 0
+            marginEnd = if (showStar) dp(8) else 0
         })
         val favourite = ImageView(context).apply {
             id = R.id.message_list_star_image
-            setImageResource(if (state.starred) R.drawable.message_list_star_filled else R.drawable.message_list_star)
-            imageTintList = ColorStateList.valueOf(if (state.starred) 0xfff4c430.toInt() else foregroundColor)
-            isSelected = state.starred
-            visibility = if (preferences.showFavouriteButton) VISIBLE else GONE
+            setImageResource(if (filledStar) R.drawable.message_list_star_filled else R.drawable.message_list_star)
+            imageTintList = ColorStateList.valueOf(if (filledStar) 0xfff4c430.toInt() else foregroundColor)
+            isSelected = filledStar
+            visibility = if (showStar) VISIBLE else GONE
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         secondLine.addView(favourite, LinearLayout.LayoutParams(dp(24), dp(24)).apply { topMargin = dp(4) })
 
         actionTarget(
-            R.id.message_list_avatar, preferences.showMessageAvatar, state.selected,
-            context.getString(if (state.selected) R.string.swipe_action_deselect else R.string.swipe_action_select),
+            R.id.message_list_avatar, showAvatar, selectedRow,
+            context.getString(if (selectedRow) R.string.swipe_action_deselect else R.string.swipe_action_select),
             onAvatarClick, widthDp = 72, atStart = true,
         )
         actionTarget(
-            R.id.message_list_star, preferences.showFavouriteButton, state.starred,
-            context.getString(if (state.starred) R.string.swipe_action_remove_star else R.string.swipe_action_add_star),
-            action = { onFavouriteChange(!state.starred) },
+            R.id.message_list_star, showStar, filledStar,
+            context.getString(if (filledStar) R.string.swipe_action_remove_star else R.string.swipe_action_add_star),
+            action = { onFavouriteChange(!filledStar) },
         )
 
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         header.narrowRow = MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED &&
-            MeasureSpec.getSize(widthMeasureSpec) < dp(320)
+            MeasureSpec.getSize(widthMeasureSpec) < dp(header.narrowDp)
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 
@@ -223,80 +258,84 @@ class NativeMessageItemView(
         preferences: MessageListPreferences,
         accountIndicator: MessageItemAccountIndicator?,
         firstLineContentDescription: CharSequence?,
+    ) = bindProjected(state, preferences, accountIndicator, firstLineContentDescription, resolveColors(context), Row.UNAVAILABLE)
+
+    internal fun bindProjected(
+        state: MessageItemUi,
+        preferences: MessageListPreferences,
+        accountIndicator: MessageItemAccountIndicator?,
+        firstLineContentDescription: CharSequence?,
+        resolvedColors: NativeColorScheme,
+        projected: Long,
     ) {
+        val previousSurface = surface
+        val previousIcon = statusIcon()
+        val previousStar = filledStar
+        val colorsChanged = colors !== resolvedColors
         this.state = state
         this.preferences = preferences
         boundAccountIndicator = accountIndicator
         boundFirstLineDescription = firstLineContentDescription
         hasBoundContent = true
-        unread = state.state != MessageItemUi.State.Read
-        colors = resolveColors(context)
-        foregroundColor = when {
-            state.selected -> selectionInk
-            state.active -> colors.onSecondaryContainer
-            !unread -> colors.onSurfaceVariant
-            else -> colors.onSurface
+        plan = projected
+        header.invalidateProjection(projected)
+        colors = resolvedColors
+        foregroundColor = ink(false)
+        previewColor = ink(true)
+        if (colorsChanged || previousSurface != surface) {
+            palette = colors.pageControls.copy(content = foregroundColor, muted = previewColor)
+            NativeForeground.bindForegroundBackground(rowSurface, palette, rowFill())
+            (background as RippleDrawable).setColor(ColorStateList.valueOf((palette.accent and 0x00ffffff) or 0x22000000))
         }
-        previewColor = when {
-            state.selected -> selectionInk
-            state.active -> colors.onSecondaryContainer
-            else -> colors.onSurfaceVariant
-        }
-        palette = colors.pageControls.copy(content = foregroundColor, muted = previewColor)
-        isSelected = state.selected
-        isActivated = state.active
-        NativeForeground.bindForegroundBackground(rowSurface, palette, rowFill())
-        (background as RippleDrawable).setColor(ColorStateList.valueOf((palette.accent and 0x00ffffff) or 0x22000000))
+        isSelected = selectedRow
+        isActivated = activeRow
         findViewById<View>(R.id.message_list_account_indicator).apply {
-            visibility = if (accountIndicator == null) GONE else VISIBLE
+            visibility = if (role(Row.ACCOUNT, accountIndicator != null)) VISIBLE else GONE
             setBackgroundColor(accountIndicator?.color ?: Color.TRANSPARENT)
         }
         findViewById<ImageView>(R.id.message_list_status).apply {
-            val icon = when {
-                state.answered && state.forwarded -> R.drawable.message_list_compare_arrows
-                state.answered -> R.drawable.message_list_reply
-                state.forwarded -> R.drawable.message_list_forward
-                else -> null
-            }
-            visibility = if (icon == null) GONE else VISIBLE
-            if (icon == null) setImageDrawable(null) else setImageResource(icon)
+            val icon = statusIcon()
+            visibility = if (icon == 0) GONE else VISIBLE
+            if (colorsChanged || previousIcon != icon) setImageResource(icon)
             imageTintList = ColorStateList.valueOf(foregroundColor)
         }
-        val firstText = if (preferences.senderAboveSubject) state.senders.displayName else state.subject
-        val firstSize = if (preferences.senderAboveSubject) preferences.typography.senderSizeSp else preferences.typography.subjectSizeSp
+        val firstText = if (senderFirst) state.senders.displayName else state.subject
+        val firstSize = if (senderFirst) preferences.typography.senderSizeSp else preferences.typography.subjectSizeSp
         updateLabel(R.id.message_list_first_line, boldWhenUnread(firstText), firstSize).contentDescription = firstLineContentDescription
         updateLabel(
             R.id.message_list_thread_count, state.threadCount.toString(),
             preferences.typography.subjectSizeSp, palette.copy(content = previewColor),
-        ).visibility = if (preferences.groupConversations && state.threadCount > 1) VISIBLE else GONE
+        ).visibility = if (showCount) VISIBLE else GONE
         updateLabel(R.id.message_list_date, boldWhenUnread(state.formattedReceivedAt), preferences.typography.dateSizeSp)
         findViewById<ImageView>(R.id.message_list_attachment).apply {
-            visibility = if (state.hasAttachments) VISIBLE else GONE
+            visibility = if (role(Row.ATTACHMENT, state.hasAttachments)) VISIBLE else GONE
             imageTintList = ColorStateList.valueOf(foregroundColor)
         }
         updateLabel(R.id.message_list_second_line, previewText(), preferences.typography.previewSizeSp).apply {
-            maxLines = preferences.excerptLines.coerceAtLeast(1)
+            maxLines = shownLines
             val params = layoutParams as LinearLayout.LayoutParams
-            val margin = if (preferences.showFavouriteButton) dp(8) else 0
+            val margin = if (showStar) dp(8) else 0
             if (params.marginEnd != margin) { params.marginEnd = margin; layoutParams = params }
         }
         findViewById<ImageView>(R.id.message_list_star_image).apply {
-            setImageResource(if (state.starred) R.drawable.message_list_star_filled else R.drawable.message_list_star)
-            imageTintList = ColorStateList.valueOf(if (state.starred) 0xfff4c430.toInt() else foregroundColor)
-            isSelected = state.starred
-            visibility = if (preferences.showFavouriteButton) VISIBLE else GONE
+            if (colorsChanged || previousStar != filledStar) {
+                setImageResource(if (filledStar) R.drawable.message_list_star_filled else R.drawable.message_list_star)
+            }
+            imageTintList = ColorStateList.valueOf(if (filledStar) 0xfff4c430.toInt() else foregroundColor)
+            isSelected = filledStar
+            visibility = if (showStar) VISIBLE else GONE
         }
-        updateAction(R.id.message_list_avatar, preferences.showMessageAvatar, state.selected,
-            context.getString(if (state.selected) R.string.swipe_action_deselect else R.string.swipe_action_select))
-        updateAction(R.id.message_list_star, preferences.showFavouriteButton, state.starred,
-            context.getString(if (state.starred) R.string.swipe_action_remove_star else R.string.swipe_action_add_star))
+        updateAction(R.id.message_list_avatar, showAvatar, selectedRow,
+            context.getString(if (selectedRow) R.string.swipe_action_deselect else R.string.swipe_action_select))
+        updateAction(R.id.message_list_star, showStar, filledStar,
+            context.getString(if (filledStar) R.string.swipe_action_remove_star else R.string.swipe_action_add_star))
         updateAvatar()
     }
 
     private fun updateLabel(id: Int, value: CharSequence, size: Float?, colors: ControlPalette = palette): MessageRowText =
         findViewById<MessageRowText>(id).apply {
             updateStyle(colors, size)
-            text = value
+            if (value !is String || text !is String || text != value) text = value
         }
 
     private fun updateAction(id: Int, shown: Boolean, selected: Boolean, description: CharSequence) {
@@ -317,24 +356,24 @@ class NativeMessageItemView(
         val tint = state.senders.color ?: palette.accent
         val imageRequest = state.senders.avatar is Avatar.ImageRequest
         val fill = when {
-            state.selected -> colors.secondaryContainer
+            selectedRow -> colors.secondaryContainer
             imageRequest -> Color.TRANSPARENT
             else -> (tint and 0x00ffffff) or 0x26000000
         }
-        frame.bindSurface(colors.pageControls, fill, tint, stroke = if (!state.selected && !imageRequest) dp(1) else 0)
+        frame.bindSurface(colors.pageControls, fill, tint, stroke = if (!selectedRow && !imageRequest) dp(1) else 0)
     }
 
     private fun updateAvatar() {
         val frame = findViewById<MessageAvatarFrame>(R.id.message_list_avatar_graphic)
-        frame.visibility = if (preferences.showMessageAvatar) VISIBLE else GONE
-        frame.isSelected = state.selected
+        frame.visibility = if (showAvatar) VISIBLE else GONE
+        frame.isSelected = selectedRow
         bindAvatarSurface(frame)
         frame.findViewById<ImageView>(R.id.message_list_selected).apply {
-            visibility = if (state.selected) VISIBLE else GONE
+            visibility = if (selectedRow) VISIBLE else GONE
             imageTintList = ColorStateList.valueOf(colors.onSecondaryContainer)
         }
         val old = frame.getChildAt(0)
-        if (state.selected || !preferences.showMessageAvatar) {
+        if (selectedRow || !showAvatar) {
             (old as? MessageAvatarImage)?.bind(null)
             old.visibility = GONE
             return
@@ -377,9 +416,12 @@ class NativeMessageItemView(
     }
 
     private fun refreshBoundPalette() {
-        if (!hasBoundContent || colors == resolveColors(context)) return
-        // Avoid a second content bind on normal RecyclerView attachment when the palette is unchanged.
-        bind(state, preferences, boundAccountIndicator, boundFirstLineDescription)
+        if (!hasBoundContent) return
+        val next = resolveColors(context)
+        if (colors == next) return
+        val nextPlan = if (plan == Row.UNAVAILABLE || projection == null) Row.UNAVAILABLE
+            else projection.refreshSelectionPalette(next.surfaceVariant == next.surfaceContainerHigh)
+        bindProjected(state, preferences, boundAccountIndicator, boundFirstLineDescription, next, nextPlan)
     }
 
     /** Cancel input before changing message identity, never for same-message state updates. */
@@ -458,7 +500,7 @@ class NativeMessageItemView(
             R.id.message_list_date, R.id.message_list_thread_count)) {
             findViewById<NativeText>(id).apply { text = ""; contentDescription = null }
         }
-        state = state.copy(id = "", messageReference = "", subject = "", excerpt = "",
+        state = state.copy(subject = "", excerpt = "",
             formattedReceivedAt = "", senders = state.senders.copy(displayName = "", avatar = null))
     }
 
@@ -477,15 +519,15 @@ class NativeMessageItemView(
     }
 
     private fun previewText(): CharSequence {
-        val beforePreview = if (preferences.senderAboveSubject) state.subject else state.senders.displayName
-        val prefixSize = if (preferences.senderAboveSubject) preferences.typography.subjectSizeSp else preferences.typography.senderSizeSp
+        val beforePreview = if (senderFirst) state.subject else state.senders.displayName
+        val prefixSize = if (senderFirst) preferences.typography.subjectSizeSp else preferences.typography.senderSizeSp
         return SpannableStringBuilder(boldWhenUnread(beforePreview)).apply {
             if (prefixSize != null) {
                 val pixels = with(Density(context)) { prefixSize.sp.toPx() }
                 setSpan(AbsoluteSizeSpan(pixels.roundToInt()), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
             val prefixLength = length
-            if (preferences.excerptLines > 0 && state.excerpt.isNotEmpty()) append(" – ").append(state.excerpt)
+            if (role(Row.APPEND_EXCERPT, preferences.excerptLines > 0 && state.excerpt.isNotEmpty())) append(" – ").append(state.excerpt)
             if (length > prefixLength) {
                 setSpan(ForegroundColorSpan(previewColor), prefixLength, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
@@ -493,11 +535,11 @@ class NativeMessageItemView(
     }
 
     private fun avatar(): View = MessageAvatarFrame(context, colors.pageControls).apply {
-        isSelected = state.selected
+        isSelected = selectedRow
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         bindAvatarSurface(this)
         // A GONE photo still attaches; do not start its decoder while selection hides the artwork.
-        val image = if (state.selected || !preferences.showMessageAvatar) View(context) else when (val avatar = state.senders.avatar) {
+        val image = if (selectedRow || !showAvatar) View(context) else when (val avatar = state.senders.avatar) {
             is Avatar.Monogram -> label(avatar.value, null, large = true).apply { gravity = Gravity.CENTER }
             is Avatar.Image, is Avatar.ImageRequest -> MessageAvatarImage(context, avatarRequest(), colors.pageControls)
             is Avatar.Icon -> ImageView(context).apply {
@@ -507,12 +549,12 @@ class NativeMessageItemView(
             else -> View(context)
         }
         image.id = R.id.message_list_avatar_image
-        image.visibility = if (state.selected) GONE else VISIBLE
+        image.visibility = if (selectedRow) GONE else VISIBLE
         image.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         addView(image, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(ImageView(context).apply {
             id = R.id.message_list_selected
-            visibility = if (state.selected) VISIBLE else GONE
+            visibility = if (selectedRow) VISIBLE else GONE
             setImageResource(R.drawable.message_list_check)
             imageTintList = ColorStateList.valueOf(colors.onSecondaryContainer)
             setPadding(dp(4), dp(4), dp(4), dp(4))
@@ -596,6 +638,36 @@ private fun rowTextStyle(large: Boolean): NativeTextStyle = NativeTextStyle(
  * Narrow rows with a truncated first line place the metadata below it. Both lines follow RTL.
  */
 private class MessageRowHeader(context: Context) : ViewGroup(context) {
+    private var nativeLayout = false
+    var narrowDp = 320
+        private set
+    private var minimumTitleEm = 8
+    private var measuredTextSize = 0f
+    private var desiredTitleWidth = 0f
+    private var measuredRoom = -1
+    private var nativeStack = false
+
+    fun invalidateProjection(plan: Long) {
+        nativeLayout = plan != Row.UNAVAILABLE
+        narrowDp = if (nativeLayout) plan.toInt() ushr 23 else 320
+        minimumTitleEm = if (nativeLayout) (plan.toInt() ushr 19) and 15 else 8
+        measuredRoom = -1
+    }
+
+    private fun stackTitle(title: MessageRowText, room: Int): Boolean {
+        if (!narrowRow || room >= title.textSize * minimumTitleEm || title.text.isEmpty()) return false
+        val width = Layout.getDesiredWidth(title.text, title.paint) + title.compoundPaddingLeft + title.compoundPaddingRight
+        if (!nativeLayout) return width > room
+        // Android can reshape the same text after locale, font or padding changes.
+        if (measuredRoom != room || measuredTextSize != title.textSize || desiredTitleWidth != width) {
+            nativeStack = Row.stacksNative(room, title.textSize, width)
+            measuredTextSize = title.textSize
+            desiredTitleWidth = width
+            measuredRoom = room
+        }
+        return nativeStack
+    }
+
     var narrowRow = false
     private var stacked = false
     private var metadataTop = 0
@@ -616,8 +688,7 @@ private class MessageRowHeader(context: Context) : ViewGroup(context) {
         val title = getChildAt(2) as MessageRowText
         val date = getChildAt(5) as MessageRowText
         val titleRoom = (remaining - (title.layoutParams as MarginLayoutParams).marginEnd).coerceAtLeast(0)
-        stacked = narrowRow && titleRoom < title.textSize * 8 && title.text.isNotEmpty() &&
-            Layout.getDesiredWidth(title.text, title.paint) + title.compoundPaddingLeft + title.compoundPaddingRight > titleRoom
+        stacked = stackTitle(title, titleRoom)
         val dateLines = if (stacked) Int.MAX_VALUE else 1
         val dateLinesChanged = date.maxLines != dateLines
         if (dateLinesChanged) date.maxLines = dateLines

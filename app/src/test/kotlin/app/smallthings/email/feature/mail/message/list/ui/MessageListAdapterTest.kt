@@ -45,7 +45,6 @@ import org.mockito.kotlin.isNull as isNullArgument
 import org.mockito.kotlin.times
 import app.smallthings.email.feature.mail.message.list.preferences.MessageListPreferences
 import app.smallthings.email.feature.mail.message.list.ui.component.organism.NativeMessageItemView
-import app.smallthings.email.feature.mail.message.list.ui.state.Account
 import app.smallthings.email.feature.mail.message.list.ui.state.Avatar
 import app.smallthings.email.feature.mail.message.list.ui.state.ComposedAddressUi
 import app.smallthings.email.feature.mail.message.list.ui.state.MessageItemUi
@@ -57,6 +56,7 @@ import android.text.style.ForegroundColorSpan
 import android.text.style.AbsoluteSizeSpan
 import android.view.MotionEvent
 import app.smallthings.email.legacy.ui.messagelist.item.NativeMessageViewHolder
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.View
@@ -1412,10 +1412,10 @@ class MessageListAdapterTest : RobolectricTest() {
 
     @Test
     @LooperMode(LooperMode.Mode.PAUSED)
-    fun identityRebindDuringKey_shouldCancelOnlyHeldActivationAndAllowFreshActivation() {
+    fun folderRebindDuringKeyWithSameUidAndStableId_shouldRequireFreshActivation() {
         val adapter = createAdapter(showContactPicture = false, stars = false)
         val first = createMessageListItem(uniqueId = 1, messageUid = "first")
-        val second = first.copy(uniqueId = 2, messageUid = "second")
+        val second = first.copy(folderId = first.folderId + 1)
         val root = adapter.createAndBindView(first) as ViewGroup
         val holder = root.tag as NativeMessageViewHolder
         val row = root.getChildAt(0)
@@ -1452,11 +1452,10 @@ class MessageListAdapterTest : RobolectricTest() {
         val nextBitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
         val prefs = MessageListPreferences(UiDensity.Compact, true, false, true, true, false, 1, DATE_TIME_FORMAT)
         val first = MessageItemUi(
-            state = MessageItemUi.State.Unread, id = "synthetic", messageReference = "synthetic",
-            account = Account(SOME_ACCOUNT_ID, Color.RED),
+            state = MessageItemUi.State.Unread,
             senders = ComposedAddressUi("Synthetic", avatar = Avatar.ImageRequest(firstBitmap)),
             subject = "Subject", excerpt = "Preview", formattedReceivedAt = "12:34",
-            hasAttachments = false, starred = false, encrypted = false, answered = false,
+            hasAttachments = false, starred = false, answered = false,
             forwarded = false, selected = false,
         )
         val row = NativeMessageItemView(context, first, prefs, null, {}, {}, {}, {})
@@ -1797,6 +1796,51 @@ class MessageListAdapterTest : RobolectricTest() {
     }
 
     @Test
+    fun retainedRowResizingMatchesFreshLayoutInBothDirections() {
+        System.getProperty("mail.inbox.native.required")?.let { required ->
+            assertThat(org.smallthingz.ui.NativeInboxRow.isAvailable()).isEqualTo(required.toBooleanStrict())
+        }
+        val local = ContextThemeWrapper(activity, R.style.Theme_Legacy_Test).apply {
+            applyOverrideConfiguration(Configuration(context.resources.configuration))
+        }
+        val item = createMessageListItem(
+            subject = "A long subject whose title must leave sufficient space for the thread count and the date",
+            threadCount = 13, hasAttachments = true, isRead = false,
+        )
+        fun bound(): ViewGroup = createAdapter().apply {
+            bindWindowPalette(local, local.nativeColorScheme())
+        }.createAndBindView(item, rowContext = local) as ViewGroup
+        fun geometry(row: ViewGroup) = listOf(row.firstLineView, row.threadCountView, row.dateView,
+            row.attachmentCountView, row.secondLineView).map { it.boundsIn(row) }
+        val retained = bound()
+        val original = Configuration(local.resources.configuration)
+        try {
+            for (scale in listOf(original.fontScale, 1.6f)) {
+                val config = Configuration(original).apply { fontScale = scale }
+                @Suppress("DEPRECATION")
+                local.resources.updateConfiguration(config, local.resources.displayMetrics)
+                retained.dispatchConfigurationChanged(config)
+                for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+                    for (width in listOf(321, 185, 321)) {
+                        retained.measureRow(width, direction)
+                        val fresh = bound()
+                        fresh.measureRow(width, direction)
+                        assertThat(geometry(retained)).isEqualTo(geometry(fresh))
+                        val expectedDateLines = if (width == 185) Int.MAX_VALUE else 1
+                        assertThat(retained.dateView.maxLines).isEqualTo(expectedDateLines)
+                        assertThat(fresh.dateView.maxLines).isEqualTo(expectedDateLines)
+                        assertThat(retained.firstLineView.text.toString()).isEqualTo(fresh.firstLineView.text.toString())
+                        assertThat(retained.firstLineView.textSize).isEqualTo(fresh.firstLineView.textSize)
+                    }
+                }
+            }
+        } finally {
+            @Suppress("DEPRECATION")
+            local.resources.updateConfiguration(original, local.resources.displayMetrics)
+        }
+    }
+
+    @Test
     @LooperMode(LooperMode.Mode.PAUSED)
     fun keyboardReturnFocusRequiresTheSameMessageAfterRowRebind() {
         val adapter = createAdapter(showContactPicture = false, stars = false)
@@ -1836,13 +1880,13 @@ class MessageListAdapterTest : RobolectricTest() {
                 assertTrue(label.text.isEmpty())
                 assertNull(label.contentDescription)
             }
-            row.performClick()
+            row.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null)
             verifyNoInteractions(listItemListener)
-            val next = first.copy(uniqueId = 2, messageUid = "next")
+            val next = first.copy(folderId = first.folderId + 1)
             holder.bind(next, false, false)
             row.dispatchConfigurationChanged(Configuration(context.resources.configuration))
             assertTrue(row.firstLineView.text.isNotEmpty())
-            row.performClick()
+            assertTrue(row.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null))
             verify(listItemListener).onMessageClicked(next)
         }
     }

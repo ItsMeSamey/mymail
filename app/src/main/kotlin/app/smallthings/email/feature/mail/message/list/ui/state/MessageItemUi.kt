@@ -1,19 +1,14 @@
 package app.smallthings.email.feature.mail.message.list.ui.state
 
-import kotlinx.collections.immutable.toPersistentList
-
 /**
  * Represents the UI state of a single message item in a message list.
  *
  * This immutable data class encapsulates all the information needed to display a message
  * in the message list UI, including its read/unread state, sender information, content
- * preview, metadata flags (starred, encrypted, etc.), and selection state. It supports
+ * preview, metadata flags and selection state. It supports
  * both single messages and threaded conversations through the threadCount property.
  *
  * @property state The current display state of the message (e.g., Read, Unread, Selected).
- * @property id The unique identifier for the message.
- * @param messageReference The reference to the message in the underlying data source.
- * @property account The account to which this message belongs.
  * @property senders The composed representation of the message sender(s) with display name,
  *  styling, and avatar.
  * @property subject The subject line of the message.
@@ -21,7 +16,6 @@ import kotlinx.collections.immutable.toPersistentList
  * @property formattedReceivedAt A user-friendly, formatted string representing when the message was received.
  * @property hasAttachments Whether the message contains one or more attachments.
  * @property starred A flag indicating whether the message is marked as starred/important.
- * @property encrypted A flag indicating whether the message is encrypted.
  * @property answered A flag indicating whether the message has been replied to.
  * @property forwarded A flag indicating whether the message has been forwarded.
  * @property threadCount The number of messages in the thread. A value of 0-1 indicates a single
@@ -31,16 +25,12 @@ import kotlinx.collections.immutable.toPersistentList
  */
 data class MessageItemUi(
     val state: State,
-    val id: String,
-    val messageReference: String,
-    val account: Account,
     val senders: ComposedAddressUi,
     val subject: String,
     val excerpt: String,
     val formattedReceivedAt: String,
     val hasAttachments: Boolean,
     val starred: Boolean,
-    val encrypted: Boolean,
     val answered: Boolean,
     val forwarded: Boolean,
     val selected: Boolean,
@@ -63,31 +53,4 @@ data class MessageItemUi(
         /** The message has not yet been read by the user. */
         Unread,
     }
-}
-
-/**
- * Create a copy of this message item with the updated [state] and refreshed sender
- * display name styling.
- *
- * @param state The new state to apply.
- * @return A new [MessageItemUi] instance with the updated state and styling.
- */
-fun MessageItemUi.withState(state: MessageItemUi.State): MessageItemUi {
-    val styles = buildList {
-        when (val separatorIndex = senders.displayName.indexOf(',')) {
-            -1 if state != MessageItemUi.State.Read -> add(ComposedAddressStyle.Bold(start = 0))
-
-            in 0..Int.MAX_VALUE if state != MessageItemUi.State.Read -> {
-                add(ComposedAddressStyle.Bold(start = 0, end = separatorIndex))
-                add(ComposedAddressStyle.Regular(start = separatorIndex))
-            }
-
-            else -> add(ComposedAddressStyle.Regular(start = 0))
-        }
-    }.toPersistentList()
-
-    return copy(
-        senders = senders.copy(displayNameStyles = styles),
-        state = state,
-    )
 }
