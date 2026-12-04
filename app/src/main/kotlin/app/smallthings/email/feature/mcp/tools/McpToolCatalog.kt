@@ -136,7 +136,7 @@ object McpToolCatalog {
             "A receipt of accepted means queued. Retry with the same operation_id. Use accounts.list and a separate operation per account for a unified refresh.",
             account, account.keys, Capability.APPLICATION, openWorld = true),
         mail("folders.list", "List folder_id, name, type, configured_roles, is_local_only, unread and can_delete_immediately for one account. Use configured_roles to find the account’s Inbox, Trash, Spam or Archive even with custom names. Pass next_offset as offset until null.", account + page, account.keys),
-        mail("folders.list_held_actions", "Review a page of held provider actions for one folder. Poll operations.status for actions and next_after_id. Supply next_after_id as after_id with a fresh operation_id, including after empty pages. Legacy actions may receive a stable review key.",
+        mail("folders.list_held_actions", "Review a page of held provider actions for one folder. Poll operations.status for actions and next_after_id. Supply next_after_id as after_id with a fresh operation_id, including after empty pages. Legacy actions may receive a stable review key. An unreadable empty-folder action whose original folder is unavailable appears in any existing folder of the account.",
             account + mapOf("folder_id" to decimal, "after_id" to decimal, "limit" to integer(1, 25)), account.keys + "folder_id", Capability.APPLICATION),
         mail("folders.discard_held_action", "Discard one held local queue entry at the exact revision from folders.list_held_actions. Poll for removed, already_absent or changed. A discard preserves local mail and recorded transfers.",
             account + mapOf("folder_id" to decimal, "held_id" to decimal,

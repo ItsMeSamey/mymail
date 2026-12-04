@@ -22,6 +22,8 @@ import app.smallthings.email.feature.account.settings.impl.ui.fetchingMail.Fetch
 import app.smallthings.email.legacy.ui.managefolders.ManageFoldersFragment
 import app.smallthings.email.legacy.ui.managefolders.ManageFoldersViewModel
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import android.content.pm.ApplicationInfo
 import android.content.pm.ResolveInfo
@@ -54,6 +56,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.MenuItem
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -65,6 +68,7 @@ import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
 import androidx.lifecycle.Lifecycle
 import androidx.preference.ListPreference
+import androidx.recyclerview.widget.RecyclerView
 import androidx.preference.PreferenceViewHolder
 import androidx.preference.PreferenceGroup.PreferencePositionCallback
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -101,6 +105,7 @@ import app.smallthings.email.legacy.notification.NotificationSettingsUpdater
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.base.toolbar.NativeSearchView
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
+import app.smallthings.email.legacy.ui.settings.general.ReverbDropdownPreference
 import app.smallthings.email.legacy.ui.settings.general.reverbDropdownOwner
 import java.time.Duration
 import java.util.concurrent.ExecutorService
@@ -121,6 +126,7 @@ import org.koin.core.context.loadKoinModules
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 import org.mockito.kotlin.any
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.robolectric.Robolectric
@@ -133,6 +139,8 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import smallthingz.ui.components.NativeDropdown
 import smallthingz.ui.components.NativeGroupLayout
+import smallthingz.ui.components.NativeExpansionView
+import smallthingz.ui.components.NativeSettingsRow
 import smallthingz.ui.components.NativeMaterialButtonView
 
 @Config(sdk = [28], qualifiers = "w360dp-h480dp")
@@ -169,7 +177,12 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
             return super.saveOverviewChoiceSync(accountId, field, displayed, value)
         }
     }
-    private var displayFolders = emptyList<DisplayFolder>()
+    private val displayCatalog = MutableStateFlow(emptyList<DisplayFolder>())
+    private var displayFolders: List<DisplayFolder>
+        get() = displayCatalog.value
+        set(value) { displayCatalog.value = value }
+    private var moveCapable = true
+    private var supportsSubscriptions = true
     private var failDisplayRead = false
     private var displayReads = 0
     private var catalogReads = 0
@@ -200,8 +213,8 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
             single<ThemeManager> { mock { on { appThemeResourceId } doReturn R.style.Theme_Email_Light } }
             single<MessagingController> {
                 mock {
-                    on { supportsFolderSubscriptions(account.id) } doReturn true
-                    on { isMoveCapable(account.id) } doReturn true
+                    on { supportsFolderSubscriptions(account.id) } doAnswer { supportsSubscriptions }
+                    on { isMoveCapable(account.id) } doAnswer { moveCapable }
                 }
             }
             viewModel { AccountSettingsViewModel(accounts, folderQuery, mock(), Dispatchers.Main.immediate) }
@@ -235,7 +248,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
                     on { getDisplayFoldersFlow(account.id, true) } doReturn flow {
                         displayReads++
                         if (failDisplayRead) throw java.io.IOException("Synthetic catalog failure")
-                        emit(displayFolders)
+                        emitAll(displayCatalog)
                     }
                 })
             }
@@ -263,6 +276,8 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
     fun close() {
         try {
             controller?.pause()?.stop()?.destroy()
+            // Deliver window-job cancellation before Robolectric clears the paused main queue.
+            shadowOf(Looper.getMainLooper()).idle()
         } finally {
             ShadowChoreographer.setFrameDelay(previousFrameDelay)
             ShadowChoreographer.setPaused(previousFramePause)
@@ -385,19 +400,31 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         tapOutsidePictureWheel(openPictureWheel(preference))
     }
 
-    private fun openPictureWheel(preference: ListPreference): PictureWheel {
-        val list = section("main").listView
+    private fun openPictureWheel(preference: ListPreference, screen: AccountSettingsFragment = section("main")): PictureWheel {
+        val list = screen.listView
         val layout = list.layoutManager as LinearLayoutManager
-        val adapter = requireNotNull(list.adapter) as PreferencePositionCallback
-        val index = adapter.getPreferenceAdapterPosition(preference.key)
-        check(index >= 0)
-        fun holder() = list.findViewHolderForAdapterPosition(index) as? PreferenceViewHolder
-        fun trigger() = (holder()?.itemView as? ViewGroup)?.descendants
+        val adapter = (list.adapter as? ConcatAdapter)?.adapters?.firstOrNull() ?: requireNotNull(list.adapter)
+        val positions = adapter as PreferencePositionCallback
+        fun index() = positions.getPreferenceAdapterPosition((preference.parent as? FolderAssignmentsPreference)?.key ?: preference.key)
+        await("Visible dropdown did not enter the current preference adapter", details = {
+            "key=${preference.key}, visible=${preference.isVisible}, enabled=${preference.isEnabled}, index=${index()}"
+        }) { preference.isVisible && preference.isEnabled && index() >= 0 && !list.hasPendingAdapterUpdates() }
+        fun holder() = list.findViewHolderForAdapterPosition(index()) as? PreferenceViewHolder
+        fun trigger() = holder()?.let { fieldRoot(it, preference) }?.descendants
             ?.filterIsInstance<NativeDropdown<*>>()?.singleOrNull()
         val window = activity.window.decorView as ViewGroup
         requireNotNull(controller).windowFocusChanged(true)
-        layout.scrollToPositionWithOffset(index, list.height / 3)
-        await("Account picture dropdown trigger did not become fully visible") {
+        layout.scrollToPositionWithOffset(index(), list.height / 3)
+        if (preference.parent is FolderAssignmentsPreference) {
+            await {
+                val expansion = (holder()?.itemView as? ViewGroup)?.descendants?.filterIsInstance<NativeExpansionView>()?.singleOrNull()
+                trigger()?.height?.let { it > 0 } == true && expansion?.content?.view?.height == expansion?.height &&
+                    expansion?.content?.view?.alpha == 1f && !list.isLayoutRequested
+            }
+            val nested = requireNotNull(trigger())
+            nested.requestRectangleOnScreen(Rect(0, 0, nested.width, nested.height), true)
+        }
+        await("Dropdown ${preference.key} did not become fully visible") {
             val field = trigger()
             val rect = Rect()
             field != null && field.isAttachedToWindow && field.isShown && field.getGlobalVisibleRect(rect) &&
@@ -804,8 +831,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         }.toList()
     }
 
-    private fun captureAccountFrame(name: String, view: View) {
-        val dir = System.getenv("MAIL_ACCOUNT_CAPTURE_DIR")?.let(::File) ?: return
+    private fun settleAccountWindow(view: View) {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(350))
         var settled = 0
         await {
@@ -813,6 +839,11 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
             settled = if (ready) settled + 1 else 0
             settled >= 3
         }
+    }
+
+    private fun captureAccountFrame(name: String, view: View) {
+        val dir = System.getenv("MAIL_ACCOUNT_CAPTURE_DIR")?.let(::File) ?: return
+        settleAccountWindow(view)
         dir.mkdirs()
         File(dir, "$name.txt").writeText(visibleLabels(view).joinToString("\n") { (bounds, label) -> "$bounds $label" })
         val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
@@ -849,6 +880,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
     @Test
     fun folderRoleCandidatesFollowCatalogRefreshAndExternalRoleChanges() {
         val screen = openFolderLoading()
+        requireNotNull(screen.findPreference<Preference>("folder_assignments")).performClick()
         val archive = requireNotNull(screen.findPreference<ListPreference>("archive_folder"))
         val startFolder = requireNotNull(screen.findPreference<ListPreference>("auto_select_folder"))
         val old = RemoteFolder(id = 2, serverId = "archive", name = "Archive", type = FolderType.ARCHIVE)
@@ -1500,10 +1532,12 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
     @Test
     @Config(qualifiers = "w360dp-h360dp")
     fun failedFolderLoadDoesNotJumpADeliberatelyScrolledListToRetry() {
+        displayFolders = (1L..16L).map { DisplayFolder(Folder(it, "Folder $it", FolderType.REGULAR, false), false, 0, 0, "/") }
         val folders = openFolderLoading()
         val list = folders.listView
         val layout = list.layoutManager as LinearLayoutManager
-        layout.scrollToPositionWithOffset(folderPosition(folders, "drafts_folder"), 0)
+        await { (list.adapter?.itemCount ?: 0) >= displayFolders.size }
+        layout.scrollToPositionWithOffset(8, 0)
         await {
             !list.isLayoutRequested && list.canScrollVertically(-1) && layout.findFirstVisibleItemPosition() > 0
         }
@@ -1529,7 +1563,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         assertEquals(1, visibleLabels(folders.listView).count { it.second == failed })
         folderResult = CompletableDeferred()
         val status = requireNotNull(folders.findPreference<Preference>("folder_list_status"))
-        status.performClick()
+        assertTrue(folderActionRow(folders, status.key).performClick())
         await { catalogReads == 2 && status.title == title && !status.isSelectable }
         folderResult.complete(Outcome.Success(emptyList()))
         await { status.title == activity.getString(R.string.folder_list_empty) }
@@ -1545,6 +1579,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         activity.showSettingsScreen(section("main"), "folders")
         val folders = section("folders")
         val status = requireNotNull(folders.findPreference<Preference>("folder_list_status"))
+        requireNotNull(folders.findPreference<Preference>("folder_assignments")).performClick()
         val archive = requireNotNull(folders.findPreference<ListPreference>("archive_folder"))
         await { status.isSelectable && status.title == activity.getString(R.string.folder_list_unavailable) && archive.isEnabled }
         failDisplayRead = false
@@ -1559,7 +1594,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         val folders = openFolderLoading()
         failFolderQuery(folders)
         val status = requireNotNull(folders.findPreference<Preference>("folder_list_status"))
-        val item = menu.findItem(R.id.filter_folders)
+        val item = folderSearchItem(folders)
         assertTrue(item.expandActionView())
         val search = item.actionView as NativeSearchView
         search.setQuery("no match", false)
@@ -1570,6 +1605,457 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         await { status.title == activity.getString(R.string.folder_choices_unavailable) && status.isSelectable && status.isVisible }
         assertEquals(1, catalogReads)
         assertEquals(1, displayReads)
+    }
+
+    private fun openPopulatedTrashFolder(catalog: List<RemoteFolder>, additionalPhysical: Int = 0): AccountSettingsFragment {
+        displayFolders = listOf(DisplayFolder(Folder(21, "Deleted Items", FolderType.TRASH, false), false, 0, 0, "/")) +
+            List(additionalPhysical) { i -> DisplayFolder(Folder(1000L + i, "Folder $i", FolderType.REGULAR, false), false, 0, 0, "/") }
+        accounts.updateSync(account.id) { it.copy(trashFolderId = 21) }
+        val folders = openFolderLoading()
+        folderResult.complete(Outcome.Success(catalog))
+        awaitPopulatedFolderWindow(folders, displayFolders.map { it.folder.id })
+        return folders
+    }
+
+    @Test
+    fun folderDisclosureReversesItsExitAndRetiresOnlyItsOwnedWheel() {
+        val remote = RemoteFolder(21, "deleted", "Deleted Items", FolderType.TRASH)
+        val folders = openPopulatedTrashFolder(listOf(remote), additionalPhysical = 256)
+        val physical = (folders.listView.adapter as ConcatAdapter).adapters.last() as app.smallthings.email.legacy.ui.managefolders.FolderListAdapter
+        val original = physical.currentList
+        exerciseFolderReveal(folders, reverse = true)
+        assertSame(original, physical.currentList)
+        assertEquals(257, original.size)
+        assertTrue(folders.listView.childCount < original.size)
+        val field = requireNotNull(folders.findPreference<FolderListPreference>("archive_folder"))
+        val role = requireNotNull(folders.findPreference<ReverbDropdownPreference>("folder_role_selector"))
+        val stamp = requireNotNull(field.boundChoiceVersion)
+        val writes = accounts.savedAccounts.size
+        val popup = openPictureWheel(field, folders)
+        assertTrue(popup.picker.performAccessibilityAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, null))
+        // Simulate loss of editor admission while the real overlay owns focus (for example a new search).
+        folders.showFolderRoles(false)
+        await { !popup.pane.isAttachedToWindow && field.boundChoiceVersion == null && !field.isVisible }
+        folders.showFolderRoles(true)
+        await { field.boundChoiceVersion != null && field.boundChoiceVersion !== stamp && role.isVisible }
+        requireNotNull(field.onBoundChoice).invoke(stamp, "MANUAL|21")
+        assertEquals(writes, accounts.savedAccounts.size)
+    }
+
+    @Test
+    fun zeroSystemScaleOpensAndClosesTheMeasuredFolderEditor() {
+        val resolver = activity.contentResolver
+        val key = android.provider.Settings.Global.ANIMATOR_DURATION_SCALE
+        val before = android.provider.Settings.Global.getString(resolver, key)
+        val scale = android.provider.Settings.Global.getFloat(resolver, key, 1f)
+        val platform = ValueAnimator::class.java.getDeclaredMethod("setDurationScale", java.lang.Float.TYPE)
+        val previousPlatform = ValueAnimator::class.java.getDeclaredMethod("getDurationScale").invoke(null) as Float
+        try {
+            android.provider.Settings.Global.putFloat(resolver, key, 0f)
+            platform.invoke(null, 0f)
+            resolver.notifyChange(android.provider.Settings.Global.getUriFor(key), null)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(0f, smallthingz.ui.interaction.view.readCachedAnimatorDurationScale(activity), 0f)
+            val folders = openPopulatedTrashFolder(listOf(RemoteFolder(21, "deleted", "Deleted Items", FolderType.TRASH)))
+            exerciseFolderReveal(folders, reduced = true)
+        } finally {
+            android.provider.Settings.Global.putFloat(resolver, key, scale)
+            android.provider.Settings.Global.putString(resolver, key, before)
+            platform.invoke(null, previousPlatform)
+            resolver.notifyChange(android.provider.Settings.Global.getUriFor(key), null)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    @Test
+    fun roleWheelStagesAccessiblyAndRejectsRetiredDestinationAfterSwitchAndRefresh() {
+        val catalog = listOf(RemoteFolder(21, "deleted", "Deleted Items", FolderType.TRASH))
+        val folders = openPopulatedTrashFolder(catalog)
+        val disclosure = requireNotNull(folders.findPreference<Preference>("folder_assignments"))
+        val role = requireNotNull(folders.findPreference<app.smallthings.email.legacy.ui.settings.general.ReverbDropdownPreference>("folder_role_selector"))
+        val archive = requireNotNull(folders.findPreference<FolderListPreference>("archive_folder"))
+        val drafts = requireNotNull(folders.findPreference<FolderListPreference>("drafts_folder"))
+        assertFalse(archive.isVisible)
+        assertEquals(1f, activity.resources.configuration.fontScale, 0f)
+        assertFalse(activity.reverbUiEnvironment().darkTheme)
+        settleAccountWindow(activity.window.decorView)
+        assertFolderRevealGeometry(folders)
+        assertTrue(archive.isVisible && archive.isEnabled && folderPosition(folders, role.key) >= 0)
+        val oldArchive = requireNotNull(archive.boundChoiceVersion)
+        val writes = accounts.savedAccounts.size
+        fun browseRole(key: Int) {
+            val wheel = openPictureWheel(role, folders)
+            assertTrue(wheel.picker.performAccessibilityAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, null))
+            await { wheel.rowAtAnchor()?.choiceLabel() == role.entries[1].toString() }
+            assertEquals("archive_folder", role.value)
+            assertEquals(writes, accounts.savedAccounts.size)
+            assertTrue(wheel.pane.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, key)))
+            assertTrue(wheel.pane.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, key)))
+            await { !wheel.pane.isAttachedToWindow }
+        }
+        browseRole(KeyEvent.KEYCODE_ESCAPE)
+        assertTrue(archive.isVisible)
+        browseRole(KeyEvent.KEYCODE_BACK)
+        await { drafts.isVisible && drafts.isEnabled && !archive.isVisible && role.value == "drafts_folder" }
+        requireNotNull(archive.onBoundChoice).invoke(oldArchive, "MANUAL|21")
+        requireNotNull(drafts.onBoundChoice).invoke(oldArchive, "MANUAL|21")
+        assertEquals(writes, accounts.savedAccounts.size)
+
+        val oldDrafts = requireNotNull(drafts.boundChoiceVersion)
+        folderResult = CompletableDeferred()
+        accounts.updateSync(account.id) { it.copy(lastFolderListRefreshTime = it.lastFolderListRefreshTime + 1) }
+        await { !drafts.isEnabled && drafts.boundChoiceVersion == null }
+        folderResult.complete(Outcome.Success(catalog))
+        await { drafts.isEnabled && drafts.boundChoiceVersion !== oldDrafts }
+        val refreshedWrites = accounts.savedAccounts.size
+        requireNotNull(drafts.onBoundChoice).invoke(oldDrafts, "MANUAL|21")
+        assertEquals(refreshedWrites, accounts.savedAccounts.size)
+        val destination = openPictureWheel(drafts, folders)
+        val from = drafts.findIndexOfValue(drafts.value)
+        val to = drafts.findIndexOfValue("MANUAL|21")
+        assertTrue(from >= 0 && to > from)
+        for (index in (from + 1)..to) {
+            assertTrue(destination.picker.performAccessibilityAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, null))
+            await { destination.rowAtAnchor()?.choiceLabel() == drafts.entries[index].toString() }
+        }
+        assertEquals(refreshedWrites, accounts.savedAccounts.size)
+        for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+            assertTrue(destination.pane.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_BACK)))
+        }
+        await { !destination.pane.isAttachedToWindow && accounts.findById(account.id)?.draftsFolderId == 21L }
+        assertEquals(account.archiveFolderId, accounts.findById(account.id)?.archiveFolderId)
+        activateFolderDisclosureWithKeyboard(folders)
+        await {
+            !role.isVisible && !drafts.isVisible && folderPosition(folders, role.key) < 0 &&
+                (folders.listView.findFocus() as? NativeSettingsRow)?.titleView?.text?.toString() == disclosure.title.toString()
+        }
+        activity.onBackPressedDispatcher.onBackPressed()
+        activity.showSettingsScreen(section("main"), "folders")
+        val reopened = section("folders")
+        awaitPopulatedFolderWindow(reopened, listOf(21L))
+        val row = folderActionRow(reopened, "folder_assignments")
+        assertEquals(activity.getString(R.string.show_folder_assignments), row.titleView.text)
+        assertEquals(21L, accounts.findById(account.id)?.draftsFolderId)
+    }
+
+    @Test
+    @Config(qualifiers = "ar-rEG-ldrtl-w320dp-h640dp-night")
+    fun onePhysicalAliasCarriesItsRolesAndPreservesLocalRowsAtLargeText() {
+        loadKoinModules(module {
+            single<ThemeManager> { mock { on { appThemeResourceId } doReturn R.style.Theme_Email_Dark } }
+        })
+        replaceSettingsActivity()
+        assertTrue(activity.reverbUiEnvironment().darkTheme)
+        val resources = activity.resources
+        val previous = Configuration(resources.configuration)
+        try {
+            resources.updateConfiguration(Configuration(previous).apply { fontScale = 2f }, resources.displayMetrics)
+            displayFolders = listOf(
+                DisplayFolder(Folder(21, "Deleted Items", FolderType.TRASH, false), false, 0, 0, "/"),
+                DisplayFolder(Folder(22, "Local Outbox", FolderType.OUTBOX, true), false, 0, 0, "/"),
+            )
+            accounts.updateSync(account.id) {
+                it.copy(trashFolderId = 21, archiveFolderId = 21, sentFolderId = 21, importedSentFolder = "Pending sent")
+            }
+            val folders = openFolderLoading()
+            folderResult.complete(Outcome.Success(listOf(RemoteFolder(21, "deleted", "Deleted Items", FolderType.TRASH))))
+            val adapter = (folders.listView.adapter as ConcatAdapter).adapters.last() as app.smallthings.email.legacy.ui.managefolders.FolderListAdapter
+            await { adapter.currentList.size == 2 && adapter.currentList.first().roles.size == 2 }
+            val alias = adapter.currentList.single { it.folderId == 21L }
+            val archive = activity.getString(R.string.navigation_drawer_dropdown_unified_archive_title)
+            val trash = activity.getString(R.string.special_mailbox_name_trash)
+            assertEquals("Deleted Items", alias.displayName)
+            assertEquals(listOf(archive, trash), alias.roles)
+            assertEquals(FolderIconProvider().getFolderIcon(FolderType.TRASH), alias.folderIconResource)
+            assertEquals(activity.getString(R.string.special_mailbox_name_outbox), adapter.currentList.last().displayName)
+            assertTrue(adapter.currentList.last().roles.isEmpty())
+            awaitPopulatedFolderWindow(folders, listOf(21L, 22L))
+            val list = folders.listView
+            val index = (list.adapter as ConcatAdapter).adapters.first().itemCount
+            (list.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(index, 0)
+            fun aliasRow() = (list.findViewHolderForAdapterPosition(index)?.itemView as? ViewGroup)?.descendants
+                ?.filterIsInstance<smallthingz.ui.components.NativeSettingsRow>()?.singleOrNull()
+            await { aliasRow()?.isShown == true }
+            val row = requireNotNull(aliasRow())
+            val info = requireNotNull(row.createAccessibilityNodeInfo())
+            assertTrue(info.isFocusable && info.isClickable)
+            val description = info.contentDescription.toString()
+            assertTrue(listOf("Deleted Items", archive, trash).all { it in description })
+            assertTrue(row.resources.configuration.fontScale >= 2f)
+            assertEquals(View.LAYOUT_DIRECTION_RTL, row.layoutDirection)
+            settleAccountWindow(activity.window.decorView)
+            exerciseFolderReveal(folders, reopen = true)
+            val selector = requireNotNull(folders.findPreference<ListPreference>("folder_role_selector"))
+            val wheel = openPictureWheel(selector, folders)
+            settleAccountWindow(activity.window.decorView)
+            for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+                assertTrue(wheel.pane.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_ESCAPE)))
+            }
+            await { !wheel.pane.isAttachedToWindow }
+            settleAccountWindow(activity.window.decorView)
+            assertFolderDestinationVisible(folders, alias.displayName)
+            val item = folderSearchItem(folders)
+            assertTrue(item.expandActionView())
+            (item.actionView as NativeSearchView).setQuery(archive, false)
+            await { adapter.currentList.size == 1 }
+            assertEquals(21L, adapter.currentList.single().folderId)
+        } finally {
+            resources.updateConfiguration(previous, resources.displayMetrics)
+        }
+    }
+
+    @Test
+    fun renamedPhysicalFolderKeepsItsRoleSearchAndNavigationIdentity() {
+        val physical = DisplayFolder(Folder(21, "Deleted Items", FolderType.TRASH, false), false, 0, 0, "/")
+        displayFolders = listOf(physical)
+        accounts.updateSync(account.id) { it.copy(trashFolderId = physical.folder.id) }
+        val folders = openFolderLoading()
+        val remote = RemoteFolder(21, "server-trash", "Deleted Items", FolderType.TRASH)
+        folderResult.complete(Outcome.Success(listOf(remote)))
+        val item = folderSearchItem(folders)
+        assertTrue(item.expandActionView())
+        (item.actionView as NativeSearchView).setQuery(activity.getString(R.string.special_mailbox_name_trash), false)
+        val list = folders.listView
+        val adapter = (list.adapter as ConcatAdapter).adapters.last() as app.smallthings.email.legacy.ui.managefolders.FolderListAdapter
+        await { adapter.currentList.singleOrNull()?.displayName == "Deleted Items" }
+        val previousId = adapter.getItemId(0)
+        val renamed = "Retired Items"
+        displayFolders = listOf(physical.copy(folder = physical.folder.copy(name = renamed)))
+        await { adapter.currentList.singleOrNull()?.displayName == renamed }
+        assertEquals(previousId, adapter.getItemId(0))
+        fun renamedRow() = list.descendants.filterIsInstance<smallthingz.ui.components.NativeSettingsRow>()
+            .singleOrNull { it.isShown && it.titleView.text.toString() == renamed }
+        await { renamedRow() != null }
+        assertTrue(requireNotNull(renamedRow()).performClick())
+        val intent = requireNotNull(shadowOf(activity).nextStartedActivity)
+        assertEquals(account.id.toString(), intent.getStringExtra("account"))
+        assertEquals(21L, intent.getLongExtra("folderId", -1))
+    }
+
+    @Test
+    fun accountWithoutMoveOrSubscriptionSupportKeepsOnlyAutoSelectAndPhysicalFolderNavigation() {
+        moveCapable = false
+        supportsSubscriptions = false
+        val folders = openFolderLoading()
+        val initial = requireNotNull(folders.findPreference<FolderListPreference>("auto_select_folder"))
+        assertTrue(initial.isVisible)
+        assertEquals(null, folders.findPreference<Preference>("subscribed_folders_only"))
+        assertFalse(requireNotNull(folders.findPreference<Preference>("folder_assignments")).isVisible)
+        assertFalse(requireNotNull(folders.findPreference<FolderListPreference>("archive_folder")).isVisible)
+        val missing = requireNotNull(accounts.updateSync(account.id) { it.copy(importedAutoExpandFolder = "Deferred") })
+        await { initial.summary == activity.getString(R.string.imported_auto_select_folder_pending) }
+        folderResult.complete(Outcome.Success(emptyList()))
+        await { initial.isEnabled }
+        assertEquals(FolderListPreference.PENDING_IMPORTED_FOLDER_VALUE, initial.value)
+        assertEquals(missing, accounts.findById(account.id))
+    }
+
+    private fun folderSearchItem(folders: AccountSettingsFragment): MenuItem {
+        fun item() = menu.findItem(R.id.filter_folders)
+        await("The resumed folder toolbar did not publish its search action") {
+            folders.isResumed && activity.ownsSection(folders) &&
+                item()?.let { it.isVisible && it.isEnabled && it.actionView is NativeSearchView } == true
+        }
+        return requireNotNull(item())
+    }
+
+    private fun fieldRoot(holder: RecyclerView.ViewHolder, field: ListPreference): ViewGroup? {
+        val item = holder.itemView as? ViewGroup ?: return null
+        if (field.parent !is FolderAssignmentsPreference) return item
+        val expansion = item.findViewById<ViewGroup>(R.id.folder_assignment_expansion) ?: return null
+        return expansion.descendants.filterIsInstance<app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceContent>()
+            .singleOrNull { it.isBoundTo(field) }
+    }
+
+    private fun folderActionRow(folders: AccountSettingsFragment, key: String): NativeSettingsRow {
+        val list = folders.listView
+        fun position() = folderPosition(folders, key)
+        await("Folder action '$key' was not inserted") { position() >= 0 && !list.hasPendingAdapterUpdates() }
+        (list.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(position(), 0)
+        fun row() = list.findViewHolderForAdapterPosition(position())?.itemView
+            ?.findViewById<ViewGroup>(R.id.reverb_preference_content)?.descendants?.filterIsInstance<NativeSettingsRow>()?.singleOrNull()
+        await("Folder action '$key' was not ready for input") {
+            row()?.let { it.isVisibleInWindow() && it.isFocusable && it.isClickable && it.isEnabled } == true &&
+                !list.isLayoutRequested && !list.isAnimating && !list.hasPendingAdapterUpdates()
+        }
+        return requireNotNull(row())
+    }
+
+    private fun activateFolderDisclosureWithKeyboard(folders: AccountSettingsFragment) {
+        val row = folderActionRow(folders, "folder_assignments")
+        assertTrue(row.requestFocusFromTouch())
+        assertTrue(row.hasFocus())
+        pressFolderDisclosureEnter(row)
+    }
+
+    private fun pressFolderDisclosureEnter(row: NativeSettingsRow) {
+        for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+            assertTrue(row.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_ENTER)))
+        }
+    }
+
+    private fun exerciseFolderReveal(
+        folders: AccountSettingsFragment,
+        reverse: Boolean = false,
+        reduced: Boolean = false,
+        reopen: Boolean = false,
+    ) {
+        val list = folders.listView
+        val prefs = (list.adapter as ConcatAdapter).adapters.first()
+        val action = folderActionRow(folders, "folder_assignments")
+        assertTrue(action.requestFocusFromTouch())
+        val holder = requireNotNull(list.findViewHolderForAdapterPosition(folderPosition(folders, "folder_assignments")))
+        val reveal = (holder.itemView as ViewGroup).descendants.filterIsInstance<NativeExpansionView>().single()
+        val conflicts = mutableListOf<String>()
+        val initialCount = prefs.itemCount
+        val heights = mutableListOf<Int>()
+        val frames = if (reduced) 6 else 48
+        fun sample(phase: String, count: Int) {
+            heights.clear()
+            repeat(count) { i ->
+                advancePausedFrames(16)
+                val body = reveal.content?.view
+                val physical = list.findViewHolderForAdapterPosition(prefs.itemCount)?.itemView
+                val occupied = reveal.height
+                if (body is ViewGroup && occupied in 1 until body.height) {
+                    heights += occupied
+                    if (phase == "open" || phase == "reopen" || phase == "reverse") {
+                        assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, body.importantForAccessibility)
+                        val hiddenField = body.descendants.filterIsInstance<NativeDropdown<*>>().last()
+                        hiddenField.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null)
+                        assertFalse(hiddenField.performClick())
+                        assertFalse(hiddenField.requestFocus())
+                        assertFalse(requireNotNull((holder as PreferenceViewHolder).reverbDropdownOwner()).isExpanded)
+                    }
+                }
+                if (body != null && physical != null && body.alpha > 0f) {
+                    val clipped = Rect(reveal.screenBounds())
+                    if (clipped.intersect(body.screenBounds()) && clipped.intersect(physical.screenBounds())) {
+                        conflicts += "$phase/${i + 1}:$clipped"
+                    }
+                }
+            }
+            assertEquals(initialCount, prefs.itemCount)
+            assertTrue("Clipped reveal crossed a physical row: $conflicts", conflicts.isEmpty())
+            if (reduced) assertTrue("System scale zero showed intermediate heights: $heights", heights.isEmpty())
+            else assertTrue("No measured movement in $phase: $heights", heights.distinct().size >= 2)
+        }
+
+        pressFolderDisclosureEnter(action)
+        sample("open", frames)
+        val body = requireNotNull(reveal.content?.view)
+        assertEquals(body.height, reveal.height)
+        assertEquals(1f, body.alpha, 0f)
+        val controls = (body as ViewGroup).descendants.filterIsInstance<NativeDropdown<*>>().toList()
+        assertEquals(2, controls.size)
+        pressFolderDisclosureEnter(action)
+        assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, body.importantForAccessibility)
+        assertTrue(controls.none { it.performClick() || it.isFocusable })
+        if (reverse) {
+            sample("interrupted-exit", 8)
+            assertTrue(reveal.height in 1 until body.height)
+            pressFolderDisclosureEnter(action)
+            sample("reverse", frames)
+            assertEquals(body.height, reveal.height)
+            assertEquals(1f, body.alpha, 0f)
+            assertSame(body, reveal.content?.view)
+        } else {
+            sample("close", frames)
+            assertEquals(0, reveal.height)
+            assertEquals(null, reveal.content)
+            assertTrue(action.hasFocus())
+            if (reopen) {
+                pressFolderDisclosureEnter(action)
+                sample("reopen", frames)
+                assertEquals(requireNotNull(reveal.content).view.height, reveal.height)
+            }
+        }
+    }
+
+    private fun assertFolderRevealGeometry(folders: AccountSettingsFragment) {
+        val list = folders.listView
+        val row = folderActionRow(folders, "folder_assignments")
+        assertTrue(row.requestFocusFromTouch())
+        assertTrue(row.hasFocus())
+        val adapters = (list.adapter as ConcatAdapter).adapters
+        val prefs = adapters.first()
+        val physical = adapters.last() as app.smallthings.email.legacy.ui.managefolders.FolderListAdapter
+        val partialHeights = mutableSetOf<Int>()
+        val intersections = mutableListOf<String>()
+        fun sample(phase: String) {
+            val host = list.findViewHolderForAdapterPosition(folderPosition(folders, "folder_assignments"))
+            val reveal = (host?.itemView as? ViewGroup)?.descendants?.filterIsInstance<NativeExpansionView>()?.singleOrNull()
+            val body = reveal?.content?.view
+            val folder = list.findViewHolderForAdapterPosition(prefs.itemCount)?.itemView
+            if (body != null && reveal != null && folder != null) {
+                val boundary = reveal.screenBounds()
+                val physicalBounds = folder.screenBounds()
+                if (body.alpha > 0f && reveal.height in 1 until body.height) partialHeights.add(reveal.height)
+                val occupied = Rect(boundary)
+                val overlaps = body.alpha > 0f && occupied.intersect(body.screenBounds()) && occupied.intersect(physicalBounds)
+                if (overlaps) intersections += "$phase=$occupied"
+            }
+        }
+
+        sample("before")
+        pressFolderDisclosureEnter(row)
+        sample("input")
+        repeat(48) { index ->
+            advancePausedFrames(16)
+            sample("frame-${index + 1}")
+        }
+
+        fun mounted(position: Int): View = requireNotNull(list.findViewHolderForAdapterPosition(position)).itemView
+        val header = requireNotNull(list.findViewHolderForAdapterPosition(folderPosition(folders, "folder_assignments")))
+        val roleChoice = requireNotNull(folders.findPreference<ListPreference>("folder_role_selector"))
+        val destinationChoice = requireNotNull(folders.findPreference<ListPreference>("archive_folder"))
+        val role = requireNotNull(fieldRoot(header, roleChoice))
+        val destination = requireNotNull(fieldRoot(header, destinationChoice))
+        assertTrue("No measured partial expansion: $partialHeights", partialHeights.size >= 2)
+        assertTrue("Expansion crossed a folder: $intersections", intersections.isEmpty())
+        assertEquals(listOf(21L), physical.currentList.map { it.folderId })
+        val physicalRow = mounted(prefs.itemCount)
+        assertFalse("Disclosure did not settle", list.itemAnimator?.isRunning == true)
+        assertFalse(list.hasPendingAdapterUpdates() || list.isLayoutRequested)
+        for (view in listOf(role, destination, physicalRow)) {
+            assertTrue(view.isVisibleInWindow())
+            assertEquals(0f, view.translationY, 0f)
+            assertEquals(1f, view.alpha, 0f)
+        }
+        assertTrue(role.screenBounds().bottom <= destination.screenBounds().top)
+        assertTrue(destination.screenBounds().bottom <= physicalRow.screenBounds().top)
+        assertTrue(visibleLabels(role).map { it.second }.containsAll(listOf(roleChoice.title.toString(), roleChoice.entry.toString())))
+        assertTrue(visibleLabels(destination).map { it.second }.containsAll(listOf(destinationChoice.title.toString(), destinationChoice.summary.toString())))
+        assertTrue(visibleLabels(physicalRow).any { it.second == "Deleted Items" })
+    }
+
+    private fun assertFolderDestinationVisible(folders: AccountSettingsFragment, provider: String) {
+        val field = requireNotNull(folders.findPreference<FolderListPreference>("archive_folder"))
+        val holder = requireNotNull(folders.listView.findViewHolderForAdapterPosition(folderPosition(folders, field.key)))
+        val label = requireNotNull(fieldRoot(holder, field)).descendants.filterIsInstance<ParagraphView>()
+            .single { it.getText() == field.summary.toString() }
+        val raw = label.getText()
+        assertTrue(provider in raw && label.isVisibleInWindow())
+    }
+
+    private fun awaitPopulatedFolderWindow(folders: AccountSettingsFragment, expectedIds: List<Long>) {
+        val list = folders.listView
+        val physical = (list.adapter as ConcatAdapter).adapters.last() as app.smallthings.email.legacy.ui.managefolders.FolderListAdapter
+        val status = requireNotNull(folders.findPreference<Preference>("folder_list_status"))
+        val initial = requireNotNull(folders.findPreference<FolderListPreference>("auto_select_folder"))
+        val loading = activity.getString(R.string.special_folders_loading)
+        fun diagnostics() = "listState=${folders.folderListStatus}, autoEnabled=${initial.isEnabled}, " +
+            "statusVisible=${status.isVisible}, position=${folderPosition(folders, status.key)}, " +
+            "folders=${physical.currentList.size}, animating=${list.isAnimating}, pending=${list.hasPendingAdapterUpdates()}, " +
+            "visibleLoading=${visibleLabels(list).count { it.second == loading }}"
+        await("Both catalogs did not enter the populated model state", ::diagnostics) {
+            physical.currentList.map { it.folderId } == expectedIds && folders.folderListStatus == FolderCatalogStatus.Ready &&
+                initial.isEnabled && !status.isVisible
+        }
+        await("The populated folder window still showed its loading row", ::diagnostics) {
+            folderPosition(folders, status.key) < 0 && !list.isLayoutRequested && !list.hasPendingAdapterUpdates() &&
+                !list.isAnimating && visibleLabels(list).none { it.second == loading }
+        }
     }
 
     private fun openFolderLoading(): AccountSettingsFragment {
@@ -1595,9 +2081,13 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         }
     }
 
-    private fun folderPosition(folders: AccountSettingsFragment, key: String) =
-        ((folders.listView.adapter as ConcatAdapter).adapters.first() as PreferencePositionCallback)
-            .getPreferenceAdapterPosition(key)
+    private fun folderPosition(folders: AccountSettingsFragment, key: String): Int {
+        val pref = folders.findPreference<Preference>(key) ?: return RecyclerView.NO_POSITION
+        if (!pref.isVisible) return RecyclerView.NO_POSITION
+        val displayed = (pref.parent as? FolderAssignmentsPreference)?.key ?: key
+        return ((folders.listView.adapter as ConcatAdapter).adapters.first() as PreferencePositionCallback)
+            .getPreferenceAdapterPosition(displayed)
+    }
 
     private fun section(key: String): AccountSettingsFragment {
         fun active() = fragments.fragments.filterIsInstance<AccountSettingsFragment>().singleOrNull {

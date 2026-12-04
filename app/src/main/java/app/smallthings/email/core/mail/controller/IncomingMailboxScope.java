@@ -40,6 +40,10 @@ public final class IncomingMailboxScope implements Serializable {
         folderDelimiter = account.getFolderPathDelimiter();
     }
 
+    public static boolean isUnreadableEmptyTarget(long folderId, String serverId, IncomingMailboxScope scope) {
+        return scope == null ? folderId != 0L || serverId != null : scope.unrecognizedJson != null;
+    }
+
     public boolean matches(LegacyAccount account) {
         IncomingMailboxScope current = new IncomingMailboxScope(account);
         return version == current.version && port == current.port && autoDetectNamespace == current.autoDetectNamespace

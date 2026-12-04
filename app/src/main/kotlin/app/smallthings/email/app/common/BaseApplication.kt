@@ -29,7 +29,8 @@ import kotlinx.coroutines.flow.onEach
 import app.smallthings.email.app.common.feature.LoggerLifecycleObserver
 import net.openid.appauth.internal.PrivacyLogControl
 import net.thunderbird.components.core.logging.Logger
-import app.smallthings.email.core.logging.internal.SyncDebugCapture
+import app.smallthings.email.android.BuildConfig
+import app.smallthings.email.core.logging.DebugLogConfigurator
 import app.smallthings.email.core.ui.theme.manager.ThemeManager
 import app.smallthings.email.legacy.logging.Log
 import org.koin.android.ext.android.getKoin
@@ -47,7 +48,6 @@ abstract class BaseApplication : Application(), WorkManagerConfiguration.Provide
     private val messageListWidgetManager: MessageListWidgetManager by inject()
     private val workManagerConfigurationProvider: WorkManagerConfigurationProvider by inject()
     protected val logger: Logger by inject()
-    private val syncDebugCapture: SyncDebugCapture by inject()
 
     private val appCoroutineScope: CoroutineScope = MainScope()
 
@@ -82,9 +82,11 @@ abstract class BaseApplication : Application(), WorkManagerConfiguration.Provide
             messagingController.addListener(listener)
         }
         val originalHandler = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler(ExceptionHandler(originalHandler, logger, syncDebugCapture::ifRecordingWasEnabled))
-
-        ProcessLifecycleOwner.get().lifecycle.addObserver(LoggerLifecycleObserver(syncDebugCapture::ifRecordingWasEnabled))
+        val debugLogging = if (BuildConfig.FEATURE_DEBUG) getKoin().get<DebugLogConfigurator>() else null
+        Thread.setDefaultUncaughtExceptionHandler(ExceptionHandler(originalHandler, logger, debugLogging))
+        if (debugLogging != null) {
+            ProcessLifecycleOwner.get().lifecycle.addObserver(LoggerLifecycleObserver(debugLogging))
+        }
     }
 
     abstract fun provideAppModule(): Module

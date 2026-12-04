@@ -13,7 +13,7 @@ import app.smallthings.email.compat.feature.account.common.domain.entity.Authori
 import app.smallthings.email.compat.feature.account.oauth.domain.entity.OAuthResult
 import app.smallthings.email.compat.feature.account.oauth.domain.AccountOAuthDomainContract
 import app.smallthings.email.compat.feature.account.oauth.ui.AccountOAuthContract
-import app.smallthings.email.compat.feature.account.oauth.ui.fake.FakeAccountOAuthViewModel
+import app.smallthings.email.compat.feature.account.oauth.ui.FakeAccountOAuthViewModel
 import app.smallthings.email.compat.feature.account.server.certificate.data.InMemoryServerCertificateErrorRepository
 import app.smallthings.email.compat.feature.account.server.certificate.domain.ServerCertificateDomainContract
 import app.smallthings.email.compat.feature.account.server.validation.domain.ServerValidationDomainContract

@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.ui.managefolders
 
+import android.icu.text.ListFormatter
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.recyclerview.widget.DiffUtil
@@ -16,6 +17,7 @@ internal data class FolderListItem(
     val displayName: String,
     val first: Boolean = false,
     val last: Boolean = false,
+    val roles: List<String> = emptyList(),
 )
 
 internal class FolderListAdapter(
@@ -63,6 +65,7 @@ internal class FolderListAdapter(
             bindNativeSettingsPanel(itemView, first = item.first, last = item.last)
             row.bind(
                 title = item.displayName,
+                detail = item.roleDetail(row.resources.configuration.locales[0]),
                 icon = row.context.getDrawable(item.folderIconResource),
                 onClick = openFolder,
             )
@@ -102,10 +105,22 @@ internal fun filterFolderRows(
         val terms = query.split(' ').filter(String::isNotEmpty).map { it.lowercase(locale) }
         folders.filter { folder ->
             val displayName = folder.displayName.lowercase(locale)
-            terms.any { it in displayName }
+            terms.any { term -> term in displayName || folder.roles.any { term in it.lowercase(locale) } }
         }
     }
     return filtered.mapIndexed { index, folder ->
         folder.copy(first = index == 0, last = index == filtered.lastIndex)
+    }
+}
+
+
+internal fun FolderListItem.roleDetail(locale: Locale): String? {
+    if (roles.isEmpty()) return null
+    if (roles.size == 1) return roles.first().takeUnless { it.equals(displayName, ignoreCase = true) }
+    val distinct = roles.filterNot { it.equals(displayName, ignoreCase = true) }
+    return when (distinct.size) {
+        0 -> null
+        1 -> distinct.first()
+        else -> ListFormatter.getInstance(locale).format(distinct)
     }
 }

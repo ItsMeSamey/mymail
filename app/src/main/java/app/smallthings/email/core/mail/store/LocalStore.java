@@ -28,6 +28,7 @@ import androidx.core.database.CursorKt;
 import app.smallthings.email.compat.legacy.di.DI;
 import app.smallthings.email.compat.legacy.mailstore.MessageListRepository;
 import app.smallthings.email.compat.legacy.mailstore.MoreMessages;
+import app.smallthings.email.legacy.controller.MessagingControllerCommands;
 import app.smallthings.email.legacy.controller.MessagingControllerCommands.PendingCommand;
 import app.smallthings.email.legacy.controller.PendingCommandSerializer;
 import app.smallthings.email.legacy.helper.Utility;
@@ -319,10 +320,12 @@ public class LocalStore {
         final ContentValues cv = new ContentValues();
         cv.put("command", command.getCommandName());
         cv.put("data", pendingCommandSerializer.serialize(command));
-        database.execute(false, new DbCallback<Void>() {
+        boolean empty = isEmptyCommand(command);
+        database.execute(empty, new DbCallback<Void>() {
             @Override
             public Void doDbWork(final SQLiteDatabase db) {
-                db.insertOrThrow("pending_commands", "command", cv);
+                long id = db.insertOrThrow("pending_commands", "command", cv);
+                if (empty) clearEmptyReview(db, id);
                 return null;
             }
         });
@@ -331,31 +334,47 @@ public class LocalStore {
     public void replacePendingCommand(PendingCommand existing, PendingCommand replacement) throws MessagingException {
         ContentValues values = new ContentValues();
         values.put("data", pendingCommandSerializer.serialize(replacement));
-        database.execute(false, db -> {
+        boolean empty = isEmptyCommand(existing);
+        database.execute(empty, db -> {
             int updated = db.update("pending_commands", values, "id = ? AND command = ?",
                     new String[] { Long.toString(existing.databaseId), existing.getCommandName() });
             if (updated != 1) {
                 throw new MessagingException("Pending command changed");
             }
+            if (empty) clearEmptyReview(db, existing.databaseId);
             return null;
         });
     }
 
+    public static final String EMPTY_REVIEW_PREFIX = "heldEmptyReview/";
+
+    private static boolean isEmptyCommand(PendingCommand command) {
+        return command instanceof MessagingControllerCommands.PendingEmptySpam ||
+                command instanceof MessagingControllerCommands.PendingEmptyTrash;
+    }
+
+    private static void clearEmptyReview(SQLiteDatabase db, long id) {
+        db.delete("account_extra_values", "name = ?", new String[] { EMPTY_REVIEW_PREFIX + id });
+    }
+
     public void removePendingCommand(final PendingCommand command) throws MessagingException {
-        database.execute(false, new DbCallback<Void>() {
+        boolean empty = isEmptyCommand(command);
+        database.execute(empty, new DbCallback<Void>() {
             @Override
             public Void doDbWork(final SQLiteDatabase db) {
                 db.delete("pending_commands", "id = ?", new String[] { Long.toString(command.databaseId) });
+                if (empty) clearEmptyReview(db, command.databaseId);
                 return null;
             }
         });
     }
 
     public void removePendingCommands() throws MessagingException {
-        database.execute(false, new DbCallback<Void>() {
+        database.execute(true, new DbCallback<Void>() {
             @Override
             public Void doDbWork(final SQLiteDatabase db) {
                 db.delete("pending_commands", null, null);
+                db.delete("account_extra_values", "name GLOB ?", new String[] { EMPTY_REVIEW_PREFIX + "*" });
                 return null;
             }
         });

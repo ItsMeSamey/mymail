@@ -32,7 +32,7 @@ internal class McpOperationRunner(
                 val command = restore(record)
                 val access = admitted.policy.mailAccess()
                 val result = if (command is MailCommand.Application) {
-                    runApplication(command, admitted)
+                    runApplication(command, admitted, record)
                 } else if (command is MailCommand.Mutate) {
                     val prepared = executor.prepare(command, access)
                     backend.execute(access, prepared, MailCommitGate { fingerprint, write ->
@@ -66,14 +66,15 @@ internal class McpOperationRunner(
     }
 
 
-    private suspend fun runApplication(command: MailCommand.Application, permit: DispatchPermit): Map<String, Any?> {
+    private suspend fun runApplication(command: MailCommand.Application, permit: DispatchPermit, record: OperationRecord): Map<String, Any?> {
         val tools = appTools ?: throw MailBackendException("feature_unavailable")
         val navigation = tools.prepareNavigation(command)
         val fingerprint = tools.fingerprint(command, navigation)
         val action = command.action
         if (action is MailCommand.AppAction.Held) {
             val folders = tools.heldFolders ?: throw MailBackendException("feature_unavailable")
-            return folders.execute(requireNotNull(command.accountId), action) { write ->
+            val reviewer = "mcp/${record.connectionId}/${record.connectionRevision}/${record.globalRevision}"
+            return folders.execute(requireNotNull(command.accountId), action, reviewer) { write ->
                 engine.withCommitPermit(permit, fingerprint, write)
             }
         }

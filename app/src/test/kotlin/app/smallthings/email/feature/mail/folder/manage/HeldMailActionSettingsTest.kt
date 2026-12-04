@@ -58,7 +58,11 @@ import smallthingz.ui.components.NativeMaterialButtonView
 class HeldMailActionSettingsTest {
     @get:Rule val visibleWindow = RobolectricVisibleWindowRule()
 
-    @Test fun folderSettingsConfirmsOnlyTheSelectedHeldAction() {
+    @Test fun folderSettingsConfirmsOnlyTheSelectedHeldAction() = confirmSelectedAction(emptyTrash = false)
+
+    @Test fun folderSettingsConfirmsUnreadableEmptyTrashWithoutChangingTheOtherRow() = confirmSelectedAction(emptyTrash = true)
+
+    private fun confirmSelectedAction(emptyTrash: Boolean) {
         val app = ApplicationProvider.getApplicationContext<WireReopenApplication>()
         val graph = GlobalContext.get()
         val accounts = graph.get<LegacyAccountManager>()
@@ -75,8 +79,14 @@ class HeldMailActionSettingsTest {
             id
         }
         val local = graph.get<LocalStoreProvider>().getInstance(account.id)
-        for (uid in listOf("41", "42")) local.addPendingCommand(PendingSetFlag.create(folder, true, Flag.SEEN,
+        for (uid in if (emptyTrash) listOf("41") else listOf("41", "42")) local.addPendingCommand(PendingSetFlag.create(folder, true, Flag.SEEN,
             listOf(uid)).apply { needsReview = true })
+        if (emptyTrash) {
+            val data = """{"folderId":$folder,"folderServerId":"INBOX","mailboxScope":{"future":true}}"""
+            local.database.execute(true) {
+                it.execSQL("INSERT INTO pending_commands(command, data) VALUES('empty_trash', ?)", arrayOf(data))
+            }
+        }
         val ids = local.pendingCommands.map { it.databaseId }
         val intent = ManageFoldersActivity.folderSettingsIntent(app, account.id, folder, singleFolder = true)
         Robolectric.buildActivity(ManageFoldersActivity::class.java, intent).setup().visible().use { owner ->
@@ -88,7 +98,12 @@ class HeldMailActionSettingsTest {
             await("two visible held actions") { group()?.preferenceCount == 2 && group()?.isVisible == true }
             val selected = ids.last()
             val row = checkNotNull(page()?.findPreference<Preference>("held_action_$selected"))
-            assertThat(row.summary.toString().contains("42")).isTrue()
+            if (emptyTrash) {
+                assertThat(row.title.toString().contains(host.getString(R.string.held_empty_trash))).isTrue()
+                assertThat(row.summary.toString()).isEqualTo(host.getString(R.string.held_empty_unreadable))
+            } else {
+                assertThat(row.summary.toString().contains("42")).isTrue()
+            }
             val wasPaused = ShadowChoreographer.isPaused()
             val oldDelay = ShadowChoreographer.getFrameDelay()
             try {

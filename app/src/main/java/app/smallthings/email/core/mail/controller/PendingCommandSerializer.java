@@ -27,6 +27,7 @@ public class PendingCommandSerializer {
 
 
     private final Map<String, JsonAdapter<? extends PendingCommand>> adapters;
+    private final JsonAdapter<IncomingMailboxScope> scopeAdapter;
 
 
     private PendingCommandSerializer() {
@@ -46,6 +47,11 @@ public class PendingCommandSerializer {
         adapters.put(MessagingControllerCommands.COMMAND_DELETE, moshi.adapter(PendingDelete.class));
 
         this.adapters = Collections.unmodifiableMap(adapters);
+        scopeAdapter = moshi.adapter(IncomingMailboxScope.class);
+    }
+
+    String scopeJson(IncomingMailboxScope scope) {
+        return scopeAdapter.toJson(scope);
     }
 
 

@@ -1,7 +1,7 @@
 package app.smallthings.email.compat.feature.account.server.validation.ui
 
 import app.smallthings.email.compat.feature.account.oauth.ui.AccountOAuthContract
-import app.smallthings.email.compat.feature.account.oauth.ui.fake.FakeAccountOAuthViewModel
+import app.smallthings.email.compat.feature.account.oauth.ui.FakeAccountOAuthViewModel
 import app.smallthings.email.compat.feature.account.server.validation.ui.ServerValidationContract.Effect
 import app.smallthings.email.compat.feature.account.server.validation.ui.ServerValidationContract.Event
 import app.smallthings.email.compat.feature.account.server.validation.ui.ServerValidationContract.State

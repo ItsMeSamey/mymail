@@ -416,9 +416,13 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
                 val bytes = overview?.categories?.get(category)
                 val limit = dataStore.getString(category.policyKey, null)?.toIntOrNull()
                 val size = if (bytes == null && calculating) null else appContext.storageSize(bytes)
-                row.markerIndex = index.takeIf { slices != null }
-                row.summary = listOfNotNull(size, slices?.get(index)?.let(::share),
-                    limit?.let { appContext.storagePolicy(category, it, bytes) }).joinToString(" · ")
+                val positiveWeight = slices?.get(index)?.takeIf { it > 0 }
+                row.markerIndex = index.takeIf { positiveWeight != null }
+                val overviewLimit = limit?.takeUnless {
+                    it == 0 && (category.warningOnly || category.targetsCopies || category == StorageCategory.OTHER_CACHE)
+                }
+                row.summary = listOfNotNull(size, positiveWeight?.let(::share),
+                    overviewLimit?.let { appContext.storagePolicy(category, it, bytes) }).joinToString(" · ")
             }
             val residualIndex = visibleStorageCategories.size
             val residual = slices?.getOrNull(residualIndex)

@@ -17,6 +17,8 @@ internal class DefaultDebugLogConfigurator(
     private val capture: SyncDebugCapture,
     private val isDebugBuild: Boolean,
 ) : DebugLogConfigurator {
+    override fun recordingFlush(): (suspend () -> Unit)? = capture.ifRecordingWasEnabled()?.let { it::flush }
+
     override fun updateSyncLogging(isSyncLoggingEnabled: Boolean) {
         if (isDebugBuild && isSyncLoggingEnabled) {
             syncDebugCompositeSink.manager.add(capture.forRecording())

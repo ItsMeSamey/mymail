@@ -16,6 +16,10 @@
     <string name="held_flag">Change message flag</string>
     <string name="held_expunge">Expunge folder</string>
     <string name="held_mark_folder_read">Mark folder as read</string>
+    <string name="held_empty_spam">Empty Spam</string>
+    <string name="held_empty_trash">Empty Trash</string>
+    <string name="held_empty_unreadable">Mail cannot verify the original mailbox. Later queued actions must wait.</string>
+    <string name="held_empty_orphaned">The original folder is unavailable. Later queued actions for this account must wait.</string>
     <string name="held_unconfirmed">Mail could not confirm this action in the original mailbox.</string>
     <string name="held_transfer_uncertain">The transfer started. Mail could not confirm the result.</string>
     <string name="held_transfer_acknowledged">The server accepted the transfer. A follow-up step needs review.</string>

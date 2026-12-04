@@ -35,7 +35,6 @@ androidx.datastore:datastore-preferences-external-protobuf:1.3.0
 androidx.datastore:datastore-preferences-proto:1.3.0
 androidx.datastore:datastore-preferences:1.3.0
 androidx.datastore:datastore:1.3.0
-androidx.documentfile:documentfile:1.1.0
 androidx.drawerlayout:drawerlayout:1.0.0
 androidx.emoji2:emoji2-views-helper:1.4.0
 androidx.emoji2:emoji2:1.4.0
@@ -123,8 +122,6 @@ com.squareup.okio:okio-jvm:3.18.2
 com.squareup.okio:okio:3.18.2
 commons-io:commons-io:2.22.0
 de.cketti.safecontentresolver:safe-content-resolver-v21:1.0.0
-io.github.vinceglb:filekit-core-android:0.17.0
-io.github.vinceglb:filekit-core:0.17.0
 io.insert-koin:koin-android:4.2.2
 io.insert-koin:koin-bom:4.2.2
 io.insert-koin:koin-core-jvm:4.2.2
@@ -134,8 +131,6 @@ io.insert-koin:koin-core:4.2.2
 net.openid:appauth:0.11.1
 net.thunderbird.components.core.logging:core-android:0.1.0
 net.thunderbird.components.core.logging:core:0.1.0
-net.thunderbird.components.core.logging:file-android:0.1.0
-net.thunderbird.components.core.logging:file:0.1.0
 net.thunderbird.components.core:outcome-android:0.1.0
 net.thunderbird.components.core:outcome:0.1.0
 net.thunderbird.components:bom:0.1.0

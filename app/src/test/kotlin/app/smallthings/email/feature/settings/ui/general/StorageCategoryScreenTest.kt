@@ -286,8 +286,16 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
         var end = 0L
         visibleStorageCategories.forEach { category ->
             val size = sizes[category.ordinal]
+            if (category == StorageCategory.OTHER_CACHE) {
+                val row = activity.screen().showRow("storage_${category.name}")
+                val inactive = activity.getString(R.string.storage_preview_target_at, activity.limitLabel(0))
+                assertThat(row.detailView.text.toString().contains(inactive)).isFalse()
+            }
             if (size == 0L) {
-                activity.screen().clickRow("storage_${category.name}")
+                val row = activity.screen().showRow("storage_${category.name}")
+                assertThat(row.findViewWithTag<View>("storageCategoryMarker")?.isShown == true).isFalse()
+                assertThat(row.detailView.text.toString()).isEqualTo(activity.storageSize(0L))
+                assertThat(row.performClick()).isTrue()
             } else {
                 val chart = chart()
                 val angle = 2 * Math.PI * (end + size * .5) / sizes.drop(1).sum() - Math.PI / 2
@@ -408,7 +416,21 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
             assertThat(visibleStorageCategories.none {
                 home.pref("storage_${it.name}").summary.toString().contains(activity.getString(R.string.email_storage_calculating))
             }).isTrue()
-            capture("800-mib-partial-overview$suffix", activity.window.decorView)
+            val decor = activity.window.decorView
+            val frameName = "800-mib-partial-overview$suffix"
+            capture(frameName, decor) { frame ->
+                val chartPosition = IntArray(2).also(firstChart::getLocationInWindow)
+                val decorPosition = IntArray(2).also(decor::getLocationInWindow)
+                val cx = chartPosition[0] - decorPosition[0] + firstChart.width / 2
+                val cy = chartPosition[1] - decorPosition[1] + firstChart.height / 2
+                val radius = ((firstChart.height - firstChart.paddingTop - firstChart.paddingBottom) * .405).toInt()
+                val contrasts = (-2..2).map { dx ->
+                    ColorUtils.calculateContrast(frame.getPixel(cx + dx, cy - radius), frame.getPixel(cx + dx, cy))
+                }
+                val median = contrasts.sorted()[2]
+                println("$frameName neutral track contrast $median, samples $contrasts at ($cx, $cy), radius $radius")
+                org.junit.Assert.assertTrue("$frameName neutral track contrast $median", median >= 3.0)
+            }
 
             complete.complete(Unit)
             await { overview.usage == classified && home.pref("storage_unassigned").isVisible }
@@ -577,8 +599,9 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
         assertThat(ready(), name = "Storage screen did not reach its expected state").isTrue()
     }
 
-    private fun capture(name: String, view: View) {
-        val dir = System.getProperty("mail.storage.captureDir") ?: return
+    private fun capture(name: String, view: View, inspect: ((Bitmap) -> Unit)? = null) {
+        val dir = System.getProperty("mail.storage.captureDir")
+        if (dir == null && inspect == null) return
         val lists = (view as? ViewGroup)?.descendants?.filterIsInstance<RecyclerView>()?.toList().orEmpty()
         var stableFrames = 0
         await {
@@ -592,8 +615,11 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
         val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
         try {
             view.draw(Canvas(bitmap))
-            File(dir).mkdirs()
-            File(dir, "$name.png").outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            if (dir != null) {
+                File(dir).mkdirs()
+                File(dir, "$name.png").outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            }
+            inspect?.invoke(bitmap)
         } finally {
             bitmap.recycle()
         }

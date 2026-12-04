@@ -5,7 +5,7 @@ import app.smallthings.email.compat.feature.account.common.data.InMemoryAccountS
 import app.smallthings.email.compat.feature.account.common.domain.AccountDomainContract
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
 import app.smallthings.email.compat.feature.account.common.domain.entity.IncomingProtocolType
-import app.smallthings.email.compat.feature.account.oauth.ui.fake.FakeAccountOAuthViewModel
+import app.smallthings.email.compat.feature.account.oauth.ui.FakeAccountOAuthViewModel
 import app.smallthings.email.compat.feature.account.setup.domain.entity.AutoDiscoverySettingsFixture
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryContract.AutoDiscoveryUiResult
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryContract.ConfigStep

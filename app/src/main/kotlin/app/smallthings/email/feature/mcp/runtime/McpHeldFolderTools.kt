@@ -17,19 +17,19 @@ internal class McpHeldFolderTools(
     private val budget = MailResultBudget(2_048)
 
     fun execute(
-        account: String, action: Held, commit: (() -> Map<String, Any?>) -> Map<String, Any?>,
+        account: String, action: Held, reviewer: String, commit: (() -> Map<String, Any?>) -> Map<String, Any?>,
     ): Map<String, Any?> {
         val id = AccountIdFactory.of(account)
         if (accounts.findById(id)?.isFinishedSetup != true) throw MailBackendException("account_unavailable")
         return controller.runLocalMessageTransaction(id) {
             commit {
                 when (action) {
-                    is Held.ListPage -> controller.heldMailActionPage(id, action.folderId, action.afterId, action.limit)?.let { page ->
+                    is Held.ListPage -> controller.heldMailActionPage(id, action.folderId, action.afterId, action.limit, reviewer)?.let { page ->
                         pageResult(account, action.folderId, page)
                     } ?: mapOf("status" to "folder_unavailable")
                     is Held.Discard -> {
                         val key = HeldMailAction.Key(account, action.folderId, action.id, action.revision)
-                        mapOf("status" to controller.discardHeldMailAction(id, action.folderId, key).name.lowercase(Locale.ROOT))
+                        mapOf("status" to controller.discardHeldMailAction(id, action.folderId, key, reviewer).name.lowercase(Locale.ROOT))
                     }
                 }
             }
@@ -59,7 +59,8 @@ internal class McpHeldFolderTools(
         put("expected_revision", action.key.revision)
         put("operation", action.operation.name.lowercase(Locale.ROOT))
         put("disposition", action.disposition.name.lowercase(Locale.ROOT))
-        put("message_count", action.count)
+        val wholeFolder = action.operation == HeldMailAction.Operation.EMPTY_SPAM || action.operation == HeldMailAction.Operation.EMPTY_TRASH
+        put("message_count", if (wholeFolder) null else action.count)
         val truncated = mutableListOf<String>()
         fun label(name: String, text: String?) {
             if (text == null || text.length <= 48 || text.codePointCount(0, text.length) <= 48) put(name, text)

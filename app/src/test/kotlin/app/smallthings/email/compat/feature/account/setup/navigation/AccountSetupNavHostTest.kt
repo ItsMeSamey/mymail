@@ -7,7 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import app.smallthings.email.compat.feature.account.common.data.InMemoryAccountStateRepository
-import app.smallthings.email.compat.feature.account.oauth.ui.fake.FakeAccountOAuthViewModel
+import app.smallthings.email.compat.feature.account.oauth.ui.FakeAccountOAuthViewModel
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryValidator
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryViewModel
 import app.smallthings.email.compat.feature.account.setup.ui.createaccount.CreateAccountViewModel

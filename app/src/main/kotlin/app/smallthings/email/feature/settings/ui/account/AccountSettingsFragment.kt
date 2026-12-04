@@ -67,7 +67,6 @@ import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.account.storage.mapper.AvatarDataMapper
 import app.smallthings.email.feature.account.settings.api.AccountAvatarEditor
 import app.smallthings.email.feature.account.settings.api.BackgroundAccountRemover
-import app.smallthings.email.feature.mail.folder.FolderType
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 import app.smallthings.email.feature.account.settings.impl.ui.fetchingMail.FetchingMailSettingsContract.Event as FetchEvent
@@ -98,6 +97,8 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
     private lateinit var dataStore: AccountSettingsDataStore
 
     private var dropdowns: ReverbDropdownOwner? = null
+    private var folderEditor: FolderAssignmentEditor? = null
+    private var showingFolderControls = true
     private var folderChoicesStatus = FolderCatalogStatus.Loading
     internal var folderListStatus = FolderCatalogStatus.Ready
         set(value) {
@@ -137,7 +138,7 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
         title = preferenceScreen.title
 
         when (preferenceScreen.key) {
-            PREFERENCE_FOLDERS -> initializeFolderSettings(account.id)
+            PREFERENCE_FOLDERS -> initializeFolderSettings(account.id, savedInstanceState)
             PREFERENCE_MAIN -> initializeMainPreferences(account)
         }
     }
@@ -201,11 +202,14 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
                 if (current is AccountAvatarPreference) return
                 fun samePanel(other: Preference?): Boolean =
                     other != null && other.parent === current.parent &&
-                        other.layoutResource == R.layout.preference_reverb &&
+                        (other.layoutResource == R.layout.preference_reverb || other is FolderAssignmentsPreference) &&
                         other !is PreferenceCategory && other !is AccountAvatarPreference
                 val previous = if (position > 0) getItem(position - 1) else null
                 val next = if (position + 1 < itemCount) getItem(position + 1) else null
-                bindNativePreferenceEdges(holder, first = !samePanel(previous), last = !samePanel(next))
+                val first = !samePanel(previous)
+                val last = !samePanel(next)
+                if (current is FolderAssignmentsPreference) current.bindEdges(first, last)
+                else bindNativePreferenceEdges(holder, first, last)
             }
 
             private fun releaseCachedDropdown(holder: PreferenceViewHolder) {
@@ -218,6 +222,9 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
             }
 
             override fun onViewRecycled(holder: PreferenceViewHolder) {
+                if (preferenceScreen.key == PREFERENCE_FOLDERS) {
+                    preferenceScreen.findPreference<FolderAssignmentsPreference>("folder_assignments")?.release(holder)
+                }
                 releaseCachedDropdown(holder)
                 super.onViewRecycled(holder)
             }
@@ -254,7 +261,13 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
         super.onPause()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        folderEditor?.saveState(outState)
+    }
+
     override fun onDestroyView() {
+        folderEditor?.retireView()
         findPreference<AccountAvatarPreference>(PREFERENCE_GENERAL)?.onEditAvatar = null
         dropdowns?.close()
         dropdowns = null
@@ -626,19 +639,16 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
         }
     }
 
-    private fun initializeFolderSettings(accountId: AccountId) {
+    private fun initializeFolderSettings(accountId: AccountId, saved: Bundle?) {
         if (!messagingController.supportsFolderSubscriptions(accountId)) {
             findPreference<Preference>(PREFERENCE_SUBSCRIBED_FOLDERS_ONLY).remove()
         }
-
-        if (!messagingController.isMoveCapable(accountId)) {
-            findPreference<Preference>(PREFERENCE_ARCHIVE_FOLDER).remove()
-            findPreference<Preference>(PREFERENCE_DRAFTS_FOLDER).remove()
-            findPreference<Preference>(PREFERENCE_SENT_FOLDER).remove()
-            findPreference<Preference>(PREFERENCE_SPAM_FOLDER).remove()
-            findPreference<Preference>(PREFERENCE_TRASH_FOLDER).remove()
-        }
-
+        folderEditor = FolderAssignmentEditor(
+            preferenceScreen, messagingController.isMoveCapable(accountId), dataStore, saved,
+            canInteract = { ownsSection() && viewLifecycleOwnerLiveData.value?.lifecycle?.currentState == Lifecycle.State.RESUMED },
+            returnFocus = ::restoreFolderDisclosureFocus,
+            assignmentsChanged = ::onFolderAssignmentsChanged,
+        )
         findPreference<Preference>(PREFERENCE_FOLDER_STATUS)?.onClick {
             if (!ownsSection()) return@onClick
             if (visibleFolderChoicesStatus == FolderCatalogStatus.Failed) viewModel.retryFolders(accountId)
@@ -651,23 +661,39 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
 
     internal open fun retryFolderList() = Unit
 
+    internal open fun onFolderAssignmentsChanged(account: LegacyAccount) = Unit
+
+    private fun restoreFolderDisclosureFocus() {
+        val root = requireView()
+        val list = listView
+        if (list.isInTouchMode || !list.hasFocus()) return
+        val bindingAdapter = (list.adapter as? androidx.recyclerview.widget.ConcatAdapter)?.adapters?.firstOrNull() ?: list.adapter
+        val positions = bindingAdapter as? androidx.preference.PreferenceGroup.PreferencePositionCallback ?: return
+        list.post {
+            if (!ownsSection() || view !== root || !showingFolderControls) return@post
+            val position = positions.getPreferenceAdapterPosition("folder_assignments")
+            if (position != RecyclerView.NO_POSITION) {
+                val header = list.findViewHolderForAdapterPosition(position)?.itemView
+                    ?.findViewById<android.view.ViewGroup>(R.id.reverb_preference_content)
+                header?.requestFocus()
+            }
+        }
+    }
+
     private fun observeFolders() {
         val owner = viewLifecycleOwner
+        val editor = requireNotNull(folderEditor)
         var refreshTime = getAccount().lastFolderListRefreshTime
+        editor.bindCatalog(RemoteFolderLoadState.Loading)
         val state = viewModel.openFolders(accountId)
-        val roles = SPECIAL_FOLDER_PREFERENCES + (PREFERENCE_AUTO_SELECT_FOLDER to null)
         viewModel.getAccount(accountId).observe(owner) { account ->
             if (account == null || account.id != accountId) return@observe
-            dataStore.bindOverview(account)
             if (account.lastFolderListRefreshTime != refreshTime) {
                 refreshTime = account.lastFolderListRefreshTime
+                editor.bindCatalog(RemoteFolderLoadState.Loading)
                 viewModel.openFolders(accountId)
             }
-            for (key in roles.keys) {
-                val preference = findPreference<FolderListPreference>(key) ?: continue
-                val value = dataStore.getString(key, null)
-                if (preference.value != value) preference.displayValue { this.value = value }
-            }
+            editor.bindAccount(dataStore.bindOverview(account))
         }
         owner.lifecycleScope.launch {
             owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -678,28 +704,20 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
                         is RemoteFolderLoadState.Loaded -> FolderCatalogStatus.Ready
                     }
                     bindFolderStatus()
-                    for ((key, role) in roles) {
-                        val preference = findPreference<FolderListPreference>(key) ?: continue
-                        when (loadState) {
-                            RemoteFolderLoadState.Loading, RemoteFolderLoadState.Failed -> preference.isEnabled = false
-                            is RemoteFolderLoadState.Loaded -> {
-                                if (role == null) preference.setFolders(loadState.info.folders)
-                                else preference.setFolders(loadState.info.folders, loadState.info.automaticSpecialFolders[role])
-                            }
-                        }
-                    }
+                    editor.bindCatalog(loadState)
                 }
             }
         }
     }
 
     internal fun showFolderRoles(visible: Boolean) {
-        findPreference<Preference>("folder_roles")?.isVisible = visible
+        showingFolderControls = visible
+        folderEditor?.show(visible)
         bindFolderStatus()
     }
 
     private val visibleFolderChoicesStatus: FolderCatalogStatus
-        get() = if (findPreference<Preference>("folder_roles")?.isVisible == true) folderChoicesStatus else FolderCatalogStatus.Ready
+        get() = if (showingFolderControls) folderChoicesStatus else FolderCatalogStatus.Ready
 
     private fun bindFolderStatus() {
         val status = findPreference<Preference>(PREFERENCE_FOLDER_STATUS) ?: return
@@ -790,22 +808,8 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
         private const val PREFERENCE_OPENPGP_ENABLE = "openpgp_provider"
         private const val PREFERENCE_OPENPGP_KEY = "openpgp_key"
         private const val PREFERENCE_AUTOCRYPT_TRANSFER = "autocrypt_transfer"
-        private const val PREFERENCE_AUTO_SELECT_FOLDER = "auto_select_folder"
         private const val PREFERENCE_FOLDER_STATUS = "folder_list_status"
         private const val PREFERENCE_SUBSCRIBED_FOLDERS_ONLY = "subscribed_folders_only"
-        private const val PREFERENCE_ARCHIVE_FOLDER = "archive_folder"
-        private const val PREFERENCE_DRAFTS_FOLDER = "drafts_folder"
-        private const val PREFERENCE_SENT_FOLDER = "sent_folder"
-        private const val PREFERENCE_SPAM_FOLDER = "spam_folder"
-        private const val PREFERENCE_TRASH_FOLDER = "trash_folder"
-        private val SPECIAL_FOLDER_PREFERENCES = mapOf(
-            PREFERENCE_ARCHIVE_FOLDER to FolderType.ARCHIVE,
-            PREFERENCE_DRAFTS_FOLDER to FolderType.DRAFTS,
-            PREFERENCE_SENT_FOLDER to FolderType.SENT,
-            PREFERENCE_SPAM_FOLDER to FolderType.SPAM,
-            PREFERENCE_TRASH_FOLDER to FolderType.TRASH,
-        )
-
         private const val DIALOG_DELETE_ACCOUNT = 1
         private const val REQUEST_DELETE_ACCOUNT = 1
         private const val TAG_DELETE_ACCOUNT_CONFIRMATION = "delete_account_confirmation"

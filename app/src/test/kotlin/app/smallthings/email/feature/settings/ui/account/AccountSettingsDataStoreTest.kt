@@ -17,6 +17,9 @@ import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.core.android.account.fake.FakeLegacyAccountManager
 import app.smallthings.email.feature.account.AccountId
+import app.smallthings.email.feature.mail.folder.FolderType
+import app.smallthings.email.legacy.mailstore.specialFolderAssignment
+import app.smallthings.email.legacy.mailstore.SpecialFolderAssignment
 import app.smallthings.email.feature.mail.folder.api.SpecialFolderSelection
 import app.smallthings.email.feature.notification.NotificationLight
 import app.smallthings.email.feature.notification.NotificationVibration
@@ -108,6 +111,20 @@ class AccountSettingsDataStoreTest {
             prop(LegacyAccount::trashFolderSelection).isEqualTo(SpecialFolderSelection.MANUAL)
             prop(LegacyAccount::importedDraftsFolder).isEqualTo("Entwürfe")
         }
+    }
+
+    @Test
+    fun `stale role and auto-select commits preserve newer assignments at the same refresh time`() {
+        val shown = account.specialFolderAssignment(FolderType.TRASH)
+        val initial = SpecialFolderAssignment(account.autoExpandFolderId, SpecialFolderSelection.MANUAL, account.importedAutoExpandFolder)
+        val newer = requireNotNull(accountManager.updateSync(account.id) {
+            it.copy(importedTrashFolder = "New pending trash", importedAutoExpandFolder = "New pending startup")
+        })
+
+        testSubject.setFolderChoice(FolderType.TRASH, "MANUAL|42", account.lastFolderListRefreshTime, shown)
+        testSubject.setFolderChoice(null, "MANUAL|42", account.lastFolderListRefreshTime, initial)
+
+        assertThat(accountManager.findById(account.id)).isEqualTo(newer)
     }
 
     @Test

@@ -12,4 +12,7 @@
     <string name="folder_list_unavailable">Couldn\'t load the folder list</string>
     <string name="folder_selection_automatic">Automatic</string>
     <string name="folder_selection_unavailable">Selected folder unavailable</string>
+    <string name="show_folder_assignments">Show folder assignments</string>
+    <string name="hide_folder_assignments">Hide folder assignments</string>
+    <string name="folder_assignment_role">Role</string>
 </resources>

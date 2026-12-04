@@ -292,11 +292,15 @@ private fun HeldMailAction.Operation.label(): Int = when (this) {
     HeldMailAction.Operation.READ -> R.string.held_read
     HeldMailAction.Operation.UNREAD -> R.string.held_unread
     HeldMailAction.Operation.FLAG -> R.string.held_flag
+    HeldMailAction.Operation.EMPTY_SPAM -> R.string.held_empty_spam
+    HeldMailAction.Operation.EMPTY_TRASH -> R.string.held_empty_trash
     HeldMailAction.Operation.EXPUNGE -> R.string.held_expunge
     HeldMailAction.Operation.MARK_FOLDER_READ -> R.string.held_mark_folder_read
 }
 
 private fun HeldMailAction.Disposition.label(): Int = when (this) {
+    HeldMailAction.Disposition.UNREADABLE_MAILBOX -> R.string.held_empty_unreadable
+    HeldMailAction.Disposition.ORIGINAL_FOLDER_UNAVAILABLE -> R.string.held_empty_orphaned
     HeldMailAction.Disposition.UNCONFIRMED -> R.string.held_unconfirmed
     HeldMailAction.Disposition.TRANSFER_UNCERTAIN -> R.string.held_transfer_uncertain
     HeldMailAction.Disposition.TRANSFER_ACKNOWLEDGED -> R.string.held_transfer_acknowledged

@@ -3,18 +3,18 @@ package app.smallthings.email.app.common.feature
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import app.smallthings.email.core.logging.DebugLogConfigurator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import net.thunderbird.components.core.logging.file.FileLogSink
 
-internal class LoggerLifecycleObserver(private val recordingSink: () -> FileLogSink?) : DefaultLifecycleObserver {
+internal class LoggerLifecycleObserver(private val debugLogging: DebugLogConfigurator) : DefaultLifecycleObserver {
     override fun onStop(owner: LifecycleOwner) {
         super.onStop(owner)
-        recordingSink()?.let { sink ->
+        debugLogging.recordingFlush()?.let { flush ->
             owner.lifecycleScope.launch {
                 withContext(Dispatchers.IO) {
-                    sink.flush()
+                    flush()
                 }
             }
         }

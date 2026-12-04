@@ -18,6 +18,16 @@ class FolderListRowsTest {
     }
 
     @Test
+    fun roleLabelsAreSearchableEvenWhenOneDuplicatesThePhysicalName() {
+        val alias = FolderListItem(9L, 0, "Deleted Items", roles = listOf("Archive", "Trash"))
+        val sameName = FolderListItem(10L, 0, "Sent", roles = listOf("Sent"))
+        assertEquals(null, sameName.roleDetail(Locale.ROOT))
+        val results = filterFolderRows(listOf(alias, sameName), "trash", Locale.ROOT)
+        assertEquals(listOf(9L), results.map { it.folderId })
+        assertEquals("Deleted Items", results.single().displayName)
+    }
+
+    @Test
     fun visibleRowsGetNewPanelEdgesAfterFilterAndFolderRefresh() {
         val folders = listOf(inbox, receipts, archive)
         assertEquals(

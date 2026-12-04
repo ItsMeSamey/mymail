@@ -576,7 +576,9 @@ dependencies {
     implementation(libs.commons.io)
     implementation(libs.fastadapter)
     implementation(libs.fastadapter.extensions.drag)
-    implementation(libs.filekit.core)
+    // Glide also consumes ExifInterface. Preserve its selected decoder when FileKit is debug-only.
+    constraints { implementation("androidx.exifinterface:exifinterface:1.4.2") }
+    debugImplementation(libs.filekit.core)
     implementation(libs.glide)
     implementation(libs.jetbrains.annotations)
     implementation(libs.jsoup)
@@ -590,7 +592,7 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.okio)
     implementation(libs.safeContentResolver)
-    implementation(libs.tb.mobile.components.core.logging.file)
+    debugImplementation(libs.tb.mobile.components.core.logging.file)
     implementation(libs.uri)
 
     testImplementation(libs.androidx.webkit)

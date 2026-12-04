@@ -1,7 +1,7 @@
 package app.smallthings.email.compat.feature.account.setup.ui.autodiscovery
 
 import app.smallthings.email.compat.feature.account.oauth.ui.AccountOAuthContract
-import app.smallthings.email.compat.feature.account.oauth.ui.fake.FakeAccountOAuthViewModel
+import app.smallthings.email.compat.feature.account.oauth.ui.FakeAccountOAuthViewModel
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryContract.Effect
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryContract.Event
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryContract.State

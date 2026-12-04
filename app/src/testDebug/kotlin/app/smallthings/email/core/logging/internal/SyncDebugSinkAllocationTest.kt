@@ -28,6 +28,8 @@ import net.thunderbird.components.core.logging.file.FileLogSink
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isTrue
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
@@ -111,14 +113,15 @@ class SyncDebugSinkAllocationTest {
             sink
         }
         val owner = mock<LifecycleOwner>()
-        LoggerLifecycleObserver(capture::ifRecordingWasEnabled).onStop(owner)
+        val config = DefaultDebugLogConfigurator(mock(), capture, isDebugBuild = true)
+        LoggerLifecycleObserver(config).onStop(owner)
         verifyNoInteractions(owner)
 
         var forwarded = 0
         val handler = ExceptionHandler(
             defaultHandler = { _, _ -> forwarded++ },
             logger = mock<Logger>(),
-            recordingSink = capture::ifRecordingWasEnabled,
+            debugLogging = config,
         )
         handler.uncaughtException(Thread.currentThread(), IllegalStateException("before capture"))
         assertThat(forwarded).isEqualTo(1)
@@ -130,6 +133,27 @@ class SyncDebugSinkAllocationTest {
         runBlocking { verify(sink).flush() }
         assertThat(forwarded).isEqualTo(2)
         assertThat(created).isEqualTo(1)
+    }
+
+    @Test
+    fun failedFlushStillForwardsTheOriginalCrash() {
+        val flushFailure = IllegalStateException("Synthetic flush failure")
+        val crash = IllegalArgumentException("Synthetic crash")
+        val config = object : DebugLogConfigurator {
+            override fun updateSyncLogging(isSyncLoggingEnabled: Boolean) = Unit
+            override fun recordingFlush(): suspend () -> Unit = { throw flushFailure }
+        }
+        var forwarded = 0
+        val thread = Thread.currentThread()
+        val handler = ExceptionHandler({ t, cause ->
+            assertSame(thread, t)
+            assertSame(crash, cause)
+            forwarded++
+        }, mock(), config)
+        assertSame(flushFailure, assertThrows(IllegalStateException::class.java) {
+            handler.uncaughtException(thread, crash)
+        })
+        assertThat(forwarded).isEqualTo(1)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -149,7 +173,9 @@ class SyncDebugSinkAllocationTest {
                     flushed.countDown()
                 }
             }
-            LoggerLifecycleObserver { sink }.onStop(owner)
+            val capture = SyncDebugCapture { sink }
+            capture.forRecording()
+            LoggerLifecycleObserver(DefaultDebugLogConfigurator(mock(), capture, isDebugBuild = true)).onStop(owner)
             assertThat(flushed.await(5, TimeUnit.SECONDS)).isTrue()
         } finally {
             owner.lifecycle.currentState = Lifecycle.State.DESTROYED

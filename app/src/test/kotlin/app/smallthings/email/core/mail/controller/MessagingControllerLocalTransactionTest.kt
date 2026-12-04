@@ -2532,6 +2532,176 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         }
     }
 
+    private fun insertEmptyReviewRow(name: String, data: String) = localStore.database.execute(true) {
+        it.execSQL("INSERT INTO pending_commands(command, data) VALUES(?, ?)", arrayOf(name, data))
+    }
+
+    private fun pendingData(): List<String> = localStore.database.execute(false) { db ->
+        db.rawQuery("SELECT data FROM pending_commands ORDER BY id", null).use { cursor ->
+            buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
+        }
+    }
+
+    @Test
+    fun confirmedDiscardPreservesRawBlockedQueueAndResumesSuccessorsInOrderAfterReopen() {
+        val spam = remoteEmptyTarget("junk")
+        val trash = remoteEmptyTarget("waste")
+        account = account.copy(spamFolderId = spam, trashFolderId = trash)
+        val raw = """{ "folderId":$spam,"folderServerId":"junk","futureOuter":12,"mailboxScope":{"future":2} }"""
+        insertEmptyReviewRow("empty_spam", raw)
+        localStore.addPendingCommand(MessagingControllerCommands.PendingEmptyTrash.create(trash, "waste", IncomingMailboxScope(account)))
+        localStore.addPendingCommand(MessagingControllerCommands.PendingEmptySpam.create(spam, "junk", IncomingMailboxScope(account)))
+        val rows = pendingData()
+        val calls = mutableListOf<String>()
+        whenever(backends.deleteAllMessages(eq(account), any())).thenAnswer { calls.add(it.getArgument<String>(1)); false }
+        val failure = assertThrows(MessagingException::class.java) { controller.processPendingCommandsSynchronous(accountId) }
+        assertFalse(failure.isPermanentFailure)
+        val selection = controller.heldMailActions(accountId, spam).single()
+        assertEquals(HeldMailAction.Operation.EMPTY_SPAM, selection.operation)
+        assertEquals(HeldMailAction.Disposition.UNREADABLE_MAILBOX, selection.disposition)
+        assertTrue(controller.heldMailActions(accountId, trash).isEmpty())
+        assertEquals(raw, rows.first())
+        assertEquals(rows, pendingData())
+        val fresh = createController(notifications)
+        try {
+            assertEquals(selection, fresh.heldMailActions(accountId, spam).single())
+            assertEquals(HeldDiscardResult.REMOVED, fresh.discardHeldMailAction(accountId, spam, selection.key))
+            assertEquals(HeldDiscardResult.ALREADY_ABSENT, fresh.discardHeldMailAction(accountId, spam, selection.key))
+            assertEquals(rows.drop(1), pendingData())
+            assertTrue(calls.isEmpty())
+        } finally { fresh.stop() }
+        val replay = createController(notifications)
+        try {
+            repeat(2) { replay.processPendingCommandsSynchronous(accountId) }
+            assertEquals(listOf("waste", "junk"), calls)
+            assertTrue(pendingData().isEmpty())
+        } finally { replay.stop() }
+        assertNoTransport()
+    }
+
+    @Test
+    fun staleEmptyConfirmationRejectsChangedAccountRawRowAndReusedIdenticalId() {
+        val folder = remoteEmptyTarget("junk")
+        account = account.copy(spamFolderId = folder)
+        val raw = """{"folderId":$folder,"folderServerId":"junk"}"""
+        insertEmptyReviewRow("empty_spam", raw)
+        fun key() = controller.heldMailActions(accountId, folder).single().key
+        fun discard(key: HeldMailAction.Key) = controller.discardHeldMailAction(accountId, folder, key)
+        val first = key()
+        assertEquals(HeldDiscardResult.CHANGED, controller.discardHeldMailAction(AccountIdFactory.create(), folder, first))
+        val original = account
+        account = original.copy(incomingServerSettings = original.incomingServerSettings.copy(host = "other.invalid"))
+        assertEquals(HeldDiscardResult.CHANGED, discard(first))
+        assertTrue(key().revision != first.revision)
+        account = original.copy(spamFolderId = null)
+        assertEquals(HeldDiscardResult.CHANGED, discard(first))
+        account = original
+        val changed = raw + " "
+        localStore.database.execute(true) {
+            it.execSQL("UPDATE pending_commands SET data = ? WHERE id = ?", arrayOf<Any>(changed, first.id))
+        }
+        assertEquals(HeldDiscardResult.CHANGED, discard(first))
+        assertEquals(listOf(changed), pendingData())
+        val second = key()
+        assertEquals(HeldDiscardResult.REMOVED, discard(second))
+        insertEmptyReviewRow("empty_spam", changed)
+        assertEquals(second.id, localStore.pendingCommands.single().databaseId)
+        assertEquals(HeldDiscardResult.CHANGED, discard(second))
+        val third = key()
+        assertTrue(second.revision != third.revision)
+        assertEquals(HeldDiscardResult.CHANGED, discard(second))
+        assertEquals(HeldDiscardResult.REMOVED, discard(third))
+        verify(backends, never()).deleteAllMessages(any(), any())
+        assertNoTransport()
+    }
+
+    @Test
+    fun emptyWithoutOriginalServerIdCanBeReviewedFromAnotherFolderInItsAccount() {
+        val reused = remoteEmptyTarget("new-folder")
+        val other = remoteEmptyTarget("other")
+        for (raw in listOf("""{"folderId":$reused}""", """{"folderId":$reused,"folderServerId":""}""")) {
+            insertEmptyReviewRow("empty_trash", raw)
+            val key = controller.heldMailActions(accountId, other).single().also {
+                assertEquals(HeldMailAction.Disposition.ORIGINAL_FOLDER_UNAVAILABLE, it.disposition)
+            }.key
+            assertTrue(controller.heldMailActions(AccountIdFactory.create(), other).isEmpty())
+            assertEquals(listOf(raw), pendingData())
+            assertEquals(HeldDiscardResult.REMOVED, controller.discardHeldMailAction(accountId, other, key))
+        }
+        verify(backends, never()).deleteAllMessages(any(), any())
+        assertNoTransport()
+    }
+
+    @Test
+    fun normalEmptyInsertionRetiresAnInheritedGenerationForTheReusedId() {
+        val folder = remoteEmptyTarget("inherited")
+        val raw = """{"folderId":$folder,"folderServerId":"inherited"}"""
+        val serializer = PendingCommandSerializer.getInstance()
+        val entry = serializer.unserialize(0, "empty_spam", raw)
+        localStore.addPendingCommand(entry)
+        val key = controller.heldMailActions(accountId, folder).single().key
+        val original = pendingData()
+        // Model an import from an older writer that retained unrelated generic metadata.
+        localStore.database.execute(true) { it.delete("pending_commands", null, null) }
+        localStore.addPendingCommand(entry)
+        assertEquals(original, pendingData())
+        assertEquals(key.id, localStore.pendingCommands.single().databaseId)
+        assertEquals(HeldDiscardResult.CHANGED, controller.discardHeldMailAction(accountId, folder, key))
+        assertTrue(key != controller.heldMailActions(accountId, folder).single().key)
+        verify(backends, never()).deleteAllMessages(any(), any())
+        assertNoTransport()
+    }
+
+    @Test
+    fun existingMcpReviewUsesOrphanContextRevisionAndCommitPermissionForEmptyTrash() {
+        val replaced = remoteEmptyTarget("new-name")
+        val other = remoteEmptyTarget("other")
+        val raw = """{"folderId":$replaced,"folderServerId":"old-name","mailboxScope":{"future":"private-fixture"}}"""
+        insertEmptyReviewRow("empty_trash", raw)
+        insertEmptyReviewRow("empty_spam", "{}")
+        val tools = McpHeldFolderTools(controller, accounts)
+        fun call(name: String, folder: Long, values: Map<String, Any?> = emptyMap(), allow: Boolean = true,
+            reviewer: String = "mcp/fixture-a/1/1"): Map<String, Any?> {
+            val args = values + mapOf("account_id" to accountId.toString(), "folder_id" to folder.toString(),
+                "connection_token" to "a".repeat(64), "operation_id" to "fixture-empty")
+            val command = McpToolCodec.parse(name, McpJson.parseObject(McpJson.encode(args))) as MailCommand.Application
+            return tools.execute(checkNotNull(command.accountId), command.action as MailCommand.AppAction.Held, reviewer) { write ->
+                check(allow)
+                write()
+            }
+        }
+        val list = "folders.list_held_actions"
+        val discard = "folders.discard_held_action"
+        fun row(folder: Long) = McpWire.objectValue((call(list, folder)["actions"] as List<*>).single())
+        val reviewed = row(other)
+        assertTrue(reviewed.containsKey("message_count"))
+        assertNull(reviewed["message_count"])
+        assertEquals("empty_trash", reviewed["operation"])
+        assertEquals("original_folder_unavailable", reviewed["disposition"])
+        assertFalse(McpJson.encode(reviewed).contains("private-fixture"))
+        val confirmation = reviewed.filterKeys { it == "held_id" || it == "expected_revision" }
+        assertTrue(row(replaced)["expected_revision"] != reviewed["expected_revision"])
+        assertEquals("changed", call(discard, replaced, confirmation)["status"])
+        for (reviewer in listOf("mcp/fixture-b/1/1", "mcp/fixture-a/2/1", "mcp/fixture-a/1/2")) {
+            assertEquals("changed", call(discard, other, confirmation, reviewer = reviewer)["status"])
+        }
+        assertThrows(IllegalStateException::class.java) { call(discard, other, confirmation, allow = false) }
+        assertEquals(listOf(raw, "{}"), pendingData())
+        localStore.database.execute(true) {
+            it.execSQL("UPDATE folders SET server_id = ? WHERE id = ?", arrayOf<Any>("old-name", replaced))
+        }
+        assertEquals("changed", call(discard, other, confirmation)["status"])
+        assertEquals(emptyList<Any>(), call(list, other)["actions"])
+        val current = row(replaced)
+        assertEquals("unreadable_mailbox", current["disposition"])
+        val selected = current.filterKeys { it == "held_id" || it == "expected_revision" }
+        assertEquals("removed", call(discard, replaced, selected)["status"])
+        assertEquals("already_absent", call(discard, replaced, selected)["status"])
+        assertEquals(listOf("{}"), pendingData())
+        verify(backends, never()).deleteAllMessages(any(), any())
+        assertNoTransport()
+    }
+
     @Test fun committedOfflineDeleteChecksRemoteGenerationBeforeTheFirstSync() = replayStagedDelete(remoteGeneration = 12L)
     @Test fun committedOfflineDeleteStillAppliesInTheOriginalGeneration() = replayStagedDelete(remoteGeneration = 11L)
 
@@ -2587,7 +2757,7 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
             val args = values + mapOf("account_id" to accountId.toString(), "folder_id" to folder.toString(),
                 "connection_token" to "a".repeat(64), "operation_id" to "fixture-held")
             val command = McpToolCodec.parse(name, McpJson.parseObject(McpJson.encode(args))) as MailCommand.Application
-            return tools.execute(checkNotNull(command.accountId), command.action as MailCommand.AppAction.Held) { write ->
+            return tools.execute(checkNotNull(command.accountId), command.action as MailCommand.AppAction.Held, "mcp/fixture-a/1/1") { write ->
                 check(allow) { "Review permission withdrawn" }
                 write()
             }

@@ -159,7 +159,15 @@ internal fun bindNativePreferenceEdges(holder: PreferenceViewHolder, first: Bool
     (container.getChildAt(0) as? ReverbPanelContent)?.bindEdges(first, last)
 }
 
-private class ReverbPreferenceContent(
+/** Keep the panel's one trailing gap outside the animated header and rows. */
+internal fun bindDisclosureHeaderEdges(holder: PreferenceViewHolder, first: Boolean, last: Boolean, joined: Boolean) {
+    val header = holder.findViewById(R.id.reverb_preference_content) as FrameLayout
+    (header.getChildAt(0) as? ReverbPreferenceContent)?.bindEdges(
+        first, last && !joined, appendGap = last, gapOwner = holder.itemView,
+    )
+}
+
+internal class ReverbPreferenceContent(
     context: Context,
     private val preferenceView: View,
     initial: ReverbUiEnvironment?,
@@ -172,6 +180,8 @@ private class ReverbPreferenceContent(
     private var currentKind: String? = null
     private var actionOnly = false
     private var edges = NativeGroupEdges(first = true, last = true)
+    private var appendGap = true
+    private var gapOwner: View? = null
     private var group: NativeGroupLayout? = null
     private var action: NativeSettingsRow? = null
     private var toggle: ReverbSettingsToggle? = null
@@ -210,12 +220,17 @@ private class ReverbPreferenceContent(
         paint(appearanceChanged = rebuild || changedAppearance, rebindDropdown = !rebuild)
     }
 
-    override fun bindEdges(first: Boolean, last: Boolean) {
+    fun isBoundTo(field: Preference) = preference === field
+
+    override fun bindEdges(first: Boolean, last: Boolean) = bindEdges(first, last, appendGap = last)
+
+    fun bindEdges(first: Boolean, last: Boolean, appendGap: Boolean, gapOwner: View? = null) {
         val next = NativeGroupEdges(first, last)
-        if (edges != next) {
-            edges = next
-            bindPanel()
-        }
+        if (edges == next && this.appendGap == appendGap && this.gapOwner === gapOwner) return
+        edges = next
+        this.appendGap = appendGap
+        this.gapOwner = gapOwner
+        bindPanel()
     }
 
     private fun dispatchPreferenceClick() {
@@ -254,7 +269,10 @@ private class ReverbPreferenceContent(
     private fun bindPanel() {
         val layout = ui.appearance.settingsSelectors.retentionSection
         val side = (layout.sideInsetDp * ui.textDensity.density).toInt()
-        setPaddingRelative(side, 0, side, if (edges.last) (layout.stackedGapDp * ui.textDensity.density).toInt() else 0)
+        val gap = if (appendGap) (layout.stackedGapDp * ui.textDensity.density).toInt() else 0
+        val outside = gapOwner
+        setPaddingRelative(side, 0, side, if (outside == null) gap else 0)
+        outside?.setPaddingRelative(outside.paddingStart, outside.paddingTop, outside.paddingEnd, gap)
         group?.let {
             it.setJoinedEdges(edges)
             it.setJoinedSeparatorColor(ui.colors.border)
@@ -356,6 +374,16 @@ private class ReverbPreferenceContent(
         if (dropdown != null && (!retainForNextDetach || dropdownOwner?.isExpanded != false)) retire()
         retainForNextDetach = false
         super.onDetachedFromWindow()
+    }
+
+    /** Release only this field's input and popup while its measured pixels finish a clipped exit. */
+    fun retireDropdownForExit() {
+        preference = null
+        dropdownOwner = null
+        dropdownContent = null
+        currentKind = null
+        dropdown?.close()
+        dropdown = null
     }
 
     fun unbind() {
