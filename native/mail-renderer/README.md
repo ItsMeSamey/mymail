@@ -6,7 +6,7 @@ Mail carries the Blitz mail fork at `5e402fab620d2d151d47bd22b4482f1163c18262`, 
 
 ## Android
 
-The normal Gradle app dependency runs `:app:generateMailRenderer`. It verifies and stages the qualified AAR for its matching source fingerprint. A source change or `-PmailRendererFromSource=true` builds the Java wrapper and the four Android native libraries. The result lives under `app/build/generated/mail-renderer`. To supply the exact qualified artifact from a shared cache, use `-PmailRendererAar=/path/to/blitz-android-host.aar`.
+The normal Gradle app dependency runs `:app:generateMailRenderer`. With no prebuilt AAR, it builds the Java wrapper and all four Android native libraries. When supplied with a prebuilt AAR, it verifies and stages the qualified artifact for the matching source fingerprint. A source change or `-PmailRendererFromSource=true` selects compilation. The result lives under `app/build/generated/mail-renderer`. To supply the exact qualified artifact from a shared cache, use `-PmailRendererAar=/path/to/blitz-android-host.aar`.
 
 Install JDK 21, Python 3.12+, patch, the Android SDK API 28 r6, NDK r27d, and the pinned Rust toolchain with rust-src. Gradle supplies jsoup 1.24.1. The source build uses the same release profile, rebuilt standard library, panic handling and 16 KiB linker alignment as the qualified build.
 
@@ -16,6 +16,12 @@ rustup toolchain install nightly-2026-11-25 --profile minimal --component rust-s
 ```
 
 Set `ANDROID_JAR` or `ANDROID_NDK_HOME` for nonstandard SDK locations. For offline builds, cache the Cargo dependencies, including the build-std dependencies, and set `MAIL_STYLO_CRATE` to the original Stylo crate or place it in Cargo's registry cache. Cargo reuses `CARGO_TARGET_DIR` (default `target/`), and Gradle tracks renderer inputs and output for incremental app builds.
+
+## Distribution resources
+
+`:app:generateMailRendererNotices` collects exact license and notice texts from the locked renderer crates, including Mail’s Stylo fork. `runtime-notices.json` pins the additional sources used by the Android Rust standard library, compiler builtins, shared-library startup and unwinder. Identical texts are grouped or referenced in the app’s existing `assets/legal` directory. When updating the Rust toolchain or NDK, compare the four target build graphs and refresh these pins.
+
+`:app:generateMailWidgetPreview` uses the original xxhdpi launcher artwork from the Thunderbird commit in `docs/FORK_PROVENANCE.md`. Run both tasks once online to populate `$GRADLE_USER_HOME/caches/mail-distribution-inputs`. Each cache filename is the input SHA-256. A preseeded copy supports `--offline`. The notice task also reads registry archives from the Cargo cache.
 
 ## Host library and wire tests
 
