@@ -1,6 +1,10 @@
 # Current verification increment
 
-## Installed checkpoint 3d783711
+## Installed checkpoint f1ae34cb
+
+CM installed the signed ARM64 build of `f1ae34cb` over `3d783711` using the enrolled certificate. The package retained UID 10842, its existing app-data ownership and checked OS grants. Personal Mail remained closed. The operator did not open private databases or count their rows during this update. The signed APK SHA-256 was `f168569bd2919ca5efab13bb9a1d42d4de6ea6e0127a203d372281363909272f`. The installation record is `accepted-build-delivery/integrated-f1ae34cb3082/cm-operator-closure.json`.
+
+## Earlier checkpoint 3d783711
 
 CM installed the signed ARM64 release from 3d783711 over 806e5425. The package retained UID 10842, the enrolled signing certificate and the checked package metadata and OS grants. The signed APK SHA-256 was f3246b051eb242b18d5bbfa4fa3b9c51b3c3b4c83b5840cee67deb8ab773d584. The fresh synthetic ART run 6e08269d94c1404fa7466457a392a179 (native-chain receipt 47f44c91) completed all five phases against the optimized candidate. The earlier c133 attempt has incomplete terminal evidence.
 
