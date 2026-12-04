@@ -260,7 +260,6 @@ abstract class CompressDeliveryApks : DefaultTask() {
 }
 
 apply(from = isolated.rootProject.projectDirectory.file("gradle/app-conventions.gradle").asFile)
-apply(from = isolated.rootProject.projectDirectory.file("third_party/native-ui/dependency.gradle").asFile)
 apply(from = isolated.rootProject.projectDirectory.file("native/android-runtime/package.gradle").asFile)
 apply(from = isolated.rootProject.projectDirectory.file("gradle/pii-safe/compiler.gradle").asFile)
 extra["emailBundleApk"] = com.android.build.api.artifact.SingleArtifact.APK_FROM_BUNDLE
@@ -636,8 +635,12 @@ dependencies {
     implementation(libs.commons.io)
     implementation(libs.fastadapter)
     implementation(libs.fastadapter.extensions.drag)
-    // Glide also consumes ExifInterface. Preserve its selected decoder when FileKit is debug-only.
-    constraints { implementation("androidx.exifinterface:exifinterface:1.4.2") }
+    constraints {
+        // Glide also consumes ExifInterface. Preserve its selected decoder when FileKit is debug-only.
+        implementation("androidx.exifinterface:exifinterface:1.4.2")
+        // Preserve AppCompat's Emoji2 runtime version across the Kotlin UI removal.
+        implementation("androidx.emoji2:emoji2:1.4.0")
+    }
     debugImplementation(libs.filekit.core)
     implementation(libs.glide)
     implementation(libs.jetbrains.annotations)

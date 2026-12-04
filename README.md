@@ -16,7 +16,7 @@ The application module is `:app`. Run this command to build an unsigned debug AP
 ./gradlew -PunsignedDebug=true :app:assembleFossDebug
 ```
 
-Mail builds from one Gradle project, `:app`. It packages the portable SmallThingz UI runtime from the pinned producer source alongside the transitional Kotlin AAR. Gradle generates the selected Android bindings and builds one aggregate JNI library per ABI. An existing clean checkout of the pinned producer can be supplied with `-PmailPortableUiSource=/path/to/native-ui-components`. A release build can also stage the four verified libraries with `-PmailNativeDistribution=/path/to/jniLibs`. [Source layout](docs/architecture/module-organization.md) · [Portable runtime build](native/android-runtime/README.md) · [Producer pin](native/android-runtime/source.json)
+Mail builds from one Gradle project, `:app`. Its UI build inputs come from the pinned `SmallThingz/native-ui` and `SmallThingz/native-ui-components` sources. App code that still imports the former Kotlin UI requires migration before an APK can be built. Gradle generates the selected Android bindings and builds one aggregate JNI library per ABI. An existing clean checkout of the pinned producer can be supplied with `-PmailPortableUiSource=/path/to/native-ui-components`. A release build can also stage the four verified libraries with `-PmailNativeDistribution=/path/to/jniLibs`. [Source layout](docs/architecture/module-organization.md) · [Portable runtime build](native/android-runtime/README.md) · [Producer pin](native/android-runtime/source.json)
 
 The portable UI handles presentation for the Home account and folder chooser, Storage overview, primary Inbox rows, composer and new-mail notifications. Those routes use feature mask `31`. The separate portable reader presentation bit `32` is disabled. In the Inbox, Android Views handle input, styled text and resources.
 
@@ -44,7 +44,6 @@ The renderer source and Android rebuild instructions are in
 ## Development references
 
 - [Agent and project instructions](AGENTS.md)
-- [Transitional Kotlin UI AAR](third_party/native-ui/README.md)
 - [MCP interface](docs/MCP.md)
 - [Requirements and evidence](docs/requirements.md)
 - [Build and installation receipts](docs/verification/latest-increment.md)

@@ -15,10 +15,9 @@ Carry forward the open requests, superseded instructions and evidence boundaries
 - The latest architecture request covers all UI and non-UI logic in portable
   native code, with thin OS adapters. It supersedes the earlier Kotlin-only
   destination. Build new UI from `SmallThingz/native-ui` and
-  `SmallThingz/native-ui-components`. The existing `SmallThingz/kotlin-ui`
-  AAR and Android Views provide a migration reference. Preserve its existing pin
-  and leave its sources and artifacts untouched. Each migrated route must run
-  independently of that AAR. Verify behavior, accessibility,
+  `SmallThingz/native-ui-components`. Keep `SmallThingz/kotlin-ui` out of the app dependency
+  graph. Use historical snapshots for migration comparisons and leave that
+  repository untouched. Verify behavior, accessibility,
   visual parity and measured performance before switching a route. Keep Compose out.
 - Preserve the mail engine, offline data, account settings, backup and compatible
   import/export. Keep authentication, synchronization and message rendering functional.
