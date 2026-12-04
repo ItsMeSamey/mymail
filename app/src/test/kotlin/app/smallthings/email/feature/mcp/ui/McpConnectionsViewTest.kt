@@ -38,7 +38,8 @@ import org.robolectric.shadows.ShadowChoreographer
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.components.NativeSettingsRow
 import org.smallthingz.ui.SettingsToggleRow
-import smallthingz.ui.text.view.ParagraphView
+import app.smallthings.email.core.ui.nativeui.MailParagraph
+import org.smallthingz.ui.NativeSettingsLabel
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class, qualifiers = "w360dp-h640dp")
@@ -167,11 +168,11 @@ class McpConnectionsViewTest {
         val choice = McpUiAvailableBroker("hint", McpUiBroker("New app", "example.test.available"), Long.MAX_VALUE)
         snapshots.value = snapshots.value.copy(availableBrokers = listOf(choice))
         rebind()
-        assertTrue(list.descendants.filterIsInstance<ParagraphView>().any {
-            it.isShown && it.getText().toString() == host.getString(R.string.mcp_available_apps)
+        assertTrue(list.descendants.filterIsInstance<NativeSettingsLabel>().any {
+            it.isShown && it.text.toString() == host.getString(R.string.mcp_available_apps)
         })
-        assertFalse(list.descendants.filterIsInstance<ParagraphView>().any {
-            it.isShown && it.getText().toString() == host.getString(R.string.mcp_requests)
+        assertFalse(list.descendants.filterIsInstance<NativeSettingsLabel>().any {
+            it.isShown && it.text.toString() == host.getString(R.string.mcp_requests)
         })
         activate(rows(choice.broker.label).single())
         assertEquals(listOf(choice), selectedApps)
@@ -214,7 +215,7 @@ class McpConnectionsViewTest {
         assertEquals(second.id, form.id)
         McpConnectionFormView(host, environment, form, vm).use { detail ->
             detail.bind(form, snapshots.value, vm.state.value, environment)
-            assertTrue(detail.descendants.filterIsInstance<ParagraphView>().any { secondRef in it.getText().toString() })
+            assertTrue(detail.descendants.filterIsInstance<MailParagraph>().any { secondRef in it.text.toString() })
         }
         vm.home()
         val other = second.copy(id = "other-package", broker = second.broker.copy(packageName = "example.test.other"))
@@ -270,7 +271,7 @@ class McpConnectionsViewTest {
         assertEquals(active.id, form.id)
         McpConnectionFormView(host, environment, form, vm).use { detail ->
             detail.bind(form, snapshots.value, vm.state.value, environment)
-            assertTrue(detail.descendants.filterIsInstance<ParagraphView>().any { activeRef in it.getText().toString() })
+            assertTrue(detail.descendants.filterIsInstance<MailParagraph>().any { activeRef in it.text.toString() })
             mount(detail)
             val button = detail.descendants.filterIsInstance<NativeMaterialButtonView>().single {
                 it.label.getText().toString() == host.getString(R.string.mcp_revoke) && it.isShown

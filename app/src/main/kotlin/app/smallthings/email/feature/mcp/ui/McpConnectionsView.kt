@@ -172,8 +172,8 @@ internal class McpConnectionsView(
                     }
                 }.also { connectionGroup.addMcpRow(it.view) }
             }
-            row.title.setText(broker.broker.label)
-            row.detail?.setText(broker.broker.packageName)
+            row.title.setPlainText(broker.broker.label)
+            row.detail?.setPlainText(broker.broker.packageName)
             style.bind(row, true, showConnections && broker.id !in state.busy)
             place(row.view)
             sessions[broker.id].orEmpty().forEach { place(connectionRows.getValue(it.id), nested = true) }

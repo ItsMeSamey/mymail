@@ -21,7 +21,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.SQLiteMode
-import smallthingz.ui.text.view.ParagraphView
+import org.smallthingz.ui.NativeSettingsLabel
 
 /** Real AndroidX binding owns itemView.id; renderer containers must survive as descendants. */
 @RunWith(RobolectricTestRunner::class)
@@ -41,15 +41,15 @@ class ReverbPreferenceHolderContractTest {
         val host = requireHost(holder, R.id.reverb_preference_content)
         assertEquals(1, host.childCount)
         val content = host.getChildAt(0) as ViewGroup
-        val label = content.getChildAt(0) as ParagraphView
-        assertEquals("Display category", label.getText().toString())
+        val label = content.getChildAt(0) as NativeSettingsLabel
+        assertEquals("Display category", label.text.toString())
 
         val rootId = View.generateViewId()
         preference.setViewId(rootId)
         preference.title = "Updated category"
         preference.onBindViewHolder(holder)
         assertEquals(rootId, holder.itemView.id)
-        assertEquals("Updated category", label.getText().toString())
+        assertEquals("Updated category", label.text.toString())
         assertEquals(1, requireHost(holder, R.id.reverb_preference_content).childCount)
     }
 

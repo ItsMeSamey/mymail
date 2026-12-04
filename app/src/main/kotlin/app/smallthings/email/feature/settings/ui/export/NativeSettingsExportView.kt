@@ -22,8 +22,9 @@ import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeMaterialButtonView
 import org.smallthingz.ui.SettingsSwitchMark
 import org.smallthingz.ui.SettingsToggleRow
-import smallthingz.ui.text.NativeTypographyRole
-import smallthingz.ui.text.view.ParagraphView
+import app.smallthings.email.core.ui.nativeui.MailParagraphRole
+import app.smallthings.email.core.ui.nativeui.mailParagraphColors
+import app.smallthings.email.core.ui.nativeui.MailParagraph
 
 /** Presentation only: compatible export, document ownership and selection stay with the view model. */
 internal class NativeSettingsExportView(
@@ -31,6 +32,7 @@ internal class NativeSettingsExportView(
     private val dispatch: (SettingsExportContract.Event) -> Unit,
 ) : LinearLayout(context), AutoCloseable {
     private var ui = context.reverbUiEnvironment()
+    private var paragraphColors = context.mailParagraphColors()
     private val appearance = ui.appearance
     private val backdrop = appearance.backdrops.attachPage(this, ui.colors)
     private var closed = false
@@ -44,7 +46,7 @@ internal class NativeSettingsExportView(
         clipToPadding = false
         setPaddingRelative(dp(16), dp(16), dp(16), dp(16))
     }
-    private val status = paragraph(NativeTypographyRole.BODY_MEDIUM).apply {
+    private val status = paragraph(MailParagraphRole.BODY_MEDIUM).apply {
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
     private val feedbackRecipe = appearance.groupSurfaces.feedback
@@ -84,7 +86,7 @@ internal class NativeSettingsExportView(
         items.submitList(state.settingsList) {
             if (!closed && (enabledChanged || countChanged)) items.notifyItemRangeChanged(0, items.itemCount)
         }
-        status.setText(when (state.statusText) {
+        status.setPlainText(when (state.statusText) {
             StatusText.EXPORT_SUCCESS -> context.getString(R.string.settings_export_success_generic)
             StatusText.PROGRESS -> context.getString(R.string.settings_export_progress_text)
             StatusText.EXPORT_FAILURE -> context.getString(R.string.settings_export_failure)
@@ -103,8 +105,8 @@ internal class NativeSettingsExportView(
     fun bindAppearance() {
         if (closed) return
         ui = context.reverbUiEnvironment()
+        paragraphColors = context.mailParagraphColors()
         ui.appearance.backdrops.bindPage(backdrop, ui.colors)
-        status.setTypography(appearance.typography[NativeTypographyRole.BODY_MEDIUM], ui.textDensity, ui.fontResolver)
         val tone = when (state.statusText) {
             StatusText.EXPORT_SUCCESS -> NativeFeedbackTone.SUCCESS
             StatusText.EXPORT_FAILURE -> NativeFeedbackTone.ERROR
@@ -130,8 +132,8 @@ internal class NativeSettingsExportView(
         bindAppearance()
     }
 
-    private fun paragraph(role: NativeTypographyRole) = ParagraphView(
-        context, appearance.typography[role], ui.textDensity, ui.fontResolver, ui.colors.settingsControls.content,
+    private fun paragraph(role: MailParagraphRole) = MailParagraph(
+        context, role, paragraphColors.onSurface,
     )
 
     private fun button(label: Int, action: () -> Unit) = NativeMaterialButtonView(
@@ -166,8 +168,8 @@ internal class NativeSettingsExportView(
     private inner class ExportHolder(context: Context, account: Boolean) :
         RecyclerView.ViewHolder(FrameLayout(context)), AutoCloseable {
         private var bound: SettingsListItem? = null
-        private val title = paragraph(NativeTypographyRole.BODY_LARGE)
-        private val detail = if (account) paragraph(NativeTypographyRole.BODY_MEDIUM) else null
+        private val title = paragraph(MailParagraphRole.BODY_LARGE)
+        private val detail = if (account) paragraph(MailParagraphRole.BODY_MEDIUM) else null
         private val row = SettingsToggleRow(
             context, title, detail, SettingsSwitchMark(context, darkTheme = ui.darkTheme),
             onChanged = { checked ->
@@ -191,11 +193,11 @@ internal class NativeSettingsExportView(
         fun bind(setting: SettingsListItem, first: Boolean, last: Boolean) {
             row.bindInputOwner(setting.stableId)
             bound = setting
-            title.setText(when (setting) {
+            title.setPlainText(when (setting) {
                 is SettingsListItem.GeneralSettings -> itemView.context.getString(R.string.general_settings_title)
                 is SettingsListItem.Account -> setting.displayName
             })
-            detail?.setText((setting as? SettingsListItem.Account)?.email.orEmpty())
+            detail?.setPlainText((setting as? SettingsListItem.Account)?.email.orEmpty())
             row.contentDescription = listOfNotNull(title.getText(), detail?.getText())
                 .filter { it.isNotBlank() }.joinToString("\n")
             group.setJoinedEdges(NativeGroupEdges(first, last))
@@ -204,10 +206,8 @@ internal class NativeSettingsExportView(
 
         fun bindAppearance() {
             recipe.bind(group, ui.colors)
-            title.setTypography(appearance.typography[NativeTypographyRole.BODY_LARGE], ui.textDensity, ui.fontResolver)
-            title.animateTextColor(ui.colors.settingsControls.content)
-            detail?.setTypography(appearance.typography[NativeTypographyRole.BODY_MEDIUM], ui.textDensity, ui.fontResolver)
-            detail?.animateTextColor(ui.colors.settingsControls.muted)
+            title.animateTextColor(paragraphColors.onSurface)
+            detail?.animateTextColor(paragraphColors.onSurfaceVariant)
             bound?.let {
                 row.bindToggle(it.selected, state.isSettingsListEnabled, ui.darkTheme, ui.textDensity.density)
             }

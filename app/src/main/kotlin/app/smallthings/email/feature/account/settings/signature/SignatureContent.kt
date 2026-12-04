@@ -23,8 +23,9 @@ import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeMaterialButtonView
 import org.smallthingz.ui.SettingsSwitchMark
 import org.smallthingz.ui.SettingsToggleRow
-import smallthingz.ui.text.NativeTypographyRole
-import smallthingz.ui.text.view.ParagraphView
+import app.smallthings.email.core.ui.nativeui.MailParagraphRole
+import app.smallthings.email.core.ui.nativeui.mailParagraphColors
+import app.smallthings.email.core.ui.nativeui.MailParagraph
 
 /** Retained editors keep the keyboard, selection and preview alive across state updates. */
 internal class SignatureContent(
@@ -32,8 +33,9 @@ internal class SignatureContent(
     private val onEvent: (Event) -> Unit,
 ) : LinearLayout(context), AutoCloseable {
     private var ui = context.reverbUiEnvironment()
+    private var paragraphColors = context.mailParagraphColors()
     private val appearance = ui.appearance
-    private val labels = mutableListOf<Pair<ParagraphView, NativeTypographyRole>>()
+    private val labels = mutableListOf<Pair<MailParagraph, MailParagraphRole>>()
     private var currentState: AccountSetupCompositionContract.State? = null
     private val handler = Handler(Looper.getMainLooper())
     private var binding = false
@@ -157,14 +159,14 @@ internal class SignatureContent(
         }.also { handler.postDelayed(it, LegacyIdentitySignatureWebViewConfigurator.PREVIEW_DEBOUNCE.inWholeMilliseconds) }
     }
 
-    private fun label(resource: Int, role: NativeTypographyRole = NativeTypographyRole.BODY_LARGE) =
-        ParagraphView(context, appearance.typography[role], ui.textDensity, ui.fontResolver, ui.colors.settingsControls.content).also {
-            it.setText(context.getString(resource))
+    private fun label(resource: Int, role: MailParagraphRole = MailParagraphRole.BODY_LARGE) =
+        MailParagraph(context, role, paragraphColors.onSurface).also {
+            it.setPlainText(context.getString(resource))
             labels += it to role
         }
 
     private fun toggle(title: Int, detail: Int? = null, changed: (Boolean) -> Unit) =
-        SettingsToggleRow(context, label(title), detail?.let { label(it, NativeTypographyRole.BODY_MEDIUM) },
+        SettingsToggleRow(context, label(title), detail?.let { label(it, MailParagraphRole.BODY_MEDIUM) },
             SettingsSwitchMark(context, darkTheme = ui.darkTheme), onChanged = {
                 if (!binding && !closed) changed(it)
             })
@@ -176,9 +178,9 @@ internal class SignatureContent(
     fun bindAppearance() {
         if (closed) return
         ui = context.reverbUiEnvironment()
+        paragraphColors = context.mailParagraphColors()
         for ((text, role) in labels) {
-            text.setTypography(appearance.typography[role], ui.textDensity, ui.fontResolver)
-            text.setTextColor(if (role == NativeTypographyRole.BODY_MEDIUM) ui.colors.settingsControls.muted else ui.colors.settingsControls.content)
+            text.setTextColor(if (role == MailParagraphRole.BODY_MEDIUM) paragraphColors.onSurfaceVariant else paragraphColors.onSurface)
         }
         appearance.groupSurfaces.settingsGroup.bind(signatureGroup, ui.colors)
         appearance.groupSurfaces.settingsGroup.bind(htmlGroup, ui.colors)

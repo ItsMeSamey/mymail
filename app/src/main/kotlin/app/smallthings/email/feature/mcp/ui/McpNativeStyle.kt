@@ -16,8 +16,11 @@ import smallthingz.ui.components.NativeMaterialButtonView
 import org.smallthingz.ui.SettingsSwitchMark
 import smallthingz.ui.components.NativeSettingsRow
 import org.smallthingz.ui.SettingsToggleRow
-import smallthingz.ui.text.NativeTypographyRole
-import smallthingz.ui.text.view.ParagraphView
+import android.widget.TextView
+import app.smallthings.email.core.ui.nativeui.MailParagraph
+import app.smallthings.email.core.ui.nativeui.MailParagraphRole
+import app.smallthings.email.core.ui.nativeui.mailParagraphColors
+import org.smallthingz.ui.NativeSettingsLabel
 import kotlin.math.roundToInt
 import java.util.IdentityHashMap
 
@@ -28,25 +31,30 @@ internal class McpNativeStyle(
 ) : AutoCloseable {
     var environment = environment
         private set
+    private var paragraphColors = context.mailParagraphColors()
     private val bindings = IdentityHashMap<android.view.View, (ReverbUiEnvironment) -> Unit>()
     private val controls = mutableListOf<AutoCloseable>()
     private var closed = false
 
     fun dp(value: Int) = (value * environment.textDensity.density).roundToInt()
 
-    fun text(value: String, secondary: Boolean = false, heading: Boolean = false): ParagraphView {
-        val initial = environment
-        fun style(env: ReverbUiEnvironment) =
-            if (heading) env.appearance.settingsSelectors.sectionTitle
-            else env.appearance.typography[NativeTypographyRole.BODY_MEDIUM]
-        fun ink(env: ReverbUiEnvironment) = if (secondary) env.colors.onSurfaceVariant else env.colors.onSurface
-        return ParagraphView(context, style(initial), initial.textDensity, initial.fontResolver, ink(initial)).also { view ->
-            view.setText(value)
-            if (heading) ViewCompat.setAccessibilityHeading(view, true)
-            bindings[view] = { env ->
-                view.setTypography(style(env), env.textDensity, env.fontResolver)
-                view.animateTextColor(ink(env))
+    fun text(value: String, secondary: Boolean = false, heading: Boolean = false): TextView {
+        if (heading) {
+            return NativeSettingsLabel(context, NativeSettingsLabel.Role.SECTION_TITLE,
+                androidx.appcompat.R.attr.isLightTheme).also { title ->
+                title.setLabel(value)
+                ViewCompat.setAccessibilityHeading(title, true)
+                bindings[title] = { title.refreshAppearance() }
             }
+        }
+        return body(value, secondary)
+    }
+
+    fun body(value: String, secondary: Boolean = false): MailParagraph {
+        fun ink() = if (secondary) paragraphColors.onSurfaceVariant else paragraphColors.onSurface
+        return MailParagraph(context, MailParagraphRole.BODY_MEDIUM, ink()).also { label ->
+            label.setPlainText(value)
+            bindings[label] = { label.animateTextColor(ink()) }
         }
     }
 
@@ -64,8 +72,8 @@ internal class McpNativeStyle(
         }
 
     fun toggle(title: String, detail: String?, onChange: (Boolean) -> Unit): McpToggle {
-        val titleView = text(title)
-        val detailView = detail?.let { text(it, secondary = true) }
+        val titleView = body(title)
+        val detailView = detail?.let { body(it, secondary = true) }
         val switch = SettingsSwitchMark(context, darkTheme = environment.darkTheme)
         lateinit var row: SettingsToggleRow
         row = SettingsToggleRow(context, titleView, detailView, switch, onChanged = { checked ->
@@ -102,6 +110,7 @@ internal class McpNativeStyle(
     fun bind(next: ReverbUiEnvironment) {
         if (closed || environment === next) return
         environment = next
+        paragraphColors = context.mailParagraphColors()
         bindings.values.toList().forEach { it(next) }
     }
 
@@ -159,8 +168,8 @@ internal class McpNativeStyle(
 
 internal class McpToggle(
     val view: SettingsToggleRow,
-    val title: ParagraphView,
-    val detail: ParagraphView?,
+    val title: MailParagraph,
+    val detail: MailParagraph?,
     var checked: Boolean = false,
     var enabled: Boolean = true,
 )

@@ -21,8 +21,9 @@ import smallthingz.ui.components.NativeMaterialButtonView
 import org.smallthingz.ui.SettingsSwitchMark
 import smallthingz.ui.components.NativeSettingsRow
 import org.smallthingz.ui.SettingsToggleRow
-import smallthingz.ui.text.NativeTypographyRole
-import smallthingz.ui.text.view.ParagraphView
+import app.smallthings.email.core.ui.nativeui.MailParagraphRole
+import app.smallthings.email.core.ui.nativeui.mailParagraphColors
+import app.smallthings.email.core.ui.nativeui.MailParagraph
 import app.smallthings.email.android.R as BaseR
 
 /** Retained presentation; the existing view model remains authoritative for import and activation. */
@@ -34,6 +35,7 @@ internal class NativeSettingsImportView(
     private val selectItem: (Int) -> Unit,
 ) : LinearLayout(context), AutoCloseable {
     private var ui = context.reverbUiEnvironment()
+    private var paragraphColors = context.mailParagraphColors()
     private val appearance = ui.appearance
     private val backdrop = appearance.backdrops.attachPage(this, ui.colors)
     private val retainedHolders = mutableListOf<ItemHolder>()
@@ -50,7 +52,7 @@ internal class NativeSettingsImportView(
     private val finishTarget = NativeButtonTouchTarget(finish)
     private val loading = progress().apply { id = R.id.settings_import_loading_progress_bar }
     private val importing = progress().apply { id = R.id.settings_import_import_progress_bar }
-    private val status = paragraph("", NativeTypographyRole.BODY_MEDIUM).apply {
+    private val status = paragraph("", MailParagraphRole.BODY_MEDIUM).apply {
         id = R.id.settings_import_status_text
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
@@ -127,7 +129,7 @@ internal class NativeSettingsImportView(
             else -> NativeFeedbackTone.INFO
         }
         status.animateTextColor(feedbackRecipe.bind(feedback, ui.colors, tone))
-        status.setText(message?.let(context::getString).orEmpty())
+        status.setPlainText(message?.let(context::getString).orEmpty())
         // Keep footer actions anchored when there are no selection rows yet.
         list.visibility = if (model.isSettingsListVisible) VISIBLE else INVISIBLE
         list.isEnabled = model.isSettingsListEnabled
@@ -140,8 +142,8 @@ internal class NativeSettingsImportView(
     fun rebindAppearance() {
         if (retired) return
         ui = context.reverbUiEnvironment()
+        paragraphColors = context.mailParagraphColors()
         ui.appearance.backdrops.bindPage(backdrop, ui.colors)
-        status.setTypography(appearance.typography[NativeTypographyRole.BODY_MEDIUM], ui.textDensity, ui.fontResolver)
         loading.setColor(context.nativeProgressInk())
         importing.setColor(context.nativeProgressInk())
         listOf(pick, apply, finish).forEach { it.bindTypography(ui.textDensity, ui.fontResolver) }
@@ -177,9 +179,9 @@ internal class NativeSettingsImportView(
 
     private fun progress() = context.mailCircularProgress()
 
-    private fun paragraph(text: String, role: NativeTypographyRole) = ParagraphView(
-        context, appearance.typography[role], ui.textDensity, ui.fontResolver, ui.colors.onSurface,
-    ).apply { setText(text) }
+    private fun paragraph(text: String, role: MailParagraphRole) = MailParagraph(
+        context, role, paragraphColors.onSurface,
+    ).apply { setPlainText(text) }
 
     private inner class ItemsAdapter : RecyclerView.Adapter<ItemHolder>() {
         init { setHasStableIds(true) }
@@ -196,7 +198,7 @@ internal class NativeSettingsImportView(
 
     private inner class ItemHolder : RecyclerView.ViewHolder(appearance.groupSurfaces.settingsGroup.create(context)), AutoCloseable {
         private val group = itemView as NativeGroupLayout
-        private val label = paragraph("", NativeTypographyRole.BODY_LARGE)
+        private val label = paragraph("", MailParagraphRole.BODY_LARGE)
         private val toggle = SettingsToggleRow(context, label, null,
             SettingsSwitchMark(context, darkTheme = ui.darkTheme), onChanged = {
                 activate()
@@ -221,9 +223,8 @@ internal class NativeSettingsImportView(
             }
             appearance.groupSurfaces.settingsGroup.bind(group, ui.colors)
             group.setJoinedEdges(edges)
-            label.setText(title)
-            label.setTypography(appearance.typography[NativeTypographyRole.BODY_LARGE], ui.textDensity, ui.fontResolver)
-            label.animateTextColor(ui.colors.settingsControls.content)
+            label.setPlainText(title)
+            label.animateTextColor(paragraphColors.onSurface)
             val selecting = item.importStatus == ImportStatus.NOT_AVAILABLE
             toggle.isVisible = selecting
             toggle.bindToggle(item.selected, item.enabled && listEnabled, ui.darkTheme, ui.textDensity.density)

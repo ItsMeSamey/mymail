@@ -10,7 +10,7 @@ import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceViewHolder
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.settings.SettingsRowAppearance
-import smallthingz.ui.text.view.ParagraphView
+import org.smallthingz.ui.NativeSettingsLabel
 
 class ReverbPreferenceCategory @JvmOverloads constructor(
     context: Context, attrs: AttributeSet? = null,
@@ -36,20 +36,19 @@ class ReverbPreferenceCategory @JvmOverloads constructor(
 
 internal class ReverbSectionTitle(context: Context, title: String) : FrameLayout(context) {
     private val appearance = SettingsRowAppearance(context)
-    private val label = appearance.ui.let { ui ->
-        ParagraphView(context, ui.appearance.settingsSelectors.sectionTitle, ui.textDensity, ui.fontResolver, ui.colors.ink)
-    }
+    private val label = NativeSettingsLabel(context, NativeSettingsLabel.Role.SECTION_TITLE,
+        androidx.appcompat.R.attr.isLightTheme)
     private var refreshOnAttach = false
 
     init {
         addView(label, LayoutParams(-1, -2))
         ViewCompat.setAccessibilityHeading(label, true)
-        label.setText(title)
+        label.setLabel(title)
         bindAppearance()
     }
 
     fun bind(value: String) {
-        label.setText(value)
+        label.setLabel(value)
         refreshAppearance()
     }
 
@@ -78,8 +77,7 @@ internal class ReverbSectionTitle(context: Context, title: String) : FrameLayout
     private fun bindAppearance() {
         val ui = appearance.ui
         val layout = ui.appearance.settingsSelectors
-        label.setTypography(layout.sectionTitle, ui.textDensity, ui.fontResolver)
-        label.animateTextColor(ui.colors.ink)
+        label.refreshAppearance()
         val side = (layout.recordingSection.sideInsetDp * ui.textDensity.density).toInt()
         setPaddingRelative(side, (layout.recordingSection.titleTopInsetDp * ui.textDensity.density).toInt(),
             side, (layout.retentionSection.stackedGapDp * ui.textDensity.density).toInt())

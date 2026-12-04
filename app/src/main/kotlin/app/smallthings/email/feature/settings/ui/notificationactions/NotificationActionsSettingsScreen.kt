@@ -21,8 +21,9 @@ import app.smallthings.email.android.R
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import smallthingz.ui.components.NativeForeground
 import smallthingz.ui.controls.ControlStyle
-import smallthingz.ui.text.NativeTypographyRole
-import smallthingz.ui.text.view.ParagraphView
+import app.smallthings.email.core.ui.nativeui.MailParagraphRole
+import app.smallthings.email.core.ui.nativeui.mailParagraphColors
+import app.smallthings.email.core.ui.nativeui.MailParagraph
 import kotlin.math.roundToInt
 
 internal fun NotificationActionsSettingsScreen(
@@ -41,6 +42,7 @@ private class NotificationActionsSettingsView(
     onStateChange: (List<MessageNotificationAction>, Int) -> Unit,
 ) : LinearLayout(context) {
     private val ui = context.reverbUiEnvironment()
+    private val paragraphColors = context.mailParagraphColors()
     private val palette = ui.colors.settingsControls
     private val style = ControlStyle(context, palette)
     private val spacing = ui.appearance.settingsSelectors.retentionSection
@@ -56,9 +58,9 @@ private class NotificationActionsSettingsView(
     init {
         orientation = VERTICAL
         background = ui.appearance.backdrops.pageBackground(ui.colors)
-        addView(paragraph(NativeTypographyRole.BODY_MEDIUM).apply {
-            setText(description)
-            setTextColor(palette.muted)
+        addView(paragraph(MailParagraphRole.BODY_MEDIUM).apply {
+            setPlainText(description)
+            setTextColor(paragraphColors.onSurfaceVariant)
             setPaddingRelative(side, gap, side, 0)
         }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         list.id = android.R.id.list
@@ -148,8 +150,8 @@ private class NotificationActionsSettingsView(
 
     private fun dp(value: Int): Int = (resources.displayMetrics.density * value).roundToInt()
 
-    private fun paragraph(role: NativeTypographyRole) =
-        ParagraphView(context, ui.appearance.typography[role], ui.textDensity, ui.fontResolver, palette.content)
+    private fun paragraph(role: MailParagraphRole) =
+        MailParagraph(context, role, paragraphColors.onSurface)
 
     private inner class ActionsAdapter : RecyclerView.Adapter<ActionHolder>() {
         private var displayed = controller.items.toList()
@@ -194,7 +196,7 @@ private class NotificationActionsSettingsView(
         private val row = itemView as LinearLayout
         private var key: String? = null
         private val icon = ImageView(context)
-        private val title = paragraph(NativeTypographyRole.BODY_LARGE)
+        private val title = paragraph(MailParagraphRole.BODY_LARGE)
         private val up = arrowButton(true)
         private val down = arrowButton(false)
 
@@ -205,9 +207,9 @@ private class NotificationActionsSettingsView(
             if (cutoff) {
                 row.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 row.setPaddingRelative(0, gap, 0, gap)
-                row.addView(paragraph(NativeTypographyRole.BODY_SMALL).apply {
-                    setText(context.getString(R.string.notification_actions_hidden_state))
-                    setTextColor(palette.muted)
+                row.addView(paragraph(MailParagraphRole.BODY_SMALL).apply {
+                    setPlainText(context.getString(R.string.notification_actions_hidden_state))
+                    setTextColor(paragraphColors.onSurfaceVariant)
                 }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
                 row.addView(View(context).apply {
                     setBackgroundColor(ui.colors.border)
@@ -258,8 +260,8 @@ private class NotificationActionsSettingsView(
             val dimmed = position > controller.cutoffIndex
             if (item !is NotificationListItem.Action) return
             val label = context.getString(item.action.labelRes)
-            val ink = if (dimmed) palette.muted else palette.content
-            title.setText(label)
+            val ink = if (dimmed) paragraphColors.onSurfaceVariant else paragraphColors.onSurface
+            title.setPlainText(label)
             title.setTextColor(ink)
             icon.setImageResource(item.action.iconRes)
             icon.setColorFilter(ink)
