@@ -15,6 +15,7 @@ import app.smallthings.email.legacy.controller.IncomingMailboxScope
 import app.smallthings.email.legacy.ui.messageview.ReaderColorChoices
 import android.app.SearchManager
 import android.content.Context
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import android.content.res.Configuration
 import android.content.res.ColorStateList
 import android.widget.ImageView
@@ -520,7 +521,7 @@ open class LegacyMessageListFragment :
 
     private fun bindNativeHomePalette(view: View) {
         val ui = view.context.reverbUiEnvironment()
-        if (::adapter.isInitialized) adapter.bindWindowPalette(view.context, ui.colors)
+        if (::adapter.isInitialized) adapter.bindWindowPalette(view.context, view.context.nativeSemanticPalette())
         val retained = nativeHomeBackdrop
         if (retained == null) {
             nativeHomeBackdrop = ui.appearance.backdrops.attachPage(view, ui.colors)

@@ -13,13 +13,19 @@ import android.text.Layout
 import android.text.SpannableString
 import android.text.SpannableStringBuilder
 import android.text.Spanned
+import android.text.SpannedString
 import android.text.TextUtils
 import android.text.style.AbsoluteSizeSpan
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
 import android.os.SystemClock
-import smallthingz.ui.unit.Density
-import smallthingz.ui.unit.sp
+import android.util.TypedValue
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
+import app.smallthings.email.legacy.ui.ContactAvatarClip
+import org.smallthingz.ui.NativeRichTextView
+import org.smallthingz.ui.NativeSurfaceMaterial
+import org.smallthingz.ui.NativeWindowBackdrop
+import kotlin.math.ceil
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Gravity
@@ -34,18 +40,13 @@ import com.bumptech.glide.request.target.DrawableImageViewTarget
 import com.bumptech.glide.request.target.Target
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import app.smallthings.email.android.R
-import app.smallthings.email.core.ui.theme.api.nativeColorScheme
-import smallthingz.ui.components.NativeColorScheme
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
+import org.smallthingz.ui.NativeSemanticPalette
 import app.smallthings.email.feature.mail.message.list.preferences.MessageListPreferences
 import app.smallthings.email.feature.mail.message.list.ui.component.config.MessageItemAccountIndicator
 import app.smallthings.email.feature.mail.message.list.ui.state.Avatar
 import app.smallthings.email.feature.mail.message.list.ui.state.MessageItemUi
 import org.smallthingz.ui.NativeInboxRow as Row
-import smallthingz.ui.components.NativeForeground
-import smallthingz.ui.components.NativeRoundedClipLayout
-import smallthingz.ui.components.NativeText
-import smallthingz.ui.components.NativeTextStyle
-import smallthingz.ui.controls.ControlPalette
 import kotlin.math.roundToInt
 
 /** Native controls retaining the classic two-line compact mail-row contract. */
@@ -59,8 +60,8 @@ class NativeMessageItemView internal constructor(
     onAvatarClick: () -> Unit,
     onFavouriteChange: (Boolean) -> Unit,
     firstLineContentDescription: CharSequence? = null,
-    private val resolveColors: (Context) -> NativeColorScheme = Context::nativeColorScheme,
-    initialColors: NativeColorScheme,
+    private val resolveColors: (Context) -> NativeSemanticPalette = { it.nativeSemanticPalette() },
+    initialColors: NativeSemanticPalette,
     initialPlan: Long,
     private val projection: Row?,
 ) : FrameLayout(context) {
@@ -74,7 +75,7 @@ class NativeMessageItemView internal constructor(
         onAvatarClick: () -> Unit,
         onFavouriteChange: (Boolean) -> Unit,
         firstLineContentDescription: CharSequence? = null,
-        resolveColors: (Context) -> NativeColorScheme = Context::nativeColorScheme,
+        resolveColors: (Context) -> NativeSemanticPalette = { it.nativeSemanticPalette() },
     ) : this(
         context, state, preferences, accountIndicator, onClick, onLongClick, onAvatarClick,
         onFavouriteChange, firstLineContentDescription, resolveColors, resolveColors(context), Row.UNAVAILABLE, null,
@@ -127,8 +128,8 @@ class NativeMessageItemView internal constructor(
     }
     private var foregroundColor = ink(false)
     private var previewColor = ink(true)
-    private var palette = colors.pageControls.copy(content = foregroundColor, muted = previewColor)
-    private val rowSurface = NativeForeground.foregroundBackground(palette, rowFill())
+    private var dark = context.nativeThemeIsDark()
+    private val rowSurface = NativeWindowBackdrop.foreground(rowFill(), dark)
 
     private var hasBoundContent = true
     private var boundAccountIndicator = accountIndicator
@@ -150,7 +151,7 @@ class NativeMessageItemView internal constructor(
         isFocusable = true
         minimumHeight = dp(48)
         background = RippleDrawable(
-            ColorStateList.valueOf((palette.accent and 0x00ffffff) or 0x22000000),
+            ColorStateList.valueOf((colors.primary and 0x00ffffff) or 0x22000000),
             rowSurface,
             GradientDrawable().apply { setColor(Color.WHITE) },
         )
@@ -195,9 +196,8 @@ class NativeMessageItemView internal constructor(
             id = R.id.message_list_first_line
             contentDescription = firstLineContentDescription
         }, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
-        header.addView(label(state.threadCount.toString(), preferences.typography.subjectSizeSp).apply {
+        header.addView(label(state.threadCount.toString(), preferences.typography.subjectSizeSp, ink = previewColor).apply {
             id = R.id.message_list_thread_count
-            setTextColor(previewColor)
             visibility = if (showCount) VISIBLE else GONE
             isFocusable = false
         }, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(4) })
@@ -265,9 +265,16 @@ class NativeMessageItemView internal constructor(
         preferences: MessageListPreferences,
         accountIndicator: MessageItemAccountIndicator?,
         firstLineContentDescription: CharSequence?,
-        resolvedColors: NativeColorScheme,
+        resolvedColors: NativeSemanticPalette,
         projected: Long,
     ) {
+        val previous = this.state
+        val previousPreferences = this.preferences
+        val previousUnread = unread
+        val previousSenderFirst = senderFirst
+        val previousPreviewInk = previewColor
+        val previousAppend = role(Row.APPEND_EXCERPT, previousPreferences.excerptLines > 0 && previous.excerpt.isNotEmpty())
+        val wasBound = hasBoundContent
         val previousSurface = surface
         val previousIcon = statusIcon()
         val previousStar = filledStar
@@ -283,9 +290,9 @@ class NativeMessageItemView internal constructor(
         foregroundColor = ink(false)
         previewColor = ink(true)
         if (colorsChanged || previousSurface != surface) {
-            palette = colors.pageControls.copy(content = foregroundColor, muted = previewColor)
-            NativeForeground.bindForegroundBackground(rowSurface, palette, rowFill())
-            (background as RippleDrawable).setColor(ColorStateList.valueOf((palette.accent and 0x00ffffff) or 0x22000000))
+            if (colorsChanged) dark = context.nativeThemeIsDark()
+            rowSurface.bind(rowFill(), dark)
+            (background as RippleDrawable).setColor(ColorStateList.valueOf((colors.primary and 0x00ffffff) or 0x22000000))
         }
         isSelected = selectedRow
         isActivated = activeRow
@@ -301,18 +308,35 @@ class NativeMessageItemView internal constructor(
         }
         val firstText = if (senderFirst) state.senders.displayName else state.subject
         val firstSize = if (senderFirst) preferences.typography.senderSizeSp else preferences.typography.subjectSizeSp
-        updateLabel(R.id.message_list_first_line, boldWhenUnread(firstText), firstSize).contentDescription = firstLineContentDescription
-        updateLabel(
-            R.id.message_list_thread_count, state.threadCount.toString(),
-            preferences.typography.subjectSizeSp, palette.copy(content = previewColor),
-        ).visibility = if (showCount) VISIBLE else GONE
-        updateLabel(R.id.message_list_date, boldWhenUnread(state.formattedReceivedAt), preferences.typography.dateSizeSp)
+        val textRolesChanged = !wasBound || previousUnread != unread || previousSenderFirst != senderFirst
+        val previousTitle = if (previousSenderFirst) previous.senders.displayName else previous.subject
+        val title = findViewById<MessageRowText>(R.id.message_list_first_line)
+        title.updateStyle(foregroundColor, firstSize)
+        if (textRolesChanged || !sameLabel(previousTitle, firstText)) title.text = boldWhenUnread(firstText)
+        title.contentDescription = firstLineContentDescription
+
+        val count = findViewById<MessageRowText>(R.id.message_list_thread_count)
+        count.updateStyle(previewColor, preferences.typography.subjectSizeSp)
+        if (!wasBound || previous.threadCount != state.threadCount) count.text = state.threadCount.toString()
+        count.visibility = if (showCount) VISIBLE else GONE
+        val date = findViewById<MessageRowText>(R.id.message_list_date)
+        date.updateStyle(foregroundColor, preferences.typography.dateSizeSp)
+        if (!wasBound || previousUnread != unread || previous.formattedReceivedAt != state.formattedReceivedAt) {
+            date.text = boldWhenUnread(state.formattedReceivedAt)
+        }
         findViewById<ImageView>(R.id.message_list_attachment).apply {
             visibility = if (role(Row.ATTACHMENT, state.hasAttachments)) VISIBLE else GONE
             imageTintList = ColorStateList.valueOf(foregroundColor)
         }
-        updateLabel(R.id.message_list_second_line, previewText(), preferences.typography.previewSizeSp).apply {
-            maxLines = shownLines
+        val prefix = if (senderFirst) state.subject else state.senders.displayName
+        val oldPrefix = if (previousSenderFirst) previous.subject else previous.senders.displayName
+        val append = role(Row.APPEND_EXCERPT, preferences.excerptLines > 0 && state.excerpt.isNotEmpty())
+        findViewById<MessageRowText>(R.id.message_list_second_line).apply {
+            updateStyle(foregroundColor, preferences.typography.previewSizeSp)
+            if (textRolesChanged || previousPreviewInk != previewColor || !sameLabel(oldPrefix, prefix) ||
+                previous.excerpt != state.excerpt || previousAppend != append ||
+                previousPreferences.typography != preferences.typography) text = previewText()
+            if (maxLines != shownLines) maxLines = shownLines
             val params = layoutParams as LinearLayout.LayoutParams
             val margin = if (showStar) dp(8) else 0
             if (params.marginEnd != margin) { params.marginEnd = margin; layoutParams = params }
@@ -332,11 +356,9 @@ class NativeMessageItemView internal constructor(
         updateAvatar()
     }
 
-    private fun updateLabel(id: Int, value: CharSequence, size: Float?, colors: ControlPalette = palette): MessageRowText =
-        findViewById<MessageRowText>(id).apply {
-            updateStyle(colors, size)
-            if (value !is String || text !is String || text != value) text = value
-        }
+    // The normal holder snapshots styled sender names, while the public preview may supply a mutable span.
+    private fun sameLabel(previous: CharSequence, next: CharSequence): Boolean =
+        (next is String || next is SpannedString) && previous == next
 
     private fun updateAction(id: Int, shown: Boolean, selected: Boolean, description: CharSequence) {
         findViewById<View>(id).apply {
@@ -353,14 +375,14 @@ class NativeMessageItemView internal constructor(
     }
 
     private fun bindAvatarSurface(frame: MessageAvatarFrame) {
-        val tint = state.senders.color ?: palette.accent
+        val tint = state.senders.color ?: colors.primary
         val imageRequest = state.senders.avatar is Avatar.ImageRequest
         val fill = when {
             selectedRow -> colors.secondaryContainer
             imageRequest -> Color.TRANSPARENT
             else -> (tint and 0x00ffffff) or 0x26000000
         }
-        frame.bindSurface(colors.pageControls, fill, tint, stroke = if (!selectedRow && !imageRequest) dp(1) else 0)
+        frame.bindSurface(dark, fill, tint, stroke = if (!selectedRow && !imageRequest) dp(1) else 0)
     }
 
     private fun updateAvatar() {
@@ -381,12 +403,12 @@ class NativeMessageItemView internal constructor(
         val avatar = state.senders.avatar
         val replacement = when (avatar) {
             is Avatar.Image, is Avatar.ImageRequest ->
-                (old as? MessageAvatarImage ?: MessageAvatarImage(context, null, colors.pageControls)).apply {
-                    bind(avatarRequest(), colors.pageControls)
+                (old as? MessageAvatarImage ?: MessageAvatarImage(context, null, dark)).apply {
+                    bind(avatarRequest(), dark)
                 }
-            is Avatar.Monogram -> (old as? MessageRowText ?: label("", null, large = true) as MessageRowText).apply {
-                updateStyle(palette, null)
-                text = avatar.value
+            is Avatar.Monogram -> (old as? MessageRowText ?: label("", null, large = true)).apply {
+                updateStyle(foregroundColor, null)
+                if (text != avatar.value) text = avatar.value
                 gravity = Gravity.CENTER
             }
             is Avatar.Icon -> (old.takeIf { it is ImageView && it !is MessageAvatarImage } as? ImageView ?: ImageView(context)).apply {
@@ -413,6 +435,7 @@ class NativeMessageItemView internal constructor(
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         refreshBoundPalette()
+        if (hasBoundContent) findViewById<MessageRowText>(R.id.message_list_second_line).text = previewText()
     }
 
     private fun refreshBoundPalette() {
@@ -498,14 +521,14 @@ class NativeMessageItemView internal constructor(
         (findViewById<View>(R.id.message_list_avatar_image) as? MessageAvatarImage)?.bind(null)
         for (id in intArrayOf(R.id.message_list_first_line, R.id.message_list_second_line,
             R.id.message_list_date, R.id.message_list_thread_count)) {
-            findViewById<NativeText>(id).apply { text = ""; contentDescription = null }
+            findViewById<MessageRowText>(id).apply { text = ""; contentDescription = null }
         }
         state = state.copy(subject = "", excerpt = "",
             formattedReceivedAt = "", senders = state.senders.copy(displayName = "", avatar = null))
     }
 
-    private fun label(value: CharSequence, sizeSp: Float?, large: Boolean = false): NativeText =
-        MessageRowText(context, palette, sizeSp, large).apply {
+    private fun label(value: CharSequence, sizeSp: Float?, large: Boolean = false, ink: Int = foregroundColor): MessageRowText =
+        MessageRowText(context, ink, sizeSp, large).apply {
             text = value
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -523,7 +546,7 @@ class NativeMessageItemView internal constructor(
         val prefixSize = if (senderFirst) preferences.typography.subjectSizeSp else preferences.typography.senderSizeSp
         return SpannableStringBuilder(boldWhenUnread(beforePreview)).apply {
             if (prefixSize != null) {
-                val pixels = with(Density(context)) { prefixSize.sp.toPx() }
+                val pixels = NativeSurfaceMaterial.textMetrics(context, prefixSize, prefixSize).sizePx
                 setSpan(AbsoluteSizeSpan(pixels.roundToInt()), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
             val prefixLength = length
@@ -534,14 +557,14 @@ class NativeMessageItemView internal constructor(
         }
     }
 
-    private fun avatar(): View = MessageAvatarFrame(context, colors.pageControls).apply {
+    private fun avatar(): View = MessageAvatarFrame(context, dark).apply {
         isSelected = selectedRow
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         bindAvatarSurface(this)
         // A GONE photo still attaches; do not start its decoder while selection hides the artwork.
         val image = if (selectedRow || !showAvatar) View(context) else when (val avatar = state.senders.avatar) {
             is Avatar.Monogram -> label(avatar.value, null, large = true).apply { gravity = Gravity.CENTER }
-            is Avatar.Image, is Avatar.ImageRequest -> MessageAvatarImage(context, avatarRequest(), colors.pageControls)
+            is Avatar.Image, is Avatar.ImageRequest -> MessageAvatarImage(context, avatarRequest(), dark)
             is Avatar.Icon -> ImageView(context).apply {
                 setImageResource(avatar.drawableRes)
                 imageTintList = ColorStateList.valueOf(foregroundColor)
@@ -593,11 +616,15 @@ class NativeMessageItemView internal constructor(
  */
 private class MessageRowText(
     context: Context,
-    palette: ControlPalette,
+    private var ink: Int,
     private var configuredSizeSp: Float?,
     private val large: Boolean,
-) : NativeText(context, palette, rowTextStyle(large)) {
+) : NativeRichTextView(context) {
     init {
+        includeFontPadding = true
+        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        letterSpacing = if (large) 0.03125f else 0.01785714f
+        setTextColor(ink)
         applyConfiguredSize()
     }
 
@@ -606,8 +633,11 @@ private class MessageRowText(
         applyConfiguredSize()
     }
 
-    fun updateStyle(palette: ControlPalette, configuredSizeSp: Float?) {
-        applyPalette(palette)
+    fun updateStyle(ink: Int, configuredSizeSp: Float?) {
+        if (this.ink != ink) {
+            this.ink = ink
+            animateTextColor(ink)
+        }
         if (this.configuredSizeSp != configuredSizeSp) {
             this.configuredSizeSp = configuredSizeSp
             applyConfiguredSize()
@@ -615,29 +645,26 @@ private class MessageRowText(
     }
 
     private fun applyConfiguredSize() {
-        val sourceStyle = rowTextStyle(large)
-        applyExtraLineSpacing(null)
-        applyStyle(sourceStyle)
-        val size = configuredSizeSp ?: return
-        val sourceLeading = lineSpacingExtra.coerceAtLeast(0f)
-        applyStyle(sourceStyle.copy(sizeSp = size, lineHeightSp = null))
-        applyExtraLineSpacing(sourceLeading)
+        val base = NativeSurfaceMaterial.textMetrics(context, if (large) 16f else 14f, if (large) 24f else 20f)
+        setTextSize(TypedValue.COMPLEX_UNIT_PX, base.sizePx)
+        val extra = ceil(base.lineHeightPxF).toInt() - paint.getFontMetricsInt(null)
+        val size = configuredSizeSp
+        if (size == null) {
+            setLineSpacing(extra.toFloat(), 1f)
+        } else {
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, NativeSurfaceMaterial.textMetrics(context, size, size).sizePx)
+            setLineSpacing(extra.coerceAtLeast(0).toFloat(), 1f)
+        }
     }
 }
-
-private fun rowTextStyle(large: Boolean): NativeTextStyle = NativeTextStyle(
-    sizeSp = if (large) 16f else 14f,
-    lineHeightSp = if (large) 24f else 20f,
-    weight = 400,
-    letterSpacing = if (large) 0.03125f else 0.01785714f,
-    includeFontPadding = true,
-)
 
 /**
  * Keeps the thread count beside the measured title; attachment and date stay at the logical end.
  * Narrow rows with a truncated first line place the metadata below it. Both lines follow RTL.
  */
 private class MessageRowHeader(context: Context) : ViewGroup(context) {
+    private companion object { val HEADER_PARTS = intArrayOf(0, 1, 3, 4) }
+
     private var nativeLayout = false
     var narrowDp = 320
         private set
@@ -678,7 +705,7 @@ private class MessageRowHeader(context: Context) : ViewGroup(context) {
         val available = (MeasureSpec.getSize(widthMeasureSpec) - paddingStart - paddingEnd).coerceAtLeast(0)
         var remaining = available
         // Account marker, status, thread count and attachment have stable positions.
-        for (index in intArrayOf(0, 1, 3, 4)) {
+        for (index in HEADER_PARTS) {
             measurePart(getChildAt(index), remaining, heightMeasureSpec)
             remaining = (remaining - outerWidth(getChildAt(index))).coerceAtLeast(0)
         }
@@ -766,7 +793,7 @@ private class MessageRowHeader(context: Context) : ViewGroup(context) {
         }
         if (stacked) place(getChildAt(3), paddingStart, metadataBaseline, metadataTop)
         var trailing = width - paddingEnd
-        for (index in intArrayOf(5, 4)) {
+        for (index in 5 downTo 4) {
             val child = getChildAt(index)
             trailing -= outerWidth(child)
             if (stacked) place(child, trailing, metadataBaseline, metadataTop) else place(child, trailing)
@@ -790,9 +817,8 @@ private class MessageRowHeader(context: Context) : ViewGroup(context) {
 }
 
 /** Keep the native circle and stroke while sharing the window's current foreground grain. */
-private class MessageAvatarFrame(context: Context, palette: ControlPalette) :
-    NativeRoundedClipLayout(context, radiusPx = null, softwareClip = true) {
-    private val fill = NativeForeground.foregroundBackground(palette, Color.TRANSPARENT)
+private class MessageAvatarFrame(context: Context, dark: Boolean) : ContactAvatarClip(context) {
+    private val fill = NativeWindowBackdrop.foreground(Color.TRANSPARENT, dark)
     private val border = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
         setColor(Color.TRANSPARENT)
@@ -802,8 +828,8 @@ private class MessageAvatarFrame(context: Context, palette: ControlPalette) :
         background = LayerDrawable(arrayOf(fill, border))
     }
 
-    fun bindSurface(palette: ControlPalette, color: Int, tint: Int, stroke: Int) {
-        NativeForeground.bindForegroundBackground(fill, palette, color)
+    fun bindSurface(dark: Boolean, color: Int, tint: Int, stroke: Int) {
+        fill.bind(color, dark)
         border.setStroke(stroke, tint)
     }
 }
@@ -814,23 +840,23 @@ private class MessageAvatarFrame(context: Context, palette: ControlPalette) :
 private class MessageAvatarImage(
     context: Context,
     private var model: Avatar.ImageRequest?,
-    private var palette: ControlPalette,
+    private var dark: Boolean,
 ) : ImageView(context) {
     private var requests: RequestManager? = null
     private val target = DrawableImageViewTarget(this)
     private var activeTarget: Target<*> = target
     init { scaleType = ScaleType.CENTER_CROP }
 
-    fun bind(model: Avatar.ImageRequest?, palette: ControlPalette = this.palette) {
+    fun bind(model: Avatar.ImageRequest?, dark: Boolean = this.dark) {
         val request = activeTarget.request
-        val samePaint = model?.style == null || this.palette == palette
+        val samePaint = model?.style == null || this.dark == dark
         if (this.model == model && samePaint && (model == null || !isAttachedToWindow ||
                 request?.isRunning == true || request?.isComplete == true)) return
         requests?.clear(activeTarget)
         requests = null
         setImageDrawable(null)
         this.model = model
-        this.palette = palette
+        this.dark = dark
         if (isAttachedToWindow) load()
     }
 
@@ -841,7 +867,7 @@ private class MessageAvatarImage(
             activeTarget = if (style == null) {
                 manager.load(value.model).diskCacheStrategy(DiskCacheStrategy.NONE).dontAnimate().circleCrop().into(target)
             } else {
-                style.load(manager, value.model, palette, this)
+                style.load(manager, value.model, dark, this)
             }
         }
     }

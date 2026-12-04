@@ -5,14 +5,14 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.widget.ImageView
 import app.smallthings.email.legacy.ui.NativeContactAvatarView
-import app.smallthings.email.core.ui.theme.api.nativePalette
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
+import org.smallthingz.ui.NativeWindowBackdrop
 import androidx.annotation.WorkerThread
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import com.bumptech.glide.Glide
 import com.bumptech.glide.RequestManager
 import com.bumptech.glide.request.target.Target
 import app.smallthings.email.feature.mail.message.list.ui.state.Avatar
-import smallthingz.ui.controls.ControlPalette
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.bumptech.glide.request.FutureTarget
 import app.smallthings.email.legacy.mail.Address
@@ -33,17 +33,17 @@ class ContactPictureLoader(
 
     fun setReaderMonogram(avatar: NativeContactAvatarView, address: Address) {
         val background = contactLetterBitmapCreator.calcUnknownContactColor(address)
-        val palette = avatar.context.nativePalette()
+        val dark = avatar.context.nativeThemeIsDark()
         val current = avatar.imageView.drawable as? ReaderMonogram
         if (current != null && current.address.address == address.address && current.address.personal == address.personal &&
-            current.background == background && current.palette == palette) return
+            current.background == background && current.dark == dark) return
         val glyph = Bitmap.createBitmap(pictureSizeInPx, pictureSizeInPx, Bitmap.Config.ARGB_8888)
         contactLetterBitmapCreator.drawGlyph(glyph, pictureSizeInPx, address)
         val layers = arrayOf(
-            smallthingz.ui.components.NativeForeground.foregroundBackground(palette, background),
+            NativeWindowBackdrop.foreground(background, dark),
             android.graphics.drawable.BitmapDrawable(avatar.resources, glyph),
         )
-        avatar.setImageDrawable(ReaderMonogram(android.graphics.drawable.LayerDrawable(layers), address, background, palette))
+        avatar.setImageDrawable(ReaderMonogram(android.graphics.drawable.LayerDrawable(layers), address, background, dark))
     }
 
     fun setReaderContactPicture(avatar: NativeContactAvatarView, address: Address) {
@@ -62,7 +62,7 @@ class ContactPictureLoader(
     private fun setNativeContactPicture(avatar: NativeContactAvatarView, model: ContactImage) {
         val imageView = avatar.imageView
         NativeContactAvatarRequestStyle.load(
-            Glide.with(imageView.context), model, avatar.context.nativePalette(), imageView,
+            Glide.with(imageView.context), model, avatar.context.nativeThemeIsDark(), imageView,
         )
     }
 
@@ -164,15 +164,15 @@ private class ReaderMonogram(
     content: android.graphics.drawable.Drawable,
     val address: Address,
     val background: Int,
-    val palette: ControlPalette,
+    val dark: Boolean,
 ) : NativeContactAvatarDrawable(content)
 
 /** Reader and list contacts share a retained, photo-or-monogram Drawable request. */
 internal object NativeContactAvatarRequestStyle : Avatar.ImageRequest.Style {
-    override fun load(manager: RequestManager, model: Any, palette: ControlPalette, target: ImageView): Target<*> =
+    override fun load(manager: RequestManager, model: Any, dark: Boolean, target: ImageView): Target<*> =
         manager.`as`(NativeContactAvatarDrawable::class.java)
             .load(model)
-            .set(NativeContactAvatarDecoder.PALETTE, palette)
+            .set(NativeContactAvatarDecoder.DARK, dark)
             .diskCacheStrategy(DiskCacheStrategy.NONE)
             .dontTransform()
             .dontAnimate()

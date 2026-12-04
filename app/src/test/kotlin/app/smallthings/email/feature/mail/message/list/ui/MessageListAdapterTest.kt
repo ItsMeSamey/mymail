@@ -2,13 +2,13 @@ package app.smallthings.email.legacy.ui.messagelist
 
 import android.content.Context
 import android.graphics.Bitmap
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.RippleDrawable
-import app.smallthings.email.core.ui.theme.api.nativeColorScheme
+import app.smallthings.email.core.ui.theme.api.nativePageBackground
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import android.os.Looper
 import android.os.SystemClock
@@ -81,9 +81,8 @@ import app.smallthings.email.legacy.mail.ConnectionSecurity
 import app.smallthings.email.legacy.mail.ServerSettings
 import app.smallthings.email.android.R
 import app.smallthings.email.android.R as ThemeR
-import smallthingz.ui.components.NativeText
-import smallthingz.ui.graphics.NoiseDrawable
-import smallthingz.ui.graphics.NoiseTexture
+import android.widget.TextView
+import app.smallthings.email.legacy.contacts.prepareAvatarGrain
 import app.smallthings.email.legacy.contacts.ContactImage
 import app.smallthings.email.legacy.contacts.ContactImageBitmapDecoderFactory
 import app.smallthings.email.legacy.contacts.ContactLetterBitmapCreator
@@ -1524,7 +1523,7 @@ class MessageListAdapterTest : RobolectricTest() {
         val check = avatar.findViewById<View>(MessageListR.id.message_list_selected)
         val background = avatar.background
 
-        awaitMessageListGrain()
+        prepareAvatarGrain()
         adapter.selectMessage(item)
         adapter.onBindViewHolder(holder, 0)
         val selected = avatarPixels(avatar)
@@ -1638,7 +1637,7 @@ class MessageListAdapterTest : RobolectricTest() {
     fun lightSelectedUnreadRowPaintsADistinctBackgroundAndRestoresTheUnreadTint() {
         val rowContext = ContextThemeWrapper(activity, ThemeR.style.Theme2_Main_Light)
         assertFalse(rowContext.nativeThemeIsDark())
-        val colors = rowContext.nativeColorScheme()
+        val colors = rowContext.nativeSemanticPalette()
         val unread = createMessageListItem(uniqueId = 8, messageUid = "unread", isRead = false)
         val adapter = createAdapter(backGroundAsReadIndicator = true, showContactPicture = false)
         adapter.replaceRows(MessageListViewItem.Message(unread))
@@ -1656,7 +1655,7 @@ class MessageListAdapterTest : RobolectricTest() {
         assertSame(ripple, row.background)
         assertTrue("Selection must have a different persistent background from an unread row",
             !initialUnread.contentEquals(selected))
-        awaitMessageListGrain()
+        prepareAvatarGrain()
         val grainedSelection = messageListBackgroundPixels(row.background)
         assertTrue("Light selection must remain opaque and show grain", grainedSelection.all { Color.alpha(it) == 255 } &&
             grainedSelection.any { it != grainedSelection.first() })
@@ -1691,13 +1690,13 @@ class MessageListAdapterTest : RobolectricTest() {
             val row = (holder.itemView as ViewGroup).getChildAt(0) as NativeMessageItemView
             assertThat(row.context.nativeThemeIsDark()).isEqualTo(dark)
             val ripple = row.background as RippleDrawable
-            val colors = row.context.nativeColorScheme()
+            val colors = row.context.nativeSemanticPalette()
             adapter.onBindViewHolder(holder, 1)
             assertSame(ripple, row.background)
             assertTrue("Read row must expose the page and leave no stale grain in dark=$dark",
                 messageListBackgroundPixels(row.background).all { it == Color.TRANSPARENT })
 
-            awaitMessageListGrain()
+            prepareAvatarGrain()
             adapter.onBindViewHolder(holder, 0)
             val firstUnread = messageListBackgroundPixels(row.background)
             assertGrainedMessageListFill("Unread tint in dark=$dark", firstUnread, colors.surfaceContainerHigh)
@@ -1711,8 +1710,7 @@ class MessageListAdapterTest : RobolectricTest() {
                 adapter.onBindViewHolder(unreadHolder, 0)
                 pair.addView(unreadHolder.itemView)
                 pair.addView(holder.itemView)
-                val ui = rowContext.reverbUiEnvironment()
-                pair.background = ui.appearance.backdrops.pageBackground(ui.colors)
+                pair.background = rowContext.nativePageBackground(dark)
                 val width = (360 * pair.resources.displayMetrics.density).toInt()
                 pair.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
                 pair.layout(0, 0, width, pair.measuredHeight)
@@ -1731,15 +1729,6 @@ class MessageListAdapterTest : RobolectricTest() {
             assertTrue("Rebinding the unread row must restore its original grain and tint",
                 firstUnread.contentEquals(messageListBackgroundPixels(row.background)))
         }
-    }
-
-    private fun awaitMessageListGrain() {
-        NoiseTexture.prepare()
-        val deadline = System.nanoTime() + 5_000_000_000L
-        while (NoiseTexture.shader(NoiseDrawable.SEED_BACKGROUND) == null && System.nanoTime() < deadline) {
-            Thread.sleep(10)
-        }
-        assertTrue("Shared grain must be available before drawing", NoiseTexture.shader(NoiseDrawable.SEED_BACKGROUND) != null)
     }
 
     private fun messageListBackgroundPixels(background: Drawable): IntArray {
@@ -1796,6 +1785,26 @@ class MessageListAdapterTest : RobolectricTest() {
     }
 
     @Test
+    fun changingOnlyTheStarRetainsTheStyledTitleAndPreviewBuffers() {
+        val adapter = createAdapter(showContactPicture = false, senderAboveSubject = true, previewLines = 2)
+        val sender = SpannableString("Ada").apply {
+            setSpan(ForegroundColorSpan(Color.BLUE), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        val item = createMessageListItem(displayName = sender, subject = "Notes", previewText = "A preview")
+        adapter.replaceRows(MessageListViewItem.Message(item))
+        val holder = adapter.onCreateViewHolder(LinearLayout(context), 0)
+        adapter.onBindViewHolder(holder, 0)
+        val row = holder.itemView
+        val title = row.firstLineView.text
+        val preview = row.secondLineView.text
+        adapter.replaceRows(MessageListViewItem.Message(item.copy(isStarred = true)))
+        adapter.onBindViewHolder(holder, 0)
+        assertTrue(row.starView.isSelected)
+        assertSame(title, row.firstLineView.text)
+        assertSame(preview, row.secondLineView.text)
+    }
+
+    @Test
     fun retainedRowResizingMatchesFreshLayoutInBothDirections() {
         System.getProperty("mail.inbox.native.required")?.let { required ->
             assertThat(org.smallthingz.ui.NativeInboxRow.isAvailable()).isEqualTo(required.toBooleanStrict())
@@ -1808,7 +1817,7 @@ class MessageListAdapterTest : RobolectricTest() {
             threadCount = 13, hasAttachments = true, isRead = false,
         )
         fun bound(): ViewGroup = createAdapter().apply {
-            bindWindowPalette(local, local.nativeColorScheme())
+            bindWindowPalette(local, local.nativeSemanticPalette())
         }.createAndBindView(item, rowContext = local) as ViewGroup
         fun geometry(row: ViewGroup) = listOf(row.firstLineView, row.threadCountView, row.dateView,
             row.attachmentCountView, row.secondLineView).map { it.boundsIn(row) }
@@ -2123,11 +2132,11 @@ class MessageListAdapterTest : RobolectricTest() {
     val View.accountIndicatorView: View get() = findViewById(MessageListR.id.message_list_account_indicator)
     val View.starView: View get() = findViewById(MessageListR.id.message_list_star)
     val View.contactPictureContainerView: View get() = findViewById(MessageListR.id.message_list_avatar)
-    val View.threadCountView: NativeText get() = findViewById(MessageListR.id.message_list_thread_count)
-    val View.firstLineView: NativeText get() = findViewById(MessageListR.id.message_list_first_line)
-    val View.secondLineView: NativeText get() = findViewById(MessageListR.id.message_list_second_line)
+    val View.threadCountView: TextView get() = findViewById(MessageListR.id.message_list_thread_count)
+    val View.firstLineView: TextView get() = findViewById(MessageListR.id.message_list_first_line)
+    val View.secondLineView: TextView get() = findViewById(MessageListR.id.message_list_second_line)
     val View.attachmentCountView: View get() = findViewById(MessageListR.id.message_list_attachment)
-    val View.dateView: NativeText get() = findViewById(MessageListR.id.message_list_date)
+    val View.dateView: TextView get() = findViewById(MessageListR.id.message_list_date)
 
     private fun Assert<View>.isVisible() = given { actual ->
         if (!actual.isVisible) {
@@ -2162,7 +2171,7 @@ class MessageListAdapterTest : RobolectricTest() {
         spans.firstOrNull()?.size
     }
 
-    private val NativeText.textString: String
+    private val TextView.textString: String
         get() = text.toString()
 
     private class FakeThemeProvider : FeatureThemeProvider {

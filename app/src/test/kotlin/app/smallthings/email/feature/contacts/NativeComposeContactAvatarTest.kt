@@ -38,8 +38,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
-import smallthingz.ui.graphics.NoiseDrawable
-import smallthingz.ui.graphics.NoiseTexture
+import org.smallthingz.ui.NativeWindowBackdrop
 
 @Config(sdk = [35])
 @LooperMode(LooperMode.Mode.PAUSED)
@@ -88,10 +87,7 @@ class NativeComposeContactAvatarTest : RobolectricTest() {
                 avatar.imageView.drawable != null
             }
             assertFalse(avatar.isAttachedToWindow)
-            NoiseTexture.prepare()
-            await("Initial shared grain did not become ready") {
-                NoiseTexture.shader(NoiseDrawable.SEED_BACKGROUND) != null
-            }
+            prepareAvatarGrain()
             val initial = avatarPixels(avatar)
             val blank = (9..13).flatMap { y -> (19..44).map { x -> initial[y * 64 + x] } }
             assertTrue("Generated chip must render shared grain outside the glyph", blank.toSet().size > 1)
@@ -126,18 +122,15 @@ class NativeComposeContactAvatarTest : RobolectricTest() {
             }
             assertFalse(avatar.isAttachedToWindow)
             val drawable = avatar.imageView.drawable
-            await("Initial shared grain did not become ready") {
-                NoiseTexture.shader(NoiseDrawable.SEED_BACKGROUND) != null
-            }
+            prepareAvatarGrain()
             val initial = avatarPixels(avatar)
 
-            NoiseTexture.releaseUiResources()
-            assertEquals(null, NoiseTexture.shader(NoiseDrawable.SEED_BACKGROUND))
+            NativeWindowBackdrop.releaseHiddenGrain()
             avatarPixels(avatar)
             ownerRepaints = 0
             val originalBinds = imageBinds
             await("Ready shared grain did not repaint the detached chip owner") {
-                ownerRepaints > 0 && NoiseTexture.shader(NoiseDrawable.SEED_BACKGROUND) != null
+                ownerRepaints > 0
             }
             assertSame(drawable, avatar.imageView.drawable)
             assertEquals(originalBinds, imageBinds)

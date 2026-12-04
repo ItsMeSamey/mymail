@@ -15,7 +15,7 @@ import androidx.core.graphics.ColorUtils
 import androidx.test.core.app.ApplicationProvider
 import app.smallthings.email.android.R
 import app.smallthings.email.core.android.testing.RobolectricTest
-import app.smallthings.email.core.ui.theme.api.nativePalette
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.ui.NativeContactAvatarView
 import app.smallthings.email.legacy.ui.account.AccountImageModelLoaderFactory
@@ -40,8 +40,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
-import smallthingz.ui.graphics.NoiseDrawable
-import smallthingz.ui.graphics.NoiseTexture
+import org.smallthingz.ui.NativeWindowBackdrop
 
 @Config(sdk = [35])
 @LooperMode(LooperMode.Mode.PAUSED)
@@ -56,7 +55,7 @@ class NativeContactAvatarDecoderTest : RobolectricTest() {
     private val backgroundColors = intArrayOf(Color.rgb(50, 69, 160))
     private val model = ContactImage(false, ContactLetterBitmapCreator(ContactLetterExtractor(), backgroundColors), address)
     private val decoder = NativeContactAvatarDecoder(context.resources, photos, BitmapPoolAdapter())
-    private val options = Options().apply { set(NativeContactAvatarDecoder.PALETTE, context.nativePalette()) }
+    private val options = Options().apply { set(NativeContactAvatarDecoder.DARK, context.nativeThemeIsDark()) }
 
     @Test
     fun senderInitialsUseStableColorsWithReadableGlyphsInBothThemes() {
@@ -87,18 +86,16 @@ class NativeContactAvatarDecoderTest : RobolectricTest() {
             assertEquals(1, one.count)
             assertEquals(0, two.count)
 
-            awaitTile()
+            prepareAvatarGrain()
             val expected = pixels(first::draw)
             val blankArea = (8..20).flatMap { y -> (8..15).map { x -> expected[y * 64 + x] } }
             assertTrue("Grain must alter fallback pixels outside of the glyph", blankArea.toSet().size > 1)
 
             // Retire the actual shared cache with both drawables retained. Draw demand must restart it.
-            NoiseTexture.releaseUiResources()
-            assertEquals(null, NoiseTexture.shader(NoiseDrawable.SEED_BACKGROUND))
+            NativeWindowBackdrop.releaseHiddenGrain()
             one.count = 0
             two.count = 0
             pixels(first::draw)
-            awaitTile()
             val deadline = System.nanoTime() + 5_000_000_000L
             while (one.count == 0 && System.nanoTime() < deadline) {
                 shadowOf(Looper.getMainLooper()).idle()
@@ -204,14 +201,6 @@ class NativeContactAvatarDecoderTest : RobolectricTest() {
             if (view.imageView.drawable == null) Thread.sleep(10)
         }
         assertTrue("Glide must deliver the reader contact photo", view.imageView.drawable != null)
-    }
-
-    private fun awaitTile() {
-        val deadline = System.nanoTime() + 5_000_000_000L
-        while (NoiseTexture.shader(NoiseDrawable.SEED_BACKGROUND) == null && System.nanoTime() < deadline) {
-            Thread.sleep(10)
-        }
-        check(NoiseTexture.shader(NoiseDrawable.SEED_BACKGROUND) != null) { "Shared grain tile did not become ready" }
     }
 
     private fun pixels(draw: (Canvas) -> Unit): IntArray {

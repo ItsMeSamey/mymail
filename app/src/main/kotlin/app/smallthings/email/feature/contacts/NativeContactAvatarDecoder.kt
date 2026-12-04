@@ -13,8 +13,7 @@ import com.bumptech.glide.load.engine.Resource
 import com.bumptech.glide.load.engine.bitmap_recycle.BitmapPool
 import com.bumptech.glide.load.resource.bitmap.BitmapResource
 import com.bumptech.glide.load.resource.bitmap.TransformationUtils
-import smallthingz.ui.components.NativeForeground
-import smallthingz.ui.controls.ControlPalette
+import org.smallthingz.ui.NativeWindowBackdrop
 
 /** Typed Glide output used by the reader. The existing native view clips its contents. */
 internal open class NativeContactAvatarDrawable(drawable: Drawable) : DrawableWrapper(drawable)
@@ -24,7 +23,7 @@ internal class NativeContactAvatarDecoder(
     private val contactPhotoLoader: ContactPhotoLoader,
     private val bitmapPool: BitmapPool,
 ) : ResourceDecoder<ContactImage, NativeContactAvatarDrawable> {
-    override fun handles(source: ContactImage, options: Options): Boolean = options.get(PALETTE) != null
+    override fun handles(source: ContactImage, options: Options): Boolean = options.get(DARK) != null
 
     override fun decode(
         source: ContactImage,
@@ -32,7 +31,7 @@ internal class NativeContactAvatarDecoder(
         height: Int,
         options: Options,
     ): Resource<NativeContactAvatarDrawable> {
-        val palette = checkNotNull(options.get(PALETTE))
+        val dark = checkNotNull(options.get(DARK))
         val photo = if (source.contactLetterOnly) null else contactPhotoLoader.loadContactPhoto(source.address.address)
         val background = if (photo == null) source.contactLetterBitmapCreator.calcUnknownContactColor(source.address) else null
         val bitmap = if (photo != null) {
@@ -46,18 +45,18 @@ internal class NativeContactAvatarDecoder(
             glyph.setHasAlpha(true)
             source.contactLetterBitmapCreator.drawGlyph(glyph, size, source.address)
         }
-        return AvatarResource(resources, BitmapResource.obtain(bitmap, bitmapPool)!!, palette, background)
+        return AvatarResource(resources, BitmapResource.obtain(bitmap, bitmapPool)!!, dark, background)
     }
 
     companion object {
-        val PALETTE: Option<ControlPalette> = Option.memory("app.smallthings.email.reader.contact-avatar-palette")
+        val DARK: Option<Boolean> = Option.memory("app.smallthings.email.reader.contact-avatar-dark")
     }
 }
 
 private class AvatarResource(
     private val resources: Resources,
     private val bitmap: BitmapResource,
-    private val palette: ControlPalette,
+    private val dark: Boolean,
     private val background: Int?,
 ) : Resource<NativeContactAvatarDrawable> {
     override fun getResourceClass(): Class<NativeContactAvatarDrawable> = NativeContactAvatarDrawable::class.java
@@ -68,7 +67,7 @@ private class AvatarResource(
         // Each target needs its own Drawable callbacks. The payload bitmap is still pooled by Glide.
         val image = BitmapDrawable(resources, bitmap.get())
         val drawable = if (background == null) image
-            else LayerDrawable(arrayOf(NativeForeground.foregroundBackground(palette, background), image))
+            else LayerDrawable(arrayOf(NativeWindowBackdrop.foreground(background, dark), image))
         return NativeContactAvatarDrawable(drawable)
     }
 }

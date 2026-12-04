@@ -2,8 +2,8 @@ package app.smallthings.email.legacy.ui.messagelist.item
 
 import android.content.Context
 import org.smallthingz.ui.NativeInboxRow
-import smallthingz.ui.components.NativeColorScheme
-import app.smallthings.email.core.ui.theme.api.nativeColorScheme
+import org.smallthingz.ui.NativeSemanticPalette
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import android.view.MotionEvent
 import android.view.ViewConfiguration
@@ -25,7 +25,7 @@ class NativeMessageViewHolder(
     private val onFavouriteClick: (MessageListItem) -> Unit,
     private val appearance: () -> MessageListAppearance,
     private val contactsPictureLoader: ContactPictureLoader,
-    private val resolveColors: (Context) -> NativeColorScheme = Context::nativeColorScheme,
+    private val resolveColors: (Context) -> NativeSemanticPalette = { it.nativeSemanticPalette() },
     private val groupingGeneration: () -> Long = { 0L },
     private val onRowDown: (MessageListItem) -> (() -> Unit)? = { null },
     private val onRowUp: (() -> Unit) -> Unit = {},
@@ -127,7 +127,7 @@ class NativeMessageViewHolder(
             onFavouriteClick: (MessageListItem) -> Unit,
             onAvatarClick: (MessageListItem) -> Unit,
             appearance: () -> MessageListAppearance,
-            resolveColors: (Context) -> NativeColorScheme = Context::nativeColorScheme,
+            resolveColors: (Context) -> NativeSemanticPalette = { it.nativeSemanticPalette() },
             groupingGeneration: () -> Long = { 0L },
             onRowDown: (MessageListItem) -> (() -> Unit)? = { null },
             onRowUp: (() -> Unit) -> Unit = {},

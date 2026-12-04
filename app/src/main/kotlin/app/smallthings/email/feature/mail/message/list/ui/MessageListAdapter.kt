@@ -7,8 +7,8 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
-import app.smallthings.email.core.ui.theme.api.nativeColorScheme
-import smallthingz.ui.components.NativeColorScheme
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
+import org.smallthingz.ui.NativeSemanticPalette
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -56,9 +56,9 @@ class MessageListAdapter internal constructor(
     internal var groupingGeneration = 0L
         private set
     private var paletteContext: Context? = null
-    private var palette: NativeColorScheme? = null
+    private var palette: NativeSemanticPalette? = null
 
-    internal fun bindWindowPalette(context: Context, colors: NativeColorScheme) {
+    internal fun bindWindowPalette(context: Context, colors: NativeSemanticPalette) {
         val previous = palette
         paletteContext = context
         palette = colors
@@ -70,8 +70,8 @@ class MessageListAdapter internal constructor(
         palette = null
     }
 
-    private fun colorsFor(context: Context): NativeColorScheme =
-        if (context === paletteContext) checkNotNull(palette) else context.nativeColorScheme()
+    private fun colorsFor(context: Context): NativeSemanticPalette =
+        if (context === paletteContext) checkNotNull(palette) else context.nativeSemanticPalette()
 
 
     val viewItems: List<MessageListViewItem>

@@ -9,7 +9,6 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import app.smallthings.email.legacy.contacts.NativeContactAvatarDrawable
 import com.bumptech.glide.Glide
-import smallthingz.ui.components.NativeRoundedClipLayout
 
 /**
  * Contact photo payload hosted by the native library's circular clipping surface.
@@ -20,7 +19,7 @@ open class NativeContactAvatarView @JvmOverloads constructor(
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0,
 ) : FrameLayout(context, attrs, defStyleAttr) {
-    private val surface = NativeRoundedClipLayout(context, radiusPx = null, softwareClip = true)
+    private val surface = ContactAvatarClip(context)
 
     // Glide bitmap payload; the native surface owns clipping and host XML binding.
     @SuppressLint("AppCompatCustomView")

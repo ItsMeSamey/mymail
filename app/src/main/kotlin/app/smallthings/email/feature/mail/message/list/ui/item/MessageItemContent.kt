@@ -2,8 +2,8 @@ package app.smallthings.email.legacy.ui.messagelist.item
 
 import android.content.Context
 import org.smallthingz.ui.NativeInboxRow as Row
-import smallthingz.ui.components.NativeColorScheme
-import app.smallthings.email.core.ui.theme.api.nativeColorScheme
+import org.smallthingz.ui.NativeSemanticPalette
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import android.text.Spanned
 import android.text.SpannedString
 import app.smallthings.email.legacy.FontSizes
@@ -40,7 +40,7 @@ internal fun MessageItemContent(
     onFavouriteClick: (Boolean) -> Unit,
     appearance: MessageListAppearance,
     recycledView: NativeMessageItemView? = null,
-    resolveColors: (Context) -> NativeColorScheme = Context::nativeColorScheme,
+    resolveColors: (Context) -> NativeSemanticPalette = { it.nativeSemanticPalette() },
     projection: Row?,
 ): NativeMessageItemView {
     val colors = resolveColors(context)
