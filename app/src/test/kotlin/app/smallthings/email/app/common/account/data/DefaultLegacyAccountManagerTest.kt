@@ -51,6 +51,31 @@ class DefaultLegacyAccountManagerTest {
     )
 
     @Test
+    fun `bound account edits survive reload and expire on committed deletion`() = runTest(testDispatcher) {
+        val account = createFakeAccount("Account")
+        testSubject.createSync(account)
+        val bound = checkNotNull(testSubject.bindAccount(account.id))
+        accountStorage.onDelete = { error("Simulated delete failure") }
+        assertFailure { testSubject.delete(account.id) }.isInstanceOf<IllegalStateException>()
+        assertThat(bound.isCurrent()).isEqualTo(true)
+
+        testSubject.updateSync(account.id) { it.copy(remoteSearchNumResults = 50) }
+        testSubject.moveAccount(account.id, 0)
+        val saved = checkNotNull(bound.updateSync { it.copy(archiveFolderId = 7L) })
+        assertThat(saved.remoteSearchNumResults).isEqualTo(50)
+
+        accountStorage.onDelete = {}
+        testSubject.delete(account.id)
+        testSubject.publishImportedAccount(saved.copy(), emptyMap())
+        val writes = accountStorage.savedAccounts.size
+        assertThat(bound.isCurrent()).isEqualTo(false)
+        assertThat(bound.updateSync { error("Retired writer was called") }).isNull()
+        assertThat(accountStorage.savedAccounts.size).isEqualTo(writes)
+        val restored = checkNotNull(testSubject.bindAccount(account.id))
+        assertThat(restored.updateSync { it.copy(archiveFolderId = 8L) }?.archiveFolderId).isEqualTo(8L)
+    }
+
+    @Test
     fun `failed overview choice keeps its stored revision and can be retried`() = runTest(testDispatcher) {
         val account = createFakeAccount("Overview").copy(showPictures = ShowPictures.NEVER)
         accountStorage.accounts += account
@@ -713,6 +738,7 @@ class DefaultLegacyAccountManagerTest {
         val deletedAccountIds = mutableListOf<AccountId>()
         var loadAllCalls = 0
             private set
+        var onDelete: () -> Unit = {}
         var onSave: (LegacyAccount) -> LegacyAccount = { it }
 
         override fun loadAll(): List<LegacyAccount> {
@@ -732,6 +758,7 @@ class DefaultLegacyAccountManagerTest {
         }
 
         override fun delete(accountId: AccountId) {
+            onDelete()
             deletedAccountIds.add(accountId)
             accounts.removeAll { it.id == accountId }
         }

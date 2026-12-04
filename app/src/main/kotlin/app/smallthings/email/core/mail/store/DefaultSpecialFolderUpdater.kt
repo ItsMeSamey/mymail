@@ -9,6 +9,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import net.thunderbird.components.core.outcome.Outcome
 import net.thunderbird.components.core.outcome.handleAsync
+import app.smallthings.email.core.android.account.BoundAccount
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.android.account.LegacyAccountNotFoundException
@@ -57,10 +58,11 @@ class DefaultSpecialFolderUpdater(
     }
 
     private suspend fun updateSpecialFoldersSynchronous() {
-        val originalAccount = getAccountById(accountId)
-        var account: LegacyAccount = originalAccount
+        val binding = requireBinding()
+        var account = binding.account
         remoteFolderQueryRepository.getAllByAccountId(accountId).handleAsync(
             onSuccess = { folders ->
+                if (!binding.isCurrent()) return@handleAsync
                 account = updateInbox(account, folders)
 
                 if (!account.isPop3()) {
@@ -71,7 +73,7 @@ class DefaultSpecialFolderUpdater(
 
                 account = removeImportedSpecialFoldersData(account)
 
-                saveSpecialFolderChanges(originalAccount, account, preserveConcurrentChanges = true)
+                saveSpecialFolderChanges(binding, account, preserveConcurrentChanges = true)
             },
             onFailure = { error ->
                 logger.error(TAG) { "Failed to update special folders. Folder error: $error" }
@@ -145,16 +147,19 @@ class DefaultSpecialFolderUpdater(
     }
 
     override fun setSpecialFolder(type: FolderType, folderId: Long?, selection: SpecialFolderSelection) {
+        val binding = accountManager.bindAccount(accountId) ?: return
         coroutineScope.launch(ioDispatcher) {
-            val account = getAccountById(accountId)
+            if (!binding.isCurrent()) return@launch
+            val account = binding.account
             val updatedAccount = setSpecialFolderSynchronous(account, type, folderId, selection)
             if (updatedAccount != account) {
-                saveSpecialFolderChanges(account, updatedAccount)
+                saveSpecialFolderChanges(binding, updatedAccount)
             }
         }
     }
 
     override suspend fun setSpecialFolderAndAwait(type: FolderType, folderId: Long?, selection: SpecialFolderSelection) {
+        val binding = requireBinding()
         withContext(ioDispatcher) {
             if (folderId != null) {
                 when (val folders = remoteFolderQueryRepository.getAllByAccountId(accountId)) {
@@ -163,10 +168,11 @@ class DefaultSpecialFolderUpdater(
                     }
                     is Outcome.Failure -> throwFolderSaveFailure(folders.error)
                 }
+                if (!binding.isCurrent()) throw LegacyAccountNotFoundException(accountId)
                 val visibility = makeFolderVisible(folderId)
                 if (visibility is Outcome.Failure) throwFolderSaveFailure(visibility.error)
             }
-            accountManager.updateSync(accountId) { latestAccount ->
+            binding.updateSync { latestAccount ->
                 latestAccount.withSpecialFolderAssignment(type, SpecialFolderAssignment(folderId, selection))
             } ?: throw LegacyAccountNotFoundException(accountId)
         }
@@ -205,23 +211,19 @@ class DefaultSpecialFolderUpdater(
         importedTrashFolder = null,
     )
 
-    private fun getAccountById(accountId: AccountId): LegacyAccount {
-        return accountManager.findById(accountId) ?: throw LegacyAccountNotFoundException(accountId)
-    }
+    private fun requireBinding(): BoundAccount =
+        accountManager.bindAccount(accountId) ?: throw LegacyAccountNotFoundException(accountId)
 
     /**
-     * Saves the special folder settings that changed from [originalAccount] to [updatedAccount] onto the latest version
-     * of the account.
-     *
-     * Both were read before querying or creating folders. Copying only what changed keeps changes made in the meantime,
-     * e.g. another special folder chosen by the user while this update was running.
+     * Copies the folder changes made since [binding] onto the latest account from the same lifetime.
      */
     private fun saveSpecialFolderChanges(
-        originalAccount: LegacyAccount,
+        binding: BoundAccount,
         updatedAccount: LegacyAccount,
         preserveConcurrentChanges: Boolean = false,
     ) {
-        accountManager.updateSync(accountId) { latestAccount ->
+        val originalAccount = binding.account
+        binding.updateSync { latestAccount ->
             SPECIAL_FOLDER_FIELDS.fold(latestAccount) { account, field ->
                 field.copyIfChanged(updatedAccount, originalAccount, account, preserveConcurrentChanges)
             }

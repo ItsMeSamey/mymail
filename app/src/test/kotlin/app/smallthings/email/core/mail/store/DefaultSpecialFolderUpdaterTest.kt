@@ -20,6 +20,9 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import app.smallthings.email.app.common.account.data.AccountLocalDataSource
+import app.smallthings.email.app.common.account.data.DefaultLegacyAccountManager
+import app.smallthings.email.app.common.account.data.LegacyInMemoryAccountCache
 import app.smallthings.email.core.android.account.Identity
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
@@ -43,6 +46,11 @@ import app.smallthings.email.feature.mail.folder.api.data.repository.FolderDetai
 import app.smallthings.email.feature.mail.folder.api.data.repository.PartialUpdatableFolderDetails
 import app.smallthings.email.feature.mail.folder.api.data.repository.RemoteFolderQueryRepository
 import org.junit.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.times
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
 
 @OptIn(ExperimentalUuidApi::class, ExperimentalCoroutinesApi::class)
 class DefaultSpecialFolderUpdaterTest {
@@ -130,6 +138,46 @@ class DefaultSpecialFolderUpdaterTest {
             assertThat(result.exceptionOrNull()).isNotNull().isInstanceOf<LegacyAccountNotFoundException>()
             assertThat(accountManager.findById(accountId)).isNull()
         }
+
+    @Test
+    fun `retired archive selection stops before visibility and assignment`() = runTest(testDispatcher) {
+        val archive = createRemoteFolder(5, FolderType.ARCHIVE, "Archive")
+        remoteFolderQueryRepository.remoteFolders = listOf(archive)
+        val storage = mock<AccountLocalDataSource>()
+        val existing = account.copy(accountNumber = 0)
+        val restored = existing.copy()
+        whenever(storage.loadAll()).thenReturn(listOf(existing))
+        whenever(storage.getById(accountId)).thenReturn(restored)
+        val manager = DefaultLegacyAccountManager(storage, LegacyInMemoryAccountCache(), mock(), mock(), testDispatcher)
+        val updater = DefaultSpecialFolderUpdater(
+            manager, remoteFolderQueryRepository, folderDetailsRepository, specialFolderSelectionStrategy,
+            accountId, coroutineScope, TestLogger(), testDispatcher,
+        )
+        val original = checkNotNull(manager.bindAccount(accountId))
+        val read = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        remoteFolderQueryRepository.onGetAll = {
+            read.complete(Unit)
+            release.await()
+        }
+        val save = async {
+            runCatching { updater.setSpecialFolderAndAwait(FolderType.ARCHIVE, archive.id, SpecialFolderSelection.MANUAL) }
+        }
+        try {
+            read.await()
+            assertThat(save.isCompleted).isEqualTo(false)
+            manager.delete(accountId)
+            manager.publishImportedAccount(restored, emptyMap())
+            remoteFolderQueryRepository.remoteFolders = listOf(createRemoteFolder(5, FolderType.REGULAR, "Restored"))
+            assertThat(original.isCurrent()).isEqualTo(false)
+        } finally {
+            release.complete(Unit)
+        }
+        assertThat(save.await().exceptionOrNull()).isNotNull().isInstanceOf<LegacyAccountNotFoundException>()
+        assertThat(folderDetailsRepository.partialUpdates.size).isEqualTo(0)
+        assertThat(manager.findById(accountId)).isEqualTo(restored)
+        verify(storage, times(1)).save(any(), any())
+    }
 
     @Test
     fun `awaited archive selection checks visibility when the manual selection already matches`() =
@@ -564,8 +612,9 @@ class DefaultSpecialFolderUpdaterTest {
         var onGetAll: suspend () -> Unit = {}
 
         override suspend fun getAllByAccountId(accountId: AccountId): Outcome<List<RemoteFolder>, FolderError> {
+            val snapshot = remoteFolders
             onGetAll()
-            return Outcome.success(remoteFolders)
+            return Outcome.success(snapshot)
         }
     }
 

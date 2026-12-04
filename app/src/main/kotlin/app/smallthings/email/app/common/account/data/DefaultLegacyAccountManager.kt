@@ -17,6 +17,7 @@ import app.smallthings.email.core.android.account.AccountDefaultsProvider.Compan
 import app.smallthings.email.core.android.account.AccountOverviewChoice
 import app.smallthings.email.core.android.account.AccountOverviewChoiceField
 import app.smallthings.email.core.android.account.AccountOverviewChoices
+import app.smallthings.email.core.android.account.BoundAccount
 import app.smallthings.email.core.android.account.ExistingMailboxScopeChangeException
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
@@ -43,6 +44,7 @@ internal class DefaultLegacyAccountManager(
             .distinctUntilChanged()
 
     private val accountLock = ReentrantLock()
+    private val accountLifetimes = mutableMapOf<AccountId, Any>()
     private val overviewChoices = MutableStateFlow<Map<AccountId, AccountOverviewChoices>>(emptyMap())
     @Volatile
     private var accountsLoaded = false
@@ -70,6 +72,21 @@ internal class DefaultLegacyAccountManager(
         accountCache.findById(accountId)
     }
 
+    override fun bindAccount(accountId: AccountId): BoundAccount? = accountLock.withLock {
+        loadAccountsIfNeeded()
+        val account = accountCache.findById(accountId) ?: return null
+        val lifetime = accountLifetimes.getOrPut(accountId) { Any() }
+        BoundAccount(
+            account = account,
+            isCurrent = { accountLock.withLock { accountLifetimes[accountId] === lifetime } },
+            updateSync = { transform ->
+                saveAccount(accountId) { current ->
+                    if (accountLifetimes[accountId] === lifetime) current?.let(transform) else null
+                }
+            },
+        )
+    }
+
     override fun tryGetLoadedAccount(accountId: AccountId): LegacyAccount? {
         if (accountLock.isHeldByCurrentThread || !accountLock.tryLock()) return null
         return try {
@@ -94,6 +111,7 @@ internal class DefaultLegacyAccountManager(
 
     private fun loadAllIntoCache() {
         val accounts = accountStorage.loadAll()
+        accountLifetimes.keys.retainAll(accounts.map { it.id }.toSet())
         accountCache.updateAll(accounts)
         val previous = overviewChoices.value
         overviewChoices.value = accounts.associate { it.id to AccountOverviewChoices.bind(it, previous[it.id]) }
@@ -219,6 +237,7 @@ internal class DefaultLegacyAccountManager(
     fun delete(accountId: AccountId) = accountLock.withLock {
         loadAccountsIfNeeded()
         accountStorage.delete(accountId)
+        accountLifetimes.remove(accountId)
         overviewChoices.value -= accountId
         accountCache.delete(accountId)
         ReaderHtmlCache.shared.removeAccount(accountId.toString())

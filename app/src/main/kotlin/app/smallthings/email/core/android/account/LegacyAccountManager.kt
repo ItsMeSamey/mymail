@@ -6,6 +6,9 @@ import kotlinx.coroutines.flow.flowOf
 import app.smallthings.email.feature.mail.account.api.AccountManager
 
 interface LegacyAccountManager : AccountManager<LegacyAccount> {
+    /** Captures the account and a writer valid until this account is removed. */
+    fun bindAccount(accountId: AccountId): BoundAccount? = null
+
     /** Reads a published account without waiting. A null result requires authoritative lookup for explicit actions. */
     fun tryGetLoadedAccount(accountId: AccountId): LegacyAccount? = null
 
@@ -20,6 +23,13 @@ interface LegacyAccountManager : AccountManager<LegacyAccount> {
         value: String,
     ): Boolean = false
 }
+
+/** A process-local snapshot. Its writer receives the latest account from the same lifetime. */
+class BoundAccount internal constructor(
+    val account: LegacyAccount,
+    val isCurrent: () -> Boolean,
+    val updateSync: ((LegacyAccount) -> LegacyAccount) -> LegacyAccount?,
+)
 
 fun LegacyAccountManager.requireAccount(accountId: AccountId): LegacyAccount =
     findById(accountId) ?: throw LegacyAccountNotFoundException(accountId)

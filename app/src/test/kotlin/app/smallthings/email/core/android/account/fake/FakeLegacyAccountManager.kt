@@ -3,6 +3,7 @@ package app.smallthings.email.core.android.account.fake
 import app.smallthings.email.core.android.account.AccountOverviewChoice
 import app.smallthings.email.core.android.account.AccountOverviewChoiceField
 import app.smallthings.email.core.android.account.AccountOverviewChoices
+import app.smallthings.email.core.android.account.BoundAccount
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.feature.account.AccountId
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,6 +21,20 @@ open class FakeLegacyAccountManager(
     private val overviewChoices = MutableStateFlow(
         initialAccounts.associate { it.id to AccountOverviewChoices.bind(it) },
     )
+
+    private val lifetimes = mutableMapOf<AccountId, Any>()
+
+    override fun bindAccount(accountId: AccountId): BoundAccount? {
+        val account = findById(accountId) ?: return null
+        val lifetime = lifetimes.getOrPut(accountId) { Any() }
+        return BoundAccount(
+            account = account,
+            isCurrent = { lifetimes[accountId] === lifetime },
+            updateSync = { transform ->
+                if (lifetimes[accountId] === lifetime) updateSync(accountId, transform) else null
+            },
+        )
+    }
 
     override fun observeOverviewChoices(accountId: AccountId) =
         overviewChoices.map { it[accountId] }.distinctUntilChanged()
@@ -41,6 +56,7 @@ open class FakeLegacyAccountManager(
     }
 
     override fun remove(accountId: AccountId) {
+        lifetimes.remove(accountId)
         super.remove(accountId)
         overviewChoices.value -= accountId
     }
