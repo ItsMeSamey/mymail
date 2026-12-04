@@ -9,6 +9,7 @@ import androidx.recyclerview.widget.RecyclerView
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.settings.bindNativeSettingsPanel
 import app.smallthings.email.legacy.ui.settings.createNativeSettingsActionRow
+import app.smallthings.email.legacy.ui.settings.unbindSettingsItem
 import java.util.Locale
 
 internal data class FolderListItem(
@@ -62,9 +63,9 @@ internal class FolderListAdapter(
         }
 
         fun bind(item: FolderListItem, openFolder: () -> Unit) {
-            bindNativeSettingsPanel(itemView, first = item.first, last = item.last)
+            bindNativeSettingsPanel(itemView, item, first = item.first, last = item.last)
             row.bind(
-                title = item.displayName,
+                caption = item.displayName,
                 detail = item.roleDetail(row.resources.configuration.locales[0]),
                 icon = row.context.getDrawable(item.folderIconResource),
                 onClick = openFolder,
@@ -72,7 +73,7 @@ internal class FolderListAdapter(
         }
 
         fun unbind() {
-            row.bind(title = "")
+            row.unbindSettingsItem()
         }
     }
 

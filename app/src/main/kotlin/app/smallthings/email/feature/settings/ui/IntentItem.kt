@@ -27,12 +27,12 @@ class IntentItem(
         private val row = createNativeSettingsActionRow(view as ViewGroup)
 
         override fun bindView(item: IntentItem, payloads: List<Any>) {
-            bindNativeSettingsPanel(itemView, item.panelFirst, item.panelLast)
-            row.bind(title = item.text, icon = row.context.getDrawable(item.icon)) { itemView.performClick() }
+            bindNativeSettingsPanel(itemView, item, item.panelFirst, item.panelLast)
+            row.bind(item.text, null, row.context.getDrawable(item.icon)) { itemView.performClick() }
         }
 
         override fun unbindView(item: IntentItem) {
-            row.bind(title = "")
+            row.unbindSettingsItem()
         }
     }
 }

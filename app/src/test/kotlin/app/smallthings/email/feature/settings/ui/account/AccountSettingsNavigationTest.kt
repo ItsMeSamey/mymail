@@ -1795,7 +1795,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
             val index = (list.adapter as ConcatAdapter).adapters.first().itemCount
             (list.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(index, 0)
             fun aliasRow() = (list.findViewHolderForAdapterPosition(index)?.itemView as? ViewGroup)?.descendants
-                ?.filterIsInstance<smallthingz.ui.components.NativeSettingsRow>()?.singleOrNull()
+                ?.filterIsInstance<org.smallthingz.ui.SettingsActionRow>()?.singleOrNull()
             await { aliasRow()?.isShown == true }
             val row = requireNotNull(aliasRow())
             val info = requireNotNull(row.createAccessibilityNodeInfo())
@@ -1844,7 +1844,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         displayFolders = listOf(physical.copy(folder = physical.folder.copy(name = renamed)))
         await { adapter.currentList.singleOrNull()?.displayName == renamed }
         assertEquals(previousId, adapter.getItemId(0))
-        fun renamedRow() = list.descendants.filterIsInstance<smallthingz.ui.components.NativeSettingsRow>()
+        fun renamedRow() = list.descendants.filterIsInstance<org.smallthingz.ui.SettingsActionRow>()
             .singleOrNull { it.isShown && it.titleView.text.toString() == renamed }
         await { renamedRow() != null }
         assertTrue(requireNotNull(renamedRow()).performClick())

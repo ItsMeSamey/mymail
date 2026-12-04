@@ -18,7 +18,7 @@ import app.smallthings.email.legacy.ui.identity.IdentityFormatter
 import app.smallthings.email.legacy.ui.settings.bindNativeSettingsPanel
 import app.smallthings.email.legacy.ui.settings.createNativeSettingsActionRow
 import org.koin.android.ext.android.inject
-import smallthingz.ui.components.NativeSettingsRow
+import org.smallthingz.ui.SettingsActionRow
 import kotlin.math.roundToInt
 
 open class ChooseIdentity : BaseListActivity() {
@@ -114,24 +114,23 @@ open class ChooseIdentity : BaseListActivity() {
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
             val container = convertView as? IdentityRow ?: IdentityRow(parent)
             val item = requireNotNull(getItem(position))
-            bindNativeSettingsPanel(container, first = position == 0, last = position == count - 1)
-            container.row.bind(title = item.address, detail = null, onClick = {
+            bindNativeSettingsPanel(container, item, first = position == 0, last = position == count - 1)
+            container.row.bind(item.address, null, null) {
                 if (!isFinishing && identities.getOrNull(item.index) == item.identity) {
                     onIdentityClick(item.index, item.identity)
                 }
-            })
-            if (hasIdentityActions) {
-                container.row.setOnLongClickListener { anchor ->
-                    !isFinishing && identities.getOrNull(item.index) == item.identity &&
-                        onIdentityActions(anchor, item.index, item.identity)
-                }
             }
+            container.row.setOnLongClickListener(if (hasIdentityActions) View.OnLongClickListener { anchor ->
+                anchor.isAttachedToWindow && anchor.isShown && !isFinishing && identities.getOrNull(item.index) == item.identity &&
+                    onIdentityActions(anchor, item.index, item.identity)
+            } else null)
+            container.row.isLongClickable = hasIdentityActions
             return container
         }
     }
 
     private class IdentityRow(parent: ViewGroup) : FrameLayout(parent.context) {
-        val row: NativeSettingsRow = createNativeSettingsActionRow(this)
+        val row: SettingsActionRow = createNativeSettingsActionRow(this)
     }
 
     companion object {

@@ -7,12 +7,9 @@ import android.widget.FrameLayout
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import smallthingz.ui.components.NativeGroupLayout
 import android.view.View
 import android.view.ViewGroup
-import smallthingz.ui.components.NativeGroupEdges
 import app.smallthings.email.android.R
-import smallthingz.ui.components.NativeSettingsRow
 import org.smallthingz.ui.NativeSettingsLabel
 import smallthingz.ui.text.NativeTypographyRole
 import smallthingz.ui.text.view.ParagraphView
@@ -50,18 +47,6 @@ internal fun ViewGroup.addNativeSettingsEmptyState(): ParagraphView {
     }
 }
 
-internal fun createNativeSettingsActionRow(container: ViewGroup): NativeSettingsRow {
-    val native = ReverbSettingsActionContainer(container.context)
-    container.removeAllViews()
-    container.background = null
-    container.foreground = null
-    container.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-    container.isFocusable = false
-    container.isFocusableInTouchMode = false
-    container.addView(native, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-    return native.row
-}
-
 interface NativeSettingsPanelItem {
     var panelFirst: Boolean
     var panelLast: Boolean
@@ -78,71 +63,6 @@ internal fun updateNativeSettingsPanelEdges(items: List<*>) {
             item.panelFirst = items.getOrNull(index - 1) !is NativeSettingsPanelItem
             item.panelLast = items.getOrNull(index + 1) !is NativeSettingsPanelItem
         }
-    }
-}
-
-internal fun bindNativeSettingsPanel(view: View, first: Boolean, last: Boolean) {
-    val content = (view as? ViewGroup)?.getChildAt(0) as? ReverbSettingsActionContainer ?: return
-    content.bindEdges(first, last)
-}
-
-/** Retains both the row and its group when rebinding a window palette. */
-private class ReverbSettingsActionContainer(context: Context) : FrameLayout(context) {
-    private val appearance = SettingsRowAppearance(context)
-    private val ui get() = appearance.ui
-    private var edges = NativeGroupEdges(first = true, last = true)
-    private var refreshOnAttach = false
-    private val group = ui.appearance.groupSurfaces.settingsGroup.create(context)
-    val row = NativeSettingsRow(context, ui.colors.settingsControls)
-
-    init {
-        group.addRow(row, NativeGroupLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        addView(group, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        bindAppearance()
-    }
-
-    fun bindEdges(first: Boolean, last: Boolean) {
-        val nextEdges = NativeGroupEdges(first, last)
-        val changedEdges = edges != nextEdges
-        edges = nextEdges
-        if (refreshAppearance()) return
-        if (changedEdges) bindPanelEdges()
-    }
-
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        if (refreshOnAttach) refreshAppearance(checkColors = true)
-    }
-
-    override fun onDetachedFromWindow() {
-        refreshOnAttach = true
-        super.onDetachedFromWindow()
-    }
-
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        refreshAppearance(checkColors = true)
-    }
-
-    private fun refreshAppearance(checkColors: Boolean = false): Boolean {
-        if (checkColors) refreshOnAttach = false
-        if (!appearance.refresh(checkColors)) return false
-        bindAppearance()
-        return true
-    }
-
-    private fun bindAppearance() {
-        ui.appearance.groupSurfaces.settingsGroup.bind(group, ui.colors)
-        group.setJoinedSeparatorColor(ui.colors.border)
-        row.applyPalette(ui.colors.settingsControls)
-        bindPanelEdges()
-    }
-
-    private fun bindPanelEdges() {
-        val layout = ui.appearance.settingsSelectors.retentionSection
-        val side = (layout.sideInsetDp * ui.textDensity.density).toInt()
-        setPaddingRelative(side, 0, side, if (edges.last) (layout.stackedGapDp * ui.textDensity.density).toInt() else 0)
-        group.setJoinedEdges(edges)
     }
 }
 

@@ -48,7 +48,7 @@ internal class AccountItem(
         val email = row.detailView
 
         override fun bindView(item: AccountItem, payloads: List<Any>) {
-            bindNativeSettingsPanel(itemView, item.panelFirst, item.panelLast)
+            bindNativeSettingsPanel(itemView, item, item.panelFirst, item.panelLast)
             val orderOnly = boundItem === item && payloads.isNotEmpty() && payloads.all { it === ORDER_CHANGED }
             if (!orderOnly) bindAccount(item)
             boundItem = item
@@ -63,7 +63,7 @@ internal class AccountItem(
 
         private fun bindAccount(item: AccountItem) {
             row.bind(
-                title = item.account.name ?: item.account.email,
+                caption = item.account.name ?: item.account.email,
                 detail = item.account.email.takeIf { item.account.name != null },
                 icon = row.context.getDrawable(Icons.Outlined.Mail),
             ) { itemView.performClick() }
@@ -76,7 +76,7 @@ internal class AccountItem(
         override fun unbindView(item: AccountItem) {
             boundItem = null
             clearMoveActions()
-            row.bind(title = "")
+            row.unbindSettingsItem()
         }
 
         private fun clearMoveActions() {
