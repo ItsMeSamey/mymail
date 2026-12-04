@@ -12,7 +12,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import smallthingz.ui.components.NativeColorScheme
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], manifest = Config.NONE, application = android.app.Application::class)
@@ -24,7 +23,7 @@ class ReaderEffectiveColorsTest {
         <table id="sheet" bgcolor="#fff"><tr><td><p id="muted" class="caption">Secondary</p>
         <p id="var" class="copy">Headlines</p></td></tr></table></body></html>"""
     private fun projection(dark: Boolean, original: Boolean = false) =
-        NativeReaderProjection(source, NativeColorScheme.fallback(dark), dark, "--quote", original)
+        NativeReaderProjection(source, readerPaletteFixture(dark), dark, "--quote", original)
 
     private fun lastColor(element: Element, prop: String): Int {
         val value = element.attr("style").split(';').last { it.substringBefore(':').trim() == prop }
@@ -54,7 +53,7 @@ class ReaderEffectiveColorsTest {
         fun projected(image: String, dark: Boolean, original: Boolean, color: String, childStyle: String = ""): org.jsoup.nodes.Document {
             val html = "<html><head></head><body><div style='--accent:maroon;background-image:$image'>" +
                 "<a id='link' href='#receipt' style='color:$color;$childStyle'>Monthly total</a></div></body></html>"
-            return Jsoup.parse(NativeReaderProjection(html, NativeColorScheme.fallback(dark), dark, "--quote", original).layoutSource())
+            return Jsoup.parse(NativeReaderProjection(html, readerPaletteFixture(dark), dark, "--quote", original).layoutSource())
         }
         for (dark in listOf(false, true)) {
             for (image in listOf(conflict, unknown, long, crossing, "linear-gradient(#fff,rgba(255,255,255,.999),#fff)",
@@ -112,7 +111,7 @@ class ReaderEffectiveColorsTest {
         val paper = "<html><head></head><body style='background:white'><p>Content</p>" +
             "<img id='hero' width='300' height='100' src='https://example.org/image' alt='Offer'>" +
             "<img id='logo' src='cid:logo' width='40' height='20' alt='Logo'></body></html>"
-        val result = NativeReaderProjection(paper, NativeColorScheme.fallback(true), true, "--quote").layoutSource()
+        val result = NativeReaderProjection(paper, readerPaletteFixture(true), true, "--quote").layoutSource()
         val doc = Jsoup.parse(result)
         assertThat(result.contains("--mail-matte")).isFalse()
         assertThat(doc.getElementById("hero")!!.attr("style").contains("background")).isFalse()
@@ -151,7 +150,7 @@ class ReaderEffectiveColorsTest {
             val body = """<html><head></head><body><h2 id="label" dir="rtl" style="--end:#fff;color:#fff;
                 padding-inline:23px;--paper:#fff;background-color:var(--paper);background-image:$gradient">עדכון</h2></body></html>"""
             for (dark in listOf(false, true)) for (original in listOf(false, true)) {
-                val projection = NativeReaderProjection(body, NativeColorScheme.fallback(dark), dark, "--quote", original)
+                val projection = NativeReaderProjection(body, readerPaletteFixture(dark), dark, "--quote", original)
                 val doc = Jsoup.parse(ExtendedMessageDocument.prepare(projection.layoutSource()).html)
                 assertThat(doc.body().hasAttr("data-email-reader-local-gradient")).isTrue()
                 val label = doc.getElementById("label")!!
@@ -192,7 +191,7 @@ class ReaderEffectiveColorsTest {
             <span id="variable" style="${senders.getValue("variable")}">Pier</span>
             <span id="longhand" style="${senders.getValue("longhand")}">Docks</span></div></body></html>"""
         for (dark in listOf(false, true)) for (original in listOf(false, true)) {
-            val projection = NativeReaderProjection(html, NativeColorScheme.fallback(dark), dark, "--quote", original)
+            val projection = NativeReaderProjection(html, readerPaletteFixture(dark), dark, "--quote", original)
             val doc = Jsoup.parse(ExtendedMessageDocument.prepare(projection.layoutSource()).html)
             for ((id, style) in senders) {
                 val el = doc.getElementById(id)!!
@@ -222,7 +221,7 @@ class ReaderEffectiveColorsTest {
             <div class="part" style="$common;background-repeat:repeat"><a id="tiled" style="color:white">Docks</a></div>
             <div class="part" style="background:$gradient"><a id="reset" style="color:white">Arrival</a></div></body></html>"""
         for (dark in listOf(false, true)) for (original in listOf(false, true)) {
-            val projection = NativeReaderProjection(html, NativeColorScheme.fallback(dark), dark, "--quote", original)
+            val projection = NativeReaderProjection(html, readerPaletteFixture(dark), dark, "--quote", original)
             val doc = Jsoup.parse(ExtendedMessageDocument.prepare(projection.layoutSource()).html)
             assertThat(doc.body().hasAttr("data-email-reader-local-gradient")).isTrue()
             val link = doc.getElementById("partial")!!
@@ -264,7 +263,7 @@ class ReaderEffectiveColorsTest {
         val backing = mapOf("wrongInk" to -1, "wrongImage" to 0xff000000.toInt(), "translucent" to -1,
             "overlay" to 0xff000000.toInt(), "partial" to 0xff000000.toInt())
         for (dark in listOf(false, true)) for (original in listOf(false, true)) {
-            val projection = NativeReaderProjection(source, NativeColorScheme.fallback(dark), dark, "--quote", original)
+            val projection = NativeReaderProjection(source, readerPaletteFixture(dark), dark, "--quote", original)
             val doc = Jsoup.parse(ExtendedMessageDocument.prepare(projection.layoutSource()).html)
             val links = doc.select("a")
             assertThat(links.map { it.attr("href") }).isEqualTo(
@@ -292,7 +291,7 @@ class ReaderEffectiveColorsTest {
             card("alpha", "rgba(255,255,255,.999)") + card("full", "#fff", "background-size:100% 100%") +
             card("unknown", "#fff", "background-image:linear-gradient(to left right,#111,#222)") + "</body></html>"
         for (dark in listOf(false, true)) for (original in listOf(false, true)) {
-            val colors = NativeColorScheme.fallback(dark)
+            val colors = readerPaletteFixture(dark)
             val projection = NativeReaderProjection(source, colors, dark, "--quote", original)
             val doc = Jsoup.parse(ExtendedMessageDocument.prepare(projection.layoutSource()).html)
             for (id in listOf("white", "black", "brand", "blend", "alpha", "full", "unknown")) {
@@ -326,7 +325,7 @@ class ReaderEffectiveColorsTest {
         )) {
             val html = "<html><head></head><body><p id='copy' style='color:$ink;background-image:$gradient'>Update</p></body></html>"
             for (dark in listOf(false, true)) {
-                val projected = NativeReaderProjection(html, NativeColorScheme.fallback(dark), dark, "--quote").layoutSource()
+                val projected = NativeReaderProjection(html, readerPaletteFixture(dark), dark, "--quote").layoutSource()
                 val copy = Jsoup.parse(ExtendedMessageDocument.prepare(projected).html).getElementById("copy")!!
                 val backing = lastColor(copy.children().single(), "background-color")
                 assertThat(ColorUtils.calculateContrast(lastColor(copy, "color"), backing) >= 4.5).isTrue()
@@ -339,7 +338,7 @@ class ReaderEffectiveColorsTest {
         val head = "<head><style>.preview{opacity:0}.reveal{opacity:1!important}.skip{display:none}</style></head>"
         val html = "<html>" + head + "<body><p>First</p><div id='hidden' class='preview'><span>Preheader</span></div><p>Last</p></body></html>"
         for (original in listOf(true, false)) {
-            val rendered = Jsoup.parse(NativeReaderProjection(html, NativeColorScheme.fallback(true), true, "--quote", original).layoutSource())
+            val rendered = Jsoup.parse(NativeReaderProjection(html, readerPaletteFixture(true), true, "--quote", original).layoutSource())
             assertThat(rendered.body().hasAttr("data-email-reader-invisible-layout")).isTrue()
             assertThat(rendered.getElementById("hidden")!!.attr("aria-hidden")).isEqualTo("true")
             assertThat(rendered.getElementById("hidden")!!.hasAttr("inert")).isTrue()
@@ -353,7 +352,7 @@ class ReaderEffectiveColorsTest {
             "<div class='preview'></div><p>Visible</p>", "<p style='opacity:.5'>Visible</p>",
         )) {
             val doc = Jsoup.parse(NativeReaderProjection("<html>" + head + "<body>" + other + "</body></html>",
-                NativeColorScheme.fallback(true), true, "--quote").layoutSource())
+                readerPaletteFixture(true), true, "--quote").layoutSource())
             assertThat(doc.body().hasAttr("data-email-reader-invisible-layout")).isFalse()
         }
     }
@@ -364,7 +363,7 @@ class ReaderEffectiveColorsTest {
             val html = "<html><head></head><body" + paper + "><table><tr><td style='color:black'>First</td></tr></table></body></html>"
             // Exact active dark Mail palette: a minimal repair over black does not clear the
             // browser's transparent dark canvas. Other palettes may already pass on both paints.
-            val scheme = NativeColorScheme.fallback(true).copy(
+            val scheme = readerPaletteFixture(true).copy(
                 background = 0xff000000.toInt(), onSurface = 0xfffcfaff.toInt(),
                 onSurfaceVariant = 0xffc9cad4.toInt(), primary = 0xffb7caff.toInt(),
             )
@@ -384,7 +383,7 @@ class ReaderEffectiveColorsTest {
     @Test
     fun forcedLightNeutralizesDarkPaperAndOriginalRestoresSenderStylesAcrossAlternatingBinds() {
         val light = Jsoup.parse(projection(false).layoutSource())
-        assertThat(lastColor(light.getElementById("night")!!, "background-color")).isEqualTo(NativeColorScheme.fallback(false).background)
+        assertThat(lastColor(light.getElementById("night")!!, "background-color")).isEqualTo(readerPaletteFixture(false).background)
         val original = projection(true, true)
         val html = original.layoutSource()
         assertThat(original.layoutSource() === html).isTrue()

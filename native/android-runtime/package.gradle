@@ -38,7 +38,6 @@ def release = new JsonSlurper().parse(manifest)
 def generated = layout.buildDirectory.dir('generated/mail-native')
 def bindings = generated.map { it.dir('bindings') }
 def libraries = generated.map { it.dir('jniLibs') }
-def uiOverride = providers.gradleProperty('mailPortableUiSource')
 def distribution = providers.gradleProperty('mailNativeDistribution')
 def toolchain = providers.gradleProperty('mailNativeNdkToolchain')
 def sdk = androidComponents.sdkComponents.sdkDirectory
@@ -46,19 +45,21 @@ def offline = gradle.startParameter.offline
 
 def options = []
 def checkoutState = [:]
-if (uiOverride.isPresent()) {
-    def checkout = file(uiOverride.get()).absolutePath
-    options.addAll(['--ui-source', checkout])
-    checkoutState.path = checkout
-    checkoutState.commit = providers.exec {
+['ui': 'mailPortableUiSource', 'engine': 'mailNativeUiEngineSource'].each { name, property ->
+    def override = providers.gradleProperty(property)
+    if (!override.isPresent()) return
+    def checkout = file(override.get()).absolutePath
+    options.addAll(["--${name}-source".toString(), checkout])
+    checkoutState["${name}_path"] = checkout
+    checkoutState["${name}_commit"] = providers.exec {
         commandLine 'git', '-C', checkout, 'rev-parse', 'HEAD'
     }.standardOutput.asText
-    checkoutState.changes = providers.exec {
+    checkoutState["${name}_changes"] = providers.exec {
         commandLine 'git', '-C', checkout, 'status', '--porcelain', '--untracked-files=normal'
     }.standardOutput.asText
 }
 if (offline) options.add('--offline')
-def runtimeInputs = fileTree(runtime) { include '*.py', '*.json', 'package.gradle' }
+def runtimeInputs = fileTree(runtime) { include '*.py', '*.json', 'Cargo.lock', 'package.gradle' }
 def common = { task ->
     task.inputs.files(runtimeInputs)
     task.inputs.property('offline', offline)

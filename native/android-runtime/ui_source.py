@@ -16,14 +16,14 @@ def verified(checkout, commit):
         raise ValueError(f"Portable UI checkout has local changes: {checkout}")
     return checkout
 
-def resolve(override=None, offline=False):
-    pin = json.loads(Path(__file__).with_name("source.json").read_text())
+def resolve(override=None, offline=False, pin_file="source.json"):
+    pin = json.loads(Path(__file__).with_name(pin_file).read_text())
     commit, url = pin["commit"], pin["repository"]
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise ValueError("The registered portable UI source must name an exact Git commit")
     if override:
         return verified(Path(override).resolve(), commit)
-    cache = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "smallthingz/native-ui-components"
+    cache = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "smallthingz" / url.rsplit("/", 1)[-1].removesuffix(".git")
     checkout = cache / commit
     if checkout.exists():
         return verified(checkout, commit)

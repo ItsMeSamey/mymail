@@ -4,7 +4,7 @@ import app.smallthings.email.core.android.account.LegacyAccount
 import android.content.Context
 import android.content.res.Configuration
 import android.os.IBinder
-import app.smallthings.email.core.ui.theme.api.nativeColorScheme
+import app.smallthings.email.core.ui.theme.api.nativeReaderPalette
 import app.smallthings.email.legacy.view.NativeReaderProjection
 import app.smallthings.email.core.android.webkit.WebViewConfig
 import android.view.View
@@ -61,7 +61,7 @@ internal class PressedReaderDocument(
             html.length > 16384 || source.reference != reference || source.databaseId != row.databaseId ||
             source.generation != generation) return
         val window = PressWindow(host.rootView, config, config.createForMessageView())
-        val prepared = NativeReaderProjection.capture(host.context, html, host.context.nativeColorScheme(), window.config.useDarkMode, original)
+        val prepared = NativeReaderProjection.capture(host.context, html, host.context.nativeReaderPalette(), window.config.useDarkMode, original)
         if (!resolve(prepared) || closed || !pool.hasReady || !eligible() || pool.pressEpoch != poolEpoch ||
             !window.current() || ReaderHtmlCache.shared.currentGeneration() != generation) return
         policy = source

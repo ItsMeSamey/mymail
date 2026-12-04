@@ -1,9 +1,9 @@
 {
   "android": {
-    "arm64-v8a": "337802da9133ffa0c4329e1504f2c8caf376db5e602b6cc51ba4cc985600f653",
-    "armeabi-v7a": "3237aff9a32873df1ce8417f617be3fb42635d21b33b73c8262db6728b1cc0a5",
-    "x86": "aa3a2737359469ca0e43adc24accf1eacc814276da371dc8a4c977064d09d06a",
-    "x86_64": "ee2cb90cd79e525907d1d044f5966bffe33eca25b068ec160deccc54fd5a700c"
+    "arm64-v8a": "06f5d0f9e8e556623abf3851c0c400589205cae29d8732630527da0678d7048d",
+    "armeabi-v7a": "cc118e0f95c9266d54caf7a957866d18e1ddec17b4fd91e339d92613922ddf87",
+    "x86": "349c1e5d0cdf50a32a0667b2b6d5121b2751874483045b0cc9c39c27fc58e84f",
+    "x86_64": "e5dda0676fa8a38696ed3e625946c5faaaf775f68f10841bb59740db4422d56a"
   },
   "bindings": {
     "java/org/smallthingz/ui/NativeAccountMenu.java": {
@@ -29,25 +29,55 @@
     "kotlin/org/smallthingz/ui/NativeInboxRow.kt": {
       "source": "app/mail/android/NativeInboxRow.kt",
       "sha256": "410cdc0c6f7abe9881d39c51c1ffe77937f11e681f69e330edf0196f75603bda"
+    },
+    "java/org/smallthingz/ui/NativeDateChoice.java": {
+      "source": "app/mail/android/NativeDateChoice.java",
+      "sha256": "4c604fb8fd6116f4eea99dca3a7a279362f4908a99d6637c9c909379fdcf55ff"
+    },
+    "kotlin/org/smallthingz/ui/ChoiceStyle.kt": {
+      "source": "platform/android/ChoiceStyle.kt",
+      "sha256": "3643753edef2d06b45d9a64d2b0ecef5216e51fc1e5f719d096937c18313489f"
+    },
+    "kotlin/org/smallthingz/ui/ChoiceWindow.kt": {
+      "source": "platform/android/ChoiceWindow.kt",
+      "sha256": "87be14061a9196a92cd9b22727aa62ae05af043d47dbecaca794b778114e5c26"
+    },
+    "kotlin/org/smallthingz/ui/ChoiceRow.kt": {
+      "source": "platform/android/ChoiceRow.kt",
+      "sha256": "c56c3fce654a5b099b5ad3469f4eccde26ba10c34bb415962ce7132464e1083b"
+    },
+    "kotlin/org/smallthingz/ui/NativeChoiceField.kt": {
+      "source": "platform/android/NativeChoiceField.kt",
+      "sha256": "e2b71e7bb428eb24e38372cb45c9901de290183c3673425b29026d4a25d0f2d9"
+    },
+    "kotlin/org/smallthingz/ui/NativeSurfaceMaterial.kt": {
+      "source": "platform/android/NativeSurfaceMaterial.kt",
+      "sha256": "aebc80499078e464cb2db470eaa97f83d1cbb0757ef3146432f33b9a8d44cc5d"
+    },
+    "kotlin/org/smallthingz/ui/ChoiceWheel.kt": {
+      "source": "platform/android/ChoiceWheel.kt",
+      "sha256": "e4db0581c35a2d0db3f25366a33eb2616574a67e1e62c6f060255bc340cd7377"
     }
   },
   "components": [
     "composer",
+    "date-choice",
     "home",
     "imap",
     "inbox-row",
     "notifications",
     "storage",
-    "storage-accounting"
+    "storage-accounting",
+    "surface-material"
   ],
   "inputs": {
-    "native/android-runtime/build.py": "1d2b2542f0d71addda0eacddd2375ae8042662cc3dfda9a5c1821672379d319d",
-    "native/android-runtime/components.json": "dce459531ca2fc95b598eb6b752d29e25889abeb7139c880075a4580f6903886",
-    "native/android-runtime/generate.py": "a9258d21b8744927523e6d368a3592e54090282fa6cf6db2c8e6749c5ba60aa9",
-    "native/android-runtime/package.gradle": "489cdeab5778da0b27986b15fb416318b4fe3d998a9d7d9ffa29bc2e2d3e7c70",
+    "native/android-runtime/build.py": "917f4e61976633f9a090127749c7c6d248c8561f6cb78a5312ca9eb3f77a3218",
+    "native/android-runtime/components.json": "c6b21f19512ab5e0d39691ca4510c0b19eacdb8af381788708aa812dd005dd76",
+    "native/android-runtime/generate.py": "6ae8f0267ac2a8caa1b33fb39d4293c1e5ce5f02599e0eec2eb012e81a7aee0d",
+    "native/android-runtime/package.gradle": "8ed2b026da5e2d38573a99aa15120c37f65de2a17f3cf9615aa1df4ddb37454d",
     "native/android-runtime/packaged.py": "a191b8d928617d9c38fcd171650fdb1ba1974d40c5e91898ddd080a500939b93",
-    "native/android-runtime/source.json": "c7e0ede4dbade442fe66ded934899723b1aa19b939b236e8535aac2149c4a14a",
-    "native/android-runtime/ui_source.py": "f356cdfe1a91a95a2810b6c0ac088022eb158a31f08823d19777554780eca04d",
+    "native/android-runtime/source.json": "9b0c1555348394d0b5c020b6709aff06911057bf472b1344508d655a4efe26c9",
+    "native/android-runtime/ui_source.py": "4de200cc556746081ebe3cbea5884ec57c8d545fd58a30f922684663cffc8ca7",
     "native/mail-backend/Cargo.toml": "bb161f4d39e49b33d7189571439c47178a06f3184e81a396f20048f60902d28c",
     "native/mail-backend/android/imap_jni.c": "740b48786ca313ab609fb4f434bf24f52ef6829134d15e20084e0bb67bcd8593",
     "native/mail-backend/android/imap_plan.h": "cf2638c1d2ab995bfffc680c378d1a3b9adae676fb81ed3f5a0833c2c1d3fcce",
@@ -55,7 +85,9 @@
     "native/mail-backend/src/ffi.rs": "031e2900a681b446d67f98d1e5357070b9c795f2262e1841d1b9f0774bce2e32",
     "native/mail-backend/src/imap.rs": "67f87938fc2dbcd7b86b24b4aa31577ef8d0dcb63bfb67f790e17512130ba850",
     "native/mail-backend/src/lib.rs": "e2f3955fc5fae64cc82468673c2ce79579c833402170364a3123a59a8123a847",
-    "native/mail-backend/src/storage.rs": "59036961ee40e350274f1cfd5dd2a5250c29be1667a1fa85ea1029bc0f29a3ac"
+    "native/mail-backend/src/storage.rs": "59036961ee40e350274f1cfd5dd2a5250c29be1667a1fa85ea1029bc0f29a3ac",
+    "native/android-runtime/engine.json": "415151a29aedd66fa6d7361b9df6f89a235a35bd4bd07e2dbeff7026cd23aa7d",
+    "native/android-runtime/Cargo.lock": "5f853603edf84cd7207c71d3223ba9fa036374eed0c89df28c80e5212be13ac1"
   },
   "keep": [
     "-keep,allowoptimization class org.smallthingz.ui.NativeUi { native <methods>; }",
@@ -63,7 +95,9 @@
     "-keep,allowoptimization class org.smallthingz.ui.NativeStorageOverview { native <methods>; }",
     "-keep,allowoptimization class org.smallthingz.ui.NativeComposer { native <methods>; }",
     "-keep,allowoptimization class org.smallthingz.ui.NativeMailNotification { native <methods>; }",
-    "-keep,allowoptimization class org.smallthingz.ui.NativeInboxRow { native <methods>; }"
+    "-keep,allowoptimization class org.smallthingz.ui.NativeInboxRow { native <methods>; }",
+    "-keep,allowoptimization class org.smallthingz.ui.NativeDateChoice { native <methods>; }",
+    "-keep,allowoptimization class org.smallthingz.ui.NativeSurfaceMaterial { native <methods>; }"
   ],
   "legal": {
     "LICENSE": {
@@ -73,7 +107,26 @@
     "NOTICE": {
       "asset": "legal/smallthingz-native-ui-NOTICE.txt",
       "sha256": "2cea872b0e0d81e63b9f4039128e2ca5ef47c3fd49a708f318ea4bd3ea4460e0"
+    },
+    "LICENSE-APACHE": {
+      "repository": "native-ui",
+      "asset": "legal/native-ui-Apache-2.0.txt",
+      "sha256": "3758798c35fa6aa351da1b9eb5769a67e850cf5b414a6fb19c9f9b6ca3ad49a8"
+    },
+    "LICENSE-MIT": {
+      "repository": "native-ui",
+      "asset": "legal/native-ui-MIT.txt",
+      "sha256": "dc51ca6634394df53bd15a4cd589d13cc2fd5b6b9ed3dfe2b7a44cfeec2977bd"
+    },
+    "crates/native-ui/src/localization/LICENSE-UNICODE": {
+      "repository": "native-ui",
+      "asset": "legal/native-ui-Unicode.txt",
+      "sha256": "b4c0ae8ef04f7059f96ce5bbe0467f9fe6f6d81bbe13517701dfeb961fb4d0b6"
+    },
+    "LICENSES/native-ui-android-dependencies.txt": {
+      "asset": "legal/native-ui-engine-dependencies.txt",
+      "sha256": "8acba0b5ea9304246e0a34a266f34a450220b357f5a1e99e9d12eafc9b96b924"
     }
   },
-  "linuxX86_64": "2da749ed08d47f77d5bb5cccef3378586714dfd5e9d8bb38057c4a6bf9a09f63"
+  "linuxX86_64": "69ef54d5e142f6ffec82d0e9abff8454f38c129880564f18658487984d19b76e"
 }

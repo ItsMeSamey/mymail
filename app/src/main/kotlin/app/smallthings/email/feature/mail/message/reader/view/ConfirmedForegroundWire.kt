@@ -5,7 +5,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.View
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
-import app.smallthings.email.core.ui.theme.api.nativeColorScheme
+import app.smallthings.email.core.ui.theme.api.nativeReaderPalette
 import java.lang.ref.WeakReference
 import kotlinx.coroutines.Dispatchers
 import org.smallthingz.blitz.EmailHtmlView.LayoutWire
@@ -38,7 +38,7 @@ internal object ConfirmedForegroundWire {
             html.length !in ReaderHtmlCache.SELECTED_PROJECTION_MIN..ReaderHtmlCache.SELECTED_PROJECTION_MAX ||
             !cache.ownsSelectedSource(owner, html)) return
         val ticket = flight.reserve() ?: return
-        val p = NativeReaderProjection.capture(v.context, html, v.context.nativeColorScheme(), dark, original)
+        val p = NativeReaderProjection.capture(v.context, html, v.context.nativeReaderPalette(), dark, original)
         val m = v.resources.displayMetrics
         val c = Candidate(ticket, owner, p, v.width, m.heightPixels, m.density, v.resources.configuration.fontScale,
             WeakReference<Any>(token), cache.currentWireEpoch(), generation, SystemClock.uptimeMillis()+3500)

@@ -3850,7 +3850,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         val key = ReaderPagePreparation.Source(reference, row.databaseId, generation)
         val html = "<html><body><p>Selected newsletter</p><img src='https://example.invalid/i'></body></html>"
         val projection = app.smallthings.email.legacy.view.NativeReaderProjection.capture(
-            host, html, smallthingz.ui.components.NativeColorScheme.fallback(false), false, false,
+            host, html, app.smallthings.email.legacy.view.readerPaletteFixture(false), false, false,
         )
         projection.layoutSource()
         val policy = PreparedReaderImagePolicy(reference, row.databaseId, 71L, generation,

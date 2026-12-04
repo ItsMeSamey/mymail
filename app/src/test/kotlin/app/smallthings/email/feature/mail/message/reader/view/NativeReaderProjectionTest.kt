@@ -4,7 +4,7 @@ import android.app.Activity
 import app.smallthings.email.core.android.testing.RobolectricTest
 import app.smallthings.email.core.android.webkit.WebViewConfig
 import app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot
-import app.smallthings.email.core.ui.theme.api.nativeColorScheme
+import app.smallthings.email.core.ui.theme.api.nativeReaderPalette
 import org.smallthingz.blitz.UnsupportedDocumentException
 import assertk.assertThat
 import assertk.assertions.*
@@ -32,7 +32,7 @@ class NativeReaderProjectionTest : RobolectricTest() {
         cleaned.outputSettings().prettyPrint(false)
         val source = cleaned.outerHtml()
         Robolectric.buildActivity(Activity::class.java).setup().use { activity ->
-            val colors = smallthingz.ui.components.NativeUiAppearance.Default.resolveColorScheme(activity.get(), dark)
+            val colors = org.smallthingz.ui.NativeReaderPalette.resolve(activity.get(), dark)
             val projection = NativeReaderProjection(source, colors, dark, "--quote", original)
             if (!original) {
                 assertThat(runCatching { projection.compactSource() }.exceptionOrNull()).isNotNull()
@@ -304,7 +304,7 @@ class NativeReaderProjectionTest : RobolectricTest() {
     @Test fun bothAdjacentSourcesReuseTheirPreparedProjectionOnlyForTheSamePaletteAndSource() {
         Robolectric.buildActivity(Activity::class.java).setup().use { activity ->
             val context = activity.get()
-            val colors = context.nativeColorScheme()
+            val colors = context.nativeReaderPalette()
             val renderer = NativeMessageBodyView(context)
             renderer.configure(WebViewConfig(false, true, 100))
             val neighbors = listOf("previous", "next").map { name ->
@@ -349,7 +349,7 @@ class NativeReaderProjectionTest : RobolectricTest() {
 
     @Test fun onlyRetainedMultirowCellsInAnInspectedSourceSkipCompactPreparation() {
         Robolectric.buildActivity(Activity::class.java).setup().use { activity ->
-            val colors = activity.get().nativeColorScheme()
+            val colors = activity.get().nativeReaderPalette()
             fun body(content: String) = "<html><head></head><body bgcolor='#ffffff'>$content</body></html>"
             fun row(value: Int) = "<table><tr><td rowspan='$value'>Route details</td></tr></table>"
             fun projection(source: String, original: Boolean = false, dark: Boolean = true) =

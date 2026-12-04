@@ -8,7 +8,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import smallthingz.ui.components.NativeColorScheme
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], manifest = Config.NONE, application = android.app.Application::class)
@@ -16,7 +15,7 @@ class AuthoredNewsletterThemeTest {
     private fun project(body: String, dark: Boolean, css: String = "") = Jsoup.parse(
         NativeReaderProjection(
             "<html><head><style>$css</style></head><body>$body</body></html>",
-            NativeColorScheme.fallback(dark), dark, "--quote",
+            readerPaletteFixture(dark), dark, "--quote",
         ).layoutSource(),
     )
 

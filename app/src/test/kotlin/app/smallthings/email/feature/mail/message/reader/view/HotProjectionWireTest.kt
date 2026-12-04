@@ -10,7 +10,6 @@ import assertk.assertions.*
 import org.junit.Test
 import org.mockito.kotlin.*
 import org.smallthingz.blitz.EmailHtmlView.LayoutWire
-import smallthingz.ui.components.NativeColorScheme
 
 class HotProjectionWireTest {
     @Test fun freshSelectionRestoresTheExactWindowedLayoutAfterRetiringOnlyItsRamWire() = exercise(false)
@@ -37,7 +36,7 @@ class HotProjectionWireTest {
                 "</table>"
             val msg = checkNotNull(cache.message(owner.account, owner.folder, owner.id, owner.uid))
             val canonical = cache.render(msg, source, HtmlDisplayPolicy("<meta name=reader>", null, listOf("mail")), false) { source }
-            val colors = NativeColorScheme.fallback(false)
+            val colors = readerPaletteFixture(false)
             fun selection() = NativeReaderProjection(canonical, colors, false, "--quote", true).apply { selectedOwner = owner }
             disk.observeForQa = { if (it == "disk-store") baseStored.countDown() }
             val first = selection()

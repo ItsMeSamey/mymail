@@ -9,7 +9,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
-import smallthingz.ui.components.NativeColorScheme
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], manifest = Config.NONE, application = android.app.Application::class)
@@ -19,7 +18,7 @@ class NativeMessageHtmlThemeTest {
     @Test
     fun provenProseBodyExposesUnderlyingSurfaceAndUsesCurrentReaderInkInBothThemes() {
         for (dark in listOf(false, true)) {
-            val colors = NativeColorScheme.fallback(dark).copy(onSurface = 0xff123456.toInt())
+            val colors = readerPaletteFixture(dark).copy(onSurface = 0xff123456.toInt())
             val rule = NativeMessageHtmlTheme.readerCanvas(colors, darkAuthoredDocument = dark)
                 .substringAfter("html[data-email-reader] body[data-email-reader-prose-canvas] {", missingDelimiterValue = "")
                 .substringBefore('}')
@@ -51,7 +50,7 @@ class NativeMessageHtmlThemeTest {
             return percentage.groupValues[1].toInt()
         }
         for (background in listOf(0xff000000.toInt(), 0xff203040.toInt())) {
-            val scheme = NativeColorScheme.fallback(true).copy(background = background, surface = background, onSurface = 0xffe8e3e1.toInt())
+            val scheme = readerPaletteFixture(true).copy(background = background, onSurface = 0xffe8e3e1.toInt())
             val css = NativeMessageHtmlTheme.readerCanvas(scheme, darkAuthoredDocument = true)
             val share = mixShare(css, "#e8e3e1ff")
             assertTrue(share in 1..99)
@@ -66,20 +65,17 @@ class NativeMessageHtmlThemeTest {
             val transparent = scheme.copy(background = background and 0x00ffffff)
             assertFalse(NativeMessageHtmlTheme.readerCanvas(transparent, darkAuthoredDocument = true).contains(selector))
         }
-        val grained = NativeColorScheme.fallback(true).copy(
-            background = 0xff000000.toInt(), surface = 0xff000000.toInt(), onSurface = 0xffc8c8c8.toInt(),
+        val grained = readerPaletteFixture(true).copy(
+            background = 0xff000000.toInt(), onSurface = 0xffc8c8c8.toInt(),
         )
-        for (surface in listOf(0xff000000.toInt(), 0xff202020.toInt())) {
-            val colors = grained.copy(surface = surface)
-            val page = smallthingz.ui.components.NativeUiAppearance.Default.backdrops.pageBackground(colors).paintedTextSurface
-            val share = mixShare(NativeMessageHtmlTheme.readerCanvas(colors, true), "#c8c8c8ff")
-            val author = 0xff000019.toInt()
-            val actual = androidx.core.graphics.ColorUtils.blendARGB(colors.onSurface, author, share / 100f)
-            assertTrue(share > 0 && androidx.core.graphics.ColorUtils.calculateContrast(actual, page.toInt()) >= 4.5)
-        }
+        val share = mixShare(NativeMessageHtmlTheme.readerCanvas(grained, true), "#c8c8c8ff")
+        val author = 0xff000019.toInt()
+        val actual = androidx.core.graphics.ColorUtils.blendARGB(grained.onSurface, author, share / 100f)
+        // Full-strength grain over black peaks at RGB 17, independently of any raised surface.
+        assertTrue(share > 0 && androidx.core.graphics.ColorUtils.calculateContrast(actual, 0xff111111.toInt()) >= 4.5)
         // This native text is readable on black, but even the 20% worst-case mix would fall short.
-        val lowHeadroom = NativeColorScheme.fallback(true).copy(
-            background = 0xff000000.toInt(), surface = 0xff000000.toInt(), onSurface = 0xff787878.toInt(),
+        val lowHeadroom = readerPaletteFixture(true).copy(
+            background = 0xff000000.toInt(), onSurface = 0xff787878.toInt(),
         )
         assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(lowHeadroom.onSurface, lowHeadroom.background) >= 4.5)
         assertTrue(mixShare(NativeMessageHtmlTheme.readerCanvas(lowHeadroom, darkAuthoredDocument = true), "#ffffffff") == 0)
@@ -95,7 +91,7 @@ class NativeMessageHtmlThemeTest {
             0x80000000.toInt() to "#00000080",
         )
         for ((argb, expected) in cases) {
-            val colors = NativeColorScheme.fallback(false).copy(onSurface = argb)
+            val colors = readerPaletteFixture(false).copy(onSurface = argb)
             val canvas = NativeMessageHtmlTheme.readerCanvas(colors)
             assertTrue(canvas.contains("color: $expected;"))
         }
@@ -103,7 +99,7 @@ class NativeMessageHtmlThemeTest {
 
     @Test
     fun generatedPlainTextGetsReaderGuttersWithoutChangingAuthoredOrPreviewContent() {
-        val colors = NativeColorScheme.fallback(false)
+        val colors = readerPaletteFixture(false)
         val canvas = NativeMessageHtmlTheme.readerCanvas(colors)
         val generated = NativeMessageHtmlTheme.css(colors, "--quote", readerDarkTheme = false)
         val pre = """<pre class="plain-text"><div dir="auto">A &amp; B</div></pre>"""
@@ -126,7 +122,7 @@ class NativeMessageHtmlThemeTest {
     @Test
     fun generatedColorSchemeMatchesTheWindowWhileAuthoredHtmlKeepsItsOwn() {
         for (dark in listOf(false, true)) {
-            val colors = NativeColorScheme.fallback(dark)
+            val colors = readerPaletteFixture(dark)
             val generated = NativeMessageHtmlTheme.css(colors, "--quote", readerDarkTheme = dark)
             assertTrue(generated.contains("color-scheme: ${if (dark) "dark" else "light"};"))
             assertTrue(generated.contains("background-color: transparent;"))
@@ -146,7 +142,7 @@ class NativeMessageHtmlThemeTest {
 
     @Test
     fun lightSimplePaperExposesOnlyTheBackdropAndPreservesAuthoredInk() {
-        val colors = NativeColorScheme.fallback(false)
+        val colors = readerPaletteFixture(false)
         val css = NativeMessageHtmlTheme.readerCanvas(colors)
         val rule = "[data-email-reader-light-paper] { background-color: transparent !important; }"
         assertTrue(css.contains(rule))
@@ -157,9 +153,8 @@ class NativeMessageHtmlThemeTest {
 
     @Test
     fun darkAuthoredCanvasUsesNativeColorsOnlyForProvenWhitePaper() {
-        val colors = NativeColorScheme.fallback(true).copy(
+        val colors = readerPaletteFixture(true).copy(
             background = 0xff123456.toInt(),
-            surface = 0xff654321.toInt(),
             onSurface = 0xfffedcba.toInt(),
         )
         val dark = NativeMessageHtmlTheme.readerCanvas(colors, darkAuthoredDocument = true)
@@ -187,7 +182,7 @@ class NativeMessageHtmlThemeTest {
 
     @Test
     fun `default roles use supplied current scheme including alpha rather than another palette`() {
-        val colors = NativeColorScheme.fallback(false).copy(
+        val colors = readerPaletteFixture(false).copy(
             background = 0x11010203,
             onBackground = 0x12010203,
             outlineVariant = 0x34040506,
@@ -206,7 +201,7 @@ class NativeMessageHtmlThemeTest {
 
     @Test
     fun `default link rules preserve explicit body states and have zero specificity`() {
-        val css = NativeMessageHtmlTheme.css(NativeColorScheme.fallback(true), "--owned-quote-border")
+        val css = NativeMessageHtmlTheme.css(readerPaletteFixture(true), "--owned-quote-border")
         val selectors = Regex("([^{}]+)\\{").findAll(css).map { it.groupValues[1].trim() }.toList()
         assertTrue(selectors.all { it.startsWith(":where(") && it.endsWith(")") })
         assertTrue(css.contains(":where(body:not([link]) a:link:not(:active))"))

@@ -2,6 +2,7 @@ package app.smallthings.email.core.ui.theme.api
 
 import app.smallthings.email.android.R
 
+import org.smallthingz.ui.NativeReaderPalette
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.drawable.Drawable
@@ -20,9 +21,9 @@ import smallthingz.ui.controls.ControlPalette
 /** Honor the window's explicit theme before falling back to its configuration. */
 fun Context.nativeThemeIsDark(): Boolean {
     val value = TypedValue()
-    if (theme.resolveAttribute(AppCompatR.attr.isLightTheme, value, true) &&
+    fun resolves(attribute: Int) = theme.resolveAttribute(attribute, value, true) &&
         value.type == TypedValue.TYPE_INT_BOOLEAN
-    ) {
+    if (resolves(AppCompatR.attr.isLightTheme) || resolves(android.R.attr.isLightTheme)) {
         return value.data == 0
     }
     return resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
@@ -35,6 +36,10 @@ fun Context.nativeThemeIsDark(): Boolean {
  */
 fun Context.nativeColorScheme(): NativeColorScheme =
     NativeUiAppearance.Default.resolveColorScheme(this, nativeThemeIsDark())
+
+/** Snapshot the app-selected window before a reader projection moves to its worker. */
+internal fun Context.nativeReaderPalette(): NativeReaderPalette =
+    NativeReaderPalette.resolve(this, nativeThemeIsDark())
 
 /** Page controls share the library's own semantic role mapping. */
 fun Context.nativePalette(): ControlPalette = nativeColorScheme().pageControls

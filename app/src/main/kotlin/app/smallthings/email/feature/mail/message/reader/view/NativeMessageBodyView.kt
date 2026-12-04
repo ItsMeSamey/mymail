@@ -12,7 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import app.smallthings.email.core.ui.theme.api.nativeColorScheme
+import app.smallthings.email.core.ui.theme.api.nativeReaderPalette
 import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot
 import kotlinx.coroutines.ensureActive
@@ -74,7 +74,7 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
     internal var nextSelectedProjectionTrace: ReaderOpenQaTrace.Trace? = null
 
     private fun projectionFor(html: String): NativeReaderProjection {
-        val colors = context.nativeColorScheme()
+        val colors = context.nativeReaderPalette()
         val dark = configured?.useDarkMode ?: context.nativeThemeIsDark()
         val reusable = readerProjection
         val trace = nextSelectedProjectionTrace
@@ -134,7 +134,7 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
         extendedImagesAllowed = allowRemoteImages
         val resolver = ReaderImageResolver(context, cacheKey).also { it.activate() }
         imageResolver = resolver
-        val colors = context.nativeColorScheme()
+        val colors = context.nativeReaderPalette()
         val dark = config.useDarkMode
         val selected = if (editorRequest == null) projectionFor(html) else null
         val quoteVariable = "--${context.packageName.replace('.', '-')}__blockquote-default-border-color"
@@ -199,7 +199,7 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
                 onDeferred()
                 return@launch
             }
-            val colors = context.nativeColorScheme()
+            val colors = context.nativeReaderPalette()
             val gutter = (16 * resources.displayMetrics.density + 0.5f).toInt()
             val label = android.widget.TextView(context).apply {
                 setPaddingRelative(gutter, 0, gutter, 0)

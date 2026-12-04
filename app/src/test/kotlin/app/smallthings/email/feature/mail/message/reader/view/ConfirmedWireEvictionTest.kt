@@ -7,7 +7,7 @@ import android.view.View
 import app.smallthings.email.app.common.BaseApplication
 import app.smallthings.email.compat.html.cleaner.HtmlDisplayPolicy
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
-import app.smallthings.email.core.ui.theme.api.nativeColorScheme
+import app.smallthings.email.core.ui.theme.api.nativeReaderPalette
 import assertk.assertThat
 import assertk.assertions.isNotNull
 import assertk.assertions.isNull
@@ -65,7 +65,7 @@ class ConfirmedWireEvictionTest {
             val input = "<html><body>" + "<p>Local confirmed synthetic paragraph</p>".repeat(600) + "</body></html>"
             val source = cache.render(message,input,HtmlDisplayPolicy("<meta>",null,listOf("reader")),false) { input }
             val owner = ReaderHtmlCache.ProjectionOwner(cache.currentProjectionEpoch(),account,1,2,"uid",3,100,true)
-            val selected = NativeReaderProjection.capture(context,source,context.nativeColorScheme(),false,false)
+            val selected = NativeReaderProjection.capture(context,source,context.nativeReaderPalette(),false,false)
             val projected = selected.compactSource()
             val metrics = context.resources.displayMetrics
             val wire = mock<LayoutWire>()

@@ -14,8 +14,11 @@ Carry forward the open requests, superseded instructions and evidence boundaries
 - The app module is `app`; the coordinated namespace rename is applied.
 - The latest architecture request covers all UI and non-UI logic in portable
   native code, with thin OS adapters. It supersedes the earlier Kotlin-only
-  destination. Keep the shipping SmallThingz Kotlin UI and Android Views as
-  the working reference during migration. Verify behavior, accessibility,
+  destination. Build new UI from `SmallThingz/native-ui` and
+  `SmallThingz/native-ui-components`. The existing `SmallThingz/kotlin-ui`
+  AAR and Android Views provide a migration reference. Preserve its existing pin
+  and leave its sources and artifacts untouched. Each migrated route must run
+  independently of that AAR. Verify behavior, accessibility,
   visual parity and measured performance before switching a route. Keep Compose out.
 - Preserve the mail engine, offline data, account settings, backup and compatible
   import/export. Keep authentication, synchronization and message rendering functional.

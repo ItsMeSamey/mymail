@@ -11,18 +11,19 @@ from packaged import LIBRARY, copy_verified, verified
 from ui_source import resolve
 
 
-def generate_bindings(ui, mail, out, release):
+def generate_bindings(ui, engine, mail, out, release):
     for destination, entry in release["bindings"].items():
         copy_verified(ui / entry["source"], out / destination, entry["sha256"])
     for source, entry in release["legal"].items():
-        verified(ui / source, entry["sha256"])
+        root = engine if entry.get("repository") == "native-ui" else ui
+        verified(root / source, entry["sha256"])
         if "existing" in entry:
             verified(mail / entry["existing"], entry["sha256"])
         else:
-            copy_verified(ui / source, out / "assets" / entry["asset"], entry["sha256"])
+            copy_verified(root / source, out / "assets" / entry["asset"], entry["sha256"])
 
 
-def generate_libraries(ui, mail, out, release, args):
+def generate_libraries(ui, engine, mail, out, release, args):
     for source, checksum in release["inputs"].items():
         verified(mail / source, checksum)
     if not set(release["keep"]) <= set((mail / "app/proguard-rules.pro").read_text().splitlines()):
@@ -41,7 +42,8 @@ def generate_libraries(ui, mail, out, release, args):
             if not (toolchain / "bin/clang").is_file():
                 raise ValueError(f"Missing NDK r27d toolchain at {toolchain}")
             libraries = Path(scratch)
-            command = [sys.executable, str(Path(__file__).with_name("build.py")), "--offline",
+            command = [sys.executable, str(Path(__file__).with_name("build.py")),
+                       *(["--offline"] if args.offline else []), "--engine-source", engine,
                        "--ui-source", ui, "--mail-source", mail, "--toolchain", toolchain, "--out", libraries]
             for component in release["components"]:
                 command.extend(["--component", component])
@@ -59,6 +61,7 @@ def main():
     parser.add_argument("target", choices=["bindings", "jni"])
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--ui-source", type=Path)
+    parser.add_argument("--engine-source", type=Path)
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--distribution", type=Path, help="Previously built and registered four-ABI output")
     parser.add_argument("--toolchain", type=Path)
@@ -66,11 +69,12 @@ def main():
     args = parser.parse_args()
     release = json.loads((script / "artifacts.json").read_text())
     ui = resolve(args.ui_source, args.offline)
+    engine = resolve(args.engine_source, args.offline, "engine.json")
     mail = script.parents[1]
     if args.target == "bindings":
-        generate_bindings(ui, mail, args.out, release)
+        generate_bindings(ui, engine, mail, args.out, release)
     else:
-        generate_libraries(ui, mail, args.out, release, args)
+        generate_libraries(ui, engine, mail, args.out, release, args)
 
 
 if __name__ == "__main__":

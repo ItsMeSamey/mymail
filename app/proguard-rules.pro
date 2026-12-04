@@ -112,6 +112,8 @@
 }
 
 -keep,allowoptimization class org.smallthingz.ui.NativeInboxRow { native <methods>; }
+-keep,allowoptimization class org.smallthingz.ui.NativeDateChoice { native <methods>; }
+-keep,allowoptimization class org.smallthingz.ui.NativeSurfaceMaterial { native <methods>; }
 -keep,allowoptimization class org.smallthingz.ui.NativeComposer { native <methods>; }
 -keep,allowoptimization class org.smallthingz.ui.NativeMailNotification { native <methods>; }
 -keep,allowoptimization class org.smallthingz.ui.NativeUi { native <methods>; }

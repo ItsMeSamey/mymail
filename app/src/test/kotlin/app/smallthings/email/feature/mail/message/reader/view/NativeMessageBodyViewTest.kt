@@ -1,7 +1,7 @@
 package app.smallthings.email.legacy.view
 
 import android.app.Activity
-import app.smallthings.email.core.ui.theme.api.nativeColorScheme
+import app.smallthings.email.core.ui.theme.api.nativeReaderPalette
 import app.smallthings.email.core.android.testing.RobolectricTest
 import assertk.assertThat
 import assertk.assertions.isEqualTo
@@ -39,7 +39,7 @@ class NativeMessageBodyViewTest : RobolectricTest() {
     @Test fun selectedProjectionRequiresItsSourcePaletteDarkModeAndOriginalColorChoice() {
         Robolectric.buildActivity(Activity::class.java).setup().use { activity ->
             val host = activity.get()
-            val colors = host.nativeColorScheme()
+            val colors = host.nativeReaderPalette()
             val html = "<html><body><p>Authored foreground</p></body></html>"
             val body = NativeMessageBodyView(host)
             body.configure(WebViewConfig(false, true, 100), originalColors = false)

@@ -233,7 +233,11 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
             }
 
             override fun onBindViewHolder(holder: PreferenceViewHolder, position: Int) {
-                bindReverbDropdownOwner(holder, dropdowns, rowBindings)
+                if (getItem(position) is PortableDateFormatPreference) {
+                    holder.itemView.setTag(R.id.reverb_preference_dropdown_owner, null)
+                } else {
+                    bindReverbDropdownOwner(holder, dropdowns, rowBindings)
+                }
                 super.onBindViewHolder(holder, position)
                 val current = getItem(position) ?: return
                 if (current is PreferenceScreen) bindNative(holder, current)
@@ -259,7 +263,10 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
                         other !is StorageUsagePreference && other !is MessageListPreviewPreference
                 val previous = if (position > 0) getItem(position - 1) else null
                 val next = if (position + 1 < itemCount) getItem(position + 1) else null
-                bindNativePreferenceEdges(holder, first = !samePanel(previous), last = !samePanel(next))
+                val first = !samePanel(previous)
+                val last = !samePanel(next)
+                if (current is PortableDateFormatPreference) current.bindEdges(first, last)
+                else bindNativePreferenceEdges(holder, first, last)
             }
         }
     }

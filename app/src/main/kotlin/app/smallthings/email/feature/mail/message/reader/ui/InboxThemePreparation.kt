@@ -13,7 +13,7 @@ import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
 import app.smallthings.email.core.common.mail.Flag
-import app.smallthings.email.core.ui.theme.api.nativeColorScheme
+import app.smallthings.email.core.ui.theme.api.nativeReaderPalette
 import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.legacy.activity.MessageLoaderHelperFactory
 import app.smallthings.email.legacy.mailstore.LocalFolder.ReaderBodyStamp
@@ -112,7 +112,7 @@ internal class InboxThemePreparation {
         visible.addOnScrollListener(movement)
         visible.addOnItemTouchListener(touch)
         visible.addOnAttachStateChangeListener(attached)
-        val colors = activity.nativeColorScheme()
+        val colors = activity.nativeReaderPalette()
         val dark = activity.nativeThemeIsDark()
         val quote = "--${activity.packageName.replace('.', '-')}__blockquote-default-border-color"
         val choices = ViewModelProvider(activity)[ReaderColorChoices::class.java]

@@ -76,13 +76,12 @@ def build_archive(work, crates, origins, args, target, linker, selected):
     package = work / "rust"
     package.mkdir()
     declarations, dependencies = [], []
-    for name in sorted(crates):
-        if name == "smallthingz-native-ui":
-            path = origins["ui"]
-        elif name == "mail-backend":
-            path = origins["mail"] / "native/mail-backend"
-        else:
-            raise ValueError(f"Unknown Rust domain {name}")
+    domains = {"mail-backend": origins["mail"] / "native/mail-backend", "smallthingz-native-ui": origins["ui"]}
+    unknown = crates - domains.keys()
+    if unknown:
+        raise ValueError(f"Unknown Rust domains: {sorted(unknown)}")
+    # Keep the complete locked graph for every selection. Unselected domains are optional.
+    for name, path in domains.items():
         features = sorted({feature for component in selected for feature in component.get("features", {}).get(name, [])})
         # Cargo assigns workspace-relative package identities. A temporary workspace
         # keeps each crate's symbol hashes independent of the user's checkout path.
@@ -92,8 +91,10 @@ def build_archive(work, crates, origins, args, target, linker, selected):
         for source in path.iterdir():
             if source.is_dir() and not source.name.startswith(".") and source.name != "target":
                 (local/source.name).symlink_to(source, target_is_directory=True)
-        dependencies.append(f"{name} = {{ path = {json.dumps(name)}, features = {json.dumps(features)} }}")
-        declarations.append(f"pub use {name.replace('-', '_')};")
+        optional = ", optional = true" if name not in crates else ""
+        dependencies.append(f"{name} = {{ path = {json.dumps(name)}, features = {json.dumps(features)}{optional} }}")
+        if name in crates:
+            declarations.append(f"pub use {name.replace('-', '_')};")
     manifest = """[package]
 name = "mail-android-runtime"
 version = "0.1.0"
@@ -107,22 +108,37 @@ crate-type = ["staticlib"]
 [profile.release]
 opt-level = "s"
 panic = "abort"
+trim-paths = "all"
 
 [workspace]
 resolver = "2"
+exclude = ["engine"]
 
 [dependencies]
 """
-    (package / "Cargo.toml").write_text(manifest + "\n".join(dependencies) + "\n")
+    # Resolve the component SDK's Git dependency from the verified engine checkout.
+    # Preserve the JNI macro patch selected by the engine's own workspace.
+    (package / "engine").symlink_to(origins["engine"], target_is_directory=True)
+    patches = """
+[patch."https://github.com/SmallThingz/native-ui.git"]
+native-ui = { path = "engine/crates/native-ui" }
+skia-rs-core = { path = "engine/crates/skia-rs-core" }
+
+[patch.crates-io]
+jni-macros = { path = "engine/third_party/jni-macros" }
+"""
+    (package / "Cargo.toml").write_text(manifest + "\n".join(dependencies) + "\n" + patches)
+    shutil.copyfile(Path(__file__).with_name("Cargo.lock"), package / "Cargo.lock")
     (package / "lib.rs").write_text("\n".join(declarations) + "\n")
-    flags = ["-C", "linker="+str(linker)]
+    flags = []
     if args.abi == "host":
         flags += ["-C", "linker-features=-lld"]
     if args.sysroot:
         flags.extend(["--sysroot", str(args.sysroot.resolve())])
     env = {**os.environ, "RUSTC": args.rustc, "CARGO_TARGET_DIR": str(work/"target"),
            "CARGO_ENCODED_RUSTFLAGS": "\x1f".join(flags)}
-    subprocess.run([args.cargo, "build", "--offline", "--release", "--jobs", "1", "--target", target],
+    env["CARGO_TARGET_" + target.replace("-", "_").upper() + "_LINKER"] = str(linker)
+    subprocess.run([args.cargo, "build", "--locked", *(["--offline"] if args.offline else []), "--release", "--jobs", "1", "--target", target],
                    check=True, cwd=package, env=env)
     return work/"target"/target/"release/libmail_android_runtime.a"
 
@@ -133,6 +149,7 @@ def main():
     parser.add_argument("--abi", required=True, choices=[*TARGETS, "host"])
     parser.add_argument("--component", required=True, action="append", choices=registry)
     parser.add_argument("--ui-source", type=Path, help="Pinned portable UI checkout")
+    parser.add_argument("--engine-source", type=Path, help="Pinned native-ui engine checkout")
     parser.add_argument("--mail-source", default=script.parents[1], type=Path, help="Mail checkout")
     parser.add_argument("--toolchain", type=Path, help="NDK r27d toolchains/llvm/prebuilt/<host>")
     parser.add_argument("--out", required=True, type=Path, help="jniLibs root")
@@ -150,12 +167,15 @@ def main():
             parser.error("Only the registered full Linux x86_64 host composition may be reused")
         if args.ui_source:
             resolve(args.ui_source, offline=True)
+        if args.engine_source:
+            resolve(args.engine_source, offline=True, pin_file="engine.json")
         for name, checksum in release["inputs"].items():
             verified(args.mail_source/name, checksum)
         copy_verified(args.host_prebuilt, args.out/"host"/LIBRARY, release["linuxX86_64"])
         print(json.dumps({"abi":"host","reuse":True,"sha256":release["linuxX86_64"]}))
         return
     origins = {"ui": resolve(args.ui_source, args.offline), "mail": args.mail_source.resolve()}
+    origins["engine"] = resolve(args.engine_source, args.offline, "engine.json")
     names = sorted(set(args.component))
     mask, sources, crates, exports = selected_inputs(names, registry, origins)
     host = args.abi == "host"

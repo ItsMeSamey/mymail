@@ -49,7 +49,7 @@ if [[ -L .gradle && -d .gradle ]]; then
 fi
 for option in "$@"; do
     case "$option" in
-        --offline|--no-build-cache|--info|--stacktrace|-PdeliveryArm64=true|-PmailPortableUiSource=?*|-PmailNativeDistribution=?*|-PmailNativeNdkToolchain=?*)
+        --offline|--no-build-cache|--info|--stacktrace|-PdeliveryArm64=true|-PmailPortableUiSource=?*|-PmailNativeUiEngineSource=?*|-PmailNativeDistribution=?*|-PmailNativeNdkToolchain=?*)
             options+=("$option") ;;
         *) printf 'Unsupported delivery option: %s\n' "$option" >&2; exit 2 ;;
     esac

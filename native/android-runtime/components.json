@@ -134,5 +134,43 @@
         "mail-inbox-row"
       ]
     }
+  },
+  "date-choice": {
+    "bit": 64,
+    "sources": [
+      [
+        "ui",
+        "app/mail/android/date_choice.cpp"
+      ]
+    ],
+    "exports": [
+      "Java_org_smallthingz_ui_NativeDateChoice_openNative",
+      "Java_org_smallthingz_ui_NativeDateChoice_eventNative",
+      "Java_org_smallthingz_ui_NativeDateChoice_viewportNative"
+    ],
+    "crates": [
+      "smallthingz-native-ui"
+    ],
+    "features": {
+      "smallthingz-native-ui": [
+        "mail-date-choice"
+      ]
+    }
+  },
+  "surface-material": {
+    "sources": [
+      [
+        "ui",
+        "platform/android/surface_material.cpp"
+      ]
+    ],
+    "exports": [
+      "Java_org_smallthingz_ui_NativeSurfaceMaterial_colorNative",
+      "Java_org_smallthingz_ui_NativeSurfaceMaterial_grainNative",
+      "Java_org_smallthingz_ui_NativeSurfaceMaterial_pageInk"
+    ],
+    "crates": [
+      "smallthingz-native-ui"
+    ]
   }
 }

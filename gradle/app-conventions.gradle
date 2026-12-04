@@ -49,7 +49,10 @@ android {
 }
 // JVM protocol tests call the same native entry points as the Android app.
 def runtimeSources = repositoryDirectory.dir('native/android-runtime')
-def portableUiOverride = providers.gradleProperty('mailPortableUiSource')
+def nativeSources = [
+    ui: providers.gradleProperty('mailPortableUiSource'),
+    engine: providers.gradleProperty('mailNativeUiEngineSource'),
+]
 def hostPrebuilt = providers.gradleProperty('mailNativeHostPrebuilt')
 def hostRuntimeOutput = layout.buildDirectory.dir('mail-native-runtime')
 def hostLibrary = hostRuntimeOutput.map { it.file('host/libsmallthingz_ui_jni.so') }
@@ -57,10 +60,12 @@ def buildHostMailRuntime = tasks.register('buildHostMailRuntime', Exec) {
     inputs.dir(runtimeSources)
     inputs.files(fileTree(repositoryDirectory.dir('native/mail-backend')) { exclude 'target/**' })
     inputs.property('hostArchitecture', providers.systemProperty('os.arch'))
-    if (portableUiOverride.isPresent()) {
-        inputs.files(fileTree(portableUiOverride.get()) {
-            exclude '.git/**', 'target/**', 'build/**'
-        })
+    nativeSources.each { name, source ->
+        if (source.isPresent()) {
+            inputs.files(fileTree(source.get()) {
+                exclude '.git/**', 'target/**', 'build/**'
+            })
+        }
     }
     if (hostPrebuilt.isPresent()) inputs.file(file(hostPrebuilt.get()))
     outputs.file(hostLibrary)
@@ -71,7 +76,9 @@ def buildHostMailRuntime = tasks.register('buildHostMailRuntime', Exec) {
     components.each { component -> args '--component', component }
     if (gradle.startParameter.offline) args '--offline'
     if (hostPrebuilt.isPresent()) args '--host-prebuilt', file(hostPrebuilt.get()).absolutePath
-    if (portableUiOverride.isPresent()) args '--ui-source', file(portableUiOverride.get()).absolutePath
+    nativeSources.each { name, source ->
+        if (source.isPresent()) args "--${name}-source", file(source.get()).absolutePath
+    }
 }
 tasks.withType(Test).matching { it.name.endsWith('UnitTest') }.configureEach {
     dependsOn buildHostMailRuntime

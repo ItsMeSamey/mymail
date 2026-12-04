@@ -117,7 +117,7 @@ class MessageLoaderHelperFactory(
 
     internal suspend fun prepareFolderProjection(
         reference: MessageReference, databaseId: Long, account: LegacyAccount, epoch: Long,
-        colors: smallthingz.ui.components.NativeColorScheme, config: app.smallthings.email.core.android.webkit.WebViewConfig,
+        colors: org.smallthingz.ui.NativeReaderPalette, config: app.smallthings.email.core.android.webkit.WebViewConfig,
         quote: String, original: Boolean, eligible: () -> Boolean,
     ): Boolean {
         val cache = ReaderHtmlCache.shared

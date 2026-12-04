@@ -13,7 +13,7 @@ import app.smallthings.email.compat.html.cleaner.RenderedMessageCache
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.webkit.WebViewConfig
-import app.smallthings.email.core.ui.theme.api.nativeColorScheme
+import app.smallthings.email.core.ui.theme.api.nativeReaderPalette
 import app.smallthings.email.legacy.activity.MessageLoaderHelperFactory
 import app.smallthings.email.legacy.ui.messageview.ReaderColorChoices
 import app.smallthings.email.legacy.view.WebViewConfigProvider
@@ -25,7 +25,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import smallthingz.ui.components.NativeColorScheme
+import org.smallthingz.ui.NativeReaderPalette
 
 /** Indices of already-published local rows; does not traverse the folder or request another page. */
 internal fun folderProjectionPositions(count: Int, visible: List<Int>): List<Int> = buildSet {
@@ -51,7 +51,7 @@ internal class FolderProjectionPreparation(
         val reference: MessageReference, val id: Long, val account: LegacyAccount,
         val internalDate: Long, val original: Boolean,
     )
-    private data class Style(val colors: NativeColorScheme, val config: WebViewConfig, val epoch: Long)
+    private data class Style(val colors: NativeReaderPalette, val config: WebViewConfig, val epoch: Long)
     private data class Folder(val account: String, val id: Long)
     private val completed = mutableSetOf<Candidate>()
     private val stored = mutableSetOf<Candidate>()
@@ -173,7 +173,7 @@ internal class FolderProjectionPreparation(
                 row.isInOutbox || row.folderId == row.account.draftsFolderId || row.account.isOpenPgpProviderConfigured()) null
             else Candidate(row.messageReference, row.databaseId, row.account, row.internalDate, choices.usesOriginal(row.messageReference))
         }
-        val appearance = Style(list.context.nativeColorScheme(), settings.createForMessageView(),
+        val appearance = Style(list.context.nativeReaderPalette(), settings.createForMessageView(),
             ReaderHtmlCache.shared.currentProjectionEpoch())
         val changed = plan != candidates || style != appearance
         val version = publication

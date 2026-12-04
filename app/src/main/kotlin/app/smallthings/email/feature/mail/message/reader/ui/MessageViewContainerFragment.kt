@@ -8,7 +8,7 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.core.view.MenuHost
 import androidx.fragment.app.Fragment
-import app.smallthings.email.core.ui.theme.api.nativeColorScheme
+import app.smallthings.email.core.ui.theme.api.nativeReaderPalette
 import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.legacy.view.NativeReaderProjection
 import androidx.lifecycle.ViewModelProvider
@@ -107,7 +107,7 @@ class MessageViewContainerFragment : Fragment() {
         val input = html ?: return@launch
         val root = view ?: return@launch
         if (!documentPreparation.owns(source) || swipeReference != null || messageViewFragment?.bodyPresented != true) return@launch
-        val colors = root.context.nativeColorScheme()
+        val colors = root.context.nativeReaderPalette()
         val dark = root.context.nativeThemeIsDark()
         val quote = "--${root.context.packageName.replace('.', '-')}__blockquote-default-border-color"
         val original = ViewModelProvider(requireActivity())[ReaderColorChoices::class.java].usesOriginal(source.reference)

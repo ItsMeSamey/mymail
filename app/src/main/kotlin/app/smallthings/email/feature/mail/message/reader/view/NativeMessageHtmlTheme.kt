@@ -2,9 +2,7 @@ package app.smallthings.email.legacy.view
 
 import androidx.core.graphics.ColorUtils
 import app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot
-import smallthingz.ui.components.NativeUiAppearance
-import smallthingz.ui.controls.textSurfaceForeground
-import smallthingz.ui.components.NativeColorScheme
+import org.smallthingz.ui.NativeReaderPalette
 
 /** Display defaults for app-generated content and the transparent message reader canvas. */
 internal object NativeMessageHtmlTheme {
@@ -33,12 +31,12 @@ internal object NativeMessageHtmlTheme {
         pre { font-family: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
     """.trimIndent()
 
-    fun css(colors: NativeColorScheme, quoteBorderVariable: String, readerDarkTheme: Boolean? = null): String = """
+    fun css(colors: NativeReaderPalette, quoteBorderVariable: String, readerDarkTheme: Boolean? = null): String = """
         ${if (readerDarkTheme != null) "html" else ":where(html)"} {
           background-color: ${if (readerDarkTheme != null) "transparent" else colors.background.cssColor()};
           color: ${if (readerDarkTheme != null) colors.onSurface.cssColor() else colors.onBackground.cssColor()};
           $quoteBorderVariable: ${colors.outlineVariant.cssColor()};
-          ${MessageHtmlThemeSlot.STATUS_COLOR_VARIABLE}: ${colors.pageControls.muted.cssColor()};
+          ${MessageHtmlThemeSlot.STATUS_COLOR_VARIABLE}: ${colors.onSurfaceVariant.cssColor()};
         }
         ${readerDarkTheme?.let(::generatedReaderLayout).orEmpty()}
         :where(body:not([link]) a:link:not(:active)) { color: ${colors.primary.cssColor()}; }
@@ -57,13 +55,13 @@ internal object NativeMessageHtmlTheme {
         pre { font-family: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
     """.trimIndent()
 
-    private class Canvas(val colors: NativeColorScheme, val css: String)
+    private class Canvas(val colors: NativeReaderPalette, val css: String)
 
     @Volatile private var standardCanvas: Canvas? = null
     @Volatile private var darkAuthoredCanvas: Canvas? = null
 
     /** The transparent reader canvas lets the actual native backdrop draw its surface and grain. */
-    fun readerCanvas(colors: NativeColorScheme, darkAuthoredDocument: Boolean = false): String {
+    fun readerCanvas(colors: NativeReaderPalette, darkAuthoredDocument: Boolean = false): String {
         val cached = if (darkAuthoredDocument) darkAuthoredCanvas else standardCanvas
         if (cached != null && cached.colors == colors) return cached.css
         val css = formatReaderCanvas(colors, darkAuthoredDocument)
@@ -72,7 +70,7 @@ internal object NativeMessageHtmlTheme {
         return css
     }
 
-    private fun formatReaderCanvas(colors: NativeColorScheme, darkAuthoredDocument: Boolean): String = """
+    private fun formatReaderCanvas(colors: NativeReaderPalette, darkAuthoredDocument: Boolean): String = """
         $TEXT_EDGE_CSS
         :where(html) { background-color: transparent; color: ${colors.onSurface.cssColor()}; }
         ${if (darkAuthoredDocument) ":where(html[data-email-extended-paper]) { background-color: white; color: black; }" else ""}
@@ -89,16 +87,10 @@ internal object NativeMessageHtmlTheme {
     """.trimIndent()
 
     // Keep known opaque paper opaque, including over sender-painted table layers.
-    private fun whitePaperTreatment(colors: NativeColorScheme): String {
-        // MessageTopView attaches this same page recipe. Use its rendered range including
-        // the brightest grain, even when the window background differs from the page surface.
-        val page = NativeUiAppearance.Default.backdrops.pageBackground(colors).paintedTextSurface
-        return paperCss(colors, page)
-    }
-
-    private fun paperCss(colors: NativeColorScheme, page: Long): String {
-        val share = accentShare(colors, page)
-        val fallback = textSurfaceForeground(page, colors.onSurface)
+    private fun whitePaperTreatment(colors: NativeReaderPalette): String {
+        val page = colors.pageInk()
+        val share = accentShare(colors, (page ushr 32).toInt())
+        val fallback = page.toInt()
         val base = if (share == 0) fallback else colors.onSurface
         return """
         :where([data-email-reader-white-paper]) {
@@ -127,11 +119,11 @@ internal object NativeMessageHtmlTheme {
         """.trimIndent()
     }
 
-    private fun accentShare(colors: NativeColorScheme, page: Long): Int {
-        if (page == 0L || colors.onSurface ushr 24 != 0xff) return 0
+    private fun accentShare(colors: NativeReaderPalette, page: Int): Int {
+        if (page == 0 || colors.onSurface ushr 24 != 0xff) return 0
         // Black is the darkest possible author ink in an opaque sRGB mix. Checking this
         // lower bound covers every approved accent without reading message data on the UI thread.
-        val backgroundLuminance = ColorUtils.calculateLuminance(page.toInt())
+        val backgroundLuminance = ColorUtils.calculateLuminance(page)
         for (share in 60 downTo 20 step 20) {
             val floor = ColorUtils.blendARGB(colors.onSurface, 0xff000000.toInt(), share / 100f)
             val floorLuminance = ColorUtils.calculateLuminance(floor)

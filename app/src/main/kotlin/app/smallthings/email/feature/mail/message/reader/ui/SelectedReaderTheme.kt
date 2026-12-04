@@ -5,11 +5,11 @@ import android.os.IBinder
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
-import app.smallthings.email.core.ui.theme.api.nativeColorScheme
+import app.smallthings.email.core.ui.theme.api.nativeReaderPalette
 import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
 import app.smallthings.email.legacy.view.NativeReaderProjection
-import smallthingz.ui.components.NativeColorScheme
+import org.smallthingz.ui.NativeReaderPalette
 
 /** One actual selection. Pure color projection can overlap page setup after the envelope is published. */
 internal class SelectedReaderTheme(
@@ -19,7 +19,7 @@ internal class SelectedReaderTheme(
 ) {
     private class Appearance(
         val window: IBinder,
-        val colors: NativeColorScheme,
+        val colors: NativeReaderPalette,
         val dark: Boolean,
         val quote: String,
         val original: Boolean,
@@ -29,7 +29,7 @@ internal class SelectedReaderTheme(
 
     fun capture(context: Context, window: IBinder, original: Boolean) {
         val quote = "--${context.packageName.replace('.', '-')}__blockquote-default-border-color"
-        appearance = Appearance(window, context.nativeColorScheme(), context.nativeThemeIsDark(), quote, original)
+        appearance = Appearance(window, context.nativeReaderPalette(), context.nativeThemeIsDark(), quote, original)
     }
 
     fun matches(window: IBinder, projection: NativeReaderProjection): Boolean = appearance?.let {

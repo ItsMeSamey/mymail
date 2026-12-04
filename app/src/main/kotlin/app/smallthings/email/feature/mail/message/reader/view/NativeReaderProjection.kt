@@ -7,18 +7,18 @@ import app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot
 import org.smallthingz.blitz.EmailHtmlView.LayoutWire
 import org.smallthingz.blitz.MailDom
 import org.smallthingz.blitz.UnsupportedDocumentException
-import smallthingz.ui.components.NativeColorScheme
+import org.smallthingz.ui.NativeReaderPalette
 
 /** One immutable source and window palette, resolved on the compact renderer's existing worker. */
 internal class NativeReaderProjection(
     val source: String,
-    val colors: NativeColorScheme,
+    val colors: NativeReaderPalette,
     val dark: Boolean,
     private val quoteVariable: String,
     val originalColors: Boolean = false,
 ) {
     companion object {
-        fun capture(context: Context, source: String, colors: NativeColorScheme, dark: Boolean, original: Boolean): NativeReaderProjection {
+        fun capture(context: Context, source: String, colors: NativeReaderPalette, dark: Boolean, original: Boolean): NativeReaderProjection {
             val quote = "--${context.packageName.replace('.', '-')}__blockquote-default-border-color"
             return NativeReaderProjection(source, colors, dark, quote, original)
         }
