@@ -1,6 +1,16 @@
 # Current verification increment
 
-## Installed checkpoint b5ba4436
+## Installed checkpoint ead1bc67
+
+CM installed the signed ARM64 build of `ead1bc67` over `b5ba4436`. The installed SHA-256 is `0c00ef6a579f58832f6cef7d6e0ca82e4f39e0cc49a877d32b45d9a2e5686133`. The enrolled certificate, UID 10842, checked app-data metadata and OS grants matched before and after the in-place update. Personal Mail remained closed and CM retained the prior signed APK for rollback. The receipt is `accepted-build-delivery/integrated-ead1bc67691d/cm-operator-closure.json`.
+
+IMAP and POP now count distinct remote IDs in a set and classify accepted messages in their original order. POP retains exact string comparison for opaque IDs. The same 27 registered protocol tests passed on stock and candidate. An additional 48 synthetic full-protocol cases per build covered duplicates, opaque and colliding IDs, date cutoffs, and enabled and disabled remote deletions. No live provider was used.
+
+For a synthetic 5,001-header poll on OpenJDK 21, managed allocation fell from 513,336 to 398,104 bytes for IMAP and from 396,872 to 321,656 bytes for POP. The opaque POP subset used 8.3% fewer bytes and 1.9% more calling-thread CPU. Android heap residency and provider latency remain unmeasured.
+
+The optimized ARM64 and universal builds passed release lint, R8, dependency, manifest, resource and native alignment checks. The private Android account-chooser tester separately passed compiled window and package ownership checks. Physical execution remains pending.
+
+## Earlier checkpoint b5ba4436
 
 CM installed the signed ARM64 build of `b5ba4436` over `e56bdc78`. The update retained the enrolled certificate, UID 10842, OS grants and checked app-data metadata. Personal Mail remained closed and CM retained the previous signed APK for rollback. The installed SHA-256 is `bbfb2521b4000208f005d602c1a851661cd17b4103687941274e78ec4f28090f`. The receipt is `accepted-build-delivery/integrated-b5ba443651dc/cm-operator-closure.json`.
 
