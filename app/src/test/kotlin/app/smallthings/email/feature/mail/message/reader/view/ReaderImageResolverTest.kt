@@ -55,6 +55,33 @@ class ReaderImageResolverTest {
         assertEquals(1, withdrawals)
     }
 
+    @Test fun growingBudgetDuringAnApprovedDownloadKeepsTheImageForOfflineReopen() {
+        var requests = 0
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            requests++
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(png.toResponseBody("image/png".toMediaType())).build()
+        }.build()
+        val folder = temp.newFolder()
+        ReaderImageCache(folder, 128).use { cache ->
+            val reader = ReaderImageResolver({ cache }, { "a" }) { client }.apply { activate() }
+            reader.openNativePicture(url)!!.use { stream ->
+                assertEquals(137, stream.read())
+                cache.resize(256)
+                assertArrayEquals(png.copyOfRange(1, png.size), stream.readBytes())
+            }
+            reader.retire()
+        }
+        ReaderImageCache(folder, 256).use { cache ->
+            val reopened = ReaderImageResolver({ cache }, { "a" }) { client }
+            assertNull(reopened.openNativePicture(url))
+            reopened.activate()
+            reopened.openNativePicture(url)!!.use { assertArrayEquals(png, it.readBytes()) }
+            reopened.retire()
+        }
+        assertEquals(1, requests)
+    }
+
     @Test fun retirementAndQuotaFailurePreserveOnlyEligibleBytes() {
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")

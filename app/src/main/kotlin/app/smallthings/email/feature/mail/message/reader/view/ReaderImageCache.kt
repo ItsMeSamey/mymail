@@ -250,13 +250,15 @@ internal class ReaderImageCache(
     fun resize(bytes: Long) {
         require(bytes > HEADER)
         if (bytes == limit && disk != null && incomplete.isEmpty()) return
-        writes.values.toList().forEach { it.close() }
+        if (bytes < limit) writes.values.toList().forEach { it.close() }
         val store = open()
         limit = bytes
         store.maxSize = (bytes - reserved).coerceAtLeast(1)
         store.flush()
-        reapIncomplete()
-        store.maxSize = bytes
+        if (incomplete.isNotEmpty()) {
+            reapIncomplete()
+            store.maxSize = (bytes - reserved).coerceAtLeast(1)
+        }
     }
 
     data class StoredEntry(

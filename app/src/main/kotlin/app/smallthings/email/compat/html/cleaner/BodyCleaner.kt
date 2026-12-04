@@ -640,13 +640,13 @@ internal class BodyCleaner {
         val BODY_MARGIN_ATTRIBUTES = setOf("marginwidth", "leftmargin", "rightmargin")
         val CANVAS_TEXT_TAGS = setOf("body", "p", "br", "span", "strong", "b", "em", "i")
         val CANVAS_ALIGNMENT = Regex("""\s*text-align\s*:\s*(?:left|right|start|end|center)\s*;?\s*""", RegexOption.IGNORE_CASE)
-        val FLOW_TEXT_BLOCKS = setOf("p", "div", "h1", "h2", "h3", "h4", "h5", "h6")
+        val FLOW_TEXT_BLOCKS = setOf("p", "div", "pre", "h1", "h2", "h3", "h4", "h5", "h6")
         val FLOW_INLINE_TAGS = setOf(
             "span", "br", "b", "strong", "i", "em", "u", "s", "del", "ins", "a", "font", "code", "sup", "sub", "small",
         )
         val FLOW_IMAGE_ATTRIBUTES = setOf("src", "alt", "title", "width", "height")
         val PROSE_TAGS = FLOW_INLINE_TAGS + FLOW_TEXT_BLOCKS + setOf(
-            "body", "pre", "blockquote", "ul", "ol", "li", "kbd", "samp", "var", "tt", "cite", "q", "strike",
+            "body", "blockquote", "ul", "ol", "li", "kbd", "samp", "var", "tt", "cite", "q", "strike",
         )
         val TEXT_STYLE = Regex(
             """(?:color|font-size|font-style|font-weight|text-align|text-decoration)\s*:\s*[#a-zA-Z0-9.% -]+""",

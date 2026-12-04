@@ -24,6 +24,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import net.thunderbird.components.core.outcome.Outcome
 import app.smallthings.email.core.testing.coroutines.MainDispatcherHelper
 import app.smallthings.email.core.android.testing.mvi.assertThatAndMviTurbinesConsumed
+import app.smallthings.email.core.android.testing.mvi.advanceUntilIdle
 import app.smallthings.email.core.android.testing.mvi.eventStateTest
 import app.smallthings.email.core.android.testing.mvi.runMviTest
 import app.smallthings.email.core.android.testing.mvi.turbinesWithInitialStateCheck
@@ -383,6 +384,25 @@ class AccountAutoDiscoveryViewModelTest {
                 )
             }
         }
+
+    @Test
+    fun `Back during lookup returns to the entered address and Next can start a new lookup`() = runMviTest {
+        val initial = State(emailAddress = StringInputField(value = "user@example.test", isValid = true))
+        val subject = createTestSubject(initial)
+        val turbines = turbinesWithInitialStateCheck(subject, initial)
+
+        subject.event(Event.OnNextClicked)
+        assertThat(turbines.awaitStateItem()).isEqualTo(initial.copy(isLoading = true))
+        subject.event(Event.OnBackClicked)
+        advanceUntilIdle()
+        assertThatAndMviTurbinesConsumed(turbines.awaitStateItem(), turbines) { isEqualTo(initial) }
+
+        subject.event(Event.OnNextClicked)
+        assertThat(turbines.awaitStateItem()).isEqualTo(initial.copy(isLoading = true))
+        assertThatAndMviTurbinesConsumed(turbines.awaitStateItem(), turbines) {
+            isEqualTo(initial.copy(configStep = ConfigStep.MANUAL_SETUP))
+        }
+    }
 
     @Test
     fun `should emit NavigateBack effect when OnBackClicked event is received`() = runMviTest {

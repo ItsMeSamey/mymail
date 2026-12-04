@@ -1,5 +1,6 @@
 package app.smallthings.email.feature.mail.message.list.domain
 
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import net.thunderbird.components.core.outcome.Outcome
@@ -29,7 +30,7 @@ interface DomainContract {
         }
 
         fun interface BuildSwipeActions {
-            operator fun invoke(): StateFlow<Map<AccountId, SwipeActions>>
+            operator fun invoke(scope: CoroutineScope): StateFlow<Map<AccountId, SwipeActions>>
         }
     }
 }

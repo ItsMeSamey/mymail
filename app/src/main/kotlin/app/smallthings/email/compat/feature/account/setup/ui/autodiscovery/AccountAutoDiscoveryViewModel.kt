@@ -283,9 +283,9 @@ internal class AccountAutoDiscoveryViewModel(
         invalidateConfiguration()
         when (state.value.configStep) {
             ConfigStep.EMAIL_ADDRESS -> {
-                if (state.value.error != null) {
+                if (state.value.isLoading || state.value.error != null) {
                     updateState {
-                        it.copy(error = null)
+                        it.copy(isLoading = false, error = null)
                     }
                 } else {
                     navigateBack()

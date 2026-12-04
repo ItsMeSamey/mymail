@@ -2,6 +2,7 @@ package app.smallthings.email.compat.legacy.ui.folder
 
 import app.smallthings.email.compat.legacy.mailstore.FolderSettingsChangedListener
 import app.smallthings.email.compat.legacy.mailstore.FolderTypeMapper
+import app.smallthings.email.compat.legacy.mailstore.MessageStore
 import app.smallthings.email.compat.legacy.mailstore.MessageStoreManager
 import app.smallthings.email.compat.legacy.message.controller.MessagingControllerRegistry
 import app.smallthings.email.compat.legacy.message.controller.SimpleMessagingListener
@@ -13,16 +14,21 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.map
+import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.mail.folder.api.Folder
+import app.smallthings.email.feature.mail.folder.FolderRole
 import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.feature.mail.folder.api.OutboxFolderManager
+import app.smallthings.email.legacy.search.configuredFolderId
 import app.smallthings.email.legacy.mail.FolderType as LegacyFolderType
 
 class DefaultDisplayFolderRepository(
@@ -45,12 +51,11 @@ class DefaultDisplayFolderRepository(
             ) { it.folder.name }
 
     private fun getDisplayFolders(
-        accountId: AccountId,
+        account: LegacyAccount,
+        messageStore: MessageStore,
         outboxFolderId: Long,
         includeHiddenFolders: Boolean,
     ): List<DisplayFolder> {
-        val account = accountManager.findById(accountId)?: error("Account not found $accountId")
-        val messageStore = messageStoreManager.getMessageStore(accountId)
         return messageStore.getDisplayFolders(
             includeHiddenFolders = includeHiddenFolders,
             outboxFolderId = outboxFolderId,
@@ -71,11 +76,20 @@ class DefaultDisplayFolderRepository(
         }.sortedWith(sortForDisplay)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     override fun getDisplayFoldersFlow(
         accountId: AccountId,
         includeHiddenFolders: Boolean,
     ): Flow<List<DisplayFolder>> {
-        return flow {
+        val assignments = accountManager.observeById(accountId).distinctUntilChangedBy { account ->
+            account?.let { it.folderPathDelimiter to FolderRole.entries.map(it::configuredFolderId) }
+        }
+        return assignments.transformLatest { account ->
+            if (account == null) {
+                emit(emptyList<DisplayFolder>())
+                return@transformLatest
+            }
+
             val messageStore = messageStoreManager.getMessageStore(accountId)
             val outboxFolderId = outboxFolderManager.getOutboxFolderId(accountId)
             val changes = callbackFlow<Unit> {
@@ -95,7 +109,7 @@ class DefaultDisplayFolderRepository(
                     messagingController.removeListener(folderStatusListener)
                 }
             }.buffer(capacity = Channel.CONFLATED)
-            emitAll(changes.map { getDisplayFolders(accountId, outboxFolderId, includeHiddenFolders) })
+            emitAll(changes.map { getDisplayFolders(account, messageStore, outboxFolderId, includeHiddenFolders) })
         }.distinctUntilChanged().flowOn(ioDispatcher)
     }
 

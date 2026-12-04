@@ -10,12 +10,14 @@ import kotlin.test.assertEquals
 import kotlin.test.Test
 import kotlin.uuid.ExperimentalUuidApi
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import app.smallthings.email.core.android.account.LegacyAccount
+import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.common.action.SwipeAction
 import app.smallthings.email.core.common.action.SwipeActions
 import app.smallthings.email.core.common.appConfig.PlatformConfigProvider
@@ -32,7 +34,7 @@ import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.mail.message.list.internal.fakes.FakeLegacyAccount
 import app.smallthings.email.feature.mail.message.list.internal.fakes.FakeLegacyAccountManager
 
-@OptIn(ExperimentalUuidApi::class)
+@OptIn(ExperimentalUuidApi::class, ExperimentalCoroutinesApi::class)
 @Suppress("MaxLineLength")
 class BuildSwipeActionsTest {
     private val defaultGeneralSettings
@@ -44,7 +46,6 @@ class BuildSwipeActionsTest {
             platformConfigProvider = FakePlatformConfigProvider(),
         )
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun changedSwipePreferenceUpdatesExistingListWithoutAnAccountChange() = runTest {
         val id = AccountIdFactory.create()
@@ -52,8 +53,7 @@ class BuildSwipeActionsTest {
         val model = BuildSwipeActions(
             generalSettingsManager = settings,
             accountManager = FakeLegacyAccountManager(listOf(FakeLegacyAccount(id = id))),
-            scope = backgroundScope,
-        )()
+        )(backgroundScope)
         runCurrent()
         assertEquals(SwipeAction.ToggleRead, model.value.getValue(id).leftAction)
         val initial = settings.getConfig()
@@ -65,12 +65,46 @@ class BuildSwipeActionsTest {
     }
 
     @Test
+    fun retiringAndRecreatingListViewReleasesAndRestartsBothSubscriptions() = runTest {
+        val id = AccountIdFactory.create()
+        val accounts = MutableStateFlow<List<LegacyAccount>>(listOf(FakeLegacyAccount(id = id)))
+        val accountManager = object : LegacyAccountManager by FakeLegacyAccountManager() {
+            override fun observeAll(): Flow<List<LegacyAccount>> = accounts
+        }
+        val settings = FakeGeneralSettingsManager(defaultGeneralSettings)
+        val build = BuildSwipeActions(settings, accountManager)
+        val firstOwner = Job(backgroundScope.coroutineContext[Job])
+        val first = build(backgroundScope + firstOwner)
+        runCurrent()
+        assertEquals(1, accounts.subscriptionCount.value)
+        assertEquals(1, settings.subscriberCount)
+        assertEquals(SwipeAction.ToggleRead, first.value.getValue(id).leftAction)
+
+        firstOwner.cancel()
+        runCurrent()
+        assertEquals(0, accounts.subscriptionCount.value)
+        assertEquals(0, settings.subscriberCount)
+
+        val current = settings.getConfig()
+        settings.save(current.copy(interaction = current.interaction.copy(
+            swipeActions = current.interaction.swipeActions.copy(leftAction = SwipeAction.ToggleSelection),
+        )))
+        val reopened = build(backgroundScope)
+        runCurrent()
+        assertEquals(1, accounts.subscriptionCount.value)
+        assertEquals(1, settings.subscriberCount)
+        assertEquals(SwipeAction.ToggleSelection, reopened.value.getValue(id).leftAction)
+        assertEquals(SwipeAction.ToggleRead, first.value.getValue(id).leftAction)
+    }
+
+    @Test
     fun `invoke should return empty map when empty account ids is provided`() = runTest {
         // Arrange
         val testSubject = createTestSubject(accounts = emptyList())
 
         // Act
-        val subject = testSubject()
+        val subject = testSubject(backgroundScope)
+        runCurrent()
         subject.test {
             // Assert
             val actions = awaitItem()
@@ -87,7 +121,8 @@ class BuildSwipeActionsTest {
             val testSubject = createTestSubject(accountsIds = ids)
 
             // Act
-            val subject = testSubject()
+            val subject = testSubject(backgroundScope)
+            runCurrent()
             subject.test {
                 // Assert
                 val actions = awaitItem()
@@ -111,7 +146,8 @@ class BuildSwipeActionsTest {
         val testSubject = createTestSubject(accountsIds = ids)
 
         // Act
-        val subject = testSubject()
+        val subject = testSubject(backgroundScope)
+        runCurrent()
         subject.test {
             // Assert
             val actions = awaitItem()
@@ -146,7 +182,8 @@ class BuildSwipeActionsTest {
             )
 
             // Act
-            val subject = testSubject()
+            val subject = testSubject(backgroundScope)
+            runCurrent()
             subject.test {
                 // Assert
                 val actions = awaitItem()
@@ -176,7 +213,8 @@ class BuildSwipeActionsTest {
             )
 
             // Act
-            val subject = testSubject()
+            val subject = testSubject(backgroundScope)
+            runCurrent()
             subject.test {
                 // Assert
                 val actions = awaitItem()
@@ -206,7 +244,8 @@ class BuildSwipeActionsTest {
             )
 
             // Act
-            val subject = testSubject()
+            val subject = testSubject(backgroundScope)
+            runCurrent()
             subject.test {
                 // Assert
                 val actions = awaitItem()
@@ -236,7 +275,8 @@ class BuildSwipeActionsTest {
             )
 
             // Act
-            val subject = testSubject()
+            val subject = testSubject(backgroundScope)
+            runCurrent()
             subject.test {
                 // Assert
                 val actions = awaitItem()
@@ -274,7 +314,8 @@ class BuildSwipeActionsTest {
             )
 
             // Act
-            val subject = testSubject()
+            val subject = testSubject(backgroundScope)
+            runCurrent()
             subject.test {
                 // Assert
                 val actions = awaitItem()
@@ -317,7 +358,8 @@ class BuildSwipeActionsTest {
             )
 
             // Act
-            val subject = testSubject()
+            val subject = testSubject(backgroundScope)
+            runCurrent()
             subject.test {
                 // Assert
                 val actions = awaitItem()
@@ -342,7 +384,6 @@ class BuildSwipeActionsTest {
             }
         }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     @JvmName("createTestSubjectByIds")
     private fun createTestSubject(
         initialGeneralSettings: GeneralSettings = defaultGeneralSettings,
@@ -354,7 +395,6 @@ class BuildSwipeActionsTest {
         storageValues = storageValues,
     )
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     private fun createTestSubject(
         initialGeneralSettings: GeneralSettings = defaultGeneralSettings,
         accounts: List<LegacyAccount>,
@@ -385,7 +425,6 @@ class BuildSwipeActionsTest {
             },
         ),
         accountManager = FakeLegacyAccountManager(accounts = accounts),
-        mainDispatcher = UnconfinedTestDispatcher(),
     )
 }
 
@@ -393,6 +432,7 @@ private class FakeGeneralSettingsManager(
     initialGeneralSettings: GeneralSettings,
 ) : GeneralSettingsManager {
     private val generalSettings = MutableStateFlow(initialGeneralSettings)
+    val subscriberCount: Int get() = generalSettings.subscriptionCount.value
 
     @Deprecated(
         message = "Use PreferenceManager<GeneralSettings>.getConfig() instead",

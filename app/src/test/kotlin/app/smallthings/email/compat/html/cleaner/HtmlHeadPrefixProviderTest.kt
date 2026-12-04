@@ -766,6 +766,27 @@ class HtmlHeadPrefixProviderTest {
     }
 
     @Test
+    fun preformattedTextBesideAStandaloneImageGetsItsOwnGutter() {
+        val processor = HtmlProcessor(emptySet(), withPrefix)
+        val image = "<img src='cid:banner' width='100%' height='8'>"
+        val sample = "ימין\n  קוד"
+        fun document(style: String = "") = org.jsoup.Jsoup.parse(processor.processForDisplay(
+            "$image<pre dir='rtl'$style><code>$sample</code></pre>",
+        ))
+        val markers = "[data-email-reader-prose], [data-email-reader-text-edge]"
+        val result = document()
+        assertEquals(listOf("pre"), result.select(markers).map { it.normalName() })
+        assertEquals(sample, result.selectFirst("pre > code")!!.wholeText())
+        assertEquals("rtl", result.selectFirst("pre")!!.attr("dir"))
+        assertEquals("100%", result.selectFirst("img")!!.attr("width"))
+        assertEquals("cid:banner", result.selectFirst("img")!!.attr("src"))
+
+        val inset = document(" style='padding-inline:24px'")
+        assertTrue(inset.select(markers).isEmpty())
+        assertEquals("padding-inline:24px", inset.selectFirst("pre")!!.attr("style"))
+    }
+
+    @Test
     fun `common typography and zero margins still leave room for reader gutters`() {
         val processor = HtmlProcessor(setOf("app-root"), withPrefix)
         fun marked(body: String): Boolean =

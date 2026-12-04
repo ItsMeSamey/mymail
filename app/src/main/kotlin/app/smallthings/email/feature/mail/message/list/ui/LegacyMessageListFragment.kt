@@ -677,7 +677,7 @@ open class LegacyMessageListFragment :
                 scope = viewLifecycleOwner.lifecycleScope,
                 resourceProvider = SwipeResourceProvider(requireContext()),
                 swipeActionSupportProvider = swipeActionSupportProvider,
-                swipeActions = buildSwipeActions(),
+                swipeActions = buildSwipeActions(viewLifecycleOwner.lifecycleScope),
                 adapter = adapter,
                 listener = swipeListener,
                 accounts = accounts,

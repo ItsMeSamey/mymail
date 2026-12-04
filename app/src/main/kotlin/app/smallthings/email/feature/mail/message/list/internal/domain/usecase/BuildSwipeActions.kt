@@ -1,10 +1,6 @@
 package app.smallthings.email.feature.mail.message.list.internal.domain.usecase
 
-import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -19,12 +15,9 @@ import app.smallthings.email.feature.mail.message.list.domain.DomainContract
 
 internal class BuildSwipeActions(
     generalSettingsManager: GeneralSettingsManager,
-    private val accountManager: LegacyAccountManager,
-    private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main,
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + mainDispatcher),
+    accountManager: LegacyAccountManager,
 ) : DomainContract.UseCase.BuildSwipeActions {
-    @OptIn(ExperimentalCoroutinesApi::class)
-    val swipeActions: StateFlow<Map<AccountId, SwipeActions>> = generalSettingsManager.getConfigFlow()
+    private val swipeActions = generalSettingsManager.getConfigFlow()
         .combine(accountManager.observeAll()) { config, accounts ->
             val defaultSwipeActions = config.interaction.swipeActions
             val shouldShowSetupArchiveFolderDialog = config.display.miscSettings.shouldShowSetupArchiveFolderDialog
@@ -45,14 +38,9 @@ internal class BuildSwipeActions(
                     )
                 }
         }
-        .stateIn(
-            scope = scope,
-            started = SharingStarted.Eagerly,
-            initialValue = emptyMap(),
-        )
 
-    @OptIn(ExperimentalCoroutinesApi::class)
-    override fun invoke(): StateFlow<Map<AccountId, SwipeActions>> = swipeActions
+    override fun invoke(scope: CoroutineScope): StateFlow<Map<AccountId, SwipeActions>> =
+        swipeActions.stateIn(scope, SharingStarted.Eagerly, emptyMap())
 
     private fun buildSwipeAction(
         account: LegacyAccount,
