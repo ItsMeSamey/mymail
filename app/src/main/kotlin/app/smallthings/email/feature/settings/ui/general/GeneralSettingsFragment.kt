@@ -233,7 +233,7 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
             }
 
             override fun onBindViewHolder(holder: PreferenceViewHolder, position: Int) {
-                if (getItem(position) is PortableDateFormatPreference) {
+                if (getItem(position) is PortableChoicePreference) {
                     holder.itemView.setTag(R.id.reverb_preference_dropdown_owner, null)
                 } else {
                     bindReverbDropdownOwner(holder, dropdowns, rowBindings)
@@ -265,7 +265,7 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
                 val next = if (position + 1 < itemCount) getItem(position + 1) else null
                 val first = !samePanel(previous)
                 val last = !samePanel(next)
-                if (current is PortableDateFormatPreference) current.bindEdges(first, last)
+                if (current is PortableChoicePreference) current.bindEdges(first, last)
                 else bindNativePreferenceEdges(holder, first, last)
             }
         }

@@ -10,6 +10,8 @@ import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.legacy.ui.settings.SettingsRowAppearance
 import app.smallthings.email.android.R
+import org.smallthingz.ui.SettingsActionRow
+import androidx.appcompat.R as AppCompatR
 import smallthingz.ui.common.DropdownContent
 import smallthingz.ui.common.DropdownField
 import smallthingz.ui.components.*
@@ -95,7 +97,9 @@ internal fun bindNative(holder: PreferenceViewHolder, preference: Preference, fo
     holder.itemView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     val container = holder.findViewById(R.id.reverb_preference_content) as FrameLayout
     val content = (container.getChildAt(0) as? ReverbPreferenceContent) ?: ReverbPreferenceContent(
-        container.context, holder.itemView, holder.initialRowAppearance(container.context),
+        container.context, holder.itemView,
+        if (!forceAction && (preference is ListPreference || preference is TwoStatePreference))
+            holder.initialRowAppearance(container.context) else null,
     ).also {
         container.removeAllViews()
         container.addView(it, FrameLayout.LayoutParams(-1, -2))
@@ -174,18 +178,19 @@ internal class ReverbPreferenceContent(
     private val preferenceView: View,
     initial: ReverbUiEnvironment?,
 ) : FrameLayout(context), ReverbPanelContent {
-    private val appearance = SettingsRowAppearance(context, initial)
+    private val appearance by lazy(LazyThreadSafetyMode.NONE) { SettingsRowAppearance(context, initial) }
     private val ui get() = appearance.ui
     private var retainForNextDetach = false
     private var returning = false
     private var preference: Preference? = null
     private var currentKind: String? = null
     private var actionOnly = false
-    private var edges = NativeGroupEdges(first = true, last = true)
+    private var firstEdge = true
+    private var lastEdge = true
     private var appendGap = true
     private var gapOwner: View? = null
     private var group: NativeGroupLayout? = null
-    private var action: NativeSettingsRow? = null
+    private var action: SettingsActionRow? = null
     private var toggle: SettingsToggleRow? = null
     private var toggleTitle: TextView? = null
     private var toggleSummary: TextView? = null
@@ -213,16 +218,18 @@ internal class ReverbPreferenceContent(
             choice != null -> "read_only"
             else -> "action"
         }
-        val rebuild = changedOwner || currentKind != kind || group == null
-        val changedAppearance = (forceAppearance || group != null) && appearance.refresh(checkColors = true)
+        val mounted = group != null || action != null
+        val rebuild = changedOwner || currentKind != kind || !mounted
+        val portable = kind == "action" || kind == "read_only"
+        val changedAppearance = !portable && (forceAppearance || mounted) && appearance.refresh(checkColors = true)
         if (changedAppearance) nextOwner?.bindTheme(ui)
         if (rebuild) {
-            if (group != null) retire()
+            if (mounted) retire()
             currentKind = kind
             create(kind)
         }
         // A newly created dropdown is bound by the field constructor.
-        paint(appearanceChanged = rebuild || changedAppearance, rebindDropdown = !rebuild)
+        paint(appearanceChanged = rebuild || changedAppearance || (portable && forceAppearance), rebindDropdown = !rebuild)
     }
 
     fun isBoundTo(field: Preference) = preference === field
@@ -230,9 +237,9 @@ internal class ReverbPreferenceContent(
     override fun bindEdges(first: Boolean, last: Boolean) = bindEdges(first, last, appendGap = last)
 
     fun bindEdges(first: Boolean, last: Boolean, appendGap: Boolean, gapOwner: View? = null) {
-        val next = NativeGroupEdges(first, last)
-        if (edges == next && this.appendGap == appendGap && this.gapOwner === gapOwner) return
-        edges = next
+        if (firstEdge == first && lastEdge == last && this.appendGap == appendGap && this.gapOwner === gapOwner) return
+        firstEdge = first
+        lastEdge = last
         this.appendGap = appendGap
         this.gapOwner = gapOwner
         bindPanel()
@@ -246,6 +253,12 @@ internal class ReverbPreferenceContent(
     }
 
     private fun create(kind: String) {
+        if (kind == "action" || kind == "read_only") {
+            val row = SettingsActionRow(context, AppCompatR.attr.isLightTheme)
+            action = row
+            addView(row, LayoutParams(-1, -2))
+            return
+        }
         val container = ui.appearance.groupSurfaces.settingsGroup.create(context)
         group = container
         val control: View = when (kind) {
@@ -261,7 +274,7 @@ internal class ReverbPreferenceContent(
                 checkNotNull(dropdownOwner).field(context, checkNotNull(dropdownContent), onSelected = ::selectChoice)
                     .also { dropdown = it }.view
             }
-            else -> NativeSettingsRow(context, ui.colors.settingsControls).also { action = it }
+            else -> error("Unexpected preference kind $kind")
         }
         control.filterTouchesWhenObscured = true
         container.addRow(control, NativeGroupLayout.LayoutParams(-1, -2))
@@ -311,14 +324,16 @@ internal class ReverbPreferenceContent(
     }
 
     private fun bindPanel() {
-        val layout = ui.appearance.settingsSelectors.retentionSection
-        val side = (layout.sideInsetDp * ui.textDensity.density).toInt()
-        val gap = if (appendGap) (layout.stackedGapDp * ui.textDensity.density).toInt() else 0
+        val row = action
+        if (row == null && group == null) return
+        val side = row?.sectionSideInset ?: (ui.appearance.settingsSelectors.retentionSection.sideInsetDp * ui.textDensity.density).toInt()
+        val gap = if (!appendGap) 0 else row?.sectionGap ?: (ui.appearance.settingsSelectors.retentionSection.stackedGapDp * ui.textDensity.density).toInt()
         val outside = gapOwner
         setPaddingRelative(side, 0, side, if (outside == null) gap else 0)
         outside?.setPaddingRelative(outside.paddingStart, outside.paddingTop, outside.paddingEnd, gap)
+        row?.setEdges(firstEdge, lastEdge)
         group?.let {
-            it.setJoinedEdges(edges)
+            it.setJoinedEdges(NativeGroupEdges(firstEdge, lastEdge))
             it.setJoinedSeparatorColor(ui.colors.border)
         }
     }
@@ -328,7 +343,7 @@ internal class ReverbPreferenceContent(
         if (appearanceChanged) {
             group?.let { ui.appearance.groupSurfaces.settingsGroup.bind(it, ui.colors) }
             bindPanel()
-            action?.applyPalette(ui.colors.settingsControls)
+            action?.refreshMaterial()
         }
         isEnabled = selected.isEnabled
         if (selected is TwoStatePreference) bindSwitch(selected)

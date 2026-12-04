@@ -60,6 +60,7 @@ import org.smallthingz.ui.SettingsSwitchMark
 import smallthingz.ui.components.NativeDropdown
 import smallthingz.ui.components.NativeSegmentedChoice
 import smallthingz.ui.components.NativeSegmentedControl
+import org.smallthingz.ui.SettingsActionRow
 import smallthingz.ui.components.NativeSettingsRow
 import smallthingz.ui.components.NativeTextField
 import smallthingz.ui.components.NativeThemeSelector
@@ -230,7 +231,7 @@ class NativeSettingsPreferencesTest {
             onPreferenceClickListener = Preference.OnPreferenceClickListener { firstClicks++; true }
         }
         val holder = bind(first)
-        fun currentRow() = descendants(holder.itemView).filterIsInstance<NativeSettingsRow>().single()
+        fun currentRow() = descendants(holder.itemView).filterIsInstance<SettingsActionRow>().single()
         val original = currentRow()
         val titleSize = original.titleView.textSize
         val detailSize = original.detailView.textSize
@@ -297,7 +298,7 @@ class NativeSettingsPreferencesTest {
         val content = descendants(bind(preference).itemView).toList()
 
         assertEquals(1, content.filterIsInstance<NativeDropdown<*>>().size)
-        assertTrue(content.none { it is NativeSettingsRow })
+        assertTrue(content.none { it is SettingsActionRow })
         assertEquals("LANDSCAPE", preference.value)
     }
 
@@ -350,7 +351,7 @@ class NativeSettingsPreferencesTest {
 
         preference.isEnabled = false
         preference.onBindViewHolder(holder)
-        val row = descendants(holder.itemView).filterIsInstance<NativeSettingsRow>().single()
+        val row = descendants(holder.itemView).filterIsInstance<SettingsActionRow>().single()
         assertEquals("Deleted Items", row.detailView.text.toString())
         assertFalse(row.isEnabled)
         assertTrue(descendants(holder.itemView).none { it is NativeDropdown<*> })
@@ -396,7 +397,7 @@ class NativeSettingsPreferencesTest {
         }
         val holder = bind(preference)
         bindNative(holder, preference, forceAction = true)
-        val row = descendants(holder.itemView).filterIsInstance<NativeSettingsRow>().single()
+        val row = descendants(holder.itemView).filterIsInstance<SettingsActionRow>().single()
         assertTrue(row.isAttachedToWindow && row.isShown)
         assertTrue(row.performClick())
         assertEquals(1, dialogs)
@@ -431,7 +432,7 @@ class NativeSettingsPreferencesTest {
             fragment.action.onBindViewHolder(holder)
             val content = controller.get().findViewById<ViewGroup>(android.R.id.content)
             content.addView(host, ViewGroup.LayoutParams(-1, -2))
-            val row = descendants(host).filterIsInstance<NativeSettingsRow>().single()
+            val row = descendants(host).filterIsInstance<SettingsActionRow>().single()
             assertTrue(row.isAttachedToWindow && row.isShown)
             val activated = row.performClick()
             if (case.enabled) assertTrue(activated)
@@ -736,7 +737,7 @@ class NativeSettingsPreferencesTest {
         fun assertReadOnly() {
             val views = descendants(holder.itemView).toList()
             assertTrue(views.none { it is NativeDropdown<*> })
-            val row = views.filterIsInstance<NativeSettingsRow>().single()
+            val row = views.filterIsInstance<SettingsActionRow>().single()
             assertFalse(row.isClickable)
             assertFalse(row.isFocusable)
         }

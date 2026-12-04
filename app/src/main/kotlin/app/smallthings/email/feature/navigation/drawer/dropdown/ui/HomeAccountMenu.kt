@@ -15,10 +15,10 @@ import app.smallthings.email.feature.account.avatar.ui.NativeAvatarView
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayAccount
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayAccount
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.UnifiedDisplayAccount
-import smallthingz.ui.common.DropdownContent
-import smallthingz.ui.components.NativeDropdownChoicePresentation
-import smallthingz.ui.components.NativeDropdownFooter
-import smallthingz.ui.components.NativeDropdownOptionContent
+import app.smallthings.email.core.ui.theme.api.MailChoiceValues
+import app.smallthings.email.core.ui.theme.api.MailChoiceRows
+import org.smallthingz.ui.ChoiceAction
+import org.smallthingz.ui.ChoiceDecoration
 
 internal class HomeAccountMenu(
     private val anchor: View,
@@ -57,14 +57,14 @@ internal class HomeAccountMenu(
         val current = Opening(native, state)
         opening = current
         try {
-            chooser.show(DropdownContent<AccountId?>(context.getString(R.string.navigation_drawer_dropdown_avount_view_selection_title),
+            chooser.show(MailChoiceValues<AccountId?>(context.getString(R.string.navigation_drawer_dropdown_avount_view_selection_title),
                 if (native == null) state.selectedAccountId else native.selectedId, native?.ids ?: state.accounts.map { it.id }) { id ->
                     native?.label(context, id) ?: labels[id].orEmpty()
                 },
-                NativeDropdownChoicePresentation(minimumWidthDp = 280, optionContent = { id, previous ->
+                MailChoiceRows(minimumWidthDp = 280, wrapAccountLabels = true, optionContent = { id, previous ->
                     if (native != null) native.option(context, id, previous)
                     else current.state.accounts.find { it.id == id }?.let { context.accountOptionContent(it, previous) }
-                }, footer = NativeDropdownFooter(context.getString(R.string.add_account_action),
+                }, footer = ChoiceAction(context.getString(R.string.add_account_action),
                     { context.homeOptionIcon(Icons.Outlined.PersonAdd) }) { addAccount(current) }),
                 showSelectionMark = false,
                 // The shared dropdown disposes before delivering its admitted footer command.
@@ -156,12 +156,12 @@ private fun Context.menuAccountLabel(account: DisplayAccount, accounts: List<Dis
 
 internal fun Context.accountOptionContent(
     account: DisplayAccount,
-    previous: NativeDropdownOptionContent?,
-): NativeDropdownOptionContent {
+    previous: ChoiceDecoration?,
+): ChoiceDecoration {
     return homeOptionContent(accountLeading(account, previous), account.unreadMessageCount, account.starredMessageCount, previous)
 }
 
-internal fun Context.accountLeading(account: DisplayAccount, previous: NativeDropdownOptionContent?): View =
+internal fun Context.accountLeading(account: DisplayAccount, previous: ChoiceDecoration?): View =
     when (account) {
         is MailDisplayAccount -> (previous?.leading as? NativeAvatarView ?: NativeAvatarView(this)).apply {
             bind(account.avatar, account.color, AvatarSize.COMPACT)

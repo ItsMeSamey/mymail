@@ -45,6 +45,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowChoreographer
+import org.smallthingz.ui.SettingsActionRow
 import smallthingz.ui.components.NativeSettingsRow
 
 @Config(sdk = [28], qualifiers = "w360dp-h320dp")
@@ -131,9 +132,9 @@ class GeneralSettingsSearchRevealTest : LegacyUiRobolectricTest() {
         val position = (list.adapter as PreferencePositionCallback).getPreferenceAdapterPosition(key)
         assertTrue(position >= 0)
         assertNull("The selected row must start offscreen", list.findViewHolderForAdapterPosition(position))
-        fun revealedRow(): NativeSettingsRow? {
+        fun revealedRow(): SettingsActionRow? {
             val holder = list.findViewHolderForAdapterPosition(position) ?: return null
-            return (holder.itemView as ViewGroup).descendants.filterIsInstance<NativeSettingsRow>()
+            return (holder.itemView as ViewGroup).descendants.filterIsInstance<SettingsActionRow>()
                 .singleOrNull { it.isShown && it.getGlobalVisibleRect(Rect()) }
         }
 
@@ -164,7 +165,7 @@ class GeneralSettingsSearchRevealTest : LegacyUiRobolectricTest() {
         val usage = checkNotNull(target.findPreference<StorageUsagePreference>("storage_usage"))
         assertFalse(usage.isSelectable)
         assertFalse(usage.isPersistent)
-        val choice = checkNotNull(target.findPreference<ReverbDropdownPreference>(key))
+        val choice = checkNotNull(target.findPreference<PortableChoicePreference>(key))
         assertEquals(activity.getString(R.string.email_storage_preferences), target.preferenceScreen.title)
         assertEquals(listOf("16", "32", "64", "128", "256"), choice.entryValues.map(CharSequence::toString))
         assertEquals("64", choice.value)
@@ -212,9 +213,9 @@ class GeneralSettingsSearchRevealTest : LegacyUiRobolectricTest() {
         assertTrue(position >= 0)
         list.scrollToPosition(position)
         val looper = shadowOf(Looper.getMainLooper())
-        fun visibleRow(): NativeSettingsRow? {
+        fun visibleRow(): SettingsActionRow? {
             val holder = list.findViewHolderForAdapterPosition(position) ?: return null
-            return (holder.itemView as ViewGroup).descendants.filterIsInstance<NativeSettingsRow>()
+            return (holder.itemView as ViewGroup).descendants.filterIsInstance<SettingsActionRow>()
                 .singleOrNull { it.isShown && it.getGlobalVisibleRect(Rect()) }
         }
 

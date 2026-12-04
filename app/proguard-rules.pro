@@ -112,6 +112,7 @@
 }
 
 -keep,allowoptimization class org.smallthingz.ui.NativeInboxRow { native <methods>; }
+-keep,allowoptimization class org.smallthingz.ui.NativeMailChoice { native <methods>; }
 -keep,allowoptimization class org.smallthingz.ui.NativeDateChoice { native <methods>; }
 -keep,allowoptimization class org.smallthingz.ui.NativeSurfaceMaterial { native <methods>; }
 -keep,allowoptimization class org.smallthingz.ui.NativeComposer { native <methods>; }
@@ -128,3 +129,5 @@
 -keep,allowoptimization class org.smallthingz.ui.NativeBoundedDialog { native <methods>; long measureSlot(int,int,int); }
 
 -keep,allowoptimization class org.smallthingz.ui.NativeSettingsLabel { native <methods>; }
+
+-keep,allowoptimization class org.smallthingz.ui.SettingsActionRow { native <methods>; long measureSlot(int,int,int); }

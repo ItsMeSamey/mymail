@@ -145,6 +145,7 @@
     ],
     "exports": [
       "Java_org_smallthingz_ui_NativeDateChoice_openNative",
+      "Java_org_smallthingz_ui_NativeMailChoice_openNative",
       "Java_org_smallthingz_ui_NativeDateChoice_eventNative",
       "Java_org_smallthingz_ui_NativeDateChoice_viewportNative"
     ],
@@ -255,6 +256,25 @@
     "features": {
       "smallthingz-native-ui": [
         "mail-settings-label"
+      ]
+    }
+  },
+  "settings-action": {
+    "sources": [
+      [
+        "ui",
+        "platform/android/settings_action.cpp"
+      ]
+    ],
+    "exports": [
+      "Java_org_smallthingz_ui_SettingsActionRow_layoutNative"
+    ],
+    "crates": [
+      "smallthingz-native-ui"
+    ],
+    "features": {
+      "smallthingz-native-ui": [
+        "settings-action"
       ]
     }
   }

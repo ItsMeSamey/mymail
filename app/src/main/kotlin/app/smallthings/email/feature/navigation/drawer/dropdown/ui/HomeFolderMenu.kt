@@ -19,10 +19,10 @@ import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.Ma
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.UnifiedDisplayAccount
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.UnifiedDisplayFolder
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailMenu
-import smallthingz.ui.common.DropdownContent
-import smallthingz.ui.components.NativeDropdownChoicePresentation
-import smallthingz.ui.components.NativeDropdownFooter
-import smallthingz.ui.components.NativeDropdownOptionContent
+import app.smallthings.email.core.ui.theme.api.MailChoiceValues
+import app.smallthings.email.core.ui.theme.api.MailChoiceRows
+import org.smallthingz.ui.ChoiceAction
+import org.smallthingz.ui.ChoiceDecoration
 
 internal fun DrawerContract.State.manageableAccounts(): List<MailDisplayAccount> =
     when (val selected = accounts.find { it.id == selectedAccountId }) {
@@ -127,7 +127,7 @@ internal class HomeFolderMenu(
         opening = current
         options = choices
         snapshot = state
-        val footer = if (canManage) NativeDropdownFooter(
+        val footer = if (canManage) ChoiceAction(
             context.getString(R.string.navigation_drawer_dropdown_action_manage_folders),
             { context.homeOptionIcon(Icons.Outlined.Folder) },
         ) {
@@ -135,10 +135,10 @@ internal class HomeFolderMenu(
         } else null
 
         try {
-            chooser.show(DropdownContent<String?>(context.getString(R.string.choose_folder_title),
+            chooser.show(MailChoiceValues<String?>(context.getString(R.string.choose_folder_title),
                 if (native != null) native.selectedId else state.selectedFolderId, native?.ids ?: choices.keys.toList()
             ) { id -> choices[id]?.let(::folderLabel).orEmpty() },
-                NativeDropdownChoicePresentation(minimumWidthDp = 280, optionContent = { id, previous ->
+                MailChoiceRows(minimumWidthDp = 280, optionContent = { id, previous ->
                     if (native != null) native.option(context, id, previous) else optionContent(id, previous)
                 }, footer = footer),
                 onTerminal = {
@@ -172,7 +172,7 @@ internal class HomeFolderMenu(
         return samePresentation(old.options() ?: return false, live.options() ?: return false)
     }
 
-    private fun optionContent(id: String?, previous: NativeDropdownOptionContent?): NativeDropdownOptionContent? {
+    private fun optionContent(id: String?, previous: ChoiceDecoration?): ChoiceDecoration? {
         val folder = options[id] ?: return null
         val context = anchor.context
         return context.homeOptionContent(previous?.leading ?: context.homeOptionIcon(folderIcon(folder)),

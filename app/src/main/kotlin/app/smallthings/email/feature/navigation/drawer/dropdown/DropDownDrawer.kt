@@ -54,8 +54,8 @@ class DropDownDrawer(
 
     private val viewModel: DrawerViewModel = parent.getViewModel()
     private val accountMenu = HomeAccountMenu(toolbar.navigationAnchor, { viewModel.state.value },
-        MailChoiceDropdown(toolbar.navigationAnchor, onChooserVisibilityChanged), viewModel::event)
-    private val folderMenu = HomeFolderMenu(toolbar.folderAnchor, viewModel, MailChoiceDropdown(toolbar.folderAnchor, onChooserVisibilityChanged))
+        MailChoiceDropdown(toolbar.navigationAnchor, onVisibilityChanged = onChooserVisibilityChanged), viewModel::event)
+    private val folderMenu = HomeFolderMenu(toolbar.folderAnchor, viewModel, MailChoiceDropdown(toolbar.folderAnchor, onVisibilityChanged = onChooserVisibilityChanged))
     private val accountAnchor = HomeMenuAnchor(toolbar.accountAccessibilityAnchor) { accountMenu.isShowing }
     private val folderAnchor = HomeMenuAnchor(toolbar.folderAnchor) { folderMenu.isShowing }
     private var homeActive = false

@@ -8,7 +8,7 @@ import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.Un
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import org.smallthingz.ui.NativeAccountMenu
-import smallthingz.ui.components.NativeDropdownOptionContent
+import org.smallthingz.ui.ChoiceDecoration
 
 /** IDs are account-local signed 64-bit folder IDs, or stable Unified role IDs. */
 private fun DisplayFolder.localKey(): Long = when (this) {
@@ -58,7 +58,7 @@ internal class PortableFolderOpening : AutoCloseable {
         return change
     }
 
-    fun option(context: Context, id: String?, previous: NativeDropdownOptionContent?): NativeDropdownOptionContent? {
+    fun option(context: Context, id: String?, previous: ChoiceDecoration?): ChoiceDecoration? {
         val at = offsets[id] ?: return null
         val leading = previous?.leading ?: context.homeOptionIcon(folderIcon(words[at + 1] and 7))
         return context.homeOptionContent(leading, words[at + 2], words[at + 4], previous,

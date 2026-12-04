@@ -15,7 +15,7 @@
         app:settingsSearchIgnore="true"
         />
 
-    <app.smallthings.email.legacy.ui.settings.general.ReverbListPreference
+    <app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
         android:dialogTitle="@string/global_settings_preview_lines_label"
         android:entries="@array/preview_lines_entries"
         android:entryValues="@array/preview_lines_values"
@@ -24,7 +24,7 @@
         android:title="@string/global_settings_preview_lines_label"
         />
 
-    <app.smallthings.email.legacy.ui.settings.general.PortableDateFormatPreference
+    <app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
         android:dialogTitle="@string/general_settings_message_list_date_time_format_title"
         android:entries="@array/message_list_date_time_format_entries"
         android:entryValues="@array/message_list_date_time_format_values"
@@ -64,7 +64,7 @@
         android:title="@string/global_settings_threaded_view_label"
         />
 
-    <app.smallthings.email.legacy.ui.settings.general.ReverbDropdownPreference
+    <app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
         android:dialogTitle="@string/global_settings_splitview_mode_label"
         android:entries="@array/splitview_mode_entries"
         android:entryValues="@array/splitview_mode_values"

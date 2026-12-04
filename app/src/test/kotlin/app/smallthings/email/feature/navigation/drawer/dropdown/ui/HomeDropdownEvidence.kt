@@ -4,7 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
 import android.view.ViewGroup
-import androidx.core.view.descendants
+
 import java.nio.file.Files
 import java.nio.file.Paths
 import java.nio.file.StandardOpenOption
@@ -25,4 +25,4 @@ internal fun recordHomeDropdownFrame(view: View, name: String) {
 }
 
 internal fun ViewGroup.choiceFooterCommand(): View =
-    (getChildAt(2) as ViewGroup).descendants.single { it.isClickable && !it.contentDescription.isNullOrEmpty() }
+    getChildAt(2).also { check(it.isClickable && !it.contentDescription.isNullOrEmpty()) }

@@ -58,8 +58,9 @@ import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowViewRootImpl
 import org.robolectric.util.ReflectionHelpers
 import smallthingz.ui.components.NativeActionSheet
-import smallthingz.ui.components.NativeDropdown
+import org.smallthingz.ui.NativeChoiceField
 import smallthingz.ui.components.NativeMaterialButtonView
+import org.smallthingz.ui.SettingsActionRow
 import smallthingz.ui.components.NativeSettingsRow
 import smallthingz.ui.components.NativeTopBarAction
 import smallthingz.ui.mail.MailStorageChart
@@ -196,7 +197,7 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
         val detail = activity.screen() as StorageCategoryFragment
         await { detail.findPreference<Preference>("item:first") != null }
         val notice = detail.pref("storage_detail_policy_info")
-        val cap = detail.pref(StorageCategory.ATTACHMENTS.policyKey) as ReverbDropdownPreference
+        val cap = detail.pref(StorageCategory.ATTACHMENTS.policyKey) as PortableChoicePreference
         assertThat(cap.value).isEqualTo("0")
         assertThat(notice.order < cap.order).isTrue()
         assertThat(detail.showRow("storage_detail_policy_info").titleView.text.toString())
@@ -382,7 +383,7 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
     fun renderedLayoutsCanBeInspectedClearedAndDisabled() = withScreen { activity ->
         activity.screen().clickRow("storage_RENDERED_MESSAGES")
         val detail = activity.screen() as StorageCategoryFragment
-        val limit = detail.pref(StorageCategory.RENDERED_MESSAGES.policyKey) as ReverbDropdownPreference
+        val limit = detail.pref(StorageCategory.RENDERED_MESSAGES.policyKey) as PortableChoicePreference
         assertThat(limit.value).isEqualTo("512")
         await { detail.findPreference<Preference>("item:rendered-layouts") != null }
         detail.clickRow("item:rendered-layouts")
@@ -396,7 +397,7 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
         reopened.clickRow("storage_detail_remove")
         focusedSheet().choose(activity.getString(R.string.storage_remove))
         await { owner.renderedMiB == 0 && reopened.findPreference<Preference>("item:rendered-layouts") == null }
-        val setting = reopened.pref(StorageCategory.RENDERED_MESSAGES.policyKey) as ReverbDropdownPreference
+        val setting = reopened.pref(StorageCategory.RENDERED_MESSAGES.policyKey) as PortableChoicePreference
         setting.callChangeListener("0")
         await { setting.value == "0" }
     }
@@ -534,7 +535,7 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
         fun chart(): MailStorageChart {
             val home = activity.screen()
             await { home.findPreference<StorageUsagePreference>("storage_usage")?.usage?.breakdownMatchesTotal == true }
-            home.showRow("storage_usage")
+            home.showHeadline()
             return (home.requireView() as ViewGroup).descendants.filterIsInstance<MailStorageChart>().single()
         }
         chart().let { tap(it, it.width * .5f, it.height * .5f) }
@@ -574,7 +575,7 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
         val home = activity.screen()
         val preference = requireNotNull(home.findPreference<StorageUsagePreference>("storage_usage"))
         await { preference.usage?.categorySlices() != null }
-        home.showRow("storage_usage")
+        home.showHeadline()
         val positions = home.listView.adapter as PreferencePositionCallback
         val holder = home.listView.findViewHolderForAdapterPosition(positions.getPreferenceAdapterPosition("storage_usage"))
             as PreferenceViewHolder
@@ -592,7 +593,7 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
         deliver(MotionEvent.ACTION_UP)
         assertThat(activity.screen()).isSameInstanceAs(home)
 
-        home.showRow("storage_usage")
+        home.showHeadline()
         val rebound = (home.requireView() as ViewGroup).descendants.filterIsInstance<MailStorageChart>().single()
         tap(rebound, x, y)
         assertThat(activity.screen() is StorageCategoryFragment).isTrue()
@@ -645,7 +646,7 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
             }).isTrue()
             val overview = checkNotNull(home.findPreference<StorageUsagePreference>("storage_usage"))
             fun verifyHeadline() {
-                val row = home.showRow("storage_usage")
+                val row = home.showHeadline()
                 val expected = activity.getString(R.string.storage_data_and_cache, activity.storageSize(800 * mb))
                 val labels = activity.getString(R.string.storage_android_data_breakdown,
                     activity.storageSize(650 * mb), activity.storageSize(150 * mb))
@@ -677,7 +678,7 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
             fun chartBounds() = Rect().also { bounds -> check(chart().getGlobalVisibleRect(bounds)) }
             val partialChartBounds = chartBounds()
             val partialText = activity.getString(R.string.storage_partial_breakdown)
-            fun headlineDetail() = home.showRow("storage_usage").detailView.createAccessibilityNodeInfo().text.toString()
+            fun headlineDetail() = home.showHeadline().detailView.createAccessibilityNodeInfo().text.toString()
             assertThat(headlineDetail().contains(partialText)).isTrue()
             assertThat(home.findPreference<Preference>("storage_APP_CODE")).isNull()
             assertThat(home.pref("storage_unassigned").isVisible).isFalse()
@@ -814,13 +815,13 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
         capture("dark-large-overview", activity.window.decorView)
         home.clickRow("storage_MAIL_DATABASES")
         val detail = activity.screen()
-        val policy = detail.pref(StorageCategory.MAIL_DATABASES.policyKey) as ReverbDropdownPreference
+        val policy = detail.pref(StorageCategory.MAIL_DATABASES.policyKey) as PortableChoicePreference
         assertThat(listOf(policy.entryValues.first().toString(), policy.entryValues.last().toString())).isEqualTo(listOf("0", "4096"))
         val list = detail.listView
         val position = (list.adapter as PreferencePositionCallback).getPreferenceAdapterPosition(policy.key)
         (list.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(position, list.height / 4)
         fun field() = (list.findViewHolderForAdapterPosition(position)?.itemView as? ViewGroup)?.descendants
-            ?.filterIsInstance<NativeDropdown<*>>()?.singleOrNull { it.isShown }
+            ?.filterIsInstance<NativeChoiceField>()?.singleOrNull { it.isShown }?.getChildAt(0)
         await {
             val anchor = field()
             val visible = Rect()
@@ -829,14 +830,12 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
                 !list.isLayoutRequested && !list.hasPendingAdapterUpdates() && anchor.hasWindowFocus()
         }
         val anchor = requireNotNull(field())
-        val holder = list.findViewHolderForAdapterPosition(position) as PreferenceViewHolder
-        val session = requireNotNull(holder.reverbDropdownOwner())
         assertThat(anchor.performClick()).isTrue()
         val window = activity.window.decorView as ViewGroup
         fun pane() = window.descendants.filterIsInstance<ViewGroup>().singleOrNull {
             it.accessibilityPaneTitle?.toString() == policy.title.toString() && it.isShown && it.windowToken === window.windowToken
         }
-        await { session.isExpanded && pane() != null }
+        await { policy.isExpanded && pane() != null }
         val popup = requireNotNull(pane())
         val wheel = popup.descendants.filterIsInstance<ViewGroup>().single {
             it.createAccessibilityNodeInfo().className == "android.widget.NumberPicker"
@@ -844,7 +843,7 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
         val scrim = (0 until popup.childCount).map(popup::getChildAt).single {
             it.isClickable && it.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        fun atAnchor() = wheel.descendants.filterIsInstance<NativeDropdown<*>>().singleOrNull {
+        fun atAnchor() = wheel.descendants.filter { it.createAccessibilityNodeInfo().className == "android.widget.Button" }.singleOrNull {
             val a = IntArray(2).also(anchor::getLocationOnScreen)
             val b = IntArray(2).also(it::getLocationOnScreen)
             it.isShown && it.isEnabled && it.isFocusable &&
@@ -856,7 +855,7 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
         assertThat(policy.value).isEqualTo("0")
         capture(if (arabic) "ar-open-warning-options" else "dark-large-open-warning-options", activity.window.decorView)
         assertThat(scrim.performClick()).isTrue()
-        await { !session.isExpanded && !popup.isAttachedToWindow && policy.value == "64" &&
+        await { !policy.isExpanded && !popup.isAttachedToWindow && policy.value == "64" &&
             !list.hasPendingAdapterUpdates() && !list.isLayoutRequested }
         val warning = detail.pref("storage_detail_policy_info")
         assertThat(warning.summary).isEqualTo(null)
@@ -881,7 +880,7 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
         activity.onBackPressedDispatcher.onBackPressed()
         activity.screen().clickRow("storage_MAIL_DATABASES")
         val reopened = activity.screen()
-        val restored = reopened.pref(StorageCategory.MAIL_DATABASES.policyKey) as ReverbDropdownPreference
+        val restored = reopened.pref(StorageCategory.MAIL_DATABASES.policyKey) as PortableChoicePreference
         assertThat(restored.value).isEqualTo("4096")
         restored.callChangeListener("0")
         await { restored.value == "0" }
@@ -896,17 +895,23 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
 
     private fun PreferenceFragmentCompat.pref(key: String) = requireNotNull(findPreference<Preference>(key))
 
-    private fun PreferenceFragmentCompat.showRow(key: String): NativeSettingsRow {
+    private fun PreferenceFragmentCompat.showRow(key: String) = findRow<SettingsActionRow>(key) {
+        it.titleView.text.toString() == pref(key).title.toString()
+    }
+
+    private fun PreferenceFragmentCompat.showHeadline() = findRow<NativeSettingsRow>("storage_usage") { true }
+
+    private inline fun <reified T : View> PreferenceFragmentCompat.findRow(key: String, crossinline matches: (T) -> Boolean): T {
         val list = listView
         val positions = list.adapter as PreferencePositionCallback
         await { positions.getPreferenceAdapterPosition(key) >= 0 && !list.hasPendingAdapterUpdates() }
         val position = positions.getPreferenceAdapterPosition(key)
         list.scrollToPosition(position)
-        var row: NativeSettingsRow? = null
+        var row: T? = null
         await {
             val holder = list.findViewHolderForAdapterPosition(position)
-            row = (holder?.itemView as? ViewGroup)?.descendants?.filterIsInstance<NativeSettingsRow>()?.firstOrNull {
-                    it.isShown && (key == "storage_usage" || it.titleView.text.toString() == pref(key).title.toString())
+            row = (holder?.itemView as? ViewGroup)?.descendants?.filterIsInstance<T>()?.firstOrNull {
+                    it.isShown && matches(it)
                 }
             row != null
         }

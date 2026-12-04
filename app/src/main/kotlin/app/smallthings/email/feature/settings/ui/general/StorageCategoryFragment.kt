@@ -23,7 +23,6 @@ import androidx.preference.PreferenceViewHolder
 import androidx.recyclerview.widget.RecyclerView
 import app.smallthings.email.android.R
 import app.smallthings.email.core.preference.network.NetworkSettingsPreferenceManager
-import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.legacy.fragment.NativeLegacyDialogSheet
 import app.smallthings.email.legacy.view.ReaderImageStore
@@ -41,10 +40,9 @@ class StorageCategoryFragment : PreferenceFragmentCompat() {
     private val model by lazy { ViewModelProvider(this)[StorageCategoryModel::class.java] }
     private val category by lazy { StorageCategory.valueOf(requireNotNull(requireArguments().getString(CATEGORY))) }
     private val groupId get() = requireArguments().getString(GROUP_ID)
-    private var dropdown: ReverbDropdownOwner? = null
     private var sheet: NativeLegacyDialogSheet? = null
     private lateinit var usage: Preference
-    private lateinit var policy: ReverbDropdownPreference
+    private lateinit var policy: PortableChoicePreference
     private lateinit var policyNote: Preference
     private lateinit var feedback: Preference
     private lateinit var selection: Preference
@@ -71,7 +69,7 @@ class StorageCategoryFragment : PreferenceFragmentCompat() {
         }
         policyNote = screen.row("storage_detail_policy_info", "")
         val options = category.choices(requireContext())
-        policy = ReverbDropdownPreference(requireContext()).apply {
+        policy = PortableChoicePreference(requireContext()).apply {
             key = category.policyKey
             isPersistent = false
             title = getString(category.policyLabel)
@@ -122,12 +120,12 @@ class StorageCategoryFragment : PreferenceFragmentCompat() {
     override fun onCreateAdapter(preferenceScreen: PreferenceScreen): RecyclerView.Adapter<*> =
         object : PreferenceGroupAdapter(preferenceScreen) {
             override fun onBindViewHolder(holder: PreferenceViewHolder, position: Int) {
-                bindReverbDropdownOwner(holder, dropdown)
                 super.onBindViewHolder(holder, position)
                 val item = getItem(position)
                 val first = position == 0 || getItem(position - 1)?.parent !== item?.parent || getItem(position - 1) is PreferenceCategory
                 val last = position + 1 == itemCount || getItem(position + 1)?.parent !== item?.parent || getItem(position + 1) is PreferenceCategory
-                bindNativePreferenceEdges(holder, first, last)
+                if (item is PortableChoicePreference) item.bindEdges(first, last)
+                else bindNativePreferenceEdges(holder, first, last)
             }
 
             override fun onViewRecycled(holder: PreferenceViewHolder) {
@@ -147,7 +145,6 @@ class StorageCategoryFragment : PreferenceFragmentCompat() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         val owner = viewLifecycleOwner
-        dropdown = ReverbDropdownOwner(view) { owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }
         super.onViewCreated(view, savedInstanceState)
         // Loading and selection replace several rows together. Keep their text at final positions.
         listView.itemAnimator = null
@@ -206,14 +203,13 @@ class StorageCategoryFragment : PreferenceFragmentCompat() {
     /** The wheel publishes its choice before it removes its overlay. Keep the anchor and its siblings
      * in place until the menu has closed and Android has finished the corresponding layout pass. */
     private suspend fun waitForClosedMenu() {
-        val menu = dropdown ?: return
-        if (!menu.isExpanded) return
+        if (!policy.isExpanded) return
         val root = requireView()
         suspendCancellableCoroutine { continuation ->
             val tree = root.viewTreeObserver
             val listener = object : ViewTreeObserver.OnGlobalLayoutListener {
                 override fun onGlobalLayout() {
-                    if (menu.isExpanded) return
+                    if (policy.isExpanded) return
                     if (tree.isAlive) tree.removeOnGlobalLayoutListener(this)
                     root.post { if (continuation.isActive) continuation.resume(Unit) }
                 }
@@ -379,14 +375,7 @@ class StorageCategoryFragment : PreferenceFragmentCompat() {
 
     override fun onPause() {
         closeSheet()
-        dropdown?.dismiss()
         super.onPause()
-    }
-
-    override fun onDestroyView() {
-        dropdown?.close()
-        dropdown = null
-        super.onDestroyView()
     }
 
     companion object {

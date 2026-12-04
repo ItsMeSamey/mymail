@@ -9,7 +9,7 @@
     app:settingsSearchIgnore="true"
     >
 
-    <app.smallthings.email.legacy.ui.settings.general.ReverbListPreference
+    <app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
         android:dialogTitle="@string/general_settings_post_remove_action_title"
         android:entries="@array/post_remove_navigation_entries"
         android:entryValues="@array/post_remove_navigation_values"
@@ -18,7 +18,7 @@
         app:useSimpleSummaryProvider="true"
         />
 
-    <app.smallthings.email.legacy.ui.settings.general.ReverbListPreference
+    <app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
         android:dialogTitle="@string/general_settings_post_mark_as_unread_action_title"
         android:entries="@array/post_mark_as_unread_navigation_entries"
         android:entryValues="@array/post_mark_as_unread_navigation_values"
@@ -36,7 +36,7 @@
         android:title="@string/global_settings_confirm_actions_title"
         />
 
-    <app.smallthings.email.legacy.ui.settings.general.ReverbListPreference
+    <app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
         android:dialogTitle="@string/general_settings_right_swipe_title"
         android:entries="@array/swipe_action_names"
         android:entryValues="@array/swipe_action_values"
@@ -45,7 +45,7 @@
         android:title="@string/general_settings_right_swipe_title"
         />
 
-    <app.smallthings.email.legacy.ui.settings.general.ReverbListPreference
+    <app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
         android:dialogTitle="@string/general_settings_left_swipe_title"
         android:entries="@array/swipe_action_names"
         android:entryValues="@array/swipe_action_values"

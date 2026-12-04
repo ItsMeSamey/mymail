@@ -34,13 +34,11 @@ import androidx.preference.PreferenceViewHolder
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
-import app.smallthings.email.legacy.ui.settings.general.ReverbDropdownPreference
+import app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
 import app.smallthings.email.legacy.ui.settings.general.bindNative
 import app.smallthings.email.legacy.ui.settings.general.bindNativePreferenceEdges
 import app.smallthings.email.legacy.ui.settings.general.PreferenceRowBindings
 import app.smallthings.email.legacy.ui.settings.general.bindReverbDropdownOwner
-import app.smallthings.email.legacy.ui.settings.general.prepareCachedDropdownDetach
-import app.smallthings.email.legacy.ui.settings.general.releaseCachedPreferenceDropdown
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherActivity
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherTarget
 import app.smallthings.email.legacy.controller.MessagingController
@@ -111,9 +109,9 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
     private val overviewChoices
         get() = mapOf(
             AccountOverviewChoiceField.SHOW_PICTURES to
-                findPreference<ReverbDropdownPreference>(PREFERENCE_SHOW_PICTURES),
+                findPreference<PortableChoicePreference>(PREFERENCE_SHOW_PICTURES),
             AccountOverviewChoiceField.REMOTE_SEARCH_LIMIT to
-                findPreference<ReverbDropdownPreference>(PREFERENCE_REMOTE_SEARCH_LIMIT),
+                findPreference<PortableChoicePreference>(PREFERENCE_REMOTE_SEARCH_LIMIT),
         )
 
     private val accountId: AccountId by lazy {
@@ -147,10 +145,6 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
     override fun onCreateAdapter(preferenceScreen: PreferenceScreen): RecyclerView.Adapter<*> =
         object : PreferenceGroupAdapter(preferenceScreen) {
             private val rowBindings = PreferenceRowBindings()
-            // A non-recyclable transient holder can be discarded without an onViewRecycled callback.
-            private val cachedDropdownHolders = java.util.Collections.newSetFromMap(
-                java.util.WeakHashMap<PreferenceViewHolder, Boolean>(),
-            )
             private val edgePayload = Any()
             private val mainHandler = Handler(Looper.getMainLooper())
             private var refreshPending = false
@@ -178,12 +172,13 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
 
             override fun onBindViewHolder(holder: PreferenceViewHolder, position: Int) {
                 val current = getItem(position)
-                val cacheDropdown = preferenceScreen.key == PREFERENCE_MAIN &&
-                    (current?.key == PREFERENCE_SHOW_PICTURES || current?.key == PREFERENCE_REMOTE_SEARCH_LIMIT)
-                if (!cacheDropdown) releaseCachedDropdown(holder)
-                bindReverbDropdownOwner(holder, dropdowns, rowBindings)
+                if (current is PortableChoicePreference) {
+                    current.ownsRoute = { !isHidden && activity?.isFinishing == false && ownsSection() }
+                    holder.itemView.setTag(R.id.reverb_preference_dropdown_owner, null)
+                } else {
+                    bindReverbDropdownOwner(holder, dropdowns, rowBindings)
+                }
                 super.onBindViewHolder(holder, position)
-                if (cacheDropdown) cachedDropdownHolders.add(holder)
                 if (current == null) return
                 if (current is PreferenceScreen) bindNative(holder, current)
                 bindEdges(holder, position)
@@ -209,28 +204,18 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
                 val first = !samePanel(previous)
                 val last = !samePanel(next)
                 if (current is FolderAssignmentsPreference) current.bindEdges(first, last)
+                else if (current is PortableChoicePreference) current.bindEdges(first, last)
                 else bindNativePreferenceEdges(holder, first, last)
-            }
-
-            private fun releaseCachedDropdown(holder: PreferenceViewHolder) {
-                if (cachedDropdownHolders.remove(holder)) holder.releaseCachedPreferenceDropdown()
-            }
-
-            override fun onViewDetachedFromWindow(holder: PreferenceViewHolder) {
-                if (holder in cachedDropdownHolders) holder.prepareCachedDropdownDetach()
-                super.onViewDetachedFromWindow(holder)
             }
 
             override fun onViewRecycled(holder: PreferenceViewHolder) {
                 if (preferenceScreen.key == PREFERENCE_FOLDERS) {
                     preferenceScreen.findPreference<FolderAssignmentsPreference>("folder_assignments")?.release(holder)
                 }
-                releaseCachedDropdown(holder)
                 super.onViewRecycled(holder)
             }
 
             override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
-                cachedDropdownHolders.toList().forEach(::releaseCachedDropdown)
                 mainHandler.removeCallbacksAndMessages(null)
                 refreshPending = false
                 super.onDetachedFromRecyclerView(recyclerView)
@@ -445,7 +430,7 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
         }.toMap()
         val pending = mutableSetOf<AccountOverviewChoiceField>()
         var storedChoices: AccountOverviewChoices? = null
-        fun bind(field: AccountOverviewChoiceField, preference: ReverbDropdownPreference) {
+        fun bind(field: AccountOverviewChoiceField, preference: PortableChoicePreference) {
             val stored = storedChoices?.get(field)
             if (stored != null && preference.value != stored.value) {
                 preference.displayValue { value = stored.value }
@@ -535,7 +520,7 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
         }
         val enabled = !imap || account.isSendClientInfoEnabled && !account.isHideUserAgent
         val target = FeatureLauncherTarget.AccountClientIdentity(accountId)
-        findPreference<ReverbDropdownPreference>("account_client_identity")?.apply {
+        findPreference<PortableChoicePreference>("account_client_identity")?.apply {
             isVisible = enabled
             val options = offeredClientProfiles(settings.host)
             entries = options.map { clientProfileLabel(requireContext(), it) }.toTypedArray()

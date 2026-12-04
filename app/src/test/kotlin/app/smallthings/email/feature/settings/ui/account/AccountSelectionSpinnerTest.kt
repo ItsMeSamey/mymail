@@ -3,7 +3,7 @@ package app.smallthings.email.legacy.ui.settings.account
 import android.content.Context
 import android.view.ContextThemeWrapper
 import android.view.ViewGroup
-import android.widget.ImageView
+import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.descendants
 import androidx.core.view.children
@@ -23,8 +23,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
-import smallthingz.ui.components.NativeDropdown
-import smallthingz.ui.text.view.ParagraphView
+import org.smallthingz.ui.AnchoredChoiceHeading
 
 @Config(sdk = [28])
 class AccountSelectionSpinnerTest : RobolectricTest() {
@@ -53,10 +52,10 @@ class AccountSelectionSpinnerTest : RobolectricTest() {
             assertSame(renamed, spinner.selection)
             assertTrue(selector.isVisible && selector.isEnabled)
             assertTrue(ViewCompat.isScreenReaderFocusable(selector))
-            val avatar = selector.children.filterIsInstance<NativeAvatarView>().single()
+            val avatar = selector.descendants.filterIsInstance<NativeAvatarView>().single()
             assertFalse(avatar.isFocusable)
             assertEquals(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, avatar.importantForAccessibility)
-            assertEquals("Account settings", selector.children.filterIsInstance<ImageView>().single().contentDescription)
+            assertEquals("Account settings", selector.contentDescription.toString().substringBefore(", "))
             assertEquals(listOf("Account settings", "Renamed"), spinner.visibleHeading())
 
             spinner.setHostStarted(false)
@@ -72,7 +71,7 @@ class AccountSelectionSpinnerTest : RobolectricTest() {
             spinner.setHostStarted(true)
             assertSame(selector, spinner.selector())
             assertTrue(selector.isVisible && selector.isEnabled)
-            assertEquals("Account preferences", selector.children.filterIsInstance<ImageView>().single().contentDescription)
+            assertEquals("Account preferences", selector.contentDescription.toString().substringBefore(", "))
             assertEquals(listOf("Account preferences", "Renamed"), spinner.visibleHeading())
             assertSame(renamed, spinner.selection)
             assertTrue(changes.isEmpty())
@@ -133,10 +132,10 @@ class AccountSelectionSpinnerTest : RobolectricTest() {
         id = AccountIdFactory.create(), name = name, email = name.lowercase() + "@example.invalid",
     )
 
-    private fun AccountSelectionSpinner.selector(): NativeDropdown<*>? =
-        children.filterIsInstance<NativeDropdown<*>>().singleOrNull()
+    private fun AccountSelectionSpinner.selector(): AnchoredChoiceHeading? =
+        children.filterIsInstance<AnchoredChoiceHeading>().singleOrNull { it.isClickable }
 
     private fun AccountSelectionSpinner.visibleHeading(): List<String> =
-        (children.single { it.isVisible } as ViewGroup).descendants.filterIsInstance<ParagraphView>()
+        (children.single { it.isVisible } as ViewGroup).descendants.filterIsInstance<TextView>().filter { it.isVisible && it.parent?.parent !is NativeAvatarView && it.textSize >= 12 * resources.displayMetrics.scaledDensity }
             .map { it.getText().toString() }.toList()
 }

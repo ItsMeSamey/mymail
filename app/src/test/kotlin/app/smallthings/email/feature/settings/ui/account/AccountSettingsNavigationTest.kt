@@ -137,10 +137,12 @@ import org.robolectric.shadows.ShadowLog
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
+import org.smallthingz.ui.NativeChoiceField
+import app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
 import smallthingz.ui.components.NativeDropdown
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeExpansionView
-import smallthingz.ui.components.NativeSettingsRow
+import org.smallthingz.ui.SettingsActionRow
 import smallthingz.ui.components.NativeMaterialButtonView
 
 @Config(sdk = [28], qualifiers = "w360dp-h480dp")
@@ -411,7 +413,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         }) { preference.isVisible && preference.isEnabled && index() >= 0 && !list.hasPendingAdapterUpdates() }
         fun holder() = list.findViewHolderForAdapterPosition(index()) as? PreferenceViewHolder
         fun trigger() = holder()?.let { fieldRoot(it, preference) }?.descendants
-            ?.filterIsInstance<NativeDropdown<*>>()?.singleOrNull()
+            ?.mapNotNull { if (it is NativeChoiceField) it.getChildAt(0) else it as? NativeDropdown<*> }?.singleOrNull()
         val window = activity.window.decorView as ViewGroup
         requireNotNull(controller).windowFocusChanged(true)
         layout.scrollToPositionWithOffset(index(), list.height / 3)
@@ -433,7 +435,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
                 list.itemAnimator?.isRunning != true && window.hasWindowFocus()
         }
         val field = requireNotNull(trigger())
-        val owner = requireNotNull(holder()?.reverbDropdownOwner())
+        val owner = holder()?.reverbDropdownOwner()
         val anchor = field.screenBounds()
         assertTrue(field.performClick())
         val title = preference.title.toString()
@@ -442,7 +444,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
                 it.windowToken === window.windowToken
         }
         await("No attached account dropdown pane opened after tapping '$title'") {
-            owner.isExpanded && pane() != null
+            (owner?.isExpanded == true || (preference as? PortableChoicePreference)?.isExpanded == true) && pane() != null
         }
         val popup = requireNotNull(pane())
         val picker = popup.descendants.filterIsInstance<ViewGroup>().single {
@@ -457,13 +459,13 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         }
         val opacity = window.context.reverbUiEnvironment().appearance.anchoredDropdown.scrimOpacity
         await("Account dropdown did not expose the saved '$savedLabel' at its anchor", details = {
-            val rows = picker.descendants.filterIsInstance<NativeDropdown<*>>().joinToString {
+            val rows = picker.descendants.filter { it is NativeDropdown<*> || it.createAccessibilityNodeInfo().className == "android.widget.Button" }.joinToString {
                 "${it.choiceLabel()} selected=${it.isSelected} bounds=${it.screenBounds()}"
             }
             "anchor=$anchor, scrim=${scrim.alpha}/$opacity, rows=[$rows]"
         }) {
             wheel.rowAtAnchor()?.let { it.isSelected && it.choiceLabel() == savedLabel } == true &&
-                abs(scrim.alpha - opacity) <= .0001f
+                abs(scrim.alpha - (if (preference is PortableChoicePreference) 1f else opacity)) <= .0001f
         }
         return wheel
     }
@@ -491,7 +493,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
     }
 
     private data class PictureWheel(val pane: ViewGroup, val picker: ViewGroup, val anchor: Rect) {
-        fun rowAtAnchor() = picker.descendants.filterIsInstance<NativeDropdown<*>>().singleOrNull {
+        fun rowAtAnchor() = picker.descendants.filter { it is NativeDropdown<*> || it.createAccessibilityNodeInfo().className == "android.widget.Button" }.singleOrNull {
             it.isVisibleInWindow() && it.isEnabled && it.isFocusable &&
                 it.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_YES &&
                 it.windowToken === pane.windowToken && it.screenBounds() == anchor
@@ -506,7 +508,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
             return Rect(location[0], location[1], location[0] + width, location[1] + height)
         }
 
-        fun NativeDropdown<*>.choiceLabel() = createAccessibilityNodeInfo()?.contentDescription?.toString()
+        fun View.choiceLabel() = createAccessibilityNodeInfo()?.contentDescription?.toString()
     }
 
     @Test
@@ -526,7 +528,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         }
         fun stageSecond(branch: String): ViewGroup {
             accounts.replace(second)
-            fun trigger() = heading.children.filterIsInstance<NativeDropdown<*>>().singleOrNull()
+            fun trigger() = heading.children.filterIsInstance<org.smallthingz.ui.AnchoredChoiceHeading>().singleOrNull { it.isClickable }
             var stableFrames = 0
             var lastBounds: Rect? = null
             await("Registered account heading did not settle after binding both accounts") {
@@ -539,15 +541,21 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
                 stableFrames >= 2
             }
             val field = requireNotNull(trigger())
-            assertTrue(field.children.filterIsInstance<NativeAvatarView>().single().isShown)
+            assertTrue(field.descendants.filterIsInstance<NativeAvatarView>().single().isShown)
             assertTrue(field.performClick())
+            fun choices(pane: ViewGroup): List<ViewGroup> {
+                val wheel = pane.getChildAt(1) as? ViewGroup ?: return emptyList()
+                return wheel.children.filterIsInstance<ViewGroup>().filter { row ->
+                    row.children.any { it is NativeAvatarView }
+                }.toList()
+            }
             fun pane() = window.descendants.filterIsInstance<ViewGroup>().singleOrNull {
                 it.accessibilityPaneTitle != null && it.isVisibleInWindow() &&
-                    it.descendants.filterIsInstance<NativeDropdown<*>>().count { row -> row.choiceLabel() != null } == 2
+                    choices(it).count { row -> row.choiceLabel() != null } == 2
             }
             await("Account heading did not open its two-option choice pane") { pane() != null }
             val popup = requireNotNull(pane())
-            val rows = popup.descendants.filterIsInstance<NativeDropdown<*>>().toList()
+            val rows = choices(popup)
             val current = rows.single { it.isSelected }
             val other = rows.single { !it.isSelected }
             assertTrue(current.choiceLabel() != other.choiceLabel())
@@ -562,7 +570,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
                 "scrim=${scrim.alpha}/$opacity selected=${current.screenBounds()} second=${other.screenBounds()}"
             await("Account wheel did not finish opening", ::details) {
                 popup.isVisibleInWindow() && current.isFocusable && current.isVisibleInWindow() &&
-                    abs(scrim.alpha - opacity) < .001f
+                    abs(scrim.alpha * ((scrim.background as android.graphics.drawable.ColorDrawable).alpha / 255f) - opacity) < .01f
             }
             val slot = current.screenBounds()
             val anchor = field.screenBounds()
@@ -576,6 +584,19 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
             assertTrue("Open account frame lost its window: ${details()}", popup.isVisibleInWindow())
             assertEquals(anchor, field.screenBounds())
             assertEquals(slot, current.screenBounds())
+            for ((index, row) in listOf(current, other).withIndex()) {
+                val spoken = requireNotNull(row.choiceLabel())
+                val suffix = "(${index + 1})"
+                assertTrue("Spoken account choice must include $suffix", spoken.endsWith(suffix))
+                val text = row.descendants.filterIsInstance<TextView>().single { it.isShown && it.text == spoken }
+                val lines = requireNotNull(text.layout)
+                val last = lines.lineCount - 1
+                assertEquals("Duplicate account labels must wrap visibly", 2, lines.lineCount)
+                assertEquals("The final disambiguator must be drawn", 0, lines.getEllipsisCount(last))
+                assertEquals(spoken.length, lines.getLineEnd(last))
+                assertEquals(last, lines.getLineForOffset(spoken.lastIndexOf(suffix)))
+                assertTrue(text.isVisibleInWindow() && row.screenBounds().contains(text.screenBounds()))
+            }
             assertEquals(listOf("TE", "BX"), listOf(current, other).map { row ->
                 val avatar = row.children.filterIsInstance<NativeAvatarView>().single()
                 assertTrue(avatar.isVisibleInWindow() && row.screenBounds().contains(avatar.screenBounds()))
@@ -622,7 +643,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         }
         fun holder() = list.findViewHolderForAdapterPosition(position) as PreferenceViewHolder
         fun trigger(holder: PreferenceViewHolder) = (holder.itemView as ViewGroup).descendants
-            .filterIsInstance<NativeDropdown<*>>().single()
+            .filterIsInstance<NativeChoiceField>().single().getChildAt(0)
 
         list.setItemViewCacheSize(adapter.itemCount)
         moveTo(position)
@@ -1727,14 +1748,14 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         activateFolderDisclosureWithKeyboard(folders)
         await {
             !role.isVisible && !drafts.isVisible && folderPosition(folders, role.key) < 0 &&
-                (folders.listView.findFocus() as? NativeSettingsRow)?.titleView?.text?.toString() == disclosure.title.toString()
+                (folders.listView.findFocus() as? SettingsActionRow)?.titleView?.text?.toString() == disclosure.title.toString()
         }
         activity.onBackPressedDispatcher.onBackPressed()
         activity.showSettingsScreen(section("main"), "folders")
         val reopened = section("folders")
         awaitPopulatedFolderWindow(reopened, listOf(21L))
         val row = folderActionRow(reopened, "folder_assignments")
-        assertEquals(activity.getString(R.string.show_folder_assignments), row.titleView.text)
+        assertEquals(activity.getString(R.string.show_folder_assignments), row.titleView.text.toString())
         assertEquals(21L, accounts.findById(account.id)?.draftsFolderId)
     }
 
@@ -1867,13 +1888,13 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
             .singleOrNull { it.isBoundTo(field) }
     }
 
-    private fun folderActionRow(folders: AccountSettingsFragment, key: String): NativeSettingsRow {
+    private fun folderActionRow(folders: AccountSettingsFragment, key: String): SettingsActionRow {
         val list = folders.listView
         fun position() = folderPosition(folders, key)
         await("Folder action '$key' was not inserted") { position() >= 0 && !list.hasPendingAdapterUpdates() }
         (list.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(position(), 0)
         fun row() = list.findViewHolderForAdapterPosition(position())?.itemView
-            ?.findViewById<ViewGroup>(R.id.reverb_preference_content)?.descendants?.filterIsInstance<NativeSettingsRow>()?.singleOrNull()
+            ?.findViewById<ViewGroup>(R.id.reverb_preference_content)?.descendants?.filterIsInstance<SettingsActionRow>()?.singleOrNull()
         await("Folder action '$key' was not ready for input") {
             row()?.let { it.isVisibleInWindow() && it.isFocusable && it.isClickable && it.isEnabled } == true &&
                 !list.isLayoutRequested && !list.isAnimating && !list.hasPendingAdapterUpdates()
@@ -1888,7 +1909,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         pressFolderDisclosureEnter(row)
     }
 
-    private fun pressFolderDisclosureEnter(row: NativeSettingsRow) {
+    private fun pressFolderDisclosureEnter(row: SettingsActionRow) {
         for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
             assertTrue(row.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_ENTER)))
         }

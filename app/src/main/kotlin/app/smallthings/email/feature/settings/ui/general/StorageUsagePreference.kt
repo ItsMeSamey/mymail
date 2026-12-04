@@ -343,7 +343,7 @@ class StorageCategoryPreference(context: Context, attrs: AttributeSet) : ReverbA
 
     override fun onBindViewHolder(holder: PreferenceViewHolder) {
         super.onBindViewHolder(holder)
-        val row = (holder.itemView as ViewGroup).descendants.filterIsInstance<NativeSettingsRow>().firstOrNull() ?: return
+        val row = (holder.itemView as ViewGroup).descendants.filterIsInstance<org.smallthingz.ui.SettingsActionRow>().firstOrNull() ?: return
         val index = markerIndex
         var dot = row.findViewWithTag<View>(MARKER_TAG)
         val color = nativeInk ?: index?.let { storageSliceColors(context.reverbUiEnvironment().colors)[it] }

@@ -288,7 +288,7 @@ class GeneralSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback 
             }
             focusable(root)?.let { target ->
                 target.requestFocus()
-                if (target is NativeSettingsRow) {
+                if (target is NativeSettingsRow || target is org.smallthingz.ui.SettingsActionRow) {
                     target.isSelected = true
                     target.postDelayed({ target.isSelected = false }, 1200L)
                 }

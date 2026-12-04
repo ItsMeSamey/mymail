@@ -22,7 +22,7 @@
         android:title="@string/account_settings_mail"
         >
 
-        <app.smallthings.email.legacy.ui.settings.general.ReverbDropdownPreference
+        <app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
             android:key="show_pictures_enum"
             android:title="@string/account_settings_show_pictures_label"
             android:entries="@array/show_pictures_entries"
@@ -30,7 +30,7 @@
             app:useSimpleSummaryProvider="true"
             />
 
-        <app.smallthings.email.legacy.ui.settings.general.ReverbDropdownPreference
+        <app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
             android:key="account_remote_search_num_results"
             android:title="@string/account_settings_remote_search_num_label"
             android:entries="@array/remote_search_num_results_entries"
@@ -50,7 +50,7 @@
             android:icon="@drawable/ic_person"
             />
 
-        <app.smallthings.email.legacy.ui.settings.general.ReverbDropdownPreference
+        <app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
             android:key="quote_style"
             android:title="@string/account_settings_quote_style_label"
             android:entries="@array/account_quote_style_entries"
@@ -91,7 +91,7 @@
             android:icon="@drawable/ic_folder"
             />
 
-        <app.smallthings.email.legacy.ui.settings.general.ReverbDropdownPreference
+        <app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
             android:key="account_check_frequency"
             android:title="@string/account_settings_mail_check_frequency_label"
             android:persistent="false"
@@ -124,7 +124,7 @@
             android:icon="@drawable/ic_person"
             />
 
-        <app.smallthings.email.legacy.ui.settings.general.ReverbDropdownPreference
+        <app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
             android:key="account_client_identity"
             android:title="@string/account_server_settings_client_profile"
             android:persistent="false" />

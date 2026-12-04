@@ -39,7 +39,6 @@ import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowChoreographer
-import smallthingz.ui.components.NativeDropdown
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], qualifiers = "w360dp-h700dp-mdpi")
@@ -118,9 +117,9 @@ class HomeDropdownWindowTest {
                 open()
                 val wheel = overlay().getChildAt(1) as ViewGroup
                 val rows = (0 until wheel.childCount).map(wheel::getChildAt)
-                    .filterIsInstance<NativeDropdown<*>>().sortedBy { it.translationY }
+                    .filterIsInstance<ViewGroup>().sortedBy { it.top }
                 assertThat(rows.map { it.isSelected }).isEqualTo(listOf(true, false))
-                assertThat(rows.first().getChildAt(2).visibility).isEqualTo(View.VISIBLE)
+                assertThat(rows.first().getChildAt(rows.first().childCount - 1).visibility).isEqualTo(View.VISIBLE)
                 assertThat(rows.first().createAccessibilityNodeInfo().isSelected).isTrue()
                 recordHomeDropdownFrame(activity.window.decorView, "home-folder-reopened-360dp")
                 assertThat(overlay().choiceFooterCommand().performClick()).isTrue()
@@ -203,11 +202,11 @@ class HomeDropdownWindowTest {
             try {
                 open()
                 val wheel = overlay().getChildAt(1) as ViewGroup
-                val selected = (0 until wheel.childCount).map(wheel::getChildAt).filterIsInstance<NativeDropdown<*>>()
+                val selected = (0 until wheel.childCount).map(wheel::getChildAt).filterIsInstance<ViewGroup>()
                     .single { it.isSelected }
                 val avatar = (0 until selected.childCount).map(selected::getChildAt).filterIsInstance<NativeAvatarView>().single()
                 assertThat(avatar.width > 0 && selected.width > anchor.width).isTrue()
-                val mark = selected.getChildAt(2)
+                val mark = selected.getChildAt(selected.childCount - 1)
                 assertThat(mark.visibility).isEqualTo(View.GONE)
                 assertThat(mark.measuredWidth).isEqualTo(0)
                 assertThat(selected.createAccessibilityNodeInfo().isSelected).isTrue()
@@ -246,7 +245,7 @@ class HomeDropdownWindowTest {
                 open()
                 val reopened = overlay().getChildAt(1) as ViewGroup
                 val options = (0 until reopened.childCount).map(reopened::getChildAt)
-                    .filterIsInstance<NativeDropdown<*>>().sortedBy { it.translationY }
+                    .filterIsInstance<ViewGroup>().sortedBy { it.top }
                 assertThat(options.map { it.createAccessibilityNodeInfo().contentDescription.toString() })
                     .isEqualTo(listOf("Work", "School", "Personal"))
                 assertThat(options.map { it.isSelected }).isEqualTo(listOf(true, false, false))

@@ -58,7 +58,6 @@ import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.feature.mail.folder.api.Folder
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayFolder
 import smallthingz.ui.components.NativeDecorativeIconView
-import smallthingz.ui.components.NativeDropdown
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.navigation.drawer.dropdown.DropDownDrawer
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayAccount
@@ -276,14 +275,17 @@ class NativeMailToolbarTest {
                 dismiss(folders, folder, R.string.navigation_drawer_dropdown_action_manage_folders)
                 key(decor, KeyEvent.KEYCODE_ENTER)
                 val reopened = popup(R.string.choose_folder_title)
-                fun choices() = descendants(reopened).filterIsInstance<NativeDropdown<*>>().sortedBy { it.translationY }.toList()
+                fun choices(): List<ViewGroup> {
+                    val wheel = reopened.getChildAt(1) as ViewGroup
+                    return (0 until wheel.childCount).map(wheel::getChildAt).filterIsInstance<ViewGroup>().sortedBy { it.top }
+                }
                 awaitWindow("Both current-account folder rows must be exposed") {
                     choices().size == 2 && choices().all { it.width > 0 }
                 }
                 val visible = choices()
                 assertEquals(listOf(true, false), visible.map { node(it).isSelected })
                 assertEquals(listOf("same", "same"), visible.map { node(it).contentDescription.toString() })
-                assertTrue(visible.all { descendants(it).any { child -> child is NativeDecorativeIconView } })
+                assertTrue(visible.all { descendants(it).any { child -> child is android.widget.ImageView && child.drawable != null } })
                 val expectedCounts = listOf(activity.getString(R.string.home_folder_unread_count, 101),
                     activity.getString(R.string.home_folder_starred_count, 2)).joinToString(", ")
                 assertEquals(expectedCounts, node(visible.last()).stateDescription.toString())

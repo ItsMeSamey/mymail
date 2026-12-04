@@ -11,7 +11,7 @@ import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.nio.ByteBuffer
 import org.smallthingz.ui.NativeAccountMenu
-import smallthingz.ui.components.NativeDropdownOptionContent
+import org.smallthingz.ui.ChoiceDecoration
 
 /** One immutable Android projection belongs to one Rust opening and one owner snapshot. */
 internal class PortableAccountOpening : AutoCloseable {
@@ -63,7 +63,7 @@ internal class PortableAccountOpening : AutoCloseable {
         }
     }
 
-    fun option(context: Context, id: AccountId?, previous: NativeDropdownOptionContent?): NativeDropdownOptionContent? {
+    fun option(context: Context, id: AccountId?, previous: ChoiceDecoration?): ChoiceDecoration? {
         val at = indices[id] ?: return null
         val leading = context.accountLeading(accounts[frame[at]], previous)
         return context.homeOptionContent(leading, frame[at + 2], frame[at + 4], previous,

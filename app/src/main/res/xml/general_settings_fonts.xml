@@ -18,7 +18,7 @@
             app:settingsSearchIgnore="true"
             />
 
-        <app.smallthings.email.legacy.ui.settings.general.ReverbListPreference
+        <app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
             android:key="message_list_subject_font"
             android:title="@string/font_size_message_list_subject"
             app:useSimpleSummaryProvider="true"
@@ -27,7 +27,7 @@
             android:dialogTitle="@string/font_size_message_list_subject"
             />
 
-        <app.smallthings.email.legacy.ui.settings.general.ReverbListPreference
+        <app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
             android:key="message_list_sender_font"
             android:title="@string/font_size_message_list_sender"
             app:useSimpleSummaryProvider="true"
@@ -36,7 +36,7 @@
             android:dialogTitle="@string/font_size_message_list_sender"
             />
 
-        <app.smallthings.email.legacy.ui.settings.general.ReverbListPreference
+        <app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
             android:key="message_list_date_font"
             android:title="@string/font_size_message_list_date"
             app:useSimpleSummaryProvider="true"
@@ -45,7 +45,7 @@
             android:dialogTitle="@string/font_size_message_list_date"
             />
 
-        <app.smallthings.email.legacy.ui.settings.general.ReverbListPreference
+        <app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
             android:key="message_list_preview_font"
             android:title="@string/font_size_message_list_preview"
             app:useSimpleSummaryProvider="true"
@@ -61,7 +61,7 @@
         android:key="message_view_fonts"
         >
 
-        <app.smallthings.email.legacy.ui.settings.general.ReverbListPreference
+        <app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
             android:key="message_view_account_name_font"
             android:title="@string/font_size_message_view_account"
             app:useSimpleSummaryProvider="true"
@@ -70,7 +70,7 @@
             android:dialogTitle="@string/font_size_message_view_account"
             />
 
-        <app.smallthings.email.legacy.ui.settings.general.ReverbListPreference
+        <app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
             android:key="message_view_subject_font"
             android:title="@string/font_size_message_view_subject"
             app:useSimpleSummaryProvider="true"
@@ -79,7 +79,7 @@
             android:dialogTitle="@string/font_size_message_view_subject"
             />
 
-        <app.smallthings.email.legacy.ui.settings.general.ReverbListPreference
+        <app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
             android:key="message_view_sender_font"
             android:title="@string/font_size_message_view_sender"
             app:useSimpleSummaryProvider="true"
@@ -88,7 +88,7 @@
             android:dialogTitle="@string/font_size_message_view_sender"
             />
 
-        <app.smallthings.email.legacy.ui.settings.general.ReverbListPreference
+        <app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
             android:key="message_view_date_font"
             android:title="@string/font_size_message_view_date"
             app:useSimpleSummaryProvider="true"
@@ -97,7 +97,7 @@
             android:dialogTitle="@string/font_size_message_view_date"
             />
 
-        <app.smallthings.email.legacy.ui.settings.general.ReverbListPreference
+        <app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
             android:key="message_view_recipients_font"
             android:title="@string/font_size_message_view_recipients"
             app:useSimpleSummaryProvider="true"
@@ -121,7 +121,7 @@
         android:key="message_compose_fonts"
         >
 
-        <app.smallthings.email.legacy.ui.settings.general.ReverbListPreference
+        <app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
             android:key="message_compose_input_font"
             android:title="@string/font_size_message_compose_input"
             app:useSimpleSummaryProvider="true"

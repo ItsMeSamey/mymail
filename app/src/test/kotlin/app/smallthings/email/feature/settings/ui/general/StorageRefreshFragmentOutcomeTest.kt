@@ -46,7 +46,7 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowSystemClock
-import smallthingz.ui.components.NativeSettingsRow
+import org.smallthingz.ui.SettingsActionRow
 
 /** Real Fragment, scanner, native preference and I/O dispatcher; only account files are synthetic. */
 @Config(application = ReaderTestApp::class, sdk = [28], qualifiers = "w360dp-h800dp")
@@ -184,15 +184,15 @@ class StorageRefreshFragmentOutcomeTest : LegacyUiRobolectricTest() {
             usage.usage?.categories?.get(StorageCategory.MAIL_DATABASES) == bytes && refresh.summary?.toString()?.startsWith(updatedPrefix) == true
         }
 
-        private fun row(key: String, title: String): NativeSettingsRow {
+        private fun row(key: String, title: String): SettingsActionRow {
             val list = fragment.listView
             val position = (list.adapter as PreferencePositionCallback).getPreferenceAdapterPosition(key)
             assertTrue(position >= 0)
             list.scrollToPosition(position)
-            var result: NativeSettingsRow? = null
+            var result: SettingsActionRow? = null
             await {
                 val holder = list.findViewHolderForAdapterPosition(position)
-                result = (holder?.itemView as? ViewGroup)?.descendants?.filterIsInstance<NativeSettingsRow>()
+                result = (holder?.itemView as? ViewGroup)?.descendants?.filterIsInstance<SettingsActionRow>()
                     ?.singleOrNull { it.titleView.text.toString() == title && it.isShown && it.getGlobalVisibleRect(Rect()) }
                 result != null
             }
