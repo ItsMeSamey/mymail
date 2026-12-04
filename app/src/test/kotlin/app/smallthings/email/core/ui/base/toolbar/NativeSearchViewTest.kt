@@ -1,5 +1,8 @@
 package app.smallthings.email.legacy.ui.toolbar
 
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.os.Looper
 import android.view.Menu
 import android.view.MenuItem
@@ -11,17 +14,20 @@ import androidx.appcompat.app.AppCompatActivity
 import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
 import app.smallthings.email.legacy.ui.base.toolbar.NativeSearchView
+import java.io.File
 import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
@@ -31,7 +37,8 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import org.robolectric.annotation.SQLiteMode
 import org.robolectric.shadows.ShadowChoreographer
-import smallthingz.ui.components.NativeTopBarAction
+import org.smallthingz.ui.NativeSemanticPalette
+import org.smallthingz.ui.ToolbarIconAction
 
 @RunWith(RobolectricTestRunner::class)
 @LooperMode(LooperMode.Mode.PAUSED)
@@ -57,7 +64,10 @@ class NativeSearchViewTest {
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
         controller = Robolectric.buildActivity(AppCompatActivity::class.java)
         activity = controller.get()
-        activity.setTheme(androidx.appcompat.R.style.Theme_AppCompat_Light_NoActionBar)
+        val dark = activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+            Configuration.UI_MODE_NIGHT_YES
+        activity.setTheme(if (dark) androidx.appcompat.R.style.Theme_AppCompat_NoActionBar
+            else androidx.appcompat.R.style.Theme_AppCompat_Light_NoActionBar)
         try {
             ShadowChoreographer.setPaused(false)
             controller.setup().visible().windowFocusChanged(true)
@@ -103,6 +113,7 @@ class NativeSearchViewTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun collapsedActionUsesItsOwnerAndBackClearsItsDraft() {
         val item = addSearch(MenuItem.SHOW_AS_ACTION_ALWAYS or MenuItem.SHOW_AS_ACTION_COLLAPSE_ACTION_VIEW)
         var allowExpansion = false
@@ -131,11 +142,13 @@ class NativeSearchViewTest {
         assertTrue(item.isActionViewExpanded)
         assertNull(action(clearLabel()))
         val editor = focusedEditor()
+        recordSearch("search-light-first")
         editor.append("Theme")
         assertEquals(listOf("Theme"), changes)
 
         // The newly shown action needs laid-out bounds before it has an accessibility node.
         refresh()
+        recordSearch("search-light-settled")
         click(clearLabel())
         assertEquals("", search.query.toString())
         assertTrue(item.isActionViewExpanded)
@@ -185,6 +198,48 @@ class NativeSearchViewTest {
         assertFalse(visibleEditor().hasFocus())
     }
 
+    @Test
+    @Config(qualifiers = "ar-ldrtl-night")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun largeRtlSearchRetainsItsEditorAndRestoredQueryAcrossMenuPreparation() {
+        val previousScale = activity.resources.configuration.fontScale
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            search.rebindEnvironment()
+            toolbar.layoutDirection = View.LAYOUT_DIRECTION_RTL
+            search.queryHint = "بحث البريد"
+            val item = addSearch(MenuItem.SHOW_AS_ACTION_ALWAYS or MenuItem.SHOW_AS_ACTION_COLLAPSE_ACTION_VIEW)
+            click("بحث البريد")
+            recordSearch("search-dark-rtl-first")
+            search.setQuery("موعد الاجتماع", false)
+            val editor = focusedEditor()
+            val palette = NativeSemanticPalette.resolve(activity, true)
+            assertEquals(palette.onSurface, editor.currentTextColor)
+            refresh()
+            val clear = checkNotNull(action(clearLabel())) as ToolbarIconAction
+            assertTrue(clear.left < editor.width / 2)
+            assertTrue(clear.drawable != null && editor.compoundDrawablesRelative[0] != null)
+            assertTrue(editor.height >= editor.lineHeight + editor.paddingTop + editor.paddingBottom)
+            assertEquals(editor.length(), editor.selectionStart)
+
+            toolbar.bindMenu(toolbar.menu)
+            refresh()
+            assertSame(editor, focusedEditor())
+            assertEquals("موعد الاجتماع", search.query.toString())
+            recordSearch("search-dark-rtl-settled")
+            editor.onEditorAction(EditorInfo.IME_ACTION_SEARCH)
+            assertEquals(listOf("موعد الاجتماع"), submissions)
+
+            item.isEnabled = false
+            refresh()
+            assertFalse(editor.isEnabled)
+            assertFalse(clear.performClick())
+            assertEquals("موعد الاجتماع", search.query.toString())
+        } finally {
+            RuntimeEnvironment.setFontScale(previousScale)
+        }
+    }
+
     private fun addSearch(flags: Int) = toolbar.menu.add(Menu.NONE, 31, Menu.NONE, "Search").apply {
         setShowAsAction(flags)
         actionView = search
@@ -211,9 +266,8 @@ class NativeSearchViewTest {
     }
 
     private fun action(label: String): View? = descendants(toolbar)
-        .filterIsInstance<NativeTopBarAction>()
+        .filterIsInstance<ToolbarIconAction>()
         .filter { it.isShown }
-        .map { it.accessibilityAction }
         .singleOrNull { action ->
             val node = action.createAccessibilityNodeInfo()
             try {
@@ -224,6 +278,17 @@ class NativeSearchViewTest {
         }
 
     private fun clearLabel() = activity.getString(androidx.appcompat.R.string.abc_searchview_description_clear)
+
+    private fun recordSearch(label: String) {
+        val folder = System.getProperty("emailGraphicsEvidenceDir") ?: return
+        val frame = Bitmap.createBitmap(toolbar.width, toolbar.height, Bitmap.Config.ARGB_8888)
+        try {
+            toolbar.draw(Canvas(frame))
+            File(folder, "$label.png").outputStream().use { frame.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        } finally {
+            frame.recycle()
+        }
+    }
 
     private fun descendants(view: View): Sequence<View> = sequence {
         yield(view)

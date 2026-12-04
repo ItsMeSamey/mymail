@@ -44,7 +44,7 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowChoreographer
 import smallthingz.ui.components.NativeSettingsRow
-import smallthingz.ui.components.NativeTopBarAction
+import org.smallthingz.ui.ToolbarIconAction
 
 @Config(sdk = [35], application = ReaderTestApp::class, qualifiers = "w360dp-h640dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -90,7 +90,7 @@ class GeneralSettingsSearchBackTest : LegacyUiRobolectricTest() {
                     "visible=${v?.visible()} alpha=${v?.alpha} x=${v?.translationX} parent=${v?.parent === container}"
             } + " toolbar=${toolbar.width}x${toolbar.height} window=${toolbar.windowVisibility} focus=${activity.currentFocus}" +
                 " stack=${manager.backStackEntryCount} query=${activity.settingsSearchQuery}" +
-                " visibleNativeActions=" + toolbar.descendants.filterIsInstance<NativeTopBarAction>().count { it.visible() }
+                " visibleNativeActions=" + toolbar.descendants.filterIsInstance<ToolbarIconAction>().count { it.visible() }
             fun await(description: String, condition: () -> Boolean) {
                 repeat(80) {
                     if (condition()) return
@@ -98,8 +98,7 @@ class GeneralSettingsSearchBackTest : LegacyUiRobolectricTest() {
                 }
                 fail("$description: ${state()}")
             }
-            fun searchAction() = toolbar.descendants.filterIsInstance<NativeTopBarAction>()
-                .map { it.accessibilityAction }
+            fun searchAction() = toolbar.descendants.filterIsInstance<ToolbarIconAction>()
                 .singleOrNull { action ->
                     action.visible() && action.isEnabled &&
                         action.createAccessibilityNodeInfo()?.contentDescription == activity.getString(R.string.search_action)

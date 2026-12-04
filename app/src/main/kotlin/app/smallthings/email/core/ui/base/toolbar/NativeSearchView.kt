@@ -2,28 +2,33 @@ package app.smallthings.email.legacy.ui.base.toolbar
 
 import android.content.Context
 import android.content.res.Configuration
+import android.content.res.ColorStateList
 import android.graphics.Rect
+import android.graphics.Typeface
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.text.Editable
 import android.text.InputType
 import android.text.TextUtils
 import android.text.TextWatcher
 import android.util.AttributeSet
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MenuItem
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import androidx.appcompat.view.CollapsibleActionView
+import androidx.appcompat.widget.AppCompatEditText
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.findViewTreeLifecycleOwner
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import smallthingz.ui.components.NativeHorizontalSeparator
-import smallthingz.ui.components.NativeTextField
-import smallthingz.ui.components.NativeTopBarAction
-import smallthingz.ui.text.NativeTypographyRole
+import org.smallthingz.ui.NativeSemanticPalette
+import org.smallthingz.ui.NativeSurfaceMaterial
+import org.smallthingz.ui.ToolbarIconAction
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -35,17 +40,19 @@ class NativeSearchView @JvmOverloads constructor(context: Context, attrs: Attrib
         fun onQueryTextChange(query: String): Boolean
     }
 
-    private var ui = context.reverbUiEnvironment()
-    private val editor = NativeTextField(context, ui.colors.pageControls, editorStyle())
-    private val leadingGlyph = ContextCompat.getDrawable(
-        context, androidx.appcompat.R.drawable.abc_ic_search_api_material,
-    )?.mutate()
-    private val search = action()
-    private val clear = action()
-    private val underline = NativeHorizontalSeparator(context)
+    private val searchGlyph = ContextCompat.getDrawable(context, androidx.appcompat.R.drawable.abc_ic_search_api_material)
+    private val leadingGlyph = searchGlyph?.constantState?.newDrawable(resources, context.theme)?.mutate()
+    private val clearGlyph = ContextCompat.getDrawable(context, androidx.appcompat.R.drawable.abc_ic_clear_material)
+    private val lightThemeAttribute = androidx.appcompat.R.attr.isLightTheme
+    private var palette = resolvePalette()
+    private val editor = AppCompatEditText(context)
+    private val search = ToolbarIconAction(context, searchGlyph, "", lightThemeAttribute)
+    private val clear = ToolbarIconAction(context, clearGlyph, "", lightThemeAttribute)
+    private val field = GradientDrawable()
     private val inputRow = FrameLayout(context).apply {
-        addView(editor, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        addView(underline, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+        background = field
+        if (Build.VERSION.SDK_INT >= 29) isForceDarkAllowed = false
+        addView(editor, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL))
         addView(clear, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT,
             Gravity.END or Gravity.CENTER_VERTICAL))
     }
@@ -53,7 +60,9 @@ class NativeSearchView @JvmOverloads constructor(context: Context, attrs: Attrib
     private var clearingFocus = false
     private var editorFocusPending = false
     private var queryListener: OnQueryTextListener? = null
-    private var icon: Drawable? = ContextCompat.getDrawable(context, androidx.appcompat.R.drawable.abc_ic_search_api_material)
+    private var menuOwner: MenuItem? = null
+    private var toolbarInk: Int? = null
+    private var clearCommand: ClearCommand? = null
     private var hasBackAction = false
     internal var onExpandRequested: (() -> Unit)? = null
     internal var onStateChanged: (() -> Unit)? = null
@@ -86,6 +95,13 @@ class NativeSearchView @JvmOverloads constructor(context: Context, attrs: Attrib
             super.onWindowFocusChanged(hasWindowFocus)
             if (hasWindowFocus) postPendingEditorFocus()
         }
+
+        override fun onConfigurationChanged(newConfig: Configuration) {
+            super.onConfigurationChanged(newConfig)
+            search.cancelInput()
+            clear.cancelInput()
+            rebindEnvironment()
+        }
     }
 
     private val focusRequest = Runnable {
@@ -103,12 +119,14 @@ class NativeSearchView @JvmOverloads constructor(context: Context, attrs: Attrib
         set(value) { field = value.coerceAtLeast(0); presentation.requestLayout() }
     var queryHint: CharSequence?
         get() = editor.hint
-        set(value) { editor.hint = value; search.setDescription(value?.toString().orEmpty()) }
+        set(value) { editor.hint = value; bindSearchDescription() }
     val query: CharSequence get() = editor.text
     var isIconified: Boolean = true
         set(value) {
             if (field == value) return
             field = value
+            search.cancelInput()
+            clear.cancelInput()
             bindVisibility()
             if (value) clearFocus()
             else editorFocusPending = true
@@ -127,7 +145,9 @@ class NativeSearchView @JvmOverloads constructor(context: Context, attrs: Attrib
         editor.gravity = Gravity.START or Gravity.CENTER_VERTICAL
         editor.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         editor.imeOptions = EditorInfo.IME_ACTION_SEARCH
-        editor.setOnFocusChangeListener { _, _ -> bindUnderline() }
+        editor.background = null
+        editor.includeFontPadding = false
+        editor.setOnFocusChangeListener { _, _ -> bindFieldOutline() }
         editor.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(text: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(text: CharSequence?, start: Int, before: Int, count: Int) {
@@ -140,7 +160,7 @@ class NativeSearchView @JvmOverloads constructor(context: Context, attrs: Attrib
             if (action == EditorInfo.IME_ACTION_SEARCH ||
                 event?.let { it.keyCode == KeyEvent.KEYCODE_ENTER && it.action == KeyEvent.ACTION_UP } == true
             ) {
-                submit()
+                if (admitted() && !isIconified) submit()
                 true
             } else false
         }
@@ -159,10 +179,20 @@ class NativeSearchView @JvmOverloads constructor(context: Context, attrs: Attrib
         if (submit) submit()
     }
 
-    internal fun bindIcon(drawable: Drawable?) {
-        if (icon === drawable) return
-        icon = drawable
-        bindSearchGlyph()
+    internal fun bindIcon(drawable: Drawable?) = search.bindGlyph(drawable ?: searchGlyph)
+
+    internal fun bindMenuOwner(item: MenuItem) {
+        if (menuOwner !== item) {
+            search.cancelInput()
+            clear.cancelInput()
+            menuOwner = item
+        }
+        bindSearchDescription()
+    }
+
+    internal fun bindToolbarInk(ink: Int) {
+        toolbarInk = ink
+        search.bindInk(ink)
     }
 
     internal fun postPendingEditorFocus() {
@@ -182,6 +212,7 @@ class NativeSearchView @JvmOverloads constructor(context: Context, attrs: Attrib
         isEnabled = value
         editor.isEnabled = value
         if (!value) clearFocus()
+        bindFieldOutline()
         bindActions()
     }
 
@@ -230,22 +261,10 @@ class NativeSearchView @JvmOverloads constructor(context: Context, attrs: Attrib
 
     private fun keyboard() = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
     private fun admitted() = isEnabled && presentation.isAttachedToWindow && presentation.isShown && presentation.hasWindowFocus()
-    private fun dp(value: Float) = (value * ui.textDensity.density).roundToInt()
+    private fun dp(value: Float) = (value * resources.displayMetrics.density).roundToInt()
 
-    private fun editorStyle() = ui.appearance.compactField.style.let { compact ->
-        val body = NativeTypographyRole.BODY_LARGE.style
-        compact.copy(
-            startPaddingDp = 4f,
-            endPaddingDp = ui.appearance.toolbars.action.minimumTargetDp,
-            textStyle = compact.textStyle.copy(sizeSp = body.fontSizeSp, lineHeightSp = body.lineHeightSp),
-            filled = false,
-        )
-    }
-
-    private fun action() = NativeTopBarAction(
-        context, ui.textDensity.density, { presentation }, "", selectionWrapper = true,
-        sharedSurface = true, rolePresent = true, initialTint = ui.colors.ink, actionStyle = ui.appearance.toolbars.action,
-    )
+    private fun resolvePalette() = NativeSemanticPalette.resolve(context,
+        NativeSurfaceMaterial.isDark(context, lightThemeAttribute))
 
     private fun bindVisibility() {
         search.visibility = if (isIconified) View.VISIBLE else View.GONE
@@ -255,69 +274,90 @@ class NativeSearchView @JvmOverloads constructor(context: Context, attrs: Attrib
     }
 
     private fun bindClear() {
-        val empty = query.isEmpty()
-        val visible = !isIconified && (!empty || !hasBackAction)
-        if (!visible) clear.cancelInput()
-        clear.visibility = if (visible) View.VISIBLE else View.GONE
-        clear.setDescription(context.getString(
-            if (empty) androidx.appcompat.R.string.abc_action_mode_done
-            else androidx.appcompat.R.string.abc_searchview_description_clear,
-        ))
-    }
-
-    private fun bindUnderline() {
-        underline.setColor(if (editor.hasFocus()) ui.colors.primary else ui.colors.pageControls.outline)
+        val command = when {
+            isIconified -> null
+            query.isNotEmpty() -> ClearCommand.CLEAR
+            hasBackAction -> null
+            else -> ClearCommand.DONE
+        }
+        if (command != clearCommand) {
+            clear.cancelInput()
+            clearCommand = command
+            clear.contentDescription = command?.let { context.getString(it.label) }
+        }
+        clear.visibility = if (command == null) View.GONE else View.VISIBLE
+        editor.setPaddingRelative(dp(16f), dp(8f), dp(if (command == null) 16f else 48f), dp(8f))
     }
 
     fun rebindEnvironment() {
-        ui = context.reverbUiEnvironment()
-        editor.applyStyle(editorStyle())
-        editor.applyPalette(ui.colors.pageControls)
-        bindUnderline()
+        palette = resolvePalette()
+        val metrics = NativeSurfaceMaterial.textMetrics(context, 16f, 24f)
+        editor.setTextSize(TypedValue.COMPLEX_UNIT_PX, metrics.sizePx)
+        editor.setLineHeight(metrics.lineHeightPx)
+        editor.letterSpacing = .03125f
+        editor.typeface = Typeface.DEFAULT
+        editor.minimumHeight = maxOf(dp(48f), metrics.lineHeightPx + dp(16f))
+        editor.setTextColor(enabledInk(palette.onSurface))
+        editor.setHintTextColor(enabledInk(palette.onSurfaceVariant))
+        editor.highlightColor = palette.primaryContainer
+        if (Build.VERSION.SDK_INT >= 29) {
+            editor.textCursorDrawable = editor.textCursorDrawable?.mutate()?.apply { setTint(palette.primary) }
+        }
+        field.cornerRadius = dp(24f).toFloat()
+        field.setColor(palette.surfaceContainerLow)
+        bindFieldOutline()
         leadingGlyph?.apply {
             val size = dp(20f)
             setBounds(0, 0, size, size)
-            setTint(ui.colors.muted)
+            setTint(palette.onSurfaceVariant)
         }
         editor.setCompoundDrawablesRelative(leadingGlyph, null, null, null)
-        search.bindStyle(ui.appearance.toolbars.action)
-        clear.bindStyle(ui.appearance.toolbars.action.copy(glyphDp = 20f))
-        bindSearchGlyph()
-        search.setDescription(queryHint?.toString().orEmpty())
-        ContextCompat.getDrawable(context, androidx.appcompat.R.drawable.abc_ic_clear_material)?.mutate()?.let {
-            it.setTint(ui.colors.muted)
-            clear.setGlyph(it, ui.colors.muted)
-        }
+        editor.compoundDrawablePadding = dp(12f)
+        search.bindInk(toolbarInk ?: palette.onSurface)
+        clear.bindGlyph(clearGlyph, 20f)
+        clear.bindInk(palette.onSurfaceVariant)
+        bindSearchDescription()
         bindVisibility()
         bindActions()
     }
 
-    private fun bindSearchGlyph() {
-        val glyph = icon ?: ContextCompat.getDrawable(context, androidx.appcompat.R.drawable.abc_ic_search_api_material)
-        val copy = glyph?.let { it.constantState?.newDrawable()?.mutate() ?: it.mutate() } ?: return
-        copy.setTint(ui.colors.ink)
-        search.setGlyph(copy, ui.colors.ink)
+    private fun bindFieldOutline() {
+        val focused = editor.isEnabled && editor.hasFocus()
+        field.setStroke(dp(if (focused) 2f else 1f).coerceAtLeast(1),
+            if (focused) palette.primary else palette.outlineVariant)
+    }
+
+    private fun enabledInk(ink: Int) = ColorStateList(
+        arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+        intArrayOf(palette.pageDisabledContent, ink),
+    )
+
+    private fun bindSearchDescription() {
+        search.contentDescription = queryHint?.takeIf { it.isNotBlank() }
+            ?: menuOwner?.contentDescription ?: menuOwner?.title
+            ?: context.getString(androidx.appcompat.R.string.abc_searchview_description_search)
     }
 
     private fun bindActions() {
-        search.bindAction(ui.textDensity.density, isEnabled, ui.colors.ink, ui.colors.ink) {
-            if (admitted()) onExpandRequested?.invoke()
+        search.bindAction(isEnabled) {
+            if (admitted() && isIconified) onExpandRequested?.invoke()
         }
-        clear.bindAction(ui.textDensity.density, isEnabled, ui.colors.muted, ui.colors.ink) {
-            if (admitted()) {
-                if (query.isNotEmpty()) {
+        clear.bindAction(isEnabled) {
+            if (!admitted() || isIconified) return@bindAction
+            when (clearCommand) {
+                ClearCommand.CLEAR -> {
                     setQuery(null, false)
-                    editor.requestFocus()
-                } else if (!hasBackAction) {
-                    isIconified = true
+                    if (admitted() && !isIconified) editor.requestFocus()
                 }
+                ClearCommand.DONE -> isIconified = true
+                null -> Unit
             }
         }
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         // Width allocation remains stable while the framework owns the invisible menu model.
-        val size = dp(ui.appearance.toolbars.action.minimumTargetDp)
+        val size = dp(48f)
         setMeasuredDimension(resolveSize(size, widthMeasureSpec), resolveSize(size, heightMeasureSpec))
     }
 
@@ -335,4 +375,9 @@ class NativeSearchView @JvmOverloads constructor(context: Context, attrs: Attrib
 
     override fun onActionViewExpanded() { isIconified = false }
     override fun onActionViewCollapsed() { setQuery(null, false); isIconified = true }
+
+    private enum class ClearCommand(val label: Int) {
+        CLEAR(androidx.appcompat.R.string.abc_searchview_description_clear),
+        DONE(androidx.appcompat.R.string.abc_action_mode_done),
+    }
 }

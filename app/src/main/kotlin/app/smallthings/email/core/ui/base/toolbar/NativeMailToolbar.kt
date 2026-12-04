@@ -165,6 +165,7 @@ class NativeMailToolbar @JvmOverloads constructor(
         overflow.bindInk(ink)
         expandedBack.bindInk(ink)
         buttons.values.forEach { it.bindInk(ink) }
+        actionViews.values.filterIsInstance<NativeSearchView>().forEach { it.bindToolbarInk(ink) }
     }
     private val refresh = Runnable {
         queued = false
@@ -520,6 +521,8 @@ class NativeMailToolbar @JvmOverloads constructor(
             (former.presentation.parent as? ViewGroup)?.removeView(former.presentation)
         }
         val collapsible = item is MenuItemImpl && item.hasCollapsibleActionView()
+        search.bindMenuOwner(item)
+        search.bindToolbarInk(backdrop.ink)
         search.bindBackAction(collapsible)
         search.onExpandRequested = {
             if (admitted() && menuModel?.findItem(item.itemId) === item && item.isVisible && item.isEnabled) {
