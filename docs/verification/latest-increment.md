@@ -6,7 +6,7 @@ CM installed the signed ARM64 build of `ead1bc67` over `b5ba4436`. The installed
 
 IMAP and POP now count distinct remote IDs in a set and classify accepted messages in their original order. POP retains exact string comparison for opaque IDs. The same 27 registered protocol tests passed on stock and candidate. An additional 48 synthetic full-protocol cases per build covered duplicates, opaque and colliding IDs, date cutoffs, and enabled and disabled remote deletions. No live provider was used.
 
-For a synthetic 5,001-header poll on OpenJDK 21, managed allocation fell from 513,336 to 398,104 bytes for IMAP and from 396,872 to 321,656 bytes for POP. The opaque POP subset used 8.3% fewer bytes and 1.9% more calling-thread CPU. Android heap residency and provider latency remain unmeasured.
+For 5,000 distinct remote IDs plus one duplicate on OpenJDK 21, median managed allocation fell from 513,336 to 398,104 bytes per IMAP poll and from 396,872 to 321,656 bytes per POP poll. The medians summarize 27 sample means per workload across three fresh processes. Median calling-thread CPU fell from 372.5 to 343.5 µs for IMAP and from 223.0 to 203.9 µs for POP. The opaque POP subset used 8.3% fewer bytes and 1.9% more calling-thread CPU. Android heap residency and provider latency remain unmeasured.
 
 The optimized ARM64 and universal builds passed release lint, R8, dependency, manifest, resource and native alignment checks. The private Android account-chooser tester separately passed compiled window and package ownership checks. Physical execution remains pending.
 
