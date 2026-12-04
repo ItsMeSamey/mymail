@@ -1,6 +1,18 @@
 # Current verification increment
 
-## Installed checkpoint 1ad67158
+## Installed checkpoint e56bdc78
+
+CM installed the signed ARM64 update over `1ad67158` with the enrolled certificate. The installed SHA-256 is `2e9bfff1af139ae36f7d3f8fd55a971119d1e286373524fcdfa8b47913d97c32`. The in-place update preserved UID 10842, checked app-data metadata and OS grants. Personal Mail remained closed. The receipt is `accepted-build-delivery/integrated-e56bdc786702/cm-operator-closure.json`.
+
+The geometry repair backs text where a partial or offset gradient leaves it exposed. The neutral-background correction uses the selected theme surface in the exposed area. All 25 geometry and projection cases passed on the host, with a separate paired check reproducing the missing backing. A second paired projection check reproduced and verified the neutral-surface correction. The isolated V3 Android paint package predates the neutral correction.
+
+All six focused Storage and preview controls passed. The Arabic inspection dialog labels its Select action and distinguishes removable and protected items. The policy dropdown shows localized warnings and amounts. The grouped message preview exposes the visible count once to accessibility. On the double-text-size warning screen, some category and empty-state labels still appear in English, and the toolbar title truncates.
+
+The ordinary three-phase Debian delivery entry compiled resources and Kotlin/Java, ran release R8 and lint, and packaged optimized ARM64 and universal APKs. The release retained the enrolled package identity, native payloads and checked resource configurations.
+
+The Android account picker and Storage screens continue to use their shipping Kotlin implementations. Comparative host tests rejected the proposed native preference batch on cost. The native menu and inspection experiments remain private. Selected-message tap-to-visible-glyph latency and a separate repeated-gradient planning optimization still require their own qualification.
+
+## Earlier checkpoint 1ad67158
 
 CM installed the signed ARM64 build of `1ad67158` over `292bd3d1` using the enrolled certificate. Package UID 10842, version 0.1.0 (4), checked OS grants and app-data metadata matched before and after the update. Personal Mail remained closed, and CM retained the previous signed APK for rollback. The installed SHA-256 is `7036a0d0e68725a9ca639d159a1233d2b835400e7c8ea305efc2a8531ea35698`. The receipt is `accepted-build-delivery/integrated-1ad67158fa85/cm-operator-closure.json`.
 
