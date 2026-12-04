@@ -34,10 +34,9 @@ import java.util.WeakHashMap
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
-import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeFeedbackTone
 import smallthingz.ui.components.NativeInputGate
-import smallthingz.ui.components.NativeMaterialButtonView
+import org.smallthingz.ui.MaterialActionButton
 import smallthingz.ui.components.NativeSurface
 import smallthingz.ui.components.NativeSurfaceStyle
 import smallthingz.ui.components.NativeText
@@ -332,9 +331,9 @@ class NativeNoticeHost internal constructor(
         this.text = text
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
     }
-    private val action = object : NativeMaterialButtonView(
-        context, environment.appearance.buttons.text, environment.textDensity, environment.fontResolver,
-        onClick = { if (acceptsNativeInput) performAction?.invoke() },
+    private val action = object : MaterialActionButton(
+        context, MaterialActionButton.Role.TEXT,
+        onActivate = { if (acceptsNativeInput) performAction?.invoke() },
     ) {
         private val heldKeys = mutableSetOf<Int>()
         init { filterTouchesWhenObscured = true }
@@ -383,8 +382,7 @@ class NativeNoticeHost internal constructor(
             releaseHeldKeys()
         }
     }
-    private val actionTarget = NativeButtonTouchTarget(action)
-    private val row = NoticeRow(context, label, actionTarget)
+    private val row = NoticeRow(context, label, action)
     private var actionLabel: String? = null
     private var retired = false
     private var startX = 0f
@@ -412,8 +410,8 @@ class NativeNoticeHost internal constructor(
 
     internal fun bindAction(label: CharSequence?) {
         actionLabel = label?.toString()
-        actionTarget.visibility = if (label.isNullOrEmpty()) GONE else VISIBLE
-        action.bind(actionLabel.orEmpty(), !label.isNullOrEmpty(), environment.colors.buttonPalette)
+        action.visibility = if (label.isNullOrEmpty()) GONE else VISIBLE
+        action.bind(actionLabel.orEmpty(), !label.isNullOrEmpty(), environment.darkTheme)
         requestLayout()
     }
 
@@ -435,8 +433,7 @@ class NativeNoticeHost internal constructor(
         label.applyStyle(textStyle())
         label.applyPalette(environment.colors.pageControls)
         label.setTextColor(feedback.inkColor(environment.colors, NativeFeedbackTone.INFO))
-        action.bindTypography(environment.appearance.buttons.text.labelStyle, environment.textDensity, environment.fontResolver)
-        action.bind(actionLabel.orEmpty(), actionLabel != null, environment.colors.buttonPalette)
+        action.bind(actionLabel.orEmpty(), actionLabel != null, environment.darkTheme)
         row.setPaddingRelative(dp(feedback.contentStartDp), dp(feedback.contentVerticalInsetDp),
             dp(feedback.contentEndDp), dp(feedback.contentVerticalInsetDp))
         row.gap = dp(feedback.actionGapDp)

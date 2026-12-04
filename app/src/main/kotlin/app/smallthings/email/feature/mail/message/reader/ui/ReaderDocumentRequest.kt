@@ -9,12 +9,6 @@ import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.legacy.mailstore.AttachmentViewInfo
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
 
-internal val AttachmentViewInfo.hasReaderActions: Boolean
-    get() = !isUnavailable && internalUri != Uri.EMPTY
-
-internal val AttachmentViewInfo.canSaveToReaderDirectory: Boolean
-    get() = !inlineAttachment && hasReaderActions
-
 @ConsistentCopyVisibility
 internal data class ReaderDocumentRequest private constructor(
     private val sourceMessage: String,

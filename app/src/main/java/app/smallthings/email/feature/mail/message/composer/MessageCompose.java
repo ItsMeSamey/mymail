@@ -766,7 +766,7 @@ public class MessageCompose extends BaseActivity implements
 
     private void showSourceRecovery() {
         if (sourceRecovery != null || isFinishing() || isDestroyed()) return;
-        sourceRecovery = NativeLegacyDialogSheet.confirmation(getWindow().getDecorView(),
+        sourceRecovery = NativeLegacyDialogSheet.confirmation(this,
                 getString(R.string.compose_source_unavailable), getString(R.string.compose_source_recovery_details),
                 getString(R.string.messageview_decrypt_retry), getString(R.string.compose_continue_as_new), this::resolveSourceRecovery, this::closeSourceRecovery);
         sourceRecovery.getDialog().show();

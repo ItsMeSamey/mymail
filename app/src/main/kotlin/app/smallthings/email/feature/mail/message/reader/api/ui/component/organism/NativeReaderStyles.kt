@@ -1,115 +1,52 @@
 package app.smallthings.email.feature.mail.message.reader.api.ui.component.organism
 
-import app.smallthings.email.core.ui.theme.api.hasReverbActionFooter
-
-import android.app.Activity
 import android.app.Dialog
-import android.content.Context
-import android.content.ContextWrapper
-import android.content.res.Configuration
 import android.view.View
-import android.view.ViewGroup
-import android.view.WindowManager
-import android.widget.FrameLayout
-import app.smallthings.email.core.ui.theme.api.reverbActionSheet
-import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import androidx.appcompat.R as AppCompatR
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.findViewTreeLifecycleOwner
 import app.smallthings.email.android.R
-import smallthingz.ui.components.NativeActionSheet
-import smallthingz.ui.controls.ControlPalette
-import smallthingz.ui.geometry.Size
-import smallthingz.ui.input.NativeAndroidInteropHost
-import smallthingz.ui.input.NativeAndroidInteropRequests
-import smallthingz.ui.input.phase.NativeAndroidInteropNode
+import app.smallthings.email.compat.core.android.common.activity.findActivity
+import app.smallthings.email.core.ui.dialog.PortableDialogWindow
+import app.smallthings.email.core.ui.dialog.SheetContentSlots
+import app.smallthings.email.core.ui.theme.api.ReverbSheetWindowOwner
 
-fun readerControlPalette(context: Context): ControlPalette = context.reverbUiEnvironment().colors.settingsControls
-
-fun Dialog.acceptsReaderSheetAction(): Boolean = this is NativeActionSheet && isShowing && acceptsContentActions
-
-/** One native library window owns sheet input, scrolling, motion and lifetime. */
-fun showReaderSheet(
+/** Android delivers input to the mounted rows; the shared sheet owns the scroll, dismissal and window lifetime. */
+internal fun showReaderSheet(
     anchor: View,
-    content: View,
     onDismiss: () -> Unit,
-    title: String = "",
-    actions: View? = null,
-    onPaletteChange: (ReverbUiEnvironment) -> Unit = {},
+    title: String = anchor.context.getString(R.string.reader_actions_title),
     onDispose: () -> Unit = {},
+    content: (canActivate: () -> Boolean) -> SheetContentSlots,
 ): Dialog {
-    val context = anchor.context
-    val initial = context.reverbUiEnvironment()
-    lateinit var sheet: NativeActionSheet
-    sheet = reverbActionSheet(
-        anchor,
-        initial.appearance.actionSheetStyle(initial.textDensity, initial.fontResolver, initial.colors),
-        title.ifBlank { context.getString(R.string.reader_actions_title) },
-        { sheet.dismiss() },
-    )
-    val body = ReaderInteropFrame(sheet.context).apply {
-        addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    val activity = requireNotNull(anchor.context.findActivity())
+    val lifecycle = requireNotNull(anchor.findViewTreeLifecycleOwner()).lifecycle
+    var owner: PortableDialogWindow? = null
+    val slots = content { owner?.acceptsContentAction() == true }
+    val window = PortableDialogWindow(
+        anchor.context, activity.window, title, "", "", null, AppCompatR.attr.isLightTheme,
+        takeover = (activity as? ReverbSheetWindowOwner)?.sheetWindowListener, contentSlots = slots,
+    ) { /* The Fragment observes OS dismissal below, including programmatic retirement. */ }
+    owner = window
+    val observer = LifecycleEventObserver { _, event ->
+        window.setOwnerResumed(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+        if (event == Lifecycle.Event.ON_DESTROY) window.dialog.dismiss()
     }
-    val footer = ReaderInteropFrame(sheet.context).apply {
-        actions?.let { addView(it, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) }
+    fun retire() {
+        if (owner == null) return
+        owner = null
+        lifecycle.removeObserver(observer)
+        try { window.close() } finally { onDispose() }
     }
-    val bodyInput = NativeAndroidInteropNode(body, body.nativeInteropRequests)
-    val footerInput = NativeAndroidInteropNode(footer, footer.nativeInteropRequests)
-    val nativeContent = sheet.contentContext
-    sheet.setContent(
-        body,
-        footer,
-        listOf(
-            nativeContent.hit(body, listOf(bodyInput), minimumTouchTarget = Size.Zero),
-            nativeContent.hit(footer, listOf(footerInput), minimumTouchTarget = Size.Zero),
-        ),
-        scrollable = true,
-    )
-    fun bindCurrentPalette() {
-        val current = sheet.context.reverbUiEnvironment()
-        sheet.updateStyle(current.appearance.actionSheetStyle(current.textDensity, current.fontResolver, current.colors))
-        onPaletteChange(current)
+    window.dialog.setOnDismissListener { retire(); onDismiss() }
+    try {
+        lifecycle.addObserver(observer)
+        window.setOwnerResumed(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+        window.dialog.show()
+    } catch (failure: RuntimeException) {
+        retire()
+        throw failure
     }
-    body.onConfiguration = ::bindCurrentPalette
-    val hostFlags = context.readerActivity()?.window?.attributes?.flags ?: 0
-    if (hostFlags and WindowManager.LayoutParams.FLAG_SECURE != 0) {
-        sheet.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-    }
-    var disposed = false
-    sheet.setOnDismissListener {
-        if (!disposed) {
-            disposed = true
-            body.onConfiguration = {}
-            try {
-                bodyInput.close()
-            } finally {
-                try {
-                    footerInput.close()
-                } finally {
-                    try { onDispose() } finally { onDismiss() }
-                }
-            }
-        }
-    }
-    bindCurrentPalette()
-    sheet.show()
-    return sheet
-}
-
-private tailrec fun Context.readerActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.takeUnless { it === this }?.readerActivity()
-    else -> null
-}
-
-private class ReaderInteropFrame(context: Context) : FrameLayout(context), smallthingz.ui.components.NativeActionFooter, NativeAndroidInteropHost {
-    override val isActionFooter: Boolean get() = hasReverbActionFooter()
-    override val nativeInteropRequests = NativeAndroidInteropRequests()
-    var onConfiguration: () -> Unit = {}
-    override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
-        nativeInteropRequests.request(disallowIntercept)
-        super.requestDisallowInterceptTouchEvent(disallowIntercept)
-    }
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        onConfiguration()
-    }
+    return window.dialog
 }

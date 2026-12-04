@@ -12,7 +12,7 @@ import android.widget.Space
 import app.smallthings.email.android.R
 import app.smallthings.email.core.common.provider.AppNameProvider
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import smallthingz.ui.components.NativeMaterialButtonView
+import org.smallthingz.ui.MaterialActionButton
 import smallthingz.ui.components.NativeText
 import kotlin.math.roundToInt
 
@@ -40,11 +40,11 @@ private class WelcomeContent(
         gravity = Gravity.CENTER
         isAccessibilityHeading = true
     }
-    private val start = NativeMaterialButtonView(
-        context, appearance.buttons.footerContinue, environment.textDensity, environment.fontResolver, onClick = onStartClick,
+    private val start = MaterialActionButton(
+        context, MaterialActionButton.Role.FOOTER_CONTINUE, onStartClick,
     ).apply { tag = OnboardingWelcomeTestTags.TEST_TAG_BTN_WELCOME_GET_STARTED }
-    private val importButton = NativeMaterialButtonView(
-        context, appearance.buttons.footerBack, environment.textDensity, environment.fontResolver, onClick = onImportClick,
+    private val importButton = MaterialActionButton(
+        context, MaterialActionButton.Role.FOOTER_BACK, onImportClick,
     )
 
     init {
@@ -83,10 +83,10 @@ private class WelcomeContent(
         environment = context.reverbUiEnvironment()
         environment.appearance.backdrops.bindPage(backdrop, environment.colors)
         title.applyPalette(environment.colors.pageControls)
-        start.bindTypography(environment.textDensity, environment.fontResolver)
-        importButton.bindTypography(environment.textDensity, environment.fontResolver)
-        start.bind(context.getString(R.string.onboarding_welcome_start_button), true, environment.colors.buttonPalette)
-        importButton.bind(context.getString(R.string.onboarding_welcome_import_button), true, environment.colors.buttonPalette)
+
+
+        start.bind(context.getString(R.string.onboarding_welcome_start_button), true, environment.darkTheme)
+        importButton.bind(context.getString(R.string.onboarding_welcome_import_button), true, environment.darkTheme)
         requestLayout()
     }
 

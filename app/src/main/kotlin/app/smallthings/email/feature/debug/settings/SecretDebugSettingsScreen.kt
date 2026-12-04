@@ -34,10 +34,9 @@ import app.smallthings.email.core.ui.theme.api.NativeToolbarBackAction
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.core.ui.theme.api.ReverbSegmentedTouchTarget
 import app.smallthings.email.core.ui.theme.api.ReverbStartTopBarLayout
-import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
-import app.smallthings.email.core.ui.theme.api.nativeButtonPalette
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.core.ui.theme.api.nativeColorScheme
 import app.smallthings.email.feature.debug.settings.featureflag.DebugFeatureFlagSectionContract
 import app.smallthings.email.feature.debug.settings.featureflag.DebugFeatureFlagSectionViewModel
@@ -48,16 +47,15 @@ import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.notification.api.content.Notification
 import app.smallthings.email.feature.notification.api.content.MailNotification
 import kotlin.reflect.KClass
-import smallthingz.ui.common.DropdownContent
+import app.smallthings.email.core.ui.theme.api.ReverbChoiceContent
 import org.koin.core.context.GlobalContext
 import smallthingz.ui.components.NativeFloatingDialog
 import smallthingz.ui.components.NativeFloatingDialogContent
 import smallthingz.ui.components.NativeFloatingPanelSurface
-import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeChoice
 import smallthingz.ui.components.NativeLabeledTextField
 import smallthingz.ui.components.NativeToolbarBackground
-import smallthingz.ui.components.NativeMaterialButtonView
+import org.smallthingz.ui.MaterialActionButton
 import org.smallthingz.ui.SettingsSwitchMark
 import smallthingz.ui.components.NativeModalWindowRuntime
 import smallthingz.ui.components.NativeSettingsRow
@@ -65,10 +63,7 @@ import smallthingz.ui.components.NativeTextRole
 import org.smallthingz.ui.SettingsToggleRow
 import smallthingz.ui.components.NativeText
 import smallthingz.ui.components.NativeTextStyle
-import smallthingz.ui.components.NativeUiAppearance
 import smallthingz.ui.text.view.ParagraphView
-import smallthingz.ui.text.font.createFontFamilyResolver
-import smallthingz.ui.unit.Density
 import app.smallthings.email.feature.debug.settings.featureflag.DebugFeatureFlagSectionContract.Event as FlagEvent
 import app.smallthings.email.feature.debug.settings.notification.DebugNotificationSectionContract.Event as NotificationEvent
 
@@ -90,7 +85,7 @@ private class NativeDebugSettingsScreen(
     private val palette = ui.colors.settingsControls
     private val expansionRuntime = NativeModalWindowRuntime(context)
     private var expansionsClosed = false
-    private val buttons = mutableListOf<NativeMaterialButtonView>()
+    private val buttons = mutableListOf<MaterialActionButton>()
     private val flagViewModel = scope.debugViewModel<DebugFeatureFlagSectionViewModel>()
     private val notificationViewModel = scope.debugViewModel<DebugNotificationSectionViewModel>()
     private var dialog: NativeFloatingDialog? = null
@@ -118,8 +113,8 @@ private class NativeDebugSettingsScreen(
     }
     private val flagActions = LinearLayout(context).apply {
         gravity = Gravity.CENTER_VERTICAL
-        addView(NativeButtonTouchTarget(restore), LinearLayout.LayoutParams(0, -2, 1f))
-        addView(NativeButtonTouchTarget(apply), LinearLayout.LayoutParams(-2, -2))
+        addView(restore, LinearLayout.LayoutParams(0, -2, 1f))
+        addView(apply, LinearLayout.LayoutParams(-2, -2))
     }
     private val retainedFlags = linkedMapOf<FeatureFlagKey, FlagRow>()
     private val dropdowns = ReverbDropdownOwner(view) {
@@ -285,9 +280,9 @@ private class NativeDebugSettingsScreen(
     private fun bindFlags(state: DebugFeatureFlagSectionContract.State) {
         if (flagActions.parent == null) flagRows.addView(flagActions)
         restore.bind(context.getString(R.string.debug_settings_feature_flag_restore_default_values),
-            state.overrides.isNotEmpty() || state.pendingOverrides.isNotEmpty(), context.nativeButtonPalette())
+            state.overrides.isNotEmpty() || state.pendingOverrides.isNotEmpty(), context.nativeThemeIsDark())
         apply.bind(context.getString(R.string.debug_settings_feature_flag_apply_changes),
-            state.pendingOverrides.isNotEmpty(), context.nativeButtonPalette())
+            state.pendingOverrides.isNotEmpty(), context.nativeThemeIsDark())
 
         (retainedFlags.keys - state.defaults.keys).forEach { key ->
             retainedFlags.remove(key)?.let { item ->
@@ -368,14 +363,14 @@ private class NativeDebugSettingsScreen(
     private fun createNotificationPanel() {
         notifications.addView(accountSelector)
         notifications.addView(systemSelector)
-        notifications.addView(NativeButtonTouchTarget(systemTrigger))
+        notifications.addView(systemTrigger)
         singleMailFields.addView(ui.appearance.joinedFields.createGroup(context, ui.colors, sender, subject, summary, preview).view)
         notifications.addView(singleMailExpansion)
         notifications.addView(inAppSelector)
-        notifications.addView(NativeButtonTouchTarget(inAppTrigger))
+        notifications.addView(inAppTrigger)
         statusContent.addView(heading(R.string.debug_settings_notification_status_log))
         statusContent.addView(status)
-        statusContent.addView(NativeButtonTouchTarget(clearLog))
+        statusContent.addView(clearLog)
         notifications.addView(statusExpansion)
     }
 
@@ -389,9 +384,9 @@ private class NativeDebugSettingsScreen(
         systemSelector.bind(state.selectedSystemNotificationType, state.systemNotificationTypes) { it.simpleName.orEmpty() }
         inAppSelector.bind(state.selectedInAppNotificationType, state.inAppNotificationTypes) { it.simpleName.orEmpty() }
         systemTrigger.bind(context.getString(R.string.debug_settings_notifications_trigger_notification),
-            state.selectedAccount != null && state.selectedSystemNotificationType != null, context.nativeButtonPalette())
+            state.selectedAccount != null && state.selectedSystemNotificationType != null, context.nativeThemeIsDark())
         inAppTrigger.bind(context.getString(R.string.debug_settings_notifications_trigger_notification),
-            state.selectedAccount != null && state.selectedInAppNotificationType != null, context.nativeButtonPalette())
+            state.selectedAccount != null && state.selectedInAppNotificationType != null, context.nativeThemeIsDark())
         val singleMailVisible = state.selectedSystemNotificationType == MailNotification.NewMailSingleMail::class
         singleMailExpansion.bindVisible(singleMailVisible)
         listOf(sender, subject, summary, preview).forEach { it.isEnabled = singleMailVisible }
@@ -406,7 +401,7 @@ private class NativeDebugSettingsScreen(
         val statusVisible = state.notificationStatusLog.isNotEmpty()
         statusExpansion.bindVisible(statusVisible)
         clearLog.bind(context.getString(R.string.debug_settings_notifications_clear_status_log),
-            statusVisible, context.nativeButtonPalette())
+            statusVisible, context.nativeThemeIsDark())
     }
 
     private fun acceptsTabInput(tab: SecretDebugSettingsRoute.Tab): Boolean =
@@ -461,7 +456,7 @@ private class NativeDebugSettingsScreen(
         private val label = context.getString(titleRes)
         private val loading = context.getString(R.string.debug_settings_notifications_loading)
         private val readOnly = NativeSettingsRow(context, palette)
-        private val field = dropdowns.field(context, DropdownContent<T?>(label, null, emptyList()) { loading }) { value ->
+        private val field = dropdowns.field(context, ReverbChoiceContent<T?>(label, null, emptyList()) { loading }) { value ->
             if (value != null) onSelected(value)
         }
 
@@ -471,7 +466,7 @@ private class NativeDebugSettingsScreen(
         }
 
         fun bind(selected: T?, options: List<T>, name: (T) -> String) {
-            val content = DropdownContent<T?>(label, selected, options) { it?.let(name) ?: loading }
+            val content = ReverbChoiceContent<T?>(label, selected, options) { it?.let(name) ?: loading }
             field.bind(content)
             val fixed = options.none { it != selected }
             readOnly.visibility = if (fixed) View.VISIBLE else View.GONE
@@ -523,15 +518,13 @@ private class NativeDebugSettingsScreen(
         if (entryEdge == null) window.window?.setGravity(Gravity.CENTER)
     }
 
-    private fun button(text: Int, filled: Boolean, onClick: () -> Unit): NativeMaterialButtonView =
-        NativeMaterialButtonView(
+    private fun button(text: Int, filled: Boolean, onClick: () -> Unit): MaterialActionButton =
+        MaterialActionButton(
             context,
-            if (filled) NativeUiAppearance.Default.buttons.filled else NativeUiAppearance.Default.buttons.text,
-            Density(context),
-            createFontFamilyResolver(context),
-            onClick = onClick,
+            if (filled) MaterialActionButton.Role.FILLED else MaterialActionButton.Role.TEXT,
+            onClick,
         ).apply {
-            bind(context.getString(text), true, context.nativeButtonPalette())
+            bind(context.getString(text), true, context.nativeThemeIsDark())
             buttons.add(this)
         }
 

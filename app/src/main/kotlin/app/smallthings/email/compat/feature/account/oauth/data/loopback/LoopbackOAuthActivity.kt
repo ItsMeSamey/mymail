@@ -25,14 +25,13 @@ import net.openid.appauth.browser.AnyBrowserMatcher
 import net.openid.appauth.browser.BrowserSelector
 import app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import smallthingz.ui.components.NativeButtonTouchTarget
-import smallthingz.ui.components.NativeMaterialButtonView
+import org.smallthingz.ui.MaterialActionButton
 import smallthingz.ui.components.NativeText
 
 /** Internal activity returning the same response Intent as AppAuth's authorization activity. */
 class LoopbackOAuthActivity : ComponentActivity() {
     private var session: LoopbackOAuthSession? = null
-    private var cancelButton: NativeMaterialButtonView? = null
+    private var cancelButton: MaterialActionButton? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -105,12 +104,11 @@ class LoopbackOAuthActivity : ComponentActivity() {
             gravity = Gravity.CENTER
         }
         content.addView(label, LinearLayout.LayoutParams(-1, -2).apply { topMargin = gap })
-        val cancel = NativeMaterialButtonView(
-            this, ui.appearance.buttons.neutralText, ui.textDensity, ui.fontResolver,
-            onClick = { session?.cancel() },
-        ).apply { bind(getString(android.R.string.cancel), true, ui.colors.buttonPalette) }
+        val cancel = MaterialActionButton(
+            this, MaterialActionButton.Role.NEUTRAL_TEXT, { session?.cancel() },
+        ).apply { bind(getString(android.R.string.cancel), true, ui.darkTheme) }
         cancelButton = cancel
-        content.addView(NativeButtonTouchTarget(cancel), LinearLayout.LayoutParams(-2, -2).apply { topMargin = gap })
+        content.addView(cancel, LinearLayout.LayoutParams(-2, -2).apply { topMargin = gap })
         val page = ScrollView(this).apply {
             isFillViewport = true
             addView(content)

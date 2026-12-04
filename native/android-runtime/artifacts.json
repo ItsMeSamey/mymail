@@ -1,9 +1,9 @@
 {
   "android": {
-    "arm64-v8a": "d1619d52fa5032ef227eb2fe0b544c22210bfeb12656ed9f22db5511bf608fde",
-    "armeabi-v7a": "4c8d91a29dcd9e16bb3860c651096915ac1004c7433e00b68ee0768a60c00019",
-    "x86": "fa1efc353c86426e70bd067bc37ce826d24f86ed2fd4eb799686b2c87204daab",
-    "x86_64": "53aa1c9f3379624a4733d29b2cb4e826ac7f4a52847277be57124958fad62ab1"
+    "arm64-v8a": "9170ec96077a55e83a3177915505987a6b028d7cdb9865e68ed4caf0d4a57760",
+    "armeabi-v7a": "974744b3a03dace80360de88cd40849800be78ae9313b30ca0480cadcd741df2",
+    "x86": "4592289053f5279647aa200bd6ea3630575549a2e29107bb69372174dfb64716",
+    "x86_64": "9243f19f8efecf4b5417bac57d3f38ed6aa513448b866d12db60bd203c6a5c6b"
   },
   "bindings": {
     "java/org/smallthingz/ui/NativeAccountMenu.java": {
@@ -40,7 +40,7 @@
     },
     "kotlin/org/smallthingz/ui/ChoiceWindow.kt": {
       "source": "platform/android/ChoiceWindow.kt",
-      "sha256": "87111e5037833e9061327700ca853cdca107886348386639c192a9c9e80f7f55"
+      "sha256": "565a86781b07cd70f795b5e59317b67fc58db8e255943a9325afe4c14a925255"
     },
     "kotlin/org/smallthingz/ui/ChoiceRow.kt": {
       "source": "platform/android/ChoiceRow.kt",
@@ -48,11 +48,11 @@
     },
     "kotlin/org/smallthingz/ui/NativeChoiceField.kt": {
       "source": "platform/android/NativeChoiceField.kt",
-      "sha256": "f25931b1c423efb6a58173d21126f876306478e3986368f6b02901eae916fa15"
+      "sha256": "3100ce81912edb5e65d71c76305583ad3b86e49edc0b8ec8ea84a5aab7afed43"
     },
     "kotlin/org/smallthingz/ui/NativeSurfaceMaterial.kt": {
       "source": "platform/android/NativeSurfaceMaterial.kt",
-      "sha256": "aaef9d6c334930cd69364beebe3194f5c16125d0721471a2d5db56853a5127e3"
+      "sha256": "c9328c5bbaf06814062bc7ae82a0fbe7f656c5de73cbe4c4f996ed0b3e0e484e"
     },
     "kotlin/org/smallthingz/ui/ChoiceWheel.kt": {
       "source": "platform/android/ChoiceWheel.kt",
@@ -68,7 +68,7 @@
     },
     "java/org/smallthingz/ui/NativeInspection.java": {
       "source": "platform/android/NativeInspection.java",
-      "sha256": "b4559e63fe897884abbd4959e2baec5e448a662c7c56662d1ec5242e992d5dcb"
+      "sha256": "7aadc1a99023d4fc4248356d08785d7b3e551bf22a443fc2c0d128f76de64061"
     },
     "java/org/smallthingz/ui/InspectionFooterGeometry.java": {
       "source": "platform/android/InspectionFooterGeometry.java",
@@ -76,11 +76,11 @@
     },
     "java/org/smallthingz/ui/InspectionWindowInput.java": {
       "source": "platform/android/InspectionWindowInput.java",
-      "sha256": "aa7bea3392ca0bf4e8abed112bce2f9be271f972e2bbcb55e463067b6c0ec3e7"
+      "sha256": "3245cce33a2f33d45faca80892f87bd98bc02614901f2e4c93bb722e509d929d"
     },
     "kotlin/org/smallthingz/ui/NativeBoundedDialog.kt": {
       "source": "platform/android/NativeBoundedDialog.kt",
-      "sha256": "c799a530e09da0ad4ee0cfc58cca6f795520ec50a20d1bf5ffa6eddce8cf5af7"
+      "sha256": "957dbbb77603c834e07f81931170439d42eb97e65e8943514510e10f0526bc51"
     },
     "kotlin/app/smallthings/email/core/ui/dialog/InspectionActionRow.kt": {
       "source": "app/mail/android/InspectionActionRow.kt",
@@ -88,7 +88,7 @@
     },
     "kotlin/app/smallthings/email/core/ui/dialog/InspectionActionSurface.kt": {
       "source": "app/mail/android/InspectionActionSurface.kt",
-      "sha256": "d61ac30ef7a081c2ec14cbc0eb27f63451a6695226d0a7071a7b269cd618d182"
+      "sha256": "bab0d0213d20837009f26ef09bdc119c388075c00f12a23774e604727787cc50"
     },
     "kotlin/org/smallthingz/ui/NativeSettingsLabel.kt": {
       "source": "app/mail/android/NativeSettingsLabel.kt",
@@ -133,6 +133,22 @@
     "kotlin/org/smallthingz/ui/CircularProgressView.kt": {
       "source": "platform/android/CircularProgressView.kt",
       "sha256": "3b2b5598d4965001befceb212218166918e2561a80fb5bd2ef8a0347e246443b"
+    },
+    "kotlin/app/smallthings/email/core/ui/dialog/PortableDialogWindow.kt": {
+      "source": "app/mail/android/PortableDialogWindow.kt",
+      "sha256": "c36b267d3dffc41d379f80f03b6f6bea342264068fb4a4dd5c9002763f089e02"
+    },
+    "kotlin/org/smallthingz/ui/RaisedIconAction.kt": {
+      "source": "app/mail/android/RaisedIconAction.kt",
+      "sha256": "0490cc836d7e2b9c7c57685ceff3f3d61e0aff42e4effa59ec19fba4099def14"
+    },
+    "kotlin/org/smallthingz/ui/MaterialActionButton.kt": {
+      "source": "platform/android/MaterialActionButton.kt",
+      "sha256": "f971be7ce1d4250a4c75e91c85ff84f8c6609198149426df8db03a41e24e8fc0"
+    },
+    "java/org/smallthingz/ui/MaterialButtonNative.java": {
+      "source": "platform/android/MaterialButtonNative.java",
+      "sha256": "2eb9d42e5e92de64d89fe3a4c06100a83f5cb3f420c5453ed12def6739c2a03a"
     }
   },
   "components": [
@@ -142,6 +158,7 @@
     "home",
     "imap",
     "inbox-row",
+    "material-button",
     "notifications",
     "outbox-dialog",
     "settings-action",
@@ -155,11 +172,11 @@
   ],
   "inputs": {
     "native/android-runtime/build.py": "055f733560fcad9f55b08993a61e37bf20fe70f90bcf2d8dd331e0be4937353d",
-    "native/android-runtime/components.json": "27a8d940072ac952563861c3dd208192f883aa8648a0b1b2381e32c3372d8ed3",
+    "native/android-runtime/components.json": "d6e586c2fcdff7cd892b500fd68ae5954f2844bbf97ecda761915b1108cc1f7e",
     "native/android-runtime/generate.py": "c21319a7d5f5af3a019332b8462e099eb52c2de2899d388795f75255d13a5b7a",
     "native/android-runtime/package.gradle": "a9d80d678c53a8cd21355cf5af257d780a9b9f32a62b7ecbdfd5a78513e57173",
     "native/android-runtime/packaged.py": "a191b8d928617d9c38fcd171650fdb1ba1974d40c5e91898ddd080a500939b93",
-    "native/android-runtime/source.json": "6381fff333b60facb7d51a93c92857a61acdc572e1b56e733fc16e59d2a30fe8",
+    "native/android-runtime/source.json": "1d9fa33e7ebd874cfe725a299a01252fceb9fc3937e437dd3469d1771ce96d98",
     "native/android-runtime/ui_source.py": "4de200cc556746081ebe3cbea5884ec57c8d545fd58a30f922684663cffc8ca7",
     "native/mail-backend/Cargo.toml": "bb161f4d39e49b33d7189571439c47178a06f3184e81a396f20048f60902d28c",
     "native/mail-backend/android/imap_jni.c": "740b48786ca313ab609fb4f434bf24f52ef6829134d15e20084e0bb67bcd8593",
@@ -191,7 +208,8 @@
     "-keep,allowoptimization class org.smallthingz.ui.SettingsActionRow { native <methods>; long measureSlot(int,int,int); }",
     "-keep,allowoptimization class org.smallthingz.ui.NativeSemanticPalette { native <methods>; }",
     "-keep,allowoptimization class org.smallthingz.ui.ToolbarIconAction { native <methods>; }",
-    "-keep,allowoptimization class org.smallthingz.ui.CircularProgressView { native <methods>; }"
+    "-keep,allowoptimization class org.smallthingz.ui.CircularProgressView { native <methods>; }",
+    "-keep,allowoptimization class org.smallthingz.ui.MaterialButtonNative { native <methods>; }"
   ],
   "legal": {
     "LICENSE": {
@@ -222,5 +240,5 @@
       "sha256": "8acba0b5ea9304246e0a34a266f34a450220b357f5a1e99e9d12eafc9b96b924"
     }
   },
-  "linuxX86_64": "af62dbe521f43ba64dca934b4f82845c278a75b848f3c1bf4eaa328a480a3506"
+  "linuxX86_64": "b37cba967e8fd2efa18ef0ddb6467148748b48815504c19ec5030975752a875a"
 }

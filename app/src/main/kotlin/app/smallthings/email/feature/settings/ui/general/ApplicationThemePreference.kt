@@ -25,8 +25,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.koin.mp.KoinPlatform
-import smallthingz.ui.common.DropdownContent
-import smallthingz.ui.common.DropdownField
+import app.smallthings.email.core.ui.theme.api.ReverbChoiceContent
+import app.smallthings.email.core.ui.theme.api.ReverbChoiceField
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeSegmentedControl
 import smallthingz.ui.components.NativeThemeMode
@@ -84,7 +84,7 @@ internal class ApplicationThemeView(
     private var pendingResize: Runnable? = null
     private var latestWidth = 0
     private var dropdownOwner: ReverbDropdownOwner? = null
-    private var dropdown: DropdownField<NativeThemeMode>? = null
+    private var dropdown: ReverbChoiceField<NativeThemeMode>? = null
     private var dropdownGroup: NativeGroupLayout? = null
 
     fun bindOwner(enabled: Boolean, owner: ReverbDropdownOwner?, onSelection: (NativeThemeMode) -> Boolean) {
@@ -182,7 +182,7 @@ internal class ApplicationThemeView(
         return dropdownOwner != null && available < singleLineWidth
     }
 
-    private fun deferResize(owner: ReverbDropdownOwner, oldField: DropdownField<NativeThemeMode>?) {
+    private fun deferResize(owner: ReverbDropdownOwner, oldField: ReverbChoiceField<NativeThemeMode>?) {
         // A live popup is a sibling in the ancestor content frame. Closing its field,
         // detaching its anchor, or rebinding its group theme here can change that frame's
         // child count during measurement. Leave its focus target intact until traversal ends.
@@ -195,11 +195,7 @@ internal class ApplicationThemeView(
         }
         pendingResize = transition
         touchTarget?.cancelInput()
-        oldField?.view?.let { trigger ->
-            trigger.cancelPendingInputEvents()
-            trigger.setOnClickListener(null)
-            trigger.isClickable = false
-        }
+        oldField?.suspendInput()
         post(transition)
     }
 
@@ -214,17 +210,17 @@ internal class ApplicationThemeView(
         target.visibility = if (useDropdown) GONE else VISIBLE
         if (useDropdown && dropdown == null) createDropdown(checkNotNull(owner))
         if ((hadFocus || focusReturnedToField) && !hasFocus()) {
-            if (useDropdown) dropdown?.view?.requestFocus() else target.requestFocus(View.FOCUS_FORWARD)
+            if (useDropdown) dropdown?.trigger?.requestFocus() else target.requestFocus(View.FOCUS_FORWARD)
         }
     }
 
-    private fun content(mode: NativeThemeMode) = DropdownContent(
+    private fun content(mode: NativeThemeMode) = ReverbChoiceContent(
         context.getString(R.string.email_shared_native_theme_title), mode, NativeThemeMode.entries,
     ) { context.getString(it.labelRes) }
 
     private fun createDropdown(owner: ReverbDropdownOwner) {
         val ui = context.reverbUiEnvironment()
-        owner.bindTheme(ui)
+        owner.bindTheme()
         val group = ui.appearance.groupSurfaces.settingsGroup.create(context)
         val field = owner.field(context, content(checkNotNull(boundMode)), { rootView }) { mode ->
             if (pendingResize == null && dropdownOwner === owner && dropdownGroup === group &&
@@ -238,7 +234,7 @@ internal class ApplicationThemeView(
         }
         dropdown = field
         dropdownGroup = group
-        field.view.isEnabled = isEnabled
+        field.enabled = isEnabled
         field.view.filterTouchesWhenObscured = true
         group.addRow(field.view, NativeGroupLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         ui.appearance.groupSurfaces.settingsGroup.bind(group, ui.colors)
@@ -252,7 +248,7 @@ internal class ApplicationThemeView(
         dropdown = null
         val group = dropdownGroup
         dropdownGroup = null
-        val trigger = field.view
+        val trigger = field.trigger
         var hadKeyboardFocus = trigger.hasFocus()
         // Closing the modal restores its previous focus before the field disables its trigger.
         // A different previous owner keeps focus when this row changes shape.
@@ -328,9 +324,9 @@ internal class ApplicationThemeView(
             fontResolver = ui.fontResolver,
         )
         dropdown?.let { field ->
-            dropdownOwner?.bindTheme(ui)
+            dropdownOwner?.bindTheme()
             field.bind(content(mode))
-            field.view.isEnabled = isEnabled
+            field.enabled = isEnabled
             dropdownGroup?.let { ui.appearance.groupSurfaces.settingsGroup.bind(it, ui.colors) }
         }
         requestLayout()

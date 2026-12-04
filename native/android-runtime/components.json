@@ -227,7 +227,8 @@
       "Java_org_smallthingz_ui_NativeInspection_validateNative",
       "Java_org_smallthingz_ui_InspectionFooterGeometry_nativeLayout",
       "Java_org_smallthingz_ui_NativeBoundedDialog_measureNative",
-      "Java_app_smallthings_email_core_ui_dialog_InspectionActionSurface_containsNative"
+      "Java_app_smallthings_email_core_ui_dialog_InspectionActionSurface_containsNative",
+      "Java_org_smallthingz_ui_NativeBoundedDialog_dragDismissNative"
     ],
     "crates": [
       "smallthingz-native-ui"
@@ -334,6 +335,29 @@
     "features": {
       "smallthingz-native-ui": [
         "circular-progress"
+      ]
+    }
+  },
+  "material-button": {
+    "bit": 512,
+    "sources": [
+      [
+        "ui",
+        "platform/android/material_button.cpp"
+      ]
+    ],
+    "exports": [
+      "Java_org_smallthingz_ui_MaterialButtonNative_layout",
+      "Java_org_smallthingz_ui_MaterialButtonNative_event",
+      "Java_org_smallthingz_ui_MaterialButtonNative_close",
+      "Java_org_smallthingz_ui_MaterialButtonNative_colors"
+    ],
+    "crates": [
+      "smallthingz-native-ui"
+    ],
+    "features": {
+      "smallthingz-native-ui": [
+        "material-button"
       ]
     }
   }

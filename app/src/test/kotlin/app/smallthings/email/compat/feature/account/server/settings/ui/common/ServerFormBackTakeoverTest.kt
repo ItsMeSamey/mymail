@@ -21,7 +21,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
-import smallthingz.ui.components.NativeDropdown
+import org.smallthingz.ui.NativeChoiceField
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -39,7 +39,7 @@ class ServerFormBackTakeoverTest {
                 { selections.lastOrNull() ?: options.first() }) { selections.add(it) }
             form.collect {}
             activity.setContentView(form)
-            val anchor = field.descendants.filterIsInstance<NativeDropdown<*>>().single()
+            val anchor = field.descendants.filterIsInstance<NativeChoiceField>().single().inputTarget
             val content = activity.findViewById<ViewGroup>(android.R.id.content)
             val dispatcher = activity.onBackPressedDispatcher
             val frame = Duration.ofMillis(16)
@@ -74,7 +74,7 @@ class ServerFormBackTakeoverTest {
             var staged = ""
             await("a different typed choice is actionable at the restored anchor") {
                 val where = IntArray(2).also(anchor::getLocationOnScreen)
-                val option = first.descendants.filterIsInstance<NativeDropdown<*>>().singleOrNull {
+                val option = first.descendants.filter { it.contentDescription?.toString() in options }.singleOrNull {
                     it.isShown && it.isFocusable && it.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_YES &&
                         IntArray(2).also(it::getLocationOnScreen).contentEquals(where)
                 }

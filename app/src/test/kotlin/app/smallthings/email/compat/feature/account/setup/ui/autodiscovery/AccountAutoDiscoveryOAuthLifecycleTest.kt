@@ -32,7 +32,6 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowChoreographer
-import smallthingz.ui.components.NativeMaterialButtonView
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -245,8 +244,11 @@ class AccountAutoDiscoveryOAuthLifecycleTest {
 
     private fun advanceFrame() = shadowOf(Looper.getMainLooper()).idleFor(frameInterval)
 
-    private fun View.buttons(): List<NativeMaterialButtonView> = buildList {
-        if (this@buttons is NativeMaterialButtonView) add(this@buttons)
+    private fun View.buttons(): List<View> = buildList {
+        if (isClickable && importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_YES) {
+            add(this@buttons)
+            return@buildList
+        }
         if (this@buttons is ViewGroup) {
             for (index in 0 until childCount) addAll(getChildAt(index).buttons())
         }

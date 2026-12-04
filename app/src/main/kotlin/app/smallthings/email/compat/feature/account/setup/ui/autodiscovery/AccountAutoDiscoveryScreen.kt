@@ -20,7 +20,7 @@ import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.Accou
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryContract.ViewModel
 import app.smallthings.email.core.common.provider.BrandNameProvider
 import smallthingz.ui.components.NativeGroupLayout
-import smallthingz.ui.components.NativeMaterialButtonView
+import org.smallthingz.ui.MaterialActionButton
 import org.smallthingz.ui.SettingsSwitchMark
 import org.smallthingz.ui.SettingsToggleRow
 
@@ -110,7 +110,7 @@ internal fun AccountAutoDiscoveryScreen(
     password.view.editor.isSaveEnabled = false
     password.view.editor.setAutofillHints(View.AUTOFILL_HINT_PASSWORD)
     var passwordVisible = false
-    lateinit var passwordToggle: NativeMaterialButtonView
+    lateinit var passwordToggle: MaterialActionButton
     passwordToggle = screen.button(context.getString(R.string.account_setup_native_show_password)) {
         passwordVisible = !passwordVisible
         val selection = password.view.editor.selectionStart.coerceAtLeast(0)
@@ -118,7 +118,7 @@ internal fun AccountAutoDiscoveryScreen(
             if (passwordVisible) null else PasswordTransformationMethod.getInstance()
         password.view.editor.setSelection(selection.coerceAtMost(password.view.editor.length()))
         passwordToggle.bind(context.getString(if (passwordVisible) R.string.account_setup_native_hide_password
-            else R.string.account_setup_native_show_password), true, screen.environment.colors.buttonPalette)
+            else R.string.account_setup_native_show_password), true, screen.environment.darkTheme)
     }
     password.view.setTrailingContent(passwordToggle)
     screen.onEnvironmentChanged { environment ->
@@ -127,7 +127,7 @@ internal fun AccountAutoDiscoveryScreen(
         approval.bindToggle(viewModel.state.value.configurationApproved.value == true, true, environment.darkTheme, environment.textDensity.density)
         approvalError.setTextColor(environment.colors.error)
         passwordToggle.bind(context.getString(if (passwordVisible) R.string.account_setup_native_hide_password
-            else R.string.account_setup_native_show_password), true, environment.colors.buttonPalette)
+            else R.string.account_setup_native_show_password), true, environment.darkTheme)
     }
     var oauth: View? = null
     screen.setupBack(lifecycleOwner) { viewModel.event(Event.OnBackClicked) }

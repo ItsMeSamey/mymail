@@ -1,6 +1,6 @@
 package app.smallthings.email.legacy.ui.messageview
 
-import android.view.View
+import android.app.Activity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import app.smallthings.email.legacy.fragment.NativeLegacyDialogSheet
@@ -8,15 +8,15 @@ import app.smallthings.email.android.R
 
 /** One reader request owns this sheet and its progress display for the life of the request. */
 internal fun showAttachmentDownloadProgress(
-    anchor: View,
+    activity: Activity,
     lifecycle: Lifecycle,
     bytes: Long,
     onCancel: () -> Unit,
 ): AttachmentDisplayController.DownloadProgress {
     val unit = AttachmentSizeUnit.entries.firstOrNull { bytes / it.bytes < 10 * 1024 } ?: AttachmentSizeUnit.PIB
     val sheet = NativeLegacyDialogSheet.progress(
-        anchor,
-        anchor.context.getString(R.string.dialog_attachment_progress_title),
+        activity,
+        activity.getString(R.string.dialog_attachment_progress_title),
         (bytes.coerceAtLeast(0L) / unit.bytes).toInt(),
         unit.label,
         Runnable(onCancel),

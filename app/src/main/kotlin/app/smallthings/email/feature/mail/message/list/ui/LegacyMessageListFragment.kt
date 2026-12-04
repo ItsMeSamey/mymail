@@ -1316,7 +1316,7 @@ open class LegacyMessageListFragment :
         // These three requests originate only in the list toolbar menu.
         if (dialogId == R.id.dialog_confirm_mark_all_as_read || dialogId == R.id.dialog_confirm_empty_spam ||
             dialogId == R.id.dialog_confirm_empty_trash) {
-            dialogFragment.setEntryEdge(smallthingz.ui.components.NativeDialogEdge.TOP)
+            dialogFragment.setEntryEdge(app.smallthings.email.core.ui.dialog.NativeSheetEdge.TOP)
         }
         if (dialogId == R.id.dialog_confirm_empty_spam || dialogId == R.id.dialog_confirm_empty_trash) {
             val folder = currentFolder ?: return

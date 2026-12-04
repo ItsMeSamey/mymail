@@ -13,7 +13,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
-import smallthingz.ui.components.NativeMaterialButtonView
+import org.smallthingz.ui.MaterialActionButton
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -28,9 +28,10 @@ class NativeDiscoveryRevealTest {
         val ui = activity.reverbUiEnvironment()
         var clicks = 0
         lateinit var reveal: NativeDiscoveryReveal
-        val button = NativeMaterialButtonView(activity, ui.appearance.buttons.filled,
-            ui.textDensity, ui.fontResolver, onClick = { if (reveal.acceptsNativeInput) clicks++ }).apply {
-            bind("Edit configuration", true, ui.colors.buttonPalette)
+        val button = MaterialActionButton(activity, MaterialActionButton.Role.FILLED) {
+            if (reveal.acceptsNativeInput) clicks++
+        }.apply {
+            bind("Edit configuration", true, ui.darkTheme)
         }
         reveal = NativeDiscoveryReveal(activity, activity, true, button)
         try {

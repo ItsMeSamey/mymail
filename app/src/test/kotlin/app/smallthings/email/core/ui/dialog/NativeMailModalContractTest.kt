@@ -7,13 +7,13 @@ import android.os.Looper
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Button
+import android.widget.ProgressBar
 import androidx.core.view.descendants
 import app.smallthings.email.android.R
 import app.smallthings.email.core.android.testing.RobolectricTest
-import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
 import app.smallthings.email.legacy.fragment.NativeLegacyDialogSheet
 import app.smallthings.email.legacy.ui.compose.NativeComposerPromptSheet
-import smallthingz.ui.components.NativeActionSheet
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isTrue
@@ -54,13 +54,10 @@ class NativeMailModalContractTest : RobolectricTest() {
 
     private fun show(sheet: NativeLegacyDialogSheet): ViewGroup {
         sheet.setOwnerResumed(true)
-        return show(sheet.dialog).also {
-            assertThat(ReflectionHelpers.callInstanceMethod<Boolean>(sheet, "interactiveWindow"),
-                "The real sheet window must admit foreground actions before this control clicks").isTrue()
-        }
+        return show(sheet.dialog)
     }
 
-    private fun show(dialog: NativeActionSheet): ViewGroup {
+    private fun show(dialog: android.app.Dialog): ViewGroup {
         dialog.show()
         val decor = checkNotNull(dialog.window).decorView as ViewGroup
         settle { decor.isAttachedToWindow }
@@ -71,7 +68,7 @@ class NativeMailModalContractTest : RobolectricTest() {
             View.MeasureSpec.makeMeasureSpec(935, View.MeasureSpec.AT_MOST))
         decor.layout(0, 0, decor.measuredWidth, decor.measuredHeight)
         shadowRoot.callWindowFocusChanged(true)
-        settle { dialog.hasCurrentWindowFocus }
+        settle { decor.hasWindowFocus() }
         assertThat(decor.windowVisibility, "Robolectric must expose this real foreground window").isEqualTo(View.VISIBLE)
         app.smallthings.email.core.android.testing.advancePausedFrames(1000)
         assertThat(decor.descendants.any { it is NativeStandardIconButtonView }, "No header X remains").isFalse()
@@ -82,14 +79,16 @@ class NativeMailModalContractTest : RobolectricTest() {
         Robolectric.buildActivity(Host::class.java).setup().visible().use { controller ->
             var cancellations = 0
             lateinit var sheet: NativeLegacyDialogSheet
-            sheet = NativeLegacyDialogSheet.progress(controller.get().window.decorView, "Download", 100, "KiB",
+            sheet = NativeLegacyDialogSheet.progress(controller.get(), "Download", 100, "KiB",
                 Runnable { cancellations++; sheet.dialog.dismiss() })
             sheet.use {
                 val decor = show(sheet)
-                val cancel = decor.descendants.filterIsInstance<NativeMaterialButtonView>().single()
-                assertThat(cancel.label.getText()).isEqualTo(controller.get().getString(android.R.string.cancel))
+                val cancel = decor.descendants.filterIsInstance<Button>().single()
+                assertThat(cancel.text.toString()).isEqualTo(controller.get().getString(android.R.string.cancel))
+                sheet.setProgress(46)
+                settle { decor.descendants.filterIsInstance<ProgressBar>().single().progress == 46 }
                 assertThat(cancel.performClick()).isTrue()
-                assertThat(sheet.dialog.acceptsContentActions).isFalse()
+                assertThat(cancel.performClick()).isTrue()
                 settle { cancellations == 1 }
                 sheet.setProgress(100)
                 assertThat(cancellations).isEqualTo(1)
@@ -101,13 +100,12 @@ class NativeMailModalContractTest : RobolectricTest() {
         Robolectric.buildActivity(Host::class.java).setup().visible().use { controller ->
             val delivered = mutableListOf<Int>()
             lateinit var sheet: NativeLegacyDialogSheet
-            sheet = NativeLegacyDialogSheet.confirmation(controller.get().window.decorView, "Confirm", "Message",
+            sheet = NativeLegacyDialogSheet.confirmation(controller.get(), "Confirm", "Message",
                 "Continue", "Cancel", { which -> delivered += which; sheet.dialog.dismiss() }, Runnable { error("Explicit cancel is a button result") })
             sheet.use {
                 val decor = show(sheet)
-                val row = decor.descendants.filterIsInstance<ReverbSheetActionRow>().single()
-                assertThat(row.isActionFooter).isTrue()
-                val cancel = decor.descendants.filterIsInstance<NativeMaterialButtonView>().single { it.label.getText() == "Cancel" }
+                assertThat(decor.descendants.filterIsInstance<InspectionActionRow>().count()).isEqualTo(1)
+                val cancel = decor.descendants.filterIsInstance<Button>().single { it.text == "Cancel" }
                 sheet.setOwnerResumed(false)
                 cancel.performClick()
                 assertThat(delivered.isEmpty()).isTrue()
@@ -122,13 +120,12 @@ class NativeMailModalContractTest : RobolectricTest() {
         Robolectric.buildActivity(Host::class.java).setup().visible().use { controller ->
             var cancellations = 0
             lateinit var sheet: NativeLegacyDialogSheet
-            sheet = NativeLegacyDialogSheet.confirmation(controller.get().window.decorView, "Confirm", "Message",
+            sheet = NativeLegacyDialogSheet.confirmation(controller.get(), "Confirm", "Message",
                 "Continue", "Cancel", {}, Runnable { cancellations++; sheet.dialog.dismiss() })
             sheet.use {
                 show(sheet)
-                sheet.dialog.onBackPressedDispatcher.onBackPressed()
-                assertThat(sheet.dialog.acceptsContentActions).isFalse()
-                sheet.dialog.onBackPressedDispatcher.onBackPressed()
+                sheet.dialog.onBackPressed()
+                sheet.dialog.onBackPressed()
                 settle { cancellations == 1 }
                 app.smallthings.email.core.android.testing.advancePausedFrames(1000)
                 assertThat(cancellations).isEqualTo(1)
@@ -186,31 +183,33 @@ class NativeMailModalContractTest : RobolectricTest() {
     @Config(sdk = [35])
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     fun recordsForegroundConfirmationAtBothOwnedEdges() {
-        val rows = mutableMapOf<smallthingz.ui.components.NativeDialogEdge, android.graphics.Rect>()
+        val rows = mutableMapOf<NativeSheetEdge, android.graphics.Rect>()
         Robolectric.buildActivity(Host::class.java).setup().visible().use { controller ->
             val anchor = controller.get().window.decorView
             anchor.measure(View.MeasureSpec.makeMeasureSpec(421, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(935, View.MeasureSpec.EXACTLY))
             anchor.layout(0, 0, 421, 935)
-            for (edge in smallthingz.ui.components.NativeDialogEdge.entries) {
-                val sheet = NativeLegacyDialogSheet.confirmation(anchor, "Confirm action", "Review this action before continuing.",
+            for (edge in NativeSheetEdge.entries) {
+                val sheet = NativeLegacyDialogSheet.confirmation(controller.get(), "Confirm action", "Review this action before continuing.",
                     "Continue", "Cancel", false, {}, Runnable {}, edge)
                 try {
                     val decor = show(sheet)
                     shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
-                    val buttons = decor.descendants.filterIsInstance<NativeMaterialButtonView>().toList()
-                    assertThat(buttons.map { it.label.getText() }.toSet()).isEqualTo(setOf("Cancel", "Continue"))
-                    val row = decor.descendants.filterIsInstance<ReverbSheetActionRow>().single()
-                    assertThat(row.isActionFooter).isTrue()
+                    val buttons = decor.descendants.filterIsInstance<Button>().toList()
+                    assertThat(buttons.map { it.text.toString() }.toSet()).isEqualTo(setOf("Cancel", "Continue"))
+                    val row = decor.descendants.filterIsInstance<InspectionActionRow>().single()
+                    assertThat(sheet.dialog.window!!.attributes.gravity and android.view.Gravity.VERTICAL_GRAVITY_MASK).isEqualTo(edge.gravity)
                     val bounds = android.graphics.Rect()
                     assertThat(row.getGlobalVisibleRect(bounds)).isTrue()
                     assertThat(bounds.height()).isEqualTo(row.measuredHeight)
                     buttons.forEach { button ->
                         val labelBounds = android.graphics.Rect()
-                        assertThat(button.label.getGlobalVisibleRect(labelBounds), "Visible native action label").isTrue()
+                        assertThat(button.getGlobalVisibleRect(labelBounds), "Visible native action label").isTrue()
                         assertThat(labelBounds.width() > 0 && labelBounds.height() > 0).isTrue()
                     }
-                    rows[edge] = android.graphics.Rect(bounds)
+                    val position = IntArray(2)
+                    row.getLocationOnScreen(position)
+                    rows[edge] = android.graphics.Rect(position[0], position[1], position[0] + bounds.width(), position[1] + bounds.height())
                     println("mail-modal-frame edge=$edge bounds=$bounds width=${decor.width} height=${decor.height}")
                     app.smallthings.email.feature.navigation.drawer.dropdown.ui.recordHomeDropdownFrame(
                         decor, "mail-modal-confirm-${edge.name.lowercase()}")
@@ -221,7 +220,7 @@ class NativeMailModalContractTest : RobolectricTest() {
             }
         }
         assertThat(rows.getValue(
-            smallthingz.ui.components.NativeDialogEdge.TOP).top < rows.getValue(smallthingz.ui.components.NativeDialogEdge.BOTTOM).top, "Top-origin confirmation must precede bottom-origin footer").isTrue()
+            NativeSheetEdge.TOP).top < rows.getValue(NativeSheetEdge.BOTTOM).top, "Top-origin confirmation must precede bottom-origin footer").isTrue()
     }
 
 }

@@ -135,3 +135,4 @@
 -keep,allowoptimization class org.smallthingz.ui.NativeSemanticPalette { native <methods>; }
 -keep,allowoptimization class org.smallthingz.ui.ToolbarIconAction { native <methods>; }
 -keep,allowoptimization class org.smallthingz.ui.CircularProgressView { native <methods>; }
+-keep,allowoptimization class org.smallthingz.ui.MaterialButtonNative { native <methods>; }

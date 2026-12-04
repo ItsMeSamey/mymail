@@ -1,161 +1,42 @@
 package app.smallthings.email.feature.mail.message.composer.internal.dialog
 
+import android.app.Activity
+import androidx.appcompat.R as AppCompatR
+import app.smallthings.email.android.R
+import app.smallthings.email.core.ui.dialog.PortableDialogWindow
+import app.smallthings.email.core.ui.dialog.SheetDecision
 import app.smallthings.email.core.ui.nativeui.MailParagraph
 import app.smallthings.email.core.ui.nativeui.MailParagraphRole
 import app.smallthings.email.core.ui.nativeui.mailParagraphColors
-import app.smallthings.email.core.ui.dialog.NativeSheetInteropFrame
-import android.view.View
-import android.widget.FrameLayout
-import android.widget.LinearLayout
-import app.smallthings.email.core.ui.theme.api.reverbActionSheet
-import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import app.smallthings.email.android.R
-import smallthingz.ui.components.NativeActionSheet
-import smallthingz.ui.components.NativeGroupLayout
-import smallthingz.ui.components.NativeMaterialButtonView
-import smallthingz.ui.components.NativeSettingsRow
-import smallthingz.ui.geometry.Size
-import smallthingz.ui.input.phase.NativeAndroidInteropNode
-import kotlin.math.roundToInt
+import app.smallthings.email.core.ui.dialog.SheetIconAction
+import app.smallthings.email.core.ui.theme.api.ReverbSheetWindowOwner
 
-/** A retained Reverb sheet; the DialogFragment alone owns confirmation result delivery. */
+/** The fragment keeps the account and result keys. Explicit decisions are delivered before closing. */
 internal class SentFolderNotFoundConfirmationDialog(
-    private val anchor: View,
+    activity: Activity,
     onAssignSentFolderClick: () -> Unit,
     onSendAndDeleteClick: () -> Unit,
-    private val onDismiss: () -> Unit,
+    onDismiss: () -> Unit,
 ) : AutoCloseable {
-    private var ui = anchor.context.reverbUiEnvironment()
-    private var closed = false
-    private var actionRequested = false
-    private var ownerResumed = false
-    private var inputReady = false
-    private var ownedSheet: NativeActionSheet? = null
-    val dialog = reverbActionSheet(
-        anchor,
-        ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
-        anchor.context.getString(R.string.sent_folder_not_found_dialog_title),
-        ::requestAdmittedDismissal,
-    ).also { ownedSheet = it }
-    private val context = dialog.context
-    private val message = MailParagraph(
-        context, MailParagraphRole.BODY_MEDIUM, context.mailParagraphColors().onSurfaceVariant,
-    ).apply {
-        setText(context.getString(R.string.sent_folder_not_found_dialog_supporting_text))
+    private val context = activity
+    private val owner = PortableDialogWindow(context, activity.window,
+        context.getString(R.string.sent_folder_not_found_dialog_title),
+        context.getString(R.string.sent_folder_not_found_dialog_supporting_text),
+        context.getString(R.string.sent_folder_not_found_dialog_cancel_action),
+        context.getString(R.string.sent_folder_not_found_dialog_send_and_delete_action),
+        AppCompatR.attr.isLightTheme, destructive = SheetDecision.PRIMARY,
+        takeover = (activity as? ReverbSheetWindowOwner)?.sheetWindowListener,
+        iconAction = SheetIconAction(context.getString(R.string.sent_folder_not_found_dialog_assign_folder_action),
+            requireNotNull(context.getDrawable(R.drawable.ic_sent_folder)), onAssignSentFolderClick),
+        immediateChoices = true,
+        supportingLabel = { labelContext ->
+            MailParagraph(labelContext, MailParagraphRole.BODY_MEDIUM, labelContext.mailParagraphColors().onSurfaceVariant)
+        },
+    ) { decision ->
+        if (decision == SheetDecision.PRIMARY) onSendAndDeleteClick() else onDismiss()
     }
-    private val assignment = NativeSettingsRow(context, ui.colors.settingsControls).apply {
-        bind(
-            title = context.getString(R.string.sent_folder_not_found_dialog_assign_folder_action),
-            icon = context.getDrawable(R.drawable.ic_sent_folder),
-            onClick = { requestAction(onAssignSentFolderClick, assignmentAction = true) },
-        )
-    }
-    private val groupRecipe = ui.appearance.groupSurfaces.settingsGroup
-    private val assignmentGroup = groupRecipe.create(context).apply {
-        addRow(assignment, NativeGroupLayout.LayoutParams(-1, -2))
-    }
-    private val body = NativeSheetInteropFrame(context, ::rebindEnvironment, ::cancelPendingNativeInput).apply {
-        addView(LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(message, LinearLayout.LayoutParams(-1, -2))
-            addView(assignmentGroup, LinearLayout.LayoutParams(-1, -2).apply {
-                topMargin = (ui.appearance.modals.sheet.bodyGapDp * ui.textDensity.density).roundToInt()
-            })
-        }, FrameLayout.LayoutParams(-1, -2))
-    }
-    private val cancel = NativeMaterialButtonView(
-        context, ui.appearance.buttons.neutralText, ui.textDensity, ui.fontResolver,
-        onClick = { requestAction(onDismiss) },
-    )
-    private val send = NativeMaterialButtonView(
-        context, ui.appearance.buttons.destructive, ui.textDensity, ui.fontResolver,
-        onClick = { requestAction(onSendAndDeleteClick) },
-    )
-    private val actions = NativeSheetInteropFrame(context, ::rebindEnvironment, ::cancelPendingNativeInput).apply {
-        addView(ReverbSheetActionRow(context, listOf(cancel, send)), FrameLayout.LayoutParams(-1, -2))
-    }
-    private val bodyInput = NativeAndroidInteropNode(body, body.nativeInteropRequests)
-    private val actionsInput = NativeAndroidInteropNode(actions, actions.nativeInteropRequests)
-
-    init {
-        val content = dialog.contentContext
-        dialog.setContent(body, actions, listOf(
-            content.hit(body, listOf(bodyInput), minimumTouchTarget = Size.Zero),
-            content.hit(actions, listOf(actionsInput), minimumTouchTarget = Size.Zero),
-        ), scrollable = true)
-        inputReady = true
-        rebindEnvironment()
-    }
-
-    /** Repaint the existing window and controls without replacing the pending confirmation. */
-    fun rebindEnvironment() {
-        if (closed) return
-        ui = anchor.context.reverbUiEnvironment()
-        dialog.updateStyle(ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
-        message.animateTextColor(context.mailParagraphColors().onSurfaceVariant)
-        assignment.applyPalette(ui.colors.settingsControls)
-        groupRecipe.bind(assignmentGroup, ui.colors)
-        val groupLayout = assignmentGroup.layoutParams as LinearLayout.LayoutParams
-        val gap = (ui.appearance.modals.sheet.bodyGapDp * ui.textDensity.density).roundToInt()
-        if (groupLayout.topMargin != gap) {
-            groupLayout.topMargin = gap
-            assignmentGroup.layoutParams = groupLayout
-        }
-        cancel.bindTypography(ui.textDensity, ui.fontResolver)
-        send.bindTypography(ui.textDensity, ui.fontResolver)
-        cancel.bind(context.getString(R.string.sent_folder_not_found_dialog_cancel_action), true, ui.colors.buttonPalette)
-        send.bind(context.getString(R.string.sent_folder_not_found_dialog_send_and_delete_action), true,
-            ui.colors.buttonPalette)
-
-    }
-
-    fun setOwnerResumed(resumed: Boolean) {
-        ownerResumed = resumed
-        if (!resumed) cancelPendingNativeInput()
-    }
-
-    private fun interactiveWindow(): Boolean {
-        val window = dialog.window?.decorView ?: return false
-        return !closed && !actionRequested && ownerResumed && dialog.isShowing &&
-            dialog.hasCurrentWindowFocus && dialog.acceptsContentActions && window.isShown && window.windowVisibility == View.VISIBLE
-    }
-
-    private fun cancelPendingNativeInput() {
-        if (!inputReady) return
-        dialog.contentContext.inputRoot.cancelPointerInput()
-        assignment.cancelPendingInputEvents()
-        cancel.cancelInput()
-        send.cancelInput()
-    }
-
-    /** Native Back/scrim/drag already admitted a hide. Let its completion retire the same route,
-     * even if focus or lifecycle changed during the animation; teardown is still ignored.
-     */
-    private fun requestAdmittedDismissal() {
-        if (closed || actionRequested || ownedSheet?.isShowing != true) return
-        actionRequested = true
-        onDismiss()
-    }
-
-    private fun requestAction(action: () -> Unit, assignmentAction: Boolean = false) {
-        val source = if (assignmentAction) assignment else actions
-        if (!interactiveWindow() || !source.isShown || source.windowVisibility != View.VISIBLE) return
-        actionRequested = true
-        action()
-    }
-
-    override fun close() {
-        if (closed) return
-        closed = true
-        cancelPendingNativeInput()
-        inputReady = false
-        bodyInput.close()
-        actionsInput.close()
-        cancel.close()
-        send.close()
-    }
-
+    val dialog get() = owner.dialog
+    fun setOwnerResumed(resumed: Boolean) = owner.setOwnerResumed(resumed)
+    fun rebindEnvironment() = owner.rebindEnvironment()
+    override fun close() = owner.close()
 }
-
-/** Ordinary Android descendants participate in the sheet's shared pointer owner. */

@@ -1,258 +1,113 @@
 package app.smallthings.email.legacy.fragment
 
-import app.smallthings.email.core.ui.dialog.NativeSheetInteropFrame
 import android.content.DialogInterface
 import android.os.Handler
 import android.os.Looper
-import android.view.View
-import android.widget.FrameLayout
-import android.widget.LinearLayout
-import app.smallthings.email.core.ui.theme.api.reverbActionSheet
-import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import android.app.Activity
+import androidx.appcompat.R as AppCompatR
+import app.smallthings.email.core.ui.dialog.NativeSheetEdge
+import app.smallthings.email.core.ui.dialog.PortableDialogWindow
+import app.smallthings.email.core.ui.dialog.SheetDecision
+import app.smallthings.email.core.ui.theme.api.ReverbSheetWindowOwner
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import smallthingz.ui.components.NativeActionSheet
-import smallthingz.ui.components.NativeDeterminateLinearProgress
-import smallthingz.ui.components.NativeMaterialButtonView
-import smallthingz.ui.geometry.Size
-import smallthingz.ui.input.phase.NativeAndroidInteropNode
-import smallthingz.ui.text.NativeTypographyRole
-import smallthingz.ui.text.view.ParagraphView
-import kotlin.math.roundToInt
 
-/** One native modal window. Fragment owners retain result and controller-listener ownership. */
+/** Retains Mail's listener and coalesces progress from MessagingController onto the window thread. */
 class NativeLegacyDialogSheet private constructor(
-    private val anchor: View,
-    private val title: String?,
-    private val message: String?,
-    private val confirmLabel: String?,
-    private val cancelLabel: String?,
-    private val destructiveButton: Int?,
-    private val maximum: Int?,
-    private val unit: String?,
-    private val onButton: ButtonAction?,
-    private val onCancel: Runnable,
-    entryEdge: smallthingz.ui.components.NativeDialogEdge = smallthingz.ui.components.NativeDialogEdge.BOTTOM,
+    activity: Activity, title: String?, message: String?, confirmLabel: String?, cancelLabel: String,
+    destructiveButton: Int?, private val maximum: Int?, private val unit: String?,
+    onButton: ButtonAction?, onCancel: Runnable, entryEdge: NativeSheetEdge = NativeSheetEdge.BOTTOM,
 ) : AutoCloseable {
-    fun interface ButtonAction {
-        fun onClick(which: Int)
-    }
+    fun interface ButtonAction { fun onClick(which: Int) }
 
-    private var ui = anchor.context.reverbUiEnvironment()
-    @Volatile private var closed = false
-    private var exiting = false
-    private var delivered = false
-    private var buttonInterrupted = false
-    private var ownerResumed = false
-    private var inputReady = false
-    private var ownedSheet: NativeActionSheet? = null
-    val dialog = reverbActionSheet(
-        anchor, ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
-        title.orEmpty(), { finishDismissal(null) }, entryEdge = entryEdge,
-    ).also { ownedSheet = it }
-    private val context = dialog.context
+    private val takeover = activity as? ReverbSheetWindowOwner
+    private val window = PortableDialogWindow(activity, activity.window, title.orEmpty(), message.orEmpty(),
+        cancelLabel, confirmLabel, AppCompatR.attr.isLightTheme, entryEdge,
+        when (destructiveButton) {
+            DialogInterface.BUTTON_NEGATIVE -> SheetDecision.SECONDARY
+            DialogInterface.BUTTON_POSITIVE -> SheetDecision.PRIMARY
+            else -> null
+        }, maximum != null, takeover?.sheetWindowListener,
+    ) { decision ->
+        when (decision) {
+            SheetDecision.PRIMARY -> onButton?.onClick(DialogInterface.BUTTON_POSITIVE)
+            SheetDecision.SECONDARY -> if (maximum != null) onCancel.run() else onButton?.onClick(
+                if (confirmLabel == null) DialogInterface.BUTTON_NEUTRAL else DialogInterface.BUTTON_NEGATIVE)
+            SheetDecision.CANCEL -> onCancel.run()
+        }
+    }
+    val dialog get() = window.dialog
     private val main = Handler(Looper.getMainLooper())
-    private val pendingProgress = AtomicBoolean()
-    private val latestProgress = AtomicInteger()
-    private val renderProgress = Runnable {
-        pendingProgress.set(false)
+    @Volatile private var closed = false
+    private val pending = AtomicBoolean()
+    private val latest = AtomicInteger()
+    private val render = Runnable {
+        pending.set(false)
         if (!closed) bindProgress()
     }
-    private val paragraph = ParagraphView(
-        context, ui.appearance.typography[NativeTypographyRole.BODY_MEDIUM],
-        ui.textDensity, ui.fontResolver, ui.colors.onSurfaceVariant,
-    ).apply {
-        setText(message.orEmpty())
-        isScreenReaderFocusable = true
-    }
-    private val progress = maximum?.let {
-        NativeDeterminateLinearProgress(context, ui.colors.primary,
-            ui.colors.secondaryContainer, ui.textDensity.density)
-    }
-    private val content = LinearLayout(context).apply {
-        orientation = LinearLayout.VERTICAL
-        if (progress != null) addView(progress, LinearLayout.LayoutParams(-1, -2))
-        addView(paragraph, LinearLayout.LayoutParams(-1, -2))
-    }
-    private val body = NativeSheetInteropFrame(context, ::rebindEnvironment, ::cancelPendingNativeInput).apply {
-        addView(content, FrameLayout.LayoutParams(-1, -2))
-    }
-    private val buttons = buildList {
-        if (cancelLabel != null) add(NativeMaterialButtonView(
-            context, if (destructiveButton == DialogInterface.BUTTON_NEGATIVE) ui.appearance.buttons.destructive
-                else ui.appearance.buttons.neutralText, ui.textDensity, ui.fontResolver,
-            onClick = {
-                if (maximum != null) {
-                    if (interactiveWindow()) dialog.requestAnimatedDismiss()
-                } else requestButton(if (confirmLabel == null) DialogInterface.BUTTON_NEUTRAL
-                    else DialogInterface.BUTTON_NEGATIVE)
-            },
-        ))
-        if (confirmLabel != null) add(NativeMaterialButtonView(
-            context, if (destructiveButton == DialogInterface.BUTTON_POSITIVE) ui.appearance.buttons.destructive
-                else ui.appearance.buttons.filled,
-            ui.textDensity, ui.fontResolver,
-            onClick = { requestButton(DialogInterface.BUTTON_POSITIVE) },
-        ))
-    }
-    private val actions = NativeSheetInteropFrame(context, ::rebindEnvironment, ::cancelPendingNativeInput).apply {
-        if (buttons.isNotEmpty()) addView(ReverbSheetActionRow(context, buttons),
-            FrameLayout.LayoutParams(-1, -2))
-    }
-    private val bodyInput = NativeAndroidInteropNode(body, body.nativeInteropRequests)
-    private val actionsInput = NativeAndroidInteropNode(actions, actions.nativeInteropRequests)
-    private val accessibility = ArrayList<AutoCloseable>()
 
-    init {
-        val nativeContent = dialog.contentContext
-        dialog.setContent(body, actions, listOf(
-            nativeContent.hit(body, listOf(bodyInput), minimumTouchTarget = Size.Zero),
-            nativeContent.hit(actions, listOf(actionsInput), minimumTouchTarget = Size.Zero),
-        ), scrollable = true)
-        val semantics = nativeContent.accessibility
-        accessibility += paragraph.bindPlainTextAccessibility(semantics.cursor, semantics.geometry,
-            sourceNode = { semantics.sourceNode(paragraph) }) { !closed && semantics.sourceNode(paragraph).present }
-        progress?.let { indicator ->
-            accessibility += indicator.bindAccessibility(semantics.geometry) {
-                !closed && semantics.sourceNode(indicator).present
-            }
-        }
-        buttons.forEach { button ->
-            accessibility += button.mergedRowAccessibility.bindSourceGeometry(semantics.geometry,
-                { view -> semantics.sourceNode(view, if (view === button)
-                    button.minimumTouchTargetDp * ui.textDensity.density else 0f) }) {
-                !closed && semantics.sourceNode(button).present
-            }
-        }
-        inputReady = true
-        rebindEnvironment()
-    }
+    init { bindProgress() }
 
-    /** MessagingController may report from a worker. Coalesce without retaining an obsolete owner. */
     fun setProgress(value: Int) {
         if (closed) return
-        latestProgress.set(value)
-        if (pendingProgress.compareAndSet(false, true)) {
-            main.post(renderProgress)
-            // A worker can race close() between its first check and post().
-            if (closed) main.removeCallbacks(renderProgress)
+        latest.set(value)
+        if (pending.compareAndSet(false, true)) {
+            main.post(render)
+            if (closed) main.removeCallbacks(render)
         }
-    }
-
-    fun rebindEnvironment() {
-        if (closed) return
-        ui = anchor.context.reverbUiEnvironment()
-        dialog.updateStyle(ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
-        paragraph.setTypography(ui.appearance.typography[NativeTypographyRole.BODY_MEDIUM],
-            ui.textDensity, ui.fontResolver)
-        paragraph.animateTextColor(ui.colors.onSurfaceVariant)
-        if (maximum != null) {
-            val layout = paragraph.layoutParams as LinearLayout.LayoutParams
-            layout.topMargin = (ui.appearance.modals.sheet.bodyGapDp * ui.textDensity.density).roundToInt()
-            paragraph.layoutParams = layout
-            bindProgress()
-        }
-        buttons.forEachIndexed { index, button ->
-            button.bindTypography(ui.textDensity, ui.fontResolver)
-            button.bind(if (index == 0 && cancelLabel != null) cancelLabel else confirmLabel.orEmpty(),
-                true, ui.colors.buttonPalette)
-        }
-
     }
 
     private fun bindProgress() {
         val limit = maximum?.coerceAtLeast(0) ?: return
-        val current = latestProgress.get().coerceIn(0, limit)
-        progress?.bind(if (limit > 0) current.toFloat() / limit else 0f,
-            ui.colors.primary, ui.colors.secondaryContainer, ui.textDensity.density,
-            operationId = 1L, terminal = limit > 0 && current >= limit)
-        paragraph.setText(String.format(Locale.getDefault(), "%1d/%2d %s", current, limit, unit.orEmpty()))
+        val current = latest.get().coerceIn(0, limit)
+        window.setProgress(current, limit, String.format(Locale.getDefault(), "%1d/%2d %s", current, limit, unit.orEmpty()))
     }
 
-    fun setOwnerResumed(resumed: Boolean) {
-        ownerResumed = resumed
-        if (!resumed) cancelPendingNativeInput()
-    }
-
-    private fun interactiveWindow(): Boolean {
-        val window = dialog.window?.decorView ?: return false
-        return !closed && !exiting && ownerResumed && dialog.isShowing &&
-            dialog.hasCurrentWindowFocus && window.isShown && window.windowVisibility == View.VISIBLE
-    }
-
-    private fun cancelPendingNativeInput() {
-        if (!inputReady) return
-        if (exiting) buttonInterrupted = true
-        dialog.contentContext.inputRoot.cancelPointerInput()
-        buttons.forEach(NativeMaterialButtonView::cancelInput)
-    }
-
-    private fun requestButton(which: Int) {
-        if (!interactiveWindow() || !actions.isShown || actions.windowVisibility != View.VISIBLE) return
-        exiting = true
-        buttonInterrupted = false
-        dialog.requestAnimatedDismiss(
-            onHidden = { finishDismissal(which) },
-            onInterrupted = { exiting = false },
-        )
-    }
-
-    private fun finishDismissal(which: Int?) {
-        if (closed || delivered || ownedSheet?.isShowing != true) return
-        delivered = true
-        exiting = true
-        when {
-            which == null -> onCancel.run()
-            !buttonInterrupted && ownerResumed && dialog.hasCurrentWindowFocus -> onButton?.onClick(which)
-            else -> dialog.dismiss()
+    fun rebindEnvironment() {
+        if (!closed) {
+            window.rebindEnvironment()
+            bindProgress()
         }
     }
+
+    fun setOwnerResumed(resumed: Boolean) = window.setOwnerResumed(resumed)
 
     override fun close() {
         if (closed) return
         closed = true
-        cancelPendingNativeInput()
-        inputReady = false
-        main.removeCallbacks(renderProgress)
-        pendingProgress.set(false)
-        accessibility.forEach(AutoCloseable::close)
-        accessibility.clear()
-        bodyInput.close()
-        actionsInput.close()
-        buttons.forEach(NativeMaterialButtonView::close)
+        main.removeCallbacks(render)
+        pending.set(false)
+        window.close()
     }
 
     companion object {
         @JvmStatic
-        fun confirmation(anchor: View, title: String?, message: String?, confirmLabel: String?,
+        fun confirmation(activity: Activity, title: String?, message: String?, confirmLabel: String?,
             cancelLabel: String, onButton: ButtonAction, onCancel: Runnable): NativeLegacyDialogSheet =
-            confirmation(anchor, title, message, confirmLabel, cancelLabel, false, onButton, onCancel)
+            confirmation(activity, title, message, confirmLabel, cancelLabel, false, onButton, onCancel)
 
         @JvmStatic
         @JvmOverloads
-        fun confirmation(anchor: View, title: String?, message: String?, confirmLabel: String?,
+        fun confirmation(activity: Activity, title: String?, message: String?, confirmLabel: String?,
             cancelLabel: String, destructive: Boolean, onButton: ButtonAction, onCancel: Runnable,
-            entryEdge: smallthingz.ui.components.NativeDialogEdge = smallthingz.ui.components.NativeDialogEdge.BOTTOM,
-        ): NativeLegacyDialogSheet = NativeLegacyDialogSheet(anchor, title, message, confirmLabel, cancelLabel,
+            entryEdge: NativeSheetEdge = NativeSheetEdge.BOTTOM,
+        ): NativeLegacyDialogSheet = NativeLegacyDialogSheet(activity, title, message, confirmLabel, cancelLabel,
             if (destructive) DialogInterface.BUTTON_POSITIVE else null, null, null, onButton, onCancel, entryEdge)
 
         @JvmStatic
         @JvmOverloads
-        fun confirmation(anchor: View, title: String?, message: String?, confirmLabel: String?,
+        fun confirmation(activity: Activity, title: String?, message: String?, confirmLabel: String?,
             cancelLabel: String, destructiveButton: Int?, onButton: ButtonAction, onCancel: Runnable,
-            entryEdge: smallthingz.ui.components.NativeDialogEdge = smallthingz.ui.components.NativeDialogEdge.BOTTOM,
+            entryEdge: NativeSheetEdge = NativeSheetEdge.BOTTOM,
         ): NativeLegacyDialogSheet =
-            NativeLegacyDialogSheet(anchor, title, message, confirmLabel, cancelLabel, destructiveButton,
+            NativeLegacyDialogSheet(activity, title, message, confirmLabel, cancelLabel, destructiveButton,
                 null, null, onButton, onCancel, entryEdge)
 
         @JvmStatic
-        fun progress(anchor: View, message: String?, maximum: Int, unit: String,
+        fun progress(activity: Activity, message: String?, maximum: Int, unit: String,
             onCancel: Runnable): NativeLegacyDialogSheet =
-            NativeLegacyDialogSheet(anchor, message, null, null, anchor.context.getString(android.R.string.cancel),
+            NativeLegacyDialogSheet(activity, message, null, null, activity.getString(android.R.string.cancel),
                 null, maximum, unit, null, onCancel)
     }
 }
-
-/** Both native controls and retained Android descendants use the sheet's existing input owner. */

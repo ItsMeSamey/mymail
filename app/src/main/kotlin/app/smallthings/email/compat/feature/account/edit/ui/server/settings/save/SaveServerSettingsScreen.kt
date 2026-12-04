@@ -26,8 +26,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
-import smallthingz.ui.components.NativeButtonTouchTarget
-import smallthingz.ui.components.NativeMaterialButtonView
+import org.smallthingz.ui.MaterialActionButton
 import smallthingz.ui.text.view.ParagraphView
 import kotlin.math.roundToInt
 
@@ -52,9 +51,8 @@ private class NativeSaveServerSettingsScreen(
     private val appearance = ui.appearance
     private val content = SaveServerSettingsContent(context, lifecycleOwner)
     private val backLabel = context.getString(app.smallthings.email.android.R.string.account_common_button_back)
-    private val backButton = NativeMaterialButtonView(
-        context, appearance.buttons.neutralText, ui.textDensity, ui.fontResolver,
-        onClick = { viewModel.event(Event.OnBackClicked) },
+    private val backButton = MaterialActionButton(
+        context, MaterialActionButton.Role.NEUTRAL_TEXT, { viewModel.event(Event.OnBackClicked) },
     )
     private val navigationButton = NativeToolbarBackAction(context, backLabel)
     private val titleView = ParagraphView(context, appearance.typography[appearance.toolbars.centeredTitleRole],
@@ -68,7 +66,7 @@ private class NativeSaveServerSettingsScreen(
     private val backdrop = appearance.backdrops.attachPage(this, ui.colors)
     private val footer = LinearLayout(context).apply {
         gravity = Gravity.START or Gravity.CENTER_VERTICAL
-        addView(NativeButtonTouchTarget(backButton))
+        addView(backButton)
     }
     private var collection: Job? = null
     private var backCallback: NativeBackPreview? = null
@@ -134,7 +132,7 @@ private class NativeSaveServerSettingsScreen(
 
     private fun bindActions(state: SaveServerSettingsContract.State) {
         val enabled = state.error != null && !state.isLoading
-        backButton.bind(backLabel, enabled, ui.colors.buttonPalette)
+        backButton.bind(backLabel, enabled, ui.darkTheme)
         navigationButton.bind(enabled) { viewModel.event(Event.OnBackClicked) }
     }
 
@@ -151,7 +149,7 @@ private class NativeSaveServerSettingsScreen(
         toolbarBackdrop.bind(ui)
         titleView.setTypography(appearance.typography[appearance.toolbars.centeredTitleRole], ui.textDensity, ui.fontResolver)
         titleView.setTextColor(appearance.toolbars.contentColor(ui.colors))
-        backButton.bindTypography(ui.textDensity, ui.fontResolver)
+
         val section = appearance.settingsSelectors.recordingSection
         val inset = (section.sideInsetDp * ui.textDensity.density).roundToInt()
         val gap = (section.bodyGapDp * ui.textDensity.density).roundToInt()

@@ -2579,7 +2579,7 @@ class MessageViewFragment :
         attachment: AttachmentViewInfo,
         onCancel: () -> Unit,
     ): AttachmentDisplayController.DownloadProgress = showAttachmentDownloadProgress(
-        anchor = requireView(),
+        activity = requireActivity(),
         lifecycle = viewLifecycleOwner.lifecycle,
         bytes = attachment.size,
         onCancel = onCancel,

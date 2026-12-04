@@ -12,7 +12,7 @@ import androidx.lifecycle.LifecycleOwner
 import smallthingz.ui.components.NativeExpansionContent
 import smallthingz.ui.components.NativeExpansionView
 import smallthingz.ui.components.NativeInputGate
-import smallthingz.ui.components.NativeMaterialButtonView
+import org.smallthingz.ui.MaterialActionButton
 import smallthingz.ui.components.NativeModalWindowRuntime
 
 /**
@@ -89,7 +89,7 @@ internal class NativeDiscoveryReveal(
     }
 
     private fun cancelNativeInput(view: View) {
-        (view as? NativeMaterialButtonView)?.cancelInput()
+        (view as? MaterialActionButton)?.cancelInput()
         if (view is ViewGroup) for (index in 0 until view.childCount) cancelNativeInput(view.getChildAt(index))
     }
 

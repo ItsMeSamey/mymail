@@ -9,7 +9,7 @@ import android.content.DialogInterface.OnClickListener;
 import android.os.Bundle;
 
 import androidx.fragment.app.DialogFragment;
-import smallthingz.ui.components.NativeDialogEdge;
+import app.smallthings.email.core.ui.dialog.NativeSheetEdge;
 import app.smallthings.email.legacy.logging.Log;
 
 public class ConfirmationDialogFragment extends DialogFragment implements OnClickListener,
@@ -57,16 +57,16 @@ public class ConfirmationDialogFragment extends DialogFragment implements OnClic
     }
 
 
-    public void setEntryEdge(NativeDialogEdge edge) {
+    public void setEntryEdge(NativeSheetEdge edge) {
         requireArguments().putString(ARG_ENTRY_EDGE, edge.name());
     }
 
-    private NativeDialogEdge entryEdge() {
+    private NativeSheetEdge entryEdge() {
         String value = requireArguments().getString(ARG_ENTRY_EDGE);
         if (value != null) {
-            try { return NativeDialogEdge.valueOf(value); } catch (IllegalArgumentException ignored) { }
+            try { return NativeSheetEdge.valueOf(value); } catch (IllegalArgumentException ignored) { }
         }
-        return NativeDialogEdge.BOTTOM;
+        return NativeSheetEdge.BOTTOM;
     }
 
     public interface ConfirmationDialogFragmentListener {
@@ -95,7 +95,7 @@ public class ConfirmationDialogFragment extends DialogFragment implements OnClic
         viewDestroyed = false;
         decisionDelivered = false;
         nativeSheet = NativeLegacyDialogSheet.confirmation(
-                requireActivity().getWindow().getDecorView(), title, message, confirmText, cancelText, args.getBoolean(ARG_DESTRUCTIVE),
+                requireActivity(), title, message, confirmText, cancelText, args.getBoolean(ARG_DESTRUCTIVE),
                 which -> {
                     Dialog dialog = nativeSheet.getDialog();
                     onClick(dialog, which);

@@ -26,12 +26,10 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowChoreographer
-import org.robolectric.util.ReflectionHelpers
-import smallthingz.ui.common.DropdownContent
-import smallthingz.ui.components.NativeDropdown
+import org.smallthingz.ui.NativeChoiceField
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28])
+@Config(sdk = [28], application = android.app.Application::class)
 @LooperMode(LooperMode.Mode.PAUSED)
 class NativeComposerSenderTest {
     @Test
@@ -70,14 +68,14 @@ class NativeComposerSenderTest {
             ShadowChoreographer.setPaused(true)
             ShadowChoreographer.setFrameDelay(frame)
             control.bind(account, first)
-            val anchor = host.descendants.filterIsInstance<NativeDropdown<*>>().single()
+            val anchor = host.descendants.filterIsInstance<NativeChoiceField>().single().inputTarget
             awaitFrame { anchor.isShown && anchor.width > 0 && !anchor.isLayoutRequested }
             assertThat(value.text.toString()).isEqualTo(email)
             val window = activity.findViewById<FrameLayout>(android.R.id.content)
-            fun open(): Pair<ViewGroup, List<NativeDropdown<*>>> {
+            fun open(): Pair<ViewGroup, List<View>> {
                 assertThat(anchor.performClick()).isTrue()
                 val pane = window.getChildAt(window.childCount - 1) as ViewGroup
-                val rows = pane.descendants.filterIsInstance<NativeDropdown<*>>().toList()
+                val rows = pane.descendants.filter { it.contentDescription?.toString() in setOf(email, different.email) }.toList()
                 return pane to rows
             }
             val (pane, rows) = open()
@@ -102,10 +100,7 @@ class NativeComposerSenderTest {
             awaitFrame { pane.parent == null }
             val reopened = open().second
             assertThat(reopened.single { it.isSelected }.createAccessibilityNodeInfo().contentDescription.toString()).isEqualTo(email)
-            // The wheel can omit offscreen rows when the selected sender is at its end.
-            val bound = ReflectionHelpers.getField<DropdownContent<*>>(anchor, "content")
-            assertThat(bound.options.size).isEqualTo(3)
-            assertThat(bound.options.indexOf(bound.selected)).isEqualTo(2)
+            assertThat(reopened.indexOfFirst { it.isSelected }).isEqualTo(2)
         } finally {
             control.close()
             ShadowChoreographer.setFrameDelay(oldDelay)

@@ -6,9 +6,9 @@ import android.widget.FrameLayout
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import smallthingz.ui.common.DropdownContent
-import smallthingz.ui.components.NativeSettingsRow
+import app.smallthings.email.core.ui.theme.api.ReverbChoiceContent
+import org.smallthingz.ui.SettingsActionRow
+import androidx.appcompat.R as AppCompatR
 
 internal class NativeServerChoiceField<T>(
     context: Context,
@@ -20,12 +20,11 @@ internal class NativeServerChoiceField<T>(
     private val display: (T) -> String,
     private val onChanged: (T) -> Unit,
 ) : FrameLayout(context), AutoCloseable {
-    private var ui = context.reverbUiEnvironment()
     private var closed = false
     private var requestedEnabled = true
     private var requestedVisible = true
-    private val readOnly = NativeSettingsRow(context, ui.colors.settingsControls)
-    private val dropdown = dropdowns.field(context, DropdownContent(label, selected(), emptyList(), display), { rootView }) { value ->
+    private val readOnly = SettingsActionRow(context, AppCompatR.attr.isLightTheme)
+    private val dropdown = dropdowns.field(context, ReverbChoiceContent(label, selected(), emptyList(), display), { rootView }) { value ->
         if (!closed && requestedEnabled && requestedVisible && isAttachedToWindow && isShown && hasWindowFocus() &&
             lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && value in options() && value != selected()
         ) onChanged(value)
@@ -41,18 +40,17 @@ internal class NativeServerChoiceField<T>(
         if (closed) return
         requestedEnabled = enabled
         requestedVisible = visible
-        ui = context.reverbUiEnvironment()
         val choices = options().distinct()
         val value = selected()
         val editable = enabled && visible && choices.isNotEmpty() && (choices.size != 1 || choices.single() != value)
         isEnabled = enabled
         visibility = if (visible && choices.isNotEmpty()) VISIBLE else GONE
-        dropdown.bind(DropdownContent(label, value, if (editable) choices else emptyList(), display))
+        dropdown.bind(ReverbChoiceContent(label, value, if (editable) choices else emptyList(), display))
         dropdown.view.visibility = if (editable) VISIBLE else GONE
         readOnly.visibility = if (editable) GONE else VISIBLE
-        readOnly.applyPalette(ui.colors.settingsControls)
+        readOnly.refreshMaterial()
         readOnly.isEnabled = enabled
-        if (!editable) readOnly.bind(label, detail = display(value))
+        if (!editable) readOnly.bind(label, display(value), null)
     }
 
     fun refreshAppearance() = bind(requestedEnabled, requestedVisible)

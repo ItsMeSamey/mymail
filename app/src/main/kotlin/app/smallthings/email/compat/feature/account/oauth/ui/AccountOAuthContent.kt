@@ -18,6 +18,7 @@ import smallthingz.ui.components.NativeButtonTouchTarget
 import app.smallthings.email.core.ui.theme.api.mailCircularProgress
 import app.smallthings.email.core.ui.theme.api.nativeProgressInk
 import smallthingz.ui.components.NativeMaterialButtonStyle
+import org.smallthingz.ui.MaterialActionButton
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.text.NativeTypographyRole
 import smallthingz.ui.text.TextStyle
@@ -90,7 +91,6 @@ internal class NativeOAuthContent(
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 })
             }
-        private val genericTarget = NativeButtonTouchTarget(generic)
         private val googleTarget = NativeButtonTouchTarget(google)
 
         init {
@@ -98,9 +98,9 @@ internal class NativeOAuthContent(
             loading.addRow(loadingLabel)
             error.addRow(errorTitle)
             error.addRow(errorMessage)
-            error.addRow(NativeButtonTouchTarget(retry), fullWidth = false)
+            error.addRow(retry, fullWidth = false)
             signIn.addRow(description)
-            signIn.addRow(genericTarget, fullWidth = false)
+            signIn.addRow(generic, fullWidth = false)
             signIn.addRow(googleTarget, fullWidth = false)
             addView(loading, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             addView(error, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -111,7 +111,7 @@ internal class NativeOAuthContent(
             loading.visibility = if (value.isLoading) VISIBLE else GONE
             error.visibility = if (!value.isLoading && value.error != null) VISIBLE else GONE
             signIn.visibility = if (!value.isLoading && value.error == null) VISIBLE else GONE
-            genericTarget.visibility = if (value.isGoogleSignIn) GONE else VISIBLE
+            generic.visibility = if (value.isGoogleSignIn) GONE else VISIBLE
             googleTarget.visibility = if (value.isGoogleSignIn) VISIBLE else GONE
             progress.setPresentationActive(value.isLoading)
             progress.setColor(context.nativeProgressInk())
@@ -121,9 +121,8 @@ internal class NativeOAuthContent(
             errorTitle.setText(context.getString(R.string.account_oauth_loading_error))
             errorMessage.bindText(value.error?.toResourceString(resources).orEmpty())
             description.bindText(context.getString(R.string.account_oauth_sign_in_description))
-            for (button in listOf(retry, generic)) button.bindTypography(ui.textDensity, ui.fontResolver)
-            retry.bind(context.getString(R.string.account_oauth_retry_button), enabled, ui.colors.buttonPalette)
-            generic.bind(context.getString(R.string.account_oauth_sign_in_button), enabled, ui.colors.buttonPalette)
+            retry.bind(context.getString(R.string.account_oauth_retry_button), enabled, ui.darkTheme)
+            generic.bind(context.getString(R.string.account_oauth_sign_in_button), enabled, ui.darkTheme)
             google.bindTypography(googleStyle, ui.textDensity, ui.fontResolver)
             val fill = if (ui.darkTheme) Color.rgb(66, 133, 244) else Color.WHITE
             val ink = if (ui.darkTheme) Color.WHITE else 0x87000000.toInt()
@@ -140,8 +139,7 @@ internal class NativeOAuthContent(
         }
     }
 
-    private fun action(onClick: () -> Unit) = NativeMaterialButtonView(
-        context, ui.appearance.buttons.filled, ui.textDensity, ui.fontResolver, onClick = onClick)
+    private fun action(onClick: () -> Unit) = MaterialActionButton(context, MaterialActionButton.Role.FILLED, onClick)
 
     private fun paragraph(role: MailParagraphRole) = MailParagraph(context, role, paragraphColors.onSurface)
 

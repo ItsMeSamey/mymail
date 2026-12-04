@@ -3,7 +3,7 @@ package app.smallthings.email.legacy.ui.compose
 import android.app.Dialog
 import android.content.DialogInterface
 import android.os.Bundle
-import smallthingz.ui.components.NativeDialogEdge
+import app.smallthings.email.core.ui.dialog.NativeSheetEdge
 import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.FragmentManager
 import app.smallthings.email.legacy.fragment.NativeLegacyDialogSheet
@@ -29,8 +29,8 @@ class ComposerDraftDialog : DialogFragment() {
             R.string.dialog_confirm_delete_confirm_button, R.string.dialog_confirm_delete_cancel_button,
             Decision.DISCARD);
 
-        internal fun entryEdge(navigateUp: Boolean): NativeDialogEdge =
-            if (this == CONFIRM_DISCARD || navigateUp) NativeDialogEdge.TOP else NativeDialogEdge.BOTTOM
+        internal fun entryEdge(navigateUp: Boolean): NativeSheetEdge =
+            if (this == CONFIRM_DISCARD || navigateUp) NativeSheetEdge.TOP else NativeSheetEdge.BOTTOM
 
         internal fun message(draftId: Long?): Int =
             if (this == SAVE_OR_DISCARD && draftId != null) R.string.save_or_discard_draft_message_changes else message
@@ -55,7 +55,7 @@ class ComposerDraftDialog : DialogFragment() {
         val kind = Kind.valueOf(requireNotNull(args.getString(KIND)))
         val draftId = if (args.containsKey(DRAFT)) args.getLong(DRAFT) else null
         val owner = NativeLegacyDialogSheet.confirmation(
-            requireActivity().window.decorView, getString(kind.title), getString(kind.message(draftId)),
+            requireActivity(), getString(kind.title), getString(kind.message(draftId)),
             getString(kind.confirm),
             getString(kind.secondary), if (kind == Kind.SAVE_OR_DISCARD) DialogInterface.BUTTON_NEGATIVE
                 else DialogInterface.BUTTON_POSITIVE,

@@ -46,7 +46,7 @@ public class AttachmentDownloadDialogFragment extends DialogFragment {
         viewDestroyed = false;
         cancelDelivered = false;
         final NativeLegacyDialogSheet sheet = NativeLegacyDialogSheet.progress(
-                requireActivity().getWindow().getDecorView(), message,
+                requireActivity(), message,
                 sizeUnit.valueInSizeUnit(size), sizeUnit.shortName,
                 () -> {
                     Dialog dialog = nativeSheet.getDialog();

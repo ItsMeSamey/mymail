@@ -12,8 +12,8 @@ import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.legacy.ui.identity.IdentityFormatter
 import java.util.function.BiConsumer
 import java.util.function.BooleanSupplier
-import smallthingz.ui.common.DropdownContent
-import smallthingz.ui.common.DropdownField
+import app.smallthings.email.core.ui.theme.api.ReverbChoiceContent
+import app.smallthings.email.core.ui.theme.api.ReverbChoiceField
 
 /** Adapts live account/identity choices to the library's explicit-activation dropdown. */
 class NativeComposerIdentityDropdown(
@@ -28,7 +28,7 @@ class NativeComposerIdentityDropdown(
     private data class Sender(val accountId: AccountId, val identity: Identity, val draftSnapshot: Boolean = false)
 
     private val group = ReverbDropdownOwner(host) { canSelect.asBoolean }
-    private var field: DropdownField<Sender>? = null
+    private var field: ReverbChoiceField<Sender>? = null
     private var current: Sender? = null
 
     fun bind(account: LegacyAccount, identity: Identity, draftSnapshot: Boolean = false) =
@@ -50,7 +50,7 @@ class NativeComposerIdentityDropdown(
         } else {
             selected
         }
-        val content = DropdownContent(
+        val content = ReverbChoiceContent(
             staticLabel.text.toString(), selectedOption, choices,
             optionLabel = { sender -> formatter.getDisplayName(sender.identity).ifEmpty { missingAddress } },
         )

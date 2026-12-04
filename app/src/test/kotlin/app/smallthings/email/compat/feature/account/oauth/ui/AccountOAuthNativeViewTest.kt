@@ -20,7 +20,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
-import smallthingz.ui.components.NativeMaterialButtonView
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -147,8 +146,11 @@ class AccountOAuthNativeViewTest {
         fun complete() = emitEffect(AccountOAuthContract.Effect.NavigateBack(attemptId))
     }
 
-    private fun View.buttons(): List<NativeMaterialButtonView> = buildList {
-        if (this@buttons is NativeMaterialButtonView) add(this@buttons)
+    private fun View.buttons(): List<View> = buildList {
+        if (isClickable && importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_YES) {
+            add(this@buttons)
+            return@buildList
+        }
         if (this@buttons is ViewGroup) {
             for (index in 0 until this@buttons.childCount) addAll(this@buttons.getChildAt(index).buttons())
         }

@@ -12,8 +12,8 @@ import app.smallthings.email.legacy.ui.settings.SettingsRowAppearance
 import app.smallthings.email.android.R
 import org.smallthingz.ui.SettingsActionRow
 import androidx.appcompat.R as AppCompatR
-import smallthingz.ui.common.DropdownContent
-import smallthingz.ui.common.DropdownField
+import app.smallthings.email.core.ui.theme.api.ReverbChoiceContent
+import app.smallthings.email.core.ui.theme.api.ReverbChoiceField
 import smallthingz.ui.components.*
 import android.widget.TextView
 import android.widget.ImageView
@@ -196,8 +196,8 @@ internal class ReverbPreferenceContent(
     private var toggleSummary: TextView? = null
     private var toggleIcon: ImageView? = null
     private var dropdownOwner: ReverbDropdownOwner? = null
-    private var dropdown: DropdownField<PreferenceChoice>? = null
-    private var dropdownContent: DropdownContent<PreferenceChoice>? = null
+    private var dropdown: ReverbChoiceField<PreferenceChoice>? = null
+    private var dropdownContent: ReverbChoiceContent<PreferenceChoice>? = null
 
     init { filterTouchesWhenObscured = true; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
 
@@ -222,7 +222,7 @@ internal class ReverbPreferenceContent(
         val rebuild = changedOwner || currentKind != kind || !mounted
         val portable = kind == "action" || kind == "read_only"
         val changedAppearance = !portable && (forceAppearance || mounted) && appearance.refresh(checkColors = true)
-        if (changedAppearance) nextOwner?.bindTheme(ui)
+        if (changedAppearance) nextOwner?.bindTheme()
         if (rebuild) {
             if (mounted) retire()
             currentKind = kind
@@ -363,7 +363,7 @@ internal class ReverbPreferenceContent(
         if (selected is ListPreference && !actionOnly) {
             dropdown?.apply {
                 if (rebindDropdown) bind(checkNotNull(dropdownContent))
-                view.isEnabled = selected.isEnabled && selected.isSelectable
+                enabled = selected.isEnabled && selected.isSelectable
             }
         }
     }
@@ -390,7 +390,7 @@ internal class ReverbPreferenceContent(
 
     private data class PreferenceChoice(val id: String?, val label: String, val version: Any?)
 
-    private fun ListPreference.dropdownContent(): DropdownContent<PreferenceChoice>? {
+    private fun ListPreference.dropdownContent(): ReverbChoiceContent<PreferenceChoice>? {
         val preference = this as? ReverbDropdownPreference
         val version = preference?.boundChoiceVersion
         if (preference?.onBoundChoice != null && version == null) return null
@@ -405,7 +405,7 @@ internal class ReverbPreferenceContent(
             summary?.toString()?.takeIf(String::isNotBlank) ?: context.getString(androidx.preference.R.string.not_set),
             version,
         )
-        return DropdownContent(title?.toString().orEmpty(), selected, options, PreferenceChoice::label)
+        return ReverbChoiceContent(title?.toString().orEmpty(), selected, options, PreferenceChoice::label)
     }
 
     override fun onAttachedToWindow() {

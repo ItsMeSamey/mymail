@@ -139,7 +139,6 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import org.smallthingz.ui.NativeChoiceField
 import app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
-import smallthingz.ui.components.NativeDropdown
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeExpansionView
 import org.smallthingz.ui.SettingsActionRow
@@ -413,7 +412,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         }) { preference.isVisible && preference.isEnabled && index() >= 0 && !list.hasPendingAdapterUpdates() }
         fun holder() = list.findViewHolderForAdapterPosition(index()) as? PreferenceViewHolder
         fun trigger() = holder()?.let { fieldRoot(it, preference) }?.descendants
-            ?.mapNotNull { if (it is NativeChoiceField) it.getChildAt(0) else it as? NativeDropdown<*> }?.singleOrNull()
+            ?.mapNotNull { (it as? NativeChoiceField)?.inputTarget }?.singleOrNull()
         val window = activity.window.decorView as ViewGroup
         requireNotNull(controller).windowFocusChanged(true)
         layout.scrollToPositionWithOffset(index(), list.height / 3)
@@ -459,7 +458,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         }
         val opacity = window.context.reverbUiEnvironment().appearance.anchoredDropdown.scrimOpacity
         await("Account dropdown did not expose the saved '$savedLabel' at its anchor", details = {
-            val rows = picker.descendants.filter { it is NativeDropdown<*> || it.createAccessibilityNodeInfo().className == "android.widget.Button" }.joinToString {
+            val rows = picker.descendants.filter { it.createAccessibilityNodeInfo().className == "android.widget.Button" }.joinToString {
                 "${it.choiceLabel()} selected=${it.isSelected} bounds=${it.screenBounds()}"
             }
             "anchor=$anchor, scrim=${scrim.alpha}/$opacity, rows=[$rows]"
@@ -493,7 +492,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
     }
 
     private data class PictureWheel(val pane: ViewGroup, val picker: ViewGroup, val anchor: Rect) {
-        fun rowAtAnchor() = picker.descendants.filter { it is NativeDropdown<*> || it.createAccessibilityNodeInfo().className == "android.widget.Button" }.singleOrNull {
+        fun rowAtAnchor() = picker.descendants.filter { it.createAccessibilityNodeInfo().className == "android.widget.Button" }.singleOrNull {
             it.isVisibleInWindow() && it.isEnabled && it.isFocusable &&
                 it.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_YES &&
                 it.windowToken === pane.windowToken && it.screenBounds() == anchor
@@ -1942,7 +1941,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
                     heights += occupied
                     if (phase == "open" || phase == "reopen" || phase == "reverse") {
                         assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, body.importantForAccessibility)
-                        val hiddenField = body.descendants.filterIsInstance<NativeDropdown<*>>().last()
+                        val hiddenField = body.descendants.filterIsInstance<NativeChoiceField>().map { it.inputTarget }.last()
                         hiddenField.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null)
                         assertFalse(hiddenField.performClick())
                         assertFalse(hiddenField.requestFocus())
@@ -1967,7 +1966,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         val body = requireNotNull(reveal.content?.view)
         assertEquals(body.height, reveal.height)
         assertEquals(1f, body.alpha, 0f)
-        val controls = (body as ViewGroup).descendants.filterIsInstance<NativeDropdown<*>>().toList()
+        val controls = (body as ViewGroup).descendants.filterIsInstance<NativeChoiceField>().map { it.inputTarget }.toList()
         assertEquals(2, controls.size)
         pressFolderDisclosureEnter(action)
         assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, body.importantForAccessibility)

@@ -122,8 +122,7 @@ import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import org.robolectric.annotation.SQLiteMode
-import smallthingz.ui.common.DropdownContent
-import smallthingz.ui.components.NativeDropdown
+import org.smallthingz.ui.NativeChoiceField
 import smallthingz.ui.components.NativeLabeledTextField
 
 /** Exercise notification startup before each Activity fixture replaces the account owner. */
@@ -897,9 +896,9 @@ class MessageComposeIncompleteDraftTest : LegacyUiRobolectricTest() {
             val activity = reopened.get()
             assertEquals("Project notes", activity.findViewById<EditText>(R.id.subject).text.toString())
             val from = activity.findViewById<ViewGroup>(R.id.identity_dropdown)
-            val field = from.descendants.filterIsInstance<NativeDropdown<*>>().single()
-            val content = ReflectionHelpers.getField<DropdownContent<*>>(field, "content")
-            assertEquals(1, content.options.indexOf(content.selected))
+            val field = from.descendants.filterIsInstance<NativeChoiceField>().single()
+            val selectedIndex = ReflectionHelpers.getField<Int>(field, "selected")
+            assertEquals(1, selectedIndex)
         } finally {
             reopened.pause().stop().destroy()
         }
@@ -914,9 +913,9 @@ class MessageComposeIncompleteDraftTest : LegacyUiRobolectricTest() {
 
         fun selectedIndex(activity: MessageCompose): Int {
             val host = activity.findViewById<ViewGroup>(R.id.identity_dropdown)
-            val field = host.descendants.filterIsInstance<NativeDropdown<*>>().single()
-            val content = ReflectionHelpers.getField<DropdownContent<*>>(field, "content")
-            return content.options.indexOf(content.selected)
+            val field = host.descendants.filterIsInstance<NativeChoiceField>().single()
+            val selectedIndex = ReflectionHelpers.getField<Int>(field, "selected")
+            return selectedIndex
         }
 
         val first = start()

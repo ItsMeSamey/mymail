@@ -35,10 +35,9 @@ import app.smallthings.email.core.ui.theme.api.ReverbStartTopBarLayout
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import org.koin.core.context.GlobalContext.get
 import org.koin.core.parameter.parametersOf
-import smallthingz.ui.components.NativeMaterialButtonView
+import org.smallthingz.ui.MaterialActionButton
 import smallthingz.ui.components.NativeText
 import smallthingz.ui.components.NativeTextStyle
-import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeCircularProgress
 import smallthingz.ui.components.NativeToolbarBackground
 import smallthingz.ui.interaction.view.readCachedAnimatorDurationScale
@@ -289,7 +288,7 @@ private class ValidationAction(
     private val emphasized: Boolean,
     private val action: () -> Unit,
 ) : FrameLayout(context) {
-    private var button: NativeMaterialButtonView? = null
+    private var button: MaterialActionButton? = null
     init { bind() }
     override fun onAttachedToWindow() { super.onAttachedToWindow(); bind() }
     override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); bind() }
@@ -301,15 +300,14 @@ private class ValidationAction(
     }
     private fun bind() {
         val ui = context.reverbUiEnvironment()
-        val control = button ?: NativeMaterialButtonView(context,
-            if (emphasized) ui.appearance.buttons.filled else ui.appearance.buttons.neutralText,
-            ui.textDensity, ui.fontResolver, onClick = action).also {
+        val control = button ?: MaterialActionButton(context,
+            if (emphasized) MaterialActionButton.Role.FILLED else MaterialActionButton.Role.NEUTRAL_TEXT, action).also {
             button = it
-            addView(NativeButtonTouchTarget(it), LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT,
+            addView(it, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER))
         }
-        control.bindTypography(ui.textDensity, ui.fontResolver)
-        control.bind(label, true, ui.colors.buttonPalette)
+
+        control.bind(label, true, ui.darkTheme)
     }
 }
 

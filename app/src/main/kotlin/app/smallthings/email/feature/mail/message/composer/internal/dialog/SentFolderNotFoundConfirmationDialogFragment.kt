@@ -19,7 +19,7 @@ internal class SentFolderNotFoundConfirmationDialogFragment : DialogFragment() {
             "The $ACCOUNT_UUID_ARG argument is missing from the arguments bundle."
         }
         return SentFolderNotFoundConfirmationDialog(
-            anchor = requireActivity().window.decorView,
+            activity = requireActivity(),
             onAssignSentFolderClick = { complete(RESULT_CODE_ASSIGN_SENT_FOLDER_REQUEST_KEY, accountUuid) },
             onSendAndDeleteClick = { complete(RESULT_CODE_SEND_AND_DELETE_REQUEST_KEY, accountUuid) },
             onDismiss = ::dismiss,

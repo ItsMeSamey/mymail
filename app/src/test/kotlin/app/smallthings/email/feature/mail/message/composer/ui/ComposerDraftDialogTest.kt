@@ -13,8 +13,8 @@ import org.junit.Test
 class ComposerDraftDialogTest {
     @Test
     fun toolbarOriginsUseTopAndSystemBackKeepsBottom() {
-        val top = smallthingz.ui.components.NativeDialogEdge.TOP
-        val bottom = smallthingz.ui.components.NativeDialogEdge.BOTTOM
+        val top = app.smallthings.email.core.ui.dialog.NativeSheetEdge.TOP
+        val bottom = app.smallthings.email.core.ui.dialog.NativeSheetEdge.BOTTOM
         Kind.values().forEach { assertEquals(top, it.entryEdge(true)) }
         assertEquals(top, Kind.CONFIRM_DISCARD.entryEdge(false))
         assertEquals(bottom, Kind.SAVE_OR_DISCARD.entryEdge(false))

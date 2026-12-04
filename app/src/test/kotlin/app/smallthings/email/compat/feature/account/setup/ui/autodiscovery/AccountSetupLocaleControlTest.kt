@@ -29,7 +29,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 import smallthingz.ui.components.NativeLabeledTextField
-import smallthingz.ui.components.NativeMaterialButtonView
+import org.smallthingz.ui.MaterialActionButton
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], qualifiers = "ar-w411dp-h891dp-mdpi")
@@ -68,7 +68,7 @@ class AccountSetupLocaleControlTest {
             val email = editor(View.AUTOFILL_HINT_EMAIL_ADDRESS)
             val password = editor(View.AUTOFILL_HINT_PASSWORD)
             val field = root.descendants.filterIsInstance<NativeLabeledTextField>().single { it.editor === password }
-            val toggle = field.descendants.filterIsInstance<NativeMaterialButtonView>().single { it.isShown }
+            val toggle = field.descendants.filterIsInstance<MaterialActionButton>().single { it.isShown }
             assertEquals(expected[0], email.createAccessibilityNodeInfo().hintText.toString())
             assertEquals(expected[1], password.createAccessibilityNodeInfo().hintText.toString())
             assertEquals(expected[2], caption(toggle))
@@ -78,8 +78,8 @@ class AccountSetupLocaleControlTest {
             assertTrue(toggle.performClick())
             assertTrue(password.transformationMethod is PasswordTransformationMethod)
             assertEquals(expected[2], caption(toggle))
-            val next = root.descendants.filterIsInstance<NativeMaterialButtonView>()
-                .single { it.isShown && it.label.getText().toString() == "التالي" }
+            val next = root.descendants.filterIsInstance<MaterialActionButton>()
+                .single { it.isShown && it.label.toString() == "التالي" }
             assertEquals("التالي", caption(next))
             assertTrue(next.performClick())
             assertEquals(Event.OnNextClicked, model.events.last())
@@ -87,8 +87,8 @@ class AccountSetupLocaleControlTest {
             settle()
             layoutScreen(root)
             assertTrue(!next.isShown)
-            val retry = root.descendants.filterIsInstance<NativeMaterialButtonView>()
-                .single { it.isShown && it.label.getText().toString() in listOf("إعادة المحاولة", "Retry") }
+            val retry = root.descendants.filterIsInstance<MaterialActionButton>()
+                .single { it.isShown && it.label.toString() in listOf("إعادة المحاولة", "Retry") }
             assertEquals(expected[4], caption(retry))
             assertTrue(retry.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null))
             assertEquals(Event.OnRetryClicked, model.events.last())
@@ -100,10 +100,10 @@ class AccountSetupLocaleControlTest {
         }
     }
 
-    private fun caption(button: NativeMaterialButtonView): String {
+    private fun caption(button: MaterialActionButton): String {
         assertTrue(button.isAttachedToWindow && button.isShown && button.isEnabled)
         assertEquals("Setup controls require a visible Android window", View.VISIBLE, button.windowVisibility)
-        val painted = button.label.getText().toString()
+        val painted = button.label.toString()
         // The labelled field and its trailing slot are accessibility-NO wrappers.
         // Android's accessible parent registers the merged button rather than its painted child.
         button.requestRectangleOnScreen(Rect(0, 0, button.width, button.height), true)

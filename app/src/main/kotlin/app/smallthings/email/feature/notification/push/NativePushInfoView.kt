@@ -11,9 +11,8 @@ import app.smallthings.email.core.ui.nativeui.MailParagraphRole
 import app.smallthings.email.core.ui.nativeui.mailParagraphColors
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.android.R
-import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeGroupLayout
-import smallthingz.ui.components.NativeMaterialButtonView
+import org.smallthingz.ui.MaterialActionButton
 
 /** Retained native presentation; the fragment owns the notification and push actions. */
 class NativePushInfoView @JvmOverloads constructor(
@@ -28,19 +27,17 @@ class NativePushInfoView @JvmOverloads constructor(
     private val backdrop = appearance.backdrops.attachPage(this, ui.colors)
     private val groups = mutableListOf<NativeGroupLayout>()
     private val sections = mutableListOf<LinearLayout>()
-    private val targets = mutableListOf<NativeButtonTouchTarget>()
+    private val targets = mutableListOf<MaterialActionButton>()
     private var appName = ""
     private var disableEnabled = true
     private var retired = false
     private val notificationText = paragraph().apply { id = R.id.notificationText }
     private val disableText = paragraph().apply { id = R.id.disablePushText }
-    private val configure = NativeMaterialButtonView(
-        context, appearance.buttons.filled, ui.textDensity, ui.fontResolver,
-        onClick = { if (!retired) onConfigureNotification?.invoke() },
+    private val configure = MaterialActionButton(
+        context, MaterialActionButton.Role.FILLED, { if (!retired) onConfigureNotification?.invoke() },
     ).apply { id = R.id.configureNotificationButton }
-    private val disable = NativeMaterialButtonView(
-        context, appearance.buttons.neutralText, ui.textDensity, ui.fontResolver,
-        onClick = { if (!retired && disableEnabled) onDisablePush?.invoke() },
+    private val disable = MaterialActionButton(
+        context, MaterialActionButton.Role.NEUTRAL_TEXT, { if (!retired && disableEnabled) onDisablePush?.invoke() },
     ).apply { id = R.id.disablePushButton }
     private val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
 
@@ -62,8 +59,8 @@ class NativePushInfoView @JvmOverloads constructor(
             context.getString(R.string.push_info_configure_notification_text),
         ))
         disableText.setPlainText(context.getString(R.string.push_info_disable_push_text))
-        configure.bind(context.getString(R.string.push_info_configure_notification_action), true, ui.colors.buttonPalette)
-        disable.bind(context.getString(R.string.push_info_disable_push_action), disableEnabled, ui.colors.buttonPalette)
+        configure.bind(context.getString(R.string.push_info_configure_notification_action), true, ui.darkTheme)
+        disable.bind(context.getString(R.string.push_info_disable_push_action), disableEnabled, ui.darkTheme)
     }
 
     fun rebindAppearance() {
@@ -85,7 +82,7 @@ class NativePushInfoView @JvmOverloads constructor(
         listOf(notificationText, disableText).forEach {
             it.animateTextColor(textInk)
         }
-        listOf(configure, disable).forEach { it.bindTypography(ui.textDensity, ui.fontResolver) }
+
         render(appName, disableEnabled)
     }
 
@@ -110,13 +107,12 @@ class NativePushInfoView @JvmOverloads constructor(
 
     private fun paragraph() = MailParagraph(context, MailParagraphRole.BODY_LARGE, textInk)
 
-    private fun addSection(text: MailParagraph, button: NativeMaterialButtonView) {
-        val target = NativeButtonTouchTarget(button)
-        targets += target
+    private fun addSection(text: MailParagraph, button: MaterialActionButton) {
+        targets += button
         val body = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             addView(text, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-            addView(target, LinearLayout.LayoutParams(
+            addView(button, LinearLayout.LayoutParams(
                 LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT,
             ).apply { gravity = Gravity.END })
         }

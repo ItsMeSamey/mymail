@@ -57,7 +57,7 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.SQLiteMode
 import org.robolectric.shadows.ShadowChoreographer
 import org.smallthingz.ui.SettingsSwitchMark
-import smallthingz.ui.components.NativeDropdown
+import org.smallthingz.ui.NativeChoiceField
 import smallthingz.ui.components.NativeSegmentedChoice
 import smallthingz.ui.components.NativeSegmentedControl
 import org.smallthingz.ui.SettingsActionRow
@@ -298,7 +298,7 @@ class NativeSettingsPreferencesTest {
 
         val content = descendants(bind(preference).itemView).toList()
 
-        assertEquals(1, content.filterIsInstance<NativeDropdown<*>>().size)
+        assertEquals(1, content.filterIsInstance<NativeChoiceField>().size)
         assertTrue(content.none { it is SettingsActionRow })
         assertEquals("LANDSCAPE", preference.value)
     }
@@ -315,7 +315,7 @@ class NativeSettingsPreferencesTest {
 
         val content = descendants(bind(preference).itemView).toList()
 
-        assertEquals(1, content.filterIsInstance<NativeDropdown<*>>().size)
+        assertEquals(1, content.filterIsInstance<NativeChoiceField>().size)
         assertFalse(preference.supportsReverbChoiceSheet())
         assertEquals("PREVIOUS", preference.value)
     }
@@ -331,7 +331,7 @@ class NativeSettingsPreferencesTest {
             onPreferenceChangeListener = Preference.OnPreferenceChangeListener { _, _ -> changes++; true }
         }
 
-        val dropdown = descendants(bind(preference).itemView).filterIsInstance<NativeDropdown<*>>().single()
+        val dropdown = descendants(bind(preference).itemView).filterIsInstance<NativeChoiceField>().single()
 
         assertTrue(dropdown.isShown)
         assertEquals("MISSING", preference.value)
@@ -348,14 +348,14 @@ class NativeSettingsPreferencesTest {
             isEnabled = true
         }
         val holder = bind(preference)
-        assertEquals(1, descendants(holder.itemView).filterIsInstance<NativeDropdown<*>>().count())
+        assertEquals(1, descendants(holder.itemView).filterIsInstance<NativeChoiceField>().count())
 
         preference.isEnabled = false
         preference.onBindViewHolder(holder)
         val row = descendants(holder.itemView).filterIsInstance<SettingsActionRow>().single()
         assertEquals("Deleted Items", row.detailView.text.toString())
         assertFalse(row.isEnabled)
-        assertTrue(descendants(holder.itemView).none { it is NativeDropdown<*> })
+        assertTrue(descendants(holder.itemView).none { it is NativeChoiceField })
         assertEquals("MANUAL|42", preference.value)
 
         // A newer account revision may change the ID before the next catalog arrives.
@@ -363,7 +363,7 @@ class NativeSettingsPreferencesTest {
         assertEquals(null, preference.summary)
         preference.setFolders(emptyList())
         preference.onBindViewHolder(holder)
-        assertEquals(1, descendants(holder.itemView).filterIsInstance<NativeDropdown<*>>().count())
+        assertEquals(1, descendants(holder.itemView).filterIsInstance<NativeChoiceField>().count())
         assertEquals("MANUAL|84", preference.value)
     }
 
@@ -516,13 +516,13 @@ class NativeSettingsPreferencesTest {
                 row.layoutParams = row.layoutParams.apply { width = (dp * row.resources.displayMetrics.density).toInt() }
                 await("row resized to ${dp}dp") { row.width == row.layoutParams.width && !row.isLayoutRequested }
             }
-            fun trigger() = descendants(row).filterIsInstance<NativeDropdown<*>>().single { it.isShown }
+            fun trigger() = descendants(row).filterIsInstance<NativeChoiceField>().single { it.isShown }.inputTarget
             fun bounds(view: View) = Rect(0, 0, view.width, view.height).also {
                 row.offsetDescendantRectToMyCoords(view, it)
             }
             val ui = row.context.reverbUiEnvironment()
             val inset = (ui.appearance.settingsSelectors.retentionSection.sideInsetDp * ui.textDensity.density).roundToInt()
-            fun options(): List<NativeDropdown<*>> {
+            fun options(): List<View> {
                 val field = trigger()
                 val safeFrame = Rect().also(field::getWindowVisibleDisplayFrame)
                 val windowTop = IntArray(2).also(window::getLocationOnScreen)[1]
@@ -532,14 +532,14 @@ class NativeSettingsPreferencesTest {
                 assertTrue("Theme fixture needs two rows above and one below the ${field.height}px anchor: $above/$below px",
                     above >= 2 * field.height && below >= field.height)
                 check(field.performClick())
-                fun visible() = descendants(window).filterIsInstance<NativeDropdown<*>>().filter {
+                fun visible() = descendants(window).filter {
                     it.isShown && it.isFocusable && it.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_YES &&
                         it.createAccessibilityNodeInfo().contentDescription?.toString() in setOf("Auto", "Light", "Dark")
                 }.toList()
                 await("three actionable options") { visible().size == 3 }
                 return visible()
             }
-            fun light(rows: List<NativeDropdown<*>>) = rows.single { it.createAccessibilityNodeInfo().contentDescription == "Light" }
+            fun light(rows: List<View>) = rows.single { it.createAccessibilityNodeInfo().contentDescription == "Light" }
 
             resize(224)
             val anchor = trigger()
@@ -695,7 +695,7 @@ class NativeSettingsPreferencesTest {
     private data class OpenAvatarMenu(
         val preference: AccountAvatarPreference,
         val holder: PreferenceViewHolder,
-        val iconOption: NativeDropdown<*>,
+        val iconOption: View,
         val edits: List<AvatarEditorTarget>,
     )
 
@@ -708,12 +708,12 @@ class NativeSettingsPreferencesTest {
         val holder = bind(pref)
         val row = holder.itemView
         resizePreferenceRow(row, 224)
-        val trigger = descendants(row).filterIsInstance<NativeDropdown<*>>().single { it.isShown }
+        val trigger = descendants(row).filterIsInstance<NativeChoiceField>().single { it.isShown }.inputTarget
         beforeOpen(trigger)
         assertTrue(trigger.isEnabled && trigger.performClick())
         val overlayHost = controller.get().findViewById<FrameLayout>(android.R.id.content)
         val iconLabel = row.context.getString(R.string.account_settings_avatar_mode_icon)
-        fun visibleIcon() = descendants(overlayHost).filterIsInstance<NativeDropdown<*>>().singleOrNull {
+        fun visibleIcon() = descendants(overlayHost).singleOrNull {
             it !== trigger && it.isShown && it.isFocusable && it.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_YES &&
                 it.createAccessibilityNodeInfo().contentDescription == iconLabel
         }
@@ -737,7 +737,7 @@ class NativeSettingsPreferencesTest {
         val holder = bind(preference)
         fun assertReadOnly() {
             val views = descendants(holder.itemView).toList()
-            assertTrue(views.none { it is NativeDropdown<*> })
+            assertTrue(views.none { it is NativeChoiceField })
             val row = views.filterIsInstance<SettingsActionRow>().single()
             assertFalse(row.isClickable)
             assertFalse(row.isFocusable)
@@ -776,7 +776,7 @@ class NativeSettingsPreferencesTest {
         val window = controller.get().findViewById<FrameLayout>(android.R.id.content)
         awaitDropdown { trigger.width > 0 && trigger.isShown }
         assertTrue(trigger.performClick())
-        fun stagedOption() = descendants(window).filterIsInstance<NativeDropdown<*>>().singleOrNull {
+        fun stagedOption() = descendants(window).singleOrNull {
             it.isShown && it.isFocusable && it.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_YES &&
                 it.createAccessibilityNodeInfo().contentDescription == "Two"
         }
@@ -787,7 +787,7 @@ class NativeSettingsPreferencesTest {
         preference.boundChoiceVersion = Any()
         preference.value = "two"
         assertTrue(checkNotNull(dropdownOwner).isExpanded)
-        assertTrue(descendants(trigger).filterIsInstance<ParagraphView>().any { it.getText().toString() == "One" })
+        assertTrue(descendants(trigger).filterIsInstance<android.widget.TextView>().any { it.text.toString() == "One" })
         assertTrue(option.performClick())
         awaitDropdown { !checkNotNull(dropdownOwner).isExpanded }
 
@@ -812,7 +812,7 @@ class NativeSettingsPreferencesTest {
         val window = controller.get().findViewById<FrameLayout>(android.R.id.content)
         awaitDropdown { trigger.width > 0 && trigger.isShown }
         assertTrue(trigger.performClick())
-        fun option() = descendants(window).filterIsInstance<NativeDropdown<*>>().singleOrNull {
+        fun option() = descendants(window).singleOrNull {
             it.isShown && it.isFocusable && it.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_YES &&
                 it.createAccessibilityNodeInfo().contentDescription == "Two"
         }
@@ -843,10 +843,10 @@ class NativeSettingsPreferencesTest {
         val window = controller.get().findViewById<FrameLayout>(android.R.id.content)
         val old = dropdownOf(a)
         val bTrigger = dropdownOf(b)
-        fun open(trigger: NativeDropdown<*>): NativeDropdown<*> {
+        fun open(trigger: View): View {
             awaitDropdown { trigger.width > 0 && trigger.isShown }
             check(trigger.performClick())
-            fun action() = descendants(window).filterIsInstance<NativeDropdown<*>>().singleOrNull {
+            fun action() = descendants(window).singleOrNull {
                 it.isShown && it.isFocusable && it.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_YES &&
                     it.createAccessibilityNodeInfo().contentDescription == "Two"
             }
@@ -954,7 +954,7 @@ class NativeSettingsPreferencesTest {
             holder.itemView.width == width && field.height > initialHeight && fillLightness() < initialLightness
         }
         assertSame(field, dropdownOf(holder))
-        assertTrue(descendants(field).filterIsInstance<ParagraphView>().any { it.getText().toString() == translated })
+        assertTrue(descendants(field).filterIsInstance<android.widget.TextView>().any { it.text.toString() == translated })
         assertEquals(Locale.FRANCE, field.resources.configuration.locales[0])
         assertEquals(1.25f, field.resources.configuration.fontScale, 0f)
 
@@ -1002,7 +1002,7 @@ class NativeSettingsPreferencesTest {
     }
 
     private fun dropdownOf(holder: PreferenceViewHolder) =
-        descendants(holder.itemView).filterIsInstance<NativeDropdown<*>>().single()
+        descendants(holder.itemView).filterIsInstance<NativeChoiceField>().single().inputTarget
 
     private fun awaitDropdown(ready: () -> Boolean) {
         repeat(90) {

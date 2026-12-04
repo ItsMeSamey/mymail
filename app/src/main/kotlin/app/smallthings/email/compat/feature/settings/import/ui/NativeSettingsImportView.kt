@@ -11,13 +11,12 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import app.smallthings.email.android.R
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import smallthingz.ui.components.NativeButtonTouchTarget
 import app.smallthings.email.core.ui.theme.api.mailCircularProgress
 import app.smallthings.email.core.ui.theme.api.nativeProgressInk
 import smallthingz.ui.components.NativeFeedbackTone
 import smallthingz.ui.components.NativeGroupEdges
 import smallthingz.ui.components.NativeGroupLayout
-import smallthingz.ui.components.NativeMaterialButtonView
+import org.smallthingz.ui.MaterialActionButton
 import org.smallthingz.ui.SettingsSwitchMark
 import smallthingz.ui.components.NativeSettingsRow
 import org.smallthingz.ui.SettingsToggleRow
@@ -45,11 +44,8 @@ internal class NativeSettingsImportView(
     private var retired = false
 
     private val pick = button(R.string.settings_import_pick_document_button, false, pickDocument)
-    private val apply: NativeMaterialButtonView = button(R.string.settings_import_button, true, importSelected)
+    private val apply: MaterialActionButton = button(R.string.settings_import_button, true, importSelected)
     private val finish = button(BaseR.string.okay_action, true, closeImport)
-    private val pickTarget = NativeButtonTouchTarget(pick)
-    private val applyTarget = NativeButtonTouchTarget(apply)
-    private val finishTarget = NativeButtonTouchTarget(finish)
     private val loading = progress().apply { id = R.id.settings_import_loading_progress_bar }
     private val importing = progress().apply { id = R.id.settings_import_import_progress_bar }
     private val status = paragraph("", MailParagraphRole.BODY_MEDIUM).apply {
@@ -80,7 +76,7 @@ internal class NativeSettingsImportView(
             orientation = VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(16), dp(12), dp(16), 0)
-            addView(pickTarget)
+            addView(pick)
             addView(loading, LayoutParams(dp(32), dp(32)))
         }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addView(list, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
@@ -91,8 +87,8 @@ internal class NativeSettingsImportView(
             addView(LinearLayout(context).apply {
                 gravity = Gravity.END or Gravity.CENTER_VERTICAL
                 addView(importing, LayoutParams(dp(32), dp(32)))
-                addView(applyTarget)
-                addView(finishTarget)
+                addView(apply)
+                addView(finish)
             }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
@@ -100,15 +96,15 @@ internal class NativeSettingsImportView(
     fun render(model: SettingsImportUiModel) {
         if (retired) return
         currentModel = model
-        pickTarget.isVisible = model.isPickDocumentButtonVisible
-        pick.bind(context.getString(R.string.settings_import_pick_document_button), model.isPickDocumentButtonEnabled, ui.colors.buttonPalette)
+        pick.isVisible = model.isPickDocumentButtonVisible
+        pick.bind(context.getString(R.string.settings_import_pick_document_button), model.isPickDocumentButtonEnabled, ui.darkTheme)
         loading.isVisible = model.isLoadingProgressVisible
         importing.isVisible = model.isImportProgressVisible
-        applyTarget.visibility = buttonVisibility(model.importButton)
-        apply.bind(context.getString(R.string.settings_import_button), model.importButton == ButtonState.ENABLED, ui.colors.buttonPalette)
-        finishTarget.visibility = buttonVisibility(model.closeButton)
+        apply.visibility = buttonVisibility(model.importButton)
+        apply.bind(context.getString(R.string.settings_import_button), model.importButton == ButtonState.ENABLED, ui.darkTheme)
+        finish.visibility = buttonVisibility(model.closeButton)
         finish.bind(context.getString(if (model.closeButtonLabel == CloseButtonLabel.OK) BaseR.string.okay_action
-            else R.string.settings_import_later_button), model.closeButton == ButtonState.ENABLED, ui.colors.buttonPalette)
+            else R.string.settings_import_later_button), model.closeButton == ButtonState.ENABLED, ui.darkTheme)
         val message = when (model.statusText) {
             StatusText.IMPORTING_PROGRESS -> R.string.settings_importing
             StatusText.IMPORT_SUCCESS -> R.string.settings_import_success_generic
@@ -146,7 +142,6 @@ internal class NativeSettingsImportView(
         ui.appearance.backdrops.bindPage(backdrop, ui.colors)
         loading.setColor(context.nativeProgressInk())
         importing.setColor(context.nativeProgressInk())
-        listOf(pick, apply, finish).forEach { it.bindTypography(ui.textDensity, ui.fontResolver) }
         currentModel?.let(::render)
     }
 
@@ -172,10 +167,10 @@ internal class NativeSettingsImportView(
         importing.setPresentationActive(false)
     }
 
-    private fun button(label: Int, filled: Boolean, action: () -> Unit): NativeMaterialButtonView = NativeMaterialButtonView(
-        context, if (filled) appearance.buttons.filled else appearance.buttons.neutralText,
-        ui.textDensity, ui.fontResolver, onClick = action,
-    ).apply { bind(context.getString(label), true, ui.colors.buttonPalette) }
+    private fun button(label: Int, filled: Boolean, action: () -> Unit): MaterialActionButton = MaterialActionButton(
+        context, if (filled) MaterialActionButton.Role.FILLED else MaterialActionButton.Role.NEUTRAL_TEXT,
+        action,
+    ).apply { bind(context.getString(label), true, ui.darkTheme) }
 
     private fun progress() = context.mailCircularProgress()
 

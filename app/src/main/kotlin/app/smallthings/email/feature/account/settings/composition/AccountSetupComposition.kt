@@ -29,8 +29,7 @@ import smallthingz.ui.components.NativeLabeledTextField
 import app.smallthings.email.core.ui.theme.api.NativeToolbarBackAction
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import smallthingz.ui.components.NativeButtonTouchTarget
-import smallthingz.ui.components.NativeMaterialButtonView
+import org.smallthingz.ui.MaterialActionButton
 import smallthingz.ui.text.view.ParagraphView
 
 class AccountSetupComposition : BaseActivity() {
@@ -42,7 +41,7 @@ class AccountSetupComposition : BaseActivity() {
     private lateinit var senderName: NativeLabeledTextField
     private lateinit var senderEmail: NativeLabeledTextField
     private lateinit var bccEmail: NativeLabeledTextField
-    private lateinit var saveButton: NativeMaterialButtonView
+    private lateinit var saveButton: MaterialActionButton
     private lateinit var ui: ReverbUiEnvironment
     private var bindAppearance: (() -> Unit)? = null
     private var binding = false
@@ -54,15 +53,14 @@ class AccountSetupComposition : BaseActivity() {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val backdrop = appearance.backdrops.attachPage(root, ui.colors)
         val backButton = NativeToolbarBackAction(this, getString(androidx.appcompat.R.string.abc_action_bar_up_description))
-        saveButton = NativeMaterialButtonView(this, appearance.buttons.neutralText,
-            ui.textDensity, ui.fontResolver, onClick = { viewModel.event(Event.SavePressed) })
+        saveButton = MaterialActionButton(this, MaterialActionButton.Role.NEUTRAL_TEXT, { viewModel.event(Event.SavePressed) })
         val title = ParagraphView(this, appearance.typography[appearance.toolbars.centeredTitleRole],
             ui.textDensity, ui.fontResolver, appearance.toolbars.contentColor(ui.colors)).apply {
             setText(getString(R.string.account_settings_composition_label))
             isAccessibilityHeading = true
         }
         val toolbar = ReverbStartTopBarLayout(this, ui.textDensity.density, backButton, title,
-            NativeButtonTouchTarget(saveButton), appearance.toolbars)
+            saveButton, appearance.toolbars)
         val toolbarBackdrop = ImmediateToolbarBackdrop(toolbar)
         root.addView(toolbar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val section = appearance.settingsSelectors.recordingSection
@@ -100,7 +98,6 @@ class AccountSetupComposition : BaseActivity() {
             title.setTypography(appearance.typography[appearance.toolbars.centeredTitleRole], ui.textDensity, ui.fontResolver)
             title.setTextColor(appearance.toolbars.contentColor(ui.colors))
             backButton.bind() { viewModel.event(Event.BackPressed) }
-            saveButton.bindTypography(ui.textDensity, ui.fontResolver)
             bindSaveAction(viewModel.state.value.isSenderEmailValid)
             signature.bindAppearance()
         }
@@ -172,7 +169,7 @@ class AccountSetupComposition : BaseActivity() {
     }
 
     private fun bindSaveAction(enabled: Boolean) {
-        saveButton.bind(getString(R.string.edit_identity_save), enabled, ui.colors.buttonPalette)
+        saveButton.bind(getString(R.string.edit_identity_save), enabled, ui.darkTheme)
     }
 
     private fun bindSenderError(state: AccountSetupCompositionContract.State) {

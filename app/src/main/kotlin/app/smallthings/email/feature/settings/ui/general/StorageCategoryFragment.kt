@@ -349,7 +349,7 @@ class StorageCategoryFragment : PreferenceFragmentCompat() {
 
     private fun showSheet(title: String, detail: String, confirm: String?, destructive: Boolean, action: () -> Unit) {
         if (sheet != null || !isResumed) return
-        val modal = NativeLegacyDialogSheet.confirmation(requireView(), title, detail, confirm,
+        val modal = NativeLegacyDialogSheet.confirmation(requireActivity(), title, detail, confirm,
             getString(if (confirm == null) android.R.string.ok else android.R.string.cancel), destructive,
             { button ->
                 closeSheet()

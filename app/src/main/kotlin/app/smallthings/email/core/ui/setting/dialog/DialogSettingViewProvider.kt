@@ -37,7 +37,7 @@ import smallthingz.ui.components.NativeChoiceSemantics
 import smallthingz.ui.components.NativeTextRole
 import smallthingz.ui.components.NativeGroupLayout
 import org.smallthingz.ui.SettingsToggleRow
-import smallthingz.ui.common.DropdownContent
+import app.smallthings.email.core.ui.theme.api.ReverbChoiceContent
 import smallthingz.ui.text.view.ParagraphView
 import smallthingz.ui.text.NativeTypographyRole
 import app.smallthings.email.core.ui.setting.component.settingDp
@@ -173,7 +173,7 @@ private class NativeSettingScreen(
         this.onChange = onChange
         this.onBack = onBack
         ui = context.reverbUiEnvironment()
-        dropdowns.bindTheme(ui)
+        dropdowns.bindTheme()
         ui.appearance.backdrops.bindPage(backdrop, ui.colors)
         toolbarBackground.bind(ui.appearance.toolbars, ui.colors)
         toolbar.bindStartStyle(ui.textDensity.density, ui.appearance.toolbars)
@@ -667,9 +667,9 @@ private class NativeSettingScreen(
     }
 
     private fun selectContent(initial: SettingValue.Select): BoundContent {
-        fun content(setting: SettingValue.Select): DropdownContent<String> {
+        fun content(setting: SettingValue.Select): ReverbChoiceContent<String> {
             val ids = setting.options.map { it.id }.distinct()
-            return DropdownContent(setting.title(), setting.value.id, ids) { id ->
+            return ReverbChoiceContent(setting.title(), setting.value.id, ids) { id ->
                 setting.options.firstOrNull { it.id == id }?.title() ?: setting.value.title()
             }
         }

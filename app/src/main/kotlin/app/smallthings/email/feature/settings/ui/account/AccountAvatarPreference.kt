@@ -27,8 +27,8 @@ import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.settings.SettingsRowAppearance
 import app.smallthings.email.legacy.ui.settings.general.initialRowAppearance
 import app.smallthings.email.legacy.ui.settings.general.reverbDropdownOwner
-import smallthingz.ui.common.DropdownContent
-import smallthingz.ui.common.DropdownField
+import app.smallthings.email.core.ui.theme.api.ReverbChoiceContent
+import app.smallthings.email.core.ui.theme.api.ReverbChoiceField
 import smallthingz.ui.components.NativeChoice
 import smallthingz.ui.components.NativeStandardIconButtonView
 import smallthingz.ui.text.view.NativeActionDescriptionView
@@ -111,7 +111,7 @@ private class AccountAvatarHeader(context: Context, initialUi: ReverbUiEnvironme
     private val selectorTarget = ReverbSegmentedTouchTarget(context, selector)
     private var selectorWidth: Int? = null
     private var dropdownOwner: ReverbDropdownOwner? = null
-    private var dropdown: DropdownField<AvatarEditorTarget>? = null
+    private var dropdown: ReverbChoiceField<AvatarEditorTarget>? = null
     private var pendingResize: Runnable? = null
     private var needsDropdown = false
     private var owner: LifecycleOwner? = null
@@ -168,10 +168,10 @@ private class AccountAvatarHeader(context: Context, initialUi: ReverbUiEnvironme
 
     private fun bindAppearance() {
         selectorWidth = null
-        dropdownOwner?.bindTheme(ui)
+        dropdownOwner?.bindTheme()
         dropdown?.let {
             it.bind(dropdownContent())
-            it.view.isEnabled = avatar != null
+            it.enabled = avatar != null
         }
         colorSwatch.setColor(color)
         colorSwatch.setStroke(dp(1), ui.colors.border)
@@ -202,7 +202,7 @@ private class AccountAvatarHeader(context: Context, initialUi: ReverbUiEnvironme
         requestLayout()
     }
 
-    private fun dropdownContent() = DropdownContent(
+    private fun dropdownContent() = ReverbChoiceContent(
         context.getString(R.string.account_settings_avatar_type),
         selectedMode,
         types.keys.toList(),
@@ -224,7 +224,7 @@ private class AccountAvatarHeader(context: Context, initialUi: ReverbUiEnvironme
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 
-    private fun deferResize(fieldOwner: ReverbDropdownOwner, field: DropdownField<AvatarEditorTarget>) {
+    private fun deferResize(fieldOwner: ReverbDropdownOwner, field: ReverbChoiceField<AvatarEditorTarget>) {
         // Closing the field can remove a sibling from the ancestor currently measuring this row.
         val transition = Runnable {
             pendingResize = null
@@ -234,9 +234,7 @@ private class AccountAvatarHeader(context: Context, initialUi: ReverbUiEnvironme
             }
         }
         pendingResize = transition
-        field.view.cancelPendingInputEvents()
-        field.view.setOnClickListener(null)
-        field.view.isClickable = false
+        field.suspendInput()
         post(transition)
     }
 
@@ -256,7 +254,7 @@ private class AccountAvatarHeader(context: Context, initialUi: ReverbUiEnvironme
                     ) onEdit(target)
                 }
                 dropdown = field
-                field.view.isEnabled = avatar != null
+                field.enabled = avatar != null
                 field.view.filterTouchesWhenObscured = true
                 val params = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) }
                 if (inLayout) addViewInLayout(field.view, -1, params, true) else addView(field.view, params)
@@ -266,7 +264,7 @@ private class AccountAvatarHeader(context: Context, initialUi: ReverbUiEnvironme
         }
         if ((hadFocus || focusReturnedToField) && isShown && hasWindowFocus()) {
             // Removing the previous target can give another action in this header default focus.
-            val destination = if (needsDropdown) dropdown?.view else selectorTarget
+            val destination = if (needsDropdown) dropdown?.trigger else selectorTarget
             if (destination != null && !destination.hasFocus()) destination.requestFocus(View.FOCUS_FORWARD)
         }
     }
@@ -284,7 +282,7 @@ private class AccountAvatarHeader(context: Context, initialUi: ReverbUiEnvironme
         pendingResize = null
         val field = dropdown ?: return false
         dropdown = null
-        val trigger = field.view
+        val trigger = field.trigger
         var returnFocus = trigger.hasFocus()
         // The modal restores the previous focus before closing its trigger. A sibling keeps its own focus.
         val previousListener = trigger.onFocusChangeListener
@@ -296,7 +294,7 @@ private class AccountAvatarHeader(context: Context, initialUi: ReverbUiEnvironme
             field.close()
         } finally {
             trigger.onFocusChangeListener = previousListener
-            if (inLayout) removeViewInLayout(trigger) else removeView(trigger)
+            if (inLayout) removeViewInLayout(field.view) else removeView(field.view)
         }
         return returnFocus
     }

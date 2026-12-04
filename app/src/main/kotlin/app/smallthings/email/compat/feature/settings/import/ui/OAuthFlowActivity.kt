@@ -33,10 +33,9 @@ import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
-import smallthingz.ui.components.NativeButtonTouchTarget
 import app.smallthings.email.core.ui.theme.api.mailCircularProgress
 import app.smallthings.email.core.ui.theme.api.nativeProgressInk
-import smallthingz.ui.components.NativeMaterialButtonView
+import org.smallthingz.ui.MaterialActionButton
 import smallthingz.ui.text.NativeTypographyRole
 import smallthingz.ui.text.view.ParagraphView
 
@@ -180,12 +179,10 @@ private class NativeOAuthContent(
     }
     private val back = NativeToolbarBackAction(context,
         context.getString(androidx.appcompat.R.string.abc_action_bar_up_description))
-    private val signIn = NativeMaterialButtonView(context, appearance.buttons.filled,
-        ui.textDensity, ui.fontResolver, onClick = onSignIn).apply {
+    private val signIn = MaterialActionButton(context, MaterialActionButton.Role.FILLED, onSignIn).apply {
         id = if (usingGoogle) R.id.settings_import_google_sign_in_button else R.id.settings_import_oauth_sign_in_button
-        bind(context.getString(signInLabel), true, ui.colors.buttonPalette)
+        bind(context.getString(signInLabel), true, ui.darkTheme)
     }
-    private val signInTarget = NativeButtonTouchTarget(signIn)
     private val progress = context.mailCircularProgress().apply {
         id = R.id.settings_import_sign_in_progress
         visibility = GONE
@@ -208,7 +205,7 @@ private class NativeOAuthContent(
                 addView(description, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                     bottomMargin = dp(24)
                 })
-                addView(signInTarget)
+                addView(signIn)
                 addView(progress, LayoutParams(dp(32), dp(32)))
                 addView(error, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                     topMargin = dp(24)
@@ -219,7 +216,7 @@ private class NativeOAuthContent(
     }
 
     fun setRunning(running: Boolean) {
-        signInTarget.isVisible = !running
+        signIn.isVisible = !running
         progress.isVisible = running
     }
 
@@ -243,8 +240,7 @@ private class NativeOAuthContent(
         error.animateTextColor(paragraphColors.error)
         progress.setColor(context.nativeProgressInk())
         back.bind(onBack = onBack)
-        signIn.bindTypography(ui.textDensity, ui.fontResolver)
-        signIn.bind(context.getString(signInLabel), true, ui.colors.buttonPalette)
+        signIn.bind(context.getString(signInLabel), true, ui.darkTheme)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

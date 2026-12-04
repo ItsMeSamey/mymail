@@ -7,7 +7,7 @@ import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.core.view.descendants
-import smallthingz.ui.components.NativeDropdown
+import org.smallthingz.ui.NativeChoiceField
 import androidx.test.core.app.ApplicationProvider
 import androidx.lifecycle.Lifecycle
 import androidx.navigation.fragment.NavHostFragment
@@ -113,7 +113,7 @@ class SettingsListViewLifetimeTest : LegacyUiRobolectricTest() {
 
                 list.scrollToPosition(0)
                 fun themeField() = list.findViewById<ViewGroup>(R.id.application_theme_selector)
-                    ?.descendants?.filterIsInstance<NativeDropdown<*>>()?.firstOrNull { it.isShown }
+                    ?.descendants?.filterIsInstance<NativeChoiceField>()?.map { it.inputTarget }?.firstOrNull { it.isShown }
                 // Back restores the fragment before its entry animation and RecyclerView updates finish.
                 // The chooser retires a session whose anchor moves after activation.
                 await("restored theme field is ready for input") {

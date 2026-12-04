@@ -18,9 +18,8 @@ import app.smallthings.email.feature.notification.api.ui.action.NotificationActi
 import app.smallthings.email.feature.notification.api.ui.host.visual.BannerInlineVisual
 import app.smallthings.email.feature.notification.resources.api.notificationString
 import kotlinx.collections.immutable.ImmutableSet
-import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeGroupLayout
-import smallthingz.ui.components.NativeMaterialButtonView
+import org.smallthingz.ui.MaterialActionButton
 import smallthingz.ui.geometry.Size
 import smallthingz.ui.input.NativeAndroidInteropHost
 import smallthingz.ui.input.NativeAndroidInteropRequests
@@ -73,7 +72,7 @@ class NativeErrorNotificationsSheet(
         val ui = sheet.context.reverbUiEnvironment()
         visuals.forEachIndexed { index, visual ->
             val card = cards.getOrPut(visual) { ErrorCard(sheet.context, visual, ui) { action ->
-                if (!closed) onNotificationActionClick(action)
+                if (!closed && sheet.acceptsContentActions) onNotificationActionClick(action)
             } }
             if (card.group.parent == null) {
                 content.addView(card.group, index, LinearLayout.LayoutParams(-1, -2))
@@ -155,8 +154,7 @@ class NativeErrorNotificationsSheet(
             setText(visual.supportingText.toString())
         }
         private val buttons = visual.actions.map { action ->
-            NativeMaterialButtonView(context, initial.appearance.buttons.neutralText,
-                initial.textDensity, initial.fontResolver, onClick = { onAction(action) }).apply {
+            MaterialActionButton(context, MaterialActionButton.Role.NEUTRAL_TEXT) { onAction(action) }.apply {
                 if (action is NotificationAction.ViewSupportArticle) {
                     setLeadingIcon(context.getDrawable(R.drawable.email_notification_open_in_new))
                 }
@@ -172,7 +170,7 @@ class NativeErrorNotificationsSheet(
             column.addView(heading, LinearLayout.LayoutParams(-1, -2))
             column.addView(detail, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(recipe.bodyGapDp) })
             buttons.forEach { (button, _) ->
-                column.addView(NativeButtonTouchTarget(button), LinearLayout.LayoutParams(-1, -2))
+                column.addView(button, LinearLayout.LayoutParams(-1, -2))
             }
             group.addRow(column, NativeGroupLayout.LayoutParams(-1, -2))
             bind(initial)
@@ -191,8 +189,7 @@ class NativeErrorNotificationsSheet(
             title.setTypography(ui.appearance.typography[NativeTypographyRole.TITLE_SMALL], ui.textDensity, ui.fontResolver)
             buttons.forEach { (button, action) ->
                 val label = action.labelResource?.let { button.context.notificationString(it) } ?: action.label
-                button.bindTypography(ui.appearance.buttons.neutralText.labelStyle, ui.textDensity, ui.fontResolver)
-                button.bind(label, true, ui.colors.buttonPalette)
+                button.bind(label, true, ui.darkTheme)
             }
         }
 

@@ -91,6 +91,9 @@ import smallthingz.ui.graphics.NoiseDrawable
 import org.robolectric.util.ReflectionHelpers.ClassParameter
 import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.components.NativeSettingsRow
+import org.smallthingz.ui.MaterialActionButton
+import org.smallthingz.ui.RaisedIconAction
+import org.smallthingz.ui.SettingsActionRow
 import app.smallthings.email.android.R as MessageReaderR
 
 /** Real Container/native cards; unrelated HTML/text widgets are inert, with no account or network. */
@@ -1050,10 +1053,16 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
             )
             try {
                 val contents = requireNotNull(sheet.window).decorView
-                val rows = descendants(contents).filterIsInstance<NativeSettingsRow>().toList()
+                val rows = descendants(contents).filterIsInstance<SettingsActionRow>().toList()
                 assertEquals(items.size, rows.size)
-                assertUnavailableRow(rows.first(), unavailable)
-                assertEquals(actionCount, descendants(contents).count { it is NativeMaterialButtonView })
+                val inactive = rows.first()
+                assertEquals(unavailable.displayName, inactive.titleView.text.toString())
+                assertEquals(activity.getString(MessageReaderR.string.reader_attachment_unavailable), inactive.detailView.text.toString())
+                assertNotEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, inactive.detailView.importantForAccessibility)
+                assertEquals(View.VISIBLE, inactive.detailView.visibility)
+                assertFalse(inactive.isClickable)
+                assertFalse(inactive.isFocusable)
+                assertEquals(actionCount, descendants(contents).count { it is RaisedIconAction || it is MaterialActionButton })
                 if (items.size > 1) assertTrue(rows[1].isClickable)
             } finally {
                 sheet.dismiss()

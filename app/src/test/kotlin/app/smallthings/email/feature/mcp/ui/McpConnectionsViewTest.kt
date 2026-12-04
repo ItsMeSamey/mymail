@@ -35,7 +35,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowChoreographer
-import smallthingz.ui.components.NativeMaterialButtonView
+import org.smallthingz.ui.MaterialActionButton
 import smallthingz.ui.components.NativeSettingsRow
 import org.smallthingz.ui.SettingsToggleRow
 import app.smallthings.email.core.ui.nativeui.MailParagraph
@@ -273,8 +273,8 @@ class McpConnectionsViewTest {
             detail.bind(form, snapshots.value, vm.state.value, environment)
             assertTrue(detail.descendants.filterIsInstance<MailParagraph>().any { activeRef in it.text.toString() })
             mount(detail)
-            val button = detail.descendants.filterIsInstance<NativeMaterialButtonView>().single {
-                it.label.getText().toString() == host.getString(R.string.mcp_revoke) && it.isShown
+            val button = detail.descendants.filterIsInstance<MaterialActionButton>().single {
+                it.label.toString() == host.getString(R.string.mcp_revoke) && it.isShown
             }
             assertTrue(button.performClick())
             idle()

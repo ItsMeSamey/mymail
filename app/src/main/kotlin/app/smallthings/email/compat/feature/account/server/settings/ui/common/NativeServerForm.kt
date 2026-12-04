@@ -46,6 +46,7 @@ import net.thunderbird.components.core.outcome.Outcome
 import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeLabeledTextField
+import org.smallthingz.ui.MaterialActionButton
 import smallthingz.ui.components.NativeMaterialButtonView
 import org.smallthingz.ui.SettingsSwitchMark
 import smallthingz.ui.components.NativeText
@@ -133,7 +134,7 @@ internal class NativeServerForm(
         addView(topBar, LayoutParams(-1, -2))
         addView(scroll, LayoutParams(-1, 0, 1f))
         addView(status, LayoutParams(-1, 0, 1f))
-        footer.addView(NativeButtonTouchTarget(nextButton))
+        footer.addView(nextButton)
         addView(footer, LayoutParams(-1, -2))
         bindAppearance()
     }
@@ -173,7 +174,7 @@ internal class NativeServerForm(
         if (!ready) status.text = context.getString(if (failed) R.string.generic_loading_error else R.string.account_server_loading)
         nextButton.bind(
             context.getString(if (failed) R.string.account_server_validation_retry else CommonR.string.account_common_button_next),
-            ready || failed, ui.colors.buttonPalette,
+            ready || failed, ui.darkTheme,
         )
     }
 
@@ -202,15 +203,14 @@ internal class NativeServerForm(
     }
 
     fun button(label: String, filled: Boolean = false, action: () -> Unit) =
-        NativeMaterialButtonView(context,
-            if (filled) ui.appearance.buttons.filled else ui.appearance.buttons.neutralText,
-            ui.textDensity, ui.fontResolver, onClick = action,
+        MaterialActionButton(context,
+            if (filled) MaterialActionButton.Role.FILLED else MaterialActionButton.Role.NEUTRAL_TEXT,
+            action,
         ).apply {
-            bind(label, true, ui.colors.buttonPalette)
+            bind(label, true, ui.darkTheme)
             retirement += this::close
             paletteBindings += {
-                bindTypography(ui.textDensity, ui.fontResolver)
-                bind(label, isEnabled, ui.colors.buttonPalette)
+                bind(this@apply.label, isEnabled, ui.darkTheme)
             }
         }
 
@@ -224,7 +224,7 @@ internal class NativeServerForm(
 
     private fun bindAppearance() {
         ui = context.reverbUiEnvironment()
-        dropdowns.bindTheme(ui)
+        dropdowns.bindTheme()
         ui.appearance.backdrops.bindPage(pageBackdrop, ui.colors)
         toolbarBackdrop.bind(ui.appearance.toolbars, ui.appearance.toolbars.backgroundColor(ui.colors))
         backButton.bind(onBack = back)
@@ -318,9 +318,9 @@ internal class NativeServerForm(
                 )
             }
         }
-        val clear = NativeButtonTouchTarget(button(context.getString(R.string.account_server_clear_certificate)) {
+        val clear = button(context.getString(R.string.account_server_clear_certificate)) {
             if (field.editor.isEnabled && currentAlias() != null) changed(null)
-        })
+        }
         field.decoration.setTrailingContent(clear)
         field.onBound = { clear.visibility = if (currentAlias() == null) GONE else VISIBLE }
         return field

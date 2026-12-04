@@ -17,10 +17,9 @@ import app.smallthings.email.legacy.view.NativeMessageBodyView
 import app.smallthings.email.core.android.webkit.WebViewConfig
 import app.smallthings.email.core.ui.theme.api.ReverbSegmentedTouchTarget
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeChoice
 import smallthingz.ui.components.NativeGroupLayout
-import smallthingz.ui.components.NativeMaterialButtonView
+import org.smallthingz.ui.MaterialActionButton
 import org.smallthingz.ui.SettingsSwitchMark
 import org.smallthingz.ui.SettingsToggleRow
 import app.smallthings.email.core.ui.nativeui.MailParagraphRole
@@ -64,13 +63,13 @@ internal class SignatureContent(
         }
     }
     private val fieldGroup = appearance.joinedFields.createGroup(context, ui.colors, editor)
-    private val clear: NativeMaterialButtonView = NativeMaterialButtonView(
-        context, appearance.buttons.neutralText, ui.textDensity, ui.fontResolver, onClick = {
+    private val clear: MaterialActionButton = MaterialActionButton(
+        context, MaterialActionButton.Role.NEUTRAL_TEXT, {
             if (!closed && settingsVisibility.admitsInput && clearVisibility.admitsInput) onEvent(Event.SignatureChange(""))
         },
     )
     private val clearVisibility: SignatureVisibility = SignatureVisibility(context).apply {
-        addView(NativeButtonTouchTarget(clear), android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.END))
+        addView(clear, android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.END))
     }
     private val previewContainer = LinearLayout(context).apply { orientation = VERTICAL }
     private val previewVisibility = SignatureVisibility(context, slides = true).apply { addView(previewContainer, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) }
@@ -185,8 +184,8 @@ internal class SignatureContent(
         appearance.groupSurfaces.settingsGroup.bind(signatureGroup, ui.colors)
         appearance.groupSurfaces.settingsGroup.bind(htmlGroup, ui.colors)
         fieldGroup.bindPalette(ui.colors)
-        clear.bindTypography(ui.textDensity, ui.fontResolver)
-        clear.bind(context.getString(R.string.account_settings_signature_clear_label), true, ui.colors.buttonPalette)
+
+        clear.bind(context.getString(R.string.account_settings_signature_clear_label), true, ui.darkTheme)
         currentState?.let(::bindControls)
     }
 

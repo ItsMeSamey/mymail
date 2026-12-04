@@ -56,7 +56,7 @@ class ComposeRecoveryDialog(private val activity: FragmentActivity, private val 
                 val message = if (action.queued) R.string.compose_recovery_queued else R.string.compose_recovery_prepared
                 val confirm = if (action.queued) R.string.compose_recovery_acknowledge else R.string.compose_recovery_retire
                 sheet = NativeLegacyDialogSheet.confirmation(
-                    activity.window.decorView, activity.getString(R.string.compose_recovery_title),
+                    activity, activity.getString(R.string.compose_recovery_title),
                     activity.getString(message), activity.getString(confirm), activity.getString(android.R.string.cancel),
                     { which ->
                         close()

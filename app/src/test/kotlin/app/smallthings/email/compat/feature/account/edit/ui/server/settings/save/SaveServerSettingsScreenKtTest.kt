@@ -23,7 +23,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import smallthingz.ui.components.NativeMaterialButtonView
+import org.smallthingz.ui.MaterialActionButton
 import smallthingz.ui.components.NativeCenteredTopBarLayout
 
 @RunWith(RobolectricTestRunner::class)
@@ -51,7 +51,7 @@ class SaveServerSettingsScreenKtTest {
         toolbar.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
         assertThat(toolbar.titleView.measuredWidth > 0).isTrue()
-        val back = descendants(screen).filterIsInstance<NativeMaterialButtonView>().single()
+        val back = descendants(screen).filterIsInstance<MaterialActionButton>().single()
         val up = descendants(toolbar).filterIsInstance<NativeToolbarBackAction>().single()
         dispatchUntil { Event.SaveServerSettings in viewModel.events }
         assertThat(back.isEnabled).isFalse()

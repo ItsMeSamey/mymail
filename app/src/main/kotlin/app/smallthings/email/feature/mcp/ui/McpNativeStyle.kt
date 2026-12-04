@@ -10,9 +10,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.ReverbSegmentedTouchTarget
-import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeGroupLayout
-import smallthingz.ui.components.NativeMaterialButtonView
+import org.smallthingz.ui.MaterialActionButton
 import org.smallthingz.ui.SettingsSwitchMark
 import smallthingz.ui.components.NativeSettingsRow
 import org.smallthingz.ui.SettingsToggleRow
@@ -90,17 +89,16 @@ internal class McpNativeStyle(
 
     fun button(label: String, primary: Boolean, onClick: () -> Unit): McpButton {
         val env = environment
-        lateinit var button: NativeMaterialButtonView
-        button = NativeMaterialButtonView(context,
-            if (primary) env.appearance.buttons.filled else env.appearance.buttons.neutralText,
-            env.textDensity, env.fontResolver, onClick = { if (button.mcpInputAllowed()) onClick() })
+        lateinit var button: MaterialActionButton
+        button = MaterialActionButton(context,
+            if (primary) MaterialActionButton.Role.FILLED else MaterialActionButton.Role.NEUTRAL_TEXT,
+            { if (button.mcpInputAllowed()) onClick() })
         button.filterTouchesWhenObscured = true
-        val control = McpButton(button, NativeButtonTouchTarget(button), label)
+        val control = McpButton(button, label)
         bindings[button] = {
-            button.bindTypography(it.textDensity, it.fontResolver)
-            button.bind(control.label, control.enabled, it.colors.buttonPalette)
+            button.bind(control.label, control.enabled, it.darkTheme)
         }
-        button.bind(label, true, env.colors.buttonPalette)
+        button.bind(label, true, env.darkTheme)
         controls += button
         return control
     }
@@ -124,7 +122,7 @@ internal class McpNativeStyle(
     fun bind(button: McpButton, enabled: Boolean, label: String = button.label) {
         button.enabled = enabled
         button.label = label
-        button.button.bind(label, enabled, environment.colors.buttonPalette)
+        button.view.bind(label, enabled, environment.darkTheme)
     }
 
     fun forget(view: android.view.View) {
@@ -138,7 +136,7 @@ internal class McpNativeStyle(
     fun cancelInput() {
         if (closed) return
         controls.forEach { control ->
-            if (control is NativeMaterialButtonView) control.cancelInput()
+            if (control is MaterialActionButton) control.cancelInput()
             if (control is ReverbSegmentedTouchTarget) control.cancelInput()
             if (control is android.view.View) {
                 control.cancelPendingInputEvents()
@@ -175,8 +173,7 @@ internal class McpToggle(
 )
 
 internal class McpButton(
-    val button: NativeMaterialButtonView,
-    val view: NativeButtonTouchTarget,
+    val view: MaterialActionButton,
     var label: String,
     var enabled: Boolean = true,
 )

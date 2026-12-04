@@ -71,8 +71,8 @@ class McpConsentBackActivityTest : LegacyUiRobolectricTest() {
                     it.isShown && it.accessibilityLiveRegion == View.ACCESSIBILITY_LIVE_REGION_POLITE &&
                         it.text.toString() == host.getString(res)
                 }
-                fun retry() = root.descendants.filterIsInstance<smallthingz.ui.components.NativeMaterialButtonView>()
-                    .singleOrNull { it.isShown && it.label.getText().toString() == host.getString(R.string.mcp_reload) }
+                fun retry() = root.descendants.filterIsInstance<org.smallthingz.ui.MaterialActionButton>()
+                    .singleOrNull { it.isShown && it.label.toString() == host.getString(R.string.mcp_reload) }
                 awaitUi { entered.isCompleted && notice(R.string.mcp_loading) }
                 assertNull(retry())
                 captureConnectedApps("loading", host.findViewById(android.R.id.content))

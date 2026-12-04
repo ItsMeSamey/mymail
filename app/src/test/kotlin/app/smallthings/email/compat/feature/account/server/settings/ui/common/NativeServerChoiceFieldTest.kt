@@ -22,10 +22,10 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowChoreographer
-import smallthingz.ui.components.NativeDropdown
+import org.smallthingz.ui.NativeChoiceField
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28])
+@Config(sdk = [28], application = android.app.Application::class)
 @LooperMode(LooperMode.Mode.PAUSED)
 class NativeServerChoiceFieldTest {
     private enum class ServerChoice { FIRST, SECOND, THIRD }
@@ -92,7 +92,7 @@ class NativeServerChoiceFieldTest {
                 rightMargin = (40 * activity.resources.displayMetrics.density).toInt()
             })
             activity.setContentView(form)
-            val dropdown = field.descendants().filterIsInstance<NativeDropdown<*>>().single()
+            val dropdown = field.trigger()
             awaitFrames("Dropdown must be laid out in the real content window") {
                 dropdown.isShown && dropdown.width > 0 && dropdown.height > 0 && !dropdown.isLayoutRequested
             }
@@ -105,7 +105,7 @@ class NativeServerChoiceFieldTest {
             fun browseTo(choice: ServerChoice): View {
                 assertThat(dropdown.performClick()).isTrue()
                 assertThat(dropdowns.isExpanded).isTrue()
-                val rows = overlay().descendants().filterIsInstance<NativeDropdown<*>>().toList()
+                val rows = overlay().descendants().filter { it.contentDescription?.toString() in labels.values }.toList()
                 val original = rows.single { it.isSelected }
                 assertThat(original.createAccessibilityNodeInfo().contentDescription.toString()).isEqualTo(labels.getValue(selected))
                 val target = rows.single { it.createAccessibilityNodeInfo().contentDescription == labels.getValue(choice) }
@@ -212,7 +212,7 @@ class NativeServerChoiceFieldTest {
                 assertThat(trigger.performClick()).isTrue()
                 assertThat(dropdowns.isExpanded).isTrue()
                 val pane = hostContent.getChildAt(hostContent.childCount - 1) as ViewGroup
-                val rows = pane.descendants().filterIsInstance<NativeDropdown<*>>().toList()
+                val rows = pane.descendants().filter { it.contentDescription?.toString() == translatedLabel }.toList()
                 val current = rows.single { it.isSelected }
                 val other = rows.single { !it.isSelected }
                 val key = if (rows.indexOf(current) < rows.indexOf(other)) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_UP
@@ -283,7 +283,7 @@ class NativeServerChoiceFieldTest {
         }
     }
 
-    private fun View.trigger(): NativeDropdown<*> = descendants().filterIsInstance<NativeDropdown<*>>().single()
+    private fun View.trigger(): View = descendants().filterIsInstance<NativeChoiceField>().single().inputTarget
 
     private fun View.descendants(): Sequence<View> = sequence {
         yield(this@descendants)

@@ -1,7 +1,7 @@
 package app.smallthings.email.compat.feature.onboarding.permissions.ui
 
 import android.content.Context
-import smallthingz.ui.components.NativeMaterialButtonView
+import org.smallthingz.ui.MaterialActionButton
 import smallthingz.ui.components.NativeText
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import kotlin.math.roundToInt
@@ -13,7 +13,7 @@ internal class PermissionStyle(private val context: Context) : AutoCloseable {
     val appearance get() = environment.appearance
     val colors get() = environment.colors
     private val labels = mutableListOf<NativeText>()
-    private val buttons = mutableListOf<Pair<NativeMaterialButtonView, String>>()
+    private val buttons = mutableListOf<Pair<MaterialActionButton, String>>()
     private var closed = false
 
     fun dp(value: Number) = (value.toFloat() * context.resources.displayMetrics.density).roundToInt()
@@ -24,14 +24,12 @@ internal class PermissionStyle(private val context: Context) : AutoCloseable {
         labels += this
     }
 
-    fun button(label: String, filled: Boolean, action: () -> Unit) = NativeMaterialButtonView(
+    fun button(label: String, filled: Boolean, action: () -> Unit) = MaterialActionButton(
         context = context,
-        recipe = if (filled) appearance.buttons.footerContinue else appearance.buttons.footerBack,
-        density = environment.textDensity,
-        resolver = environment.fontResolver,
-        onClick = action,
+        role = if (filled) MaterialActionButton.Role.FOOTER_CONTINUE else MaterialActionButton.Role.FOOTER_BACK,
+        onActivate = action,
     ).apply {
-        bind(label, true, colors.buttonPalette)
+        bind(label, true, environment.darkTheme)
         buttons += this to label
     }
 
@@ -40,8 +38,8 @@ internal class PermissionStyle(private val context: Context) : AutoCloseable {
         environment = context.reverbUiEnvironment()
         labels.forEach { it.applyPalette(colors.pageControls) }
         buttons.forEach { (button, label) ->
-            button.bindTypography(environment.textDensity, environment.fontResolver)
-            button.bind(label, true, colors.buttonPalette)
+
+            button.bind(label, true, environment.darkTheme)
         }
     }
 

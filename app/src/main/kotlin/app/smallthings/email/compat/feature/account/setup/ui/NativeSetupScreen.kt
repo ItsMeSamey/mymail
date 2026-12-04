@@ -12,7 +12,6 @@ import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.core.ui.theme.api.ReverbStartTopBarLayout
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import smallthingz.ui.components.NativeButtonRecipe
 import app.smallthings.email.core.ui.theme.api.mailCircularProgress
 import app.smallthings.email.core.ui.theme.api.nativeProgressInk
 import smallthingz.ui.text.NativeTypographyRole
@@ -41,7 +40,8 @@ import kotlinx.coroutines.flow.collect
 import app.smallthings.email.core.ui.contract.mvi.UnidirectionalViewModel
 import smallthingz.ui.components.NativeLabeledTextField
 import smallthingz.ui.components.NativeLabeledTextFieldStyle
-import smallthingz.ui.components.NativeMaterialButtonView
+import org.smallthingz.ui.MaterialActionButton
+import org.smallthingz.ui.MaterialActionButton.Role
 import smallthingz.ui.components.NativeText
 import smallthingz.ui.components.NativeTextStyle
 import kotlin.math.roundToInt
@@ -75,9 +75,9 @@ internal class NativeSetupScreen(
         setPadding(dp(section.sideInsetDp), dp(section.bodyGapDp), dp(section.sideInsetDp), dp(section.bodyGapDp))
     }
     val backButton = recipeButton(context.getString(CommonR.string.account_common_button_back),
-        appearance.buttons.footerBack, onBack)
+        Role.FOOTER_BACK, onBack)
     val nextButton = recipeButton(context.getString(CommonR.string.account_common_button_next),
-        appearance.buttons.footerContinue) { onNext?.invoke() }
+        Role.FOOTER_CONTINUE) { onNext?.invoke() }
 
     init {
         orientation = VERTICAL
@@ -120,7 +120,6 @@ internal class NativeSetupScreen(
                 val buttonWidth = available / visibleButtons.size.coerceAtLeast(1)
                 visibleButtons.forEach { button ->
                     button.layoutParams.height = button.intrinsicHeight(buttonWidth)
-                        .coerceAtLeast(dp(appearance.buttons.footerContinue.minimumTouchTargetDp))
                 }
                 super.onMeasure(widthMeasureSpec, heightMeasureSpec)
             }
@@ -129,9 +128,9 @@ internal class NativeSetupScreen(
             val side = dp(appearance.settingsSelectors.recordingSection.sideInsetDp)
             val gap = (footer.actionGapDp * environment.textDensity.density).roundToInt()
             setPadding(side, gap, side, gap)
-            addView(backButton, LayoutParams(0, dp(appearance.buttons.footerBack.minimumTouchTargetDp), 1f))
+            addView(backButton, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
             addView(View(context), LayoutParams(gap, 1))
-            addView(nextButton, LayoutParams(0, dp(appearance.buttons.footerContinue.minimumTouchTargetDp), 1f))
+            addView(nextButton, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         }
         nextButton.visibility = if (onNext == null) View.GONE else View.VISIBLE
         addView(actions, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -145,7 +144,7 @@ internal class NativeSetupScreen(
     private fun refreshEnvironment() {
         if (closed) return
         environment = context.reverbUiEnvironment()
-        dropdowns.bindTheme(environment)
+        dropdowns.bindTheme()
         paletteBindings.forEach { it(environment) }
     }
 
@@ -191,33 +190,27 @@ internal class NativeSetupScreen(
         add(label(value).apply { setPadding(0, dp(appearance.settingsSelectors.recordingSection.titleTopInsetDp), 0, 0) })
     }
 
-    private fun recipeButton(value: String, recipe: NativeButtonRecipe, action: () -> Unit): NativeMaterialButtonView {
-        lateinit var button: NativeMaterialButtonView
-        button = NativeMaterialButtonView(context, recipe, environment.textDensity, environment.fontResolver,
-            onClick = {
-                // Native controls own their gesture jobs: admit only the current, visible route.
-                if (!closed && button.isAttachedToWindow && button.isShown && button.isEnabled &&
-                    routeOwner?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true
-                ) action()
-            }).apply {
-            bind(value, true, environment.colors.buttonPalette)
-            onEnvironmentChanged { ui ->
-                bindTypography(ui.textDensity, ui.fontResolver)
-                bind(label.getText().toString(), isEnabled, ui.colors.buttonPalette)
-            }
+    private fun recipeButton(value: String, role: Role, action: () -> Unit): MaterialActionButton {
+        lateinit var button: MaterialActionButton
+        button = MaterialActionButton(context, role) {
+            if (!closed && button.isAttachedToWindow && button.isShown && button.isEnabled &&
+                routeOwner?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true
+            ) action()
         }
+        button.bind(value, true, environment.darkTheme)
+        onEnvironmentChanged { ui -> button.bind(button.label, button.isEnabled, ui.darkTheme) }
         return button
     }
 
-    fun button(value: String, filled: Boolean = false, action: () -> Unit): NativeMaterialButtonView =
-        recipeButton(value, if (filled) appearance.buttons.filled else appearance.buttons.neutralText, action)
+    fun button(value: String, filled: Boolean = false, action: () -> Unit): MaterialActionButton =
+        recipeButton(value, if (filled) Role.FILLED else Role.NEUTRAL_TEXT, action)
 
     fun setNextEnabled(enabled: Boolean) {
-        nextButton.bind(context.getString(CommonR.string.account_common_button_next), enabled, environment.colors.buttonPalette)
+        nextButton.bind(context.getString(CommonR.string.account_common_button_next), enabled, environment.darkTheme)
     }
 
     fun setBackEnabled(enabled: Boolean) {
-        backButton.bind(context.getString(CommonR.string.account_common_button_back), enabled, environment.colors.buttonPalette)
+        backButton.bind(context.getString(CommonR.string.account_common_button_back), enabled, environment.darkTheme)
     }
 
     fun add(view: View, gap: Int = appearance.settingsSelectors.recordingSection.bodyGapDp) {

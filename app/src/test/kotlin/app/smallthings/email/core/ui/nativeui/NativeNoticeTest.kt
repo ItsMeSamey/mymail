@@ -47,7 +47,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.shadows.ShadowChoreographer
-import smallthingz.ui.components.NativeMaterialButtonView
+import org.smallthingz.ui.MaterialActionButton
 import smallthingz.ui.interaction.view.readCachedAnimatorDurationScale
 
 @RunWith(RobolectricTestRunner::class)
@@ -759,8 +759,8 @@ class NativeNoticeTest {
         }
     }
 
-    private fun findButton(view: View): NativeMaterialButtonView {
-        if (view is NativeMaterialButtonView) return view
+    private fun findButton(view: View): MaterialActionButton {
+        if (view is MaterialActionButton) return view
         if (view is ViewGroup) {
             for (index in 0 until view.childCount) {
                 val found = runCatching { findButton(view.getChildAt(index)) }.getOrNull()

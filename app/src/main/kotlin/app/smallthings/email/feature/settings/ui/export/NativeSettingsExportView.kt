@@ -13,13 +13,12 @@ import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.android.R
-import smallthingz.ui.components.NativeButtonTouchTarget
 import app.smallthings.email.core.ui.theme.api.mailCircularProgress
 import app.smallthings.email.core.ui.theme.api.nativeProgressInk
 import smallthingz.ui.components.NativeFeedbackTone
 import smallthingz.ui.components.NativeGroupEdges
 import smallthingz.ui.components.NativeGroupLayout
-import smallthingz.ui.components.NativeMaterialButtonView
+import org.smallthingz.ui.MaterialActionButton
 import org.smallthingz.ui.SettingsSwitchMark
 import org.smallthingz.ui.SettingsToggleRow
 import app.smallthings.email.core.ui.nativeui.MailParagraphRole
@@ -57,8 +56,6 @@ internal class NativeSettingsExportView(
     private val progress = context.mailCircularProgress()
     private val export = button(R.string.settings_export_button) { dispatch(SettingsExportContract.Event.OnExportClick) }
     private val share = button(R.string.settings_export_share_button) { dispatch(SettingsExportContract.Event.OnShareClick) }
-    private val exportTarget = NativeButtonTouchTarget(export)
-    private val shareTarget = NativeButtonTouchTarget(share)
 
     init {
         orientation = VERTICAL
@@ -72,8 +69,8 @@ internal class NativeSettingsExportView(
             setPaddingRelative(dp(16), dp(8), dp(16), dp(8))
             addView(progress, LayoutParams(dp(24), dp(24)))
             addView(android.widget.Space(context), LayoutParams(0, 1, 1f))
-            addView(exportTarget)
-            addView(shareTarget)
+            addView(export)
+            addView(share)
         }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
 
@@ -95,8 +92,8 @@ internal class NativeSettingsExportView(
         feedback.visibility = if (state.statusText == StatusText.HIDDEN) GONE else VISIBLE
         progress.visibility = if (state.isProgressVisible) VISIBLE else GONE
         progress.setPresentationActive(state.isProgressVisible)
-        shareTarget.visibility = if (!state.isProgressVisible && state.isShareButtonVisible) VISIBLE else GONE
-        exportTarget.visibility = if (!state.isProgressVisible && !state.isShareButtonVisible &&
+        share.visibility = if (!state.isProgressVisible && state.isShareButtonVisible) VISIBLE else GONE
+        export.visibility = if (!state.isProgressVisible && !state.isShareButtonVisible &&
             state.exportButtonState != ButtonState.GONE && state.exportButtonState != ButtonState.INVISIBLE) VISIBLE else GONE
         bindActions()
     }
@@ -114,8 +111,6 @@ internal class NativeSettingsExportView(
         }
         status.animateTextColor(feedbackRecipe.bind(feedback, ui.colors, tone))
         progress.setColor(context.nativeProgressInk())
-        export.bindTypography(ui.textDensity, ui.fontResolver)
-        share.bindTypography(ui.textDensity, ui.fontResolver)
         bindActions()
         holders.forEach { it.bindAppearance() }
     }
@@ -123,8 +118,8 @@ internal class NativeSettingsExportView(
     private fun bindActions() {
         export.bind(context.getString(R.string.settings_export_button),
             state.exportButtonState == ButtonState.ENABLED && state.settingsList.any { it.selected },
-            ui.colors.buttonPalette)
-        share.bind(context.getString(R.string.settings_export_share_button), true, ui.colors.buttonPalette)
+            ui.darkTheme)
+        share.bind(context.getString(R.string.settings_export_share_button), true, ui.darkTheme)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -136,9 +131,9 @@ internal class NativeSettingsExportView(
         context, role, paragraphColors.onSurface,
     )
 
-    private fun button(label: Int, action: () -> Unit) = NativeMaterialButtonView(
-        context, appearance.buttons.filled, ui.textDensity, ui.fontResolver, onClick = action,
-    ).apply { bind(context.getString(label), true, ui.colors.buttonPalette) }
+    private fun button(label: Int, action: () -> Unit) = MaterialActionButton(
+        context, MaterialActionButton.Role.FILLED, action,
+    ).apply { bind(context.getString(label), true, ui.darkTheme) }
 
     override fun close() {
         if (closed) return
