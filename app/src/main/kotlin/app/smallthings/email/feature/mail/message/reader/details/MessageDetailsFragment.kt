@@ -44,7 +44,7 @@ private const val TAG = "MessageDetailsFragment"
 class MessageDetailsFragment : DialogFragment() {
     private var sheet: MessageDetailsSheet? = null
     private var observeJob: Job? = null
-    private var participantMenu: NativeReaderMenu? = null
+    private var participantMenu: ParticipantMenu? = null
     private val viewModel: MessageDetailsViewModel by viewModel()
     private val addToContactsLauncher: AddToContactsLauncher by inject()
     private val showContactLauncher: ShowContactLauncher by inject()
@@ -90,6 +90,7 @@ class MessageDetailsFragment : DialogFragment() {
                 }
                 launch {
                     viewModel.uiState.collect { state ->
+                        if (state !is MessageDetailsState.DataLoaded) retireParticipantMenu()
                         when (state) {
                             MessageDetailsState.Loading -> {
                                 progressBar.isVisible = true
@@ -124,15 +125,13 @@ class MessageDetailsFragment : DialogFragment() {
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
-        participantMenu?.close()
-        participantMenu = null
+        retireParticipantMenu()
         super.onConfigurationChanged(newConfig)
         sheet?.rebindEnvironment()
     }
 
     override fun onDestroyView() {
-        participantMenu?.close()
-        participantMenu = null
+        retireParticipantMenu()
         observeJob?.cancel()
         observeJob = null
         sheet?.close()
@@ -180,6 +179,12 @@ class MessageDetailsFragment : DialogFragment() {
             item.identifier = index.toLong()
         }
 
+        // The list reuses row identifiers by position, even when the participant changes.
+        participantMenu?.let { menu ->
+            if ((items.getOrNull(menu.position) as? ParticipantItem)?.participant != menu.participant) {
+                retireParticipantMenu()
+            }
+        }
         itemAdapter.setNewList(items)
     }
 
@@ -304,13 +309,18 @@ class MessageDetailsFragment : DialogFragment() {
         }
 
         override fun onClick(v: View, position: Int, fastAdapter: FastAdapter<ParticipantItem>, item: ParticipantItem) {
-            showOverflowMenu(v, item)
+            showOverflowMenu(v, position, item.participant)
         }
     }
 
-    private fun showOverflowMenu(view: View, item: ParticipantItem) {
-        participantMenu?.close()
-        val participant = item.participant
+    private fun retireParticipantMenu() {
+        val menu = participantMenu ?: return
+        participantMenu = null
+        menu.popup.close()
+    }
+
+    private fun showOverflowMenu(view: View, position: Int, participant: Participant) {
+        retireParticipantMenu()
         val entries = buildList {
             add(NativeReaderMenu.Entry(
                 R.id.compose_to, getString(R.string.action_compose_message_to), Icons.Outlined.Edit,
@@ -325,10 +335,20 @@ class MessageDetailsFragment : DialogFragment() {
                 ))
             }
         }
-        participantMenu = NativeReaderMenu(view, entries) { itemId ->
-            participantMenu = null
-            onOverflowMenuItemClick(itemId, participant)
-        }.also { it.show() }
+        lateinit var popup: NativeReaderMenu
+        popup = NativeReaderMenu(view, entries) { itemId ->
+            if (participantMenu?.popup !== popup) return@NativeReaderMenu
+            retireParticipantMenu()
+            val holder = sheet?.recyclerView?.findContainingViewHolder(view)
+            val current = itemAdapter.adapterItems.getOrNull(position) as? ParticipantItem
+            if (isResumed && dialog?.isShowing == true && view.isShown &&
+                holder?.bindingAdapterPosition == position && current?.participant == participant
+            ) {
+                onOverflowMenuItemClick(itemId, participant)
+            }
+        }
+        participantMenu = ParticipantMenu(popup, position, participant)
+        popup.show()
     }
 
     private fun onOverflowMenuItemClick(itemId: Int, participant: Participant) {
@@ -369,6 +389,8 @@ class MessageDetailsFragment : DialogFragment() {
         setFragmentResult(resultKey(messageReference), Bundle().apply { putString(RESULT_ACTION, ACTION_SHOW_WARNING) })
         dismissAllowingStateLoss()
     }
+
+    private class ParticipantMenu(val popup: NativeReaderMenu, val position: Int, val participant: Participant)
 
     companion object {
         private const val ARG_REFERENCE = "reference"

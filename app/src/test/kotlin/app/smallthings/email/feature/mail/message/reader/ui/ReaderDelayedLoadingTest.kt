@@ -27,6 +27,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewStub
 import android.view.ViewTreeObserver
+import android.view.inspector.WindowInspector
 import android.widget.ImageView
 import android.widget.TextView
 import android.view.accessibility.AccessibilityManager
@@ -108,6 +109,10 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowViewRootImpl
+import smallthingz.ui.components.NativePopupMenu
+import smallthingz.ui.text.view.ParagraphView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -538,12 +543,37 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         verify(addContact).launch(any(), eq("First sender"), eq("first@example.invalid"))
         val overflow = sheetView.findViewById<View>(R.id.menu_overflow)
         assertTrue(overflow.isShown && overflow.performClick())
-        val popup = ReflectionHelpers.getField<NativeReaderMenu>(sheet, "participantMenu")
-        assertTrue(popup.isShowing)
-        val choices = ReflectionHelpers.getField<Menu>(popup, "menu")
-        assertEquals(host.getString(R.string.action_compose_message_to), choices.findItem(R.id.compose_to).title)
+        fun focusedPopup(): ViewGroup {
+            val window = WindowInspector.getGlobalWindowViews().filterIsInstance<NativePopupMenu<*>>().single()
+            traverse(window)
+            val root = checkNotNull(ReflectionHelpers.callInstanceMethod<Any>(window, "getViewRootImpl"))
+            Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(true)
+            advance(16)
+            assertTrue(window.hasWindowFocus())
+            return window
+        }
+        fun menuRow(window: ViewGroup, label: Int): View = window.descendants.filterIsInstance<ParagraphView>()
+            .single { it.getText() == host.getString(label) }.parent as View
+        val popup = focusedPopup()
+        assertTrue(menuRow(popup, R.string.action_compose_message_to).isShown)
+        val oldCopy = menuRow(popup, R.string.action_copy_email_address)
         recordCompactHeader(sheetView, "sender", "details-menu")
-        popup.close()
+        val loaded = state.value as MessageDetailsState.DataLoaded
+        val replacement = Participant("Updated sender", "updated@example.invalid", null)
+        state.value = loaded.copy(details = loaded.details.copy(from = listOf(replacement)))
+        advance(0)
+        oldCopy.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null)
+        verify(details, never()).onCopyEmailAddressToClipboard(any())
+        traverse(sheetView)
+        assertEquals(replacement.emailAddress, sheetView.findViewById<TextView>(R.id.email).text.toString())
+        assertFalse(popup.isAttachedToWindow)
+        val currentAnchor = sheetView.findViewById<View>(R.id.menu_overflow)
+        assertTrue(currentAnchor.isShown && currentAnchor.performClick())
+        val currentPopup = focusedPopup()
+        assertTrue(menuRow(currentPopup, R.string.action_copy_email_address)
+            .performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null))
+        verify(details).onCopyEmailAddressToClipboard(replacement)
+        assertFalse(currentPopup.isAttachedToWindow)
         val title = sheetView.findViewById<TextView>(R.id.crypto_status_title)
         val rows = sheetView.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.message_details_list)
         val action = requireNotNull(rows.findContainingItemView(title))
