@@ -56,7 +56,7 @@ private class NativeSaveServerSettingsScreen(
         context, appearance.buttons.neutralText, ui.textDensity, ui.fontResolver,
         onClick = { viewModel.event(Event.OnBackClicked) },
     )
-    private val navigationButton = NativeToolbarBackAction(context, ui, backLabel)
+    private val navigationButton = NativeToolbarBackAction(context, backLabel)
     private val titleView = ParagraphView(context, appearance.typography[appearance.toolbars.centeredTitleRole],
         ui.textDensity, ui.fontResolver, appearance.toolbars.contentColor(ui.colors)).apply {
         setText(title)
@@ -135,7 +135,7 @@ private class NativeSaveServerSettingsScreen(
     private fun bindActions(state: SaveServerSettingsContract.State) {
         val enabled = state.error != null && !state.isLoading
         backButton.bind(backLabel, enabled, ui.colors.buttonPalette)
-        navigationButton.bind(ui, enabled) { viewModel.event(Event.OnBackClicked) }
+        navigationButton.bind(enabled) { viewModel.event(Event.OnBackClicked) }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

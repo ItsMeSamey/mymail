@@ -95,7 +95,7 @@ private class NativeSettingScreen(
     private val labelPresentations = java.util.WeakHashMap<ParagraphView, Pair<NativeTypographyRole, Boolean>>()
     private val palette get() = ui.colors.settingsControls
     private val backdrop = ui.appearance.backdrops.attachPage(this, ui.colors)
-    private val backButton = NativeToolbarBackAction(context, ui, context.getString(R.string.core_ui_setting_dialog_navigate_back))
+    private val backButton = NativeToolbarBackAction(context, context.getString(R.string.core_ui_setting_dialog_navigate_back))
     private var activeDialog: NativeActionSheet? = null
     private val dropdowns = ReverbDropdownOwner(this) { !retired && activeDialog == null }
     private var disposeEditor: (() -> Unit)? = null
@@ -177,7 +177,7 @@ private class NativeSettingScreen(
         ui.appearance.backdrops.bindPage(backdrop, ui.colors)
         toolbarBackground.bind(ui.appearance.toolbars, ui.colors)
         toolbar.bindStartStyle(ui.textDensity.density, ui.appearance.toolbars)
-        backButton.bind(ui, onBack = onBack)
+        backButton.bind(onBack = onBack)
         activeDialog?.updateStyle(ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
         bindEditorPalette?.invoke()
         titleView.applyPalette(ui.colors.pageControls)

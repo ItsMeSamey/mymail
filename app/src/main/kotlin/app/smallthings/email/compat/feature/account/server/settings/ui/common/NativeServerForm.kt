@@ -93,7 +93,7 @@ internal class NativeServerForm(
             setText(title)
             isAccessibilityHeading = true
         }
-    private val backButton = NativeToolbarBackAction(context, ui)
+    private val backButton = NativeToolbarBackAction(context)
     private val topBar = ReverbStartTopBarLayout(context, ui.textDensity.density,
         backButton, titleView, Space(context), ui.appearance.toolbars)
     private val pageBackdrop = ui.appearance.backdrops.attachPage(this, ui.colors)
@@ -227,7 +227,7 @@ internal class NativeServerForm(
         dropdowns.bindTheme(ui)
         ui.appearance.backdrops.bindPage(pageBackdrop, ui.colors)
         toolbarBackdrop.bind(ui.appearance.toolbars, ui.appearance.toolbars.backgroundColor(ui.colors))
-        backButton.bind(ui, onBack = back)
+        backButton.bind(onBack = back)
         topBar.bindStartStyle(ui.textDensity.density, ui.appearance.toolbars)
         titleView.setTypography(ui.appearance.typography[ui.appearance.toolbars.centeredTitleRole], ui.textDensity, ui.fontResolver)
         titleView.animateTextColor(ui.appearance.toolbars.contentColor(ui.colors))

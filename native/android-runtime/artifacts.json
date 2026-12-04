@@ -1,9 +1,9 @@
 {
   "android": {
-    "arm64-v8a": "3b7de682b420dd4dc85dda108c60486b6bc15b964487b054a88d18339f553555",
-    "armeabi-v7a": "b9d1bb94cd65fbf12d7a2af77c4847c474eead35f2ea46f30258aebdfbb36860",
-    "x86": "94d9974084bc76da1b014323ea329b0464dceacb3543b4607cd4ff1a9b3a6cba",
-    "x86_64": "6925fd41bed88048fb388a4ae201fb4dea8d8ccbcd65aaea049a7fc08f4ebbfd"
+    "arm64-v8a": "d1619d52fa5032ef227eb2fe0b544c22210bfeb12656ed9f22db5511bf608fde",
+    "armeabi-v7a": "4c8d91a29dcd9e16bb3860c651096915ac1004c7433e00b68ee0768a60c00019",
+    "x86": "fa1efc353c86426e70bd067bc37ce826d24f86ed2fd4eb799686b2c87204daab",
+    "x86_64": "53aa1c9f3379624a4733d29b2cb4e826ac7f4a52847277be57124958fad62ab1"
   },
   "bindings": {
     "java/org/smallthingz/ui/NativeAccountMenu.java": {
@@ -125,9 +125,18 @@
     "kotlin/org/smallthingz/ui/NativeRichTextView.kt": {
       "source": "platform/android/NativeRichTextView.kt",
       "sha256": "523fa722d53abe226fc9a5f1d49389b0d1c2fce03cbd340fd76610de75c93764"
+    },
+    "kotlin/org/smallthingz/ui/ToolbarIconAction.kt": {
+      "source": "platform/android/ToolbarIconAction.kt",
+      "sha256": "19d3bdabf9d87033b49bbee5bd7dde6666da5215577caf16fd96ad17a96b6c2a"
+    },
+    "kotlin/org/smallthingz/ui/CircularProgressView.kt": {
+      "source": "platform/android/CircularProgressView.kt",
+      "sha256": "3b2b5598d4965001befceb212218166918e2561a80fb5bd2ef8a0347e246443b"
     }
   },
   "components": [
+    "circular-progress",
     "composer",
     "date-choice",
     "home",
@@ -141,15 +150,16 @@
     "storage",
     "storage-accounting",
     "surface-material",
+    "toolbar-icon",
     "window-palette"
   ],
   "inputs": {
     "native/android-runtime/build.py": "055f733560fcad9f55b08993a61e37bf20fe70f90bcf2d8dd331e0be4937353d",
-    "native/android-runtime/components.json": "bc76c0fedcd5ff65990d2b54c2be216e8cffbf109e1a62acd0b4f6bbe3474d06",
+    "native/android-runtime/components.json": "27a8d940072ac952563861c3dd208192f883aa8648a0b1b2381e32c3372d8ed3",
     "native/android-runtime/generate.py": "c21319a7d5f5af3a019332b8462e099eb52c2de2899d388795f75255d13a5b7a",
     "native/android-runtime/package.gradle": "a9d80d678c53a8cd21355cf5af257d780a9b9f32a62b7ecbdfd5a78513e57173",
     "native/android-runtime/packaged.py": "a191b8d928617d9c38fcd171650fdb1ba1974d40c5e91898ddd080a500939b93",
-    "native/android-runtime/source.json": "a35f170075722baf0c3a0d5e2a9ad2708043f90d61b034589c5e7de54619d283",
+    "native/android-runtime/source.json": "6381fff333b60facb7d51a93c92857a61acdc572e1b56e733fc16e59d2a30fe8",
     "native/android-runtime/ui_source.py": "4de200cc556746081ebe3cbea5884ec57c8d545fd58a30f922684663cffc8ca7",
     "native/mail-backend/Cargo.toml": "bb161f4d39e49b33d7189571439c47178a06f3184e81a396f20048f60902d28c",
     "native/mail-backend/android/imap_jni.c": "740b48786ca313ab609fb4f434bf24f52ef6829134d15e20084e0bb67bcd8593",
@@ -179,7 +189,9 @@
     "-keep,allowoptimization class org.smallthingz.ui.NativeBoundedDialog { native <methods>; long measureSlot(int,int,int); }",
     "-keep,allowoptimization class org.smallthingz.ui.NativeSettingsLabel { native <methods>; }",
     "-keep,allowoptimization class org.smallthingz.ui.SettingsActionRow { native <methods>; long measureSlot(int,int,int); }",
-    "-keep,allowoptimization class org.smallthingz.ui.NativeSemanticPalette { native <methods>; }"
+    "-keep,allowoptimization class org.smallthingz.ui.NativeSemanticPalette { native <methods>; }",
+    "-keep,allowoptimization class org.smallthingz.ui.ToolbarIconAction { native <methods>; }",
+    "-keep,allowoptimization class org.smallthingz.ui.CircularProgressView { native <methods>; }"
   ],
   "legal": {
     "LICENSE": {
@@ -210,5 +222,5 @@
       "sha256": "8acba0b5ea9304246e0a34a266f34a450220b357f5a1e99e9d12eafc9b96b924"
     }
   },
-  "linuxX86_64": "2914711fa54725d7e0e2a68f8181bbfca55a3bf8476fbd5c198ed9ea07ffe7b3"
+  "linuxX86_64": "af62dbe521f43ba64dca934b4f82845c278a75b848f3c1bf4eaa328a480a3506"
 }

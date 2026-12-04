@@ -296,5 +296,45 @@
         "window-palette"
       ]
     }
+  },
+  "toolbar-icon": {
+    "sources": [
+      [
+        "ui",
+        "platform/android/toolbar_icon.cpp"
+      ]
+    ],
+    "exports": [
+      "Java_org_smallthingz_ui_ToolbarIconAction_frameNative"
+    ],
+    "crates": [
+      "smallthingz-native-ui"
+    ],
+    "features": {
+      "smallthingz-native-ui": [
+        "toolbar-icon"
+      ]
+    }
+  },
+  "circular-progress": {
+    "sources": [
+      [
+        "ui",
+        "platform/android/circular_progress.cpp"
+      ]
+    ],
+    "exports": [
+      "Java_org_smallthingz_ui_CircularProgressView_openNative",
+      "Java_org_smallthingz_ui_CircularProgressView_closeNative",
+      "Java_org_smallthingz_ui_CircularProgressView_frameNative"
+    ],
+    "crates": [
+      "smallthingz-native-ui"
+    ],
+    "features": {
+      "smallthingz-native-ui": [
+        "circular-progress"
+      ]
+    }
   }
 }

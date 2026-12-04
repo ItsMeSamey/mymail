@@ -2,6 +2,8 @@ package app.smallthings.email.core.ui.theme.api
 
 import app.smallthings.email.android.R
 import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.os.Looper
 import android.provider.Settings
 import android.view.View
@@ -13,8 +15,8 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
+import java.io.File
 import java.time.Duration
-import kotlinx.coroutines.Job
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -33,11 +35,11 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.util.ReflectionHelpers
-import smallthingz.ui.components.NativeCircularProgress
+import org.smallthingz.ui.CircularProgressView
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28], manifest = Config.NONE)
-@GraphicsMode(GraphicsMode.Mode.LEGACY)
+@Config(sdk = [28], manifest = Config.NONE, application = android.app.Application::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class NativeIndeterminateProgressViewTest {
     @get:Rule
@@ -123,7 +125,7 @@ class NativeIndeterminateProgressViewTest {
             assertEquals(height, native.height)
             assertEquals(1, native.childCount)
             val child = native.getChildAt(0)
-            assertTrue(child is NativeCircularProgress)
+            assertTrue(child is CircularProgressView)
             assertEquals(child.width, child.height)
             assertEquals(2 + (width - 6 - child.width) / 2, child.left)
             assertEquals(3 + (height - 8 - child.height) / 2, child.top)
@@ -137,7 +139,7 @@ class NativeIndeterminateProgressViewTest {
         val native = NativeIndeterminateProgressView(activity).apply { bindOwner(owner) }
         root.addView(native, FrameLayout.LayoutParams(40, 40))
         assertTrue(native.isAttachedToWindow)
-        val child = native.getChildAt(0) as NativeCircularProgress
+        val child = native.getChildAt(0) as CircularProgressView
         assertFalse(presentationActive(child))
         owner.registry.currentState = Lifecycle.State.STARTED
         assertTrue(presentationActive(child))
@@ -146,7 +148,7 @@ class NativeIndeterminateProgressViewTest {
         owner.registry.currentState = Lifecycle.State.STARTED
         root.removeView(native)
         assertFalse(presentationActive(child))
-        assertNull(ReflectionHelpers.getField<Any?>(child, "frameJob"))
+        assertFalse(posted(child))
         root.addView(native, FrameLayout.LayoutParams(40, 40))
         assertSame(child, native.getChildAt(0))
         assertTrue(presentationActive(child))
@@ -160,7 +162,7 @@ class NativeIndeterminateProgressViewTest {
         val second = TestOwner().apply { registry.currentState = Lifecycle.State.CREATED }
         val native = NativeIndeterminateProgressView(activity).apply { bindOwner(first) }
         root.addView(native, FrameLayout.LayoutParams(40, 40))
-        val child = native.getChildAt(0) as NativeCircularProgress
+        val child = native.getChildAt(0) as CircularProgressView
         native.bindOwner(second)
         assertFalse(presentationActive(child))
         first.registry.currentState = Lifecycle.State.RESUMED
@@ -201,7 +203,7 @@ class NativeIndeterminateProgressViewTest {
         root.setViewTreeLifecycleOwner(owner)
         val native = NativeIndeterminateProgressView(activity)
         root.addView(native, FrameLayout.LayoutParams(40, 40))
-        val child = native.getChildAt(0) as NativeCircularProgress
+        val child = native.getChildAt(0) as CircularProgressView
         assertTrue(native.isAttachedToWindow)
         assertFalse(presentationActive(child))
         owner.registry.currentState = Lifecycle.State.STARTED
@@ -211,38 +213,134 @@ class NativeIndeterminateProgressViewTest {
     }
 
     @Test
-    fun `enabled animation schedules a fresh native job after reattachment`() {
+    fun `visibility size scale and owner retirement control all native callbacks`() {
         Settings.Global.putFloat(activity.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
         val owner = TestOwner().apply { registry.currentState = Lifecycle.State.STARTED }
         val native = NativeIndeterminateProgressView(activity).apply { bindOwner(owner) }
         root.addView(native, FrameLayout.LayoutParams(40, 40))
-        val child = native.getChildAt(0) as NativeCircularProgress
+        val child = native.getChildAt(0) as CircularProgressView
         assertTrue(native.isAttachedToWindow)
         assertTrue(native.isShown)
         assertTrue(child.isAttachedToWindow)
         assertTrue(child.isShown)
         assertEquals(View.VISIBLE, child.windowVisibility)
         assertTrue(presentationActive(child))
-        val first = requireNotNull(ReflectionHelpers.getField<Job?>(child, "frameJob"))
-        assertTrue(first.isActive)
+        fun layout() {
+            val exact = View.MeasureSpec.makeMeasureSpec(40, View.MeasureSpec.EXACTLY)
+            native.measure(exact, exact)
+            native.layout(0, 0, 40, 40)
+        }
+        layout()
+        assertTrue(posted(child))
+        assertTrue(observing(child))
+        root.visibility = View.INVISIBLE
+        assertFalse(posted(child))
+        assertFalse(observing(child))
+        root.visibility = View.VISIBLE
+        assertTrue(posted(child))
+        Settings.Global.putFloat(activity.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(posted(child))
+        assertTrue(observing(child))
+        Settings.Global.putFloat(activity.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        // Deliver the setting change. Draining an admitted infinite animation would never finish.
+        repeat(12) { if (!posted(child)) shadowOf(Looper.getMainLooper()).runOneTask() }
+        assertTrue(posted(child))
+        val first = ReflectionHelpers.getField<Long>(child, "handle")
         root.removeView(native)
-        assertTrue(first.isCancelled)
-        assertNull(ReflectionHelpers.getField<Job?>(child, "frameJob"))
+        assertFalse(posted(child))
+        assertFalse(observing(child))
+        assertEquals(0L, ReflectionHelpers.getField<Long>(child, "handle").toLong())
         root.addView(native, FrameLayout.LayoutParams(40, 40))
+        layout()
         assertSame(child, native.getChildAt(0))
-        assertTrue(child.isAttachedToWindow)
-        assertTrue(child.isShown)
-        assertEquals(View.VISIBLE, child.windowVisibility)
-        assertTrue(presentationActive(child))
-        val next = requireNotNull(ReflectionHelpers.getField<Job?>(child, "frameJob"))
-        assertFalse(first === next)
-        assertTrue(next.isActive)
+        assertTrue(posted(child))
+        assertTrue(first != ReflectionHelpers.getField<Long>(child, "handle"))
         owner.registry.currentState = Lifecycle.State.CREATED
-        assertTrue(next.isCancelled)
-        assertNull(ReflectionHelpers.getField<Job?>(child, "frameJob"))
+        assertFalse(posted(child))
+        assertFalse(observing(child))
     }
 
-    private fun presentationActive(child: NativeCircularProgress): Boolean =
+    @Test
+    fun `flat arc matches released renderer and shared grain stays on the active stroke`() {
+        val ink = 0xff7759d2.toInt()
+        val shared = CircularProgressView(activity, ink, R.string.email_shared_in_progress)
+        try {
+            root.addView(shared, FrameLayout.LayoutParams(57, 39))
+            fun capture(view: View): Bitmap {
+                view.layout(0, 0, 57, 39)
+                return Bitmap.createBitmap(57, 39, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
+            }
+            val flat = capture(shared)
+            saveCapture("flat", flat)
+            // Row-major 57 × 39 alpha mask from the released API 28 reduced-motion stroke.
+            val alphaMask = ByteArray(flat.width * flat.height) { i ->
+                (flat.getPixel(i % flat.width, i / flat.width) ushr 24).toByte()
+            }
+            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(alphaMask)
+            assertEquals("dea366fc6a5d9695562e0cb4add64922d92656823d2f99738f84e0f40de04f70", digest.joinToString("") { "%02x".format(it) })
+            assertTrue((0 until flat.height).any { y -> (0 until flat.width).any { x -> flat.getPixel(x, y) == ink } })
+            listOf(51, 128).forEach { alpha ->
+                shared.setGrainAlpha(alpha)
+                val textured = capture(shared)
+                saveCapture("grain-$alpha", textured)
+                val pixels = (0 until flat.height).flatMap { y -> (0 until flat.width).map { x ->
+                    flat.getPixel(x, y) to textured.getPixel(x, y)
+                } }
+                assertTrue(pixels.count { (base, _) -> base ushr 24 > 0 } > 30)
+                assertTrue(pixels.any { (base, grain) -> base != grain })
+                assertTrue(pixels.all { (base, grain) -> base != 0 || grain == 0 })
+
+            }
+        } finally {
+            root.removeView(shared)
+        }
+    }
+
+    @Test
+    fun `inactive recycled host retains painted pose only for its previous owner`() {
+        val owner = TestOwner().apply { registry.currentState = Lifecycle.State.STARTED }
+        val host = NativeIndeterminateProgressView(activity).apply { bindOwner(owner) }
+        val exact = View.MeasureSpec.makeMeasureSpec(48, View.MeasureSpec.EXACTLY)
+        fun mount() {
+            root.addView(host, FrameLayout.LayoutParams(48, 48))
+            host.measure(exact, exact)
+            host.layout(0, 0, 48, 48)
+        }
+        fun capture() = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888).also { host.draw(Canvas(it)) }
+        mount()
+        val child = host.getChildAt(0) as CircularProgressView
+        val reduced = capture()
+        saveCapture("before-detach", reduced)
+        owner.registry.currentState = Lifecycle.State.CREATED
+        root.removeView(host)
+        mount()
+        val retained = capture()
+        saveCapture("reattached-owner", retained)
+        assertTrue(reduced.sameAs(retained))
+        assertFalse(posted(child))
+        assertFalse(observing(child))
+        host.bindOwner(TestOwner().apply { registry.currentState = Lifecycle.State.CREATED })
+        val reset = capture()
+        saveCapture("recycled-owner", reset)
+        assertFalse(reduced.sameAs(reset))
+        assertFalse(posted(child))
+        assertFalse(observing(child))
+    }
+
+    private fun saveCapture(name: String, bitmap: Bitmap) {
+        val directory = System.getProperty("mail.progress.frames") ?: return
+        val folder = File(directory).apply { mkdirs() }
+        File(folder, "$name.png").outputStream().use {
+            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+        }
+    }
+
+    private fun posted(child: CircularProgressView): Boolean = ReflectionHelpers.getField(child, "framePosted")
+
+    private fun observing(child: CircularProgressView): Boolean = ReflectionHelpers.getField(child, "observing")
+
+    private fun presentationActive(child: CircularProgressView): Boolean =
         ReflectionHelpers.getField(child, "presentationActive")
 
     private class TestOwner : LifecycleOwner {

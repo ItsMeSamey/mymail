@@ -2,7 +2,6 @@ package app.smallthings.email.legacy.ui.settings.export
 
 import android.content.Context
 import android.content.res.Configuration
-import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -14,19 +13,15 @@ import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.android.R
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import smallthingz.ui.components.NativeButtonTouchTarget
-import smallthingz.ui.components.NativeCircularProgress
+import app.smallthings.email.core.ui.theme.api.mailCircularProgress
+import app.smallthings.email.core.ui.theme.api.nativeProgressInk
 import smallthingz.ui.components.NativeFeedbackTone
 import smallthingz.ui.components.NativeGroupEdges
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeMaterialButtonView
 import org.smallthingz.ui.SettingsSwitchMark
 import org.smallthingz.ui.SettingsToggleRow
-import smallthingz.ui.platform.AndroidUiDispatcher
-import smallthingz.ui.runtime.MonotonicFrameClock
 import smallthingz.ui.text.NativeTypographyRole
 import smallthingz.ui.text.view.ParagraphView
 
@@ -37,8 +32,6 @@ internal class NativeSettingsExportView(
 ) : LinearLayout(context), AutoCloseable {
     private var ui = context.reverbUiEnvironment()
     private val appearance = ui.appearance
-    private val frames = AndroidUiDispatcher.Main
-    private val scope = CoroutineScope(SupervisorJob() + frames)
     private val backdrop = appearance.backdrops.attachPage(this, ui.colors)
     private var closed = false
     private var state = SettingsExportContract.State()
@@ -59,12 +52,7 @@ internal class NativeSettingsExportView(
         setPaddingRelative(dp(16), dp(12), dp(16), dp(12))
         addRow(status, NativeGroupLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
-    private val progress = NativeCircularProgress(
-        context, ui.colors.primary, checkNotNull(frames[MonotonicFrameClock]), scope,
-        durationScale = {
-            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-        },
-    )
+    private val progress = context.mailCircularProgress()
     private val export = button(R.string.settings_export_button) { dispatch(SettingsExportContract.Event.OnExportClick) }
     private val share = button(R.string.settings_export_share_button) { dispatch(SettingsExportContract.Event.OnShareClick) }
     private val exportTarget = NativeButtonTouchTarget(export)
@@ -123,7 +111,7 @@ internal class NativeSettingsExportView(
             else -> NativeFeedbackTone.INFO
         }
         status.animateTextColor(feedbackRecipe.bind(feedback, ui.colors, tone))
-        progress.setColor(ui.colors.primary)
+        progress.setColor(context.nativeProgressInk())
         export.bindTypography(ui.textDensity, ui.fontResolver)
         share.bindTypography(ui.textDensity, ui.fontResolver)
         bindActions()
@@ -154,7 +142,7 @@ internal class NativeSettingsExportView(
         if (closed) return
         closed = true
         progress.setPresentationActive(false)
-        scope.cancel()
+
         list.adapter = null
         holders.forEach { it.close() }
         holders.clear()

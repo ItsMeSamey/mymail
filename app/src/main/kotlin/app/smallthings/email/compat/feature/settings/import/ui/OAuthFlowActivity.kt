@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
-import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -26,19 +25,15 @@ import app.smallthings.email.core.ui.theme.api.ReverbStartTopBarLayout
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.legacy.ui.base.BaseActivity
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import smallthingz.ui.components.NativeButtonTouchTarget
-import smallthingz.ui.components.NativeCircularProgress
+import app.smallthings.email.core.ui.theme.api.mailCircularProgress
+import app.smallthings.email.core.ui.theme.api.nativeProgressInk
 import smallthingz.ui.components.NativeMaterialButtonView
-import smallthingz.ui.platform.AndroidUiDispatcher
-import smallthingz.ui.runtime.MonotonicFrameClock
 import smallthingz.ui.text.NativeTypographyRole
 import smallthingz.ui.text.view.ParagraphView
 
@@ -162,8 +157,6 @@ private class NativeOAuthContent(
 ) : LinearLayout(context), AutoCloseable {
     private var ui = context.reverbUiEnvironment()
     private val appearance = ui.appearance
-    private val frames = AndroidUiDispatcher.Main
-    private val scope = CoroutineScope(SupervisorJob() + frames)
     private val backdrop = appearance.backdrops.attachPage(this, ui.colors)
     private val signInLabel = if (usingGoogle) R.string.settings_import_oauth_sign_in_with_google
         else R.string.settings_import_oauth_sign_in
@@ -179,7 +172,7 @@ private class NativeOAuthContent(
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         visibility = GONE
     }
-    private val back = NativeToolbarBackAction(context, ui,
+    private val back = NativeToolbarBackAction(context,
         context.getString(androidx.appcompat.R.string.abc_action_bar_up_description))
     private val signIn = NativeMaterialButtonView(context, appearance.buttons.filled,
         ui.textDensity, ui.fontResolver, onClick = onSignIn).apply {
@@ -187,9 +180,7 @@ private class NativeOAuthContent(
         bind(context.getString(signInLabel), true, ui.colors.buttonPalette)
     }
     private val signInTarget = NativeButtonTouchTarget(signIn)
-    private val progress = NativeCircularProgress(context, ui.colors.primary,
-        checkNotNull(frames[MonotonicFrameClock]), scope,
-        { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) }).apply {
+    private val progress = context.mailCircularProgress().apply {
         id = R.id.settings_import_sign_in_progress
         visibility = GONE
     }
@@ -245,8 +236,8 @@ private class NativeOAuthContent(
         description.animateTextColor(ui.colors.onSurface)
         error.setTypography(appearance.typography[NativeTypographyRole.BODY_LARGE], ui.textDensity, ui.fontResolver)
         error.animateTextColor(ui.colors.error)
-        progress.setColor(ui.colors.primary)
-        back.bind(ui, onBack = onBack)
+        progress.setColor(context.nativeProgressInk())
+        back.bind(onBack = onBack)
         signIn.bindTypography(ui.textDensity, ui.fontResolver)
         signIn.bind(context.getString(signInLabel), true, ui.colors.buttonPalette)
     }
@@ -262,7 +253,6 @@ private class NativeOAuthContent(
         back.cancelInput()
         signIn.close()
         progress.setPresentationActive(false)
-        scope.cancel()
     }
 
     private fun paragraph(role: NativeTypographyRole) = ParagraphView(context,

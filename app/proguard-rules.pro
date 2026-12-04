@@ -133,3 +133,5 @@
 -keep,allowoptimization class org.smallthingz.ui.SettingsActionRow { native <methods>; long measureSlot(int,int,int); }
 
 -keep,allowoptimization class org.smallthingz.ui.NativeSemanticPalette { native <methods>; }
+-keep,allowoptimization class org.smallthingz.ui.ToolbarIconAction { native <methods>; }
+-keep,allowoptimization class org.smallthingz.ui.CircularProgressView { native <methods>; }

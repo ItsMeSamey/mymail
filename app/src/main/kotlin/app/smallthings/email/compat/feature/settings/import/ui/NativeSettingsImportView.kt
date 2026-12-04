@@ -2,7 +2,6 @@ package app.smallthings.email.compat.feature.settings.import.ui
 
 import android.content.Context
 import android.content.res.Configuration
-import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -12,11 +11,9 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import app.smallthings.email.android.R
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import smallthingz.ui.components.NativeButtonTouchTarget
-import smallthingz.ui.components.NativeCircularProgress
+import app.smallthings.email.core.ui.theme.api.mailCircularProgress
+import app.smallthings.email.core.ui.theme.api.nativeProgressInk
 import smallthingz.ui.components.NativeFeedbackTone
 import smallthingz.ui.components.NativeGroupEdges
 import smallthingz.ui.components.NativeGroupLayout
@@ -24,8 +21,6 @@ import smallthingz.ui.components.NativeMaterialButtonView
 import org.smallthingz.ui.SettingsSwitchMark
 import smallthingz.ui.components.NativeSettingsRow
 import org.smallthingz.ui.SettingsToggleRow
-import smallthingz.ui.platform.AndroidUiDispatcher
-import smallthingz.ui.runtime.MonotonicFrameClock
 import smallthingz.ui.text.NativeTypographyRole
 import smallthingz.ui.text.view.ParagraphView
 import app.smallthings.email.android.R as BaseR
@@ -40,8 +35,6 @@ internal class NativeSettingsImportView(
 ) : LinearLayout(context), AutoCloseable {
     private var ui = context.reverbUiEnvironment()
     private val appearance = ui.appearance
-    private val frames = AndroidUiDispatcher.Main
-    private val scope = CoroutineScope(SupervisorJob() + frames)
     private val backdrop = appearance.backdrops.attachPage(this, ui.colors)
     private val retainedHolders = mutableListOf<ItemHolder>()
     private var rows: List<SettingsListItem> = emptyList()
@@ -149,8 +142,8 @@ internal class NativeSettingsImportView(
         ui = context.reverbUiEnvironment()
         ui.appearance.backdrops.bindPage(backdrop, ui.colors)
         status.setTypography(appearance.typography[NativeTypographyRole.BODY_MEDIUM], ui.textDensity, ui.fontResolver)
-        loading.setColor(ui.colors.primary)
-        importing.setColor(ui.colors.primary)
+        loading.setColor(context.nativeProgressInk())
+        importing.setColor(context.nativeProgressInk())
         listOf(pick, apply, finish).forEach { it.bindTypography(ui.textDensity, ui.fontResolver) }
         currentModel?.let(::render)
     }
@@ -175,7 +168,6 @@ internal class NativeSettingsImportView(
         listOf(pick, apply, finish).forEach { it.close() }
         loading.setPresentationActive(false)
         importing.setPresentationActive(false)
-        scope.cancel()
     }
 
     private fun button(label: Int, filled: Boolean, action: () -> Unit): NativeMaterialButtonView = NativeMaterialButtonView(
@@ -183,9 +175,7 @@ internal class NativeSettingsImportView(
         ui.textDensity, ui.fontResolver, onClick = action,
     ).apply { bind(context.getString(label), true, ui.colors.buttonPalette) }
 
-    private fun progress() = NativeCircularProgress(context, ui.colors.primary,
-        checkNotNull(frames[MonotonicFrameClock]), scope,
-        { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) })
+    private fun progress() = context.mailCircularProgress()
 
     private fun paragraph(text: String, role: NativeTypographyRole) = ParagraphView(
         context, appearance.typography[role], ui.textDensity, ui.fontResolver, ui.colors.onSurface,

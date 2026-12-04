@@ -241,8 +241,8 @@ private class NativeDebugSettingsScreen(
 
     private fun createToolbar() {
         val recipe = ui.appearance.toolbars
-        val back = NativeToolbarBackAction(context, ui)
-        back.bind(ui, onBack = { requestBack(smallthingz.ui.components.NativeDialogEdge.fromTrigger(back)) })
+        val back = NativeToolbarBackAction(context)
+        back.bind(onBack = { requestBack(smallthingz.ui.components.NativeDialogEdge.fromTrigger(back)) })
         val title = ParagraphView(context, ui.appearance.typography[recipe.centeredTitleRole], ui.textDensity,
             ui.fontResolver, recipe.contentColor(ui.colors)).apply {
             setText(context.getString(R.string.debug_settings_screen_title))

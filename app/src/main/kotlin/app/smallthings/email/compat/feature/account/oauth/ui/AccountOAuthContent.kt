@@ -3,7 +3,6 @@ package app.smallthings.email.compat.feature.account.oauth.ui
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
-import android.view.Choreographer
 import android.view.Gravity
 import android.view.View
 import android.widget.ImageView
@@ -12,16 +11,11 @@ import app.smallthings.email.android.R
 import app.smallthings.email.compat.feature.account.oauth.ui.AccountOAuthContract.Event
 import app.smallthings.email.compat.feature.account.oauth.ui.AccountOAuthContract.State
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import smallthingz.ui.components.NativeButtonTouchTarget
-import smallthingz.ui.components.NativeCircularProgress
+import app.smallthings.email.core.ui.theme.api.mailCircularProgress
+import app.smallthings.email.core.ui.theme.api.nativeProgressInk
 import smallthingz.ui.components.NativeMaterialButtonStyle
 import smallthingz.ui.components.NativeMaterialButtonView
-import smallthingz.ui.interaction.view.readCachedAnimatorDurationScale
-import smallthingz.ui.platform.AndroidUiFrameClock
 import smallthingz.ui.text.NativeTypographyRole
 import smallthingz.ui.text.TextStyle
 import smallthingz.ui.text.font.FontWeight
@@ -66,12 +60,11 @@ internal class NativeOAuthContent(
     }
 
     private inner class Panels : AutoCloseable {
-        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
         private val loading = column()
         private val error = column()
         private val signIn = column()
-        private val progress = NativeCircularProgress(context, ui.colors.primary,
-            AndroidUiFrameClock(Choreographer.getInstance()), scope, { readCachedAnimatorDurationScale(context) })
+        private val progress = context.mailCircularProgress()
         private val loadingLabel = paragraph(NativeTypographyRole.BODY_MEDIUM)
         private val errorTitle = paragraph(NativeTypographyRole.TITLE_MEDIUM).apply { isAccessibilityHeading = true }
         private val errorMessage = paragraph(NativeTypographyRole.BODY_MEDIUM)
@@ -115,7 +108,7 @@ internal class NativeOAuthContent(
             genericTarget.visibility = if (value.isGoogleSignIn) GONE else VISIBLE
             googleTarget.visibility = if (value.isGoogleSignIn) VISIBLE else GONE
             progress.setPresentationActive(value.isLoading)
-            progress.setColor(ui.colors.primary)
+            progress.setColor(context.nativeProgressInk())
             loadingLabel.bindText(R.string.account_oauth_loading_message, NativeTypographyRole.BODY_MEDIUM)
             errorTitle.bindText(R.string.account_oauth_loading_error, NativeTypographyRole.TITLE_MEDIUM)
             errorMessage.bindText(value.error?.toResourceString(resources).orEmpty(), NativeTypographyRole.BODY_MEDIUM)
@@ -132,7 +125,7 @@ internal class NativeOAuthContent(
 
         override fun close() {
             progress.setPresentationActive(false)
-            scope.cancel()
+
             retry.close()
             generic.close()
             google.close()

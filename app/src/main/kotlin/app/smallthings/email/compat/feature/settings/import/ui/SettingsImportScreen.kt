@@ -35,7 +35,7 @@ private class ImportScreenView(
         setText(activity.getString(R.string.settings_import_title))
         isAccessibilityHeading = true
     }
-    private val back = NativeToolbarBackAction(activity, ui,
+    private val back = NativeToolbarBackAction(activity,
         activity.getString(androidx.appcompat.R.string.abc_action_bar_up_description))
     private val toolbar = ReverbStartTopBarLayout(activity, ui.textDensity.density,
         back, title, Space(activity), appearance.toolbars)
@@ -84,7 +84,7 @@ private class ImportScreenView(
         toolbarBackdrop.bind(ui)
         title.setTypography(appearance.typography[appearance.toolbars.centeredTitleRole], ui.textDensity, ui.fontResolver)
         title.setTextColor(appearance.toolbars.contentColor(ui.colors))
-        back.bind(ui, onBack = onBack)
+        back.bind(onBack = onBack)
     }
 
     override fun close() {

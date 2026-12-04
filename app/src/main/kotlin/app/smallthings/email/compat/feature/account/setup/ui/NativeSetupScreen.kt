@@ -8,18 +8,13 @@ import app.smallthings.email.compat.feature.account.common.ui.AccountStatusConte
 import app.smallthings.email.compat.feature.account.common.ui.NativeAccountStatusContent
 import android.content.Context
 import android.content.res.Configuration
-import android.view.Choreographer
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.core.ui.theme.api.ReverbStartTopBarLayout
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import smallthingz.ui.components.NativeButtonRecipe
-import smallthingz.ui.components.NativeCircularProgress
-import smallthingz.ui.interaction.view.readCachedAnimatorDurationScale
-import smallthingz.ui.platform.AndroidUiFrameClock
+import app.smallthings.email.core.ui.theme.api.mailCircularProgress
+import app.smallthings.email.core.ui.theme.api.nativeProgressInk
 import smallthingz.ui.text.NativeTypographyRole
 import smallthingz.ui.text.view.ParagraphView
 import android.content.ContextWrapper
@@ -66,9 +61,7 @@ internal class NativeSetupScreen(
     val palette get() = environment.colors.pageControls
     private val backdrop = appearance.backdrops.attachPage(this, environment.colors)
     private val paletteBindings = mutableListOf<(ReverbUiEnvironment) -> Unit>()
-    private val scopeJob = SupervisorJob()
-    internal val uiScope = CoroutineScope(scopeJob + Dispatchers.Main.immediate)
-    internal val frames = AndroidUiFrameClock(Choreographer.getInstance())
+    private val statuses = mutableListOf<SetupStatus>()
     private var closed = false
     private var stateContent: NativeAccountStatusContent? = null
     internal var routeOwner: LifecycleOwner? = null
@@ -253,7 +246,7 @@ internal class NativeSetupScreen(
             parent.addView(host, index, params)
             routeOwner?.let(host::bindOwner)
         }
-        return SetupStatus(this).also { add(it.view) }
+        return SetupStatus(this).also { statuses += it; add(it.view) }
     }
 
     internal fun <S> renderState(state: S, render: (S) -> Unit) {
@@ -286,7 +279,8 @@ internal class NativeSetupScreen(
         dropdowns.close()
         paletteBindings.clear()
         stateContent?.close()
-        scopeJob.cancel()
+        statuses.forEach { it.close() }
+        statuses.clear()
     }
 }
 
@@ -341,10 +335,10 @@ internal class SetupChoice<T>(
     }
 }
 
-internal class SetupStatus(private val screen: NativeSetupScreen) {
+internal class SetupStatus(private val screen: NativeSetupScreen) : AutoCloseable {
+    private var closed = false
     private val style = screen.appearance.statusContent
-    private val progress = NativeCircularProgress(screen.context, screen.environment.colors.primary,
-        screen.frames, screen.uiScope, { readCachedAnimatorDurationScale(screen.context) })
+    private val progress = screen.context.mailCircularProgress()
     private val message = NativeText(screen.context, screen.palette, style.text)
     private var isError = false
     val view = LinearLayout(screen.context).apply {
@@ -359,13 +353,19 @@ internal class SetupStatus(private val screen: NativeSetupScreen) {
     }
     init {
         screen.onEnvironmentChanged { ui ->
-            progress.setColor(ui.colors.primary)
+            progress.setColor(screen.context.nativeProgressInk())
             message.applyPalette(ui.colors.pageControls)
             message.applyStyle(ui.appearance.statusContent.text)
             message.setTextColor(if (isError) ui.colors.error else ui.colors.onSurface)
         }
     }
+    override fun close() {
+        closed = true
+        progress.setPresentationActive(false)
+    }
+
     fun bind(loading: Boolean, text: String?, error: Boolean = false) {
+        if (closed) return
         isError = error
         view.visibility = if (loading || !text.isNullOrEmpty()) View.VISIBLE else View.GONE
         progress.visibility = if (loading) View.VISIBLE else View.GONE

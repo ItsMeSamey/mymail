@@ -52,7 +52,7 @@ class SaveServerSettingsScreenKtTest {
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
         assertThat(toolbar.titleView.measuredWidth > 0).isTrue()
         val back = descendants(screen).filterIsInstance<NativeMaterialButtonView>().single()
-        val up = descendants(toolbar).filterIsInstance<NativeToolbarBackAction>().single().accessibilityAction
+        val up = descendants(toolbar).filterIsInstance<NativeToolbarBackAction>().single()
         dispatchUntil { Event.SaveServerSettings in viewModel.events }
         assertThat(back.isEnabled).isFalse()
         assertThat(up.isEnabled).isFalse()

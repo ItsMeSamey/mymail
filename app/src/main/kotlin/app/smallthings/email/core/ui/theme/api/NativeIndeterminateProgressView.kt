@@ -4,7 +4,6 @@ import app.smallthings.email.android.R
 
 import android.content.Context
 import android.content.res.Configuration
-import android.provider.Settings
 import android.util.AttributeSet
 import android.view.Gravity
 import android.view.accessibility.AccessibilityNodeInfo
@@ -15,42 +14,36 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.findViewTreeLifecycleOwner
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancelChildren
-import smallthingz.ui.components.NativeCircularProgress
-import smallthingz.ui.components.NativeForeground
-import smallthingz.ui.platform.AndroidUiDispatcher
-import smallthingz.ui.runtime.MonotonicFrameClock
+import java.lang.ref.WeakReference
+import org.smallthingz.ui.CircularProgressView
+import org.smallthingz.ui.NativeSurfaceMaterial
+
+private fun Context.progressThemeIsDark(): Boolean =
+    NativeSurfaceMaterial.isDark(this, androidx.appcompat.R.attr.isLightTheme)
+
+internal fun Context.nativeProgressInk(dark: Boolean = progressThemeIsDark()): Int =
+    NativeSurfaceMaterial.color(this, dark, NativeSurfaceMaterial.FILLED_FILL)
+
+internal fun Context.mailCircularProgress() = CircularProgressView(this, nativeProgressInk(), R.string.email_shared_in_progress)
 
 /**
  * XML/ordinary-window host for the released native indeterminate indicator.
  *
- * Framework spinner styles supply measurement metadata only. NativeCircularProgress owns drawing,
- * frame scheduling, visibility and animator-scale observation; this host supplies owner admission.
- * This is deliberately not a determinate ProgressBar and has no progress/max API.
+ * Framework spinner styles supply measurement metadata. The shared indicator draws the arc and
+ * observes system motion settings. This host admits the current lifecycle owner.
  */
 class NativeIndeterminateProgressView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = android.R.attr.progressBarStyle,
 ) : FrameLayout(context, attrs, defStyleAttr) {
-    private val dispatcher = AndroidUiDispatcher.Main
-    private val frameScope = CoroutineScope(SupervisorJob() + dispatcher)
     private var explicitOwner: LifecycleOwner? = null
     private var observedOwner: LifecycleOwner? = null
+    private var poseOwner: WeakReference<LifecycleOwner>? = null
     private var attached = false
     private var explicitColor: Int? = null
     private val lifecycleObserver = LifecycleEventObserver { _, _ -> updatePresentation() }
-    private val indicator = NativeCircularProgress(
-        context = context,
-        color = context.nativeColorScheme().primary,
-        frames = checkNotNull(dispatcher[MonotonicFrameClock]),
-        scope = frameScope,
-        durationScale = {
-            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-        },
-    ).apply {
+    private val indicator = context.mailCircularProgress().apply {
         setPresentationActive(false)
         // The XML host owns the resource ID/content description and exposes one progress node.
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -89,7 +82,7 @@ class NativeIndeterminateProgressView @JvmOverloads constructor(
     fun bindOwner(owner: LifecycleOwner) {
         if (explicitOwner === owner) return
         explicitOwner = owner
-        if (attached) observeOwner(owner)
+        if (attached) observeOwner(owner) else bindPoseOwner(owner)
     }
 
     fun setProgressColor(@ColorInt color: Int) {
@@ -109,8 +102,6 @@ class NativeIndeterminateProgressView @JvmOverloads constructor(
         indicator.setPresentationActive(false)
         observedOwner?.lifecycle?.removeObserver(lifecycleObserver)
         observedOwner = null
-        // Cancel outstanding native frame work without poisoning this retained view's next attach.
-        frameScope.coroutineContext.cancelChildren()
         super.onDetachedFromWindow()
     }
 
@@ -120,12 +111,23 @@ class NativeIndeterminateProgressView @JvmOverloads constructor(
     }
 
     private fun bindWindowPaint() {
-        val colors = context.nativeColorScheme()
-        NativeForeground.bindProgress(indicator, colors.pageControls)
-        indicator.setColor(explicitColor ?: colors.primary)
+        val dark = context.progressThemeIsDark()
+        indicator.setGrainAlpha(NativeSurfaceMaterial.foregroundGrainAlpha(dark))
+        indicator.setColor(explicitColor ?: context.nativeProgressInk(dark))
+    }
+
+    private fun bindPoseOwner(owner: LifecycleOwner) {
+        val previous = poseOwner
+        if (previous?.get() === owner) return
+        if (previous != null) {
+            indicator.setPresentationActive(false)
+            indicator.resetForNewOwner()
+        }
+        poseOwner = WeakReference(owner)
     }
 
     private fun observeOwner(owner: LifecycleOwner?) {
+        if (owner != null) bindPoseOwner(owner)
         if (observedOwner !== owner) {
             observedOwner?.lifecycle?.removeObserver(lifecycleObserver)
             observedOwner = owner

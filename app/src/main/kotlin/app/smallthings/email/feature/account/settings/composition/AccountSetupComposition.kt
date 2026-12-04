@@ -53,7 +53,7 @@ class AccountSetupComposition : BaseActivity() {
         val appearance = ui.appearance
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val backdrop = appearance.backdrops.attachPage(root, ui.colors)
-        val backButton = NativeToolbarBackAction(this, ui, getString(androidx.appcompat.R.string.abc_action_bar_up_description))
+        val backButton = NativeToolbarBackAction(this, getString(androidx.appcompat.R.string.abc_action_bar_up_description))
         saveButton = NativeMaterialButtonView(this, appearance.buttons.neutralText,
             ui.textDensity, ui.fontResolver, onClick = { viewModel.event(Event.SavePressed) })
         val title = ParagraphView(this, appearance.typography[appearance.toolbars.centeredTitleRole],
@@ -99,7 +99,7 @@ class AccountSetupComposition : BaseActivity() {
             toolbarBackdrop.bind(ui)
             title.setTypography(appearance.typography[appearance.toolbars.centeredTitleRole], ui.textDensity, ui.fontResolver)
             title.setTextColor(appearance.toolbars.contentColor(ui.colors))
-            backButton.bind(ui) { viewModel.event(Event.BackPressed) }
+            backButton.bind() { viewModel.event(Event.BackPressed) }
             saveButton.bindTypography(ui.textDensity, ui.fontResolver)
             bindSaveAction(viewModel.state.value.isSenderEmailValid)
             signature.bindAppearance()
