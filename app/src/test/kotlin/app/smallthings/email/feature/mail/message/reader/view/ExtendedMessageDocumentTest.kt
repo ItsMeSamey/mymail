@@ -10,6 +10,11 @@ import app.smallthings.email.core.android.webkit.WebViewConfig
 import assertk.assertThat
 import assertk.assertions.*
 import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import org.jsoup.Jsoup
 import org.junit.Test
 import org.mockito.kotlin.mock
@@ -167,6 +172,7 @@ class ExtendedMessageDocumentTest : RobolectricTest() {
         }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun permissionGrantedBeforeMountUsesTheFirstNavigationAndRetirementCancelsPendingMarkup() {
         val doc = ExtendedMessageDocument.prepare(
@@ -176,8 +182,18 @@ class ExtendedMessageDocumentTest : RobolectricTest() {
         Robolectric.buildActivity(Activity::class.java).setup().use { owner ->
             var staleReady = 0
             val stale = ExtendedMessageView(owner.get(), doc, WebViewConfig(false, true, 100), null, null, true, {}, {}) { staleReady++ }
-            stale.loadDocument()
-            stale.retireDocument()
+            val staleClient = stale.webViewClient
+            val queuedMain = StandardTestDispatcher()
+            Dispatchers.setMain(queuedMain)
+            try {
+                stale.loadDocument()
+                assertThat(org.robolectric.Shadows.shadowOf(stale).lastLoadDataWithBaseURL).isNull()
+                stale.retireDocument()
+                queuedMain.scheduler.runCurrent()
+                staleClient.onPageCommitVisible(stale, doc.origin)
+            } finally {
+                Dispatchers.resetMain()
+            }
             var ready = 0
             val view = ExtendedMessageView(owner.get(), doc, WebViewConfig(false, true, 100), null, null, true, {}, {}) { ready++ }
             view.loadDocument()
