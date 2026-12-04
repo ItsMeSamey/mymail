@@ -76,6 +76,7 @@ internal object AuthoredTextContrast {
     private val alignedPosition = Regex("""$ALIGNED(?:\s+$ALIGNED)?""")
     private val visibilityProps = setOf("opacity", "display", "visibility", "font-size")
     private val nonContentTags = setOf("#root", "head", "style", "meta", "title", "link")
+    private val inheritedColors = setOf("inherit", "unset", "currentcolor")
     private val buttonTags = setOf("a", "button", "input")
     private val zeroTextSizes = setOf("0", "0px", "0em")
     private const val LIMIT = 48000
@@ -210,7 +211,11 @@ internal object AuthoredTextContrast {
                 "body" -> el.attr("text")
                 else -> null
             }
-            val raw = parsedColor(explicit) ?: if (name == "a" && el.hasAttr("href")) link else parent.sourceInk
+            val explicitInk = parsedColor(explicit)
+            val inheritsColor = explicitInk == null && explicit != null && explicit.lowercase() in inheritedColors
+            val raw = explicitInk ?: if (name == "a" && el.hasAttr("href") && !inheritsColor) {
+                link
+            } else parent.sourceInk
             val visible = el.hasDirectText()
             val button = parent.button || name in buttonTags ||
                 name == "td" && el.childrenSize() == 1 && el.child(0).normalName() == "a" && !visible
@@ -269,7 +274,7 @@ internal object AuthoredTextContrast {
             val guarded = if (!visible || gradientReadable) target else ReaderTextContrast.foreground(target, bg)
             val matte = name == "img" && adapted && fill == null && (el.attr("src").startsWith("cid:", true) ||
                 el.attr("alt").contains("logo", true) || el.attr("height").toIntOrNull()?.let { it in 1..96 } == true)
-            val old = if (explicit.isNullOrBlank() && name != "a") parent.ink else raw
+            val old = if (inheritsColor || explicit.isNullOrBlank() && name != "a") parent.ink else raw
             val needsInk = visible && raw ushr 24 > 0 && (guarded != old || guarded != raw)
             val backing = if (visible && raw ushr 24 > 0 && (unproven || activeImage != null) && !gradientReadable) {
                 if (ReaderTextContrast.foreground(target, 0xff000000.toInt()) == target) 0xff000000.toInt() else 0xffffffff.toInt()
