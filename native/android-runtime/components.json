@@ -277,5 +277,24 @@
         "settings-action"
       ]
     }
+  },
+  "window-palette": {
+    "sources": [
+      [
+        "ui",
+        "platform/android/window_palette.cpp"
+      ]
+    ],
+    "exports": [
+      "Java_org_smallthingz_ui_NativeSemanticPalette_resolveNative"
+    ],
+    "crates": [
+      "smallthingz-native-ui"
+    ],
+    "features": {
+      "smallthingz-native-ui": [
+        "window-palette"
+      ]
+    }
   }
 }

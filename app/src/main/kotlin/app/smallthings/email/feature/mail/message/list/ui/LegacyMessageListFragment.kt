@@ -22,7 +22,7 @@ import app.smallthings.email.core.ui.nativeui.NativeXmlButton
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import smallthingz.ui.components.NativeBackdropBinding
-import smallthingz.ui.components.NativeTextRole
+import org.smallthingz.ui.NativeTextInk
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
@@ -528,14 +528,14 @@ open class LegacyMessageListFragment :
             ui.appearance.backdrops.bindPage(retained, ui.colors)
         }
         view.findViewById<NativeXmlTextView>(R.id.message_list_empty_message)
-            ?.bindNativeTextRole(NativeTextRole.CONTENT)
+            ?.bindNativeTextRole(NativeTextInk.CONTENT)
         view.findViewById<NativeXmlTextView>(R.id.message_list_empty_hint)
-            ?.bindNativeTextRole(NativeTextRole.MUTED)
+            ?.bindNativeTextRole(NativeTextInk.MUTED)
         view.findViewById<NativeXmlTextView>(R.id.message_list_load_error)
-            ?.bindNativeTextRole(NativeTextRole.CONTENT)
+            ?.bindNativeTextRole(NativeTextInk.CONTENT)
         view.findViewById<NativeXmlButton>(R.id.message_list_retry)?.rebindAppearance()
         view.findViewById<NativeXmlTextView>(R.id.message_list_error_message)
-            ?.bindNativeTextRole(NativeTextRole.CONTENT)
+            ?.bindNativeTextRole(NativeTextInk.CONTENT)
         view.findViewById<ImageView>(R.id.message_list_error_icon)
             ?.imageTintList = ColorStateList.valueOf(ui.colors.error)
         view.findViewById<SwipeRefreshLayout>(R.id.swiperefresh)?.let { refresh ->

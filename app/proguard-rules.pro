@@ -131,3 +131,5 @@
 -keep,allowoptimization class org.smallthingz.ui.NativeSettingsLabel { native <methods>; }
 
 -keep,allowoptimization class org.smallthingz.ui.SettingsActionRow { native <methods>; long measureSlot(int,int,int); }
+
+-keep,allowoptimization class org.smallthingz.ui.NativeSemanticPalette { native <methods>; }

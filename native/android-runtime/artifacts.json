@@ -1,9 +1,9 @@
 {
   "android": {
-    "arm64-v8a": "b273e2d4f958bae2ac2754bb9fa784618e368d6a54bbb5d3452acc07632d695c",
-    "armeabi-v7a": "f9562bfd466930ab1741afa1d94d596cd3eb7699c23c052eaac7060db2f64ae5",
-    "x86": "d25dde26ce4e75021240f4aeed4b29b536483d9b777f0fe3041c36dbea4b334c",
-    "x86_64": "4cf6ee70ca432c08ba0ac77ea15da668dc7b57c723a77fb5cb3379cb77da0adc"
+    "arm64-v8a": "3b7de682b420dd4dc85dda108c60486b6bc15b964487b054a88d18339f553555",
+    "armeabi-v7a": "b9d1bb94cd65fbf12d7a2af77c4847c474eead35f2ea46f30258aebdfbb36860",
+    "x86": "94d9974084bc76da1b014323ea329b0464dceacb3543b4607cd4ff1a9b3a6cba",
+    "x86_64": "6925fd41bed88048fb388a4ae201fb4dea8d8ccbcd65aaea049a7fc08f4ebbfd"
   },
   "bindings": {
     "java/org/smallthingz/ui/NativeAccountMenu.java": {
@@ -52,7 +52,7 @@
     },
     "kotlin/org/smallthingz/ui/NativeSurfaceMaterial.kt": {
       "source": "platform/android/NativeSurfaceMaterial.kt",
-      "sha256": "dc4c410cbbd9e075e5b2acca68c4b58ce4d982fc841c952564569fefaba396ce"
+      "sha256": "aaef9d6c334930cd69364beebe3194f5c16125d0721471a2d5db56853a5127e3"
     },
     "kotlin/org/smallthingz/ui/ChoiceWheel.kt": {
       "source": "platform/android/ChoiceWheel.kt",
@@ -113,6 +113,18 @@
     "kotlin/org/smallthingz/ui/ChoiceCounts.kt": {
       "source": "platform/android/ChoiceCounts.kt",
       "sha256": "6842210cd3fc06eb7f3705acb02fe419124612ebaa240cc3f76f86bc552e4ed1"
+    },
+    "kotlin/org/smallthingz/ui/NativeWindowBackdrop.kt": {
+      "source": "platform/android/NativeWindowBackdrop.kt",
+      "sha256": "f5710b928a84f49d70e83c409d042676fc599d2c3b94c301b8c8054ce806fc77"
+    },
+    "kotlin/org/smallthingz/ui/NativeSemanticPalette.kt": {
+      "source": "platform/android/NativeSemanticPalette.kt",
+      "sha256": "b2e102f67871e2115333a89007751bd91a2ba4d58d3406fea88dfddef2f332b9"
+    },
+    "kotlin/org/smallthingz/ui/NativeRichTextView.kt": {
+      "source": "platform/android/NativeRichTextView.kt",
+      "sha256": "523fa722d53abe226fc9a5f1d49389b0d1c2fce03cbd340fd76610de75c93764"
     }
   },
   "components": [
@@ -128,15 +140,16 @@
     "settings-toggle",
     "storage",
     "storage-accounting",
-    "surface-material"
+    "surface-material",
+    "window-palette"
   ],
   "inputs": {
     "native/android-runtime/build.py": "055f733560fcad9f55b08993a61e37bf20fe70f90bcf2d8dd331e0be4937353d",
-    "native/android-runtime/components.json": "7b091716b76534d2c7194ad2a39596e1294cb4f0ab8510d5abcca1971c6a6b07",
+    "native/android-runtime/components.json": "bc76c0fedcd5ff65990d2b54c2be216e8cffbf109e1a62acd0b4f6bbe3474d06",
     "native/android-runtime/generate.py": "c21319a7d5f5af3a019332b8462e099eb52c2de2899d388795f75255d13a5b7a",
     "native/android-runtime/package.gradle": "a9d80d678c53a8cd21355cf5af257d780a9b9f32a62b7ecbdfd5a78513e57173",
     "native/android-runtime/packaged.py": "a191b8d928617d9c38fcd171650fdb1ba1974d40c5e91898ddd080a500939b93",
-    "native/android-runtime/source.json": "0c0b3091b71ea853cc34caf47a5761befa11036c3a8c2a0a3124be2b8e428240",
+    "native/android-runtime/source.json": "a35f170075722baf0c3a0d5e2a9ad2708043f90d61b034589c5e7de54619d283",
     "native/android-runtime/ui_source.py": "4de200cc556746081ebe3cbea5884ec57c8d545fd58a30f922684663cffc8ca7",
     "native/mail-backend/Cargo.toml": "bb161f4d39e49b33d7189571439c47178a06f3184e81a396f20048f60902d28c",
     "native/mail-backend/android/imap_jni.c": "740b48786ca313ab609fb4f434bf24f52ef6829134d15e20084e0bb67bcd8593",
@@ -165,7 +178,8 @@
     "-keep,allowoptimization class app.smallthings.email.core.ui.dialog.InspectionActionSurface { native <methods>; }",
     "-keep,allowoptimization class org.smallthingz.ui.NativeBoundedDialog { native <methods>; long measureSlot(int,int,int); }",
     "-keep,allowoptimization class org.smallthingz.ui.NativeSettingsLabel { native <methods>; }",
-    "-keep,allowoptimization class org.smallthingz.ui.SettingsActionRow { native <methods>; long measureSlot(int,int,int); }"
+    "-keep,allowoptimization class org.smallthingz.ui.SettingsActionRow { native <methods>; long measureSlot(int,int,int); }",
+    "-keep,allowoptimization class org.smallthingz.ui.NativeSemanticPalette { native <methods>; }"
   ],
   "legal": {
     "LICENSE": {
@@ -196,5 +210,5 @@
       "sha256": "8acba0b5ea9304246e0a34a266f34a450220b357f5a1e99e9d12eafc9b96b924"
     }
   },
-  "linuxX86_64": "ca61b9972ffe08519cdf8e84953d0f318333a18795d0357fb275a7de44101808"
+  "linuxX86_64": "2914711fa54725d7e0e2a68f8181bbfca55a3bf8476fbd5c198ed9ea07ffe7b3"
 }

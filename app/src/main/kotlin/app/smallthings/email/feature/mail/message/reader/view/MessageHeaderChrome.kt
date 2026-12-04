@@ -15,7 +15,7 @@ import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
 import app.smallthings.email.legacy.FontSizes
 import app.smallthings.email.android.R
-import smallthingz.ui.components.NativeTextRole
+import org.smallthingz.ui.NativeTextInk
 import smallthingz.ui.controls.ControlStyle
 import smallthingz.ui.text.NativeTypographyRole
 import kotlin.math.roundToInt
@@ -36,7 +36,7 @@ class MessageHeaderChrome(private val header: MessageHeader, private val fonts: 
         ui.text(header, R.id.date, NativeTypographyRole.BODY_SMALL, fonts.messageViewDate)
         ui.text(header, R.id.recipient_names, NativeTypographyRole.BODY_MEDIUM, fonts.messageViewRecipients)
         ui.text(header, R.id.recipient_count, NativeTypographyRole.BODY_MEDIUM, fonts.messageViewRecipients)
-        NativeXmlTextView.bindNativeTextRoles(header, ui, headerTextRoles)
+        NativeXmlTextView.bindNativeTextRoles(header, headerTextRoles)
         val controls = ControlStyle(header.context, ui.colors.pageControls)
         val subject = header.findViewById<View>(R.id.subject)
         ViewCompat.setAccessibilityHeading(subject, true)
@@ -67,7 +67,7 @@ class MessageHeaderChrome(private val header: MessageHeader, private val fonts: 
     fun bindAttachmentSummary(summary: ViewGroup, ui: ReverbUiEnvironment = header.context.reverbUiEnvironment()) {
         ui.text(summary, R.id.attachment_summary_text, NativeTypographyRole.BODY_MEDIUM)
         ui.text(summary, R.id.view_all_attachments, NativeTypographyRole.LABEL_LARGE)
-        NativeXmlTextView.bindNativeTextRoles(summary, ui, summaryTextRoles)
+        NativeXmlTextView.bindNativeTextRoles(summary, summaryTextRoles)
         bindControl(summary.findViewById(R.id.view_all_attachments), ControlStyle(summary.context, ui.colors.pageControls))
         val paperclip = summary.findViewById<TextView>(R.id.attachment_summary_text).compoundDrawablesRelative[0]
         paperclip?.mutate()?.colorFilter = PorterDuffColorFilter(ui.colors.muted, PorterDuff.Mode.SRC_IN)
@@ -102,16 +102,16 @@ class MessageHeaderChrome(private val header: MessageHeader, private val fonts: 
 
     private companion object {
         val headerTextRoles = mapOf(
-            R.id.subject to NativeTextRole.CONTENT,
-            R.id.from to NativeTextRole.CONTENT,
-            R.id.reader_sender_address to NativeTextRole.MUTED,
-            R.id.date to NativeTextRole.MUTED,
-            R.id.recipient_names to NativeTextRole.MUTED,
-            R.id.recipient_count to NativeTextRole.MUTED,
+            R.id.subject to NativeTextInk.CONTENT,
+            R.id.from to NativeTextInk.CONTENT,
+            R.id.reader_sender_address to NativeTextInk.MUTED,
+            R.id.date to NativeTextInk.MUTED,
+            R.id.recipient_names to NativeTextInk.MUTED,
+            R.id.recipient_count to NativeTextInk.MUTED,
         )
         val summaryTextRoles = mapOf(
-            R.id.attachment_summary_text to NativeTextRole.MUTED,
-            R.id.view_all_attachments to NativeTextRole.ACCENT,
+            R.id.attachment_summary_text to NativeTextInk.MUTED,
+            R.id.view_all_attachments to NativeTextInk.ACCENT,
         )
     }
 }

@@ -20,7 +20,7 @@ import smallthingz.ui.graphics.NoiseDrawable
 import smallthingz.ui.graphics.NoiseTexture
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [29, 35])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class NativeReaderAccountBadgeRenderTest {
     @Test
@@ -39,7 +39,19 @@ class NativeReaderAccountBadgeRenderTest {
             draw(Canvas(expected))
         }
         val actual = Bitmap.createBitmap(128, 48, Bitmap.Config.ARGB_8888)
-        badge.draw(Canvas(actual))
+        val canvas = Canvas(actual)
+        badge.draw(canvas)
+        assertEquals(Color.TRANSPARENT, actual.getPixel(0, 0))
+        // The first frame starts the shared window-paper worker. Its full-period texture
+        // must converge to the same reference on every sampled pixel of the settled badge.
+        val settleDeadline = System.nanoTime() + 5_000_000_000L
+        fun matches() = (32..95).all { x -> (12..35).all { y -> actual.getPixel(x, y) == expected.getPixel(x, y) } }
+        while (!matches() && System.nanoTime() < settleDeadline) {
+            Thread.sleep(10)
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            actual.eraseColor(Color.TRANSPARENT)
+            badge.draw(canvas)
+        }
         val tones = mutableSetOf<Int>()
         for (x in 32..95) for (y in 12..35) {
             val pixel = actual.getPixel(x, y)

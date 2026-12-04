@@ -41,7 +41,7 @@ import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
 import smallthingz.ui.components.NativeBackdropBinding
 import smallthingz.ui.components.NativeDeterminateLinearProgress
 import smallthingz.ui.components.NativeForeground
-import smallthingz.ui.components.NativeTextRole
+import org.smallthingz.ui.NativeTextInk
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.android.account.ShowPictures
@@ -453,7 +453,7 @@ class MessageTopView(
         progressEnvironment = ui
         numericProgress?.let { NativeForeground.bindProgress(it, ui.colors.pageControls) }
         bindNumericProgress()
-        progressText?.bindNativeTextRole(NativeTextRole.CONTENT)
+        progressText?.bindNativeTextRole(NativeTextInk.CONTENT)
     }
 
     private fun bindPendingBackdrop(ui: ReverbUiEnvironment) {
@@ -1090,7 +1090,7 @@ class MessageTopView(
         val ui = progressEnvironment
         if (progressText == null) {
             val stub = findViewById<ViewStub>(R.id.reader_numeric_progress_label_stub)
-            progressText = (stub.inflate() as NativeXmlTextView).apply { bindNativeTextRole(NativeTextRole.CONTENT) }
+            progressText = (stub.inflate() as NativeXmlTextView).apply { bindNativeTextRole(NativeTextInk.CONTENT) }
         }
         val indicator = NativeDeterminateLinearProgress(
             context, ui.colors.primary, ui.colors.outline, ui.textDensity.density,

@@ -1,10 +1,10 @@
 package app.smallthings.email.core.ui.nativeui
 
 import kotlin.math.roundToInt
-import smallthingz.ui.animation.view.ViewColorTransition
 import smallthingz.ui.components.NativeUiAppearance
 import app.smallthings.email.android.R as ThemeColorsR
-import smallthingz.ui.components.NativeTextRole
+import org.smallthingz.ui.NativeSemanticPalette
+import org.smallthingz.ui.NativeTextInk
 import smallthingz.ui.controls.ControlStyle
 import app.smallthings.email.core.ui.theme.api.nativeColorScheme
 import app.smallthings.email.core.ui.theme.api.nativeSemanticThemeColor
@@ -52,11 +52,6 @@ class NativeXmlTextViewTest {
         ApplicationProvider.getApplicationContext(), android.R.style.Theme_Material_Light_NoActionBar,
     )
 
-    private class InkProbeContext(base: Context) : ContextWrapper(base) {
-        var additions = 0
-        var removals = 0
-    }
-
     @Suppress("DEPRECATION")
     @Test
     fun allXmlInkChannelsShareOneRawAttributeRead() {
@@ -89,32 +84,25 @@ class NativeXmlTextViewTest {
     }
 
     @Test
-    fun xmlTextInstallsItsColorsWithoutConstructingADiscardedTransition() {
-        val probe = InkProbeContext(context())
+    fun detachedXmlInkUpdatesImmediatelyAndExplicitInkSurvivesMeasurement() {
         val attrs = Robolectric.buildAttributeSet()
             .addAttribute(android.R.attr.textColor, "#ff123456")
             .build()
-        val label = object : NativeXmlTextView(probe, attrs) {
+        var attachListeners = 0
+        val label = object : NativeXmlTextView(context(), attrs) {
             override fun addOnAttachStateChangeListener(listener: View.OnAttachStateChangeListener) {
-                if (listener is ViewColorTransition) (context as InkProbeContext).additions++
+                attachListeners++
                 super.addOnAttachStateChangeListener(listener)
             }
-
-            override fun removeOnAttachStateChangeListener(listener: View.OnAttachStateChangeListener) {
-                if (listener is ViewColorTransition) (context as InkProbeContext).removals++
-                super.removeOnAttachStateChangeListener(listener)
-            }
         }
+        assertEquals(0, attachListeners)
         assertEquals(0xff123456.toInt(), label.currentTextColor)
-        assertEquals("Initial XML ink", 0, probe.additions)
-        assertEquals("Initial XML ink", 0, probe.removals)
-
         label.animateTextColor(Color.BLUE)
+        assertEquals(0, attachListeners)
         assertEquals(Color.BLUE, label.currentTextColor)
-        assertEquals(1, probe.additions)
         label.setTextColor(Color.RED)
+        measure(label)
         assertEquals(Color.RED, label.currentTextColor)
-        assertEquals(1, probe.removals)
     }
 
     @Test
@@ -131,7 +119,7 @@ class NativeXmlTextViewTest {
             val status = NativeXmlTextView(context(), attrs)
             assertEquals(expected, status.accessibilityLiveRegion)
             status.text = "Connection error"
-            status.bindNativeTextRole(NativeTextRole.CONTENT)
+            status.bindNativeTextRole(NativeTextInk.CONTENT)
             assertEquals(expected, status.accessibilityLiveRegion)
         }
     }
@@ -191,7 +179,7 @@ class NativeXmlTextViewTest {
         assertSame(span, spans.single())
         assertTrue(view.layout != null && view.baseline > 0)
         view.dispatchConfigurationChanged(Configuration(context.resources.configuration))
-        view.bindNativePalette(context.nativePalette().copy(content = Color.BLUE))
+        view.bindNativePalette(NativeXmlTextColors(context).pageInk.copy(content = Color.BLUE))
         measure(view)
         assertEquals(Color.rgb(204, 17, 34), view.currentTextColor)
         assertTrue(view.isTextSelectable)
@@ -210,7 +198,7 @@ class NativeXmlTextViewTest {
         view.setLineHeight(68)
         view.setTextColor(Color.MAGENTA)
         view.dispatchConfigurationChanged(Configuration(context.resources.configuration))
-        view.bindNativePalette(context.nativePalette().copy(content = Color.GREEN))
+        view.bindNativePalette(NativeXmlTextColors(context).pageInk.copy(content = Color.GREEN))
         measure(view)
         assertEquals(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 22f, context.resources.displayMetrics), view.textSize, .01f)
         // The default Typeface may already have Robolectric's base shadow.
@@ -263,7 +251,7 @@ class NativeXmlTextViewTest {
         view.setTextColor(colors)
         view.isEnabled = false
         view.dispatchConfigurationChanged(Configuration(context.resources.configuration))
-        view.bindNativePalette(context.nativePalette().copy(content = Color.GREEN))
+        view.bindNativePalette(NativeXmlTextColors(context).pageInk.copy(content = Color.GREEN))
         measure(view)
         assertEquals(31f, view.textSize, .01f)
         assertEquals(Color.GRAY, view.currentTextColor)
@@ -284,7 +272,7 @@ class NativeXmlTextViewTest {
             setTextAppearance(android.R.style.TextAppearance_Material_Inverse)
         }
         assertNotEquals(appearanceOnly.currentTextColor, expected.currentTextColor)
-        view.bindNativePalette(context.nativePalette().copy(content = Color.GREEN))
+        view.bindNativePalette(NativeXmlTextColors(context).pageInk.copy(content = Color.GREEN))
         assertEquals(expected.textColors.defaultColor, view.textColors.defaultColor)
         view.isEnabled = false
         expected.isEnabled = false
@@ -390,7 +378,7 @@ class NativeXmlTextViewTest {
         view.text = "A medium-weight italic subject"
         view.typeface = weighted
         view.dispatchConfigurationChanged(Configuration(context.resources.configuration))
-        view.bindNativePalette(context.nativePalette())
+        view.bindNativePalette(NativeXmlTextColors(context).pageInk)
         measure(view)
         assertSame(weighted, view.typeface)
         assertEquals(550, view.typeface.weight)
@@ -406,7 +394,7 @@ class NativeXmlTextViewTest {
             setSpan(span, 0, 6, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         view.text = rich
-        view.bindNativeTextRole(NativeTextRole.MUTED)
+        view.bindNativeTextRole(NativeTextInk.MUTED)
         assertEquals(context.nativeColorScheme().pageControls.muted, view.currentTextColor)
         view.isEnabled = false
         val states = ControlStyle(context, context.nativePalette()).foregroundStates(
@@ -420,7 +408,7 @@ class NativeXmlTextViewTest {
         view.setTextColor(Color.MAGENTA)
         view.dispatchConfigurationChanged(Configuration(context.resources.configuration))
         assertEquals(Color.MAGENTA, view.currentTextColor)
-        view.bindNativeTextRole(NativeTextRole.ACCENT)
+        view.bindNativeTextRole(NativeTextInk.ACCENT)
         assertEquals(context.nativeColorScheme().primary, view.currentTextColor)
         assertSame(span, (view.text as Spanned).getSpans(0, view.text.length, StyleSpan::class.java).single())
     }
@@ -440,7 +428,7 @@ class NativeXmlTextViewTest {
         val muted = label(themed)
         val overlayAccent = label(overlay)
         val labels = listOf(content to label(themed), muted to label(themed), overlayAccent to label(overlay))
-        val roles = listOf(NativeTextRole.CONTENT, NativeTextRole.MUTED, NativeTextRole.ACCENT)
+        val roles = listOf(NativeTextInk.CONTENT, NativeTextInk.MUTED, NativeTextInk.ACCENT)
         val entries = labels.indices.associate { i -> labels[i].first.id to roles[i] }
         val link = android.content.res.ColorStateList.valueOf(Color.MAGENTA)
         for ((actual, individual) in labels) {
@@ -460,7 +448,7 @@ class NativeXmlTextViewTest {
                 actual.isEnabled = true
                 individual.isEnabled = true
             }
-            NativeXmlTextView.bindNativeTextRoles(owner, window, entries)
+            NativeXmlTextView.bindNativeTextRoles(owner, entries)
             assertEquals(window.colors.pageControls.content, content.currentTextColor)
             assertEquals(window.colors.pageControls.muted, muted.currentTextColor)
             assertEquals(lightOverlayAccent, overlayAccent.currentTextColor)
@@ -504,7 +492,7 @@ class NativeXmlTextViewTest {
         val calls = mutableListOf<Boolean>()
         val colors = NativeXmlTextColors(context) { dark ->
             calls += dark
-            NativeUiAppearance.Default.resolveColorScheme(context, dark)
+            NativeSemanticPalette.resolve(context, dark)
         }
         assertNull(nativeSemanticThemeColor(android.R.attr.textColor) { error("Unknown scalar role") })
         colors.resource(android.R.color.secondary_text_light)
@@ -653,14 +641,14 @@ class NativeXmlTextViewTest {
                 owner.addView(this)
             }
         }
-        val roles = labels.associate { it.id to NativeTextRole.CONTENT }
+        val roles = labels.associate { it.id to NativeTextInk.CONTENT }
         val links = mutableListOf<Int>()
         for (dark in listOf(false, true)) {
             themed.setTheme(if (dark) ThemeColorsR.style.Theme2_Main_Dark else ThemeColorsR.style.Theme2_Main_Light)
             val window = windowContext.reverbUiEnvironment()
             val hints = if (dark) ThemeColorsR.color.email_dark_hint_foreground else ThemeColorsR.color.email_hint_foreground
             opens.clear()
-            NativeXmlTextView.bindNativeTextRoles(owner, window, roles)
+            NativeXmlTextView.bindNativeTextRoles(owner, roles)
             assertEquals("One hint selector open per grouped bind", 1, opens[hints])
             assertEquals("One link selector open per grouped bind", 1, opens[ThemeColorsR.color.email_native_text_link])
             val ink = window.colors.onSurface
@@ -684,7 +672,7 @@ class NativeXmlTextViewTest {
             .build()
         val view = NativeXmlTextView(context, attrs)
         val original = context.getColorStateList(android.R.color.secondary_text_light)
-        view.bindNativePalette(context.nativePalette())
+        view.bindNativePalette(NativeXmlTextColors(context).pageInk)
         view.dispatchConfigurationChanged(Configuration(context.resources.configuration))
         for (state in arrayOf(
             intArrayOf(android.R.attr.state_enabled),
@@ -791,7 +779,7 @@ class NativeXmlTextViewTest {
         view.setHintTextColor(explicit)
         view.setLinkTextColor(explicit)
         view.highlightColor = Color.YELLOW
-        view.bindNativeTextRole(NativeTextRole.MUTED)
+        view.bindNativeTextRole(NativeTextInk.MUTED)
         view.dispatchConfigurationChanged(Configuration(context.resources.configuration))
         assertEquals(Color.CYAN, view.hintTextColors.defaultColor)
         assertEquals(Color.CYAN, view.linkTextColors.defaultColor)
@@ -845,7 +833,7 @@ class NativeXmlTextViewTest {
         val view = NativeXmlTextView(context)
         view.setHintTextColor(null)
         view.setLinkTextColor(null)
-        view.bindNativeTextRole(NativeTextRole.CONTENT)
+        view.bindNativeTextRole(NativeTextInk.CONTENT)
         view.dispatchConfigurationChanged(Configuration(context.resources.configuration))
         assertNull(view.hintTextColors)
         assertNull(view.linkTextColors)
@@ -875,9 +863,55 @@ class NativeXmlTextViewTest {
         view.setLinkTextColor(links)
         themed.setTheme(ThemeColorsR.style.Theme2_Main_Dark)
         view.dispatchConfigurationChanged(Configuration(themed.resources.configuration))
-        view.bindNativeTextRole(NativeTextRole.MUTED)
+        view.bindNativeTextRole(NativeTextInk.MUTED)
         assertSame(hints, view.hintTextColors)
         assertSame(links, view.linkTextColors)
+    }
+
+    @Test
+    fun richArabicLabelInflatesOnceAndKeepsFrameworkLineBreaksAtTwofoldScale() {
+        val base = context()
+        val config = Configuration(base.resources.configuration).apply {
+            fontScale = 2f
+            setLocale(java.util.Locale.forLanguageTag("ar"))
+        }
+        val themed = ContextThemeWrapper(base.createConfigurationContext(config), android.R.style.Theme_Material_Light)
+        val attrs = Robolectric.buildAttributeSet()
+            .addAttribute(android.R.attr.textSize, "19sp")
+            .addAttribute(android.R.attr.gravity, "end")
+            .addAttribute(android.R.attr.maxLines, "2")
+            .addAttribute(android.R.attr.ellipsize, "end")
+            .addAttribute(android.R.attr.accessibilityLiveRegion, "polite")
+            .build()
+        val reference = TextView(themed, attrs)
+        val actual = NativeXmlTextView(themed, attrs)
+        val value = SpannableString("حساب البريد 123 Nachrichten 📬 البريد الإلكتروني")
+        val link = android.text.style.URLSpan("https://example.invalid/mail")
+        value.setSpan(link, 0, 4, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val movement = android.text.method.LinkMovementMethod.getInstance()
+        for (label in listOf(reference, actual)) {
+            label.layoutDirection = View.LAYOUT_DIRECTION_RTL
+            label.setText(value, TextView.BufferType.SPANNABLE)
+            label.movementMethod = movement
+            measure(label)
+        }
+        actual.bindNativeTextRole(NativeTextInk.CONTENT)
+        measure(actual)
+        assertEquals(reference.textSize, actual.textSize, .01f)
+        assertEquals(reference.measuredHeight, actual.measuredHeight)
+        assertEquals(reference.lineCount, actual.lineCount)
+        for (line in 0 until reference.lineCount) {
+            assertEquals(reference.layout.getLineStart(line), actual.layout.getLineStart(line))
+            assertEquals(reference.layout.getLineEnd(line), actual.layout.getLineEnd(line))
+            assertEquals(reference.layout.getLineBaseline(line), actual.layout.getLineBaseline(line))
+            assertEquals(reference.layout.getEllipsisCount(line), actual.layout.getEllipsisCount(line))
+        }
+        assertEquals(reference.baseline, actual.baseline)
+        assertEquals(reference.isFocusable, actual.isFocusable)
+        assertSame(link, (actual.text as Spanned).getSpans(0, 4, android.text.style.URLSpan::class.java).single())
+        assertSame(reference.movementMethod, actual.movementMethod)
+        assertEquals(reference.accessibilityLiveRegion, actual.accessibilityLiveRegion)
+        assertEquals(value.toString(), actual.createAccessibilityNodeInfo().text.toString())
     }
 
     private fun measure(view: View) {

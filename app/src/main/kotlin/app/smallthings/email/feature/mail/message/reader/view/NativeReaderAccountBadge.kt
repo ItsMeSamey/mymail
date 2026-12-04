@@ -10,18 +10,17 @@ import android.util.AttributeSet
 import androidx.annotation.ColorInt
 import androidx.core.graphics.ColorUtils
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
-import app.smallthings.email.core.ui.theme.api.nativeColorScheme
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import smallthingz.ui.controls.textSurfaceForeground
-import smallthingz.ui.components.NativeForeground
-import smallthingz.ui.geometry.roundedGroupGeometry
+import androidx.appcompat.R as AppCompatR
+import org.smallthingz.ui.NativeSurfaceMaterial
+import org.smallthingz.ui.NativeWindowBackdrop
 
 /** An inert account label with the native group surface and the original account-color identity. */
 class NativeReaderAccountBadge @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
 ) : NativeXmlTextView(context, attrs) {
-    private val surface = NativeForeground.foregroundBackground(context.reverbUiEnvironment().colors.pageControls, Color.TRANSPARENT)
+    private val surface = NativeWindowBackdrop.foreground(Color.TRANSPARENT, darkWindow())
+    private fun darkWindow() = NativeSurfaceMaterial.isDark(context, AppCompatR.attr.isLightTheme)
     private val clip = Path()
 
     @ColorInt private var accountColor = Color.TRANSPARENT
@@ -42,13 +41,14 @@ class NativeReaderAccountBadge @JvmOverloads constructor(
     private fun updateAccountPalette() {
         // Account colors restored from existing settings can include alpha. Paint the same
         // opaque fill we use for contrast so the label never depends on an unknown underlay.
+        val dark = darkWindow()
         val fill = if (Color.alpha(accountColor) == 255) {
             accountColor
         } else {
-            ColorUtils.compositeColors(accountColor, context.nativeColorScheme().surface)
+            ColorUtils.compositeColors(accountColor, NativeSurfaceMaterial.pageColor(context, dark))
         }
-        NativeForeground.bindForegroundBackground(surface, context.reverbUiEnvironment().colors.pageControls, fill)
-        setTextColor(textSurfaceForeground(surface.paintedTextSurface, Color.WHITE))
+        surface.bind(fill, dark)
+        setTextColor(NativeSurfaceMaterial.pageInk(fill, NativeSurfaceMaterial.foregroundGrainAlpha(dark), Color.WHITE).toInt())
         invalidate()
     }
 
@@ -58,8 +58,7 @@ class NativeReaderAccountBadge @JvmOverloads constructor(
     }
 
     private fun updateBounds(w: Int, h: Int) {
-        val radius = roundedGroupGeometry(w.toFloat(), h.toFloat(), resources.displayMetrics.density,
-            context.reverbUiEnvironment().appearance.groupSurfaces.settingsChoices.cornerRadiusDp).radius
+        val radius = minOf(16f * resources.displayMetrics.density, minOf(w, h) * .5f)
         surface.setBounds(0, 0, w, h)
         clip.rewind()
         clip.addRoundRect(0f, 0f, w.toFloat(), h.toFloat(), radius, radius, Path.Direction.CW)

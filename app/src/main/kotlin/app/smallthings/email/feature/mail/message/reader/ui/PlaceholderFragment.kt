@@ -10,7 +10,7 @@ import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.android.R
 import smallthingz.ui.components.NativeBackdropBinding
-import smallthingz.ui.components.NativeTextRole
+import org.smallthingz.ui.NativeTextInk
 
 class PlaceholderFragment : Fragment() {
     private var backdrop: NativeBackdropBinding? = null
@@ -35,7 +35,7 @@ class PlaceholderFragment : Fragment() {
         if (retained == null) backdrop = ui.appearance.backdrops.attachPage(view, ui.colors)
         else ui.appearance.backdrops.bindPage(retained, ui.colors)
         view.findViewById<NativeXmlTextView>(R.id.message_view_empty_text)
-            .bindNativeTextRole(NativeTextRole.MUTED)
+            .bindNativeTextRole(NativeTextInk.MUTED)
     }
 
     override fun onDestroyView() {

@@ -7,7 +7,7 @@ import android.util.TypedValue
 import androidx.appcompat.R as AppCompatR
 import kotlin.math.min
 import kotlin.math.pow
-import smallthingz.ui.components.NativeColorScheme
+import org.smallthingz.ui.NativeSemanticPalette
 import smallthingz.ui.graphics.hct.Cam16Color
 
 /** Semantic foreground/container pairs computed by the pinned native UI color engine. */
@@ -66,10 +66,10 @@ fun nativeThemeColor(context: Context, attribute: Int, fallback: Int): Int {
 
 /** Recognizes native scalar roles without flattening an unknown attribute's stateful resource. */
 fun nativeSemanticThemeColor(context: Context, attribute: Int): Int? =
-    nativeSemanticThemeColor(attribute) { context.nativeColorScheme() }
+    nativeSemanticThemeColor(attribute) { NativeSemanticPalette.resolve(context, context.nativeThemeIsDark()) }
 
 /** Resolves the scheme only for an attribute mapped to a scalar native role. */
-fun nativeSemanticThemeColor(attribute: Int, scheme: () -> NativeColorScheme): Int? =
+fun nativeSemanticThemeColor(attribute: Int, scheme: () -> NativeSemanticPalette): Int? =
     when (attribute) {
         AppCompatR.attr.colorPrimary -> scheme().primary
         R.attr.colorOnPrimary -> scheme().onPrimary

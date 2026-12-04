@@ -18,13 +18,25 @@ import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.core.ui.theme.api.nativeSemanticThemeColor
 import kotlin.math.roundToInt
 import org.xmlpull.v1.XmlPullParser
-import smallthingz.ui.components.NativeColorScheme
-import smallthingz.ui.components.NativeUiAppearance
-import smallthingz.ui.components.NativeTextRole
-import smallthingz.ui.controls.ControlPalette
-import smallthingz.ui.controls.ControlStyle
+import org.smallthingz.ui.NativeSemanticPalette
+import org.smallthingz.ui.NativeTextInk
 
 private const val ANDROID = "http://schemas.android.com/apk/res/android"
+
+/** Foregrounds for an app-owned XML label, including a caller's explicit palette override. */
+data class XmlTextPalette(
+    val content: Int,
+    val muted: Int,
+    val accent: Int,
+    val onAccent: Int,
+    val selection: Int,
+    val disabled: Int,
+) {
+    internal constructor(colors: NativeSemanticPalette) : this(
+        colors.onSurface, colors.onSurfaceVariant, colors.primary, colors.onPrimary,
+        colors.pageSelection, colors.pageDisabledContent,
+    )
+}
 
 /**
  * Shares native XML text colors only while this inflater builds one hierarchy. Text in a
@@ -36,14 +48,16 @@ fun LayoutInflater.inflateWithNativeTextColors(@LayoutRes resource: Int, parent:
 /** Keeps color provenance until binding; resource IDs, never resolved RGB, identify owned selectors. */
 internal class NativeXmlTextColors(
     val context: Context,
-    resolveScheme: (Boolean) -> NativeColorScheme = { NativeUiAppearance.Default.resolveColorScheme(context, it) },
+    resolveScheme: (Boolean) -> NativeSemanticPalette = { NativeSemanticPalette.resolve(context, it) },
 ) {
     // One instance per inflation or bind. A later bind observes even in-place window theme changes.
     private val darkWindow = context.nativeThemeIsDark()
     private val light by lazy(LazyThreadSafetyMode.NONE) { resolveScheme(false) }
     private val dark by lazy(LazyThreadSafetyMode.NONE) { resolveScheme(true) }
     private var projectedSelectors: SparseArray<ColorStateList>? = null
-    val windowScheme: NativeColorScheme get() = if (darkWindow) dark else light
+    val windowScheme: NativeSemanticPalette get() = if (darkWindow) dark else light
+
+    val pageInk by lazy(LazyThreadSafetyMode.NONE) { XmlTextPalette(windowScheme) }
 
     companion object {
         private val inflationColors = ThreadLocal<NativeXmlTextColors>()
@@ -63,14 +77,17 @@ internal class NativeXmlTextColors(
         }
     }
 
-    fun role(palette: ControlPalette, role: NativeTextRole): ColorStateList {
+    fun role(palette: XmlTextPalette, role: NativeTextInk): ColorStateList {
         val ink = when (role) {
-            NativeTextRole.CONTENT -> palette.content
-            NativeTextRole.MUTED -> palette.muted
-            NativeTextRole.ACCENT -> palette.accent
-            NativeTextRole.ON_ACCENT -> palette.onAccent
+            NativeTextInk.CONTENT -> palette.content
+            NativeTextInk.MUTED -> palette.muted
+            NativeTextInk.ACCENT -> palette.accent
+            NativeTextInk.ON_ACCENT -> palette.onAccent
         }
-        return ControlStyle(context, palette).foregroundStates(ink, ink)
+        return ColorStateList(
+            arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf(android.R.attr.state_selected), intArrayOf()),
+            intArrayOf(palette.disabled, ink, ink),
+        )
     }
 
     fun attribute(attribute: Int, depth: Int = 0): ColorStateList? {
@@ -262,12 +279,12 @@ internal class NativeXmlColorSource(
         }
         colors.attribute(attribute)?.let { return it }
         if (appearance != 0) colors.style(appearance, attribute)?.let { return it }
-        val palette = colors.windowScheme.pageControls
+        val palette = colors.pageInk
         return when (attribute) {
-            android.R.attr.textColorHint -> colors.role(palette, NativeTextRole.MUTED)
+            android.R.attr.textColorHint -> colors.role(palette, NativeTextInk.MUTED)
             android.R.attr.textColorLink -> ColorStateList.valueOf(palette.accent)
             android.R.attr.textColorHighlight -> ColorStateList.valueOf(palette.selection)
-            else -> colors.role(palette, NativeTextRole.CONTENT)
+            else -> colors.role(palette, NativeTextInk.CONTENT)
         }
     }
 
