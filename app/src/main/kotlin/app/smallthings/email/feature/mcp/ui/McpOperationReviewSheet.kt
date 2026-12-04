@@ -6,8 +6,8 @@ import android.text.BidiFormatter
 import android.text.format.Formatter
 import android.view.View
 import app.smallthings.email.android.R
-import smallthingz.ui.text.NativeTypographyRole
-import smallthingz.ui.text.view.ParagraphView
+import app.smallthings.email.core.ui.nativeui.MailParagraphRole
+import app.smallthings.email.core.ui.nativeui.MailParagraph
 
 /** The controls belong to this immutable operation, never to whichever request opens next. */
 internal class McpOperationReviewSheet(
@@ -29,13 +29,13 @@ internal class McpOperationReviewSheet(
         }
     }
     private val context = sheet.context
-    private val identity = sheet.paragraph(sheet.body, NativeTypographyRole.LABEL_LARGE)
+    private val identity = sheet.paragraph(sheet.body, MailParagraphRole.LABEL_LARGE)
     private val from = sheet.paragraph(sheet.body)
     private val to = sheet.paragraph(sheet.body)
     private val cc = sheet.paragraph(sheet.body)
     private val bcc = sheet.paragraph(sheet.body)
     private val subject = sheet.paragraph(sheet.body)
-    private val targetsTitle = sheet.paragraph(sheet.body, NativeTypographyRole.TITLE_SMALL)
+    private val targetsTitle = sheet.paragraph(sheet.body, MailParagraphRole.TITLE_SMALL)
     private val targets = sheet.paragraph(sheet.body)
     private val targetsPager = sheet.row().also(sheet.body::addView)
     private var targetPage = 0
@@ -45,7 +45,7 @@ internal class McpOperationReviewSheet(
     private val targetsNext = sheet.button(targetsPager, context.getString(R.string.mcp_next)) {
         if ((targetPage + 1) * PAGE_SIZE < displayed.targetDescriptions.size) { targetPage++; bindTargets() }
     }
-    private val bodyTitle = sheet.paragraph(sheet.body, NativeTypographyRole.TITLE_SMALL)
+    private val bodyTitle = sheet.paragraph(sheet.body, MailParagraphRole.TITLE_SMALL)
     private val body = sheet.paragraph(sheet.body)
     private val bodyPager = sheet.row().also(sheet.body::addView)
     private val bodyPrevious = sheet.button(bodyPager, context.getString(R.string.mcp_previous)) {
@@ -54,7 +54,7 @@ internal class McpOperationReviewSheet(
     private val bodyNext = sheet.button(bodyPager, context.getString(R.string.mcp_next)) {
         if (sameOwner(vm.state.value.review) && owned.request.id !in vm.state.value.busy) displayed.body?.nextCursor?.let(vm::pageBody)
     }
-    private val attachmentsTitle = sheet.paragraph(sheet.body, NativeTypographyRole.TITLE_SMALL)
+    private val attachmentsTitle = sheet.paragraph(sheet.body, MailParagraphRole.TITLE_SMALL)
     private val attachments = sheet.paragraph(sheet.body)
     private val attachmentsPager = sheet.row().also(sheet.body::addView)
     private var attachmentPage = 0
@@ -77,7 +77,7 @@ internal class McpOperationReviewSheet(
     }
 
     init {
-        sheet.dialog.setDismissalAdmission { owned.request.id !in vm.state.value.busy }
+        sheet.setDismissalAdmission { owned.request.id !in vm.state.value.busy }
         bind(currentSnapshot, currentState)
         sheet.show()
         handler.postDelayed(expiry, (owned.request.expiresAtMillis - System.currentTimeMillis()).coerceAtLeast(0))
@@ -90,7 +90,7 @@ internal class McpOperationReviewSheet(
         // Only the body page may change for this captured request. Parent replaces owners otherwise.
         if (sameOwner(state.review)) displayed = owned.copy(body = state.review?.body)
         sheet.rebindAppearance()
-        identity.setText(context.getString(R.string.mcp_review_identity,
+        identity.setPlainText(context.getString(R.string.mcp_review_identity,
             isolated(owned.request.connectionName), isolated(owned.request.accountName)))
         field(from, R.string.mcp_from, owned.from)
         field(to, R.string.mcp_to, owned.to)
@@ -101,9 +101,9 @@ internal class McpOperationReviewSheet(
         val page = displayed.body
         bodyTitle.visibility = if (page == null) View.GONE else View.VISIBLE
         body.visibility = bodyTitle.visibility
-        bodyTitle.setText(context.getString(R.string.mcp_message))
+        bodyTitle.setPlainText(context.getString(R.string.mcp_message))
         // Content is a bounded plain-text page from the immutable snapshot. No HTML, spans or links.
-        body.setText(page?.text.orEmpty())
+        body.setPlainText(page?.text.orEmpty())
         bodyPager.visibility = if (page?.previousCursor != null || page?.nextCursor != null) View.VISIBLE else View.GONE
         bodyPrevious.bind(enabled = page?.previousCursor != null && !state.bodyLoading && owned.request.id !in state.busy)
         bodyNext.bind(enabled = page?.nextCursor != null && !state.bodyLoading && owned.request.id !in state.busy)
@@ -128,25 +128,25 @@ internal class McpOperationReviewSheet(
         approve.bind(enabled = allowed)
         deny.bind(enabled = !busy && sameOwner(currentState.review))
         status.visibility = if (!allowed) View.VISIBLE else View.GONE
-        status.setText(context.getString(when {
+        status.setPlainText(context.getString(when {
             busy || currentState.bodyLoading -> R.string.mcp_loading
             owned.request.expiresAtMillis <= System.currentTimeMillis() -> R.string.mcp_request_expired
             !currentSnapshot.available -> R.string.mcp_unavailable
             else -> R.string.mcp_stale
         }))
-        sheet.dialog.refreshDismissalAdmission()
+        sheet.refreshDismissalAdmission()
     }
 
-    private fun field(view: ParagraphView, label: Int, values: List<String>) {
+    private fun field(view: MailParagraph, label: Int, values: List<String>) {
         view.visibility = if (values.isEmpty()) View.GONE else View.VISIBLE
-        view.setText(context.getString(R.string.mcp_review_field, context.getString(label), values.joinToString("\n", transform = ::isolated)))
+        view.setPlainText(context.getString(R.string.mcp_review_field, context.getString(label), values.joinToString("\n", transform = ::isolated)))
     }
     private fun bindTargets() {
         val values = displayed.targetDescriptions
         targetsTitle.visibility = if (values.isEmpty()) View.GONE else View.VISIBLE
         targets.visibility = targetsTitle.visibility
-        targetsTitle.setText(pageTitle(R.string.mcp_targets, targetPage, values.size))
-        targets.setText(values.drop(targetPage * PAGE_SIZE).take(PAGE_SIZE).joinToString("\n", transform = ::isolated))
+        targetsTitle.setPlainText(pageTitle(R.string.mcp_targets, targetPage, values.size))
+        targets.setPlainText(values.drop(targetPage * PAGE_SIZE).take(PAGE_SIZE).joinToString("\n", transform = ::isolated))
         targetsPager.visibility = if (values.size > PAGE_SIZE) View.VISIBLE else View.GONE
         targetsPrevious.bind(enabled = targetPage > 0)
         targetsNext.bind(enabled = (targetPage + 1) * PAGE_SIZE < values.size)
@@ -155,8 +155,8 @@ internal class McpOperationReviewSheet(
         val values = displayed.attachments
         attachmentsTitle.visibility = if (values.isEmpty()) View.GONE else View.VISIBLE
         attachments.visibility = attachmentsTitle.visibility
-        attachmentsTitle.setText(pageTitle(R.string.mcp_attachments, attachmentPage, values.size))
-        attachments.setText(values.drop(attachmentPage * PAGE_SIZE).take(PAGE_SIZE).joinToString("\n") {
+        attachmentsTitle.setPlainText(pageTitle(R.string.mcp_attachments, attachmentPage, values.size))
+        attachments.setPlainText(values.drop(attachmentPage * PAGE_SIZE).take(PAGE_SIZE).joinToString("\n") {
             context.getString(R.string.mcp_attachment_size, isolated(it.name), Formatter.formatFileSize(context, it.sizeBytes))
         })
         attachmentsPager.visibility = if (values.size > PAGE_SIZE) View.VISIBLE else View.GONE

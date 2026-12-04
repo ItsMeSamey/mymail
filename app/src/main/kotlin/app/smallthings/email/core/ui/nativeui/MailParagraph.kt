@@ -20,7 +20,9 @@ import org.smallthingz.ui.NativeSurfaceMaterial
 import kotlin.math.ceil
 
 /** Mail's authored paragraph styles, using the shared native-ui SP curves on every API level. */
-internal enum class MailParagraphRole(val appearance: Int) {
+internal enum class MailParagraphRole(val appearance: Int, val weight: Int = 400, val trackingSp: Float = 0f) {
+    TITLE_SMALL(R.style.TextAppearance_Email_TitleSmall, 500, 0.1f),
+    LABEL_LARGE(R.style.TextAppearance_Email_LabelLarge, 600, 0.1f),
     BODY_SMALL(R.style.TextAppearance_Email_BodySmall),
     BODY_MEDIUM(R.style.TextAppearance_Email_BodyMedium),
     BODY_LARGE(R.style.TextAppearance_Email_BodyLarge),
@@ -29,7 +31,7 @@ internal enum class MailParagraphRole(val appearance: Int) {
 internal fun Context.mailParagraphColors(): NativeSemanticPalette =
     nativeSemanticPalette()
 
-internal class MailParagraph(
+internal open class MailParagraph(
     context: Context,
     private val role: MailParagraphRole,
     ink: Int,
@@ -45,9 +47,10 @@ internal class MailParagraph(
     }
 
     private class ParagraphLeading(
-        private val height: Int,
+        val height: Int,
         private val primaryAscent: Int,
         private val primaryDescent: Int,
+        private val centered: Boolean,
     ) : LineHeightSpan {
         private var firstAscent = 0
         private var firstDescent = 0
@@ -66,10 +69,19 @@ internal class MailParagraph(
                 firstAscent = fm.ascent
                 firstDescent = fm.descent
             }
+            val trailingBreak = end == value.length && start < end && value[end - 1] == '\n'
+            if (centered) {
+                val top = Math.floorDiv(height - (firstDescent - firstAscent), 2)
+                fm.ascent = firstAscent - top
+                fm.descent = fm.ascent + height
+                if (trailingBreak) {
+                    fm.descent += Math.floorDiv(height - (primaryDescent - primaryAscent), 2)
+                }
+                return
+            }
             // A fallback font can grow a run without changing the authored baseline distance.
             fm.ascent = firstAscent
             val finalLine = end == value.length && (start == end || value.lastOrNull() != '\n')
-            val trailingBreak = end == value.length && start < end && value[end - 1] == '\n'
             // StaticLayout leaves the final empty line in the primary font. Carry the
             // difference in proportional leading on its preceding (painted) line.
             val fallbackLeading = if (trailingBreak) {
@@ -131,14 +143,28 @@ internal class MailParagraph(
         }
         val adjustment = if (Build.VERSION.SDK_INT >= 31) resources.configuration.fontWeightAdjustment
             .takeUnless { it == Configuration.FONT_WEIGHT_ADJUSTMENT_UNDEFINED } ?: 0 else 0
-        typeface = Typeface.create(Typeface.DEFAULT, (400 + adjustment).coerceIn(1, 1000), false)
+        typeface = Typeface.create(Typeface.DEFAULT, (role.weight + adjustment).coerceIn(1, 1000), false)
         val metrics = NativeSurfaceMaterial.textMetrics(context, sizeSp, heightSp)
         setTextSize(TypedValue.COMPLEX_UNIT_PX, metrics.sizePx)
-        letterSpacing = 0f
+        letterSpacing = if (role.trackingSp == 0f) 0f else
+            NativeSurfaceMaterial.textMetrics(context, role.trackingSp, role.trackingSp).sizePx / metrics.sizePx
         val font = paint.fontMetricsInt
         paragraphLeading = ParagraphLeading(ceil(metrics.lineHeightPxF).toInt(),
-            font.ascent, font.descent)
+            font.ascent, font.descent, role == MailParagraphRole.TITLE_SMALL)
         if (!text.isNullOrEmpty()) setTextKeepState(text)
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        if (role != MailParagraphRole.TITLE_SMALL || text.lastOrNull() != '\n') return
+        val lines = layout ?: return
+        val last = lines.lineCount - 1
+        if (last <= 0 || lines.getLineStart(last) != lines.getLineEnd(last)) return
+        val fullLine = paragraphLeading?.height ?: return
+        val font = paint.fontMetricsInt
+        val leading = fullLine - (font.descent - font.ascent)
+        val after = leading - Math.floorDiv(leading, 2)
+        setMeasuredDimension(measuredWidthAndState, resolveSizeAndState(measuredHeight + after, heightMeasureSpec, 0))
     }
 
     override fun onAttachedToWindow() {

@@ -1,6 +1,16 @@
 package app.smallthings.email.feature.mcp.ui
 
-import app.smallthings.email.core.ui.theme.api.hasReverbActionFooter
+import app.smallthings.email.compat.core.android.common.activity.findActivity
+import app.smallthings.email.core.ui.theme.api.ReverbSheetWindowOwner
+import app.smallthings.email.core.ui.dialog.NativeSheetEdge
+import app.smallthings.email.core.ui.dialog.PortableDialogWindow
+import app.smallthings.email.core.ui.dialog.SheetContentSlots
+import app.smallthings.email.core.ui.dialog.SheetDecision
+import app.smallthings.email.core.ui.nativeui.MailParagraph
+import app.smallthings.email.core.ui.nativeui.MailParagraphRole
+import app.smallthings.email.core.ui.nativeui.mailParagraphColors
+import android.widget.TextView
+import android.view.accessibility.AccessibilityNodeInfo
 
 import android.content.Context
 import android.os.Build
@@ -13,18 +23,10 @@ import android.widget.LinearLayout
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.findViewTreeLifecycleOwner
-import app.smallthings.email.core.ui.theme.api.reverbActionSheet
 import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import smallthingz.ui.components.NativeButtonInputPolicy
 import smallthingz.ui.components.NativeMaterialButtonView
-import smallthingz.ui.input.phase.NativeClickPhaseHost
-import smallthingz.ui.input.phase.NativeClickPhaseNode
-import smallthingz.ui.input.phase.NativePointerLayerShape
-import smallthingz.ui.input.phase.NativeViewPointerHitLayout
-import smallthingz.ui.text.NativeTypographyRole
-import smallthingz.ui.text.view.NativeMergedRowAccessibilityHost
-import smallthingz.ui.text.view.ParagraphView
 
 /** One actual native window and its input/text leases. No operation authority lives here. */
 internal class McpNativeSheet(private val anchor: View, title: String, onDismiss: () -> Unit) : AutoCloseable {
@@ -35,24 +37,31 @@ internal class McpNativeSheet(private val anchor: View, title: String, onDismiss
     private var ownedWindowCallback: Window.Callback? = null
     private val lifecycle = anchor.findViewTreeLifecycleOwner()?.lifecycle
     private val lifecycleObserver = LifecycleEventObserver { _, event ->
+        windowOwner.setOwnerResumed(event.targetState.isAtLeast(Lifecycle.State.RESUMED))
         if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP || event == Lifecycle.Event.ON_DESTROY) {
             cancelRetainedInput()
         }
     }
-    private val clicks = mutableListOf<NativeClickPhaseNode>()
-    private val leases = mutableListOf<AutoCloseable>()
-    private val paragraphs = mutableListOf<Pair<ParagraphView, NativeTypographyRole>>()
     private val buttons = mutableListOf<Button>()
+    private val paragraphs = mutableListOf<MailParagraph>()
     private val actionRows = linkedMapOf<LinearLayout, MutableList<NativeMaterialButtonView>>()
-    val dialog = reverbActionSheet(
-        anchor,
-        environment.appearance.actionSheetStyle(environment.textDensity, environment.fontResolver, environment.colors),
-        title,
-        { if (!closed) onDismiss() },
-    )
-    val context: Context get() = dialog.context
+    val context: Context get() = anchor.context
     val body = column()
     val actions = row()
+    private val windowOwner: PortableDialogWindow = PortableDialogWindow(
+        context, requireNotNull(context.findActivity()).window, title, "", "", null,
+        androidx.appcompat.R.attr.isLightTheme, edge = NativeSheetEdge.BOTTOM,
+        takeover = ((anchor.rootView.findViewTreeLifecycleOwner() as? ReverbSheetWindowOwner)
+            ?: context.findActivity() as? ReverbSheetWindowOwner)?.sheetWindowListener,
+        contentSlots = SheetContentSlots(body, actions),
+    ) { decision -> if (!closed && decision == SheetDecision.CANCEL) onDismiss() }
+    val dialog get() = windowOwner.dialog
+    private val inspection = WindowTextInspection(requireNotNull(dialog.window).decorView) {
+        !closed && dialog.isShowing
+    }
+
+    fun setDismissalAdmission(allowed: () -> Boolean) = windowOwner.setDismissalAdmission(allowed)
+    fun refreshDismissalAdmission() = windowOwner.refreshDismissalAdmission()
 
     fun column() = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
@@ -60,22 +69,36 @@ internal class McpNativeSheet(private val anchor: View, title: String, onDismiss
         clipChildren = false
         clipToPadding = false
     }
-    fun row(): LinearLayout = object : LinearLayout(context), smallthingz.ui.components.NativeActionFooter {
-        override val isActionFooter: Boolean get() = hasReverbActionFooter()
-    }.apply {
+    fun row(): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         clipChildren = false
         clipToPadding = false
     }
-    fun paragraph(parent: LinearLayout, role: NativeTypographyRole = NativeTypographyRole.BODY_MEDIUM): ParagraphView {
-        val value = ParagraphView(context, environment.appearance.typography[role], environment.textDensity,
-            environment.fontResolver, environment.colors.onSurface)
+    fun paragraph(parent: LinearLayout, role: MailParagraphRole = MailParagraphRole.BODY_MEDIUM): MailParagraph {
+        val value = object : MailParagraph(context, role, context.mailParagraphColors().onSurface) {
+            override fun addExtraDataToAccessibilityNodeInfo(
+                info: AccessibilityNodeInfo, key: String, args: android.os.Bundle?,
+            ) {
+                if (key != AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY) {
+                    super.addExtraDataToAccessibilityNodeInfo(info, key, args)
+                    return
+                }
+                val start = args?.getInt(AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_ARG_START_INDEX, -1) ?: -1
+                val lengthKey = AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_ARG_LENGTH
+                val length = args?.getInt(lengthKey, 0) ?: 0
+                if (start !in text.indices || length <= 0 || !isAttachedToWindow) return
+                val maximum = AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_ARG_MAX_LENGTH
+                val bounded = if (length <= maximum) args else android.os.Bundle(args).apply { putInt(lengthKey, maximum) }
+                super.addExtraDataToAccessibilityNodeInfo(info, key, bounded)
+                inspection.clipCharacterLocations(this, info, key)
+            }
+        }
         value.isScreenReaderFocusable = true
-        paragraphs += value to role
+        paragraphs += value
         parent.addView(value, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             val gap = (environment.appearance.modals.sheet.bodyGapDp * environment.textDensity.density).toInt()
-            if (role == NativeTypographyRole.TITLE_SMALL) topMargin = gap
+            if (role == MailParagraphRole.TITLE_SMALL) topMargin = gap
             bottomMargin = gap / 2
         })
         return value
@@ -91,7 +114,7 @@ internal class McpNativeSheet(private val anchor: View, title: String, onDismiss
         private val recipe = if (filled) environment.appearance.buttons.filled else environment.appearance.buttons.neutralText
         private var enabled = true
         val view = NativeMaterialButtonView(context, recipe, environment.textDensity, environment.fontResolver,
-            NativeButtonInputPolicy(inputRoot = { dialog.contentContext.inputRoot }, delayPressForParent = true)) {
+            NativeButtonInputPolicy(delayPressForParent = true)) {
             if (enabled && acceptsUserAction()) action()
         }.apply { filterTouchesWhenObscured = true }
         init { bind() }
@@ -108,21 +131,18 @@ internal class McpNativeSheet(private val anchor: View, title: String, onDismiss
     fun rebindAppearance() {
         if (closed) return
         environment = context.reverbUiEnvironment()
-        dialog.updateStyle(environment.appearance.actionSheetStyle(
-            environment.textDensity, environment.fontResolver, environment.colors))
-        paragraphs.forEach { (view, role) ->
-            view.setTypography(environment.appearance.typography[role], environment.textDensity, environment.fontResolver)
-            view.animateTextColor(environment.colors.onSurface)
-        }
+        windowOwner.rebindEnvironment()
+        val ink = context.mailParagraphColors().onSurface
+        paragraphs.forEach { it.animateTextColor(ink) }
         buttons.forEach { it.rebind() }
     }
-    private fun acceptsUserAction(): Boolean = !closed && dialog.isShowing && dialog.acceptsContentActions &&
+    private fun acceptsUserAction(): Boolean = !closed && windowOwner.acceptsContentAction() &&
         anchor.isAttachedToWindow && dialog.window?.decorView?.hasWindowFocus() == true &&
         anchor.findViewTreeLifecycleOwner()?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true
 
     private fun cancelRetainedInput() {
         if (closed) return
-        dialog.contentContext.inputRoot.cancelPointerInput()
+        dialog.window?.decorView?.cancelPendingInputEvents()
         buttons.forEach { it.view.cancelInput() }
     }
 
@@ -160,45 +180,20 @@ internal class McpNativeSheet(private val anchor: View, title: String, onDismiss
     fun show() {
         if (closed || shown) return
         shown = true
-        val host = dialog.contentContext
-        val accessibility = host.accessibility
-        fun sourceNode(view: View) = accessibility.sourceNode(view,
-            if (view is NativeClickPhaseHost) 48f * environment.textDensity.density else 0f)
-        fun bindText(view: View, mergedAncestor: Boolean = false) {
-            if (view is ParagraphView) {
-                view.isScreenReaderFocusable = !mergedAncestor
-                leases += view.bindPlainTextAccessibility(accessibility.cursor, accessibility.geometry,
-                    { sourceNode(view) }) { !closed && sourceNode(view).present }
-            }
-            if (view is NativeMergedRowAccessibilityHost) {
-                leases += view.mergedRowAccessibility.bindSourceGeometry(accessibility.geometry, ::sourceNode) {
-                    !closed && sourceNode(view).present
-                }
-            }
-            if (view is ViewGroup) for (index in 0 until view.childCount) {
-                bindText(view.getChildAt(index), mergedAncestor || view is NativeMergedRowAccessibilityHost)
-            }
-        }
-        fun hit(view: View): NativeViewPointerHitLayout {
-            val node = (view as? NativeClickPhaseHost)?.let {
-                NativeClickPhaseNode(view, it.nativeClickEndpoint, host.interestedParent).also(clicks::add)
-            }
-            val children = if (view is ViewGroup) (view.childCount - 1 downTo 0).map { hit(view.getChildAt(it)) }
-                else emptyList()
-            return host.hit(view, node?.let(::listOf) ?: emptyList(), { children },
-                clip = { point -> (view as? NativePointerLayerShape)?.containsPointerLayer(point.x, point.y) ?: true })
-        }
         try {
             actionRows.forEach { (parent, controls) ->
                 parent.addView(ReverbSheetActionRow(context, controls),
                     LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             }
             actionRows.clear()
-            bindText(body)
-            bindText(actions)
-            dialog.setContent(body, actions, listOf(hit(body), hit(actions)), scrollable = true)
             guardWindowInput()
             dialog.show()
+            windowOwner.setOwnerResumed(lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true)
+            fun bindTree(view: View) {
+                if (view is TextView || view is NativeMaterialButtonView) inspection.bind(view)
+                if (view is ViewGroup) for (i in 0 until view.childCount) bindTree(view.getChildAt(i))
+            }
+            bindTree(requireNotNull(dialog.window).decorView)
         } catch (failure: Throwable) {
             try { close() } catch (cleanup: Throwable) { if (cleanup !== failure) failure.addSuppressed(cleanup) }
             throw failure
@@ -215,7 +210,9 @@ internal class McpNativeSheet(private val anchor: View, title: String, onDismiss
             }
         }
         // Retire the window's pointer paths before closing the leaves they reference.
-        release(dialog::dismiss)
+        release(inspection::close)
+        release(windowOwner::close)
+        release { if (dialog.isShowing) dialog.dismiss() }
         release { lifecycle?.removeObserver(lifecycleObserver) }
         release {
             dialog.window?.let { window ->
@@ -224,10 +221,6 @@ internal class McpNativeSheet(private val anchor: View, title: String, onDismiss
             ownedWindowCallback = null
             priorWindowCallback = null
         }
-        clicks.forEach { release(it::cancel) }
-        clicks.clear()
-        leases.asReversed().forEach { release(it::close) }
-        leases.clear()
         buttons.asReversed().forEach { release(it.view::close) }
         buttons.clear()
         actionRows.clear()
