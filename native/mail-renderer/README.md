@@ -1,0 +1,28 @@
+# Mail renderer
+
+The Cargo library takes Mail's bounded, inert DOM wire and returns the styled view wire. Its entry point is `render_dom` in `src/lib.rs`. Stylo resolves HTML and CSS. The Android JNI entry passes viewport and system font metrics to the same renderer. Under `platform/android`, jsoup reads HTML and the Android host measures, draws and interacts with the resulting document. Mail supplies image consent, attachments and link actions.
+
+Mail carries the Blitz mail fork at `5e402fab620d2d151d47bd22b4482f1163c18262`, derived in part from [Blitz 80a8437](https://github.com/DioxusLabs/blitz/tree/80a843780b83862be28751bfe5c0c062440bfe92). The MIT and Apache-2.0 licenses are in this directory. `vendor/stylo.patch` applies Mail's CSS profile to the published Stylo 0.24.0 crate. The source pin and MPL-2.0 license accompany the patch. The app ships its dependency notices in `assets/legal/mail-renderer-NOTICES.txt`.
+
+## Android
+
+The normal Gradle app dependency runs `:app:generateMailRenderer`. It verifies and stages the qualified AAR for its matching source fingerprint. A source change or `-PmailRendererFromSource=true` builds the Java wrapper and the four Android native libraries. The result lives under `app/build/generated/mail-renderer`. To supply the exact qualified artifact from a shared cache, use `-PmailRendererAar=/path/to/blitz-android-host.aar`.
+
+Install JDK 21, Python 3.12+, patch, the Android SDK API 28 r6, NDK r27d, and the pinned Rust toolchain with rust-src. Gradle supplies jsoup 1.24.1. The source build uses the same release profile, rebuilt standard library, panic handling and 16 KiB linker alignment as the qualified build.
+
+```sh
+rustup toolchain install nightly-2026-11-25 --profile minimal --component rust-src
+./gradlew :app:generateMailRenderer -PmailRendererFromSource=true
+```
+
+Set `ANDROID_JAR` or `ANDROID_NDK_HOME` for nonstandard SDK locations. For offline builds, cache the Cargo dependencies, including the build-std dependencies, and set `MAIL_STYLO_CRATE` to the original Stylo crate or place it in Cargo's registry cache. Cargo reuses `CARGO_TARGET_DIR` (default `target/`), and Gradle tracks renderer inputs and output for incremental app builds.
+
+## Host library and wire tests
+
+From this directory, prepare the verified dependency, then use ordinary Cargo commands. The wire integration tests use the shipping Java parser and decoder and require JDK 21 and `JSOUP_JAR`.
+
+```sh
+python3 prepare.py
+cargo +nightly-2026-11-25 build --locked --lib
+JSOUP_JAR=/path/to/jsoup-1.24.1.jar cargo +nightly-2026-11-25 test --locked
+```

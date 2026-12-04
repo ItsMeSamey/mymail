@@ -35,8 +35,8 @@ The message reader uses the native Android mail renderer on Android 9 and newer.
 Embedded CSS is resolved by Stylo. Android views handle layout, fonts and raster images.
 Mail opens messages that exceed native document limits or need multi-row table cells in a restricted Android WebView. That view uses the same image consent as the native reader.
 Tap **Show pictures** to allow remote images for the selected message.
-The packaged library, corresponding source, and rebuild instructions are in
-[the mail renderer directory](third_party/mail-renderer/README.md).
+The renderer source and Android rebuild instructions are in
+[the mail renderer directory](native/mail-renderer/README.md).
 
 ## Development references
 

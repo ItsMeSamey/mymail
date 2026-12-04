@@ -1,0 +1,5 @@
+# Both calls cross JNI by name.
+-keep class org.smallthingz.blitz.EmailHtmlView {
+    private static native byte[] nativeRender(byte[], float, float, float, boolean);
+    private static float[] measureFont(java.lang.String, int, boolean, float);
+}

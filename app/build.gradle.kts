@@ -593,8 +593,9 @@ androidComponents {
     }
 }
 
+apply(from = isolated.rootProject.projectDirectory.file("native/mail-renderer/package.gradle").asFile)
+
 dependencies {
-    implementation(files("libs/blitz-android-host.aar"))
     add(featureFlagTools.name, libs.networknt.jsonSchemaValidator)
 
     implementation("androidx.lifecycle:lifecycle-viewmodel-savedstate:2.10.0")

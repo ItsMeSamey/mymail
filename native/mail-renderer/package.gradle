@@ -1,0 +1,45 @@
+abstract class MailRendererClasspath implements CommandLineArgumentProvider {
+    @Classpath abstract ConfigurableFileCollection getJsoup()
+
+    @Override Iterable<String> asArguments() {
+        ['--jsoup', jsoup.singleFile.path]
+    }
+}
+
+def source = isolated.rootProject.projectDirectory.dir('native/mail-renderer')
+def sdk = androidComponents.sdkComponents.sdkDirectory.get().asFile
+def jsoup = configurations.create('mailRendererCompilerClasspath') {
+    canBeResolved = true
+    canBeConsumed = false
+}
+dependencies.add(jsoup.name, libs.jsoup)
+
+def aar = layout.buildDirectory.file('generated/mail-renderer/blitz-android-host.aar')
+def prebuilt = providers.gradleProperty('mailRendererAar').map { new File(it) }
+        .orElse(layout.projectDirectory.file('libs/blitz-android-host.aar').asFile)
+def fromSource = providers.gradleProperty('mailRendererFromSource').map { it.toBoolean() }.orElse(false)
+def ndk = providers.environmentVariable('ANDROID_NDK_HOME').orElse(new File(sdk, 'ndk/27.3.13750724').path)
+def androidJar = providers.environmentVariable('ANDROID_JAR').orElse(new File(sdk, 'platforms/android-28/android.jar').path)
+def offline = gradle.startParameter.offline
+
+def generate = tasks.register('generateMailRenderer', Exec) {
+    inputs.files(fileTree(source) {
+        include 'src/**', 'vendor/**', 'platform/android/**', 'Cargo.toml', 'Cargo.lock'
+        include 'build.py', 'prepare.py', 'qualified.json'
+    }).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(prebuilt).withPathSensitivity(PathSensitivity.NONE)
+    inputs.property('fromSource', fromSource)
+    inputs.property('androidJar', androidJar)
+    inputs.property('ndk', ndk)
+    outputs.file(aar)
+    def argv = ['python3', '-B', source.file('build.py').asFile.path, '--out', aar.get().asFile.path,
+                '--android-jar', androidJar.get(), '--ndk', ndk.get()]
+    if (prebuilt.get().isFile()) argv.addAll(['--prebuilt', prebuilt.get().path])
+    if (fromSource.get()) argv.add('--from-source')
+    if (offline) argv.add('--offline')
+    commandLine(argv)
+    def compilerJars = objects.newInstance(MailRendererClasspath)
+    compilerJars.jsoup.from(jsoup)
+    argumentProviders.add(compilerJars)
+}
+dependencies.add('implementation', files(aar).builtBy(generate))
