@@ -76,6 +76,7 @@ class NativeMailToolbar @JvmOverloads constructor(
     private var callerHeading: View? = null
     private var activeSearch: NativeSearchView? = null
     private var expandedSearchSurface: View? = null
+    private var measuredExpandedOwner: View? = null
     private val buttons = linkedMapOf<Int, MenuAction>()
     private val textButtons = linkedMapOf<Int, NativeMaterialButtonView>()
     private val textTargets = linkedMapOf<Int, NativeButtonTouchTarget>()
@@ -668,6 +669,19 @@ class NativeMailToolbar @JvmOverloads constructor(
         if (content != null) scheduleRefresh()
     }
 
+    override fun onViewRemoved(child: View) {
+        super.onViewRemoved(child)
+        if (child !== measuredExpandedOwner) return
+        measuredExpandedOwner = null
+        // AppCompat removes the expanded model synchronously and can expand again before layout.
+        // Retire our direct children before its next expansion records hidden toolbar children.
+        val surface = expandedSearchSurface
+        expandedSearchSurface = null
+        if (surface?.parent === this) super.removeView(surface)
+        surface?.visibility = View.VISIBLE
+        if (expandedBack.parent === this) super.removeView(expandedBack)
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val native = content
         if (native == null) { super.onMeasure(widthMeasureSpec, heightMeasureSpec); return }
@@ -691,6 +705,7 @@ class NativeMailToolbar @JvmOverloads constructor(
         }
         val item = expandedItem()
         val actionView = item?.actionView
+        measuredExpandedOwner = actionView?.takeIf { it.parent === this }
         val expanded = (actionView as? NativeSearchView)?.presentation ?: actionView
         expandedSearchSurface?.takeIf { it !== expanded }?.let {
             if (it.parent === this) super.removeView(it)

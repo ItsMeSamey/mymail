@@ -1,7 +1,11 @@
 package app.smallthings.email.legacy.ui.settings.general
 
+import android.animation.ObjectAnimator
+import android.animation.PropertyValuesHolder
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -9,6 +13,8 @@ import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
+import androidx.activity.BackEventCompat
+import androidx.core.animation.doOnEnd
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
 import androidx.preference.Preference
@@ -37,6 +43,14 @@ class GeneralSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback 
         private set
     private var restoreSearch = false
     private var closingSearch = false
+    private class SearchSeek(val view: View) {
+        var progress = 0f
+        var x = view.translationX
+        var alpha = view.alpha
+    }
+
+    private var seekingSearch: SearchSeek? = null
+    private var searchReturn: ObjectAnimator? = null
     private var homeSearchPending = false
     private val featureFlagProvider: FeatureFlagProvider by inject()
     private val mcpSettingsNavigation: McpSettingsNavigation by inject()
@@ -57,14 +71,70 @@ class GeneralSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback 
             ?: intent.getBooleanExtra(EXTRA_OPEN_SEARCH, false)
         restoreSearch = savedInstanceState?.getBoolean(KEY_SEARCH_ENABLED) ?: homeSearchPending
         setLayout(R.layout.general_settings)
-        findViewById<NativeMailToolbar>(R.id.toolbar).allowTitleWrapping()
-        requireNotNull(supportActionBar).setDisplayHomeAsUpEnabled(true)
-        supportFragmentManager.addOnBackStackChangedListener {
-            val showing = searchFragment() != null
-            if (!closingSearch && !showing && ::searchMenuItem.isInitialized && searchMenuItem.isActionViewExpanded) {
-                searchMenuItem.collapseActionView()
-            }
+        findViewById<NativeMailToolbar>(R.id.toolbar).apply {
+            allowTitleWrapping()
+            // Back goes to the IME first, then the search fragment or the system at the root.
+            isBackInvokedCallbackEnabled = false
         }
+        requireNotNull(supportActionBar).setDisplayHomeAsUpEnabled(true)
+        supportFragmentManager.addOnBackStackChangedListener(object : FragmentManager.OnBackStackChangedListener {
+            override fun onBackStackChanged() = Unit
+
+            override fun onBackStackChangeStarted(fragment: Fragment, pop: Boolean) {
+                searchReturn?.end()
+                if (pop && fragment is SettingsSearchFragment && fragment.isResumed) {
+                    val view = fragment.view ?: return
+                    if (view.isShown && view.translationX == 0f && view.alpha == 1f) seekingSearch = SearchSeek(view)
+                }
+            }
+
+            override fun onBackStackChangeProgressed(backEvent: BackEventCompat) {
+                val seek = seekingSearch ?: return
+                seek.progress = backEvent.progress
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ValueAnimator.areAnimatorsEnabled()) {
+                    seek.view.translationX = 0f
+                    seek.view.alpha = 1f
+                }
+                seek.x = seek.view.translationX
+                seek.alpha = seek.view.alpha
+            }
+
+            override fun onBackStackChangeCancelled() {
+                val seek = seekingSearch ?: return
+                seekingSearch = null
+                val view = seek.view
+                val search = searchFragment() ?: return
+                if (seek.progress <= 0f || search.view !== view || !search.isResumed || !view.isAttachedToWindow ||
+                    !view.isShown || view.translationX != seek.x || view.alpha != seek.alpha ||
+                    (view.translationX == 0f && view.alpha == 1f)
+                ) return
+                // FragmentManager can restore the Search view while leaving the sampled exit pose on it.
+                val returning = ObjectAnimator.ofPropertyValuesHolder(
+                    view,
+                    PropertyValuesHolder.ofFloat(View.TRANSLATION_X, view.translationX, 0f),
+                    PropertyValuesHolder.ofFloat(View.ALPHA, view.alpha, 1f),
+                )
+                searchReturn = returning
+                returning.duration = (resources.getInteger(R.integer.email_route_duration) * seek.progress).toLong()
+                returning.doOnEnd { if (searchReturn === returning) searchReturn = null }
+                returning.start()
+            }
+
+            override fun onBackStackChangeCommitted(fragment: Fragment, pop: Boolean) {
+                seekingSearch = null
+                if (pop && fragment is SettingsSearchFragment && fragment.isRemoving && !closingSearch &&
+                    ::searchMenuItem.isInitialized && searchMenuItem.isActionViewExpanded
+                ) {
+                    // FragmentManager owns this pop. Retire the editor without requesting another one.
+                    closingSearch = true
+                    try {
+                        searchMenuItem.collapseActionView()
+                    } finally {
+                        closingSearch = false
+                    }
+                }
+            }
+        })
         if (savedInstanceState == null) {
             fragmentTransaction {
                 if (homeSearchPending) {
@@ -132,6 +202,7 @@ class GeneralSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback 
     }
 
     private fun closeSearch(): Boolean {
+        if (closingSearch) return true
         if (supportFragmentManager.isStateSaved) return false
         if (searchFragment() != null) {
             closingSearch = true
@@ -247,6 +318,12 @@ class GeneralSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback 
             replace(R.id.generalSettingsContainer, GeneralSettingsFragment.create(preferenceScreen.key))
         }
         return true
+    }
+
+    override fun onPause() {
+        searchReturn?.end()
+        seekingSearch = null
+        super.onPause()
     }
 
     override fun onDestroy() {
