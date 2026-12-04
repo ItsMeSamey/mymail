@@ -33,6 +33,13 @@ class McpInspectionWindowTest {
         if (view is ViewGroup) for (index in 0 until view.childCount) yieldAll(descendants(view.getChildAt(index)))
     }
 
+    private fun assertReadable(label: TextView) {
+        val panel = generateSequence(label.parent as? View) { it.parent as? View }
+            .filterIsInstance<org.smallthingz.ui.NativeBoundedDialog>().single()
+        val fill = (panel.background as android.graphics.drawable.GradientDrawable).color!!.defaultColor
+        assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(label.currentTextColor, fill) >= 4.5)
+    }
+
     private fun focus(decor: View) {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
         val root = requireNotNull(View::class.java.getMethod("getViewRootImpl").invoke(decor)) {
@@ -65,6 +72,7 @@ class McpInspectionWindowTest {
                 val decor = window.decorView
                 focus(decor)
                 val heading = descendants(decor).filterIsInstance<TextView>().single { it.isAccessibilityHeading }
+                assertReadable(first)
                 val selection = Bundle().apply {
                     putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 2)
                     putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, 2)
@@ -72,14 +80,14 @@ class McpInspectionWindowTest {
                 assertTrue(first.performAccessibilityAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selection))
                 assertEquals(2, second.createAccessibilityNodeInfo().textSelectionEnd)
                 assertEquals(2, heading.createAccessibilityNodeInfo().textSelectionEnd)
-                assertEquals(2, deny.view.createAccessibilityNodeInfo().textSelectionEnd)
+                assertEquals(2, requireNotNull(deny.view.createAccessibilityNodeInfo()).textSelectionEnd)
                 val word = Bundle().apply {
                     putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_MOVEMENT_GRANULARITY_INT, AccessibilityNodeInfo.MOVEMENT_GRANULARITY_WORD)
                 }
                 assertTrue(second.performAccessibilityAction(AccessibilityNodeInfo.ACTION_NEXT_AT_MOVEMENT_GRANULARITY, word))
                 assertEquals(6, first.createAccessibilityNodeInfo().textSelectionEnd)
                 assertEquals(6, heading.createAccessibilityNodeInfo().textSelectionEnd)
-                assertEquals(6, deny.view.createAccessibilityNodeInfo().textSelectionEnd)
+                assertEquals(6, requireNotNull(deny.view.createAccessibilityNodeInfo()).textSelectionEnd)
                 sheet.dialog.cancel()
                 shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(350))
                 assertFalse(sheet.dialog.isShowing)
@@ -143,6 +151,7 @@ class McpInspectionWindowTest {
                     sheet.show()
                     val window = requireNotNull(sheet.dialog.window).decorView
                     focus(window)
+                    assertReadable(labels.first())
                     assertTrue(labels.first().textSize > 20f)
                     val clipped = labels.last().createAccessibilityNodeInfo()
                     val bounds = android.graphics.Rect()
