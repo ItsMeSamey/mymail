@@ -5,6 +5,7 @@ import com.android.zipflinger.Entry
 import com.android.zipflinger.ZipArchive
 import com.android.zipflinger.ZipSource
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.ArrayDeque
@@ -113,9 +114,35 @@ abstract class CompressDeliveryApks : DefaultTask() {
         return optimized
     }
 
-    private fun orderResourcesForAlignment(input: Path, output: Path, resourceApk: Path) {
-        val source = ZipSource(input)
-        val afterTable = ZipSource(input)
+    private fun matchesPreviousInput(input: Path, previous: Path, scratch: Path): Boolean {
+        val current = ZipSource(input)
+        val donor = ZipSource(previous)
+        val names = current.entries().keys
+        val nativeLibrary = Regex("""lib/[^/]+/[^/]+\.so""")
+        val methods = setOf(ZipEntry.STORED, ZipEntry.DEFLATED)
+        if (current.entries().values.any { it.compressionFlag.toInt() !in methods }) return false
+        val others = donor.entries().keys
+        if (!others.containsAll(names) || (others - names).any { !nativeLibrary.matches(it) }) return false
+
+        val orderedNames = names.sorted()
+        // Write the same projection as the packager, including compressed bytes and entry attributes.
+        fun project(source: ZipSource, output: Path) {
+            for (name in orderedNames) source.select(name, name)
+            ZipArchive(output).use { archive ->
+                archive.setComment(source.comment)
+                archive.add(source)
+            }
+        }
+        val here = scratch.resolve("current-entries.zip")
+        val there = scratch.resolve("previous-entries.zip")
+        project(current, here)
+        project(donor, there)
+        return Files.mismatch(here, there) == -1L
+    }
+
+    private fun orderResourcesForAlignment(input: Path, output: Path, resourceApk: Path, payload: Path = input) {
+        val source = ZipSource(payload)
+        val afterTable = ZipSource(payload)
         val table = ZipSource(resourceApk)
         val tableName = "resources.arsc"
         table.select(tableName, tableName)
@@ -123,7 +150,7 @@ abstract class CompressDeliveryApks : DefaultTask() {
         fun select(name: String) {
             if (name == tableName) section = afterTable else section.select(name, name)
         }
-        val original = source.entries().values.sortedBy { it.payloadLocation.first }
+        val original = (if (payload == input) source else ZipSource(input)).entries().values.sortedBy { it.payloadLocation.first }
         val resources = TreeMap<Long, ArrayDeque<Entry>>()
         fun isMovable(entry: Entry) = entry.compressionFlag.toInt() == ZipEntry.DEFLATED && entry.name.startsWith("res/")
         fun header(entry: Entry) = 30L + entry.name.toByteArray(Charsets.UTF_8).size
@@ -184,6 +211,7 @@ abstract class CompressDeliveryApks : DefaultTask() {
         }
         val labels = translatedLabels()
         val align = zipalign.get().asFile
+        var previous: Pair<Path, Path>? = null
         transform.submit(this) { artifact ->
             val input = artifact.path.toFile()
             val relative = input.relativeTo(inputApks.get().asFile)
@@ -193,12 +221,39 @@ abstract class CompressDeliveryApks : DefaultTask() {
             val ordered = scratch.resolve("ordered.apk")
             try {
                 val compact = optimizeLabels(input.toPath(), scratch, labels)
-                orderResourcesForAlignment(input.toPath(), ordered, compact)
-                processes.exec { commandLine(align, "-z", "-P", "16", "4", ordered.toFile(), output) }
+                val raw = input.toPath()
+                val reused = previous?.let { (previousInput, previousOutput) ->
+                    val attempt = scratch.resolve("reuse")
+                    try {
+                        Files.createDirectory(attempt)
+                        if (!matchesPreviousInput(raw, previousInput, attempt)) return@let false
+                        val staged = attempt.resolve("ordered.apk")
+                        orderResourcesForAlignment(raw, staged, compact, previousOutput)
+                        val alignment = processes.exec {
+                            commandLine(align, "-P", "16", "4", staged.toFile(), output)
+                            isIgnoreExitValue = true
+                        }
+                        alignment.exitValue == 0 && processes.exec {
+                            commandLine(align, "-c", "-P", "16", "4", output)
+                            isIgnoreExitValue = true
+                        }.exitValue == 0
+                    } catch (exception: IOException) {
+                        logger.info("Falling back to full APK compression", exception)
+                        false
+                    } finally {
+                        attempt.toFile().deleteRecursively()
+                    }
+                } == true
+                if (!reused) {
+                    Files.deleteIfExists(output.toPath())
+                    orderResourcesForAlignment(raw, ordered, compact)
+                    processes.exec { commandLine(align, "-z", "-P", "16", "4", ordered.toFile(), output) }
+                    processes.exec { commandLine(align, "-c", "-P", "16", "4", output) }
+                    previous = raw to output.toPath()
+                }
             } finally {
                 scratch.toFile().deleteRecursively()
             }
-            processes.exec { commandLine(align, "-c", "-P", "16", "4", output) }
             output
         }
     }

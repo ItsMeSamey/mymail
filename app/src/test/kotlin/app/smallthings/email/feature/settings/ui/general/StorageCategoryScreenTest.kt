@@ -11,6 +11,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.activity.BackEventCompat
 import androidx.core.view.descendants
 import androidx.core.graphics.ColorUtils
 import androidx.preference.Preference
@@ -348,6 +349,44 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
             await { usage.summary == activity.getString(R.string.email_storage_unavailable) }
             assertThat(group.pref("storage_detail_page").isVisible).isFalse()
         }
+    }
+
+    @Test
+    @Config(sdk = [35])
+    fun storageTitlesFollowCommittedBackAcrossGroupCategoryAndOverview() = withScreen { activity ->
+        val overview = activity.screen()
+        val overviewTitle = overview.preferenceScreen.title.toString()
+        overview.clickRow("storage_OTHER_CACHE")
+        val category = activity.screen()
+        val categoryTitle = activity.getString(StorageCategory.OTHER_CACHE.titleRes)
+        category.clickRow("item:${ProtectedStorageFiles.CACHE}")
+        val group = activity.screen()
+        val dispatcher = activity.onBackPressedDispatcher
+        val looper = shadowOf(Looper.getMainLooper())
+
+        fun checkBack(current: PreferenceFragmentCompat, covered: PreferenceFragmentCompat, title: String) {
+            val depth = activity.supportFragmentManager.backStackEntryCount
+            fun seek() {
+                assertThat(activity.title.toString()).isEqualTo(title)
+                dispatcher.dispatchOnBackStarted(BackEventCompat(0f, 20f, 0f, BackEventCompat.EDGE_LEFT))
+                await { covered.view?.isAttachedToWindow == true }
+                dispatcher.dispatchOnBackProgressed(BackEventCompat(0f, 20f, .6f, BackEventCompat.EDGE_LEFT))
+                looper.idleFor(Duration.ofMillis(16))
+                assertThat(activity.title.toString()).isEqualTo(title)
+            }
+            seek()
+            dispatcher.dispatchOnBackCancelled()
+            assertThat(activity.screen()).isSameInstanceAs(current)
+            assertThat(activity.supportFragmentManager.backStackEntryCount).isEqualTo(depth)
+            seek()
+            dispatcher.onBackPressed()
+            assertThat(activity.screen()).isSameInstanceAs(covered)
+            assertThat(activity.supportFragmentManager.backStackEntryCount).isEqualTo(depth - 1)
+        }
+
+        checkBack(group, category, "Application cache")
+        checkBack(category, overview, categoryTitle)
+        assertThat(activity.title.toString()).isEqualTo(overviewTitle)
     }
 
     @Test

@@ -140,6 +140,11 @@ class StorageCategoryFragment : PreferenceFragmentCompat() {
         if (preference !== policy) super.onDisplayPreferenceDialog(preference)
     }
 
+    override fun onResume() {
+        super.onResume()
+        requireActivity().title = requireArguments().getString(GROUP_TITLE) ?: getString(category.titleRes)
+    }
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         val owner = viewLifecycleOwner
         dropdown = ReverbDropdownOwner(view) { owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }
@@ -148,7 +153,6 @@ class StorageCategoryFragment : PreferenceFragmentCompat() {
         listView.itemAnimator = null
         val ui = requireContext().reverbUiEnvironment()
         view.background = ui.appearance.backdrops.pageBackground(ui.colors)
-        activity?.title = requireArguments().getString(GROUP_TITLE) ?: getString(category.titleRes)
         requireActivity().onBackPressedDispatcher.addCallback(owner, back)
         owner.lifecycleScope.launch {
             owner.repeatOnLifecycle(Lifecycle.State.STARTED) {

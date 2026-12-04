@@ -536,6 +536,7 @@ class MessageTopView(
         account: LegacyAccount,
         messageViewInfo: MessageViewInfo,
         earlyOwner: PressedReaderDocument? = null,
+        readyNeighbor: app.smallthings.email.legacy.view.NativeReaderProjection? = null,
         selectedRenderer: ((ReaderBodyPool, Context) -> NativeMessageBodyView?)?,
     ) {
         // Reject the old owner before any renderer or hierarchy callback. Publish the new
@@ -545,7 +546,7 @@ class MessageTopView(
         cancelHeaderCommands()
         headerBody = null
         try {
-            bindMessageBody(account, messageViewInfo, earlyOwner, selectedRenderer)
+            bindMessageBody(account, messageViewInfo, earlyOwner, readyNeighbor, selectedRenderer)
         } finally {
             bindingHeaderBody = alreadyBinding
             refreshHeaderActions()
@@ -556,6 +557,7 @@ class MessageTopView(
         account: LegacyAccount,
         messageViewInfo: MessageViewInfo,
         earlyOwner: PressedReaderDocument?,
+        readyNeighbor: app.smallthings.email.legacy.view.NativeReaderProjection?,
         selectedRenderer: ((ReaderBodyPool, Context) -> NativeMessageBodyView?)?,
     ) {
         showPendingCover(true)
@@ -611,7 +613,7 @@ class MessageTopView(
         view.originalColors = originalColors
         view.readableOnly = readableOnly
         if (!renderPlainFormat && !readableOnly) {
-            takeSelectedTheme?.invoke(messageViewInfo)?.let(view::seedSelectedTheme)
+            (takeSelectedTheme?.invoke(messageViewInfo) ?: readyNeighbor)?.let(view::seedSelectedTheme)
         }
         val startWhenShown = view.displayMessageViewContainer(
             messageViewInfo,

@@ -3812,6 +3812,64 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
     }
 
     @Test
+    fun authoritativeBodyUsesReadyNeighborWithoutAdoptingItsRenderer() = exercise {
+        startReader()
+        callbacks.onMessageDataLoadFinished(localMessage)
+        val row = indexedForecastRow()
+        val generation = app.smallthings.email.compat.html.cleaner.ReaderHtmlCache.shared.currentGeneration()
+        val key = ReaderPagePreparation.Source(reference, row.databaseId, generation)
+        val html = "<html><body><p>Selected newsletter</p><img src='https://example.invalid/i'></body></html>"
+        val projection = app.smallthings.email.legacy.view.NativeReaderProjection.capture(
+            host, html, smallthingz.ui.components.NativeColorScheme.fallback(false), false, false,
+        )
+        projection.layoutSource()
+        val policy = PreparedReaderImagePolicy(reference, row.databaseId, 71L, generation,
+            HtmlSettings(useDarkMode = false, useFixedWidthFont = false), account.showPictures, true)
+        val parent = spy(MessageViewContainerFragment())
+        val entries = ReflectionHelpers.getField<MutableMap<ReaderPagePreparation.Source, MessageViewContainerFragment.ReadyNeighbor>>(
+            parent, "neighborProjections")
+        val list = MessageListInfo(listOf(row), false, false, false, false)
+        doReturn(list).whenever(parent).currentMessageList
+        doReturn(true).whenever(parent).ownsReaderAction(reader)
+        ReflectionHelpers.setField(parent, "messageReference", reference)
+        whenever(localMessage.makeMessageReference()).thenReturn(reference)
+        whenever(localMessage.databaseId).thenReturn(row.databaseId)
+        whenever(localMessage.messagePartId).thenReturn(policy.messagePartId)
+        whenever(loaderFactory.currentPressedAccount(policy)).thenReturn(account)
+        val previous = reader.parentFragment
+        ReflectionHelpers.setField(reader, "mParentFragment", parent)
+        try {
+            fun bind(text: String = html): NativeMessageBodyView {
+                callbacks.onMessageViewInfoLoadFinished(decodedBody(html = text))
+                return currentBodyRenderer()
+            }
+            verify(bind(), never()).seedPressedProjection(any())
+            entries[key.copy(generation = generation - 1)] = MessageViewContainerFragment.ReadyNeighbor(account, policy, projection)
+            verify(bind(), never()).seedPressedProjection(any())
+            entries[key] = MessageViewContainerFragment.ReadyNeighbor(account, policy, projection)
+            verify(bind(String(html.toCharArray())), never()).seedPressedProjection(any())
+            whenever(localMessage.messagePartId).thenReturn(policy.messagePartId + 1)
+            verify(bind(), never()).seedPressedProjection(any())
+            whenever(localMessage.messagePartId).thenReturn(policy.messagePartId)
+            whenever(loaderFactory.currentPressedAccount(policy)).thenReturn(null)
+            verify(bind(), never()).seedPressedProjection(any())
+            whenever(loaderFactory.currentPressedAccount(policy)).thenReturn(account)
+            doReturn(false).whenever(parent).ownsReaderAction(reader)
+            verify(bind(), never()).seedPressedProjection(any())
+            doReturn(true).whenever(parent).ownsReaderAction(reader)
+            entries[key] = MessageViewContainerFragment.ReadyNeighbor(account.copy(), policy, projection)
+            verify(bind(), never()).seedPressedProjection(any())
+            entries[key] = MessageViewContainerFragment.ReadyNeighbor(account, policy, projection)
+            val selected = bind()
+            verify(selected).seedPressedProjection(same(projection))
+            verify(selected).display(eq(html), anyOrNull(), any(), eq(false), any())
+            verify(selected, never()).showPictures()
+        } finally {
+            ReflectionHelpers.setField(reader, "mParentFragment", previous)
+        }
+    }
+
+    @Test
     fun registeredSelectedPageMayTakePureProjectionBeforeResumeWhileNeighborsCannot() = exercise(withRetainedPages = true) {
         val parent = reader.parentFragment as MessageViewContainerFragment
         val neighbor = parent.childFragmentManager.findFragmentByTag("f71002") as MessageViewFragment

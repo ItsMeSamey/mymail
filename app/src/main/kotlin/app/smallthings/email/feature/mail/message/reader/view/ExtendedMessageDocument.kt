@@ -305,6 +305,7 @@ internal class ExtendedMessageView(
     private var grantJob: Job? = null
     private var mainDocumentUrl = document.origin
     private var awaitingPictureCommit = false
+    private var grantAfterFirstCommit = false
     private var remainingBytes = 16L * 1024 * 1024
 
     private fun finish(error: Throwable?) {
@@ -358,6 +359,10 @@ internal class ExtendedMessageView(
                     // The provider can confirm either the base URL or its empty-data alias.
                     awaitingPictureCommit = false
                     finish(null)
+                    if (grantAfterFirstCommit) {
+                        grantAfterFirstCommit = false
+                        showRemotePictures()
+                    }
                 }
             }
 
@@ -440,6 +445,11 @@ internal class ExtendedMessageView(
 
     fun showRemotePictures() {
         if (!retired && !remoteAllowed) {
+            // The selected reader must finish its first navigation before starting the consent reload.
+            if (onReady != null && onLostAfterCommit != null) {
+                grantAfterFirstCommit = true
+                return
+            }
             if (document.needsGrantedMarkup) {
                 prepareGrant(::showRemotePictures)
                 return
@@ -530,6 +540,7 @@ internal class ExtendedMessageView(
     fun retireDocument(processGone: Boolean = false) {
         if (retired) return
         retired = true
+        grantAfterFirstCommit = false
         grantJob?.cancel()
         grantJob = null
         onReady = null

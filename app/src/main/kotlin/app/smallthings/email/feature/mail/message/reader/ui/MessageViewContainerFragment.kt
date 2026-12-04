@@ -89,9 +89,15 @@ class MessageViewContainerFragment : Fragment() {
     private var preparedImagePolicy: PreparedReaderImagePolicy? = null
     private val documentPreparation = ReaderPagePreparation(::startPageDocument)
     private val projectionWorker = Dispatchers.Default.limitedParallelism(1)
-    private val neighborProjections = mutableMapOf<ReaderPagePreparation.Source, NativeReaderProjection>()
+    internal class ReadyNeighbor(
+        val account: app.smallthings.email.core.android.account.LegacyAccount,
+        val policy: PreparedReaderImagePolicy,
+        val projection: NativeReaderProjection,
+    )
+    private val neighborProjections = mutableMapOf<ReaderPagePreparation.Source, ReadyNeighbor>()
 
     private fun startPageDocument(source: ReaderPagePreparation.Source): Job = viewLifecycleOwner.lifecycleScope.launch {
+        val account = currentReaderRow(source.reference)?.account ?: return@launch
         var policy: PreparedReaderImagePolicy? = null
         var html: String? = null
         val capture: (String, PreparedReaderImagePolicy) -> Unit = { text, _ -> html = text }
@@ -120,13 +126,34 @@ class MessageViewContainerFragment : Fragment() {
             if (source !in neighborProjections && neighborProjections.size == 2) {
                 neighborProjections.remove(neighborProjections.keys.first())
             }
-            neighborProjections[source] = projection
+            val prepared = policy ?: return@launch
+            neighborProjections[source] = ReadyNeighbor(account, prepared, projection)
         }
     }
 
     internal fun neighborProjection(reference: MessageReference, html: String): NativeReaderProjection? {
         val source = readerDocumentSource(reference) ?: return null
-        return neighborProjections[source]?.takeIf { it.source === html }
+        return neighborProjections[source]?.projection?.takeIf { it.source === html }
+    }
+
+    internal fun selectedNeighborProjection(
+        page: MessageViewFragment, info: app.smallthings.email.legacy.mailstore.MessageViewInfo,
+        account: app.smallthings.email.core.android.account.LegacyAccount,
+    ): NativeReaderProjection? {
+        val html = info.text ?: return null
+        val reference = page.messageReference
+        if (neighborProjections.isEmpty()) return null
+        val row = currentReaderRow(reference) ?: return null
+        val source = ReaderPagePreparation.Source(reference, row.databaseId, ReaderHtmlCache.shared.currentGeneration())
+        val ready = neighborProjections[source] ?: return null
+        if (ready.projection.source !== html || ready.account !== account) return null
+        val policy = ready.policy
+        val message = info.message as? app.smallthings.email.legacy.mailstore.LocalMessage ?: return null
+        if (!ownsReaderAction(page) || message.makeMessageReference() != reference || row.account !== account ||
+            policy.reference != reference || policy.databaseId != row.databaseId || message.databaseId != row.databaseId ||
+            policy.messagePartId != message.messagePartId || info.isMessageIncomplete || info.cryptoResultAnnotation != null ||
+            !info.attachments.isNullOrEmpty() || loaderFactory.currentPressedAccount(policy) !== account) return null
+        return ready.projection
     }
 
     private var tracedSelection: Pair<MessageReference, ReaderOpenQaTrace.Trace>? = null

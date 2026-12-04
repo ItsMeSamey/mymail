@@ -8,6 +8,7 @@ import assertk.assertions.isEqualTo
 import assertk.assertions.isEmpty
 import assertk.assertions.isFalse
 import assertk.assertions.isTrue
+import app.smallthings.email.legacy.backend.api.BackendStorage
 import app.smallthings.email.legacy.backend.api.FolderInfo
 import app.smallthings.email.legacy.backend.api.SyncConfig
 import app.smallthings.email.legacy.backend.api.SyncConfig.ExpungePolicy
@@ -37,6 +38,8 @@ import org.mockito.kotlin.atLeast
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
+import org.mockito.kotlin.spy
+import org.mockito.kotlin.whenever
 
 private const val ACCOUNT_NAME = "Account-1"
 private const val FOLDER_SERVER_ID = "FOLDER_ONE"
@@ -122,6 +125,23 @@ class ImapSyncTest {
         imapSync.sync(FOLDER_SERVER_ID, syncConfig, syncListener)
 
         assertThat(imapFolder.wasExpunged).isFalse()
+    }
+
+    @Test
+    fun `all dates sync reads only local IDs to reconcile remote deletions`() = runTest {
+        addMessageToBackendFolder(uid = 23)
+        addMessageToImapAndBackendFolder(uid = 42, date = DEFAULT_MESSAGE_DATE)
+        val folder = spy(backendFolder)
+        val storage = mock<BackendStorage>()
+        whenever(storage.getFolder(FOLDER_SERVER_ID)).thenReturn(folder)
+
+        ImapSync(ACCOUNT_NAME, storage, imapStore).sync(FOLDER_SERVER_ID, defaultSyncConfig, syncListener)
+
+        verify(folder).getMessageServerIds()
+        verify(folder, never()).getAllMessagesAndEffectiveDates()
+        verify(syncListener).syncRemovedMessage(FOLDER_SERVER_ID, "23")
+        verify(syncListener).syncFinished(FOLDER_SERVER_ID)
+        assertThat(backendFolder.getMessageServerIds()).containsExactlyInAnyOrder("42")
     }
 
     @Test

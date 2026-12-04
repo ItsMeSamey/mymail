@@ -49,7 +49,7 @@ class NativeComposerSenderTest {
         val first = Identity(name = email, description = email, email = email, signature = "First signature")
         val alternate = Identity(name = "Other sender", email = email, signature = "Second signature", replyTo = email)
         val different = Identity(email = "another@example.invalid")
-        val account = UiFakeLegacyAccount.create(email = email, identities = listOf(first, different))
+        val account = UiFakeLegacyAccount.create(email = email, identities = listOf(first, first.copy(), different))
         val second = UiFakeLegacyAccount.create(id = AccountIdFactory.create(), identities = listOf(alternate, Identity()))
         var selected = first
         lateinit var control: NativeComposerIdentityDropdown

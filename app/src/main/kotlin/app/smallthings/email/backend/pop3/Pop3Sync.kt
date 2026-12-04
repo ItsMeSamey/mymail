@@ -2,6 +2,7 @@ package app.smallthings.email.legacy.backend.pop3
 
 import app.smallthings.email.legacy.backend.api.BackendFolder
 import app.smallthings.email.legacy.backend.api.BackendStorage
+import app.smallthings.email.legacy.backend.api.LocalSyncMessages
 import app.smallthings.email.legacy.backend.api.SyncConfig
 import app.smallthings.email.legacy.backend.api.SyncListener
 import app.smallthings.email.legacy.mail.AuthenticationFailedException
@@ -56,11 +57,7 @@ internal class Pop3Sync(
 
             listener.syncStarted(folder)
 
-            /*
-             * Get the message list from the local store and create an index of
-             * the uids within the list.
-             */
-            var localUidMap: Map<String, Long?> = backendFolder.getAllMessagesAndEffectiveDates()
+            val localMessages = LocalSyncMessages(backendFolder, syncConfig)
 
             Log.v(TAG, "SYNC: About to get remote folder %s", folder)
             remoteFolder = remoteStore.getFolder(folder)
@@ -108,9 +105,6 @@ internal class Pop3Sync(
 
             Log.v(TAG, "SYNC: Remote message count for folder %s is %d", folder, remoteMessageCount)
 
-            val earliestDate = syncConfig.earliestPollDate
-            val earliestTimestamp = earliestDate?.time
-
             /* Message numbers start at 1. */
             var remoteStart = 1
             if (remoteMessageCount > 0) {
@@ -142,10 +136,7 @@ internal class Pop3Sync(
                         total = messageCount,
                     )
 
-                    val localMessageTimestamp = localUidMap[thisMess.uid]
-                    if (earliestTimestamp == null || localMessageTimestamp == null ||
-                        localMessageTimestamp >= earliestTimestamp
-                    ) {
+                    if (localMessages.isWithinDateWindow(thisMess.uid)) {
                         remoteMessages.add(thisMess)
                         remoteUidMap[thisMess.uid] = thisMess
                     }
@@ -168,7 +159,7 @@ internal class Pop3Sync(
             var moreMessages = backendFolder.getMoreMessages()
             if (syncConfig.syncRemoteDeletions) {
                 val destroyMessageUids: MutableList<String> = ArrayList<String>()
-                for (localMessageUid in localUidMap.keys) {
+                for (localMessageUid in localMessages.serverIds) {
                     if (remoteUidMap[localMessageUid] == null) {
                         destroyMessageUids.add(localMessageUid)
                     }

@@ -102,6 +102,8 @@ class Pop3SyncDownloadStateTest {
 
         verify(connection).executeSimpleCommand(if (supportsTop) "TOP 1 1" else "RETR 1")
         verify(connection, never()).executeSimpleCommand(if (supportsTop) "RETR 1" else "TOP 1 1")
+        verify(folder, never()).getAllMessagesAndEffectiveDates()
+        verify(folder, never()).getMessageServerIds()
         verify(folder).saveMessage(any(), eq(expected))
         verify(listener).syncFinished(folderName)
     }

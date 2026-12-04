@@ -323,6 +323,11 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
         dismissSnackbar()
     }
 
+    override fun onResume() {
+        super.onResume()
+        requireActivity().title = preferenceScreen.title
+    }
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         val ui = requireContext().reverbUiEnvironment()
         view.background = ui.appearance.backdrops.pageBackground(ui.colors)
@@ -335,7 +340,6 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
         } else {
             (listView.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
         }
-        activity?.title = preferenceScreen.title
         choiceKey?.let { key ->
             view.post {
                 if (view.isAttachedToWindow && choiceSheet == null) {

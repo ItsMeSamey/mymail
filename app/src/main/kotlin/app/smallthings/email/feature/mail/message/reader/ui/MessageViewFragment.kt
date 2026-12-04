@@ -1890,7 +1890,11 @@ class MessageViewFragment :
                     selectedContainer.releasePressedRenderer(press)
                 }
             } else if (passiveBody == null) {
-                messageTopView.showMessage(account, messageViewInfo, selectedRenderer = null)
+                val pager = parentFragment as? MessageViewContainerFragment
+                val ready = if (message === messageViewInfo.message && !messageTopView.renderPlainFormat && !messageTopView.readableOnly) {
+                    pager?.selectedNeighborProjection(this, messageViewInfo, account)
+                } else null
+                messageTopView.showMessage(account, messageViewInfo, readyNeighbor = ready, selectedRenderer = null)
             } else {
                 messageTopView.showMessage(account, messageViewInfo) { pool, context ->
                     takeSelectedRenderer(messageViewInfo, pool, context).also {

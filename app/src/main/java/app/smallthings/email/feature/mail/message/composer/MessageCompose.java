@@ -200,6 +200,7 @@ public class MessageCompose extends BaseActivity implements
     private static final String STATE_KEY_DRAFT_ID = "app.smallthings.email.legacy.activity.MessageCompose.draftId";
     private static final String STATE_IDENTITY_CHANGED =
             "app.smallthings.email.legacy.activity.MessageCompose.identityChanged";
+    private static final String STATE_DRAFT_IDENTITY_SNAPSHOT = "draftIdentitySnapshot";
     private static final String STATE_IDENTITY =
             "app.smallthings.email.legacy.activity.MessageCompose.identity";
     private static final String STATE_IN_REPLY_TO = "app.smallthings.email.legacy.activity.MessageCompose.inReplyTo";
@@ -275,6 +276,7 @@ public class MessageCompose extends BaseActivity implements
      */
     private LegacyAccount account;
     private Identity identity;
+    private boolean draftIdentitySnapshot;
     private boolean identityChanged = false;
     private boolean signatureChanged = false;
 
@@ -1013,6 +1015,7 @@ public class MessageCompose extends BaseActivity implements
             outState.putLong(STATE_KEY_DRAFT_ID, draftMessageId);
         }
         outState.putParcelable(STATE_IDENTITY, identity);
+        outState.putBoolean(STATE_DRAFT_IDENTITY_SNAPSHOT, draftIdentitySnapshot);
         outState.putBoolean(STATE_IDENTITY_CHANGED, identityChanged);
         outState.putString(STATE_IN_REPLY_TO, repliedToMessageId);
         outState.putString(STATE_REFERENCES, referencedMessageIds);
@@ -1064,6 +1067,7 @@ public class MessageCompose extends BaseActivity implements
             draftMessageId = null;
         }
         identity = BundleCompat.getParcelable(savedInstanceState, STATE_IDENTITY, Identity.class);
+        draftIdentitySnapshot = savedInstanceState.getBoolean(STATE_DRAFT_IDENTITY_SNAPSHOT, action == Action.EDIT_DRAFT);
         identityChanged = savedInstanceState.getBoolean(STATE_IDENTITY_CHANGED);
         repliedToMessageId = savedInstanceState.getString(STATE_IN_REPLY_TO);
         referencedMessageIds = savedInstanceState.getString(STATE_REFERENCES);
@@ -1474,6 +1478,7 @@ public class MessageCompose extends BaseActivity implements
 
     private void switchToIdentity(Identity identity) {
         this.identity = identity;
+        draftIdentitySnapshot = false;
         identityChanged = true;
         changesMadeSinceLastSave = true;
         updateFrom();
@@ -1498,7 +1503,7 @@ public class MessageCompose extends BaseActivity implements
     }
 
     private void updateFrom() {
-        identityDropdown.bind(account, identity);
+        identityDropdown.bind(account, identity, draftIdentitySnapshot);
     }
 
     private void updateSignature() {
@@ -2017,6 +2022,7 @@ public class MessageCompose extends BaseActivity implements
         }
 
         identity = newIdentity;
+        draftIdentitySnapshot = true;
 
         updateSignature();
         updateFrom();

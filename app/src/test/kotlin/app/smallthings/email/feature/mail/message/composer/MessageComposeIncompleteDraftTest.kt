@@ -36,6 +36,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.TextView
+import androidx.core.view.descendants
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -102,6 +103,8 @@ import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import org.robolectric.annotation.SQLiteMode
+import smallthingz.ui.common.DropdownContent
+import smallthingz.ui.components.NativeDropdown
 import smallthingz.ui.components.NativeLabeledTextField
 
 /**
@@ -753,6 +756,90 @@ class MessageComposeIncompleteDraftTest : LegacyUiRobolectricTest() {
         controller.stop().destroy()
     }
 
+
+    @Test
+    fun reopenedDraftHighlightsTheSavedAliasAndRetainsTheEditedSubject() {
+        val alias = identity.copy(description = "Project mailbox", name = "Project author")
+        val owner = account.copy(identities = listOf(identity, alias))
+        whenever(accounts.findById(accountId)).thenReturn(owner)
+        whenever(accounts.findAll()).thenReturn(listOf(owner))
+
+        val first = start()
+        val draft = try {
+            val activity = first.get()
+            sessions.single().local(complete())
+            sessions.single().decoded(viewInfo("Draft body"))
+            ReflectionHelpers.callInstanceMethod<Unit>(
+                activity, "onAccountChosen",
+                ReflectionHelpers.ClassParameter.from(app.smallthings.email.core.android.account.LegacyAccount::class.java, owner),
+                ReflectionHelpers.ClassParameter.from(Identity::class.java, alias),
+            )
+            activity.findViewById<EditText>(R.id.subject).setText("Project notes")
+            activity.onOptionsItemSelected(menuItem(R.id.save))
+            drainTasks()
+            val saved = argumentCaptor<Message>()
+            verify(mail).saveComposerDraft(eq(accountId), saved.capture(), eq(42L), isNull(), any())
+            saved.firstValue
+        } finally {
+            first.pause().stop().destroy()
+        }
+        assertEquals(alias.name, draft.from.single().personal)
+        val reopened = start()
+        try {
+            sessions.last().local(complete())
+            sessions.last().decoded(MessageViewInfo(draft, false, draft, draft.subject, false, "Draft body", null,
+                emptyList(), null, null, null, emptyList(), null))
+            val activity = reopened.get()
+            assertEquals("Project notes", activity.findViewById<EditText>(R.id.subject).text.toString())
+            val from = activity.findViewById<ViewGroup>(R.id.identity_dropdown)
+            val field = from.descendants.filterIsInstance<NativeDropdown<*>>().single()
+            val content = ReflectionHelpers.getField<DropdownContent<*>>(field, "content")
+            assertEquals(1, content.options.indexOf(content.selected))
+        } finally {
+            reopened.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun ambiguousDraftIdentitySurvivesRecreationUntilAConfiguredSenderIsChosen() {
+        val alternate = identity.copy(replyTo = "alternate@example.invalid")
+        val owner = account.copy(identities = listOf(identity, alternate))
+        whenever(accounts.findById(accountId)).thenReturn(owner)
+        whenever(accounts.findAll()).thenReturn(listOf(owner))
+
+        fun selectedIndex(activity: MessageCompose): Int {
+            val host = activity.findViewById<ViewGroup>(R.id.identity_dropdown)
+            val field = host.descendants.filterIsInstance<NativeDropdown<*>>().single()
+            val content = ReflectionHelpers.getField<DropdownContent<*>>(field, "content")
+            return content.options.indexOf(content.selected)
+        }
+
+        val first = start()
+        val intent = first.get().intent
+        val state = Bundle()
+        try {
+            sessions.single().local(complete())
+            sessions.single().decoded(viewInfo("Draft body"))
+            assertEquals(-1, selectedIndex(first.get()))
+        } finally {
+            first.pause().saveInstanceState(state).stop().destroy()
+        }
+
+        val restored = Robolectric.buildActivity(MessageCompose::class.java, intent)
+            .create(state).start().restoreInstanceState(state).postCreate(state).resume().visible()
+        try {
+            val activity = restored.get()
+            assertEquals(-1, selectedIndex(activity))
+            ReflectionHelpers.callInstanceMethod<Unit>(
+                activity, "onAccountChosen",
+                ReflectionHelpers.ClassParameter.from(app.smallthings.email.core.android.account.LegacyAccount::class.java, owner),
+                ReflectionHelpers.ClassParameter.from(Identity::class.java, alternate),
+            )
+            assertEquals(1, selectedIndex(activity))
+        } finally {
+            restored.pause().stop().destroy()
+        }
+    }
 
     @Test
     fun pendingAccountChoiceCannotSaveOrDeleteTheOriginalDraft() {

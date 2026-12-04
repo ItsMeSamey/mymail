@@ -1,6 +1,7 @@
 package app.smallthings.email.legacy.view
 
 import android.app.Activity
+import app.smallthings.email.core.ui.theme.api.nativeColorScheme
 import app.smallthings.email.core.android.testing.RobolectricTest
 import assertk.assertThat
 import assertk.assertions.isEqualTo
@@ -35,6 +36,30 @@ internal val NativeMessageBodyView.allowsPictures: Boolean
     get() = ReflectionHelpers.getField(this, "picturesAllowed")
 
 class NativeMessageBodyViewTest : RobolectricTest() {
+    @Test fun selectedProjectionRequiresItsSourcePaletteDarkModeAndOriginalColorChoice() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { activity ->
+            val host = activity.get()
+            val colors = host.nativeColorScheme()
+            val html = "<html><body><p>Authored foreground</p></body></html>"
+            val body = NativeMessageBodyView(host)
+            body.configure(WebViewConfig(false, true, 100), originalColors = false)
+            fun reused(candidate: NativeReaderProjection, source: String = html): Boolean {
+                candidate.layoutSource()
+                body.seedPressedProjection(candidate)
+                body.display(source, null, { null }, false) {}
+                assertThat(body.allowsPictures).isFalse()
+                return ReflectionHelpers.getField<NativeReaderProjection>(body, "readerProjection") === candidate
+            }
+            val ready = NativeReaderProjection.capture(host, html, colors, false, false)
+            assertThat(reused(ready)).isTrue()
+            assertThat(reused(ready, String(html.toCharArray()))).isFalse()
+            assertThat(reused(NativeReaderProjection.capture(host, html, colors.copy(primary = colors.primary xor 1), false, false))).isFalse()
+            assertThat(reused(NativeReaderProjection.capture(host, html, colors, true, false))).isFalse()
+            assertThat(reused(NativeReaderProjection.capture(host, html, colors, false, true))).isFalse()
+            body.retire()
+        }
+    }
+
     @Test fun previewOwnsNeitherProviderAndRetirementRejectsLateCompletion() {
         Robolectric.buildActivity(Activity::class.java).setup().use { activity ->
             val body = NativeMessageBodyView(activity.get())

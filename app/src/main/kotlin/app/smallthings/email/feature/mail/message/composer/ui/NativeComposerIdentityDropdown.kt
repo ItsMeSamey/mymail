@@ -25,23 +25,33 @@ class NativeComposerIdentityDropdown(
     private val canSelect: BooleanSupplier,
     private val onChoice: BiConsumer<LegacyAccount, Identity>,
 ) : AutoCloseable {
-    private data class Sender(val accountId: AccountId, val identity: Identity)
+    private data class Sender(val accountId: AccountId, val identity: Identity, val draftSnapshot: Boolean = false)
 
     private val group = ReverbDropdownOwner(host) { canSelect.asBoolean }
     private var field: DropdownField<Sender>? = null
     private var current: Sender? = null
 
-    fun bind(account: LegacyAccount, identity: Identity) = bind(Sender(account.id, identity))
+    fun bind(account: LegacyAccount, identity: Identity, draftSnapshot: Boolean = false) =
+        bind(Sender(account.id, identity, draftSnapshot))
 
     private fun bind(selected: Sender) {
         current = selected
         val available = accounts.findAll().takeIf { choices -> choices.any { it.id == selected.accountId } }.orEmpty()
         val choices = available.flatMap { source ->
             source.identities.filterNot { it.email.isNullOrBlank() }.map { Sender(source.id, it) }
-        }
+        }.distinct()
         val missingAddress = host.resources.getString(R.string.account_setup_auto_discovery_validation_error_email_address_required)
+        // Draft headers carry the sender name and email, but omit account-only identity fields.
+        val selectedOption = if (selected.draftSnapshot) {
+            choices.singleOrNull { option ->
+                option.accountId == selected.accountId && option.identity.email == selected.identity.email &&
+                    option.identity.name.orEmpty() == selected.identity.name.orEmpty()
+            } ?: selected
+        } else {
+            selected
+        }
         val content = DropdownContent(
-            staticLabel.text.toString(), selected, choices,
+            staticLabel.text.toString(), selectedOption, choices,
             optionLabel = { sender -> formatter.getDisplayName(sender.identity).ifEmpty { missingAddress } },
         )
         group.bindTheme()

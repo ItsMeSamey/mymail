@@ -242,7 +242,81 @@ class NativeReaderMimePresentationTest : LegacyMailRobolectricTest() {
         }
     }
 
-    @Test fun consentReloadMainDocumentErrorRecoversOnlyTheCurrentNewsletter() {
+    @Test fun consentReloadMainDocumentErrorRecoversOnlyTheCurrentNewsletter() =
+        checkConsentReload(earlyGrant = false)
+
+    @Test fun earlyPictureGrantRecoversTheSelectedNewsletterIfItsReloadFails() =
+        checkConsentReload(earlyGrant = true)
+
+    @Test fun hideOrLeaveBeforeFirstCommitRetiresThePendingGrant() {
+        val firstOffer = "<table><tr><td rowspan='2'>First shop</td><td>Apples</td></tr><tr><td>Pears</td></tr></table>"
+        val nextOffer = "<table><tr><td rowspan='2'>Second shop</td><td>Peaches</td></tr><tr><td>Plums</td></tr></table>"
+        val artwork = "<img src='https://example.invalid/offers.png' alt='Offer artwork'>"
+        Robolectric.buildActivity(Activity::class.java).setup().use { owner ->
+            val host = FrameLayout(owner.get())
+            owner.get().setContentView(host)
+            val (pane, body) = page(owner.get(), message("text/html; charset=utf-8", firstOffer + artwork), false)
+            host.addView(pane, FrameLayout.LayoutParams(0, 0))
+
+            fun browser(renderer: NativeMessageBodyView): WebView {
+                val request = checkNotNull(renderer.submission())
+                request.finish(checkNotNull(nativeParserFailure(request.html)))
+                awaitBody { renderer.descendants.any { it is WebView } }
+                return renderer.descendants.filterIsInstance<WebView>().single()
+            }
+
+            val hidden = browser(body)
+            val first = checkNotNull(shadowOf(hidden).lastLoadDataWithBaseURL)
+            val hiddenClient = hidden.webViewClient
+            pane.showPictures()
+            pane.hidePictures()
+            val leaving = browser(body)
+            val second = checkNotNull(shadowOf(leaving).lastLoadDataWithBaseURL)
+            hiddenClient.onPageCommitVisible(hidden, first.baseUrl)
+            assertThat(shadowOf(leaving).lastLoadDataWithBaseURL === second).isTrue()
+            assertThat(pane.showingRemoteImages).isFalse()
+
+            val leavingClient = leaving.webViewClient
+            pane.showPictures()
+            pane.pauseExtendedDocument()
+            pane.pauseFrame()
+            host.removeView(pane)
+            val (later, nextBody) = page(owner.get(), message("text/html; charset=utf-8", nextOffer + artwork), false)
+            host.addView(later, FrameLayout.LayoutParams(0, 0))
+            val next = browser(nextBody)
+            val current = checkNotNull(shadowOf(next).lastLoadDataWithBaseURL)
+            var ready = 0
+            later.onDocumentReadyForDraw = { ready++ }
+
+            leavingClient.onPageCommitVisible(leaving, second.baseUrl)
+            assertThat(ready).isEqualTo(0)
+            next.webViewClient.onPageCommitVisible(next, current.baseUrl)
+            assertThat(ready).isEqualTo(1)
+            assertThat(later.canChangeColors()).isTrue()
+            assertThat(later.showingRemoteImages).isFalse()
+            val doc = Jsoup.parse(checkNotNull(current.data))
+            assertThat(doc.body().text().contains("Second shop") && doc.body().text().contains("Plums")).isTrue()
+            assertThat(doc.body().text().contains("First shop")).isFalse()
+
+            // Exercise the real request callback with a test resolver as the only possible source of bytes.
+            val remote = mock<app.smallthings.email.legacy.view.ReaderImageResolver>()
+            fun blocked(view: WebView, client: android.webkit.WebViewClient, html: String) {
+                ReflectionHelpers.setField(view, "remote", remote)
+                val request = mock<android.webkit.WebResourceRequest>()
+                whenever(request.method).thenReturn("GET")
+                whenever(request.url).thenReturn(android.net.Uri.parse(Jsoup.parse(html).selectFirst("img")!!.attr("src")))
+                assertThat(client.shouldInterceptRequest(view, request)?.data).isNull()
+            }
+            blocked(hidden, hiddenClient, checkNotNull(first.data))
+            blocked(leaving, leavingClient, checkNotNull(second.data))
+            blocked(next, next.webViewClient, checkNotNull(current.data))
+            org.mockito.kotlin.verifyNoInteractions(remote)
+            pane.release()
+            later.release()
+        }
+    }
+
+    private fun checkConsentReload(earlyGrant: Boolean) {
         val source = "<table><tr><td rowspan='2'>Rewards summary</td><td>First offer</td></tr>" +
             "<tr><td>Final offer</td></tr></table><a href='https://example.invalid/offers'>Open offers</a>" +
             "<img src='https://example.invalid/card.png' alt='Offer artwork'>"
@@ -261,9 +335,10 @@ class NativeReaderMimePresentationTest : LegacyMailRobolectricTest() {
             val web = body.descendants.filterIsInstance<WebView>().single()
             val client = web.webViewClient
             val first = checkNotNull(shadowOf(web).lastLoadDataWithBaseURL)
+            if (earlyGrant) pane.showPictures()
             client.onPageCommitVisible(web, first.baseUrl)
             assertThat(ready).isEqualTo(1)
-            pane.showPictures()
+            if (!earlyGrant) pane.showPictures()
             val reload = checkNotNull(shadowOf(web).lastLoadDataWithBaseURL)
             assertThat(reload.data).isEqualTo(first.data)
             assertThat(web.settings.blockNetworkLoads).isTrue()
@@ -283,6 +358,7 @@ class NativeReaderMimePresentationTest : LegacyMailRobolectricTest() {
             assertThat(pane.readableOnly).isFalse()
             assertThat(ready).isEqualTo(1)
             error(reload.baseUrl, true)
+            assertThat(pane.readableOnly).isTrue()
             awaitBody { body.descendants.filterIsInstance<android.widget.TextView>().any { it.text.contains("Final offer") } }
             val text = body.descendants.filterIsInstance<android.widget.TextView>().single { it.text.contains("Final offer") }
             assertThat(text.text.contains("First offer") && text.text.contains("Open offers") && text.text.contains("Offer artwork")).isTrue()

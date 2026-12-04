@@ -3,6 +3,7 @@ package app.smallthings.email.legacy.backend.imap
 import app.smallthings.email.legacy.backend.api.BackendFolder
 import app.smallthings.email.legacy.backend.api.BackendFolder.MoreMessages
 import app.smallthings.email.legacy.backend.api.BackendStorage
+import app.smallthings.email.legacy.backend.api.LocalSyncMessages
 import app.smallthings.email.legacy.backend.api.SyncConfig
 import app.smallthings.email.legacy.backend.api.SyncConfig.ExpungePolicy
 import app.smallthings.email.legacy.backend.api.SyncListener
@@ -102,13 +103,8 @@ internal class ImapSync(
                 backendFolder.setFolderExtraNumber(EXTRA_HIGHEST_KNOWN_UID, 0)
             }
 
-            /*
-             * Get the message list from the local store and create an index of
-             * the uids within the list.
-             */
-
             val highestKnownUid = backendFolder.getFolderExtraNumber(EXTRA_HIGHEST_KNOWN_UID) ?: 0
-            var localUidMap: Map<String, Long?>? = backendFolder.getAllMessagesAndEffectiveDates()
+            val localMessages = LocalSyncMessages(backendFolder, syncConfig)
 
             /*
              * Get the remote message count.
@@ -126,7 +122,6 @@ internal class ImapSync(
             Log.v(TAG, "SYNC: Remote message count for folder %s is %d", folder, remoteMessageCount)
 
             val earliestDate = syncConfig.earliestPollDate
-            val earliestTimestamp = earliestDate?.time
 
             var remoteStart = 1
             if (remoteMessageCount > 0) {
@@ -170,10 +165,7 @@ internal class ImapSync(
                         newHighestKnownUid = uid
                     }
 
-                    val localMessageTimestamp = localUidMap!![thisMess.uid]
-                    if (earliestTimestamp == null || localMessageTimestamp == null ||
-                        localMessageTimestamp >= earliestTimestamp
-                    ) {
+                    if (localMessages.isWithinDateWindow(thisMess.uid)) {
                         remoteMessages.add(thisMess)
                         remoteUidMap[thisMess.uid] = thisMess
                     }
@@ -196,7 +188,7 @@ internal class ImapSync(
             var moreMessages = backendFolder.getMoreMessages()
             if (syncConfig.syncRemoteDeletions) {
                 val destroyMessageUids = mutableListOf<String>()
-                for (localMessageUid in localUidMap!!.keys) {
+                for (localMessageUid in localMessages.serverIds) {
                     if (remoteUidMap[localMessageUid] == null) {
                         destroyMessageUids.add(localMessageUid)
                     }
@@ -210,9 +202,6 @@ internal class ImapSync(
                     }
                 }
             }
-
-            @Suppress("UNUSED_VALUE") // free memory early? (better break up the method!)
-            localUidMap = null
 
             if (moreMessages === MoreMessages.UNKNOWN) {
                 updateMoreMessages(remoteFolder, backendFolder, earliestDate, remoteStart)
