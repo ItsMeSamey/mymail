@@ -9,6 +9,7 @@ All build variants use version `0.1.0` and internal version code `4`.
 ## Build
 
 Use JDK 21 and the Android SDK in the connected cloud development environment.
+The launchers cache the official Gradle Wrapper in the Gradle user home. They verify its SHA-256 before running it, using the wrapper bundled in a matching cached Gradle distribution or fetching it from the official Gradle release tag. When updating Gradle, update both SHA-256 pins in [gradle-wrapper.properties](gradle/wrapper/gradle-wrapper.properties).
 The application module is `:app`. Run this command to build an unsigned debug APK.
 
 ```sh

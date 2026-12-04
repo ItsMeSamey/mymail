@@ -1,6 +1,6 @@
 * text=auto
 
-*.bat eol=crlf
+*.bat eol=crlf whitespace=cr-at-eol
 *.eml eol=crlf
 *.jar binary
 

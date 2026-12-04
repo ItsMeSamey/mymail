@@ -208,9 +208,11 @@ DEFAULT_JVM_OPTS='"-Xmx64m" "-Xms64m"'
 #   * For example: A user cannot expect ${Hostname} to be expanded, as it is an environment variable and will be
 #     treated as '${Hostname}' itself on the command line.
 
+wrapper_jar=$("$JAVACMD" -Xmx64m "$APP_HOME/gradle/wrapper/BootstrapWrapper.java" "$APP_HOME/gradle/wrapper/gradle-wrapper.properties") || exit $?
+
 set -- \
         "-Dorg.gradle.appname=$APP_BASE_NAME" \
-        -jar "$APP_HOME/gradle/wrapper/gradle-wrapper.jar" \
+        -jar "$wrapper_jar" \
         "$@"
 
 # Stop when "xargs" is not available.
