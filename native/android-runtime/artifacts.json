@@ -133,8 +133,8 @@
   "inputs": {
     "native/android-runtime/build.py": "055f733560fcad9f55b08993a61e37bf20fe70f90bcf2d8dd331e0be4937353d",
     "native/android-runtime/components.json": "7b091716b76534d2c7194ad2a39596e1294cb4f0ab8510d5abcca1971c6a6b07",
-    "native/android-runtime/generate.py": "7112fe883e2f2939b38f5b9c958ea25cdcf85a12d8629882ffdd44a221136637",
-    "native/android-runtime/package.gradle": "9972a161c99612f9d803c43b42599043480b5679d29b3388389c23eea69688bf",
+    "native/android-runtime/generate.py": "c21319a7d5f5af3a019332b8462e099eb52c2de2899d388795f75255d13a5b7a",
+    "native/android-runtime/package.gradle": "a9d80d678c53a8cd21355cf5af257d780a9b9f32a62b7ecbdfd5a78513e57173",
     "native/android-runtime/packaged.py": "a191b8d928617d9c38fcd171650fdb1ba1974d40c5e91898ddd080a500939b93",
     "native/android-runtime/source.json": "0c0b3091b71ea853cc34caf47a5761befa11036c3a8c2a0a3124be2b8e428240",
     "native/android-runtime/ui_source.py": "4de200cc556746081ebe3cbea5884ec57c8d545fd58a30f922684663cffc8ca7",

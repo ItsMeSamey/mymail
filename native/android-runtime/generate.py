@@ -36,7 +36,34 @@ def generate_shared_labels(ui, out):
             ET.ElementTree(resources).write(directory / "shared_labels.xml", encoding="utf-8", xml_declaration=True)
 
 
+def generate_product_english(ui, mail, out):
+    """Fill default Mail resources from the pinned product catalog."""
+    catalog = ET.parse(ui / "app/mail/translations/en/strings.xml")
+    root = catalog.getroot()
+    local = set()
+    for path in (mail / "app/src/main/res/values").glob("*.xml"):
+        for resource in ET.parse(path).getroot():
+            local.add((resource.get("type", resource.tag), resource.get("name")))
+    # Retired Mail preferences, storage label and folder action remain in the SDK catalog.
+    retired = {
+        "global_settings_messageview_visible_refile_actions_summary",
+        "global_settings_messageview_visible_refile_actions_title",
+        "messageview_visible_refile_actions_entries",
+        "special_folders_retry",
+        "storage_total_a11y",
+    }
+    for resource in list(root):
+        name = resource.attrib["name"]
+        if name in retired or (resource.get("type", resource.tag), name) in local:
+            root.remove(resource)
+    ET.register_namespace("xliff", "urn:oasis:names:tc:xliff:document:1.2")
+    destination = out / "values/mail_product_english.xml"
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    catalog.write(destination, encoding="utf-8", xml_declaration=True)
+
+
 def generate_bindings(ui, engine, mail, out, release):
+    generate_product_english(ui, mail, out / "res")
     generate_shared_labels(ui, out / "res")
     for destination, entry in release["bindings"].items():
         copy_verified(ui / entry["source"], out / destination, entry["sha256"])

@@ -558,6 +558,9 @@ androidComponents {
             zipalign.set(alignTool)
             aapt2.set(resourceTool)
             appTextResources.from(fileTree("src/main/res/values") { include("*.xml") })
+            appTextResources.from(tasks.named("generateMailNativeBindings").map {
+                it.outputs.files.singleFile.resolve("res/values/mail_product_english.xml")
+            })
             textSymbols.set(layout.buildDirectory.dir("outputs/private-text-symbols/${variant.name}"))
             archiveTools.from(ZipSource::class.java.protectionDomain.codeSource.location.toURI())
         }
