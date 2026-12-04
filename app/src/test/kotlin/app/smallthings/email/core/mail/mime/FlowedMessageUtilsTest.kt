@@ -7,6 +7,16 @@ import org.junit.Test
 
 class FlowedMessageUtilsTest {
     @Test
+    fun `plain single line returns its original string`() {
+        val text = "Café 🍜 with an interior\rcharacter"
+        for (delSp in listOf(false, true)) {
+            org.junit.Assert.assertSame(text, FlowedMessageUtils.deflow(text, delSp))
+            assertThat(FlowedMessageUtils.deflow("$text ", delSp)).isEqualTo(if (delSp) text else "$text ")
+            assertThat(FlowedMessageUtils.deflow("$text\r", delSp)).isEqualTo(text)
+        }
+    }
+
+    @Test
     fun `deflow() with simple text`() {
         val input = "Text that should be \r\n" +
             "displayed on one line"

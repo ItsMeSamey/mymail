@@ -17,7 +17,16 @@ object FlowedMessageUtils {
         var lastLineQuoteDepth = 0
         var lastLineFlowed = false
 
-        return buildString {
+        if (text.isEmpty()) return text
+        if (text.first() != QUOTE && text.first() != SPACE &&
+            text.last() != SPACE && text.last() != CR && text.indexOf(LF) < 0
+        ) {
+            return text
+        }
+
+        // Deeply quoted continuations can reconstruct to a fraction of their input.
+        val initialCapacity = text.length.coerceAtMost(1024)
+        return buildString(initialCapacity) {
             while (lineStartIndex <= text.lastIndex) {
                 var quoteDepth = 0
                 while (lineStartIndex <= text.lastIndex && text[lineStartIndex] == QUOTE) {
