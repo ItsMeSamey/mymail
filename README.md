@@ -15,7 +15,9 @@ The application module is `:app`. Run this command to build an unsigned debug AP
 ./gradlew -PunsignedDebug=true :app:assembleFossDebug
 ```
 
-Mail builds from one Gradle project, `:app`. It contains the mail engine, backend implementations, storage, screens, widgets, resources, tests, and build variants. SmallThingz Native UI is a pinned external AAR. [Source layout](docs/architecture/module-organization.md)
+Mail builds from one Gradle project, `:app`. It packages the portable SmallThingz UI runtime from the pinned producer source alongside the transitional Kotlin AAR. Gradle generates the selected Android bindings and builds one aggregate JNI library per ABI. An existing clean checkout of the pinned producer can be supplied with `-PmailPortableUiSource=/path/to/native-ui-components`. A release build can also stage the four verified libraries with `-PmailNativeDistribution=/path/to/jniLibs`. [Source layout](docs/architecture/module-organization.md) · [Portable runtime build](native/android-runtime/README.md) · [Producer pin](native/android-runtime/source.json)
+
+The portable UI handles presentation for the Home account and folder chooser, Storage overview, primary Inbox rows, composer and new-mail notifications. Those routes use feature mask `31`. The separate portable reader presentation bit `32` is disabled. In the Inbox, Android Views handle input, styled text and resources.
 
 `./gradlew :app:assemble` builds the release APK (`app.smallthings.email`) and the debug APK (`app.smallthings.email.debug`). For an unsigned, nondebuggable update to an existing `app.smallthings.email.debug` installation, use `./scripts/debian_build.sh --delivery` from a clean checkout on the 8 GiB cloud builder. It compiles resources and sources, shrinks with R8, runs release lint, and assembles the APK in four separate Gradle processes. The script prints the directory containing the source revision, runtime notice inventory and phase logs. To also produce a standalone APK for an arm64-only phone, pass `-PdeliveryArm64=true` to the same delivery command. The output directory contains both the arm64 APK and the universal APK. Use the existing app signing key to update a matching phone.
 
@@ -41,7 +43,7 @@ The renderer source and Android rebuild instructions are in
 ## Development references
 
 - [Agent and project instructions](AGENTS.md)
-- [Native UI source pin](third_party/native-ui/README.md)
+- [Transitional Kotlin UI AAR](third_party/native-ui/README.md)
 - [MCP interface](docs/MCP.md)
 - [Requirements and evidence](docs/requirements.md)
 - [Build and installation receipts](docs/verification/latest-increment.md)

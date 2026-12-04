@@ -1,14 +1,31 @@
 # Current verification increment
 
+## Installed checkpoint f6cbfd7e
+
+CM installed the signed ARM64 build of `f6cbfd7e` over `2434f93b`. The in-place update retained the enrolled certificate, package UID, checked OS grants and previous signed APK for rollback. The installed `app.smallthings.email.debug` is version `0.1.0` (4), 9,189,353 bytes, with SHA-256 `f82ffc5ea790a79369f59c4ce29d5ec346f8b469c53df3c9e86818c2b646be95`. The later source-only commit `fa07df321` removes the duplicate debug logo. Debug and delivery inherit byte-identical vector XML from `main`. This cleanup did not produce an APK. [Installed source](https://github.com/ItsMeSamey/email/commit/f6cbfd7e89e2f986e659edb3732b9d0e309ab46e) · [Logo cleanup](https://github.com/ItsMeSamey/email/commit/fa07df321596044b299def730b7969a1ed701bb5)
+
+The optimized build passed resource compilation, R8, release lint and packaging. R8 mapping SHA-256 is `03d69240c3a0ada2d6edafe366729d072529706bef59d58b9f6d266b78a5bb4f`. The optimized DEX retains the calls from the primary RecyclerView row bind to `projectNative` and from header measurement to `stacksNative`. All four Android libraries expose both methods. Feature mask `31` covers Home, Storage, Inbox rows, composer and notifications. Portable reader presentation bit `32` is disabled. The standalone producer is pinned at `f828cd61f71b140cda6d48815472a71d51cf62d8`. [Producer pin](../../native/android-runtime/source.json) · [Registered outputs](../../native/android-runtime/artifacts.json)
+
+| Unsigned optimized APK | Bytes | Change from `2434f93b` | SHA-256 |
+| --- | ---: | ---: | --- |
+| ARM64 | 9,183,985 | +2,980 | `45de6d7034c0a3b87ccebd0a5b6357a72ff2fef5801e2aee01892a4d54edbaa3` |
+| Universal | 15,515,655 | +5,564 | `2e5ead8b1339b73ba3af4040d6f67eb523531c095794076efc510427f07c0286` |
+
+The APK changes also include the participant-menu fix. The preceding composer and notification checkpoint `2434f93b` measured 9,181,005 bytes on ARM64 and 15,510,091 bytes on universal, up 4,296 and 9,404 bytes against its paired `02100290` baseline.
+
+All 13 host Inbox controls passed, covering row reuse, layout, accessibility, input ownership and graphics. Across five measured synthetic RecyclerView traversals per implementation in Robolectric, median calling-thread allocation fell from 691,328 bytes on the stock row to 621,880 bytes with the shipping native row, a 10.05% reduction. The prior qualified native row used 645,072 bytes. Physical Inbox interaction, scrolling and frame timing remain unverified.
+
 ## Renderer source verification
 
-Commit `bc8266461fb2` exposes the Mail renderer under `native/mail-renderer`. The normal Gradle generator produced the shipping AAR (SHA-256 `a68f79fe81cb6beb3e7170e7d3d5a9ad111c1d61052d5712f5603416b4233811`). The next invocation reused its configuration and reported the generator up to date. The assembled FossDebug APK contained the same renderer bytes as the installed release for all four ABIs. All 68 freshly compiled Java classes matched. The decoder accepted 12 matching native outputs and rejected each truncated counterpart. CM remains on the installed checkpoint below.
+Commit `bc8266461fb2` exposed the Mail renderer under `native/mail-renderer`. The normal Gradle generator produced the shipping AAR (SHA-256 `a68f79fe81cb6beb3e7170e7d3d5a9ad111c1d61052d5712f5603416b4233811`). The next invocation reused its configuration and reported the generator up to date. The assembled FossDebug APK contained the same renderer bytes as the then-installed `e3fdea6c` release for all four ABIs. All 68 freshly compiled Java classes matched. The decoder accepted 12 matching native outputs and rejected each truncated counterpart.
 
-## Installed checkpoint e3fdea6c
+<a id="installed-checkpoint-e3fdea6c"></a>
 
-CM installed signed ARM64 `e3fdea6c` over `62fcf3ee`. The installed SHA-256 is `6b5e5d2bacfb2851e4d540c3d1b76840ba65af671e6a811c8f0179fc3b1307a3`. The enrolled certificate, UID 10842, checked data metadata and 14 OS grant rows matched. Personal Mail remained closed and CM retained the signed 62fc APK for rollback. The receipt is `accepted-build-delivery/integrated-e3fdea6c7df0/cm-operator-closure.json`.
+## Earlier checkpoint e3fdea6c
 
-The normal Home chooser uses the portable runtime for account and folder selections. Storage uses it for chart and legend presentation, category actions and byte reconciliation. IMAP delegates command planning to the Mail Rust crate before writing to the connection. Host checks exercised synthetic streams, mounted Home and Storage screens, a change of classification during a press, and an authenticated MCP session. An unavailable attachment provider initially produced zero. The correction restored unknown size and passed all ten tests in the affected class.
+CM installed signed ARM64 `e3fdea6c` over `62fcf3ee`. Its signed APK SHA-256 was `6b5e5d2bacfb2851e4d540c3d1b76840ba65af671e6a811c8f0179fc3b1307a3`. The enrolled certificate, UID 10842, checked data metadata and 14 OS grant rows matched. Personal Mail remained closed and CM retained the signed 62fc APK for rollback. The receipt is `accepted-build-delivery/integrated-e3fdea6c7df0/cm-operator-closure.json`.
+
+This checkpoint used the portable runtime for Home account and folder selections and for Storage chart and legend presentation, category actions and byte reconciliation. IMAP delegated command planning to the Mail Rust crate before writing to the connection. Host checks exercised synthetic streams, mounted Home and Storage screens, a change of classification during a press, and an authenticated MCP session. An unavailable attachment provider initially produced zero. The correction restored unknown size and passed all ten tests in the affected class.
 
 Gradle generated three shared UI bridge sources and the legal notice from pinned portable source `12a652da`. Each of the four ABIs has one aggregate library. The optimized ARM64 and universal APKs measured 9,176,633 and 15,500,607 bytes, up 402,871 and 1,502,308 bytes over 62fc. All eleven JNI definitions retained executable DEX callers. Both artifacts resolved the 265 setup and 212 Storage summary strings checked across 53 locales. Source and package receipts are under `retail-composition-62fc/` and `adversarial-dec03/retail-native-62fc/`. Device UI, newsletter latency and physical IME checks have separate evidence.
 
@@ -36,7 +53,7 @@ The normal Debian delivery entry ran resource compilation, R8, release lint and 
 
 CM installed the signed ARM64 build of `ead1bc67` over `b5ba4436`. The installed SHA-256 is `0c00ef6a579f58832f6cef7d6e0ca82e4f39e0cc49a877d32b45d9a2e5686133`. The enrolled certificate, UID 10842, checked app-data metadata and OS grants matched before and after the in-place update. Personal Mail remained closed and CM retained the prior signed APK for rollback. The receipt is `accepted-build-delivery/integrated-ead1bc67691d/cm-operator-closure.json`.
 
-IMAP and POP now count distinct remote IDs in a set and classify accepted messages in their original order. POP retains exact string comparison for opaque IDs. The same 27 registered protocol tests passed on stock and candidate. An additional 48 synthetic full-protocol cases per build covered duplicates, opaque and colliding IDs, date cutoffs, and enabled and disabled remote deletions. No live provider was used.
+This checkpoint counted distinct remote IDs in a set and classified accepted messages in their original order for IMAP and POP. POP retained exact string comparison for opaque IDs. The same 27 registered protocol tests passed on stock and candidate. An additional 48 synthetic full-protocol cases per build covered duplicates, opaque and colliding IDs, date cutoffs, and enabled and disabled remote deletions. No live provider was used.
 
 For 5,000 distinct remote IDs plus one duplicate on OpenJDK 21, median managed allocation fell from 513,336 to 398,104 bytes per IMAP poll and from 396,872 to 321,656 bytes per POP poll. The medians summarize 27 sample means per workload across three fresh processes. Median calling-thread CPU fell from 372.5 to 343.5 µs for IMAP and from 223.0 to 203.9 µs for POP. The opaque POP subset used 8.3% fewer bytes and 1.9% more calling-thread CPU. Android heap residency and provider latency remain unmeasured.
 
@@ -46,13 +63,13 @@ The optimized ARM64 and universal builds passed release lint, R8, dependency, ma
 
 CM installed the signed ARM64 build of `b5ba4436` over `e56bdc78`. The update retained the enrolled certificate, UID 10842, OS grants and checked app-data metadata. Personal Mail remained closed and CM retained the previous signed APK for rollback. The installed SHA-256 is `bbfb2521b4000208f005d602c1a851661cd17b4103687941274e78ec4f28090f`. The receipt is `accepted-build-delivery/integrated-b5ba443651dc/cm-operator-closure.json`.
 
-Both optimized APKs resolved all 265 expected onboarding strings across 53 locale configurations. The mounted Arabic setup screen exposed the translated email and password hints, both password visibility actions and Retry through Android accessibility. Six generic Latvian and Norwegian Bokmål password labels still use the English fallback.
+Both optimized APKs resolved all 265 expected onboarding strings across 53 locale configurations. The mounted Arabic setup screen exposed the translated email and password hints, both password visibility actions and Retry through Android accessibility. Six generic Latvian and Norwegian Bokmål password labels used the English fallback in this build.
 
 The Storage category heading fits on two lines at 320 dp and double text size in English and Arabic. The standard-size title remains on one line. The Arabic category and retry screens keep the original filenames, and local-copy removal has its own confirmation. Twelve folder action tests passed, including mixed-account selection, colliding folder IDs and a stale result after a replacement picker opened.
 
-The reader reuses a gradient contrast calculation for repeated matching text and backgrounds. In the 256-element host fixture, allocated bytes fell from 513,416 to 25,856 and thread CPU from 1.156 ms to 0.130 ms. The physical V3 paint comparison separately verified the earlier invalid-direction and partial-coverage repairs in Light and Dark. Its package predates the neutral-surface change. The current paired timing APKs are sealed. Device admission stopped before installation, so selected-message tap-to-visible-glyph latency remains unmeasured.
+The reader reused a gradient contrast calculation for repeated matching text and backgrounds. In the 256-element host fixture, allocated bytes fell from 513,416 to 25,856 and thread CPU from 1.156 ms to 0.130 ms. The physical V3 paint comparison separately verified the earlier invalid-direction and partial-coverage repairs in Light and Dark. Its package predated the neutral-surface change. The paired timing APKs were sealed. Device admission stopped before installation, so selected-message tap-to-visible-glyph latency remains unmeasured.
 
-Release R8, lint, dependency notices, native alignment and both optimized package checks passed. The shipping account picker and Storage views retain their Kotlin implementations. The portable UI library separately published Common Select at revision `67d73b8e` after host ABI and Android cross-link checks. The private minified native menu added 367,678 bytes to its matched ARM64 control. The native preference experiment reduced managed allocation but increased host save time for each of the three workloads.
+Release R8, lint, dependency notices, native alignment and both optimized package checks passed. This build used the Kotlin account picker and Storage views. The portable UI library separately published Common Select at revision `67d73b8e` after host ABI and Android cross-link checks. The private minified native menu added 367,678 bytes to its matched ARM64 control. The native preference experiment reduced managed allocation but increased host save time for each of the three workloads.
 
 ## Earlier checkpoint e56bdc78
 
@@ -64,7 +81,7 @@ All six focused Storage and preview controls passed. The Arabic inspection dialo
 
 The ordinary three-phase Debian delivery entry compiled resources and Kotlin/Java, ran release R8 and lint, and packaged optimized ARM64 and universal APKs. The release retained the enrolled package identity, native payloads and checked resource configurations.
 
-The Android account picker and Storage screens continue to use their shipping Kotlin implementations. Comparative host tests rejected the proposed native preference batch on cost. The native menu and inspection experiments remain private. Selected-message tap-to-visible-glyph latency and a separate repeated-gradient planning optimization still require their own qualification.
+This build used the Kotlin account picker and Storage screens. Comparative host tests rejected the proposed native preference batch on cost. The native menu and inspection experiments remain private. Selected-message tap-to-visible-glyph latency and a separate repeated-gradient planning optimization still require their own qualification.
 
 ## Earlier checkpoint 1ad67158
 
@@ -72,13 +89,13 @@ CM installed the signed ARM64 build of `1ad67158` over `292bd3d1` using the enro
 
 Three source-bound host runs covered this release. All 31 Compose sender, Settings Back title, IMAP and POP3 sync checks passed. All nine early-image recovery and ownership checks passed. Four selected-reader checks passed for reusing a completed neighboring projection only when the current selection, content and policy matched. These runs did not measure physical tap-to-body latency. Keyboard Undo still has two unresolved focus controls and its proposed change is outside this release.
 
-The normal optimized build fully compressed the universal APK once, then aligned the ARM64 split with the Android SDK. All 629 compressed ARM64 entry streams matched the corresponding universal streams. Release lint, runtime dependency inventory, manifest comparison, resource configurations, native alignment and signing passed. The native Storage inspection consumer and merged reader gradient are separate experiments. The shipping Android account picker uses Kotlin; the portable menu library has independent host controls.
+The normal optimized build fully compressed the universal APK once, then aligned the ARM64 split with the Android SDK. All 629 compressed ARM64 entry streams matched the corresponding universal streams. Release lint, runtime dependency inventory, manifest comparison, resource configurations, native alignment and signing passed. The native Storage inspection consumer and merged reader gradient were separate experiments. This build used the Kotlin account picker. The portable menu library had independent host controls.
 
 ## Earlier checkpoint 292bd3d1
 
 CM installed the signed ARM64 build of `292bd3d1` over `f1ae34cb` using the enrolled certificate. Package UID 10842 and the checked package metadata and OS grants were preserved. Its signed APK SHA-256 was `6b97a13a5e1f4147f58b4dd18e16eb08b401ce153ffbc86c7d5d61d8cfce0bc7`. The in-place installation receipt is `accepted-build-delivery/integrated-292bd3d16355/cm-operator-closure.json`. Private message rows were not opened during this update.
 
-The portable menu library at `2ce3a06` passed 24 host tests. The Android Mail release above uses its existing Kotlin picker.
+The portable menu library at `2ce3a06` passed 24 host tests. This Mail build used the Kotlin picker.
 
 ## Earlier checkpoint f1ae34cb
 
@@ -90,7 +107,7 @@ CM installed the signed ARM64 release from 3d783711 over 806e5425. The package r
 
 ## Earlier checkpoint 806e5425
 
-As of 2026-12-04, personal CM has Mail `806e5425e25fb55d7fc395622c9d6fa46d471502` installed by ordinary in-place replacement. The signed arm64 APK for `app.smallthings.email.debug`, version 0.1.0 (4), is 8,763,138 bytes, SHA-256 `2ac20c6c7db44e37df16f06a914945f43f291969c5ec68dbf1beab495569fea0`. Signing verified the enrolled certificate, 628 payload entries and 16 KiB native alignment. Optimized arm64 and universal packaging passed. The source uses mail-store schema 92 and SmallThingz UI `cbafb22be7ea37ac2d81f6ab1d181abdd85a8b51`, AAR SHA-256 `ae16bf219db5132ecc89b748f8f35ce6ddbb2e3521fb2f6901f2cd0e44bb235c`.
+CM installed Mail `806e5425e25fb55d7fc395622c9d6fa46d471502` by in-place replacement. The signed ARM64 APK for `app.smallthings.email.debug`, version 0.1.0 (4), was 8,763,138 bytes, with SHA-256 `2ac20c6c7db44e37df16f06a914945f43f291969c5ec68dbf1beab495569fea0`. Signing verified the enrolled certificate, 628 payload entries and 16 KiB native alignment. Optimized ARM64 and universal packaging passed. This checkpoint used mail-store schema 92 and SmallThingz UI `cbafb22be7ea37ac2d81f6ab1d181abdd85a8b51`, with AAR SHA-256 `ae16bf219db5132ecc89b748f8f35ce6ddbb2e3521fb2f6901f2cd0e44bb235c`.
 
 UID `10842`, first-install time, credential- and device-encrypted app-root owners and inodes, database and preferences file-family metadata, MCP policy, package grants and notification mode matched before and after replacement. The observer counted three mail-store files, one MCP connection and zero active MCP operations both times. All three stores and the preferences database had nonempty write-ahead logs or journals. Twelve aggregates therefore remain unknown. These cover accounts and unfinished accounts, folders, messages, parts, read/starred/answered flags, outbox, drafts, pending commands and active compose actions. Personal Mail remained closed and the operator closed all its jobs. Private receipts are `accepted-build-delivery/integrated-806e5425e25f/{build-handoff.json,cm-sign-receipt.json,cm-in-place-update.json,cm-operator-closure.json}`.
 
