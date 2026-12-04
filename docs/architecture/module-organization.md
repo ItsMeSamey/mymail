@@ -28,4 +28,6 @@ The [QA worktree guide](../../tools/qa/README.md) covers isolated native instrum
 
 The host suite runs one test worker at a time and recycles it after 10 classes so Robolectric releases its temporary Android data. Its platform-permission tests cover API 32 through the newest Android version supported by the pinned Robolectric release.
 
-SmallThingz Native UI is an external AAR. Its source revision, license, checksum, dependencies and regeneration instructions live in [third_party/native-ui](../../third_party/native-ui/README.md). Mail’s Gradle tasks generate feature flags from the authored catalog and compile the PII checks used by the Kotlin compiler.
+Mail pins the native engine and component SDK. Gradle generates Android bindings and stages a verified JNI library for each registered ABI. [Portable runtime](../../native/android-runtime/README.md)
+
+Mail’s Gradle tasks generate feature flags from the authored catalog and compile the PII checks used by the Kotlin compiler.

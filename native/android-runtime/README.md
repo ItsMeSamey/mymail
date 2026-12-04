@@ -13,3 +13,11 @@ Run the normal app assembly task. To generate just its native inputs, run the fo
 A release pipeline that has already produced the four registered libraries can pass `-PmailNativeDistribution=/path/to/jniLibs`. Each library is verified before staging. Source and distribution builds share the same expected output hashes. Both generators have normal Gradle inputs and outputs for incremental builds.
 
 For a Linux JVM host build, run `build.py --abi host` with `--component` for each registered component, `--out` for the output directory, and a host JDK in `JAVA_HOME`. Use `--host-prebuilt` to reuse an exact previously generated host ELF.
+
+To fingerprint working-tree inputs and verify the registered local producer inputs, run this at the Mail repository root. Keep the output outside the working tree.
+
+```sh
+python3 scripts/fingerprint-build-inputs.py --output /tmp/mail-inputs.json
+```
+
+Add `--native-ui-dir /path/to/native-ui`, `--native-ui-components-dir /path/to/native-ui-components` and `--native-distribution /path/to/jniLibs` to verify clean pinned source checkouts, binding and notice bytes, and the four Android libraries. Use `--native-host /path/to/host/libsmallthingz_ui_jni.so` to verify the Linux test library. Local audits run offline. Supply `--compare /path/to/previous.json` to report changed input paths.

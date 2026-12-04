@@ -86,6 +86,8 @@ def is_protected(path: Path) -> bool:
         name == SELF
         or name == "scripts/test_rename_fork.py"
         or name in {"docs/VISUAL_PARITY.md", "docs/UPSTREAM_BUGS.md", "docs/FORK_PROVENANCE.md", "docs/fork/oauth-profiles.md"}
+        or name in {"native/android-runtime/engine.json", "native/android-runtime/artifacts.json",
+                    "native/android-runtime/components.json"}
         or name.startswith(PROTECTED_ROOTS)
         or (re.search(r"/(?:test|commonTest|androidTest|jvmTest|testFixtures)/(?:resources|assets)/", "/" + name) is not None and "/META-INF/services/" not in name)
         or "/net/thunderbird/components/" in "/" + name

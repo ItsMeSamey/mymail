@@ -128,7 +128,9 @@ class RenameCompatibilityTest(unittest.TestCase):
         self.assertEqual(self.transform("drawable/logo.xml", text), text)
 
     def test_provenance_and_helper_files_are_exempt(self):
-        for path in ["LICENSE", "NOTICE", "third_party/native-ui/source.json",
+        for path in ["LICENSE", "NOTICE", "native/android-runtime/source.json",
+                     "native/android-runtime/engine.json", "native/android-runtime/artifacts.json",
+                     "native/android-runtime/components.json",
                      "docs/FORK_PROVENANCE.md", "docs/verification/upstream-issues.json",
                      "docs/reviews/data-auth.md", "docs/fork/oauth-profiles.md",
                      "scripts/test_rename_fork.py"]:

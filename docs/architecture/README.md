@@ -8,6 +8,6 @@ Mail compiles its engine, backend implementations, persistence, Android services
 - [Feature flags](feature-flags.md)
 - [Settings](settings.md)
 - [UI architecture](ui-architecture.md)
-- [Native UI dependency](../../third_party/native-ui/README.md)
+- [Native UI dependency](../../native/android-runtime/README.md)
 
 The upstream design notes in this directory explain earlier module boundaries. Use the app source layout for current file locations and Gradle commands.
