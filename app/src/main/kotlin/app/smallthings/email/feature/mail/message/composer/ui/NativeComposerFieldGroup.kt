@@ -14,6 +14,9 @@ import android.widget.TextView
 import androidx.core.view.children
 import androidx.core.view.doOnPreDraw
 import androidx.core.view.isVisible
+import app.smallthings.email.core.ui.nativeui.MailParagraph
+import app.smallthings.email.core.ui.nativeui.MailParagraphRole
+import app.smallthings.email.core.ui.nativeui.mailParagraphColors
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
@@ -22,8 +25,6 @@ import app.smallthings.email.android.R
 import app.smallthings.email.legacy.view.RecipientSelectView
 import smallthingz.ui.common.ControlTheme
 import smallthingz.ui.email.EmailComposerFields
-import smallthingz.ui.text.NativeTypographyRole
-import smallthingz.ui.text.view.ParagraphView
 import kotlin.math.roundToInt
 
 /**
@@ -38,7 +39,7 @@ class NativeComposerFieldGroup @JvmOverloads constructor(
 ) : LinearLayout(context, attrs) {
     private var recipientRows = emptyList<View>()
     private var fields: EmailComposerFields? = null
-    private val validationLabels = mutableListOf<ParagraphView>()
+    private val validationLabels = mutableListOf<MailParagraph>()
 
     override fun onFinishInflate() {
         super.onFinishInflate()
@@ -52,12 +53,13 @@ class NativeComposerFieldGroup @JvmOverloads constructor(
         val content = EmailComposerFields(
             context, ControlTheme.resolve(context, ui.darkTheme), label, LegacyMail.fontSizes.messageComposeInput.toFloat(),
         )
+        val errorInk = context.mailParagraphColors().error
         originalChildren.forEachIndexed { index, child ->
             val params = originalLayout[index]
             content.addRecipientRow(child, params)
             val editor = (child as? ViewGroup)?.children?.filterIsInstance<RecipientSelectView>()?.singleOrNull()
             if (editor != null) {
-                val label = createValidationLabel(editor, ui)
+                val label = createValidationLabel(editor, errorInk)
                 content.addRecipientRow(
                     label,
                     LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
@@ -93,17 +95,14 @@ class NativeComposerFieldGroup @JvmOverloads constructor(
         bindPalette()
     }
 
-    private fun createValidationLabel(editor: RecipientSelectView, ui: ReverbUiEnvironment): ParagraphView {
-        val label = ParagraphView(
-            context, ui.appearance.typography[NativeTypographyRole.BODY_SMALL],
-            ui.textDensity, ui.fontResolver, ui.colors.error,
-        ).apply {
+    private fun createValidationLabel(editor: RecipientSelectView, errorInk: Int): MailParagraph {
+        val label = MailParagraph(context, MailParagraphRole.BODY_SMALL, errorInk).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
             isVisible = false
         }
         editor.setRecipientErrorListener { message, reveal ->
-            label.setText(message?.toString().orEmpty())
+            label.setPlainText(message?.toString().orEmpty())
             label.isVisible = message != null && editor.isShown
             if (message != null && reveal) {
                 val focusPending = !editor.hasFocus()
@@ -137,10 +136,10 @@ class NativeComposerFieldGroup @JvmOverloads constructor(
         content.bindTheme(ControlTheme.resolve(context, ui.darkTheme))
         recipientRows.forEach { bindTextAndDividers(it, ui) }
         val supportingPadding = (ui.appearance.outlinedField.supportingPaddingDp * ui.textDensity.density).roundToInt()
+        val errorInk = context.mailParagraphColors().error
         validationLabels.forEach { label ->
             label.setPaddingRelative(0, 0, 0, supportingPadding)
-            label.setTypography(ui.appearance.typography[NativeTypographyRole.BODY_SMALL], ui.textDensity, ui.fontResolver)
-            label.animateTextColor(ui.colors.error)
+            label.animateTextColor(errorInk)
         }
     }
 

@@ -6,6 +6,9 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import app.smallthings.email.core.ui.nativeui.MailParagraph
+import app.smallthings.email.core.ui.nativeui.MailParagraphRole
+import app.smallthings.email.core.ui.nativeui.mailParagraphColors
 import app.smallthings.email.core.ui.theme.api.reverbActionSheet
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
@@ -146,9 +149,9 @@ class NativeErrorNotificationsSheet(
             initial.textDensity, initial.fontResolver, initial.colors.onSurface).apply {
             setText(visual.title.toString())
         }
-        private val detail = ParagraphView(context,
-            initial.appearance.typography[NativeTypographyRole.BODY_MEDIUM],
-            initial.textDensity, initial.fontResolver, initial.colors.onSurfaceVariant).apply {
+        private val detail = MailParagraph(
+            context, MailParagraphRole.BODY_MEDIUM, context.mailParagraphColors().onSurfaceVariant,
+        ).apply {
             setText(visual.supportingText.toString())
         }
         private val buttons = visual.actions.map { action ->
@@ -184,9 +187,8 @@ class NativeErrorNotificationsSheet(
             }
             icon.setColorFilter(severityInk)
             title.animateTextColor(ui.colors.onSurface)
-            detail.animateTextColor(ui.colors.onSurfaceVariant)
+            detail.animateTextColor(detail.context.mailParagraphColors().onSurfaceVariant)
             title.setTypography(ui.appearance.typography[NativeTypographyRole.TITLE_SMALL], ui.textDensity, ui.fontResolver)
-            detail.setTypography(ui.appearance.typography[NativeTypographyRole.BODY_MEDIUM], ui.textDensity, ui.fontResolver)
             buttons.forEach { (button, action) ->
                 val label = action.labelResource?.let { button.context.notificationString(it) } ?: action.label
                 button.bindTypography(ui.appearance.buttons.neutralText.labelStyle, ui.textDensity, ui.fontResolver)
@@ -197,7 +199,6 @@ class NativeErrorNotificationsSheet(
         override fun close() {
             buttons.forEach { it.first.close() }
             (title as? AutoCloseable)?.close()
-            (detail as? AutoCloseable)?.close()
         }
     }
 }

@@ -20,6 +20,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import app.smallthings.email.core.ui.nativeui.MailParagraph
 import app.smallthings.email.core.ui.navigation.NativeRouteMotion
 import app.smallthings.email.core.ui.theme.api.ReverbStartTopBarLayout
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
@@ -33,7 +34,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 import smallthingz.ui.components.NativeTopBarAction
-import smallthingz.ui.text.NativeTypographyRole
 import smallthingz.ui.text.view.ParagraphView
 import kotlin.math.roundToInt
 
@@ -56,7 +56,7 @@ internal class McpSettingsActivity : BaseActivity() {
     private lateinit var vm: McpUiViewModel
     private lateinit var root: McpSettingsRoot
     private lateinit var body: LinearLayout
-    private lateinit var notice: ParagraphView
+    private lateinit var notice: MailParagraph
     private lateinit var topBar: McpSettingsToolbar
     private lateinit var scroll: ScrollView
     private lateinit var retry: McpButton
@@ -96,8 +96,7 @@ internal class McpSettingsActivity : BaseActivity() {
             val inset = (16 * env.textDensity.density).roundToInt()
             setPadding(inset, inset, inset, inset)
         }
-        notice = ParagraphView(this, env.appearance.typography[NativeTypographyRole.BODY_MEDIUM],
-            env.textDensity, env.fontResolver, env.colors.onSurfaceVariant)
+        notice = style.body("", secondary = true)
         body.addView(notice, LinearLayout.LayoutParams(-1, -2).apply {
             bottomMargin = (12 * env.textDensity.density).roundToInt()
         })
@@ -156,8 +155,6 @@ internal class McpSettingsActivity : BaseActivity() {
         topBar.bind(env, getString(if (state.form == null) R.string.mcp_connected_apps
             else R.string.mcp_connection_settings), state.form?.id !in state.busy)
         style.bind(env)
-        notice.setTypography(env.appearance.typography[NativeTypographyRole.BODY_MEDIUM], env.textDensity, env.fontResolver)
-        notice.animateTextColor(env.colors.onSurfaceVariant)
         val message = when {
             state.loading -> R.string.mcp_loading
             !snapshot.available -> R.string.mcp_unavailable
@@ -166,7 +163,7 @@ internal class McpSettingsActivity : BaseActivity() {
             else -> null
         }
         notice.visibility = if (message == null) View.GONE else View.VISIBLE
-        notice.setText(message?.let(::getString).orEmpty())
+        notice.setPlainText(message?.let(::getString).orEmpty())
         retry.view.visibility = if (!snapshot.available && !state.loading) View.VISIBLE else View.GONE
         val form = state.form
         val key = form?.let { it.id to it.request }

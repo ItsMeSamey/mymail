@@ -6,13 +6,14 @@ import android.util.AttributeSet
 import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import app.smallthings.email.core.ui.nativeui.MailParagraph
+import app.smallthings.email.core.ui.nativeui.MailParagraphRole
+import app.smallthings.email.core.ui.nativeui.mailParagraphColors
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.android.R
 import smallthingz.ui.components.NativeButtonTouchTarget
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeMaterialButtonView
-import smallthingz.ui.text.NativeTypographyRole
-import smallthingz.ui.text.view.ParagraphView
 
 /** Retained native presentation; the fragment owns the notification and push actions. */
 class NativePushInfoView @JvmOverloads constructor(
@@ -22,6 +23,7 @@ class NativePushInfoView @JvmOverloads constructor(
     var onConfigureNotification: (() -> Unit)? = null
     var onDisablePush: (() -> Unit)? = null
     private var ui = context.reverbUiEnvironment()
+    private var textInk = context.mailParagraphColors().onSurface
     private val appearance = ui.appearance
     private val backdrop = appearance.backdrops.attachPage(this, ui.colors)
     private val groups = mutableListOf<NativeGroupLayout>()
@@ -54,12 +56,12 @@ class NativePushInfoView @JvmOverloads constructor(
         if (retired) return
         this.appName = appName
         this.disableEnabled = disableEnabled
-        notificationText.setText(context.getString(
+        notificationText.setPlainText(context.getString(
             R.string.push_info_notification_explanation_text,
             appName,
             context.getString(R.string.push_info_configure_notification_text),
         ))
-        disableText.setText(context.getString(R.string.push_info_disable_push_text))
+        disableText.setPlainText(context.getString(R.string.push_info_disable_push_text))
         configure.bind(context.getString(R.string.push_info_configure_notification_action), true, ui.colors.buttonPalette)
         disable.bind(context.getString(R.string.push_info_disable_push_action), disableEnabled, ui.colors.buttonPalette)
     }
@@ -67,6 +69,7 @@ class NativePushInfoView @JvmOverloads constructor(
     fun rebindAppearance() {
         if (retired) return
         ui = context.reverbUiEnvironment()
+        textInk = context.mailParagraphColors().onSurface
         ui.appearance.backdrops.bindPage(backdrop, ui.colors)
         column.setPadding(dp(16), dp(16), dp(16), dp(16))
         sections.forEach { it.setPadding(dp(16), dp(16), dp(16), dp(8)) }
@@ -80,8 +83,7 @@ class NativePushInfoView @JvmOverloads constructor(
             it.requestLayout()
         }
         listOf(notificationText, disableText).forEach {
-            it.setTypography(appearance.typography[NativeTypographyRole.BODY_LARGE], ui.textDensity, ui.fontResolver)
-            it.animateTextColor(ui.colors.onSurface)
+            it.animateTextColor(textInk)
         }
         listOf(configure, disable).forEach { it.bindTypography(ui.textDensity, ui.fontResolver) }
         render(appName, disableEnabled)
@@ -106,12 +108,9 @@ class NativePushInfoView @JvmOverloads constructor(
         disable.close()
     }
 
-    private fun paragraph() = ParagraphView(
-        context, appearance.typography[NativeTypographyRole.BODY_LARGE],
-        ui.textDensity, ui.fontResolver, ui.colors.onSurface,
-    )
+    private fun paragraph() = MailParagraph(context, MailParagraphRole.BODY_LARGE, textInk)
 
-    private fun addSection(text: ParagraphView, button: NativeMaterialButtonView) {
+    private fun addSection(text: MailParagraph, button: NativeMaterialButtonView) {
         val target = NativeButtonTouchTarget(button)
         targets += target
         val body = LinearLayout(context).apply {

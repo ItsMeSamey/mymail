@@ -1,5 +1,8 @@
 package app.smallthings.email.compat.feature.settings.import.ui
 
+import app.smallthings.email.core.ui.nativeui.MailParagraph
+import app.smallthings.email.core.ui.nativeui.MailParagraphRole
+import app.smallthings.email.core.ui.nativeui.mailParagraphColors
 import app.smallthings.email.core.ui.theme.api.hasReverbActionFooter
 
 import android.app.Activity
@@ -35,8 +38,6 @@ import smallthingz.ui.geometry.Size
 import smallthingz.ui.input.NativeAndroidInteropHost
 import smallthingz.ui.input.NativeAndroidInteropRequests
 import smallthingz.ui.input.phase.NativeAndroidInteropNode
-import smallthingz.ui.text.NativeTypographyRole
-import smallthingz.ui.text.view.ParagraphView
 import app.smallthings.email.android.R as BaseR
 
 /** The sheet owns its Window; the Fragment owns draft lifetime and the original positive-only result. */
@@ -152,8 +153,9 @@ class PasswordPromptDialogFragment : DialogFragment() {
             outgoingField.takeIf { inputOutgoingServerPassword },
         )
         val joined = fields.createGroup(context, ui.colors, *requiredFields.toTypedArray())
-        val sameTitle = ParagraphView(context, appearance.typography[NativeTypographyRole.BODY_LARGE],
-            ui.textDensity, ui.fontResolver, ui.colors.settingsControls.content).apply {
+        val sameTitle = MailParagraph(
+            context, MailParagraphRole.BODY_LARGE, context.mailParagraphColors().onSurface,
+        ).apply {
             setText(getString(R.string.settings_import_use_same_password_for_outgoing_server))
         }
         lateinit var same: SettingsToggleRow
@@ -209,8 +211,7 @@ class PasswordPromptDialogFragment : DialogFragment() {
             dialog.updateStyle(ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
             joined.bindPalette(ui.colors)
             appearance.groupSurfaces.settingsGroup.bind(toggleGroup, ui.colors)
-            sameTitle.setTypography(appearance.typography[NativeTypographyRole.BODY_LARGE], ui.textDensity, ui.fontResolver)
-            sameTitle.animateTextColor(ui.colors.settingsControls.content)
+            sameTitle.animateTextColor(context.mailParagraphColors().onSurface)
             bindSamePassword()
             bindVisibilityActions.forEach { it() }
             accept.bindTypography(ui.textDensity, ui.fontResolver)

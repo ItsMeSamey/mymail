@@ -1,5 +1,8 @@
 package app.smallthings.email.feature.mail.message.composer.internal.dialog
 
+import app.smallthings.email.core.ui.nativeui.MailParagraph
+import app.smallthings.email.core.ui.nativeui.MailParagraphRole
+import app.smallthings.email.core.ui.nativeui.mailParagraphColors
 import app.smallthings.email.core.ui.dialog.NativeSheetInteropFrame
 import android.view.View
 import android.widget.FrameLayout
@@ -14,8 +17,6 @@ import smallthingz.ui.components.NativeMaterialButtonView
 import smallthingz.ui.components.NativeSettingsRow
 import smallthingz.ui.geometry.Size
 import smallthingz.ui.input.phase.NativeAndroidInteropNode
-import smallthingz.ui.text.NativeTypographyRole
-import smallthingz.ui.text.view.ParagraphView
 import kotlin.math.roundToInt
 
 /** A retained Reverb sheet; the DialogFragment alone owns confirmation result delivery. */
@@ -38,10 +39,11 @@ internal class SentFolderNotFoundConfirmationDialog(
         ::requestAdmittedDismissal,
     ).also { ownedSheet = it }
     private val context = dialog.context
-    private val message = ParagraphView(
-        context, ui.appearance.typography[NativeTypographyRole.BODY_MEDIUM],
-        ui.textDensity, ui.fontResolver, ui.colors.onSurfaceVariant,
-    ).apply { setText(context.getString(R.string.sent_folder_not_found_dialog_supporting_text)) }
+    private val message = MailParagraph(
+        context, MailParagraphRole.BODY_MEDIUM, context.mailParagraphColors().onSurfaceVariant,
+    ).apply {
+        setText(context.getString(R.string.sent_folder_not_found_dialog_supporting_text))
+    }
     private val assignment = NativeSettingsRow(context, ui.colors.settingsControls).apply {
         bind(
             title = context.getString(R.string.sent_folder_not_found_dialog_assign_folder_action),
@@ -91,9 +93,7 @@ internal class SentFolderNotFoundConfirmationDialog(
         if (closed) return
         ui = anchor.context.reverbUiEnvironment()
         dialog.updateStyle(ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
-        message.setTypography(ui.appearance.typography[NativeTypographyRole.BODY_MEDIUM],
-            ui.textDensity, ui.fontResolver)
-        message.animateTextColor(ui.colors.onSurfaceVariant)
+        message.animateTextColor(context.mailParagraphColors().onSurfaceVariant)
         assignment.applyPalette(ui.colors.settingsControls)
         groupRecipe.bind(assignmentGroup, ui.colors)
         val groupLayout = assignmentGroup.layoutParams as LinearLayout.LayoutParams

@@ -1,5 +1,8 @@
 package app.smallthings.email.feature.debug.settings
 
+import app.smallthings.email.core.ui.nativeui.MailParagraph
+import app.smallthings.email.core.ui.nativeui.MailParagraphRole
+import app.smallthings.email.core.ui.nativeui.mailParagraphColors
 import app.smallthings.email.android.R
 
 import android.content.Context
@@ -436,10 +439,10 @@ private class NativeDebugSettingsScreen(
             return
         }
         showDialog(context.getString(R.string.debug_settings_feature_flag_unsaved_changes), entryEdge) { content, dismiss ->
-            val recipe = ui.appearance.floatingWindowRecipe
             val message = context.getString(R.string.debug_settings_feature_flag_unsaved_changes_content_text)
-            content.addView(ParagraphView(content.context, ui.appearance.typography[recipe.summaryRole],
-                ui.textDensity, ui.fontResolver, ui.colors.onSurfaceVariant).apply {
+            content.addView(MailParagraph(
+                content.context, MailParagraphRole.BODY_MEDIUM, content.context.mailParagraphColors().onSurfaceVariant,
+            ).apply {
                 setText(message)
                 contentDescription = message
             })

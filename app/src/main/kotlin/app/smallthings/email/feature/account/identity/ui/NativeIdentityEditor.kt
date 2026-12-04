@@ -7,19 +7,16 @@ import android.util.AttributeSet
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.core.view.isVisible
-import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
+import app.smallthings.email.core.ui.nativeui.MailParagraph
+import app.smallthings.email.core.ui.nativeui.MailParagraphRole
+import app.smallthings.email.core.ui.nativeui.mailParagraphColors
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.view.NativeMessageBodyView
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeLabeledTextField
-import org.smallthingz.ui.SettingsSwitchMark
-import org.smallthingz.ui.SettingsToggleRow
-import smallthingz.ui.text.NativeTypographyRole
-import smallthingz.ui.text.view.ParagraphView
 import kotlin.math.roundToInt
 
 /** Native retained controls for the existing identity editor; persistence stays in EditIdentity. */
@@ -59,10 +56,11 @@ class NativeIdentityEditor @JvmOverloads constructor(
         id = R.id.signature_layout
         orientation = VERTICAL
     }
-    private val previewTitle = ParagraphView(
-        context, ui.appearance.typography[NativeTypographyRole.BODY_LARGE],
-        ui.textDensity, ui.fontResolver, ui.colors.ink,
-    ).apply { setText(context.getString(R.string.account_settings_signature_preview)) }
+    private val previewTitle = MailParagraph(
+        context, MailParagraphRole.BODY_LARGE, context.mailParagraphColors().onSurface,
+    ).apply {
+        setText(context.getString(R.string.account_settings_signature_preview))
+    }
     val preview = NativeMessageBodyView(context).apply {
         id = R.id.signature_html_preview
     }
@@ -120,11 +118,10 @@ class NativeIdentityEditor @JvmOverloads constructor(
         signatureFields.bindPalette(ui.colors)
         ui.appearance.groupSurfaces.settingsGroup.bind(useGroup, ui.colors)
         ui.appearance.groupSurfaces.settingsGroup.bind(htmlGroup, ui.colors)
-        signatureUse.rebind(ui)
-        signatureIsHtml.rebind(ui)
-        previewTitle.setTypography(ui.appearance.typography[NativeTypographyRole.BODY_LARGE],
-            ui.textDensity, ui.fontResolver)
-        previewTitle.setTextColor(ui.colors.ink)
+        val colors = context.mailParagraphColors()
+        signatureUse.rebind(ui.darkTheme, colors)
+        signatureIsHtml.rebind(ui.darkTheme, colors)
+        previewTitle.setTextColor(colors.onSurface)
         listOf(profileFields.view, useGroup, htmlGroup, signatureFields.view, previewTitle).forEach { view ->
             (view.layoutParams as? LayoutParams)?.let { params ->
                 if (params.bottomMargin != gap) {
@@ -152,74 +149,5 @@ class NativeIdentityEditor @JvmOverloads constructor(
         signatureIsHtml.close()
         preview.retire()
         (preview.parent as? ViewGroup)?.removeView(preview)
-    }
-}
-
-/** Keeps the checkbox state contract while the library owns switch rendering and interaction. */
-class NativeIdentityToggle(
-    context: Context,
-    title: Int,
-    detail: Int? = null,
-    detailId: Int = View.NO_ID,
-) : FrameLayout(context), AutoCloseable {
-    private var ui = context.reverbUiEnvironment()
-    private var closed = false
-    private var listener: ((NativeIdentityToggle, Boolean) -> Unit)? = null
-    private val titleView = ParagraphView(context,
-        ui.appearance.typography[NativeTypographyRole.BODY_LARGE],
-        ui.textDensity, ui.fontResolver, ui.colors.ink).apply { setText(context.getString(title)) }
-    private val detailView = detail?.let { stringId ->
-        ParagraphView(context, ui.appearance.typography[NativeTypographyRole.BODY_SMALL],
-            ui.textDensity, ui.fontResolver, ui.colors.muted).apply {
-            id = detailId
-            setText(context.getString(stringId))
-        }
-    }
-    private val nativeSwitch = SettingsSwitchMark(context, darkTheme = ui.darkTheme)
-    private var row: SettingsToggleRow? = null
-
-    var isChecked: Boolean = false
-        set(value) {
-            field = value
-            bindToggle()
-        }
-
-    init {
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        row = SettingsToggleRow(context, titleView, detailView, nativeSwitch,
-            onChanged = { checked ->
-                if (!closed && isEnabled && isShown && isAttachedToWindow && checked != isChecked) {
-                    isChecked = checked
-                    listener?.invoke(this, checked)
-                }
-            }).also { addView(it, LayoutParams(-1, -2)) }
-        bindToggle()
-    }
-
-    fun setOnCheckedChangeListener(listener: ((NativeIdentityToggle, Boolean) -> Unit)?) {
-        this.listener = listener
-    }
-
-    private fun bindToggle() {
-        row?.bindToggle(isChecked, isEnabled, ui.darkTheme, ui.textDensity.density)
-    }
-
-    fun rebind(environment: ReverbUiEnvironment) {
-        if (closed) return
-        ui = environment
-        titleView.setTypography(ui.appearance.typography[NativeTypographyRole.BODY_LARGE],
-            ui.textDensity, ui.fontResolver)
-        titleView.setTextColor(ui.colors.ink)
-        detailView?.setTypography(ui.appearance.typography[NativeTypographyRole.BODY_SMALL],
-            ui.textDensity, ui.fontResolver)
-        detailView?.setTextColor(ui.colors.muted)
-        bindToggle()
-    }
-
-    override fun close() {
-        if (closed) return
-        closed = true
-        listener = null
-        row?.close()
     }
 }

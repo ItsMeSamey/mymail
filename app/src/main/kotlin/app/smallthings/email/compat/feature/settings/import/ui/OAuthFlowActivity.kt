@@ -1,5 +1,8 @@
 package app.smallthings.email.compat.feature.settings.import.ui
 
+import app.smallthings.email.core.ui.nativeui.MailParagraph
+import app.smallthings.email.core.ui.nativeui.MailParagraphRole
+import app.smallthings.email.core.ui.nativeui.mailParagraphColors
 import app.smallthings.email.core.ui.theme.api.ImmediateToolbarBackdrop
 import android.content.Context
 import android.content.Intent
@@ -156,6 +159,7 @@ private class NativeOAuthContent(
     private val onBack: () -> Unit,
 ) : LinearLayout(context), AutoCloseable {
     private var ui = context.reverbUiEnvironment()
+    private var paragraphColors = context.mailParagraphColors()
     private val appearance = ui.appearance
     private val backdrop = appearance.backdrops.attachPage(this, ui.colors)
     private val signInLabel = if (usingGoogle) R.string.settings_import_oauth_sign_in_with_google
@@ -164,10 +168,12 @@ private class NativeOAuthContent(
         setText(context.getString(R.string.settings_import_oauth_sign_in))
         isAccessibilityHeading = true
     }
-    private val description = paragraph(NativeTypographyRole.BODY_LARGE).apply {
+    private val description = MailParagraph(
+        context, MailParagraphRole.BODY_LARGE, paragraphColors.onSurface,
+    ).apply {
         setText(context.getString(R.string.settings_import_oauth_description))
     }
-    private val error = paragraph(NativeTypographyRole.BODY_LARGE).apply {
+    private val error = MailParagraph(context, MailParagraphRole.BODY_LARGE, paragraphColors.error).apply {
         id = R.id.settings_import_error_text
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         visibility = GONE
@@ -218,7 +224,7 @@ private class NativeOAuthContent(
     }
 
     fun setError(message: String) {
-        error.setText(message)
+        error.setPlainText(message)
         error.isVisible = message.isNotEmpty()
     }
 
@@ -227,15 +233,14 @@ private class NativeOAuthContent(
     fun rebindAppearance() {
         if (closed) return
         ui = context.reverbUiEnvironment()
+        paragraphColors = context.mailParagraphColors()
         ui.appearance.backdrops.bindPage(backdrop, ui.colors)
         toolbar.bindStartStyle(ui.textDensity.density, appearance.toolbars)
         toolbarBackdrop.bind(ui)
         title.setTypography(appearance.typography[appearance.toolbars.centeredTitleRole], ui.textDensity, ui.fontResolver)
         title.setTextColor(appearance.toolbars.contentColor(ui.colors))
-        description.setTypography(appearance.typography[NativeTypographyRole.BODY_LARGE], ui.textDensity, ui.fontResolver)
-        description.animateTextColor(ui.colors.onSurface)
-        error.setTypography(appearance.typography[NativeTypographyRole.BODY_LARGE], ui.textDensity, ui.fontResolver)
-        error.animateTextColor(ui.colors.error)
+        description.animateTextColor(paragraphColors.onSurface)
+        error.animateTextColor(paragraphColors.error)
         progress.setColor(context.nativeProgressInk())
         back.bind(onBack = onBack)
         signIn.bindTypography(ui.textDensity, ui.fontResolver)

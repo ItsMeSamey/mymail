@@ -1,5 +1,8 @@
 package app.smallthings.email.feature.account.settings.impl.ui.general.components
 
+import app.smallthings.email.core.ui.nativeui.MailParagraph
+import app.smallthings.email.core.ui.nativeui.MailParagraphRole
+import app.smallthings.email.core.ui.nativeui.mailParagraphColors
 import app.smallthings.email.core.ui.theme.api.hasReverbActionFooter
 
 import android.content.Context
@@ -42,8 +45,6 @@ import smallthingz.ui.geometry.Size
 import smallthingz.ui.input.NativeAndroidInteropHost
 import smallthingz.ui.input.NativeAndroidInteropRequests
 import smallthingz.ui.input.phase.NativeAndroidInteropNode
-import smallthingz.ui.text.NativeTypographyRole
-import smallthingz.ui.text.view.ParagraphView
 import kotlin.math.roundToInt
 import app.smallthings.email.android.R as LegacyR
 
@@ -68,6 +69,7 @@ internal class AccountAvatarEditorSheet(
         { if (!draft.saving) onCancel() },
     )
     private val context get() = dialog.context
+    private var errorInk = context.mailParagraphColors().error
     private val body = EditorColumn(context, ::bindAppearance).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER_HORIZONTAL
@@ -88,9 +90,8 @@ internal class AccountAvatarEditorSheet(
     )
     private val bodyInput = NativeAndroidInteropNode(body, body.nativeInteropRequests)
     private val actionsInput = NativeAndroidInteropNode(actions, actions.nativeInteropRequests)
-    private val saveError = if (draft is AvatarEditorDraft.Image) null else ParagraphView(
-        context, ui.appearance.typography[NativeTypographyRole.BODY_SMALL],
-        ui.textDensity, ui.fontResolver, ui.colors.error,
+    private val saveError = if (draft is AvatarEditorDraft.Image) null else MailParagraph(
+        context, MailParagraphRole.BODY_SMALL, errorInk,
     ).apply {
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
@@ -132,6 +133,7 @@ internal class AccountAvatarEditorSheet(
     fun bindAppearance() {
         if (closed) return
         ui = context.reverbUiEnvironment()
+        errorInk = context.mailParagraphColors().error
         dialog.updateStyle(ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
         cancel.bindTypography(ui.textDensity, ui.fontResolver)
         save.bindTypography(ui.textDensity, ui.fontResolver)
@@ -156,9 +158,8 @@ internal class AccountAvatarEditorSheet(
         )
         bindEditor()
         saveError?.apply {
-            setTypography(ui.appearance.typography[NativeTypographyRole.BODY_SMALL], ui.textDensity, ui.fontResolver)
-            animateTextColor(ui.colors.error)
-            setText(context.getString(R.string.account_settings_general_avatar_save_error))
+            animateTextColor(errorInk)
+            setPlainText(context.getString(R.string.account_settings_general_avatar_save_error))
             visibility = if (draft.saveFailed) View.VISIBLE else View.GONE
         }
         cancel.bind(context.getString(R.string.account_settings_cancel_action), !draft.saving, ui.colors.buttonPalette)
@@ -274,10 +275,7 @@ internal class AccountAvatarEditorSheet(
             context, ui.appearance.buttons.tonal, ui.textDensity, ui.fontResolver, onClick = onChooseImage,
         ).apply { filterTouchesWhenObscured = true }
         addEditor(NativeButtonTouchTarget(button), LinearLayout.LayoutParams.WRAP_CONTENT)
-        val error = ParagraphView(
-            context, ui.appearance.typography[NativeTypographyRole.BODY_SMALL],
-            ui.textDensity, ui.fontResolver, ui.colors.error,
-        ).apply {
+        val error = MailParagraph(context, MailParagraphRole.BODY_SMALL, errorInk).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         addEditor(error, LinearLayout.LayoutParams.MATCH_PARENT)
@@ -288,14 +286,13 @@ internal class AccountAvatarEditorSheet(
                 !draft.awaitingImage && !draft.saving,
                 ui.colors.buttonPalette,
             )
-            error.setTypography(ui.appearance.typography[NativeTypographyRole.BODY_SMALL], ui.textDensity, ui.fontResolver)
-            error.animateTextColor(ui.colors.error)
+            error.animateTextColor(errorInk)
             val errorMessage = when (draft.error) {
                 AvatarImageError.PICKER_UNAVAILABLE -> R.string.account_settings_general_avatar_image_picker_unavailable
                 AvatarImageError.SAVE_FAILED -> R.string.account_settings_general_avatar_image_error
                 null -> null
             }
-            if (errorMessage != null) error.setText(context.getString(errorMessage))
+            error.setPlainText(errorMessage?.let(context::getString).orEmpty())
             error.visibility = if (errorMessage != null) View.VISIBLE else View.GONE
         }
         disposeEditor = button::close

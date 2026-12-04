@@ -7,6 +7,9 @@ import android.view.Gravity
 import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
+import app.smallthings.email.core.ui.nativeui.MailParagraph
+import app.smallthings.email.core.ui.nativeui.MailParagraphRole
+import app.smallthings.email.core.ui.nativeui.mailParagraphColors
 import app.smallthings.email.android.R
 import app.smallthings.email.compat.feature.account.oauth.ui.AccountOAuthContract.Event
 import app.smallthings.email.compat.feature.account.oauth.ui.AccountOAuthContract.State
@@ -28,6 +31,7 @@ internal class NativeOAuthContent(
     private val onEvent: (Event) -> Unit,
 ) : LinearLayout(context) {
     private var ui = context.reverbUiEnvironment()
+    private var paragraphColors = context.mailParagraphColors()
     private var owner: Panels? = null
     private var state: State? = null
     private var hostEnabled = true
@@ -38,6 +42,7 @@ internal class NativeOAuthContent(
         this.state = state
         this.hostEnabled = enabled
         ui = context.reverbUiEnvironment()
+        paragraphColors = context.mailParagraphColors()
         val panels = owner ?: Panels().also { owner = it }
         panels.bind(state, enabled)
     }
@@ -65,10 +70,11 @@ internal class NativeOAuthContent(
         private val error = column()
         private val signIn = column()
         private val progress = context.mailCircularProgress()
-        private val loadingLabel = paragraph(NativeTypographyRole.BODY_MEDIUM)
-        private val errorTitle = paragraph(NativeTypographyRole.TITLE_MEDIUM).apply { isAccessibilityHeading = true }
-        private val errorMessage = paragraph(NativeTypographyRole.BODY_MEDIUM)
-        private val description = paragraph(NativeTypographyRole.BODY_SMALL)
+        private val loadingLabel = paragraph(MailParagraphRole.BODY_MEDIUM)
+        private val errorTitle = ParagraphView(context, ui.appearance.typography[NativeTypographyRole.TITLE_MEDIUM],
+            ui.textDensity, ui.fontResolver, ui.colors.onSurface).apply { isAccessibilityHeading = true }
+        private val errorMessage = paragraph(MailParagraphRole.BODY_MEDIUM)
+        private val description = paragraph(MailParagraphRole.BODY_SMALL)
         private val retry = action { onEvent(Event.OnRetryClicked) }
         private val generic = action { onEvent(Event.SignInClicked) }
         // Google branding is deliberately retained; app actions use the actual Reverb recipes.
@@ -109,10 +115,12 @@ internal class NativeOAuthContent(
             googleTarget.visibility = if (value.isGoogleSignIn) VISIBLE else GONE
             progress.setPresentationActive(value.isLoading)
             progress.setColor(context.nativeProgressInk())
-            loadingLabel.bindText(R.string.account_oauth_loading_message, NativeTypographyRole.BODY_MEDIUM)
-            errorTitle.bindText(R.string.account_oauth_loading_error, NativeTypographyRole.TITLE_MEDIUM)
-            errorMessage.bindText(value.error?.toResourceString(resources).orEmpty(), NativeTypographyRole.BODY_MEDIUM)
-            description.bindText(R.string.account_oauth_sign_in_description, NativeTypographyRole.BODY_SMALL)
+            loadingLabel.bindText(context.getString(R.string.account_oauth_loading_message))
+            errorTitle.setTypography(ui.appearance.typography[NativeTypographyRole.TITLE_MEDIUM], ui.textDensity, ui.fontResolver)
+            errorTitle.animateTextColor(ui.colors.onSurface)
+            errorTitle.setText(context.getString(R.string.account_oauth_loading_error))
+            errorMessage.bindText(value.error?.toResourceString(resources).orEmpty())
+            description.bindText(context.getString(R.string.account_oauth_sign_in_description))
             for (button in listOf(retry, generic)) button.bindTypography(ui.textDensity, ui.fontResolver)
             retry.bind(context.getString(R.string.account_oauth_retry_button), enabled, ui.colors.buttonPalette)
             generic.bind(context.getString(R.string.account_oauth_sign_in_button), enabled, ui.colors.buttonPalette)
@@ -135,14 +143,11 @@ internal class NativeOAuthContent(
     private fun action(onClick: () -> Unit) = NativeMaterialButtonView(
         context, ui.appearance.buttons.filled, ui.textDensity, ui.fontResolver, onClick = onClick)
 
-    private fun paragraph(role: NativeTypographyRole) = ParagraphView(
-        context, ui.appearance.typography[role], ui.textDensity, ui.fontResolver, ui.colors.onSurface)
+    private fun paragraph(role: MailParagraphRole) = MailParagraph(context, role, paragraphColors.onSurface)
 
-    private fun ParagraphView.bindText(resource: Int, role: NativeTypographyRole) = bindText(context.getString(resource), role)
-    private fun ParagraphView.bindText(value: String, role: NativeTypographyRole) {
-        setTypography(ui.appearance.typography[role], ui.textDensity, ui.fontResolver)
-        animateTextColor(ui.colors.onSurface)
-        setText(value)
+    private fun MailParagraph.bindText(value: String) {
+        animateTextColor(paragraphColors.onSurface)
+        setPlainText(value)
     }
 
     private fun column() = LinearLayout(context).apply { orientation = VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
