@@ -2868,12 +2868,17 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         assertNoTransport()
     }
 
-    private enum class ReplayTransfer { RETRY_FLAG, REBUILT_DESTINATION, NO_UIDPLUS, PARTIAL_RECEIPT, INTERRUPTED }
+    private enum class ReplayTransfer { RETRY_FLAG, REBUILT_DESTINATION, NO_UIDPLUS, LEGAL_OMISSION, COPY_OMISSION, OMITTED_FLAG_TARGET, MALFORMED, COPY_MALFORMED, PARTIAL_RECEIPT, INTERRUPTED }
 
     @Test fun restartCompletesOnlyTheAcknowledgedMoveReadFlag() = checkTransferReplay(ReplayTransfer.RETRY_FLAG)
     @Test fun rebuiltDestinationKeepsLocalCopyAndNeverFlagsReusedUid() = checkTransferReplay(ReplayTransfer.REBUILT_DESTINATION)
     @Test fun nonUidPlusMoveMarksSourceAndRecordsSuccessWithoutDestinationUids() = checkTransferReplay(ReplayTransfer.NO_UIDPLUS)
     @Test fun partialCopyUidRetainsLocalPayloadWithoutMovingAgain() = checkTransferReplay(ReplayTransfer.PARTIAL_RECEIPT)
+    @Test fun uidPlusMayOmitCopyUidOnSuccessfulMove() = checkTransferReplay(ReplayTransfer.LEGAL_OMISSION)
+    @Test fun copyWithoutCopyUidKeepsSourceAndCompletesOnce() = checkTransferReplay(ReplayTransfer.COPY_OMISSION)
+    @Test fun malformedCopyReceiptNeverRekeysOrRepeats() = checkTransferReplay(ReplayTransfer.COPY_MALFORMED)
+    @Test fun omittedFlagTargetIsAcknowledgedButNeverReplayed() = checkTransferReplay(ReplayTransfer.OMITTED_FLAG_TARGET)
+    @Test fun malformedMoveEvidenceHoldsTheLocalCopyWithoutReplay() = checkTransferReplay(ReplayTransfer.MALFORMED)
     @Test fun interruptedTransferRetainsLocalPayloadWithoutMovingAgain() = checkTransferReplay(ReplayTransfer.INTERRUPTED)
 
     private fun checkTransferReplay(scenario: ReplayTransfer) {
@@ -2894,10 +2899,20 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
                 sourceReads++
             }
 
+            override fun copyWithReceipt(messages: List<ImapMessage>, folder: ImapFolder): ImapMoveReceipt? {
+                moves++
+                return when (scenario) {
+                    ReplayTransfer.COPY_OMISSION -> null
+                    ReplayTransfer.COPY_MALFORMED -> ImapMoveReceipt.unusable
+                    else -> error("Unexpected COPY")
+                }
+            }
+
             override fun moveWithReceipt(messages: List<ImapMessage>, folder: ImapFolder): ImapMoveReceipt? {
                 moves++
                 return when (scenario) {
-                    ReplayTransfer.NO_UIDPLUS -> null
+                    ReplayTransfer.NO_UIDPLUS, ReplayTransfer.LEGAL_OMISSION, ReplayTransfer.OMITTED_FLAG_TARGET -> null
+                    ReplayTransfer.MALFORMED -> ImapMoveReceipt.unusable
                     ReplayTransfer.INTERRUPTED -> throw MessagingException("Disconnected during synthetic transfer")
                     ReplayTransfer.PARTIAL_RECEIPT -> ImapMoveReceipt(22L, mapOf("2" to "41"))
                     else -> ImapMoveReceipt(22L, mapOf("1" to "41"))
@@ -2906,6 +2921,13 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         }.apply { setUidValidity(11L) }
         var allowFlags = false
         val destination = object : TestImapFolder("target") {
+            override fun open(mode: OpenMode) {
+                if (scenario == ReplayTransfer.LEGAL_OMISSION || scenario == ReplayTransfer.COPY_OMISSION) {
+                    error("Write-only destination may accept a transfer without permitting SELECT")
+                }
+                super.open(mode)
+            }
+
             override fun setFlags(messages: List<ImapMessage>, flags: Set<Flag>, value: Boolean) {
                 assertThat(messages.map { it.uid }).isEqualTo(listOf("41"))
                 if (!allowFlags) throw MessagingException("Destination temporarily offline")
@@ -2917,7 +2939,11 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         whenever(backends.getBackend(accountId)).thenReturn(imap)
         val message = checkNotNull(localStore.getFolder(source).getLiveMessage(id))
         val moved = controller.moveOrCopyMessageSynchronous(accountId, source, listOf(message), target,
-            MessagingController.MoveOrCopyFlavor.MOVE_AND_MARK_AS_READ).getValue(id)
+            when (scenario) {
+                ReplayTransfer.LEGAL_OMISSION -> MessagingController.MoveOrCopyFlavor.MOVE
+                ReplayTransfer.COPY_OMISSION, ReplayTransfer.COPY_MALFORMED -> MessagingController.MoveOrCopyFlavor.COPY
+                else -> MessagingController.MoveOrCopyFlavor.MOVE_AND_MARK_AS_READ
+            }).getValue(id)
         awaitConsumerReplay()
         assertThat(moves).isEqualTo(1)
         allowFlags = true
@@ -2930,11 +2956,23 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         assertThat(moves).isEqualTo(1)
         assertThat(sourceReads).isEqualTo(if (scenario == ReplayTransfer.NO_UIDPLUS) 1 else 0)
         assertThat(targetReads).isEqualTo(if (scenario == ReplayTransfer.RETRY_FLAG) 1 else 0)
-        val completed = scenario == ReplayTransfer.NO_UIDPLUS || scenario == ReplayTransfer.RETRY_FLAG
+        if (scenario == ReplayTransfer.COPY_OMISSION || scenario == ReplayTransfer.COPY_MALFORMED) {
+            assertThat(messageSubject(id)).isEqualTo("Local payload")
+        }
+        val completed = scenario in setOf(ReplayTransfer.NO_UIDPLUS, ReplayTransfer.LEGAL_OMISSION, ReplayTransfer.COPY_OMISSION, ReplayTransfer.RETRY_FLAG)
         assertThat(localStore.pendingCommands.isEmpty()).isEqualTo(completed)
         if (!completed) {
             val held = localStore.pendingCommands.single() as MessagingControllerCommands.PendingFolderMutation
             assertThat(held.needsReview).isTrue()
+            val disposition = controller.heldMailActions(accountId, source).single().disposition
+            if (scenario == ReplayTransfer.INTERRUPTED) {
+                assertThat(disposition).isEqualTo(HeldMailAction.Disposition.TRANSFER_UNCERTAIN)
+            } else if (scenario == ReplayTransfer.OMITTED_FLAG_TARGET) {
+                assertThat(held.transferWithoutUidMap).isTrue()
+                assertThat(disposition).isEqualTo(HeldMailAction.Disposition.TRANSFER_ACKNOWLEDGED)
+            } else if (scenario in setOf(ReplayTransfer.PARTIAL_RECEIPT, ReplayTransfer.MALFORMED, ReplayTransfer.COPY_MALFORMED)) {
+                assertThat(disposition).isEqualTo(HeldMailAction.Disposition.PARTIAL_RECEIPT)
+            }
             assertThat(messageSubject(moved)).isEqualTo("Local payload")
         }
         assertNoTransport()

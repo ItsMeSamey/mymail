@@ -878,9 +878,11 @@ class MessagingController internal constructor(
                         } catch (changed: PendingMailboxChanged) {
                             // Keep the original command and local UID map. Later passes do no network work for this row.
                             check(command is PendingFolderMutation)
-                            command.needsReview = true
-                            command.reviewId = java.util.UUID.randomUUID().toString()
-                            localStore.replacePendingCommand(command, command)
+                            if (!command.needsReview) {
+                                command.needsReview = true
+                                command.reviewId = java.util.UUID.randomUUID().toString()
+                                localStore.replacePendingCommand(command, command)
+                            }
                             needsReview = needsReview || reportingFolder == null || command.affects(reportingFolder)
                             false
                         }
@@ -1133,11 +1135,20 @@ class MessagingController internal constructor(
 
         val localStore = localStoreProvider.getInstance(accountId)
 
-        if (command.transferStarted && command.movedUids == null) throw PendingMailboxChanged()
+        if (command.needsReview || (command.transferStarted && command.movedUids == null)) {
+            throw PendingMailboxChanged()
+        }
         val journal = object : ImapTransferJournal {
             override fun submitting() {
                 command.transferStarted = true
                 localStore.replacePendingCommand(command, command)
+            }
+
+            override fun acknowledgedWithoutFlagTarget() {
+                // Older readers also skip held commands if the process exits before the outer replay catch.
+                command.needsReview = true
+                command.reviewId = java.util.UUID.randomUUID().toString()
+                acknowledged(null, emptyMap(), true)
             }
 
             override fun acknowledged(uidValidity: Long?, mapping: Map<String, String>, withoutUidMap: Boolean) {

@@ -79,12 +79,21 @@ internal class CommandMoveOrCopyMessages(private val imapStore: ImapStore) {
                 journal?.submitting()
                 val receipt = if (isCopy) remoteSrcFolder.copyWithReceipt(messages, remoteDestFolder)
                     else remoteSrcFolder.moveWithReceipt(messages, remoteDestFolder)
-                val mapping = receipt?.uidMapping.orEmpty()
-                val completedWithoutMap = receipt == null && (!markRead || !expectsUidMap)
-                journal?.acknowledged(receipt?.uidValidity, mapping, completedWithoutMap)
-                if (completedWithoutMap) return null
-                if (mapping.keys != uids.toSet() || mapping.values.toSet().size != mapping.size) throw PendingMailboxChanged()
+                val expected = uids.toSet()
+                val mapping = receipt?.uidMapping.orEmpty().takeIf { values ->
+                    values.size <= expected.size && expected.mapNotNull(::positiveUid).toSet().size == expected.size &&
+                        expected.containsAll(values.keys) &&
+                        values.values.mapNotNull(::positiveUid).toSet().size == values.size
+                }.orEmpty()
+                if (receipt == null && markRead && expectsUidMap) {
+                    // Tagged OK confirms the transfer. Without destination UIDs
+                    // the outstanding flag cannot be applied or safely retried.
+                    journal?.acknowledgedWithoutFlagTarget()
+                    throw PendingMailboxChanged()
+                }
+                journal?.acknowledged(receipt?.uidValidity?.takeIf { it > 0 }, mapping, receipt == null)
                 if (receipt == null) return null
+                if (receipt.uidValidity <= 0 || mapping.keys != expected) throw PendingMailboxChanged()
                 if (!markRead) return receipt.uidMapping
                 remoteDestFolder.open(OpenMode.READ_WRITE)
                 // COPYUID binds the new destination UIDs to this specific destination mailbox.
@@ -103,6 +112,8 @@ internal class CommandMoveOrCopyMessages(private val imapStore: ImapStore) {
         }
     }
 }
+
+private fun positiveUid(text: String) = text.toLongOrNull()?.takeIf { it in 1..0xFFFF_FFFFL }
 
 internal fun ImapFolder.checkReplayUidValidity(expected: Long?) {
     if (expected == null) return

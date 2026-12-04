@@ -131,7 +131,15 @@ interface ImapFolder {
     }
 }
 
-data class ImapMoveReceipt(val uidValidity: Long, val uidMapping: Map<String, String>)
+data class ImapMoveReceipt(val uidValidity: Long, val uidMapping: Map<String, String>) {
+    internal fun completeMappingFor(messages: List<ImapMessage>): Map<String, String>? =
+        uidMapping.takeIf { uidValidity > 0 && it.keys == messages.mapTo(mutableSetOf()) { message -> message.uid } }
+
+    internal companion object {
+        // UIDVALIDITY is always nonzero on the wire.
+        val unusable = ImapMoveReceipt(0L, emptyMap())
+    }
+}
 
 interface FetchListener {
     suspend fun onFetchResponse(message: ImapMessage, isFirstResponse: Boolean)

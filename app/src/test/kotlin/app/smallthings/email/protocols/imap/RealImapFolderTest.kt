@@ -384,6 +384,55 @@ class RealImapFolderTest {
     }
 
     @Test
+    fun copyWithOversizedReceiptReturnsNoMapping() {
+        val source = createFolder("Folder")
+        prepareImapFolderForOpen(OpenMode.READ_WRITE)
+        val destination = createFolder("Destination")
+        setupCopyResponse("x OK [COPYUID 23 1:4294967295 4294967295:1] Success")
+        source.open(OpenMode.READ_WRITE)
+
+        assertThat(source.copyWithReceipt(listOf(createImapMessage("1")), destination)).isEqualTo(ImapMoveReceipt.unusable)
+    }
+
+    @Test
+    fun copyFallbackKeepsSourcesWhenReturnedMappingIsPartial() {
+        val source = createFolder("Folder")
+        prepareImapFolderForOpen(OpenMode.READ_WRITE)
+        val destination = createFolder("Destination")
+        setupCopyResponse("x OK [COPYUID 22 1 101] Copy completed")
+        source.open(OpenMode.READ_WRITE)
+
+        val result = source.moveWithReceipt(listOf(createImapMessage("1"), createImapMessage("2")), destination)
+
+        assertThat(result).isEqualTo(ImapMoveReceipt(22L, mapOf("1" to "101")))
+        verify(imapConnection, never()).executeCommandWithIdSet(eq(Commands.UID_STORE), anyString(), anySet())
+        verify(imapConnection, never()).executeCommandWithIdSet(eq(Commands.UID_EXPUNGE), anyString(), anySet())
+        verify(imapConnection, never()).executeSimpleCommand("EXPUNGE")
+    }
+
+    @Test
+    fun successfulCopyWithoutCopyUidHasNoReceipt() {
+        val source = createFolder("Folder")
+        prepareImapFolderForOpen(OpenMode.READ_WRITE)
+        val destination = createFolder("Destination")
+        setupCopyResponse("x OK Copy completed")
+        source.open(OpenMode.READ_WRITE)
+        assertThat(source.copyWithReceipt(listOf(createImapMessage("1")), destination)).isNull()
+    }
+
+    @Test
+    fun unbalancedMoveReceiptRemainsDistinctFromOmission() {
+        val source = createFolder("Folder")
+        prepareImapFolderForOpen(OpenMode.READ_WRITE)
+        imapConnection.stub { on { hasCapability(Capabilities.MOVE) } doReturn true }
+        val destination = createFolder("Destination")
+        setupMoveResponses("* OK [COPYUID 23 1:2 101]", "x OK Move completed")
+        source.open(OpenMode.READ_WRITE)
+        assertThat(source.moveWithReceipt(listOf(createImapMessage("1")), destination))
+            .isEqualTo(ImapMoveReceipt.unusable)
+    }
+
+    @Test
     fun `moveMessages() on closed folder should throw`() {
         val sourceFolder = createFolder("Source")
         val destinationFolder = createFolder("Destination")

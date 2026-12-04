@@ -139,4 +139,5 @@ data class MailboxSearchResult(val serverIds: List<String>, val uidValidity: Lon
 interface ImapTransferJournal {
     fun submitting()
     fun acknowledged(uidValidity: Long?, mapping: Map<String, String>, withoutUidMap: Boolean)
+    fun acknowledgedWithoutFlagTarget() = acknowledged(null, emptyMap(), false)
 }

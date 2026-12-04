@@ -322,7 +322,7 @@ internal class RealImapFolder(
      */
     @Throws(MessagingException::class)
     override fun copyMessages(messages: List<ImapMessage>, folder: ImapFolder): Map<String, String>? =
-        copyWithReceipt(messages, folder)?.uidMapping
+        copyWithReceipt(messages, folder)?.completeMappingFor(messages)
 
     override fun copyWithReceipt(messages: List<ImapMessage>, folder: ImapFolder): ImapMoveReceipt? {
         require(folder is RealImapFolder) { "'folder' needs to be a RealImapFolder instance" }
@@ -345,7 +345,7 @@ internal class RealImapFolder(
                 ids = uids,
             )
 
-            UidCopyResponse.parse(imapResponses)
+            UidCopyResponse.parse(imapResponses, expectedSourceUids = messages.mapTo(mutableSetOf()) { it.uid })
         } catch (ioe: IOException) {
             throw ioExceptionHandler(connection, ioe)
         }
@@ -353,7 +353,7 @@ internal class RealImapFolder(
 
     @Throws(MessagingException::class)
     override fun moveMessages(messages: List<ImapMessage>, folder: ImapFolder): Map<String, String>? =
-        moveWithReceipt(messages, folder)?.uidMapping
+        moveWithReceipt(messages, folder)?.completeMappingFor(messages)
 
     override fun moveWithReceipt(messages: List<ImapMessage>, folder: ImapFolder): ImapMoveReceipt? {
         if (messages.isEmpty()) {
@@ -384,7 +384,7 @@ internal class RealImapFolder(
                 ids = uids,
             )
 
-            UidCopyResponse.parse(imapResponses, allowUntaggedResponse = true)
+            UidCopyResponse.parse(imapResponses, allowUntaggedResponse = true, expectedSourceUids = messages.mapTo(mutableSetOf()) { it.uid })
         } catch (ioe: IOException) {
             throw ioExceptionHandler(connection, ioe)
         }
@@ -394,6 +394,8 @@ internal class RealImapFolder(
         val uids = messages.map { it.uid }
 
         val uidMapping = copyWithReceipt(messages, folder)
+        // A missing COPYUID is legal. A contradictory or partial assignment cannot justify removing all sources.
+        if (uidMapping != null && uidMapping.completeMappingFor(messages) == null) return uidMapping
         setFlags(messages, setOf(Flag.DELETED), true)
         expungeUidsAfterDelete(uids)
 
