@@ -1,6 +1,14 @@
 # Current verification increment
 
-## Installed checkpoint 292bd3d1
+## Installed checkpoint 1ad67158
+
+CM installed the signed ARM64 build of `1ad67158` over `292bd3d1` using the enrolled certificate. Package UID 10842, version 0.1.0 (4), checked OS grants and app-data metadata matched before and after the update. Personal Mail remained closed, and CM retained the previous signed APK for rollback. The installed SHA-256 is `7036a0d0e68725a9ca639d159a1233d2b835400e7c8ea305efc2a8531ea35698`. The receipt is `accepted-build-delivery/integrated-1ad67158fa85/cm-operator-closure.json`.
+
+Three source-bound host runs covered this release. All 31 Compose sender, Settings Back title, IMAP and POP3 sync checks passed. All nine early-image recovery and ownership checks passed. Four selected-reader checks passed for reusing a completed neighboring projection only when the current selection, content and policy matched. These runs did not measure physical tap-to-body latency. Keyboard Undo still has two unresolved focus controls and its proposed change is outside this release.
+
+The normal optimized build fully compressed the universal APK once, then aligned the ARM64 split with the Android SDK. All 629 compressed ARM64 entry streams matched the corresponding universal streams. Release lint, runtime dependency inventory, manifest comparison, resource configurations, native alignment and signing passed. The native Storage inspection consumer and merged reader gradient are separate experiments. The shipping Android account picker uses Kotlin; the portable menu library has independent host controls.
+
+## Earlier checkpoint 292bd3d1
 
 CM installed the signed ARM64 build of `292bd3d1` over `f1ae34cb` using the enrolled certificate. Package UID 10842 and the checked package metadata and OS grants were preserved. Its signed APK SHA-256 was `6b97a13a5e1f4147f58b4dd18e16eb08b401ce153ffbc86c7d5d61d8cfce0bc7`. The in-place installation receipt is `accepted-build-delivery/integrated-292bd3d16355/cm-operator-closure.json`. Private message rows were not opened during this update.
 
