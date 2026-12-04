@@ -1,10 +1,12 @@
 package app.smallthings.email.feature.navigation.drawer.dropdown
 
 import app.smallthings.email.core.ui.theme.api.MailChoiceDropdown
+import android.os.Bundle
 import android.view.View
 import androidx.core.view.AccessibilityDelegateCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
+import androidx.core.view.accessibility.AccessibilityNodeProviderCompat
 import androidx.appcompat.app.AppCompatActivity
 import app.smallthings.email.feature.account.avatar.ui.AvatarSize
 import app.smallthings.email.feature.account.avatar.ui.NativeAvatarView
@@ -203,15 +205,22 @@ internal class HomeMenuAnchor(private val view: View, private val isShowing: () 
 
     fun bind() {
         if (delegate != null) return
-        original = ViewCompat.getAccessibilityDelegate(view)
-        val native = (view as? smallthingz.ui.text.view.NativeMergedRowAccessibilityHost)?.mergedRowAccessibility
-        delegate = object : AccessibilityDelegateCompat(native ?: View.AccessibilityDelegate()) {
+        val installed = ViewCompat.getAccessibilityDelegate(view)
+        original = installed
+        val hostDelegate = installed ?: AccessibilityDelegateCompat()
+        delegate = object : AccessibilityDelegateCompat() {
             override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfoCompat) {
-                super.onInitializeAccessibilityNodeInfo(host, info)
+                hostDelegate.onInitializeAccessibilityNodeInfo(host, info)
                 info.setCanOpenPopup(true)
                 info.expandedState = if (isShowing()) AccessibilityNodeInfoCompat.EXPANDED_STATE_FULL
                     else AccessibilityNodeInfoCompat.EXPANDED_STATE_COLLAPSED
             }
+
+            override fun performAccessibilityAction(host: View, action: Int, args: Bundle?): Boolean =
+                hostDelegate.performAccessibilityAction(host, action, args)
+
+            override fun getAccessibilityNodeProvider(host: View): AccessibilityNodeProviderCompat? =
+                hostDelegate.getAccessibilityNodeProvider(host)
         }.also { ViewCompat.setAccessibilityDelegate(view, it) }
     }
 
