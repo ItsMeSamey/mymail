@@ -65,6 +65,7 @@ import smallthingz.ui.components.NativeSettingsRow
 import smallthingz.ui.components.NativeTextField
 import smallthingz.ui.components.NativeThemeSelector
 import org.smallthingz.ui.SettingsToggleRow
+import org.smallthingz.ui.NativeSettingsLabel
 import smallthingz.ui.text.view.ParagraphView
 
 @RunWith(RobolectricTestRunner::class)
@@ -888,13 +889,13 @@ class NativeSettingsPreferencesTest {
         val themed = ContextThemeWrapper(base, R.style.Theme_Email_Light)
         val pref = ReverbPreferenceCategory(themed).apply { title = "Account settings" }
         val holder = bind(pref)
-        val label = descendants(holder.itemView).filterIsInstance<ParagraphView>().single()
-        awaitDropdown { label.currentParagraph != null && label.height > 0 }
-        val paragraph = checkNotNull(label.currentParagraph)
+        val label = descendants(holder.itemView).filterIsInstance<NativeSettingsLabel>().single()
+        awaitDropdown { label.layout != null && label.height > 0 }
+        val layout = checkNotNull(label.layout)
         val initialHeight = label.height
 
         pref.onBindViewHolder(holder)
-        assertSame(paragraph, label.currentParagraph)
+        assertSame(layout, label.layout)
         assertTrue(androidx.core.view.ViewCompat.isAccessibilityHeading(label))
 
         val page = holder.itemView.parent as ViewGroup
@@ -903,8 +904,8 @@ class NativeSettingsPreferencesTest {
         val resources = themed.resources
         resources.updateConfiguration(Configuration(resources.configuration).apply { fontScale = 2f }, resources.displayMetrics)
         page.addView(holder.itemView, params)
-        awaitDropdown { label.height > initialHeight && label.currentParagraph != null }
-        assertNotSame(paragraph, label.currentParagraph)
+        awaitDropdown { label.height > initialHeight && label.layout != null }
+        assertNotSame(layout, label.layout)
         assertEquals("Account settings", label.getText().toString())
     }
 
