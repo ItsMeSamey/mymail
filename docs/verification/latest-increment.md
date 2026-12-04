@@ -1,6 +1,14 @@
 # Current verification increment
 
-## Installed checkpoint ead1bc67
+## Installed checkpoint bb3e7c21
+
+CM installed the signed ARM64 build of `bb3e7c21` over `ead1bc67`. The installed SHA-256 is `9d061d9f40f4e401624e8651445fbdff880d7c6b8279603f75bc4686b4bbd3a1`. The in-place update retained UID 10842, the enrolled certificate, checked app-data metadata and OS grants. Personal Mail remained closed, and CM retained the prior signed APK for rollback. The receipt is `accepted-build-delivery/integrated-bb3e7c216826/cm-operator-closure.json`.
+
+A user who tabs to Undo can focus it or hold Enter across the original deadline without losing the action. Leaving the action or cancelling the press resumes the remaining timeout. The ordinary two-button Android focus control passed. Five registered host cases reproduced the premature dismissal or deletion on stock. The corrected notice passed all 25 tests, including single activation, cancelled key release, ordinary expiry, replacement, detachment and deletion-owner callbacks. These checks used a visible API 28 host window. Physical keyboard behavior remains unverified.
+
+The normal Debian delivery entry ran resource compilation, R8, release lint and packaging in four separate JVMs. The R8 mapping stayed unchanged through lint, and packaging reused the R8 output. Both optimized APKs passed the dependency, notice, manifest, resource and native alignment checks.
+
+## Earlier checkpoint ead1bc67
 
 CM installed the signed ARM64 build of `ead1bc67` over `b5ba4436`. The installed SHA-256 is `0c00ef6a579f58832f6cef7d6e0ca82e4f39e0cc49a877d32b45d9a2e5686133`. The enrolled certificate, UID 10842, checked app-data metadata and OS grants matched before and after the in-place update. Personal Mail remained closed and CM retained the prior signed APK for rollback. The receipt is `accepted-build-delivery/integrated-ead1bc67691d/cm-operator-closure.json`.
 
