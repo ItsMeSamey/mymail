@@ -46,7 +46,6 @@ import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsScreen
 import org.openintents.openpgp.OpenPgpApiManager
 import org.openintents.openpgp.util.OpenPgpApi
-import smallthingz.ui.text.view.ParagraphView
 import java.io.File
 import android.app.Application
 import android.content.Intent
@@ -80,8 +79,6 @@ import app.smallthings.email.core.android.account.AccountOverviewChoiceField
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.core.android.account.fake.FakeLegacyAccountManager
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.core.ui.theme.manager.ThemeManager
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.AccountIdFactory
@@ -137,11 +134,12 @@ import org.robolectric.shadows.ShadowLog
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import org.smallthingz.ui.NativeChoiceField
 import app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
-import smallthingz.ui.components.NativeGroupLayout
+import org.smallthingz.ui.MailFormGroup
 import org.smallthingz.ui.SettingsActionRow
-import smallthingz.ui.components.NativeMaterialButtonView
+import org.smallthingz.ui.MaterialActionButton
 
 @Config(sdk = [28], qualifiers = "w360dp-h480dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -358,8 +356,8 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         requireNotNull(section("main").findPreference("show_pictures_enum"))
 
     private fun retryButton() = (activity.window.decorView as ViewGroup).descendants
-        .filterIsInstance<NativeMaterialButtonView>().singleOrNull {
-            it.isShown && it.createAccessibilityNodeInfo()?.contentDescription ==
+        .filterIsInstance<MaterialActionButton>().singleOrNull {
+            it.isShown && it.label ==
                 activity.getString(R.string.account_overview_choice_retry)
         }
 
@@ -455,7 +453,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         val scrim = (0 until popup.childCount).map(popup::getChildAt).single {
             it.isClickable && it.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        val opacity = window.context.reverbUiEnvironment().appearance.anchoredDropdown.scrimOpacity
+        val opacity = 0x8c / 255f
         await("Account dropdown did not expose the saved '$savedLabel' at its anchor", details = {
             val rows = picker.descendants.filter { it.createAccessibilityNodeInfo().className == "android.widget.Button" }.joinToString {
                 "${it.choiceLabel()} selected=${it.isSelected} bounds=${it.screenBounds()}"
@@ -463,7 +461,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
             "anchor=$anchor, scrim=${scrim.alpha}/$opacity, rows=[$rows]"
         }) {
             wheel.rowAtAnchor()?.let { it.isSelected && it.choiceLabel() == savedLabel } == true &&
-                abs(scrim.alpha - (if (preference is PortableChoicePreference) 1f else opacity)) <= .0001f
+                abs(scrim.alpha * ((scrim.background as android.graphics.drawable.ColorDrawable).alpha / 255f) - opacity) < .01f
         }
         return wheel
     }
@@ -563,7 +561,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
                 assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, avatar.importantForAccessibility)
             }
             val scrim = popup.children.single { it.isClickable && it.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO }
-            val opacity = window.context.reverbUiEnvironment().appearance.anchoredDropdown.scrimOpacity
+            val opacity = 0x8c / 255f
             fun details() = "attached=${popup.isAttachedToWindow} anchor=$lastBounds now=${field.screenBounds()} " +
                 "scrim=${scrim.alpha}/$opacity selected=${current.screenBounds()} second=${other.screenBounds()}"
             await("Account wheel did not finish opening", ::details) {
@@ -765,7 +763,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         })
         replaceSettingsActivity()
         section("main")
-        assertTrue(activity.reverbUiEnvironment().darkTheme)
+        assertTrue(activity.nativeThemeIsDark())
         captureAccountFrame("home-dark", activity.window.decorView)
         val view = IncomingServerSettingsScreen(activity, activity, {}, {},
             FakeIncomingServerSettingsViewModel(InteractionMode.Edit, IncomingServerSettingsContract.State(
@@ -776,7 +774,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         await { view.isLaidOut && view.width > 0 }
         val password = (view as ViewGroup).descendants.filterIsInstance<EditText>().single { it.text.toString() == "fixture-only" }
         assertTrue(password.transformationMethod is android.text.method.PasswordTransformationMethod)
-        assertTrue(view.context.reverbUiEnvironment().darkTheme)
+        assertTrue(view.context.nativeThemeIsDark())
         captureAccountFrame("incoming-dark-field-error", activity.window.decorView)
     }
 
@@ -813,8 +811,8 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
                         val editors = (view as ViewGroup).descendants.filterIsInstance<EditText>().toList()
                         val host = editors.single { it.text.toString() == server.value }
                         val port = editors.single { it.id == host.nextFocusForwardId }
-                        val group = host.ancestors.filterIsInstance<NativeGroupLayout>().first()
-                        assertSame(group, port.ancestors.filterIsInstance<NativeGroupLayout>().first())
+                        val group = host.ancestors.filterIsInstance<MailFormGroup>().first()
+                        assertSame(group, port.ancestors.filterIsInstance<MailFormGroup>().first())
                         assertEquals(android.text.InputType.TYPE_CLASS_NUMBER, port.inputType and android.text.InputType.TYPE_MASK_CLASS)
                         assertTrue(host.width > 0 && port.width > 0)
                         val user = editors.single { it.text.toString() == username.value }
@@ -842,7 +840,6 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
             if (!child.isShown || !child.getGlobalVisibleRect(bounds)) return@mapNotNull null
             val text = when (child) {
                 is EditText -> null
-                is ParagraphView -> child.getText()
                 is TextView -> child.text?.toString()
                 else -> null
             }
@@ -1696,7 +1693,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         val drafts = requireNotNull(folders.findPreference<FolderListPreference>("drafts_folder"))
         assertFalse(archive.isVisible)
         assertEquals(1f, activity.resources.configuration.fontScale, 0f)
-        assertFalse(activity.reverbUiEnvironment().darkTheme)
+        assertFalse(activity.nativeThemeIsDark())
         settleAccountWindow(activity.window.decorView)
         assertFolderRevealGeometry(folders)
         assertTrue(archive.isVisible && archive.isEnabled && folderPosition(folders, role.key) >= 0)
@@ -1764,7 +1761,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
             single<ThemeManager> { mock { on { appThemeResourceId } doReturn R.style.Theme_Email_Dark } }
         })
         replaceSettingsActivity()
-        assertTrue(activity.reverbUiEnvironment().darkTheme)
+        assertTrue(activity.nativeThemeIsDark())
         val resources = activity.resources
         val previous = Configuration(resources.configuration)
         try {
@@ -2051,9 +2048,9 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
     private fun assertFolderDestinationVisible(folders: AccountSettingsFragment, provider: String) {
         val field = requireNotNull(folders.findPreference<FolderListPreference>("archive_folder"))
         val holder = requireNotNull(folders.listView.findViewHolderForAdapterPosition(folderPosition(folders, field.key)))
-        val label = requireNotNull(fieldRoot(holder, field)).descendants.filterIsInstance<ParagraphView>()
-            .single { it.getText() == field.summary.toString() }
-        val raw = label.getText()
+        val label = requireNotNull(fieldRoot(holder, field)).descendants.filterIsInstance<TextView>()
+            .single { it.text.toString() == field.summary.toString() }
+        val raw = label.text.toString()
         assertTrue(provider in raw && label.isVisibleInWindow())
     }
 

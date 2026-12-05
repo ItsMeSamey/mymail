@@ -28,7 +28,7 @@ import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSet
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettings
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingsPreferenceManager
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.account.avatar.Avatar
 import app.smallthings.email.feature.account.settings.api.AvatarEditorTarget
@@ -58,14 +58,11 @@ import org.robolectric.annotation.SQLiteMode
 import org.robolectric.shadows.ShadowChoreographer
 import org.smallthingz.ui.SettingsSwitchMark
 import org.smallthingz.ui.NativeChoiceField
-import smallthingz.ui.components.NativeSegmentedChoice
 import org.smallthingz.ui.SettingsActionRow
-import smallthingz.ui.components.NativeSettingsRow
 import android.widget.EditText
 import app.smallthings.email.core.ui.setting.dialog.SettingsSegments
 import org.smallthingz.ui.SettingsToggleRow
 import org.smallthingz.ui.NativeSettingsLabel
-import smallthingz.ui.text.view.ParagraphView
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class)
@@ -142,8 +139,8 @@ class NativeSettingsPreferencesTest {
         preference.usage = syntheticOverview(50, 25, 25)
         val holder = bind(preference)
         val views = descendants(holder.itemView).toList()
-        val chart = views.filterIsInstance<smallthingz.ui.email.EmailStorageChart>().single()
-        val total = views.filterIsInstance<NativeSettingsRow>().single()
+        val chart = views.filterIsInstance<StorageChartView>().single()
+        val total = views.filterIsInstance<SettingsActionRow>().single()
         assertEquals(View.VISIBLE, chart.visibility)
         assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, chart.importantForAccessibility)
         assertEquals(context.getString(R.string.storage_data_and_cache, context.storageSize(100)),
@@ -175,7 +172,7 @@ class NativeSettingsPreferencesTest {
         val row = descendants(holder.itemView).filterIsInstance<SettingsToggleRow>().single()
         val mark = descendants(row).filterIsInstance<SettingsSwitchMark>().single()
         fun verifyWindowSurface(dark: Boolean): Int {
-            assertEquals(dark, activity.reverbUiEnvironment().darkTheme)
+            assertEquals(dark, activity.nativeThemeIsDark())
             mark.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
             mark.layout(0, 0, mark.measuredWidth, mark.measuredHeight)
             val bitmap = android.graphics.Bitmap.createBitmap(mark.width, mark.height, android.graphics.Bitmap.Config.ARGB_8888)
@@ -519,8 +516,7 @@ class NativeSettingsPreferencesTest {
             fun bounds(view: View) = Rect(0, 0, view.width, view.height).also {
                 row.offsetDescendantRectToMyCoords(view, it)
             }
-            val ui = row.context.reverbUiEnvironment()
-            val inset = (ui.appearance.settingsSelectors.retentionSection.sideInsetDp * ui.textDensity.density).roundToInt()
+            val inset = (16 * row.resources.displayMetrics.density).roundToInt()
             fun options(): List<View> {
                 val field = trigger()
                 val safeFrame = Rect().also(field::getWindowVisibleDisplayFrame)
