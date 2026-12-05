@@ -8,7 +8,7 @@ pub(crate) fn preferred_id(locale: &str) -> Option<String> {
     }
     let mut script = modifier.to_ascii_lowercase();
     let mut region = String::new();
-    for part in parts {
+    for part in parts.take_while(|part| part.len() != 1) {
         if part.len() == 4 {
             script = part.to_ascii_lowercase();
         } else if part.len() == 2 {
@@ -39,6 +39,7 @@ mod tests {
         for (tag, id) in [
             ("zh_HK.UTF-8", "zh-TW"), ("zh-Hans-TW", "zh-CN"),
             ("zh-Hant-SG", "zh-TW"), ("pt_BR.UTF-8", "pt-BR"),
+            ("pt-BR-u-nu-latn", "pt-BR"), ("zh-TW-u-nu-latn", "zh-TW"),
             ("de_AT", "de"), ("C.UTF-8", "en"),
         ] {
             assert_eq!(preferred_id(tag).as_deref(), Some(id));

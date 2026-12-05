@@ -16,6 +16,7 @@ unsafe extern "C" {
     pub fn gtk_main();
     pub fn gtk_main_quit();
     pub fn gtk_window_new(kind: c_int) -> Widget;
+    pub fn gtk_window_set_icon_name(window: Widget, name: *const c_char);
     pub fn gtk_window_set_title(window: Widget, title: *const c_char);
     pub fn gtk_window_set_default_size(window: Widget, width: c_int, height: c_int);
     pub fn gtk_box_new(orientation: c_int, spacing: c_int) -> Widget;
@@ -98,6 +99,7 @@ unsafe extern "C" {
 
 #[link(name = "libgdk-3.so.0", kind = "dylib", modifiers = "+verbatim")]
 unsafe extern "C" {
+    pub fn gdk_set_program_class(class: *const c_char);
     pub fn gdk_event_get_event_type(event: Widget) -> c_int;
     pub fn gdk_event_get_window(event: Widget) -> Widget;
     pub fn gdk_event_free(event: Widget);
@@ -225,6 +227,7 @@ unsafe extern "C" {
 unsafe extern "C" {
     fn atk_role_for_name(name: *const c_char) -> c_int;
     fn atk_object_set_role(object: Widget, role: c_int);
+    fn atk_object_set_description(object: Widget, description: *const c_char);
     fn atk_object_set_name(object: Widget, name: *const c_char);
 }
 
@@ -256,6 +259,13 @@ pub(super) unsafe fn accessible_name(widget: Widget, name: &CStr) {
     let object = unsafe { gtk_widget_get_accessible(widget) };
     if !object.is_null() {
         unsafe { atk_object_set_name(object, name.as_ptr()) };
+    }
+}
+
+pub(super) unsafe fn accessible_description(widget: Widget, description: &CStr) {
+    let object = unsafe { gtk_widget_get_accessible(widget) };
+    if !object.is_null() {
+        unsafe { atk_object_set_description(object, description.as_ptr()) };
     }
 }
 

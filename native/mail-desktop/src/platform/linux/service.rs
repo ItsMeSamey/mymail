@@ -142,10 +142,6 @@ fn managed_contents(path: &Path) -> io::Result<Option<String>> {
     }
 }
 
-pub fn set_enabled(enable: bool) -> io::Result<()> {
-    update(enable, None)
-}
-
 pub fn set_enabled_for_profile(enable: bool, profile: &Path) -> io::Result<()> {
     update(enable, Some(&std::path::absolute(profile)?))
 }

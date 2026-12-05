@@ -381,6 +381,7 @@ unsafe extern "C" {
         notify: Option<unsafe extern "C" fn(*mut c_void)>,
     ) -> u32;
     fn g_source_remove(tag: u32) -> i32;
+    fn g_set_prgname(name: *const std::ffi::c_char);
 }
 unsafe extern "C" fn layout_pending(data: *mut c_void) -> i32 {
     unsafe {
@@ -499,11 +500,15 @@ unsafe extern "C" fn destroyed(_: Widget, data: *mut c_void) {
 
 pub(super) fn run(app: App) -> Result<(), String> {
     unsafe {
+        let id = c"app.smallthings.email";
+        g_set_prgname(id.as_ptr());
+        gdk_set_program_class(id.as_ptr());
         if gtk_init_check(ptr::null_mut(), ptr::null_mut()) == 0 {
             return Err("No graphical display available.".into());
         }
         let loader = async_reader::AsyncReader::new(&app.profile)?;
         let root = gtk_window_new(0);
+        gtk_window_set_icon_name(root, id.as_ptr());
         gtk_widget_set_name(root, c"smallthingz-mail".as_ptr());
         let _theme = appearance::ThemeBinding::start(root).map_err(|e| e.to_string())?;
         gtk_window_set_title(root, c"Email".as_ptr());

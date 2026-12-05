@@ -12,7 +12,7 @@ unsafe extern "C" {
 }
 
 pub(super) fn caption(key: PaneLabel) -> &'static CStr {
-    static LABELS: OnceLock<[CString; 6]> = OnceLock::new();
+    static LABELS: OnceLock<[CString; PaneLabel::ALL.len()]> = OnceLock::new();
     &LABELS.get_or_init(|| {
         let mut ids = Vec::new();
         // GLib owns this NULL-terminated list and all its strings.
@@ -41,8 +41,7 @@ pub(super) fn caption(key: PaneLabel) -> &'static CStr {
             }
         }
         let ids: Vec<_> = ids.iter().map(String::as_str).collect();
-        use PaneLabel::*;
-        [ResizeFolders, ResizeMessages, Folders, Messages, BackToList, SelectMessage]
+        PaneLabel::ALL
             .map(|key| CString::new(key.label(&ids)).expect("NUL in pane translation"))
-    })[key as usize]
+    })[key.index()]
 }

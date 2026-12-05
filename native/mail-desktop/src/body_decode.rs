@@ -20,7 +20,8 @@ impl std::fmt::Display for DecodeError {
     }
 }
 
-pub fn decode(encoding: &str, charset: &str, bytes: &[u8]) -> Result<String, DecodeError> {
+#[cfg(test)]
+fn decode(encoding: &str, charset: &str, bytes: &[u8]) -> Result<String, DecodeError> {
     decode_input(encoding, charset, Cow::Borrowed(bytes))
 }
 

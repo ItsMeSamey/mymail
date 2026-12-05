@@ -1,8 +1,10 @@
 //! Project stored message metadata through the shared InboxRow contract.
-use super::gtk::*;
+use super::{captions::caption, gtk::*};
 use crate::store::MessageRow;
 use smallthingz_native_ui::mail::inbox_row as sdk;
-use std::ffi::{c_char, CStr};
+use smallthingz_native_ui::mail::pane_labels::PaneLabel;
+use std::ffi::{c_char, CStr, CString};
+use std::sync::OnceLock;
 
 #[link(name = "libglib-2.0.so.0", kind = "dylib", modifiers = "+verbatim")]
 unsafe extern "C" {
@@ -42,6 +44,22 @@ unsafe fn pack_date(line: Widget, millis: i64) {
             g_date_time_unref(date);
         }
     }
+}
+
+fn status_description(read: Option<bool>, starred: bool) -> Option<&'static CStr> {
+    let Some(read) = read else {
+        return starred.then(|| caption(PaneLabel::Starred));
+    };
+    let state = caption(if read { PaneLabel::Read } else { PaneLabel::Unread });
+    if !starred {
+        return Some(state);
+    }
+    static COMBINED: [OnceLock<CString>; 2] = [OnceLock::new(), OnceLock::new()];
+    Some(COMBINED[usize::from(read)].get_or_init(|| {
+        let star = caption(PaneLabel::Starred);
+        let bytes = [state.to_bytes(), b", ", star.to_bytes()].concat();
+        CString::new(bytes).expect("captions are NUL-free")
+    }))
 }
 
 pub(super) unsafe fn new(row: &MessageRow, selected: bool) -> Widget {
@@ -95,7 +113,8 @@ pub(super) unsafe fn new(row: &MessageRow, selected: bool) -> Widget {
         }
         if plan & sdk::FILLED_STAR != 0 {
             let star = gtk_image_new_from_icon_name(c"starred-symbolic".as_ptr(), 1);
-            accessible_name(star, c"Starred");
+            // The row owns the spoken status; this image is decorative.
+            accessible_name(star, c"");
             gtk_box_pack_end(headline, star, 0, 0, 0);
         }
         if !sender.is_empty() && sender != subject {
@@ -105,6 +124,9 @@ pub(super) unsafe fn new(row: &MessageRow, selected: bool) -> Widget {
             gtk_box_pack_start(content, label(&cstring(preview), true), 0, 0, 0);
         }
         accessible_name(item, &cstring(subject));
+        if let Some(description) = status_description(meta.read, plan & sdk::FILLED_STAR != 0) {
+            accessible_description(item, description);
+        }
         item
     }
 }

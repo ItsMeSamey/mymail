@@ -22,10 +22,4 @@ For an IMAP server that already admits this desktop client with a verified TLS P
 
 ## Linux application menu
 
-Install the `email` executable in a directory on the graphical session's `PATH`. From this directory, install the desktop entry for the current user.
-
-```sh
-install -Dm644 email.desktop "${XDG_DATA_HOME:-$HOME/.local/share}/applications/app.smallthings.email.desktop"
-```
-
-Select **Email** in the application menu to open the default profile.
+Install the `email` executable on the graphical session's `PATH`. From this directory run `python3 install-linux-menu.py` as your normal user. It installs the **Email** launcher and its hicolor icons under `$XDG_DATA_HOME` (default `~/.local/share`). The launcher opens the default profile.

@@ -138,7 +138,7 @@ impl App {
         }
     }
 
-    pub fn begin_reader(&mut self, id: i64) -> Option<reader_load::ReadRequest> {
+    pub(crate) fn begin_reader(&mut self, id: i64) -> Option<reader_load::ReadRequest> {
         let folder = self.folder_id?;
         if !self.messages.iter().any(|row| row.0 == id) { return None; }
         self.reader_generation = self.reader_generation.wrapping_add(1);
@@ -148,7 +148,7 @@ impl App {
         Some(reader_load::ReadRequest { generation: self.reader_generation, folder, id })
     }
 
-    pub fn finish_reader(&mut self, result: reader_load::ReadResult) -> bool {
+    pub(crate) fn finish_reader(&mut self, result: reader_load::ReadResult) -> bool {
         let req = result.request;
         if self.reader_generation != req.generation || self.folder_id != Some(req.folder) || self.message_id != Some(req.id) { return false; }
         match result.scene {
@@ -158,7 +158,8 @@ impl App {
         true
     }
 
-    pub fn select_message(&mut self, id: i64) {
+    #[cfg(test)]
+    fn select_message(&mut self, id: i64) {
         let Some(request) = self.begin_reader(id) else { return };
         if let Some(store) = &self.store {
             let scene = store.read_scene(request.folder, id);

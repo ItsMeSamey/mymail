@@ -2,6 +2,7 @@
 Type=Application
 Name=Email
 Exec=email
-Icon=internet-mail
+Icon=app.smallthings.email
+StartupWMClass=app.smallthings.email
 Terminal=false
 Categories=Network;Email;
