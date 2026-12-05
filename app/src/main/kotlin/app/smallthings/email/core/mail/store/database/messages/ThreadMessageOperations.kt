@@ -2,7 +2,7 @@ package app.smallthings.email.legacy.storage.messages
 
 import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
-import app.smallthings.email.legacy.helper.Utility
+import app.smallthings.email.backend.ThreadHeaderBackend
 import app.smallthings.email.legacy.mail.Message
 import app.smallthings.email.legacy.mail.message.MessageHeaderParser
 
@@ -63,19 +63,14 @@ WHERE messages.id = ?
         return database.insert("threads", null, values)
     }
 
-    // TODO: Use MessageIdParser
     fun doMessageThreading(database: SQLiteDatabase, folderId: Long, threadHeaders: ThreadHeaders): ThreadInfo? {
         val messageIdHeader = threadHeaders.messageIdHeader
         val msgThreadInfo = getThreadInfo(database, folderId, messageIdHeader, onlyEmpty = true)
 
-        val references = threadHeaders.referencesHeader.extractMessageIdValues()
-        val inReplyTo = threadHeaders.inReplyToHeader.extractMessageIdValue()
-
-        val messageIdValues = if (inReplyTo == null || inReplyTo in references) {
-            references
-        } else {
-            references + inReplyTo
-        }
+        val messageIdValues = ThreadHeaderBackend.messageIds(
+            threadHeaders.referencesHeader,
+            threadHeaders.inReplyToHeader,
+        )
 
         if (messageIdValues.isEmpty()) {
             // This is not a reply, nothing to do for us.
@@ -190,14 +185,6 @@ LIMIT 1
                 error("Thread with ID $threadId not found")
             }
         }
-    }
-
-    private fun String?.extractMessageIdValues(): List<String> {
-        return this?.let { headerValue -> Utility.extractMessageIds(headerValue) } ?: emptyList()
-    }
-
-    private fun String?.extractMessageIdValue(): String? {
-        return this?.let { headerValue -> Utility.extractMessageId(headerValue) }
     }
 }
 

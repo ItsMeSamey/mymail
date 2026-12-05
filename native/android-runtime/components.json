@@ -71,6 +71,11 @@
       "Java_app_smallthings_email_backend_SmtpStatusBackend_parse"
     ]
   },
+  "thread-headers": {
+    "crates": ["mail-backend"],
+    "sources": [["mail", "native/mail-backend/android/thread_headers_jni.c"]],
+    "exports": ["Java_app_smallthings_email_backend_ThreadHeaderBackend_spans"]
+  },
   "storage-accounting": {
     "crates": [
       "mail-backend"
@@ -410,6 +415,34 @@
     ],
     "exports": [
       "Java_app_smallthings_email_backend_ImapFolderNameBackend_convert"
+    ]
+  },
+  "mime-parameters": {
+    "crates": [
+      "mail-backend"
+    ],
+    "sources": [
+      [
+        "mail",
+        "native/mail-backend/android/mime_params_jni.c"
+      ]
+    ],
+    "exports": [
+      "Java_app_smallthings_email_legacy_mail_internet_MimeParameterDecoder_parse"
+    ]
+  },
+  "flowed-body": {
+    "crates": [
+      "mail-backend"
+    ],
+    "sources": [
+      [
+        "mail",
+        "native/mail-backend/android/flowed_jni.c"
+      ]
+    ],
+    "exports": [
+      "Java_app_smallthings_email_legacy_mail_internet_FlowedMessageUtils_reconstruct"
     ]
   }
 }

@@ -137,3 +137,7 @@
 -keep,allowoptimization class org.smallthingz.ui.CircularProgressView { native <methods>; }
 -keep,allowoptimization class org.smallthingz.ui.MaterialButtonNative { native <methods>; }
 -keep,allowoptimization class org.smallthingz.ui.SettingsIntegerSlider { native <methods>; }
+
+-keep,allowoptimization class app.smallthings.email.legacy.mail.internet.MimeParameterDecoder { native <methods>; static boolean supportsCharset(java.lang.String); static void fail(java.lang.String, int); }
+-keep,allowoptimization class app.smallthings.email.legacy.mail.internet.FlowedMessageUtils { native <methods>; }
+-keep,allowoptimization class app.smallthings.email.backend.ThreadHeaderBackend { native <methods>; }

@@ -1,9 +1,9 @@
 {
   "android": {
-    "arm64-v8a": "4e1c171782d265d80c7787083bcc37d418fd8740a16423468063946f559e2fb4",
-    "armeabi-v7a": "468fda9809468be5118002dbc401c2fc49c794dcfdc1870902ea53b240a6a1cb",
-    "x86": "f50393440a0ab46e817052a846f44eaa6f8e330672fa100d68e91bdd62f22f2e",
-    "x86_64": "e103ed272840d9c4deecb04b9ecbe287dcf72d0ccedf6232375920961ed0af74"
+    "arm64-v8a": "1fcb36960ba2b416baa6437fa3f677caae7f2c2918004c12b9f057a1ab9027f7",
+    "armeabi-v7a": "12a28773a82d1fb80b13c8b95b0f40148a0a7347e82f176b5267fa81739d445b",
+    "x86": "826c91c0321bc3f9470fdd3a3e730f8795f15821f3392ea94e217273f62b6352",
+    "x86_64": "cc7e9b0a886fec575eda2c79ec2b5d2c5cf1bc8d9cdcfd0b56d2fce819be254b"
   },
   "bindings": {
     "java/org/smallthingz/ui/NativeAccountMenu.java": {
@@ -167,11 +167,13 @@
     "circular-progress",
     "composer",
     "date-choice",
+    "flowed-body",
     "home",
     "imap",
     "imap-folder-name",
     "inbox-row",
     "material-button",
+    "mime-parameters",
     "notifications",
     "outbox-dialog",
     "settings-action",
@@ -182,31 +184,38 @@
     "storage",
     "storage-accounting",
     "surface-material",
+    "thread-headers",
     "toolbar-icon",
     "window-palette"
   ],
   "inputs": {
+    "native/android-runtime/Cargo.lock": "1bcbe66015883da15405437394d9bfa9cec4f2cd58c25ef10065ce15edaaa054",
     "native/android-runtime/build.py": "055f733560fcad9f55b08993a61e37bf20fe70f90bcf2d8dd331e0be4937353d",
-    "native/android-runtime/components.json": "f5f1d46620eaddad1e6fb4b4eba337a8fa8bf2950c46da685dd986f019b1f075",
+    "native/android-runtime/components.json": "b39a815008c666b54da32dfbc8f923a8ad10c01d858facc9d2e684842456b5bd",
+    "native/android-runtime/engine.json": "cfd8415c3ce13d448152373b1521234241055e3c5bd0951a80e04048f769ed98",
     "native/android-runtime/generate.py": "5035dd0b3b1ac15be010bbc2290cd85165bc10c56ee1c884eb9d76803bb2b5c0",
     "native/android-runtime/package.gradle": "a9d80d678c53a8cd21355cf5af257d780a9b9f32a62b7ecbdfd5a78513e57173",
     "native/android-runtime/packaged.py": "a191b8d928617d9c38fcd171650fdb1ba1974d40c5e91898ddd080a500939b93",
     "native/android-runtime/source.json": "50969aeefafae4cdcab2cefb5b6bb08aef6227dc92f3b12ea1804ba58ff8b54a",
     "native/android-runtime/ui_source.py": "4de200cc556746081ebe3cbea5884ec57c8d545fd58a30f922684663cffc8ca7",
     "native/mail-backend/Cargo.toml": "bb161f4d39e49b33d7189571439c47178a06f3184e81a396f20048f60902d28c",
+    "native/mail-backend/android/flowed_jni.c": "ab1bcf0f9077b34446f18fefb977b7fa6c19ac9123011aae48cd69f39dac11fb",
+    "native/mail-backend/android/folder_name_jni.c": "3c758f85a50eabc18a91bf5286ea2977c04072d80dbe8ebfa9f60893b313f851",
     "native/mail-backend/android/imap_jni.c": "740b48786ca313ab609fb4f434bf24f52ef6829134d15e20084e0bb67bcd8593",
     "native/mail-backend/android/imap_plan.h": "cf2638c1d2ab995bfffc680c378d1a3b9adae676fb81ed3f5a0833c2c1d3fcce",
-    "native/mail-backend/android/storage_jni.c": "8eee8dab85b930ee308544e669819f960a15bb09a769ba6b8f5129d0e0d035c0",
-    "native/mail-backend/src/ffi.rs": "031e2900a681b446d67f98d1e5357070b9c795f2262e1841d1b9f0774bce2e32",
-    "native/mail-backend/src/imap.rs": "67f87938fc2dbcd7b86b24b4aa31577ef8d0dcb63bfb67f790e17512130ba850",
-    "native/mail-backend/src/lib.rs": "0525209e55b232fc4442be909078ac2cefc392817f8873d581ec1ec0c6ae8f5b",
-    "native/mail-backend/src/storage.rs": "59036961ee40e350274f1cfd5dd2a5250c29be1667a1fa85ea1029bc0f29a3ac",
-    "native/android-runtime/engine.json": "cfd8415c3ce13d448152373b1521234241055e3c5bd0951a80e04048f769ed98",
-    "native/android-runtime/Cargo.lock": "1bcbe66015883da15405437394d9bfa9cec4f2cd58c25ef10065ce15edaaa054",
+    "native/mail-backend/android/mime_params_jni.c": "6bf37b18d4e47f6cbc3288dffaad9087d81c386fa799b234dfb87032ab76c86f",
     "native/mail-backend/android/smtp_jni.c": "fb6a1c0c48d8dff376a81fc121c0e224511b83ad43dfae6936caf205b3aa1dcb",
+    "native/mail-backend/android/storage_jni.c": "8eee8dab85b930ee308544e669819f960a15bb09a769ba6b8f5129d0e0d035c0",
+    "native/mail-backend/android/thread_headers_jni.c": "5a1ddb24a6a5c4ed263a4a76ef8e108c3875c9b3f3088db3d457f7962ebeba1b",
+    "native/mail-backend/src/ffi.rs": "031e2900a681b446d67f98d1e5357070b9c795f2262e1841d1b9f0774bce2e32",
+    "native/mail-backend/src/flowed.rs": "ead89ca5d4ecf93078c35f81b861db8a2ef95f6d409b034453da859ae600a9c5",
+    "native/mail-backend/src/folder_name.rs": "947e55a9a6b77365d34d05f43b6dd1237714e9aad6562df03644e687302d3244",
+    "native/mail-backend/src/imap.rs": "67f87938fc2dbcd7b86b24b4aa31577ef8d0dcb63bfb67f790e17512130ba850",
+    "native/mail-backend/src/lib.rs": "c8cb67b148a9dc80e077b3eb02d83f6704476fdc777499f66fe418b930cbd024",
+    "native/mail-backend/src/mime_params.rs": "d415e48733f2654dd40440e2e876c94e5685f8e363397ea0579082b04d8878fa",
     "native/mail-backend/src/smtp.rs": "c60b767914ea9aac16943f65946e0286068c72ea52d3b26540822517d9bd6649",
-    "native/mail-backend/android/folder_name_jni.c": "3c758f85a50eabc18a91bf5286ea2977c04072d80dbe8ebfa9f60893b313f851",
-    "native/mail-backend/src/folder_name.rs": "947e55a9a6b77365d34d05f43b6dd1237714e9aad6562df03644e687302d3244"
+    "native/mail-backend/src/storage.rs": "59036961ee40e350274f1cfd5dd2a5250c29be1667a1fa85ea1029bc0f29a3ac",
+    "native/mail-backend/src/thread_headers.rs": "03b46d61c26e0fd869774682fe2ce275af6cafb3beb9bd05ef4b3ec3d2b20805"
   },
   "keep": [
     "-keep,allowoptimization class org.smallthingz.ui.NativeUi { native <methods>; }",
@@ -229,7 +238,10 @@
     "-keep,allowoptimization class org.smallthingz.ui.ToolbarIconAction { native <methods>; }",
     "-keep,allowoptimization class org.smallthingz.ui.CircularProgressView { native <methods>; }",
     "-keep,allowoptimization class org.smallthingz.ui.MaterialButtonNative { native <methods>; }",
-    "-keep,allowoptimization class org.smallthingz.ui.SettingsIntegerSlider { native <methods>; }"
+    "-keep,allowoptimization class org.smallthingz.ui.SettingsIntegerSlider { native <methods>; }",
+    "-keep,allowoptimization class app.smallthings.email.legacy.mail.internet.MimeParameterDecoder { native <methods>; static boolean supportsCharset(java.lang.String); static void fail(java.lang.String, int); }",
+    "-keep,allowoptimization class app.smallthings.email.legacy.mail.internet.FlowedMessageUtils { native <methods>; }",
+    "-keep,allowoptimization class app.smallthings.email.backend.ThreadHeaderBackend { native <methods>; }"
   ],
   "legal": {
     "LICENSE": {
@@ -260,5 +272,5 @@
       "sha256": "7cbd4e7d39d0ed2167b5e110b5a28fe0c564d2742513111aa548ebd8587c3335"
     }
   },
-  "linuxX86_64": "5039eaa7ab43d7c3d5927eeb7d281d3391a1865f17bf0664adb51f582425bef4"
+  "linuxX86_64": "79c16cdfb21b09559a4d583e3a76e1aa558436a5ff278707a9723bb71d31595f"
 }
