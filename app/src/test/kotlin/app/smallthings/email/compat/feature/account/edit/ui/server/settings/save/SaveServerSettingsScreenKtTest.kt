@@ -24,7 +24,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.smallthingz.ui.MaterialActionButton
-import smallthingz.ui.components.NativeCenteredTopBarLayout
+import org.smallthingz.ui.NativeRichTextView
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -47,10 +47,11 @@ class SaveServerSettingsScreenKtTest {
         )
         activity.setContentView(screen)
         assertThat(screen.isAttachedToWindow).isTrue()
-        val toolbar = descendants(screen).filterIsInstance<NativeCenteredTopBarLayout>().single()
+        val title = descendants(screen).filterIsInstance<NativeRichTextView>().single { it.isAccessibilityHeading }
+        val toolbar = title.parent as android.view.ViewGroup
         toolbar.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
-        assertThat(toolbar.titleView.measuredWidth > 0).isTrue()
+        assertThat(title.measuredWidth > 0).isTrue()
         val back = descendants(screen).filterIsInstance<MaterialActionButton>().single()
         val up = descendants(toolbar).filterIsInstance<NativeToolbarBackAction>().single()
         dispatchUntil { Event.SaveServerSettings in viewModel.events }

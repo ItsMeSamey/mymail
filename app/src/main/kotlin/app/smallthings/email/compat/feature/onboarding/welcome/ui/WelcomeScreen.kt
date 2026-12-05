@@ -11,9 +11,12 @@ import android.widget.ScrollView
 import android.widget.Space
 import app.smallthings.email.android.R
 import app.smallthings.email.core.common.provider.AppNameProvider
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import androidx.appcompat.R as AppCompatR
+import app.smallthings.email.compat.feature.account.common.ui.accountStatusLabel
+import org.smallthingz.ui.NativeReaderPalette
+import org.smallthingz.ui.NativeSurfaceMaterial
+import org.smallthingz.ui.NativeWindowBackdrop
 import org.smallthingz.ui.MaterialActionButton
-import smallthingz.ui.components.NativeText
 import kotlin.math.roundToInt
 
 /** The route owner closes this retained page at logical retirement, not temporary detach. */
@@ -30,12 +33,11 @@ private class WelcomeContent(
     onImportClick: () -> Unit,
     appName: String,
 ) : ScrollView(context), AutoCloseable {
-    private var environment = context.reverbUiEnvironment()
-    private val appearance = environment.appearance
-    private val backdrop = appearance.backdrops.attachPage(this, environment.colors)
+    private val dark get() = NativeSurfaceMaterial.isDark(context, AppCompatR.attr.isLightTheme)
+    private val backdrop = NativeWindowBackdrop(0, dark)
     private var closed = false
     private fun dp(value: Float) = (value * resources.displayMetrics.density).roundToInt()
-    private val title = NativeText(context, environment.colors.pageControls, appearance.statusContent.text).apply {
+    private val title = accountStatusLabel(context).apply {
         text = appName
         gravity = Gravity.CENTER
         isAccessibilityHeading = true
@@ -49,8 +51,8 @@ private class WelcomeContent(
 
     init {
         isFillViewport = true
-        val inset = dp(appearance.statusContent.paddingDp)
-        val footer = appearance.onboardingFooter
+        val inset = dp(32f)
+        background = backdrop
         val body = object : LinearLayout(context) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                 val available = (View.MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight).coerceAtLeast(1)
@@ -63,30 +65,28 @@ private class WelcomeContent(
             gravity = Gravity.CENTER_HORIZONTAL
             setPaddingRelative(inset, inset, inset, inset)
         }
-        body.addView(Space(context), LinearLayout.LayoutParams(1, dp(footer.minimumPageSpaceDp), 1f))
+        body.addView(Space(context), LinearLayout.LayoutParams(1, dp(48f), 1f))
         body.addView(ImageView(context).apply {
             setImageResource(R.drawable.onboarding_welcome_logo)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, LinearLayout.LayoutParams(dp(appearance.statusContent.paddingDp * 2), dp(appearance.statusContent.paddingDp * 2)))
+        }, LinearLayout.LayoutParams(dp(64f), dp(64f)))
         body.addView(title, LinearLayout.LayoutParams(-1, -2).apply {
-            topMargin = dp(appearance.statusContent.paddingDp / 2)
+            topMargin = dp(16f)
         })
-        body.addView(Space(context), LinearLayout.LayoutParams(1, dp(footer.minimumPageSpaceDp), 1f))
-        body.addView(start, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(footer.actionsTopGapDp) })
-        body.addView(importButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(footer.actionGapDp) })
+        body.addView(Space(context), LinearLayout.LayoutParams(1, dp(48f), 1f))
+        body.addView(start, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14f) })
+        body.addView(importButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10f) })
         addView(body, FrameLayout.LayoutParams(-1, -1))
         bindAppearance()
     }
 
     private fun bindAppearance() {
         if (closed) return
-        environment = context.reverbUiEnvironment()
-        environment.appearance.backdrops.bindPage(backdrop, environment.colors)
-        title.applyPalette(environment.colors.pageControls)
-
-
-        start.bind(context.getString(R.string.onboarding_welcome_start_button), true, environment.darkTheme)
-        importButton.bind(context.getString(R.string.onboarding_welcome_import_button), true, environment.darkTheme)
+        val palette = NativeReaderPalette.resolve(context, dark)
+        backdrop.bind(palette.background, dark)
+        title.setTextColor(palette.pageInk().toInt())
+        start.bind(context.getString(R.string.onboarding_welcome_start_button), true, dark)
+        importButton.bind(context.getString(R.string.onboarding_welcome_import_button), true, dark)
         requestLayout()
     }
 

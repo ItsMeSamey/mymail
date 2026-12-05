@@ -406,12 +406,14 @@ internal fun <S, E, F> View.observeSetup(
     if (isAttachedToWindow) start()
 }
 
-internal fun View.setupBack(owner: LifecycleOwner, action: () -> Unit) {
+internal fun View.setupBack(owner: LifecycleOwner, action: () -> Unit) = setupBack(owner, null, action)
+
+internal fun View.setupBack(owner: LifecycleOwner, dispatcherOwner: OnBackPressedDispatcherOwner?, action: () -> Unit) {
     var current: Context? = context
     while (current != null && current !is OnBackPressedDispatcherOwner) {
         current = (current as? ContextWrapper)?.baseContext
     }
-    val dispatcher = (current as? OnBackPressedDispatcherOwner)?.onBackPressedDispatcher ?: return
+    val dispatcher = (dispatcherOwner ?: current as? OnBackPressedDispatcherOwner)?.onBackPressedDispatcher ?: return
     var active = false
     var discarded = false
     val callback = object : OnBackPressedCallback(true) {

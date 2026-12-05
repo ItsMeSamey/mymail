@@ -11,15 +11,16 @@ import android.widget.LinearLayout
 import androidx.lifecycle.LifecycleOwner
 import app.smallthings.email.android.R
 import app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import smallthingz.ui.components.NativeText
+import androidx.appcompat.R as AppCompatR
+import org.smallthingz.ui.NativeSemanticPalette
+import app.smallthings.email.compat.feature.account.common.ui.accountStatusLabel
+import org.smallthingz.ui.NativeSurfaceMaterial
 import kotlin.math.roundToInt
 
 /** Retained loading/error content. Updating state does not recreate the screen or restart saving. */
 internal class SaveServerSettingsContent(context: Context, lifecycleOwner: LifecycleOwner) : FrameLayout(context) {
-    private var ui = context.reverbUiEnvironment()
     private var failed = false
-    private val message = NativeText(context, ui.colors.pageControls, ui.appearance.statusContent.text).apply {
+    private val message = accountStatusLabel(context).apply {
         gravity = Gravity.CENTER
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
@@ -28,11 +29,11 @@ internal class SaveServerSettingsContent(context: Context, lifecycleOwner: Lifec
     private val stateContent: NativeAccountStatusContent
 
     init {
-        val density = ui.textDensity.density
+        val density = resources.displayMetrics.density
         val column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            val padding = (ui.appearance.statusContent.paddingDp * density).roundToInt()
+            val padding = (32 * density).roundToInt()
             setPadding(padding, padding, padding, padding)
             addView(message, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             addView(progress, LinearLayout.LayoutParams((40 * density).toInt(), (40 * density).toInt()).apply {
@@ -66,14 +67,13 @@ internal class SaveServerSettingsContent(context: Context, lifecycleOwner: Lifec
         stateContent.settleTransition()
         stateContent.requestLayout()
         stateContent.invalidate()
-        ui = context.reverbUiEnvironment()
         bindMessage()
     }
 
     private fun bindMessage() {
-        message.applyStyle(ui.appearance.statusContent.text)
-        message.applyPalette(ui.colors.pageControls)
-        message.setTextColor(if (failed) ui.colors.error else ui.colors.pageControls.content)
+        val dark = NativeSurfaceMaterial.isDark(context, AppCompatR.attr.isLightTheme)
+        val palette = NativeSemanticPalette.resolve(context, dark)
+        message.setTextColor(if (failed) palette.error else palette.onSurface)
     }
 }
 

@@ -1,14 +1,12 @@
 package app.smallthings.email.compat.feature.account.edit.ui.server.settings.save
 
-import app.smallthings.email.core.ui.theme.api.ImmediateToolbarBackdrop
+import app.smallthings.email.compat.feature.account.setup.ui.setupBack
 import android.content.Context
-import android.content.ContextWrapper
 import android.content.res.Configuration
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
-import android.widget.Space
-import smallthingz.ui.components.NativeBackPreview
+import androidx.appcompat.R as AppCompatR
 import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -19,15 +17,16 @@ import app.smallthings.email.compat.feature.account.edit.ui.server.settings.save
 import app.smallthings.email.compat.feature.account.edit.ui.server.settings.save.SaveServerSettingsContract.Event
 import app.smallthings.email.compat.feature.account.edit.ui.server.settings.save.SaveServerSettingsContract.ViewModel
 import app.smallthings.email.core.ui.theme.api.NativeToolbarBackAction
-import app.smallthings.email.core.ui.theme.api.ReverbStartTopBarLayout
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import org.smallthingz.ui.NativeReaderPalette
+import org.smallthingz.ui.NativeRichTextView
+import org.smallthingz.ui.NativeSurfaceMaterial
+import org.smallthingz.ui.NativeWindowBackdrop
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import org.smallthingz.ui.MaterialActionButton
-import smallthingz.ui.text.view.ParagraphView
 import kotlin.math.roundToInt
 
 fun SaveServerSettingsScreen(
@@ -47,32 +46,40 @@ private class NativeSaveServerSettingsScreen(
     private val onBack: () -> Unit,
     private val viewModel: ViewModel,
 ) : LinearLayout(context) {
-    private var ui = context.reverbUiEnvironment()
-    private val appearance = ui.appearance
+    private val dark get() = NativeSurfaceMaterial.isDark(context, AppCompatR.attr.isLightTheme)
     private val content = SaveServerSettingsContent(context, lifecycleOwner)
     private val backLabel = context.getString(app.smallthings.email.android.R.string.account_common_button_back)
     private val backButton = MaterialActionButton(
         context, MaterialActionButton.Role.NEUTRAL_TEXT, { viewModel.event(Event.OnBackClicked) },
     )
     private val navigationButton = NativeToolbarBackAction(context, backLabel)
-    private val titleView = ParagraphView(context, appearance.typography[appearance.toolbars.centeredTitleRole],
-        ui.textDensity, ui.fontResolver, appearance.toolbars.contentColor(ui.colors)).apply {
-        setText(title)
+    private val titleView = NativeRichTextView(context).apply {
+        setTextAppearance(app.smallthings.email.android.R.style.TextAppearance_Email_TitleLarge)
+        text = title
         isAccessibilityHeading = true
     }
-    private val toolbar = ReverbStartTopBarLayout(context, ui.textDensity.density,
-        navigationButton, titleView, Space(context), appearance.toolbars)
-    private val toolbarBackdrop = ImmediateToolbarBackdrop(toolbar)
-    private val backdrop = appearance.backdrops.attachPage(this, ui.colors)
+    private val toolbar = LinearLayout(context).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = dp(64)
+        setPaddingRelative(dp(4), 0, dp(16), 0)
+        addView(navigationButton, LayoutParams(dp(48), dp(48)))
+        addView(titleView, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8) })
+    }
+    private val toolbarBackdrop = NativeWindowBackdrop.foreground(0, dark)
+    private val backdrop = NativeWindowBackdrop(0, dark)
     private val footer = LinearLayout(context).apply {
         gravity = Gravity.START or Gravity.CENTER_VERTICAL
         addView(backButton)
     }
     private var collection: Job? = null
-    private var backCallback: NativeBackPreview? = null
 
     init {
         orientation = VERTICAL
+        background = backdrop
+        toolbar.background = toolbarBackdrop
+        setupBack(lifecycleOwner, lifecycleOwner as? OnBackPressedDispatcherOwner) {
+            viewModel.event(Event.OnBackClicked)
+        }
         addView(toolbar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addView(content, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         addView(footer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -90,9 +97,6 @@ private class NativeSaveServerSettingsScreen(
         super.onAttachedToWindow()
         bindAppearance()
         bindActions(viewModel.state.value)
-        val callback = NativeBackPreview(true, target = { this }) { viewModel.event(Event.OnBackClicked) }
-        dispatcherOwner()?.onBackPressedDispatcher?.addCallback(lifecycleOwner, callback)
-        backCallback = callback
         collection?.cancel()
         val attachedCollection = lifecycleOwner.lifecycleScope.launch(start = CoroutineStart.LAZY) {
             lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -119,8 +123,6 @@ private class NativeSaveServerSettingsScreen(
     override fun onDetachedFromWindow() {
         collection?.cancel()
         collection = null
-        backCallback?.remove()
-        backCallback = null
         backButton.cancelInput()
         super.onDetachedFromWindow()
     }
@@ -132,7 +134,7 @@ private class NativeSaveServerSettingsScreen(
 
     private fun bindActions(state: SaveServerSettingsContract.State) {
         val enabled = state.error != null && !state.isLoading
-        backButton.bind(backLabel, enabled, ui.darkTheme)
+        backButton.bind(backLabel, enabled, dark)
         navigationButton.bind(enabled) { viewModel.event(Event.OnBackClicked) }
     }
 
@@ -143,27 +145,12 @@ private class NativeSaveServerSettingsScreen(
     }
 
     private fun bindAppearance() {
-        ui = context.reverbUiEnvironment()
-        ui.appearance.backdrops.bindPage(backdrop, ui.colors)
-        toolbar.bindStartStyle(ui.textDensity.density, appearance.toolbars)
-        toolbarBackdrop.bind(ui)
-        titleView.setTypography(appearance.typography[appearance.toolbars.centeredTitleRole], ui.textDensity, ui.fontResolver)
-        titleView.setTextColor(appearance.toolbars.contentColor(ui.colors))
-
-        val section = appearance.settingsSelectors.recordingSection
-        val inset = (section.sideInsetDp * ui.textDensity.density).roundToInt()
-        val gap = (section.bodyGapDp * ui.textDensity.density).roundToInt()
-        footer.setPaddingRelative(inset, gap, inset, gap)
+        val palette = NativeReaderPalette.resolve(context, dark)
+        backdrop.bind(palette.background, dark)
+        toolbarBackdrop.bind(palette.background, dark)
+        titleView.setTextColor(palette.pageInk().toInt())
+        footer.setPaddingRelative(dp(16), dp(8), dp(16), dp(8))
     }
 
-    private fun dispatcherOwner(): OnBackPressedDispatcherOwner? {
-        if (lifecycleOwner is OnBackPressedDispatcherOwner) return lifecycleOwner
-        var candidate = context
-        while (candidate is ContextWrapper) {
-            if (candidate is OnBackPressedDispatcherOwner) return candidate
-            candidate = candidate.baseContext
-        }
-        return candidate as? OnBackPressedDispatcherOwner
-    }
-
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
 }

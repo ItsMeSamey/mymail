@@ -3,7 +3,7 @@ package app.smallthings.email.compat.feature.onboarding.permissions.ui
 import android.content.Context
 import org.smallthingz.ui.MaterialActionButton
 import androidx.appcompat.R as AppCompatR
-import app.smallthings.email.android.R
+import app.smallthings.email.compat.feature.account.common.ui.accountStatusLabel
 import org.smallthingz.ui.NativeReaderPalette
 import org.smallthingz.ui.NativeRichTextView
 import org.smallthingz.ui.NativeSemanticPalette
@@ -21,8 +21,7 @@ internal class PermissionStyle(private val context: Context) : AutoCloseable {
 
     fun dp(value: Number) = (value.toFloat() * context.resources.displayMetrics.density).roundToInt()
 
-    fun heading(value: String) = NativeRichTextView(context).apply {
-        setTextAppearance(R.style.TextAppearance_Email_TitleMedium)
+    fun heading(value: String) = accountStatusLabel(context).apply {
         text = value
         isAccessibilityHeading = true
         labels += this
@@ -41,7 +40,6 @@ internal class PermissionStyle(private val context: Context) : AutoCloseable {
         if (closed) return
         labels.forEach { it.setTextColor(colors.onSurface) }
         buttons.forEach { (button, label) ->
-
             button.bind(label, true, dark)
         }
     }
