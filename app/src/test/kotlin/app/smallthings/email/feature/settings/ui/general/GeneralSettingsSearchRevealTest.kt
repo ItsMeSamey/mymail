@@ -46,7 +46,6 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowChoreographer
 import org.smallthingz.ui.SettingsActionRow
-import smallthingz.ui.components.NativeSettingsRow
 
 @Config(sdk = [28], qualifiers = "w360dp-h320dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -71,11 +70,11 @@ class GeneralSettingsSearchRevealTest : LegacyUiRobolectricTest() {
         checkNotNull(editor) { "The expanded Settings search editor must be visible" }.setText("Connections")
         assertEquals("Connections", activity.settingsSearchQuery)
         val results = activity.supportFragmentManager.findFragmentByTag("settings_search") as SettingsSearchFragment
-        var row: NativeSettingsRow? = null
+        var row: SettingsActionRow? = null
         repeat(25) {
             if (row == null) {
                 looper.idleFor(Duration.ofMillis(16))
-                row = (results.requireView() as ViewGroup).descendants.filterIsInstance<NativeSettingsRow>().singleOrNull {
+                row = (results.requireView() as ViewGroup).descendants.filterIsInstance<SettingsActionRow>().singleOrNull {
                     it.isShown && it.getGlobalVisibleRect(Rect()) &&
                         it.titleView.text.toString() == activity.getString(R.string.mcp_connected_apps)
                 }
@@ -108,14 +107,14 @@ class GeneralSettingsSearchRevealTest : LegacyUiRobolectricTest() {
         editor.setText(label)
         val results = activity.supportFragmentManager.findFragmentByTag("settings_search") as SettingsSearchFragment
         val body = results.requireView() as ViewGroup
-        val firstResult = body.descendants.filterIsInstance<NativeSettingsRow>().first { it.isShown }
+        val firstResult = body.descendants.filterIsInstance<SettingsActionRow>().first { it.isShown }
         editor.onEditorAction(EditorInfo.IME_ACTION_SEARCH)
         assertFalse("Nonempty submit should dismiss the IME", keyboard.isSoftInputVisible)
         assertEquals(label, editor.text.toString())
         assertEquals(label, activity.settingsSearchQuery)
         assertTrue(toolbar.menu.findItem(R.id.search).isActionViewExpanded)
         assertSame(results, activity.supportFragmentManager.findFragmentById(R.id.generalSettingsContainer))
-        assertSame(firstResult, body.descendants.filterIsInstance<NativeSettingsRow>().first { it.isShown })
+        assertSame(firstResult, body.descendants.filterIsInstance<SettingsActionRow>().first { it.isShown })
         activity.onBackPressedDispatcher.onBackPressed()
         assertFalse(toolbar.menu.findItem(R.id.search).isActionViewExpanded)
         assertEquals("", activity.settingsSearchQuery)

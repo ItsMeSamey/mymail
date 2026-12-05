@@ -43,7 +43,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowChoreographer
-import smallthingz.ui.components.NativeSettingsRow
+import org.smallthingz.ui.SettingsActionRow
 import org.smallthingz.ui.ToolbarIconAction
 
 @Config(sdk = [35], application = ReaderTestApp::class, qualifiers = "w360dp-h640dp")
@@ -125,7 +125,7 @@ class GeneralSettingsSearchBackTest : LegacyUiRobolectricTest() {
             val query = activity.getString(R.string.settings_theme_label)
             field.setText(query)
             field.onEditorAction(EditorInfo.IME_ACTION_SEARCH)
-            fun firstResult() = body.descendants.filterIsInstance<NativeSettingsRow>().firstOrNull { it.visible() }
+            fun firstResult() = body.descendants.filterIsInstance<SettingsActionRow>().firstOrNull { it.visible() }
             await("Submitting must hide the IME and keep a visible result") {
                 !keyboard.isSoftInputVisible && field.isFocused && firstResult() != null
             }
