@@ -61,16 +61,16 @@ class NativeXmlButtonTest {
         withButton { controller, _, button ->
             button.text = "Save"
             layoutWindow(controller.get())
-            assertFalse(button.label.isLayoutRequested)
+            assertFalse(button.getChildAt(0).isLayoutRequested)
             button.text = "Save"
             button.isEnabled = true
-            assertFalse(button.label.isLayoutRequested)
+            assertFalse(button.getChildAt(0).isLayoutRequested)
             val editable = StringBuilder("Save").append(" draft")
             button.text = editable
-            assertEquals("Save draft", button.label.getText())
+            assertEquals("Save draft", button.label)
             editable.append(" now")
             button.text = editable
-            assertEquals("Save draft now", button.label.getText())
+            assertEquals("Save draft now", button.label)
         }
     }
 
@@ -87,14 +87,14 @@ class NativeXmlButtonTest {
         withButton(attrs) { _, _, button ->
             assertEquals(android.R.id.button1, button.id)
             assertEquals("Download remainder", button.text)
-            assertEquals("Download remainder", button.label.getText())
+            assertEquals("Download remainder", button.label)
             assertEquals("Download the remaining message", button.contentDescription)
             assertEquals(View.GONE, button.visibility)
             assertFalse(button.isEnabled)
             assertFalse(button.performClick())
             button.visibility = View.VISIBLE
             layout(button)
-            assertTrue(button.measuredHeight >= button.minimumTouchTargetDp * button.resources.displayMetrics.density)
+            assertTrue(button.measuredHeight >= 48 * button.resources.displayMetrics.density)
         }
     }
 
@@ -109,14 +109,14 @@ class NativeXmlButtonTest {
                 clicks++
             }
             assertInteractive(button)
-            val label = button.label
+            val label = button.getChildAt(0)
             assertTrue(button.performClick())
             assertEquals(1, clicks)
 
             button.setText(android.R.string.ok)
             button.rebindAppearance()
             button.dispatchConfigurationChanged(Configuration(button.resources.configuration))
-            assertSame(label, button.label)
+            assertSame(label, button.getChildAt(0))
             assertEquals(button.context.getText(android.R.string.ok), button.text)
             assertTrue(button.performClick())
             assertEquals(2, clicks)
@@ -244,7 +244,7 @@ class NativeXmlButtonTest {
         val visibleBounds = Rect()
         assertTrue("The real window must expose nonempty button bounds", button.getGlobalVisibleRect(visibleBounds))
         assertFalse(visibleBounds.isEmpty)
-        assertTrue("The native merged accessibility node must be present", button.mergedRowAccessibility.isNodePresent())
+        assertTrue("The native merged accessibility node must be present", button.createAccessibilityNodeInfo().isVisibleToUser)
     }
 
     private fun layoutWindow(activity: Activity) {

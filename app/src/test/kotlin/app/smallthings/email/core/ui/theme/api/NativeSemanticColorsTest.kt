@@ -23,10 +23,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import smallthingz.ui.components.NativeUiAppearance
-import smallthingz.ui.components.NativeFeedbackTone
-import smallthingz.ui.graphics.NoiseDrawable
-import smallthingz.ui.graphics.NoiseTexture
+import org.smallthingz.ui.NativeSemanticPalette
+import org.smallthingz.ui.NativeSurfaceMaterial
+import org.smallthingz.ui.NativeWindowBackdrop
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -109,8 +108,8 @@ class NativeSemanticColorsTest {
     @Test
     fun nativeThemeRolesDoNotDependOnLegacyXmlColors() {
         val empty = emptyThemeContext()
-        val expected = NativeUiAppearance.Default.resolveColorScheme(empty, false)
-        assertEquals(expected, empty.nativeColorScheme())
+        val expected = NativeSemanticPalette.resolve(empty, false)
+        assertEquals(expected.surface, empty.nativeSemanticPalette().surface)
         assertEquals(expected.surface, nativeThemeColor(empty, R.attr.colorSurface, Color.MAGENTA))
         assertEquals(expected.primary, nativeThemeColor(empty, AppCompatR.attr.colorPrimary, Color.BLUE))
         assertEquals(nativeHarmonize(Color.RED, expected.primary), nativeHarmonizeWithPrimary(empty, Color.RED))
@@ -126,29 +125,18 @@ class NativeSemanticColorsTest {
             })
             val window = ContextThemeWrapper(oppositeSystem, if (dark) AppCompatR.style.Theme_AppCompat_NoActionBar
                 else AppCompatR.style.Theme_AppCompat_Light_NoActionBar)
-            val expected = NativeUiAppearance.Default.resolveColorScheme(window, dark)
-            assertEquals(expected, window.nativeColorScheme())
-            if (dark) assertEquals("Dark pages use the AMOLED black background", Color.BLACK, window.nativeColorScheme().background)
-            assertEquals(expected.pageControls, window.nativePalette())
-            assertEquals(expected.buttonPalette, window.nativeButtonPalette())
-            assertEquals(NativeUiAppearance.Default.groupSurfaces.feedback.fillColor(expected, NativeFeedbackTone.INFO),
-                window.nativeInfoContainerColor())
+            val expected = NativeSemanticPalette.resolve(window, dark)
+            assertEquals(expected.primary, window.nativeSemanticPalette().primary)
+            if (dark) assertEquals(Color.BLACK, window.nativeReaderPalette().background)
+            assertEquals(expected.surfaceContainerHigh, window.nativeInfoContainerColor())
             assertEquals(expected.onSecondary, window.nativeOnSecondaryColor())
             assertEquals(expected.error, window.nativeErrorColor())
-            assertEquals(expected, window.reverbUiEnvironment().colors)
         }
     }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun pagesWindowsAndImmediateToolbarsDrawTheSharedGrainInBothThemes() {
-        NoiseTexture.prepare()
-        val deadline = System.nanoTime() + 5_000_000_000L
-        while (NoiseTexture.shader(NoiseDrawable.SEED_BACKGROUND) == null) {
-            check(System.nanoTime() < deadline) { "Background grain did not become ready" }
-            Thread.sleep(10)
-        }
-
+    fun pageBackdropCarriesWindowGrainInBothThemes() {
         fun pixels(drawable: Drawable): List<Int> {
             val tile = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
             try {
@@ -162,32 +150,21 @@ class NativeSemanticColorsTest {
             }
         }
 
-        val toolbar = android.view.View(context)
-        val toolbarPaint = ImmediateToolbarBackdrop(toolbar)
-        var retainedToolbar: Drawable? = null
         for (dark in listOf(false, true)) {
             val style = if (dark) AppCompatR.style.Theme_AppCompat else AppCompatR.style.Theme_AppCompat_Light
-            val ui = ContextThemeWrapper(context, style).reverbUiEnvironment()
-            assertEquals(dark, ui.darkTheme)
-            val backdrops = ui.appearance.backdrops
-            val shared = NativeUiAppearance.Default.backdrops
-            val page = pixels(backdrops.pageBackground(ui.colors))
-            val window = pixels(backdrops.windowBackground(ui.colors))
-            assertEquals(pixels(shared.pageBackground(ui.colors)), page)
-            assertEquals(pixels(shared.windowBackground(ui.colors)), window)
+            val window = ContextThemeWrapper(context, style)
+            val actual = window.nativePageBackground()
+            val reference = NativeWindowBackdrop(NativeSurfaceMaterial.pageColor(window, dark), dark)
+            val deadline = System.nanoTime() + 5_000_000_000L
+            var page = pixels(actual)
+            var expected = pixels(reference)
+            while (page != expected && System.nanoTime() < deadline) {
+                Thread.sleep(10)
+                page = pixels(actual)
+                expected = pixels(reference)
+            }
+            assertEquals(expected, page)
             assertTrue(page.toSet().size > 1)
-            assertTrue(window.toSet().size > 1)
-            toolbarPaint.bind(ui)
-            val seen = requireNotNull(toolbar.background)
-            retainedToolbar?.let { org.junit.Assert.assertSame(it, seen) }
-            retainedToolbar = seen
-            val reference = android.view.View(context)
-            smallthingz.ui.components.NativeToolbarBackground(reference, ui.appearance.toolbars, ui.colors)
-            val actual = pixels(seen)
-            assertEquals(pixels(requireNotNull(reference.background)), actual)
-            assertTrue(actual.toSet().size > 1)
-            toolbarPaint.bind(ui)
-            org.junit.Assert.assertSame(seen, toolbar.background)
         }
     }
 

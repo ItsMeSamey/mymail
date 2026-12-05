@@ -48,7 +48,6 @@ import org.robolectric.annotation.LooperMode
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.shadows.ShadowChoreographer
 import org.smallthingz.ui.MaterialActionButton
-import smallthingz.ui.interaction.view.readCachedAnimatorDurationScale
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -79,7 +78,6 @@ class NativeNoticeTest {
         numericScale = Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
         assertTrue(Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f))
         assertFalse(ValueAnimator.areAnimatorsEnabled())
-        assertEquals(0f, readCachedAnimatorDurationScale(app), 0f)
         controller = Robolectric.buildActivity(Activity::class.java)
         // Finish the empty window's traversal/focus queue before freezing the motion clock.
         val bootstrapPaused = ShadowChoreographer.isPaused()

@@ -1,8 +1,5 @@
 package app.smallthings.email.core.ui.theme.api
 
-import smallthingz.ui.components.NativeToolbarStyle
-import smallthingz.ui.graphics.NoiseDrawable
-import android.view.View
 import android.content.Context
 import smallthingz.ui.components.NativeColorScheme
 import smallthingz.ui.components.NativeUiAppearance
@@ -40,27 +37,4 @@ fun Context.reverbUiEnvironment(): ReverbUiEnvironment {
         fontResolver = createFontFamilyResolver(this),
         darkTheme = darkTheme,
     )
-}
-
-
-/** Toolbar owners that assign title ink synchronously must publish the matching fill in the same frame. */
-class ImmediateToolbarBackdrop(private val view: View) {
-    private var drawable: NoiseDrawable? = null
-    private var colors: NativeColorScheme? = null
-    private var style: NativeToolbarStyle? = null
-
-    fun bind(ui: ReverbUiEnvironment) {
-        val toolbar = ui.appearance.toolbars
-        if (colors == ui.colors && style == toolbar) return
-        // Use the palette's background-grain intensity with the toolbar's own seed.
-        val recipe = ui.appearance.backdrops.copy(windowGrainSeed = toolbar.grainSeed)
-        val paint = drawable ?: recipe.windowBackground(ui.colors).also {
-            drawable = it
-            view.background = it
-        }
-        recipe.bindWindowBackground(paint, ui.colors)
-        paint.setBackgroundColor(toolbar.backgroundColor(ui.colors))
-        colors = ui.colors
-        style = toolbar
-    }
 }

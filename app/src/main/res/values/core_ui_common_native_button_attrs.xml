@@ -8,7 +8,6 @@
         <attr name="android:enabled" />
         <attr name="android:contentDescription" />
         <attr name="android:text" />
-        <attr name="android:maxLines" />
         <attr name="android:drawableStart" />
         <attr name="android:drawableLeft" />
     </declare-styleable>

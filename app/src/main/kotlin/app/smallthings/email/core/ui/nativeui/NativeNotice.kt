@@ -29,20 +29,16 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.findViewTreeLifecycleOwner
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
+import android.graphics.Outline
+import android.view.ViewOutlineProvider
+import org.smallthingz.ui.NativeWindowBackdrop
 import java.util.WeakHashMap
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
-import smallthingz.ui.components.NativeFeedbackTone
-import smallthingz.ui.components.NativeInputGate
 import org.smallthingz.ui.MaterialActionButton
-import smallthingz.ui.components.NativeSurface
-import smallthingz.ui.components.NativeSurfaceStyle
-import smallthingz.ui.components.NativeText
-import smallthingz.ui.components.NativeTextStyle
-import smallthingz.ui.interaction.view.isNativeClickActivationKey
-import smallthingz.ui.text.NativeTypographyRole
 
 /**
  * One transient native message, independent of the state holder which requested it.
@@ -323,11 +319,19 @@ class NativeNoticeHost internal constructor(
     private var pause: ((Int, Boolean) -> Unit)?,
     private var swipe: (() -> Unit)?,
     private var detached: (() -> Unit)?,
-) : FrameLayout(context), NativeInputGate {
-    private var environment = context.reverbUiEnvironment()
-    private val feedback = environment.appearance.groupSurfaces.feedback
-    private val surface = NativeSurface(context, surfaceStyle())
-    private val label = NativeText(context, environment.colors.pageControls, textStyle()).apply {
+) : FrameLayout(context) {
+    private var dark = context.nativeThemeIsDark()
+    private val backdrop = NativeWindowBackdrop.foreground(context.nativeSemanticPalette(dark).surfaceContainer, dark)
+    private val surface = FrameLayout(context).apply {
+        background = backdrop
+        clipToOutline = true
+        outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                outline.setRoundRect(0, 0, view.width, view.height, dp(18f).toFloat())
+            }
+        }
+    }
+    private val label = MailParagraph(context, MailParagraphRole.BODY_MEDIUM, context.nativeSemanticPalette(dark).onSurface).apply {
         this.text = text
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
     }
@@ -340,7 +344,7 @@ class NativeNoticeHost internal constructor(
 
         override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
             val handled = super.onKeyDown(keyCode, event)
-            if (handled && isFocused && isNativeClickActivationKey(keyCode) && heldKeys.add(keyCode)) {
+            if (handled && isFocused && keyCode in activationKeys && heldKeys.add(keyCode)) {
                 pause?.invoke(HELD_KEY, true)
             }
             return handled
@@ -395,8 +399,8 @@ class NativeNoticeHost internal constructor(
     private var exitFinished: (() -> Unit)? = null
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
-    override val acceptsNativeInput: Boolean get() = !retired && admitted?.invoke() == true
-    val outerInsetPx: Int get() = dp(feedback.contentStartDp)
+    val acceptsNativeInput: Boolean get() = !retired && admitted?.invoke() == true
+    val outerInsetPx: Int get() = dp(16f)
 
     init {
         filterTouchesWhenObscured = true
@@ -411,38 +415,25 @@ class NativeNoticeHost internal constructor(
     internal fun bindAction(label: CharSequence?) {
         actionLabel = label?.toString()
         action.visibility = if (label.isNullOrEmpty()) GONE else VISIBLE
-        action.bind(actionLabel.orEmpty(), !label.isNullOrEmpty(), environment.darkTheme)
+        action.bind(actionLabel.orEmpty(), !label.isNullOrEmpty(), dark)
         requestLayout()
     }
 
-    private fun textStyle(): NativeTextStyle {
-        val style = environment.appearance.typography[NativeTypographyRole.BODY_MEDIUM]
-        return NativeTextStyle(sizeSp = style.fontSize.value, lineHeightSp = style.lineHeight.value,
-            weight = style.fontWeight?.weight ?: 400)
-    }
-
-    private fun surfaceStyle() = NativeSurfaceStyle(
-        fillColor = feedback.fillColor(environment.colors, NativeFeedbackTone.INFO),
-        cornerRadiusDp = feedback.cornerRadiusDp,
-        elevationDp = feedback.tonalElevationDp,
-        noise = true,
-    )
-
     private fun bindAppearance() {
-        surface.applyStyle(surfaceStyle())
-        label.applyStyle(textStyle())
-        label.applyPalette(environment.colors.pageControls)
-        label.setTextColor(feedback.inkColor(environment.colors, NativeFeedbackTone.INFO))
-        action.bind(actionLabel.orEmpty(), actionLabel != null, environment.darkTheme)
-        row.setPaddingRelative(dp(feedback.contentStartDp), dp(feedback.contentVerticalInsetDp),
-            dp(feedback.contentEndDp), dp(feedback.contentVerticalInsetDp))
-        row.gap = dp(feedback.actionGapDp)
+        val colors = context.nativeSemanticPalette(dark)
+        backdrop.bind(colors.surfaceContainer, dark)
+        surface.elevation = dp(2f).toFloat()
+        surface.invalidateOutline()
+        label.setTextColor(colors.onSurface)
+        action.bind(actionLabel.orEmpty(), actionLabel != null, dark)
+        row.setPaddingRelative(dp(16f), dp(8f), dp(8f), dp(8f))
+        row.gap = dp(8f)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         if (retired) return
-        environment = context.reverbUiEnvironment()
+        dark = context.nativeThemeIsDark()
         bindAppearance()
     }
 
@@ -649,6 +640,8 @@ class NativeNoticeHost internal constructor(
 
     private fun dp(value: Float) = (value * resources.displayMetrics.density).roundToInt()
     private companion object {
+        val activationKeys = setOf(KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
+            KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_DPAD_CENTER)
         const val TOUCH = 1
         const val ACCESSIBILITY = 2
         const val WINDOW = 4
@@ -658,7 +651,7 @@ class NativeNoticeHost internal constructor(
 }
 
 /** Stack the action when a long label or large font would squeeze the message. */
-private class NoticeRow(context: Context, private val label: View, private val action: View) : ViewGroup(context) {
+private class NoticeRow(context: Context, private val label: MailParagraph, private val action: View) : ViewGroup(context) {
     var gap = 0
     private var stacked = false
 
@@ -672,7 +665,7 @@ private class NoticeRow(context: Context, private val label: View, private val a
         action.measure(MeasureSpec.makeMeasureSpec(usable, MeasureSpec.AT_MOST), unbounded)
         val actionWidth = if (actionVisible) action.measuredWidth + gap else 0
         label.measure(MeasureSpec.makeMeasureSpec((usable - actionWidth).coerceAtLeast(0), MeasureSpec.EXACTLY), unbounded)
-        stacked = actionVisible && (action.measuredWidth > usable / 2 || (label as NativeText).lineCount > 2)
+        stacked = actionVisible && (action.measuredWidth > usable / 2 || label.lineCount > 2)
         if (stacked) label.measure(MeasureSpec.makeMeasureSpec(usable, MeasureSpec.EXACTLY), unbounded)
         val height = if (stacked) label.measuredHeight + action.measuredHeight
             else max(label.measuredHeight, if (actionVisible) action.measuredHeight else 0)

@@ -1,12 +1,10 @@
 package app.smallthings.email.core.ui.nativeui
 
 import kotlin.math.roundToInt
-import smallthingz.ui.components.NativeUiAppearance
 import app.smallthings.email.android.R as ThemeColorsR
 import org.smallthingz.ui.NativeSemanticPalette
 import org.smallthingz.ui.NativeTextInk
-import smallthingz.ui.controls.ControlStyle
-import app.smallthings.email.core.ui.theme.api.nativeColorScheme
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import app.smallthings.email.core.ui.theme.api.nativeSemanticThemeColor
 import android.content.Context
 import android.content.ContextWrapper
@@ -34,8 +32,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import app.smallthings.email.core.ui.theme.api.nativePalette
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -395,21 +392,18 @@ class NativeXmlTextViewTest {
         }
         view.text = rich
         view.bindNativeTextRole(NativeTextInk.MUTED)
-        assertEquals(context.nativeColorScheme().pageControls.muted, view.currentTextColor)
+        assertEquals(context.nativeSemanticPalette().onSurfaceVariant, view.currentTextColor)
         view.isEnabled = false
-        val states = ControlStyle(context, context.nativePalette()).foregroundStates(
-            context.nativePalette().muted, context.nativePalette().muted,
-        )
-        assertEquals(states.getColorForState(view.drawableState, states.defaultColor), view.currentTextColor)
+        assertEquals(context.nativeSemanticPalette().pageDisabledContent, view.currentTextColor)
         view.isEnabled = true
         context.setTheme(androidx.appcompat.R.style.Theme_AppCompat_NoActionBar)
         view.dispatchConfigurationChanged(Configuration(context.resources.configuration))
-        assertEquals(context.nativeColorScheme().onSurfaceVariant, view.currentTextColor)
+        assertEquals(context.nativeSemanticPalette().onSurfaceVariant, view.currentTextColor)
         view.setTextColor(Color.MAGENTA)
         view.dispatchConfigurationChanged(Configuration(context.resources.configuration))
         assertEquals(Color.MAGENTA, view.currentTextColor)
         view.bindNativeTextRole(NativeTextInk.ACCENT)
-        assertEquals(context.nativeColorScheme().primary, view.currentTextColor)
+        assertEquals(context.nativeSemanticPalette().primary, view.currentTextColor)
         assertSame(span, (view.text as Spanned).getSpans(0, view.text.length, StyleSpan::class.java).single())
     }
 
@@ -437,24 +431,24 @@ class NativeXmlTextViewTest {
             individual.setExplicitLinkTextColor(link)
         }
 
-        val lightPalette = themed.reverbUiEnvironment().colors.pageControls
-        val lightOverlayAccent = overlay.reverbUiEnvironment().colors.pageControls.accent
+        val lightPalette = themed.nativeSemanticPalette()
+        val lightOverlayAccent = overlay.nativeSemanticPalette().primary
         for (dark in listOf(false, true)) {
             themed.setTheme(if (dark) ThemeColorsR.style.Theme2_Main_Dark else ThemeColorsR.style.Theme2_Main_Light)
-            val window = themed.reverbUiEnvironment()
-            assertEquals(dark, window.darkTheme)
-            assertFalse(overlay.reverbUiEnvironment().darkTheme)
+            val window = themed.nativeSemanticPalette()
+            assertEquals(dark, themed.nativeThemeIsDark())
+            assertFalse(overlay.nativeThemeIsDark())
             for ((actual, individual) in labels) {
                 actual.isEnabled = true
                 individual.isEnabled = true
             }
             NativeXmlTextView.bindNativeTextRoles(owner, entries)
-            assertEquals(window.colors.pageControls.content, content.currentTextColor)
-            assertEquals(window.colors.pageControls.muted, muted.currentTextColor)
+            assertEquals(window.onSurface, content.currentTextColor)
+            assertEquals(window.onSurfaceVariant, muted.currentTextColor)
             assertEquals(lightOverlayAccent, overlayAccent.currentTextColor)
             if (dark) {
-                assertNotEquals(lightPalette.content, content.currentTextColor)
-                assertNotEquals(lightPalette.muted, muted.currentTextColor)
+                assertNotEquals(lightPalette.onSurface, content.currentTextColor)
+                assertNotEquals(lightPalette.onSurfaceVariant, muted.currentTextColor)
             }
             for ((i, pair) in labels.withIndex()) {
                 val (actual, individual) = pair
@@ -478,9 +472,9 @@ class NativeXmlTextViewTest {
             .addAttribute(android.R.attr.textColor, "?android:attr/colorBackground")
             .build()
         val view = NativeXmlTextView(context, attrs)
-        assertEquals(context.nativeColorScheme().background, view.currentTextColor)
+        assertEquals(context.nativeSemanticPalette().background, view.currentTextColor)
         assertEquals(
-            context.nativeColorScheme().secondary,
+            context.nativeSemanticPalette().secondary,
             nativeSemanticThemeColor(context, app.smallthings.email.android.R.attr.colorSecondary),
         )
         assertNull(nativeSemanticThemeColor(context, android.R.attr.textColor))
@@ -532,7 +526,7 @@ class NativeXmlTextViewTest {
                 assertEquals(framework.getColorForState(disabled, 0), selector.textColors.getColorForState(disabled, 0))
             }
             assertEquals("Same-context labels reuse the first palette", afterFirst, paletteReads)
-            assertEquals(lightTheme.nativeColorScheme().background, label(lightTheme).currentTextColor)
+            assertEquals(lightTheme.nativeSemanticPalette().background, label(lightTheme).currentTextColor)
             assertEquals("The child theme cannot replace the current palette", afterFirst, paletteReads)
         }
 
@@ -541,7 +535,7 @@ class NativeXmlTextViewTest {
         assertTrue("A separate construction reads its own current scheme", paletteReads > beforeFreshLabel)
         darkTheme.setTheme(ThemeColorsR.style.Theme2_Main_Light)
         NativeXmlTextColors.duringInflation(window) {
-            assertEquals(lightTheme.nativeColorScheme().background, label(window).currentTextColor)
+            assertEquals(lightTheme.nativeSemanticPalette().background, label(window).currentTextColor)
         }
     }
 
@@ -555,7 +549,7 @@ class NativeXmlTextViewTest {
         val darkWindow = countPaletteReads(darkTheme, android.R.color.system_primary_dark) { darkReads++ }
         val lightWindow = countPaletteReads(lightTheme, android.R.color.system_primary_light) { lightReads++ }
         val layout = ThemeColorsR.layout.recipient_names
-        val expectedTextColor = darkTheme.nativeColorScheme().secondary
+        val expectedTextColor = darkTheme.nativeSemanticPalette().secondary
         val expectedFailure = IllegalStateException("Synthetic inner inflation failure")
         fun inflater(window: Context, beforeLabel: (Int) -> Unit): LayoutInflater {
             return LayoutInflater.from(window).cloneInContext(window).apply {
@@ -645,19 +639,19 @@ class NativeXmlTextViewTest {
         val links = mutableListOf<Int>()
         for (dark in listOf(false, true)) {
             themed.setTheme(if (dark) ThemeColorsR.style.Theme2_Main_Dark else ThemeColorsR.style.Theme2_Main_Light)
-            val window = windowContext.reverbUiEnvironment()
+            val window = windowContext.nativeSemanticPalette()
             val hints = if (dark) ThemeColorsR.color.email_dark_hint_foreground else ThemeColorsR.color.email_hint_foreground
             opens.clear()
             NativeXmlTextView.bindNativeTextRoles(owner, roles)
             assertEquals("One hint selector open per grouped bind", 1, opens[hints])
             assertEquals("One link selector open per grouped bind", 1, opens[ThemeColorsR.color.email_native_text_link])
-            val ink = window.colors.onSurface
+            val ink = window.onSurface
             fun alpha(fraction: Float) = (ink and 0x00ffffff) or ((Color.alpha(ink) * fraction).roundToInt() shl 24)
             for (label in labels) {
                 assertEquals(alpha(if (dark) .6f else .38f), label.hintTextColors.getColorForState(intArrayOf(-android.R.attr.state_enabled), 0))
                 assertEquals(alpha(if (dark) .87f else .6f), label.hintTextColors.getColorForState(
                     intArrayOf(android.R.attr.state_enabled, android.R.attr.state_pressed), 0))
-                assertEquals(window.colors.primary, label.linkTextColors.defaultColor)
+                assertEquals(window.primary, label.linkTextColors.defaultColor)
             }
             links += labels.first().linkTextColors.defaultColor
         }
@@ -686,7 +680,7 @@ class NativeXmlTextViewTest {
     @Test
     fun compiledSelectorStatesAndAlphaMatchFallbackForZeroIds() {
         val context = context()
-        val scheme = context.nativeColorScheme()
+        val scheme = context.nativeSemanticPalette()
         val enabled = android.R.attr.state_enabled
         val pressed = android.R.attr.state_pressed
         val checked = android.R.attr.state_checked
@@ -744,7 +738,7 @@ class NativeXmlTextViewTest {
         val colors = checkNotNull(NativeXmlTextColors(context).projectOwnedSelector(
             OwnedTextSelector.SECONDARY_LIGHT, parser,
         ))
-        val scheme = context.nativeColorScheme()
+        val scheme = context.nativeSemanticPalette()
         assertEquals(scheme.onSurfaceVariant, colors.defaultColor)
         val disabled = colors.getColorForState(intArrayOf(-android.R.attr.state_enabled), colors.defaultColor)
         assertEquals(scheme.onSurface and 0x00ffffff, disabled and 0x00ffffff)
@@ -763,7 +757,7 @@ class NativeXmlTextViewTest {
             .addAttribute(android.R.attr.textIsSelectable, "true")
             .build()
         val view = NativeXmlTextView(context, attrs)
-        val color = context.nativeColorScheme().background
+        val color = context.nativeSemanticPalette().background
         assertEquals(color, view.hintTextColors.defaultColor)
         assertEquals(color, view.linkTextColors.defaultColor)
         assertEquals(color, view.highlightColor)
@@ -800,7 +794,7 @@ class NativeXmlTextViewTest {
         // The framework's default small text appearance uses the theme's secondary selector.
         assertEquals(themed.getColorStateList(ThemeColorsR.color.email_default_color_secondary_text).defaultColor,
             TextView(themed).textColors.defaultColor)
-        val light = themed.nativeColorScheme()
+        val light = themed.nativeSemanticPalette()
         assertEquals(light.onSurfaceVariant, view.textColors.defaultColor)
         assertEquals(light.onSurface, primary.textColors.defaultColor)
         assertEquals(light.primary, view.linkTextColors.defaultColor)
@@ -808,7 +802,7 @@ class NativeXmlTextViewTest {
         themed.setTheme(ThemeColorsR.style.Theme2_Main_Dark)
         view.dispatchConfigurationChanged(Configuration(themed.resources.configuration))
         primary.dispatchConfigurationChanged(Configuration(themed.resources.configuration))
-        val dark = themed.nativeColorScheme()
+        val dark = themed.nativeSemanticPalette()
         assertEquals(dark.onSurfaceVariant, view.textColors.defaultColor)
         assertEquals(dark.onSurface, primary.textColors.defaultColor)
         assertEquals(dark.primary, view.linkTextColors.defaultColor)
@@ -821,10 +815,10 @@ class NativeXmlTextViewTest {
             .addAttribute(android.R.attr.textColor, "?android:attr/textColorPrimaryInverse")
             .build()
         val view = NativeXmlTextView(themed, attrs)
-        assertEquals(NativeUiAppearance.Default.resolveColorScheme(themed, true).onSurface, view.textColors.defaultColor)
+        assertEquals(NativeSemanticPalette.resolve(themed, true).onSurface, view.textColors.defaultColor)
         themed.setTheme(ThemeColorsR.style.Theme2_Main_Dark)
         view.dispatchConfigurationChanged(Configuration(themed.resources.configuration))
-        assertEquals(NativeUiAppearance.Default.resolveColorScheme(themed, false).onSurface, view.textColors.defaultColor)
+        assertEquals(NativeSemanticPalette.resolve(themed, false).onSurface, view.textColors.defaultColor)
     }
 
     @Test

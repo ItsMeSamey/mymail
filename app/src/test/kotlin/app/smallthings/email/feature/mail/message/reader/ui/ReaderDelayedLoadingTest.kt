@@ -5580,7 +5580,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         assertFalse(download.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null))
         callbacks.onMessageViewInfoLoadFinished(decodedBody())
         assertFalse(download.isShown)
-        assertFalse(download.mergedRowAccessibility.isNodePresent())
+        assertFalse(download.createAccessibilityNodeInfo().isVisibleToUser)
         top.setOnDownloadButtonClickListener { earlyClicks++ }
         callbacks.onMessageViewInfoLoadFinished(decodedBody(incomplete = true))
         assertSame(download, top.findViewById<View>(R.id.download_remainder))
@@ -5693,7 +5693,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         assertTrue("Enabled action must be keyboard-focusable", button.isEnabled && button.isFocusable)
         assertTrue("Leave touch mode and focus the actual action", button.requestFocusFromTouch())
         assertSame(button, host.window.decorView.findFocus())
-        if (!button.mergedRowAccessibility.isNodePresent()) {
+        if (!button.createAccessibilityNodeInfo().isVisibleToUser) {
             val frame = Rect().also(button::getWindowVisibleDisplayFrame)
             val chain = generateSequence<View>(button) { it.parent as? View }.joinToString("\n") { view ->
                 val visibleRect = Rect()
