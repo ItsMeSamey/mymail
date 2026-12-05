@@ -152,3 +152,19 @@ fn multipart_encrypted_does_not_expose_even_a_displayable_child() {
     expect(&multipart("encrypted", "enc", params, &[version, HTML]), None, None);
     expect(&multipart("encrypted", "enc", params, &[PLAIN, HTML]), None, None);
 }
+
+#[test]
+fn competing_html_uses_bounded_visible_content_in_either_order() {
+    let over_limit = format!("x<div hidden>{}", "<span>".repeat(128));
+    for (markup, readable) in [
+        ("<span hidden>not displayed</span><img alt='&nbsp;'>", false),
+        ("<span hidden>not displayed</span><img alt='Itinerary'>", true),
+        (over_limit.as_str(), false),
+    ] {
+        let rich = format!("Content-Type: text/html\r\n\r\n{markup}");
+        for pair in [[PLAIN, rich.as_str()], [rich.as_str(), PLAIN]] {
+            expect(&multipart("alternative", "alt", "", &pair),
+                (!readable).then_some("Plain"), readable.then_some(markup));
+        }
+    }
+}

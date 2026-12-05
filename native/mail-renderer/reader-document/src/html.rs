@@ -18,11 +18,35 @@ const MAX_HREF_BYTES: usize = 64 * 1024;
 const LIMIT: &str = "Message exceeds readable view limits";
 
 pub(super) fn project(input: &str) -> Result<ReaderDocument, &'static str> {
+    parse(input, None)
+}
+
+// Keep processing through EOF for depth/hidden state. In the common bounded
+// case only visible text/list markers matter; links have no rejecting budget.
+pub(super) fn check(input: &str) -> Result<(), &'static str> {
+    parse(input, bounded_output(input).then_some(false)).map(drop)
+}
+
+fn bounded_output(input: &str) -> bool {
+    let n = input.len();
+    if n > MAX_BYTES / 4 { return false; }
+    // Decoded text (including img alt) uses at most 4 bytes per input byte:
+    // a character reference consumes >=2 bytes and emits <=2 Unicode scalars.
+    // A tag can add two structural gaps (<=4 bytes) and a signed list marker
+    // with period and space (<=13). Each tag consumes a distinct literal '<'.
+    // Each tag can start one styled run of its own and one in the text after
+    // it: between tags the style is fixed and inter-word spaces coalesce.
+    if n <= (MAX_SPANS - 1) / 2 && n <= MAX_BYTES / 21 { return true; }
+    let tags = input.as_bytes().iter().filter(|&&b| b == b'<').count();
+    2 * tags + 1 <= MAX_SPANS && 4 * n + 17 * tags <= MAX_BYTES
+}
+
+fn parse(input: &str, witness: Option<bool>) -> Result<ReaderDocument, &'static str> {
     if input.len() > MAX_BYTES {
         return Err(LIMIT);
     }
     let parser = Tokenizer::new(
-        Sink(RefCell::new(Projection::default())),
+        Sink(RefCell::new(Projection { witness, ..Projection::default() })),
         Default::default(),
     );
     let queue = BufferQueue::default();
@@ -45,7 +69,7 @@ pub(super) fn project(input: &str) -> Result<ReaderDocument, &'static str> {
     result.finish_link();
     if result.over_limit {
         Err(LIMIT)
-    } else if result.out.text.trim().is_empty() {
+    } else if !result.witness.unwrap_or_else(|| !result.out.text.trim().is_empty()) {
         Err("No readable message body")
     } else {
         Ok(result.out)
@@ -92,6 +116,7 @@ struct Projection {
     link: Option<OpenLink>,
     href_bytes: usize,
     over_limit: bool,
+    witness: Option<bool>,
 }
 
 fn html_space(b: u8) -> bool {
@@ -286,6 +311,12 @@ impl Projection {
         if fmt.hidden || self.over_limit {
             return;
         }
+        if let Some(visible) = &mut self.witness {
+            // Normalizing layout whitespace preserves every non-whitespace
+            // scalar. Hidden text never reaches this point.
+            *visible = *visible || !text.trim().is_empty();
+            return;
+        }
         if fmt.pre {
             self.flush(fmt.style);
             self.run(text, fmt.style);
@@ -378,7 +409,7 @@ impl Projection {
             }
         }
         let mut end = boundary(name);
-        if !fmt.hidden && name == "a" {
+        if !fmt.hidden && name == "a" && self.witness.is_none() {
             // HTML anchors cannot nest. A visible new anchor ends an open link,
             // including when the new anchor has no supported destination.
             self.finish_link();
@@ -429,12 +460,12 @@ impl Projection {
                             ordinal = Some(n);
                         }
                     }
-                    self.flush(fmt.style);
+                    // List markers are visible even when the item itself is empty.
                     if let Some(n) = ordinal {
-                        self.run(&n.to_string(), fmt.style);
-                        self.run(".", fmt.style);
+                        self.text(&n.to_string(), fmt);
+                        self.text(".", fmt);
                     } else {
-                        self.run("•", fmt.style);
+                        self.text("•", fmt);
                     }
                     self.gap(Gap::Space);
                 }

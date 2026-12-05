@@ -1,6 +1,9 @@
 //! Inert, theme-independent body text for native desktop text controls.
 mod html;
 
+#[cfg(test)]
+mod visibility_tests;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(transparent)]
 pub struct InlineStyle(u8);
@@ -49,6 +52,9 @@ pub struct ReaderDocument {
 }
 impl ReaderDocument {
     pub fn from_html(input: &str) -> Result<Self, &'static str> { html::project(input) }
+    /// Check renderability without materializing common bounded bodies. Inputs
+    /// near an output limit use the exact projection and return the same errors.
+    pub fn check_html(input: &str) -> Result<(), &'static str> { html::check(input) }
     pub fn from_plain(input: &str) -> Self { Self::from_plain_owned(input.to_owned()) }
 
     /// Find the link at a native control's converted UTF-8 byte offset.

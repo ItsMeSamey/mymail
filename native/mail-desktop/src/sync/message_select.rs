@@ -68,7 +68,7 @@ pub(super) fn select(fields: &Fields, data: &[u8]) -> Option<Body> {
                     // plain alternative for image-only, hidden, or over-limit HTML.
                     // Use the actual reader's bounded, inert projector during sync,
                     // and only when there is another body we could select.
-                    if competing && mail_reader_document::ReaderDocument::from_html(s).is_err() { continue; }
+                    if competing && mail_reader_document::ReaderDocument::check_html(s).is_err() { continue; }
                 }
                 return Some(body);
             }
