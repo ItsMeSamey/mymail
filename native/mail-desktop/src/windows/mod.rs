@@ -1,8 +1,11 @@
 mod api;
 mod body;
+mod drafts;
 mod feed;
 mod fonts;
+mod job;
 mod locale;
+mod participants;
 mod prefs;
 mod rail;
 mod reader;
@@ -10,6 +13,8 @@ mod rows;
 mod service;
 mod source;
 mod splitters;
+mod storage;
+mod surface;
 mod theme;
 #[cfg(test)]
 mod ui_tests;
@@ -23,20 +28,25 @@ use std::{
     ptr,
 };
 use theme::Theme;
-use view::View;
+use view::{Modal, View};
 struct Slot {
     view: RefCell<Option<View>>,
     palette: Cell<Theme>,
+    surfaces: RefCell<surface::Surfaces>,
     rows: std::rc::Rc<RefCell<rows::Rows>>,
     rtl: Cell<bool>,
+    detail_key: Cell<Option<crate::reader_load::ReadRequest>>,
 }
 impl Slot {
     fn new() -> Self {
+        let theme = Theme::read();
         Self {
             view: RefCell::new(None),
-            palette: Cell::new(Theme::read()),
+            palette: Cell::new(theme),
+            surfaces: RefCell::new(surface::Surfaces::new(&theme)),
             rows: Default::default(),
             rtl: Cell::new(prefs::rtl()),
+            detail_key: Cell::new(None),
         }
     }
 }
@@ -46,13 +56,15 @@ extern "system" {
 }
 #[link(name = "user32")]
 extern "system" {
-    fn FillRect(dc: isize, rect: *const Rect, brush: isize) -> i32;
+    fn GetDlgCtrlID(window: Hwnd) -> i32;
 }
 pub(crate) use service::wake;
 
 #[link(name = "user32")]
 extern "system" {
     fn LoadIconW(instance: isize, id: *const u16) -> isize;
+    fn LoadAcceleratorsW(instance: isize, id: *const u16) -> isize;
+    fn TranslateAcceleratorW(window: Hwnd, table: isize, msg: *const Msg) -> i32;
 }
 
 pub fn background(profile: &Path) -> Result<(), String> {
@@ -64,6 +76,10 @@ pub fn run(app: App) -> Result<(), String> {
         SetProcessDpiAwarenessContext(-4);
         let class = wide("SmallThingz.Mail.Window");
         let instance = GetModuleHandleW(ptr::null());
+        let shortcuts = LoadAcceleratorsW(instance, 2 as *const u16);
+        if shortcuts == 0 {
+            return Err(last_error("Load Mail keyboard shortcuts"));
+        }
         let wc = WndClass {
             style: 3,
             wnd_proc: Some(window_proc),
@@ -112,6 +128,12 @@ pub fn run(app: App) -> Result<(), String> {
                             -1 => break Err(last_error("Read window messages")),
                             0 => break Ok(()),
                             _ => {}
+                        }
+                        if reader::dispatch_input(&slot, window, &msg) {
+                            continue;
+                        }
+                        if TranslateAcceleratorW(window, shortcuts, &msg) != 0 {
+                            continue;
                         }
                         if msg.message == WM_KEYDOWN && msg.w_param == 0x1b {
                             if let Some(v) = slot.view.borrow_mut().as_mut() {
@@ -162,59 +184,88 @@ unsafe extern "system" fn window_proc(w: Hwnd, m: u32, wp: usize, lp: isize) -> 
         _ => {}
     }
     if let Some(slot) = (GetWindowLongPtrW(w, GWLP_USERDATA) as *const Slot).as_ref() {
+        if m == 0x4e && reader::dispatch_notify(slot, w, lp) { // WM_NOTIFY
+            return 0;
+        }
         // Native children paint synchronously while the view is laying them out.
         // Painting must never require a second borrow of the model.
         if Theme::is_change_message(m) {
-            slot.palette.set(Theme::read());
+            let next = Theme::read();
+            if let Ok(mut surfaces) = slot.surfaces.try_borrow_mut() {
+                surfaces.retheme(&next);
+                slot.palette.set(next);
+            }
             slot.rtl.set(prefs::rtl());
         }
         let theme = slot.palette.get();
-        match m {
-            0x2b if rail::draw_item(lp, view::RAIL, Some(&theme)) => return 1,
-            0x2b if slot
-                .rows
-                .try_borrow()
-                .is_ok_and(|rows| rows.draw_item(lp, view::FEED, &theme, slot.rtl.get())) =>
-            {
-                return 1
+        // Native edit/form controls and authored document content retain their
+        // own background. Grain is restricted to Mail-owned chrome.
+        if matches!(m, 0x2b | WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX | WM_CTLCOLORSTATIC | 0x14) {
+            if let Ok(surfaces) = slot.surfaces.try_borrow() {
+                match m {
+                    0x2b if participants::activation::draw_item(lp, view::SENDER, &theme, &surfaces, slot.rtl.get()) => return 1,
+                    0x2b if rail::draw_item(lp, view::RAIL, &theme, &surfaces) => return 1,
+                    0x2b if slot.rows.try_borrow().is_ok_and(|rows|
+                        rows.draw_item(lp, view::FEED, &theme, slot.rtl.get(), &surfaces)) => return 1,
+                    WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX | WM_CTLCOLORSTATIC => {
+                        let dc = wp as isize;
+                        SetTextColor(dc, theme.text);
+                        SetBkColor(dc, theme.background);
+                        if m != WM_CTLCOLOREDIT && view::grain_chrome(GetDlgCtrlID(lp)) {
+                            SetBkMode(dc, 1); // TRANSPARENT glyph backgrounds
+                            return surfaces.brush(dc, surface::Role::Base);
+                        }
+                        SetDCBrushColor(dc, theme.background);
+                        return GetStockObject(18);
+                    }
+                    0x14 => {
+                        let mut r = Rect::default();
+                        GetClientRect(w, &mut r);
+                        surfaces.fill(wp as isize, &r, surface::Role::Base);
+                        return 1;
+                    }
+                    _ => {}
+                }
             }
-            WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX | WM_CTLCOLORSTATIC => {
-                SetTextColor(wp as isize, theme.text);
-                SetBkColor(wp as isize, theme.background);
-                SetDCBrushColor(wp as isize, theme.background);
-                return GetStockObject(18);
-            }
-            0x14 => {
-                let mut r = Rect::default();
-                GetClientRect(w, &mut r);
-                SetDCBrushColor(wp as isize, theme.background);
-                FillRect(wp as isize, &r, GetStockObject(18));
-                return 1;
-            }
-            _ => {}
         }
         let result = slot.view.try_borrow_mut().ok().and_then(|mut borrowed| {
             let v = borrowed.as_mut()?;
             let reply = v.message(m, wp, lp, theme);
-            Some((reply, v.take_error(), v.take_picker()))
+            let stale = slot.detail_key.get().is_some_and(|key| v.header_key() != Some(key));
+            Some((reply, v.take_error(), v.take_modal(), stale))
         });
-        if let Some((reply, error, pick)) = result {
-            if pick {
-                let choice = source::pick(w);
-                if GetWindowLongPtrW(w, GWLP_USERDATA) != slot as *const Slot as isize {
-                    return 0;
+        if let Some((reply, error, modal, stale)) = result {
+            if stale { slot.detail_key.set(None); participants::close_if_showing(w); }
+            // DialogBoxParamW and the shell picker run nested message loops.
+            // All view borrows must end first; native dialogs restore owner focus.
+            let error = match modal {
+                Some(Modal::Pick) => {
+                    let choice = source::pick(w);
+                    if GetWindowLongPtrW(w, GWLP_USERDATA) != slot as *const Slot as isize {
+                        return 0;
+                    }
+                    slot.view.borrow_mut().as_mut().and_then(|v| {
+                        v.picked(choice);
+                        v.take_error()
+                    })
                 }
-                let error = slot.view.borrow_mut().as_mut().and_then(|v| {
-                    v.picked(choice);
-                    v.take_error()
-                });
-                if let Some(e) = error {
-                    MessageBoxW(w, wide(&e).as_ptr(), wide("Open mailbox").as_ptr(), 0x10);
+                Some(Modal::Storage(profile)) => storage::show(w, &profile).err(),
+                Some(Modal::Participants(snapshot)) if slot.detail_key.get().is_none() => {
+                    slot.detail_key.set(Some(snapshot.key));
+                    let result = snapshot.show(w, &slot.surfaces).err();
+                    slot.detail_key.set(None);
+                    result
                 }
+                Some(Modal::Participants(_)) => None,
+                Some(Modal::Compose(profile)) => drafts::compose(w, &profile).err(),
+                Some(Modal::Drafts(profile)) => drafts::drafts(w, &profile).err(),
+                None => None,
             }
-            // Release the borrow before entering the modal's nested message loop.
+            .or(error);
             if let Some(error) = error {
-                MessageBoxW(w, wide(&error).as_ptr(), wide("Email").as_ptr(), 0x10);
+                if GetWindowLongPtrW(w, GWLP_USERDATA) == slot as *const Slot as isize {
+                    MessageBoxW(w, wide(&error).as_ptr(), wide("Email").as_ptr(), 0x10);
+                }
             }
             if let Some(reply) = reply {
                 return reply;

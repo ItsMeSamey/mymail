@@ -1,4 +1,5 @@
 //! Read the existing Mail account database without creating a profile.
+use std::cell::Cell;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::path::{Path, PathBuf};
 use std::ptr;
@@ -6,6 +7,8 @@ use std::ptr;
 #[path = "reader_data.rs"]
 mod reader_data;
 pub(crate) use reader_data::{ReaderKind, ReaderPart};
+#[path = "store_headers.rs"]
+mod store_headers;
 #[path = "row_meta.rs"]
 mod row_meta;
 pub use row_meta::RowMeta;
@@ -43,7 +46,7 @@ unsafe extern "C" {
     fn sqlite3_column_bytes(stmt: Handle, col: c_int) -> c_int;
 }
 
-pub struct Store(Handle, PathBuf, u8);
+pub struct Store(Handle, PathBuf, u8, Cell<i64>);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MessageRow(pub i64, pub String, pub RowMeta);
@@ -122,7 +125,7 @@ impl Store {
         let path = CString::new(bytes).map_err(|_| "Invalid database path.")?;
         let mut db = ptr::null_mut();
         let result = unsafe { sqlite3_open_v2(path.as_ptr(), &mut db, 1, ptr::null()) };
-        let mut store = Self(db, PathBuf::from(attachments), 0);
+        let mut store = Self(db, PathBuf::from(attachments), 0, Cell::new(-1));
         if result != 0 {
             return Err("Unable to open the mail database.".into());
         }
@@ -130,9 +133,11 @@ impl Store {
         // list schema but may have different optional metadata.
         store.2 = {
             let mut fields = 0;
-            let mut q = store.prepare(c"PRAGMA table_info(messages)", &[])?;
+            let mut q = store.prepare(c"SELECT name,(SELECT type='view' FROM sqlite_master
+                WHERE name='messages' COLLATE NOCASE) FROM pragma_table_info('messages')", &[])?;
             while q.next()? {
-                fields |= match q.bytes(1)? {
+                if unsafe { sqlite3_column_int64(q.raw, 1) } != 0 { fields |= 32; }
+                fields |= match q.bytes(0)? {
                     b"sender_list" => 1, b"preview" => 2, b"preview_type" => 4,
                     b"read" => 8, b"flagged" => 16, _ => 0,
                 };
@@ -140,6 +145,21 @@ impl Store {
             fields
         };
         Ok(store)
+    }
+
+    // A desktop mirror historically exposed already-decoded From display text via a view;
+    // punctuation in it cannot establish a mailbox boundary.
+    fn is_mirror(&self) -> bool { self.2 & 32 != 0 }
+
+    fn data_version(&self) -> Result<i64> {
+        let mut q = self.prepare(c"PRAGMA data_version", &[])?;
+        if !q.next()? { return Err("Unable to verify the mail database revision.".into()); }
+        Ok(unsafe { sqlite3_column_int64(q.raw, 0) })
+    }
+
+    fn check_page_version(&self) -> Result<()> {
+        if self.3.get() != self.data_version()? { return Err("The mailbox changed. Refresh the message list.".into()); }
+        Ok(())
     }
 
     fn prepare(&self, sql: &CStr, ids: &[i64]) -> Result<Statement<'_>> {
@@ -199,7 +219,7 @@ impl Store {
         let mut sql = String::with_capacity(420);
         sql.push_str("SELECT m.id,substr(m.subject,1,1024),m.date");
         for (bit, expression) in [
-            (1, ",substr(m.sender_list,1,2048)"), (2,",substr(m.preview,1,256)"),
+            (1, ",CASE WHEN length(CAST(m.sender_list AS BLOB))<=2048 THEN m.sender_list END"), (2,",substr(m.preview,1,256)"),
             (4,",substr(m.preview_type,1,32)"), (8,",m.read"), (16,",m.flagged"),
         ] {
             sql.push_str(if self.2 & bit != 0 { expression } else { ",NULL" });
@@ -218,7 +238,11 @@ impl Store {
         }?;
         let (mut first, mut last, mut more) = (None, None, false);
         let mut rows = Vec::new();
+        let mut page_version = -1;
         while stmt.next()? {
+            // Read while this SELECT holds its snapshot; an unrelated external write is
+            // allowed to invalidate disclosure, but a reused primary key must never pass.
+            if rows.is_empty() { page_version = self.data_version()?; }
             if rows.len() == 500 { more = true; break; }
             let id = unsafe { sqlite3_column_int64(stmt.raw, 0) };
             let date = unsafe {
@@ -232,7 +256,7 @@ impl Store {
             let flag = |column| unsafe {
                 (sqlite3_column_type(stmt.raw,column) == 1).then(|| sqlite3_column_int64(stmt.raw,column) != 0)
             };
-            let meta = RowMeta::from_columns(stmt.bytes(3)?, stmt.bytes(4)?, stmt.bytes(5)?, date, flag(6), flag(7));
+            let meta = RowMeta::from_source(self.is_mirror(), stmt.bytes(3)?, stmt.bytes(4)?, stmt.bytes(5)?, date, flag(6), flag(7));
             rows.push(MessageRow(id,title,meta));
         }
         let (older,newer) = match page {
@@ -240,6 +264,7 @@ impl Store {
             PageRequest::Older(c) => (last.filter(|_| more), first.or(Some(c))),
             PageRequest::Newer(c) => { rows.reverse(); (first.or(Some(c)), last.filter(|_| more)) }
         };
+        self.3.set(page_version);
         Ok(MessagePage {rows,older,newer})
     }
 

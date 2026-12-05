@@ -1,5 +1,9 @@
-//! Append-only IMAP mirror. An old UIDVALIDITY stays visible while its
+//! Read-only IMAP mirror. An old UIDVALIDITY stays visible while its
 //! replacement downloads; the final page publishes the new epoch atomically.
+mod dates;
+mod reconcile;
+pub use reconcile::reconcile_buffered;
+
 use super::{
     imap::{self, Checkpoint},
     message,
@@ -58,8 +62,6 @@ pub struct PageReport {
     pub added: usize,
     pub removed: usize,
     pub caught_up: bool,
-    pub uid_validity: u32,
-    pub through_uid: u32,
 }
 
 const APPLICATION_ID: i64 = 0x4d49_4d50;
@@ -99,7 +101,7 @@ fn owned(db: &Db) -> Result<bool, String> {
     if scalar(db, c"PRAGMA application_id")? != APPLICATION_ID {
         return Ok(false);
     }
-    if scalar(db, c"PRAGMA user_version")? != 1 {
+    if !matches!(scalar(db, c"PRAGMA user_version")?, 1 | 2) {
         return Err("Unsupported desktop IMAP mirror version.".into());
     }
     Ok(true)
@@ -176,6 +178,7 @@ pub fn register(profile: &Path, mailbox: &Mailbox) -> Result<(), String> {
     }
     let published = Db::publish_new(profile, |db| {
         db.exec(SCHEMA)?;
+        reconcile::upgrade(db)?;
         let q =
             db.prepare(c"INSERT INTO remote(id,host,port,account,mailbox) VALUES(1,?,?,?,?)")?;
         q.bind_text(1, &mailbox.host)?;
@@ -205,16 +208,6 @@ fn retire(db: &Db, epoch: u32) -> Result<(), String> {
     q.bind_int(1, epoch.into())?;
     q.row()?;
     Ok(())
-}
-
-/// Sync one range. A caller running several pages should retain one reader
-/// across calls to sync_authenticated_buffered so read-ahead isn't discarded.
-pub fn sync_authenticated(
-    profile: &Path,
-    mailbox: &Mailbox,
-    stream: impl Read + Write,
-) -> Result<PageReport, String> {
-    sync_authenticated_buffered(profile, mailbox, &mut BufReader::new(stream))
 }
 
 /// No DB transaction or write lock spans network I/O. The transport must
@@ -248,8 +241,6 @@ pub fn sync_authenticated_buffered<S: Read + Write>(
         return Ok(PageReport {
             added: 0,
             removed: 0,
-            uid_validity: page.uid_validity,
-            through_uid: page.through_uid,
             caught_up: true,
         });
     }
@@ -263,6 +254,7 @@ pub fn sync_authenticated_buffered<S: Read + Write>(
         if !owned(&db)? || read(&db)? != (bound, before) {
             return Err(STALE.into());
         }
+        reconcile::upgrade(&db)?;
         let epoch = page.uid_validity;
         if before.epoch != epoch && before.epoch != before.active {
             if epoch == before.active {
@@ -296,6 +288,7 @@ pub fn sync_authenticated_buffered<S: Read + Write>(
             }
             q.row()?;
             q.reset()?;
+            dates::record_insert(&db, msg.date_ms)?;
         }
         let mut active = before.active;
         let mut removed = 0;
@@ -316,13 +309,12 @@ pub fn sync_authenticated_buffered<S: Read + Write>(
         update.bind_int(2, epoch.into())?;
         update.bind_int(3, page.through_uid.into())?;
         update.row()?;
+        reconcile::advance_view(&db)?;
         db.exec(c"COMMIT")?;
         Ok(PageReport {
             added,
             removed,
             caught_up: page.caught_up,
-            uid_validity: epoch,
-            through_uid: page.through_uid,
         })
     })();
     if result.is_err() {

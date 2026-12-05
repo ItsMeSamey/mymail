@@ -7,6 +7,8 @@ fn main() {
         return;
     }
     println!("cargo:rerun-if-changed=windows-resources/email.rc");
+    println!("cargo:rerun-if-changed=src/windows/drafts/dialogs.rc");
+    println!("cargo:rerun-if-changed=src/windows/storage/dialogs.rc");
     println!("cargo:rerun-if-changed=windows-resources/email.ico");
     println!("cargo:rerun-if-changed=windows-resources/email.manifest");
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo output directory"));

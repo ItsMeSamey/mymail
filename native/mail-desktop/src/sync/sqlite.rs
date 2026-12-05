@@ -26,6 +26,18 @@ unsafe extern "C" {
         vfs: *const c_char,
     ) -> c_int;
     fn sqlite3_close(db: Handle) -> c_int;
+    fn sqlite3_blob_open(
+        db: Handle,
+        schema: *const c_char,
+        table: *const c_char,
+        column: *const c_char,
+        row: i64,
+        flags: c_int,
+        blob: *mut Handle,
+    ) -> c_int;
+    fn sqlite3_blob_bytes(blob: Handle) -> c_int;
+    fn sqlite3_blob_read(blob: Handle, data: *mut c_void, len: c_int, offset: c_int) -> c_int;
+    fn sqlite3_blob_close(blob: Handle) -> c_int;
     fn sqlite3_busy_timeout(db: Handle, ms: c_int) -> c_int;
     fn sqlite3_errcode(db: Handle) -> c_int;
     fn sqlite3_exec(
@@ -80,7 +92,14 @@ fn checked(code: c_int) -> Result<()> {
     }
 }
 
-pub(super) struct Db(Handle);
+pub(crate) struct Db(Handle);
+
+struct ReadBlob(Handle);
+impl Drop for ReadBlob {
+    fn drop(&mut self) {
+        unsafe { sqlite3_blob_close(self.0) };
+    }
+}
 
 struct Staging(PathBuf);
 impl Drop for Staging {
@@ -108,16 +127,16 @@ fn staging(dir: &Path) -> Result<Staging> {
     }
 }
 impl Db {
-    pub(super) fn open(path: &Path) -> Result<Self> {
+    pub(crate) fn open(path: &Path) -> Result<Self> {
         Self::connect(path, 2)
     }
-    pub(super) fn open_readonly(path: &Path) -> Result<Self> {
+    pub(crate) fn open_readonly(path: &Path) -> Result<Self> {
         Self::connect(path, 1)
     }
 
     /// Initialize separately, then publish only if the profile is still absent.
     /// Readers either see the original file, no file, or the fully committed database.
-    pub(super) fn publish_new(
+    pub(crate) fn publish_new(
         profile: &Path,
         initialize: impl FnOnce(&Db) -> Result<()>,
     ) -> Result<bool> {
@@ -155,13 +174,56 @@ impl Db {
         Ok(db)
     }
 
-    pub(super) fn exec(&self, sql: &CStr) -> Result<()> {
+    pub(crate) fn exec(&self, sql: &CStr) -> Result<()> {
         checked(unsafe {
             sqlite3_exec(self.0, sql.as_ptr(), None, ptr::null_mut(), ptr::null_mut())
         })
     }
 
-    pub(super) fn prepare(&self, sql: &CStr) -> Result<Stmt<'_>> {
+    /// Read at most `limit` bytes without materializing the rest of the row's BLOB.
+    pub(crate) fn blob_prefix(
+        &self,
+        table: &CStr,
+        column: &CStr,
+        row: i64,
+        limit: usize,
+    ) -> Result<Vec<u8>> {
+        let mut raw = ptr::null_mut();
+        checked(unsafe {
+            sqlite3_blob_open(
+                self.0,
+                c"main".as_ptr(),
+                table.as_ptr(),
+                column.as_ptr(),
+                row,
+                0,
+                &mut raw,
+            )
+        })?;
+        let blob = ReadBlob(raw);
+        let size = unsafe { sqlite3_blob_bytes(blob.0) };
+        let count = size.min(c_int::try_from(limit).unwrap_or(c_int::MAX));
+        let len = usize::try_from(count).map_err(|_| "Invalid mail mirror blob length.")?;
+        let mut prefix = Vec::<u8>::new();
+        if len != 0 {
+            prefix
+                .try_reserve_exact(len)
+                .map_err(|_| "Insufficient memory reading mail mirror.")?;
+            // SQLite initializes exactly count bytes on success; on error the length stays zero.
+            unsafe {
+                checked(sqlite3_blob_read(
+                    blob.0,
+                    prefix.as_mut_ptr().cast(),
+                    count,
+                    0,
+                ))?;
+                prefix.set_len(len);
+            }
+        }
+        Ok(prefix)
+    }
+
+    pub(crate) fn prepare(&self, sql: &CStr) -> Result<Stmt<'_>> {
         let mut raw = ptr::null_mut();
         checked(unsafe {
             sqlite3_prepare_v2(self.0, sql.as_ptr(), -1, &mut raw, ptr::null_mut())
@@ -183,51 +245,51 @@ impl Drop for Db {
     }
 }
 
-pub(super) struct Stmt<'a> {
+pub(crate) struct Stmt<'a> {
     raw: Handle,
     db: &'a Db,
 }
 
 impl Stmt<'_> {
-    pub(super) fn reset(&self) -> Result<()> {
+    pub(crate) fn reset(&self) -> Result<()> {
         // reset still rewinds when it reports the preceding sqlite3_step error.
         // Release copied bindings in that case too, preserving the first error.
         let reset = unsafe { sqlite3_reset(self.raw) };
         let clear = unsafe { sqlite3_clear_bindings(self.raw) };
         checked(reset).and_then(|()| checked(clear))
     }
-    pub(super) fn bind_int(&self, index: i32, value: i64) -> Result<()> {
+    pub(crate) fn bind_int(&self, index: i32, value: i64) -> Result<()> {
         checked(unsafe { sqlite3_bind_int64(self.raw, index, value) })
     }
-    pub(super) fn bind_null(&self, index: i32) -> Result<()> {
+    pub(crate) fn bind_null(&self, index: i32) -> Result<()> {
         checked(unsafe { sqlite3_bind_null(self.raw, index) })
     }
-    pub(super) fn bind_blob(&self, index: i32, value: &[u8]) -> Result<()> {
+    pub(crate) fn bind_blob(&self, index: i32, value: &[u8]) -> Result<()> {
         let len = i32::try_from(value.len()).map_err(|_| "Mail mirror value is too large.")?;
         checked(unsafe {
             sqlite3_bind_blob(self.raw, index, value.as_ptr().cast(), len, TRANSIENT)
         })
     }
-    pub(super) fn bind_text(&self, index: i32, value: &str) -> Result<()> {
+    pub(crate) fn bind_text(&self, index: i32, value: &str) -> Result<()> {
         let len = i32::try_from(value.len()).map_err(|_| "Mail mirror value is too large.")?;
         checked(unsafe {
             sqlite3_bind_text(self.raw, index, value.as_ptr().cast(), len, TRANSIENT)
         })
     }
-    pub(super) fn row(&self) -> Result<bool> {
+    pub(crate) fn row(&self) -> Result<bool> {
         match unsafe { sqlite3_step(self.raw) } {
             100 => Ok(true),
             101 => Ok(false),
             code => Err(format!("Mail mirror statement failed (SQLite {code}).")),
         }
     }
-    pub(super) fn integer(&self, col: i32) -> i64 {
+    pub(crate) fn integer(&self, col: i32) -> i64 {
         unsafe { sqlite3_column_int64(self.raw, col) }
     }
-    pub(super) fn bytes(&self, col: i32) -> Result<Vec<u8>> {
+    pub(crate) fn bytes(&self, col: i32) -> Result<Vec<u8>> {
         Ok(unsafe { self.column_blob(col)? }.to_vec())
     }
-    pub(super) fn key_order(&self, col: i32, other: &[u8]) -> Result<std::cmp::Ordering> {
+    pub(crate) fn key_order(&self, col: i32, other: &[u8]) -> Result<std::cmp::Ordering> {
         Ok(unsafe { self.column_blob(col)? }.cmp(other))
     }
     // Caller must consume the bytes before another conversion or any statement operation.
@@ -251,3 +313,7 @@ impl Drop for Stmt<'_> {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "sqlite_blob_tests.rs"]
+mod blob_tests;

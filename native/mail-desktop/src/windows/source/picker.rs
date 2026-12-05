@@ -1,4 +1,5 @@
 //! The system folder dialog supplies keyboard, accessibility, DPI and locale behavior.
+use crate::windows::api::{CoCreateInstance, CoInitializeEx, CoUninitialize, Guid};
 use std::{
     ffi::{c_void, OsString},
     os::windows::ffi::OsStringExt,
@@ -9,8 +10,6 @@ use std::{
 type Raw = *mut c_void;
 type Hr = i32;
 
-#[repr(C)]
-struct Guid(u32, u16, u16, [u8; 8]);
 const FILE_OPEN_DIALOG: Guid =
     Guid(0xdc1c5a9c, 0xe88a, 0x4dde, [0xa5, 0xa1, 0x60, 0xf8, 0x2a, 0x20, 0xae, 0xf7]);
 const IFILE_OPEN_DIALOG: Guid =
@@ -48,9 +47,6 @@ const _: () = {
 
 #[link(name = "ole32")]
 extern "system" {
-    fn CoInitializeEx(reserved: Raw, mode: u32) -> Hr;
-    fn CoUninitialize();
-    fn CoCreateInstance(class: *const Guid, outer: Raw, context: u32, iid: *const Guid, out: *mut Raw) -> Hr;
     fn CoTaskMemFree(memory: Raw);
 }
 #[link(name = "kernel32")]

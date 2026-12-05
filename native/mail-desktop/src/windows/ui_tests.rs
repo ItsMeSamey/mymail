@@ -3,6 +3,7 @@
 use super::{api::*, body, feed, view::View, window_proc, Slot};
 use crate::{tests::Fixture, App};
 use std::{
+    cell::{Cell, RefCell},
     ptr,
     sync::atomic::{AtomicU32, Ordering},
     time::{Duration, Instant},
@@ -11,6 +12,8 @@ use std::{
 #[link(name = "user32")]
 extern "system" {
     fn GetDlgItem(root: Hwnd, id: i32) -> Hwnd;
+    fn GetClassNameW(window: Hwnd, output: *mut u16, size: i32) -> i32;
+    fn GetPropW(window: Hwnd, key: *const u16) -> Hwnd;
     fn MsgWaitForMultipleObjects(
         count: u32,
         handles: *const isize,
@@ -34,9 +37,52 @@ const NOTICE: i32 = 108;
 const FOLDER_DIVIDER: i32 = 0x7300;
 const FEED_DIVIDER: i32 = 0x7301;
 
+// Observe only a details dialog attached to our own synthetic window. The
+// callback must not assert or retain a borrow across nested SendMessage calls.
+thread_local! {
+    static OBSERVE_DETAILS: Cell<Hwnd> = const { Cell::new(0) };
+    static OBSERVED: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
+}
+
+unsafe fn control_text(child: Hwnd) -> Option<String> {
+    if child == 0 {
+        return None;
+    }
+    let len = SendMessageW(child, 0x0e, 0, 0);
+    if !(0..=8192).contains(&len) {
+        return None;
+    }
+    let mut buf = vec![0; len as usize + 1];
+    let got = SendMessageW(child, 0x0d, buf.len(), buf.as_mut_ptr() as isize);
+    if !(0..=len).contains(&got) {
+        return None;
+    }
+    String::from_utf16(&buf[..got as usize]).ok()
+}
+
 // Production handles every control message. Only remove normal desktop monitor
 // tracking bounds, so the same offscreen window can cover wide mode on small hosts.
 unsafe extern "system" fn fixture_proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
+    if m == 0x0121 && w == 0 && l != 0 && OBSERVE_DETAILS.get() == h // WM_ENTERIDLE, MSGF_DIALOGBOX
+        && GetPropW(h, wide("SmallThingz.Mail.MessageDetails.Dialog").as_ptr()) == l
+    {
+        OBSERVE_DETAILS.set(0);
+        OBSERVED.replace(control_text(l).zip(control_text(GetDlgItem(l, 10))));
+        // Simulate a source selection change in the owning window. The product
+        // must close the now-stale window, not the test.
+        let folders = GetDlgItem(h, FOLDERS);
+        let archive = SendMessageW(
+            folders,
+            0x158,
+            usize::MAX,
+            wide("Archive").as_ptr() as isize,
+        );
+        if archive >= 0 {
+            SendMessageW(folders, 0x14e, archive as usize, 0);
+            SendMessageW(h, WM_COMMAND, FOLDERS as usize | (9 << 16), folders);
+        }
+        return 0;
+    }
     if m == 0x24 {
         // WM_GETMINMAXINFO
         let info = &mut *(l as *mut [Point; 5]);
@@ -145,17 +191,17 @@ impl Window {
         GetWindowLongPtrW(self.item(id), -16) as u32 & WS_VISIBLE != 0
     }
 
+    unsafe fn is_header_button(&self) -> bool {
+        let button = self.item(SENDER);
+        let mut name = [0u16; 16];
+        let len = GetClassNameW(button, name.as_mut_ptr(), name.len() as i32).max(0) as usize;
+        String::from_utf16_lossy(&name[..len]).eq_ignore_ascii_case("button")
+            && GetWindowLongPtrW(button, -16) as u32 & WS_TABSTOP != 0
+            && GetWindowLongPtrW(self.item(SUBJECT), -16) as u32 & WS_TABSTOP == 0
+    }
+
     unsafe fn text(&self, id: i32) -> String {
-        let child = self.item(id);
-        let len = SendMessageW(child, 0x0e, 0, 0); // WM_GETTEXTLENGTH
-        assert!(
-            (0..=8192).contains(&len),
-            "unexpected synthetic text length {len}"
-        );
-        let mut buf = vec![0u16; len as usize + 1];
-        let got = SendMessageW(child, 0x0d, buf.len(), buf.as_mut_ptr() as isize);
-        assert!((0..=len).contains(&got));
-        String::from_utf16(&buf[..got as usize]).unwrap()
+        control_text(self.item(id)).expect("invalid synthetic control text")
     }
 
     // Production bodies can finish before or after this method is called. Dispatch
@@ -241,6 +287,9 @@ fn compact_list_activation_and_reopening_the_same_message() {
         }
         window.consume_open();
         assert!(window.visible(READER) && window.visible(BACK) && !window.visible(FEED));
+        assert!(window.visible(SENDER) && window.is_header_button());
+        assert_eq!(window.text(SENDER), "Fixture subject");
+        assert!(!window.visible(SUBJECT) && window.text(SUBJECT).is_empty());
         window.await_body("Fixture body.");
 
         SendMessageW(window.item(BACK), 0x00f5, 0, 0); // BM_CLICK
@@ -308,8 +357,8 @@ fn wide_window_has_five_nonoverlapping_regions_and_a_single_empty_state() {
             feed,
         );
         assert_eq!(window.text(SUBJECT), "Fixture subject");
-        assert!(window.visible(SENDER));
-        assert_eq!(window.text(SENDER), "sender@example.invalid");
+        assert!(window.visible(SUBJECT) && window.visible(SENDER) && window.is_header_button());
+        assert_eq!(window.text(SENDER), "Sender Name <sender@example.invalid>");
         window.await_body("Fixture body.");
         let rail = window.item(RAIL);
         let index = SendMessageW(rail, 0x1a2, usize::MAX, wide("Archive").as_ptr() as isize); // LB_FINDSTRINGEXACT
@@ -341,4 +390,109 @@ fn wide_window_has_five_nonoverlapping_regions_and_a_single_empty_state() {
         let reader = window.text(READER);
         assert!(!reader.contains(&empty) && !reader.contains("Fixture body."));
     }
+}
+
+// A failed selection invalidation must fail, not leave the suite blocked in a
+// native modal loop. The parent owns the isolated temporary directory as well.
+#[test]
+fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
+    use smallthingz_native_ui::mail::pane_labels::PaneLabel;
+    use std::{
+        os::windows::io::AsRawHandle,
+        process::{Command, Stdio},
+    };
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn WaitForSingleObject(object: *mut std::ffi::c_void, timeout: u32) -> u32;
+    }
+    const CHILD: &str = "SMALLTHINGZ_TEST_NATIVE_PARTICIPANT_DIALOG";
+    const PROOF: &str = "verified-owned-participant-dialog";
+    if std::env::var_os(CHILD).is_none() {
+        let scratch = Fixture::new();
+        let path = scratch.path();
+        let dir = path.parent().unwrap();
+        let module = module_path!().split_once("::").unwrap().1;
+        let name = format!(
+            "{module}::participant_details_reads_the_selected_envelope_and_closes_on_reselection"
+        );
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &name, "--nocapture"])
+            .env(CHILD, "1")
+            .env("TMP", dir)
+            .env("TEMP", dir)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let wait = unsafe { WaitForSingleObject(child.as_raw_handle(), 15_000) };
+        if wait != 0 {
+            assert!(
+                child.kill().is_ok() || child.try_wait().ok().flatten().is_some(),
+                "could not retire isolated Windows test process"
+            );
+            assert_eq!(
+                unsafe { WaitForSingleObject(child.as_raw_handle(), 3_000) },
+                0,
+                "isolated Windows test process failed to terminate"
+            );
+            panic!("isolated Windows details test did not exit (wait={wait:#x})");
+        }
+        let output = child.wait_with_output().unwrap();
+        assert!(
+            output.status.success() && String::from_utf8_lossy(&output.stdout).contains(PROOF),
+            "the isolated details test did not pass: {}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        return;
+    }
+
+    let fixture = Fixture::new();
+    fixture.populate();
+    fixture.exec(
+        c"ALTER TABLE messages ADD COLUMN sender_list TEXT;
+        ALTER TABLE messages ADD COLUMN to_list TEXT;
+        ALTER TABLE messages ADD COLUMN cc_list TEXT;
+        UPDATE messages SET sender_list='sender@example.invalid', to_list='to@example.invalid',
+        cc_list='copy@example.invalid' WHERE id=10;",
+    );
+    let mut app = App::open(&fixture.path());
+    app.select_folder(1);
+    unsafe {
+        let window = Window::new(app);
+        let feed = window.item(FEED);
+        SendMessageW(feed, LB_SETCURSEL, 0, 0);
+        SendMessageW(feed, WM_KEYDOWN, 0x0d, 1); // VK_RETURN
+        window.consume_open();
+        assert!(window.visible(SENDER) && window.is_header_button());
+        OBSERVE_DETAILS.set(window.hwnd);
+        SendMessageW(window.item(SENDER), 0x00f5, 0, 0); // native BM_CLICK
+        let (title, body) = OBSERVED
+            .take()
+            .expect("the real participant dialog was not populated");
+        let labels = super::locale::Catalogs::current();
+        assert_eq!(title, labels.pane(PaneLabel::DetailsTitle));
+        for (key, address) in [
+            (PaneLabel::DetailsFrom, "sender@example.invalid"),
+            (PaneLabel::DetailsTo, "to@example.invalid"),
+            (PaneLabel::DetailsCc, "copy@example.invalid"),
+        ] {
+            assert!(
+                body.lines()
+                    .zip(body.lines().skip(1))
+                    .any(|(heading, value)| heading == labels.pane(key) && value == address),
+                "participant group did not match its localized heading"
+            );
+            assert_eq!(body.matches(address).count(), 1);
+        }
+        assert!(!body.contains("Fixture subject"));
+        assert_eq!(
+            GetPropW(
+                window.hwnd,
+                wide("SmallThingz.Mail.MessageDetails.Dialog").as_ptr()
+            ),
+            0
+        );
+        assert!(window.visible(STATUS) && !window.visible(SENDER));
+        assert_eq!(window.text(STATUS), "This folder is empty.");
+    }
+    println!("{PROOF}");
 }

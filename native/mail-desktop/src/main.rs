@@ -5,8 +5,12 @@ use mail_reader_document::ReaderDocument;
 mod body_decode;
 mod reader;
 mod reader_load;
+mod reader_envelope;
 mod catalog;
+mod draft;
+mod profile_path;
 mod store;
+mod storage;
 mod sync;
 #[cfg(target_os = "linux")]
 #[path = "platform/linux/mod.rs"]
@@ -30,6 +34,7 @@ pub struct App {
     pub reader: ReaderDocument,
     page: store::PageRequest,
     reader_generation: u64,
+    retained_prior_body: bool,
     older: Option<store::MessageCursor>,
     newer: Option<store::MessageCursor>,
     folder_limit: bool,
@@ -44,9 +49,15 @@ impl App {
         let mut updated = Self::open_selected(&self.profile, self.folder_id, self.page);
         updated.reader_generation = self.reader_generation.wrapping_add(1);
         if self.folder_id == updated.folder_id {
-            if let Some(id) = self.message_id.filter(|id| updated.messages.iter().any(|row| row.0 == *id)) {
+            if let Some((id, row)) = self.message_id.and_then(|id| updated.messages.iter().find(|row| row.0 == id).map(|row| (id,row))) {
                 updated.message_id = Some(id);
-                updated.reader = std::mem::take(&mut self.reader);
+                let same_header = self.messages.iter().find(|old| old.0 == id).is_some_and(|old|
+                    old.1 == row.1 && old.2.sender == row.2.sender && old.2.address == row.2.address
+                        && old.2.timestamp_ms == row.2.timestamp_ms);
+                if same_header && !self.reader.text.is_empty() {
+                    updated.reader = std::mem::take(&mut self.reader);
+                    updated.retained_prior_body = true;
+                }
             }
         }
         *self = updated;
@@ -58,7 +69,7 @@ impl App {
         let mut app = Self {
             profile: path.to_owned(),
             store: None, folders: vec![], messages: vec![], folder_id: None, message_id: None,
-            reader: ReaderDocument::default(), reader_generation: 0, page: store::PageRequest::Newest, older: None, newer: None, folder_limit: false, status: String::new(),
+            reader: ReaderDocument::default(), reader_generation: 0, retained_prior_body: false, page: store::PageRequest::Newest, older: None, newer: None, folder_limit: false, status: String::new(),
         };
         if let Err(error) = path.metadata() {
             app.status = if error.kind() == std::io::ErrorKind::NotFound {
@@ -115,6 +126,7 @@ impl App {
                 self.folder_id = Some(folder);
                 self.message_id = None;
                 self.reader = ReaderDocument::default();
+                self.retained_prior_body = false;
                 self.page = chosen;
                 self.older = page.older;
                 self.newer = page.newer;
@@ -128,6 +140,7 @@ impl App {
                     self.folder_id = Some(folder);
                     self.message_id = None;
                     self.reader = ReaderDocument::default();
+                    self.retained_prior_body = false;
                     self.messages.clear();
                     self.page = store::PageRequest::Newest;
                     self.older = None;
@@ -142,15 +155,29 @@ impl App {
         let folder = self.folder_id?;
         if !self.messages.iter().any(|row| row.0 == id) { return None; }
         self.reader_generation = self.reader_generation.wrapping_add(1);
-        if self.message_id != Some(id) { self.reader = ReaderDocument::default(); }
+        if self.message_id != Some(id) { self.reader = ReaderDocument::default(); self.retained_prior_body = false; }
         self.status.clear();
         self.message_id = Some(id);
         Some(reader_load::ReadRequest { generation: self.reader_generation, folder, id })
     }
 
+    pub(crate) fn reader_header_key(&self) -> Option<reader_load::ReadRequest> {
+        if self.retained_prior_body { return None; }
+        Some(reader_load::ReadRequest {
+            generation: self.reader_generation, folder: self.folder_id?, id: self.message_id?,
+        })
+    }
+
+    /// Read participants only when the user opens details for this selected publication.
+    pub(crate) fn reader_details(&self, key: reader_load::ReadRequest) -> Result<reader_envelope::Envelope, String> {
+        if self.reader_header_key() != Some(key) { return Err("The selected message changed.".into()); }
+        self.store.as_ref().ok_or("No mail store is open.")?.reader_envelope(key.folder, key.id)
+    }
+
     pub(crate) fn finish_reader(&mut self, result: reader_load::ReadResult) -> bool {
         let req = result.request;
         if self.reader_generation != req.generation || self.folder_id != Some(req.folder) || self.message_id != Some(req.id) { return false; }
+        self.retained_prior_body = false;
         match result.scene {
             Ok(body) => { self.reader = body; self.status.clear(); }
             Err(error) => { self.reader = ReaderDocument::default(); self.status = error; }

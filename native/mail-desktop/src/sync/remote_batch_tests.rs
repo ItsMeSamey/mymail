@@ -15,19 +15,35 @@ impl Pass {
         }
     }
 
-    fn examine(&mut self, count: u32, next_uid: u32) {
-        self.expect.push_str("M1 EXAMINE \"INBOX\"\r\n");
+    fn selection(&mut self, tag: &str, count: u32, next_uid: u32) {
+        self.expect
+            .push_str(&format!("{tag} EXAMINE \"INBOX\"\r\n"));
         write!(
             self.reply,
-            "* {count} EXISTS\r\n* OK [UIDVALIDITY 17] stable\r\n* OK [UIDNEXT {next_uid}] next\r\nM1 OK read-only\r\n"
+            "* {count} EXISTS\r\n* OK [UIDVALIDITY 17] stable\r\n* OK [UIDNEXT {next_uid}] next\r\n{tag} OK read-only\r\n"
         )
         .unwrap();
     }
 
+    fn reconcile(&mut self, count: u32, next_uid: u32, uids: &[u32]) {
+        self.selection("R1", count, next_uid);
+        let set = uids
+            .iter()
+            .map(u32::to_string)
+            .collect::<Vec<_>>()
+            .join(",");
+        self.expect
+            .push_str(&format!("R2 UID FETCH {set} (UID FLAGS)\r\n"));
+        for (i, uid) in uids.iter().enumerate() {
+            write!(self.reply, "* {} FETCH (UID {uid} FLAGS ())\r\n", i + 1).unwrap();
+        }
+        self.reply.extend_from_slice(b"R2 OK complete\r\n");
+    }
+
     fn page(&mut self, count: u32, next_uid: u32, start: u32, end: u32, seq: u32, uid: u32) {
-        self.examine(count, next_uid);
+        self.selection("M1", count, next_uid);
         self.expect.push_str(&format!(
-            "M2 UID FETCH {start}:{end} (UID FLAGS BODY.PEEK[]<0.1048577>)\r\n"
+            "M2 UID FETCH {start}:{end} (UID FLAGS INTERNALDATE BODY.PEEK[]<0.1048577>)\r\n"
         ));
         let message = format!("Subject: Item {uid}\r\nContent-Type: text/plain\r\n\r\nBody {uid}.");
         write!(
@@ -80,6 +96,7 @@ fn bounded_worker_yields_then_resumes_without_replaying_existing_messages() {
     // UIDs need not be contiguous. One retained message per 32-UID range
     // keeps the SQLite read model small while exercising eight actual commits.
     let mut first = Pass::new();
+    first.reconcile(10, 281, &[1]);
     for page in 0..8 {
         let start = 2 + page * 32;
         first.page(10, 281, start, start + 31, page + 2, start + 31);
@@ -98,6 +115,7 @@ fn bounded_worker_yields_then_resumes_without_replaying_existing_messages() {
 
     // New connection (not a continuation of the transcript), same profile.
     let mut second = Pass::new();
+    second.reconcile(10, 281, &[1, 33, 65, 97, 129, 161, 193, 225, 257]);
     second.page(10, 281, 258, 280, 10, 272);
     assert_eq!(
         second.run(&profile, &mailbox),
@@ -113,7 +131,8 @@ fn bounded_worker_yields_then_resumes_without_replaying_existing_messages() {
     assert!(finished.iter().any(|(_, subject)| subject == "Item 272"));
 
     let mut idle = Pass::new();
-    idle.examine(10, 281);
+    idle.reconcile(10, 281, &[1, 33, 65, 97, 129, 161, 193, 225, 257, 272]);
+    idle.selection("M1", 10, 281);
     assert_eq!(
         idle.run(&profile, &mailbox),
         Outcome::Synced {

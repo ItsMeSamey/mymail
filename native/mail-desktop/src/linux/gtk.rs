@@ -59,6 +59,8 @@ unsafe extern "C" {
     pub fn gtk_list_box_select_row(list: Widget, row: Widget);
     pub fn gtk_image_new_from_icon_name(name: *const c_char, size: c_int) -> Widget;
     pub fn gtk_label_new(text: *const c_char) -> Widget;
+    pub fn gtk_label_get_text(label: Widget) -> *const c_char;
+    pub fn gtk_label_select_region(label: Widget, start: c_int, end: c_int);
     pub fn gtk_label_set_text(label: Widget, text: *const c_char);
     pub fn gtk_label_set_xalign(label: Widget, alignment: c_float);
     pub fn gtk_label_set_yalign(label: Widget, alignment: c_float);
@@ -74,7 +76,11 @@ unsafe extern "C" {
     pub fn gtk_widget_set_visible(widget: Widget, visible: c_int);
     pub fn gtk_widget_set_no_show_all(widget: Widget, no_show_all: c_int);
     pub fn gtk_widget_set_sensitive(widget: Widget, sensitive: c_int);
+    pub fn gtk_list_box_get_selected_row(list: Widget) -> Widget;
     pub fn gtk_widget_grab_focus(widget: Widget);
+    pub fn gtk_window_get_focus(window: Widget) -> Widget;
+    pub fn gtk_widget_is_ancestor(widget: Widget, ancestor: Widget) -> c_int;
+    pub fn gtk_widget_get_mapped(widget: Widget) -> c_int;
     pub fn gtk_widget_has_focus(widget: Widget) -> c_int;
     pub fn gtk_widget_get_direction(widget: Widget) -> c_int;
     pub fn gtk_widget_set_tooltip_text(widget: Widget, text: *const c_char);
@@ -88,6 +94,7 @@ unsafe extern "C" {
     pub fn gtk_widget_get_style_context(widget: Widget) -> Widget;
     fn gtk_widget_get_pango_context(widget: Widget) -> Widget;
     pub fn gtk_label_set_attributes(label: Widget, attrs: *mut PangoAttrList);
+    pub fn gtk_style_context_remove_class(style: Widget, class: *const c_char);
     pub fn gtk_style_context_add_class(style: Widget, class: *const c_char);
     pub fn gtk_settings_get_default() -> Widget;
     fn gtk_container_foreach(
@@ -228,6 +235,9 @@ unsafe extern "C" {
     fn atk_role_for_name(name: *const c_char) -> c_int;
     fn atk_object_set_role(object: Widget, role: c_int);
     fn atk_object_set_description(object: Widget, description: *const c_char);
+    pub fn atk_relation_type_for_name(name: *const c_char) -> c_int;
+    pub fn atk_object_add_relationship(object: Widget, relation: c_int, target: Widget) -> c_int;
+    pub fn atk_object_remove_relationship(object: Widget, relation: c_int, target: Widget) -> c_int;
     fn atk_object_set_name(object: Widget, name: *const c_char);
 }
 

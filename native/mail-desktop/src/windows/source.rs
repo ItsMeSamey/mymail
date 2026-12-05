@@ -1,6 +1,6 @@
 //! Explicit source selection and finite sync. Filesystem/database operations
 //! run outside the message loop and never borrow a view.
-mod job;
+use super::job;
 mod picker;
 use super::service;
 use crate::sync::{self, Outcome};

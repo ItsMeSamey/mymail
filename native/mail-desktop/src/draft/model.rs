@@ -1,0 +1,234 @@
+//! Editing state for a local unsent draft. Only its raw fields and key are persisted.
+use mail_backend::mailbox::{self, Config};
+use smallthingz_native_ui::composer::{self, EditorField, RecipientEvent, RecipientFields};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DraftId(pub i64);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Revision(pub i64);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DraftKey {
+    pub id: DraftId,
+    pub revision: Revision,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Field { To, Cc, Bcc, Subject, Body }
+
+#[derive(Default, Clone, PartialEq, Eq)]
+pub struct DraftFields {
+    pub to: String,
+    pub cc: String,
+    pub bcc: String,
+    pub subject: String,
+    pub body: String,
+}
+
+impl std::fmt::Debug for DraftFields {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DraftFields").finish_non_exhaustive()
+    }
+}
+
+impl DraftFields {
+    pub fn get(&self, field: Field) -> &str {
+        match field {
+            Field::To => &self.to,
+            Field::Cc => &self.cc,
+            Field::Bcc => &self.bcc,
+            Field::Subject => &self.subject,
+            Field::Body => &self.body,
+        }
+    }
+
+    fn get_mut(&mut self, field: Field) -> &mut String {
+        match field {
+            Field::To => &mut self.to,
+            Field::Cc => &mut self.cc,
+            Field::Bcc => &mut self.bcc,
+            Field::Subject => &mut self.subject,
+            Field::Body => &mut self.body,
+        }
+    }
+}
+
+// Detached receipts can outlive the editor that issued them, including an unsaved
+// editor with no database identity yet. Session IDs stay entirely in-process.
+static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
+#[derive(Clone, Copy)]
+pub struct SaveTicket {
+    session: u64,
+    edit: u64,
+    base: Option<DraftKey>,
+}
+
+pub struct DraftSession {
+    fields: DraftFields,
+    key: Option<DraftKey>,
+    rows: RecipientFields,
+    session: u64,
+    edit: u64,
+    saved_edit: u64,
+    autosaved: bool,
+}
+
+impl DraftSession {
+    pub fn new() -> Self { Self::open(None, DraftFields::default()) }
+    pub fn resume(key: DraftKey, fields: DraftFields) -> Self {
+        Self::open(Some(key), fields)
+    }
+
+    fn open(key: Option<DraftKey>, fields: DraftFields) -> Self {
+        let rows = composer::recipient_fields(RecipientEvent::Leave, true, true,
+            !fields.cc.is_empty(), !fields.bcc.is_empty());
+        Self { fields, key, rows, session: NEXT_SESSION.fetch_add(1, Ordering::Relaxed), edit: 0, saved_edit: 0, autosaved: false }
+    }
+
+    pub fn key(&self) -> Option<DraftKey> { self.key }
+    pub fn fields(&self) -> &DraftFields { &self.fields }
+    pub fn is_dirty(&self) -> bool { self.edit != self.saved_edit }
+
+    /// Disposition of the persisted revision, independent of subsequent editor changes.
+    pub(crate) fn was_autosaved(&self) -> bool { self.autosaved }
+    pub(crate) fn set_autosaved(&mut self, autosaved: bool) { self.autosaved = autosaved; }
+
+    /// Called on user/programmatic text changes, not on focus or layout events.
+    pub fn set(&mut self, field: Field, value: String) {
+        let text = self.fields.get_mut(field);
+        if *text == value { return; }
+        if !value.is_empty() {
+            match field {
+                Field::Cc => self.rows.cc = true,
+                Field::Bcc => self.rows.bcc = true,
+                _ => (),
+            }
+        }
+        *text = value;
+        self.edit = self.edit.checked_add(1).expect("draft edit counter exhausted");
+    }
+
+    #[cfg(any(target_os = "windows", test))]
+    pub fn recipient_fields(&self) -> &RecipientFields { &self.rows }
+    #[cfg(any(target_os = "windows", test))]
+    pub fn update_recipient_fields(&mut self, event: RecipientEvent) {
+        self.rows = composer::recipient_fields(event, self.rows.cc, self.rows.bcc,
+            !self.fields.cc.is_empty(), !self.fields.bcc.is_empty());
+    }
+
+    /// A complete bare mailbox can advance initial focus. For unfinished or
+    /// tokenized address lists the conservative default is to stay in To. This
+    /// hint never rewrites recipients and never determines whether save succeeds.
+    pub fn focus(&self) -> Field {
+        let to = self.fields.to.trim();
+        let mut buf = [0u16; 254];
+        let added = to.is_ascii() && !to.is_empty() && to.len() <= buf.len() && {
+            let input = &mut buf[..to.len()];
+            for (dst, src) in input.iter_mut().zip(to.bytes()) { *dst = u16::from(src); }
+            mailbox::parse(input, Config::RELAXED, |_, _, _| ()).is_ok()
+        };
+        match composer::editor_focus(added, !self.fields.subject.is_empty()) {
+            EditorField::To => Field::To,
+            EditorField::Subject => Field::Subject,
+            EditorField::Body => Field::Body,
+        }
+    }
+
+    /// Capture beside the field snapshot, before dispatching a write. The store is
+    /// a single writer; do not dispatch a second insert before the first returns.
+    pub fn save_ticket(&self) -> SaveTicket {
+        SaveTicket { session: self.session, edit: self.edit, base: self.key }
+    }
+
+    /// Accept only the next revision of the same draft. A successful older write
+    /// advances the database key but must not clear edits made since dispatch.
+    pub fn acknowledge_saved(&mut self, ticket: SaveTicket, key: DraftKey) -> bool {
+        if ticket.session != self.session || ticket.base != self.key { return false; }
+        let next = match self.key {
+            None => key.id.0 > 0 && key.revision == Revision(1),
+            Some(base) => base.id == key.id && base.revision.0.checked_add(1) == Some(key.revision.0),
+        };
+        if next {
+            self.key = Some(key);
+            self.saved_edit = ticket.edit;
+        }
+        next
+    }
+
+    /// Synchronous write of the current fields. For a detached write use its ticket.
+    pub fn mark_saved(&mut self, key: DraftKey) -> bool {
+        self.acknowledge_saved(self.save_ticket(), key)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(id: i64, rev: i64) -> DraftKey {
+        DraftKey { id: DraftId(id), revision: Revision(rev) }
+    }
+
+    #[test]
+    fn unfinished_text_and_hidden_rows_survive_edit_resume() {
+        let mut edit = DraftSession::new();
+        assert!(!edit.is_dirty());
+        edit.update_recipient_fields(RecipientEvent::Expand);
+        assert!(edit.recipient_fields().bcc);
+        assert!(!edit.is_dirty());
+        edit.set(Field::To, "  未完 <jo@".into());
+        edit.set(Field::Cc, "  ".into());
+        edit.set(Field::Body, "👩‍💻\0\r\nline  ".into());
+        edit.update_recipient_fields(RecipientEvent::Leave);
+        assert_eq!(edit.recipient_fields(), &RecipientFields { cc: true, bcc: false });
+        assert_eq!(edit.focus(), Field::To);
+        assert!(edit.mark_saved(key(17, 1)));
+        let mut resumed = DraftSession::resume(key(17, 1), edit.fields().clone());
+        assert_eq!(resumed.recipient_fields(), edit.recipient_fields());
+        assert_eq!(resumed.fields().get(Field::To), "  未完 <jo@");
+        assert_eq!(resumed.fields().get(Field::Body), "👩‍💻\0\r\nline  ");
+        resumed.set(Field::Cc, "  ".into());
+        assert!(!resumed.is_dirty());
+    }
+
+    #[test]
+    fn persisted_autosave_disposition_is_independent_of_dirty_text() {
+        let mut edit = DraftSession::resume(key(4, 1), DraftFields::default());
+        assert!(!edit.was_autosaved());
+        edit.set_autosaved(true);
+        assert!(!edit.is_dirty());
+        edit.set(Field::Subject, "edit".into());
+        assert!(edit.was_autosaved());
+        edit.set_autosaved(false);
+        assert!(edit.is_dirty());
+    }
+
+    #[test]
+    fn complete_mailbox_advances_focus_without_reformatting() {
+        let mut edit = DraftSession::new();
+        edit.set(Field::To, " \"last, first\"@example.org ".into());
+        assert_eq!(edit.focus(), Field::Subject);
+        edit.set(Field::Subject, "subject".into());
+        assert_eq!(edit.focus(), Field::Body);
+        assert_eq!(edit.fields().to, " \"last, first\"@example.org ");
+    }
+
+    #[test]
+    fn late_writes_advance_storage_revision_without_losing_newer_edits() {
+        let mut edit = DraftSession::new();
+        edit.set(Field::Subject, "before".into());
+        let before = edit.save_ticket();
+        let foreign = DraftSession::new().save_ticket();
+        edit.set(Field::Subject, "after".into());
+        assert!(!edit.acknowledge_saved(foreign, key(5, 1)));
+        assert!(edit.acknowledge_saved(before, key(5, 1)));
+        assert!(!edit.acknowledge_saved(before, key(5, 1)));
+        assert!(!edit.mark_saved(key(6, 2)));
+        assert!(!edit.mark_saved(key(5, 3)));
+        assert_eq!(edit.key(), Some(key(5, 1)));
+        assert!(edit.is_dirty());
+        assert!(edit.mark_saved(key(5, 2)));
+        assert!(!edit.is_dirty());
+        assert_eq!(edit.fields().subject, "after");
+    }
+}

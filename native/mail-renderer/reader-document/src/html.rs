@@ -1,7 +1,7 @@
 //! Inert, streaming reading view. html5ever owns tokenization, entities and raw
-//! text. Only native text and semantic spans leave this module; author CSS,
-//! URLs, scripts and image bytes are never submitted to a platform widget.
-use super::{InlineStyle, ReaderDocument, TextSpan};
+//! text. Authored web links are inert metadata for deliberate user activation;
+//! no URL is opened and no author markup is submitted to a platform widget.
+use super::{InlineStyle, ReaderDocument, ReaderLink, TextSpan};
 use html5ever::buffer_queue::BufferQueue;
 use html5ever::tendril::StrTendril;
 use html5ever::tokenizer::states::RawKind;
@@ -12,6 +12,9 @@ use std::cell::RefCell;
 const MAX_BYTES: usize = 1 << 20;
 const MAX_DEPTH: usize = 128;
 const MAX_SPANS: usize = 16_384;
+const MAX_LINKS: usize = 1024;
+const MAX_HREF: usize = 4096;
+const MAX_HREF_BYTES: usize = 64 * 1024;
 const LIMIT: &str = "Message exceeds readable view limits";
 
 pub(super) fn project(input: &str) -> Result<ReaderDocument, &'static str> {
@@ -38,7 +41,8 @@ pub(super) fn project(input: &str) -> Result<ReaderDocument, &'static str> {
         rest = &rest[cut..];
     }
     parser.end();
-    let result = parser.sink.0.into_inner();
+    let mut result = parser.sink.0.into_inner();
+    result.finish_link();
     if result.over_limit {
         Err(LIMIT)
     } else if result.out.text.trim().is_empty() {
@@ -74,11 +78,19 @@ struct Frame {
     ordinal: i32,
 }
 
+struct OpenLink {
+    depth: usize,
+    start: usize,
+    target: String,
+}
+
 #[derive(Default)]
 struct Projection {
     stack: Vec<Frame>,
     out: ReaderDocument,
     pending: Gap,
+    link: Option<OpenLink>,
+    href_bytes: usize,
     over_limit: bool,
 }
 
@@ -156,6 +168,38 @@ fn attr<'a>(tag: &'a Tag, name: &str) -> Option<&'a str> {
         .iter()
         .find(|a| &*a.name.local == name)
         .map(|a| a.value.as_ref())
+}
+
+// Only retain explicit web links that native hosts can offer to open. Do not
+// resolve relative destinations against a sender-controlled base or infer a URL
+// from the visible caption. Preserve the exact authored path, query and case.
+pub(super) fn web_target(value: &str) -> Option<&str> {
+    let value = value.trim_matches(' ');
+    if value.len() > MAX_HREF { return None; }
+    let (scheme, rest) = value.split_once("://")?;
+    if !(scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
+        || value.chars().any(|c| c.is_control() || c.is_whitespace() ||
+            matches!(c, '\\' | '<' | '>' | '"' | '\u{fffd}' | '\u{061c}' |
+                '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')) {
+        return None;
+    }
+    let authority = rest.split(['/', '?', '#']).next()?;
+    if authority.is_empty() || authority.contains('@') { return None; }
+    let port = if let Some(ip) = authority.strip_prefix('[') {
+        let (ip, rest) = ip.split_once(']')?;
+        ip.parse::<std::net::Ipv6Addr>().ok()?;
+        if rest.is_empty() { None } else { Some(rest.strip_prefix(':')?) }
+    } else {
+        let (host, port) = authority.split_once(':').map_or((authority, None), |(h,p)| (h,Some(p)));
+        if host.is_empty() || host.contains(['[', ']']) { return None; }
+        port
+    };
+    if let Some(port) = port {
+        if port.is_empty() || !port.bytes().all(|b| b.is_ascii_digit()) || port.parse::<u16>().is_err() {
+            return None;
+        }
+    }
+    Some(value)
 }
 
 fn boundary(name: &str) -> Gap {
@@ -268,7 +312,21 @@ impl Projection {
         }
     }
 
+    fn finish_link(&mut self) {
+        let Some(open) = self.link.take() else { return };
+        let range = &self.out.text[open.start..];
+        // Pending inter-block or preceding-word gaps belong to neither link.
+        let left = range.trim_start_matches(|c| matches!(c, ' ' | '\r' | '\n' | '\t' | '\x0c'));
+        let label = left.trim_end_matches(|c| matches!(c, ' ' | '\r' | '\n' | '\t' | '\x0c'));
+        if !label.is_empty() {
+            let start = open.start + range.len() - left.len();
+            self.href_bytes += open.target.len();
+            self.out.links.push(ReaderLink { start, end: start + label.len(), target: open.target });
+        }
+    }
+
     fn pop_to(&mut self, index: usize) {
+        if self.link.as_ref().is_some_and(|l| l.depth >= index) { self.finish_link(); }
         while self.stack.len() > index {
             let frame = self.stack.pop().unwrap();
             if !frame.fmt.hidden {
@@ -320,6 +378,20 @@ impl Projection {
             }
         }
         let mut end = boundary(name);
+        if !fmt.hidden && name == "a" {
+            // HTML anchors cannot nest. A visible new anchor ends an open link,
+            // including when the new anchor has no supported destination.
+            self.finish_link();
+            if self.out.links.len() < MAX_LINKS {
+                if let Some(target) = attr(&tag, "href").and_then(web_target)
+                    .filter(|t| self.href_bytes + t.len() <= MAX_HREF_BYTES)
+                {
+                    self.link = Some(OpenLink {
+                        depth: self.stack.len(), start: self.out.text.len(), target: target.to_owned(),
+                    });
+                }
+            }
+        }
         if !fmt.hidden {
             self.gap(end);
             fmt.style |= match name {
@@ -496,6 +568,74 @@ mod tests {
         assert_eq!(doc.text, message.trim_end());
         assert_eq!(doc.spans.len(), 1);
         assert_eq!(doc.spans[0].end, doc.text.len());
+    }
+
+    #[test]
+    fn authored_links_cover_visible_utf8_and_decode_href_entities() {
+        let doc = project("<p>Pré <a href='HTTPS://example.invalid:8443/report?a=1&amp;b=2'> <b>réçu</b><br>2026 </a> après").unwrap();
+        assert_eq!(doc.text, "Pré réçu\n2026 après");
+        let link = doc.links.first().unwrap();
+        assert_eq!(&doc.text[link.start..link.end], "réçu\n2026");
+        assert_eq!(link.target, "HTTPS://example.invalid:8443/report?a=1&b=2");
+        assert_eq!(doc.link_at(link.start + 2), Some(link));
+        assert!(doc.link_at(link.start - 1).is_none());
+        assert!(doc.link_at(link.end).is_none());
+
+        let doc = project("<a href='http://[::1]:8080?key'><img src='//irrelevant' alt='α'></a><a href='https://example.invalid/#b'><i>β").unwrap();
+        assert_eq!(doc.text, "αβ");
+        assert_eq!(doc.links.len(), 2);
+        assert_eq!(doc.link_at(1).unwrap().target, "http://[::1]:8080?key");
+        assert_eq!(doc.link_at(2).unwrap().target, "https://example.invalid/#b");
+        assert!(doc.link_at(doc.text.len()).is_none());
+    }
+
+    #[test]
+    fn hidden_empty_and_nested_anchors_do_not_leak_or_overlap() {
+        let doc = project(concat!(
+            "<a href='https://x.invalid/o'>A<span hidden><a href='https://x.invalid/h'>hidden</a></span>B",
+            "<a href='https://x.invalid/i'> C</a> D</a>",
+            "<a href='https://x.invalid/e'> <img src='//ignored'></a>",
+            "<a href='https://x.invalid/ok'> E<a href='/relative'>F</a>G",
+        )).unwrap();
+        let labels: Vec<_> = doc.links.iter().map(|l| &doc.text[l.start..l.end]).collect();
+        assert_eq!(doc.text, "AB C D EFG");
+        assert_eq!(labels, ["AB", "C", "E"]);
+    }
+
+    #[test]
+    fn unsupported_destinations_remain_readable_and_plain_text_is_not_linkified() {
+        for href in ["/report", "//example.invalid/report", "file:///report", "mailto:a@example.invalid",
+            "https:///receipt", "https://:443", "https://example.invalid:65536/",
+            "https://example.invalid/a&#10;b", "https://example.invalid/&#x2067;t",
+            "https://example.invalid/&#x202e;t"] {
+            let doc = project(&format!("<a href='{href}'><b>Read receipt</b></a>")).unwrap();
+            assert_eq!(doc.text, "Read receipt");
+            assert!(doc.links.is_empty(), "{href:?}");
+            assert_eq!(doc.spans[0].style, InlineStyle::BOLD);
+        }
+        let plain = ReaderDocument::from_plain("https://example.invalid/é");
+        assert!(plain.links.is_empty());
+    }
+
+    #[test]
+    fn exceeding_link_budgets_keeps_body_text_and_other_eligible_links() {
+        let empty = "<a href='https://x.invalid/e'></a>".repeat(MAX_LINKS + 1);
+        let many = "<a href='https://x.invalid/m'>m</a>".repeat(MAX_LINKS + 3);
+        let doc = project(&(empty + &many + "<strong>end</strong>")).unwrap();
+        assert_eq!(doc.links.len(), MAX_LINKS);
+        assert_eq!(doc.text.len(), MAX_LINKS + 6);
+        assert_eq!(doc.spans.last().unwrap().style, InlineStyle::BOLD);
+        assert!(doc.link_at(MAX_LINKS).is_none());
+
+        let long = "https://x.invalid/".to_owned() + &"q".repeat(3890);
+        let n = MAX_HREF_BYTES / long.len();
+        let msg = format!("<a href='{long}'>L</a>").repeat(n+1);
+        let oversized = "https://x.invalid/".to_owned() + &"Q".repeat(MAX_HREF);
+        let doc = project(&format!("{msg}<a href='{oversized}'>X</a><a href='http://x'>s</a>")).unwrap();
+        assert_eq!(doc.links.len(), n+1);
+        assert_eq!(doc.text, "L".repeat(n+1) + "Xs");
+        assert!(doc.link_at(n).is_none());
+        assert_eq!(doc.link_at(n+2).unwrap().target, "http://x");
     }
 
     #[test]

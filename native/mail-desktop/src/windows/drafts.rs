@@ -1,0 +1,482 @@
+//! Owned modal dialogs for local, unsent drafts. Call outside the main View borrow.
+use super::{api::*, locale, theme::Theme};
+use crate::draft::{DraftSession, DraftSummary, Drafts, Field, SaveKind};
+use smallthingz_native_ui::{composer::RecipientEvent, mail::draft_labels::DraftLabel as L};
+use std::{
+    cell::{Cell, RefCell},
+    path::Path,
+    ptr,
+};
+
+type Result<T> = std::result::Result<T, String>;
+
+const INIT: u32 = 0x110; // WM_INITDIALOG
+const OK: usize = 1;
+const CANCEL: usize = 2;
+const LIST: i32 = 100;
+const NEW: usize = 101;
+const TO: i32 = 200;
+const MORE: usize = 210;
+const STATUS: i32 = 215;
+const DISCARD: usize = 216;
+const FIELDS: [Field; 5] = [Field::To, Field::Cc, Field::Bcc, Field::Subject, Field::Body];
+
+#[link(name = "user32")]
+unsafe extern "system" {
+    fn DialogBoxParamW(
+        instance: isize,
+        template: *const u16,
+        owner: Hwnd,
+        proc: WndProc,
+        param: isize,
+    ) -> isize;
+    fn EndDialog(dialog: Hwnd, result: isize) -> i32;
+    fn GetDlgItem(dialog: Hwnd, id: i32) -> Hwnd;
+    fn EnableWindow(window: Hwnd, enabled: i32) -> i32;
+    fn MapDialogRect(dialog: Hwnd, rect: *mut Rect) -> i32;
+}
+
+// Resolve the ordered Windows display languages once per invocation; editing
+// and accessibility share the same snapshot, with per-caption SDK fallback.
+struct Labels([&'static str; L::ALL.len()]);
+
+impl Labels {
+    fn current() -> Self {
+        let ids = locale::preferred_ids();
+        let ids: Vec<_> = ids.iter().map(String::as_str).collect();
+        Self(L::ALL.map(|key| key.label(&ids)))
+    }
+
+    fn get(&self, key: L) -> &'static str {
+        self.0[key.index()]
+    }
+
+    unsafe fn controls(&self, w: Hwnd, title: L, items: &[(i32, L, char)]) {
+        SetWindowTextW(w, wide(self.get(title)).as_ptr());
+        for &(id, key, shortcut) in items {
+            caption(w, id, &mnemonic(self.get(key), shortcut));
+        }
+    }
+
+    unsafe fn prompt(&self, w: Hwnd, message: L, title: L, flags: u32) -> i32 {
+        MessageBoxW(w, wide(self.get(message)).as_ptr(), wide(self.get(title)).as_ptr(), flags)
+    }
+}
+
+// Preserve one distinct access key per control, also in non-Latin scripts.
+// Never interpret a literal ampersand from the translation as a second key.
+fn mnemonic(value: &str, shortcut: char) -> String {
+    if value.chars().any(|c| c.eq_ignore_ascii_case(&shortcut)) {
+        locale::menu_caption(value, shortcut)
+    } else {
+        format!("{} (&{})", value.replace('&', "&&"), shortcut.to_ascii_uppercase())
+    }
+}
+
+const CHOOSER: &[(i32, L, char)] = &[
+    (104, L::ChooseDraft, 'd'),
+    (NEW as i32, L::NewDraft, 'n'),
+    (OK as i32, L::Resume, 'r'),
+    (CANCEL as i32, L::Close, 'c'),
+];
+const EDITOR: &[(i32, L, char)] = &[
+    (217, L::To, 't'),
+    (MORE as i32, L::ToggleCcBcc, 'o'),
+    (211, L::Cc, 'c'),
+    (212, L::Bcc, 'b'),
+    (213, L::Subject, 's'),
+    (214, L::Message, 'm'),
+    (DISCARD as i32, L::DiscardDraft, 'd'),
+    (OK as i32, L::SaveAndClose, 'a'),
+    (CANCEL as i32, L::Close, 'l'),
+];
+
+fn modal<T>(owner: Hwnd, id: u16, proc: WndProc, state: &T) -> Option<isize> {
+    // DialogBoxParamW is synchronous. The callbacks only borrow this state,
+    // which remains on the calling thread until all dialog children retire.
+    let result = unsafe {
+        DialogBoxParamW(
+            GetModuleHandleW(ptr::null()),
+            id as usize as _,
+            owner,
+            proc,
+            state as *const T as isize,
+        )
+    };
+    (result > 0).then_some(result)
+}
+
+unsafe fn state<'a, T>(w: Hwnd, msg: u32, param: isize) -> Option<&'a T> {
+    if msg == INIT {
+        SetWindowLongPtrW(w, GWLP_USERDATA, param);
+    }
+    (GetWindowLongPtrW(w, GWLP_USERDATA) as *const T).as_ref()
+}
+
+unsafe fn paint(w: Hwnd, msg: u32, wp: usize, colors: &Cell<Theme>) -> Option<isize> {
+    if msg == INIT || Theme::is_change_message(msg) {
+        if msg != INIT {
+            colors.set(Theme::read());
+        }
+        colors.get().apply_title_bar(w);
+        InvalidateRect(w, ptr::null(), 1);
+    }
+    if matches!(msg, WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX | WM_CTLCOLORSTATIC | 0x136) {
+        let t = colors.get();
+        SetTextColor(wp as isize, t.text);
+        SetBkColor(wp as isize, t.background);
+        super::SetDCBrushColor(wp as isize, t.background);
+        return Some(GetStockObject(18));
+    }
+    None
+}
+
+pub(super) fn compose(owner: Hwnd, profile: &Path) -> Result<()> {
+    let labels = Labels::current();
+    let store = Drafts::open(profile).map_err(|_| labels.get(L::OpenFailed))?;
+    editor(owner, &store, DraftSession::new(), &labels)
+}
+
+pub(super) fn drafts(owner: Hwnd, profile: &Path) -> Result<()> {
+    let labels = Labels::current();
+    let failed = labels.get(L::OpenFailed);
+    let store = Drafts::open(profile).map_err(|_| failed)?;
+    let chooser = Chooser {
+        labels: &labels,
+        rows: store.list().map_err(|_| failed)?,
+        colors: Cell::new(Theme::read()),
+    };
+    let result = modal(owner, 4100, choose, &chooser).ok_or(failed)?;
+    let session = match result {
+        1 => return Ok(()),
+        2 => DraftSession::new(),
+        3 => return Err(failed.into()),
+        i => store.resume(chooser.rows.get((i - 4) as usize).ok_or(failed)?.key.id).map_err(|_| failed)?,
+    };
+    drop(chooser);
+    editor(owner, &store, session, &labels)
+}
+
+struct Chooser<'a> {
+    labels: &'a Labels,
+    rows: Vec<DraftSummary>,
+    colors: Cell<Theme>,
+}
+
+unsafe extern "system" fn choose(w: Hwnd, msg: u32, wp: usize, lp: isize) -> isize {
+    let Some(s) = state::<Chooser<'_>>(w, msg, lp) else { return 0 };
+    if let Some(result) = paint(w, msg, wp, &s.colors) {
+        return result;
+    }
+    let id = wp & 0xffff;
+    match msg {
+        INIT => {
+            s.labels.controls(w, L::LocalDrafts, CHOOSER);
+            let list = GetDlgItem(w, LIST);
+            for row in &s.rows {
+                // Do not disclose Bcc or body in the list. A listbox item is
+                // also its native accessibility name, not a custom-painted row.
+                let preview = |s: &str, fallback: &str| {
+                    if s.trim().is_empty() {
+                        fallback.to_owned()
+                    } else {
+                        s.chars().take(120).map(|c| if c.is_control() { ' ' } else { c }).collect()
+                    }
+                };
+                let mut label = format!(
+                    "{} — {}",
+                    preview(&row.subject, s.labels.get(L::NoSubject)),
+                    preview(&row.to, s.labels.get(L::NoRecipient))
+                );
+                if row.autosaved {
+                    label.push_str(" — ");
+                    label.push_str(s.labels.get(L::Autosaved));
+                }
+                if SendMessageW(list, LB_ADDSTRING, 0, wide(&label).as_ptr() as isize) < 0 {
+                    EndDialog(w, 3);
+                    return 1;
+                }
+            }
+            if s.rows.is_empty() {
+                caption(w, 104, s.labels.get(L::NoLocalDrafts));
+                EnableWindow(GetDlgItem(w, OK as i32), 0);
+                SetFocus(GetDlgItem(w, NEW as i32));
+                return 0;
+            }
+            SendMessageW(list, LB_SETCURSEL, 0, 0);
+        }
+        WM_CLOSE => {
+            EndDialog(w, 1);
+        }
+        WM_COMMAND if id == CANCEL => {
+            EndDialog(w, 1);
+        }
+        WM_COMMAND if id == NEW => {
+            EndDialog(w, 2);
+        }
+        WM_COMMAND if id == OK || (id == LIST as usize && wp >> 16 == 2) => {
+            let i = SendMessageW(GetDlgItem(w, LIST), LB_GETCURSEL, 0, 0);
+            if i >= 0 {
+                EndDialog(w, i + 4);
+            }
+        }
+        _ => return 0,
+    }
+    1
+}
+
+struct Edit<'a> {
+    labels: &'a Labels,
+    store: &'a Drafts,
+    session: RefCell<DraftSession>,
+    colors: Cell<Theme>,
+    changed: Cell<u8>,
+    busy: Cell<bool>,
+}
+
+fn editor(owner: Hwnd, store: &Drafts, session: DraftSession, labels: &Labels) -> Result<()> {
+    if FIELDS.iter().any(|&field| session.fields().get(field).contains('\0')) {
+        // Win32 EDIT cannot represent embedded NUL. Never silently truncate it.
+        return Err(labels.get(L::CannotDisplay).into());
+    }
+    let edit = Edit {
+        labels,
+        store,
+        session: RefCell::new(session),
+        colors: Cell::new(Theme::read()),
+        changed: Cell::new(0),
+        busy: Cell::new(true),
+    };
+    match modal(owner, 4101, edit_proc, &edit) {
+        Some(1) => Ok(()),
+        _ => Err(labels.get(L::OpenFailed).into()),
+    }
+}
+
+unsafe fn caption(w: Hwnd, id: i32, value: &str) -> bool {
+    SetWindowTextW(GetDlgItem(w, id), wide(value).as_ptr()) != 0
+}
+
+unsafe fn place(w: Hwnd, id: i32, x: i32, y: i32, width: i32, height: i32) {
+    let mut r = Rect { left: x, top: y, right: x + width, bottom: y + height };
+    if MapDialogRect(w, &mut r) != 0 {
+        MoveWindow(GetDlgItem(w, id), r.left, r.top, r.right - r.left, r.bottom - r.top, 1);
+    }
+}
+
+// Collapse absent optional recipients into more room for the message.
+unsafe fn recipients(w: Hwnd, s: &DraftSession, labels: &Labels) {
+    // Keep English compact. Long translated field names, including the
+    // fallback shortcut suffix, get a wider column in dialog font units.
+    let label_width = if [L::To, L::Cc, L::Bcc, L::Subject].iter().any(|&k| labels.get(k) != k.label(&[])) {
+        88
+    } else {
+        36
+    };
+    let input_x = 10 + label_width;
+    place(w, 217, 7, 10, label_width, 11);
+    let rows = s.recipient_fields();
+    let mut y = 25;
+    for (visible, label, edit) in [(rows.cc, 211, 201), (rows.bcc, 212, 202)] {
+        for id in [label, edit] {
+            ShowWindow(GetDlgItem(w, id), if visible { SW_SHOW } else { SW_HIDE });
+        }
+        if visible {
+            place(w, label, 7, y + 3, label_width, 11);
+            place(w, edit, input_x, y, 273 - input_x, 14);
+            y += 18;
+        }
+    }
+    let all = rows.cc && rows.bcc;
+    ShowWindow(GetDlgItem(w, MORE as i32), if all { SW_HIDE } else { SW_SHOW });
+    place(w, TO, input_x, 7, (if all { 273 } else { 211 }) - input_x, 14);
+    place(w, 213, 7, y + 3, label_width, 11);
+    place(w, 203, input_x, y, 273 - input_x, 14);
+    place(w, 214, 7, y + 19, 266, 11);
+    place(w, 204, 7, y + 31, 266, 136 - y);
+}
+
+unsafe fn read_text(w: Hwnd, id: i32) -> Result<String> {
+    let edit = GetDlgItem(w, id);
+    if edit == 0 {
+        return Err("Draft field unavailable.".into());
+    }
+    let n = SendMessageW(edit, 0x0e, 0, 0); // WM_GETTEXTLENGTH
+    let len = usize::try_from(n).map_err(|_| "Cannot read draft text.")?;
+    let mut buf = vec![0; len + 1];
+    let read = SendMessageW(edit, 0x0d, buf.len(), buf.as_mut_ptr() as isize);
+    if read != n {
+        return Err("Cannot read the complete draft text.".into());
+    }
+    String::from_utf16(&buf[..len]).map_err(|_| "Draft contains incomplete Unicode text.".into())
+}
+
+unsafe fn checkpoint(w: Hwnd, edit: &Edit<'_>, kind: SaveKind) -> Result<()> {
+    let mut session = edit.session.borrow_mut();
+    for (i, field) in FIELDS.into_iter().enumerate() {
+        let bit = 1 << i;
+        if edit.changed.get() & bit == 0 {
+            continue;
+        }
+        let mut text = read_text(w, TO + i as i32)?;
+        if field == Field::Body && text.contains("\r\n") {
+            text = text.replace("\r\n", "\n");
+        }
+        session.set(field, text);
+        edit.changed.set(edit.changed.get() & !bit);
+    }
+    edit.store.persist(&mut session, kind)
+}
+
+unsafe extern "system" fn edit_proc(w: Hwnd, msg: u32, wp: usize, lp: isize) -> isize {
+    let Some(e) = state::<Edit<'_>>(w, msg, lp) else { return 0 };
+    if let Some(result) = paint(w, msg, wp, &e.colors) {
+        return result;
+    }
+    let id = wp & 0xffff;
+    let notification = wp >> 16;
+    if msg == INIT {
+        e.labels.controls(w, L::LocalDraft, EDITOR);
+        let s = e.session.borrow();
+        for (i, field) in FIELDS.into_iter().enumerate() {
+            let id = TO + i as i32;
+            SendMessageW(GetDlgItem(w, id), 0xc5, 0x7fff_fffe, 0); // EM_SETLIMITTEXT
+            let raw = s.fields().get(field);
+            let win;
+            let text = if field == Field::Body && raw.contains('\n') {
+                win = raw.replace("\r\n", "\n").replace('\n', "\r\n");
+                &win
+            } else {
+                raw
+            };
+            if !caption(w, id, text) {
+                EndDialog(w, 2);
+                return 1;
+            }
+        }
+        recipients(w, &s, e.labels);
+        let focus = match s.focus() {
+            Field::Subject => 203,
+            Field::Body => 204,
+            _ => TO,
+        };
+        SetFocus(GetDlgItem(w, focus));
+        e.busy.set(false);
+        return 0;
+    }
+    // Setting text, focus changes and message boxes synchronously reenter the
+    // dialog callback. Do not borrow or issue another save while dispatching.
+    if e.busy.replace(true) {
+        return 0;
+    }
+    let mut ending = false;
+    let is_field = (200..205).contains(&id);
+    let result = match msg {
+        WM_COMMAND if is_field && notification == 0x300 => {
+            // EN_CHANGE
+            let first = e.changed.get() == 0;
+            e.changed.set(e.changed.get() | (1 << (id - 200)));
+            if first {
+                caption(w, STATUS, e.labels.get(L::UnsavedChanges));
+            }
+            1
+        }
+        WM_COMMAND if id == MORE => {
+            let mut s = e.session.borrow_mut();
+            let target = if s.recipient_fields().cc { 202 } else { 201 };
+            s.update_recipient_fields(RecipientEvent::Expand);
+            recipients(w, &s, e.labels);
+            SetFocus(GetDlgItem(w, target));
+            1
+        }
+        WM_COMMAND if id == DISCARD => {
+            // Default to No; Escape or dismissing the prompt keeps the draft.
+            if e.labels.prompt(w, L::ConfirmDiscard, L::DiscardDraft, 0x124) == 6 {
+                let result = e.store.discard(&mut e.session.borrow_mut(), true);
+                match result {
+                    Ok(()) => {
+                        ending = true;
+                        EndDialog(w, 1);
+                    }
+                    Err(_) => {
+                        e.labels.prompt(w, L::DiscardFailed, L::DiscardDraft, 0x10);
+                    }
+                }
+            }
+            1
+        }
+        _ if msg == WM_CLOSE || (msg == WM_COMMAND && matches!(id, OK | CANCEL)) => {
+            let explicit = msg == WM_COMMAND && id == OK;
+            match checkpoint(w, e, if explicit { SaveKind::Explicit } else { SaveKind::Automatic }) {
+                Ok(()) => {
+                    ending = true;
+                    EndDialog(w, 1);
+                }
+                // A stale row belongs to its latest writer. Only an explicit
+                // user decision may create a new row from this editor.
+                Err(_) if explicit && e.changed.get() == 0 && e.session.borrow().key().is_some() => {
+                    if e.labels.prompt(w, L::ConfirmSaveAsNew, L::SaveFailed, 0x134) == 6 {
+                        let copied = e.store.save_copy(&mut e.session.borrow_mut());
+                        match copied {
+                            Ok(()) => {
+                                ending = true;
+                                EndDialog(w, 1);
+                            }
+                            Err(_) => {
+                                e.labels.prompt(w, L::CopyFailed, L::SaveAsNew, 0x10);
+                            }
+                        }
+                    }
+                }
+                Err(_) => {
+                    e.labels.prompt(w, L::StorageUnavailable, L::SaveFailed, 0x10);
+                }
+            }
+            1
+        }
+        _ if (msg == WM_COMMAND && is_field && notification == 0x200) // EN_KILLFOCUS
+               || (msg == 6 && id == 0) =>
+        {
+            // WM_ACTIVATE / WA_INACTIVE
+            if e.changed.get() != 0 || e.session.borrow().is_dirty() {
+                match checkpoint(w, e, SaveKind::Automatic) {
+                    Ok(()) if e.session.borrow().key().is_some() => {
+                        caption(w, STATUS, e.labels.get(L::SavedLocally));
+                    }
+                    Ok(()) => {
+                        caption(w, STATUS, "");
+                    }
+                    Err(_) => {
+                        caption(w, STATUS, e.labels.get(L::RetrySave));
+                    }
+                }
+            }
+            1
+        }
+        _ => 0,
+    };
+    e.busy.set(ending);
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn translated_dialog_shortcuts_remain_distinct_even_without_latin_letters() {
+        for items in [CHOOSER, EDITOR] {
+            let mut shortcuts = Vec::new();
+            for &(_, key, ch) in items {
+                assert!(!shortcuts.contains(&ch));
+                shortcuts.push(ch);
+                for lang in ["en", "fr", "ja", "ar"] {
+                    let label = mnemonic(key.label(&[lang]), ch);
+                    assert!(label.to_ascii_lowercase().contains(&format!("&{ch}")));
+                }
+            }
+        }
+        assert_eq!(mnemonic("A & B", 'x'), "A && B (&X)");
+        assert_eq!(mnemonic("A & B", 'b'), "A && &B");
+    }
+}

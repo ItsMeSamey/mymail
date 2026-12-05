@@ -1,0 +1,201 @@
+//! Local, unsent desktop drafts. The viewed mailbox is never writable here.
+mod file_identity;
+mod model;
+mod store;
+mod usage;
+pub(crate) use file_identity::is_same_file as same_file_for_storage;
+pub(crate) use usage::registered_for_storage;
+pub(crate) use model::{DraftFields, DraftId, DraftKey, DraftSession, Field, Revision};
+pub(crate) use store::DraftSummary;
+use crate::profile_path::profile_key;
+use std::{fs, io, path::Path};
+
+const DRAFT_DIR: &str = "drafts";
+const DRAFT_DB: &str = "local.sqlite3";
+const DRAFT_RECEIPT: &str = "local.owner";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SaveKind { Automatic, Explicit }
+
+pub(crate) struct Drafts {
+    store: store::DraftStore,
+    profile: Vec<u8>,
+}
+
+fn owned_directory(path: &Path) -> Result<(), String> {
+    let mut dirs = fs::DirBuilder::new();
+    dirs.recursive(true);
+    #[cfg(unix)] {
+        use std::os::unix::fs::DirBuilderExt;
+        dirs.mode(0o700);
+    }
+    dirs.create(path).map_err(|_| "Cannot create the local drafts directory.")?;
+    let meta = fs::symlink_metadata(path).map_err(|_| "Cannot inspect the local drafts directory.")?;
+    if !meta.is_dir() {
+        return Err("The local drafts directory is not an app folder.".into());
+    }
+    #[cfg(unix)] {
+        use std::os::unix::fs::PermissionsExt;
+        if meta.permissions().mode() & 0o077 != 0 {
+            return Err("The local drafts directory is not private.".into());
+        }
+    }
+    Ok(())
+}
+
+impl Drafts {
+    pub(crate) fn open(profile: &Path) -> Result<Self, String> {
+        let default = crate::default_profile()?;
+        Self::in_app_data(default.parent().ok_or("Cannot locate Mail data.")?, profile)
+    }
+
+    fn in_app_data(root: &Path, source: &Path) -> Result<Self, String> {
+        let folder = root.join(DRAFT_DIR);
+        let path = folder.join(DRAFT_DB);
+        let source = profile_key(source).map_err(|_| "Cannot identify the open mailbox.")?;
+        let reserved = profile_key(&folder).map_err(|_| "Cannot identify local drafts storage.")?;
+        if source.starts_with(reserved) {
+            return Err("Choose a mailbox, not Mail’s local drafts store.".into());
+        }
+        match fs::symlink_metadata(&path) {
+            Ok(meta) if !meta.is_file() => return Err("Unexpected file in local drafts storage.".into()),
+            Ok(_) => {
+                if file_identity::is_same_file(&path, &source).map_err(|_| "Cannot identify the open mailbox.")? {
+                    return Err("Choose a mailbox, not Mail’s local drafts store.".into());
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(_) => return Err("Cannot inspect local drafts storage.".into()),
+        }
+        owned_directory(&folder)?;
+        // Preserve non-Unicode profile paths; keys never cross OSes.
+        #[cfg(unix)]
+        let key = {
+            use std::os::unix::ffi::OsStringExt;
+            source.into_os_string().into_vec()
+        };
+        #[cfg(windows)]
+        let key = {
+            use std::os::windows::ffi::OsStrExt;
+            source.as_os_str().encode_wide().flat_map(u16::to_le_bytes).collect()
+        };
+        Ok(Self { store: store::DraftStore::open(&path)?, profile: key })
+    }
+
+    pub(crate) fn list(&self) -> Result<Vec<DraftSummary>, String> {
+        self.store.list(&self.profile)
+    }
+    pub(crate) fn resume(&self, id: DraftId) -> Result<DraftSession, String> {
+        let draft = self.store.load(&self.profile, id)?;
+        let mut session = DraftSession::resume(draft.key, draft.fields);
+        session.set_autosaved(draft.autosaved);
+        Ok(session)
+    }
+    pub(crate) fn persist(&self, session: &mut DraftSession, kind: SaveKind) -> Result<(), String> {
+        if !session.is_dirty() && (kind == SaveKind::Automatic || !session.was_autosaved()) {
+            return Ok(());
+        }
+        let fields = session.fields();
+        if session.key().is_none()
+            && [&fields.to, &fields.cc, &fields.bcc, &fields.subject, &fields.body].iter().all(|s| s.is_empty()) {
+            return Ok(());
+        }
+        let key = self.store.save(&self.profile, session.key(), fields, kind == SaveKind::Automatic)?;
+        // The edit session is exclusively borrowed through the whole commit.
+        if !session.mark_saved(key) {
+            return Err("Draft saved; reopen it to continue editing.".into());
+        }
+        session.set_autosaved(kind == SaveKind::Automatic);
+        Ok(())
+    }
+    /// Explicit recovery: a stale editor never overwrites the newer draft.
+    pub(crate) fn save_copy(&self, session: &mut DraftSession) -> Result<(), String> {
+        let fields = session.fields();
+        let key = self.store.save(&self.profile, None, fields, false)?;
+        *session = DraftSession::resume(key, fields.clone());
+        Ok(())
+    }
+    pub(crate) fn discard(&self, session: &mut DraftSession, confirmed: bool) -> Result<(), String> {
+        if !confirmed {
+            return Err("Discard was not confirmed.".into());
+        }
+        if let Some(key) = session.key() {
+            self.store.discard(&self.profile, key, true)?;
+        }
+        *session = DraftSession::new();
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::Fixture;
+
+    #[test]
+    fn unchanged_explicit_save_does_not_invalidate_another_editor_and_conflict_can_save_a_copy() {
+        let fixture = Fixture::new();
+        let profile = fixture.path();
+        let drafts = Drafts::in_app_data(profile.parent().unwrap(), &profile).unwrap();
+        let mut first = DraftSession::new();
+        first.set(Field::Subject, "start".into());
+        drafts.persist(&mut first, SaveKind::Automatic).unwrap();
+        let first_key = first.key().unwrap();
+        let mut promoted = drafts.resume(first_key.id).unwrap();
+        drafts.persist(&mut promoted, SaveKind::Explicit).unwrap();
+        let key = promoted.key().unwrap();
+        let mut other = drafts.resume(key.id).unwrap();
+        drafts.persist(&mut promoted, SaveKind::Explicit).unwrap();
+        assert_eq!(promoted.key(), Some(key));
+        other.set(Field::Subject, "newer".into());
+        drafts.persist(&mut other, SaveKind::Explicit).unwrap();
+        promoted.set(Field::Subject, "my changes".into());
+        assert!(drafts.persist(&mut promoted, SaveKind::Explicit).is_err());
+        assert!(promoted.is_dirty());
+        drafts.save_copy(&mut promoted).unwrap();
+        assert_ne!(promoted.key().unwrap().id, key.id);
+        assert_eq!(drafts.resume(key.id).unwrap().fields().subject,"newer");
+        assert_eq!(drafts.resume(promoted.key().unwrap().id).unwrap().fields().subject,"my changes");
+        assert_eq!(drafts.list().unwrap().len(),2);
+    }
+
+    #[test]
+    fn local_draft_survives_restart_without_writing_source_or_crossing_accounts() {
+        let fixture = Fixture::new();
+        fixture.populate();
+        let profile = fixture.path();
+        let before = fs::read(&profile).unwrap();
+        let root = profile.parent().unwrap().join("app");
+        let drafts = Drafts::in_app_data(&root, &profile).unwrap();
+        let mut editor = DraftSession::new();
+        drafts.persist(&mut editor, SaveKind::Explicit).unwrap();
+        assert!(drafts.list().unwrap().is_empty());
+        editor.set(Field::To, "not yet complete, λ".into());
+        editor.set(Field::Body, "first\nsecond".into());
+        drafts.persist(&mut editor, SaveKind::Automatic).unwrap();
+        let key = editor.key().unwrap();
+        assert!(drafts.list().unwrap()[0].autosaved);
+        drop(drafts);
+        let other = root.join("other-profile.db");
+        let foreign = Drafts::in_app_data(&root, &other).unwrap();
+        assert!(!other.exists());
+        assert!(foreign.list().unwrap().is_empty());
+        assert!(foreign.resume(key.id).is_err());
+        let drafts = Drafts::in_app_data(&root, &profile).unwrap();
+        let mut latest = drafts.resume(key.id).unwrap();
+        assert_eq!(latest.fields(), editor.fields());
+        latest.set(Field::Subject, "new title".into());
+        drafts.persist(&mut latest, SaveKind::Explicit).unwrap();
+        assert!(!drafts.list().unwrap()[0].autosaved);
+        editor.set(Field::Subject, "stale edit".into());
+        assert!(drafts.persist(&mut editor, SaveKind::Automatic).is_err());
+        assert!(editor.is_dirty());
+        assert!(drafts.discard(&mut editor, true).is_err());
+        assert!(drafts.discard(&mut latest, false).is_err());
+        assert_eq!(drafts.list().unwrap().len(), 1);
+        drafts.discard(&mut latest, true).unwrap();
+        assert!(drafts.list().unwrap().is_empty());
+        assert_eq!(fs::read(&profile).unwrap(), before);
+        assert!(Drafts::in_app_data(&root,&root.join("drafts/local.sqlite3")).is_err());
+    }
+}

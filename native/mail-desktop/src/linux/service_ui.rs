@@ -1,6 +1,7 @@
 //! Async settings work holds only lightweight Rust state. A GTask callback
 //! runs on the GTK context that created it and never revives a closed popover.
-use super::gtk::*;
+use super::{captions::caption, gtk::*};
+use smallthingz_native_ui::mail::pane_labels::PaneLabel::*;
 use crate::linux_platform::service;
 use std::cell::Cell;
 use std::ffi::{c_char, c_void};
@@ -96,25 +97,31 @@ unsafe extern "C" fn finish(_: Pointer, task: Pointer, data: Pointer) {
     let reply = Box::from_raw(g_task_propagate_pointer(task, ptr::null_mut()).cast::<Reply>());
     if ui.destroyed.get() { return; }
 
-    let (caption, readable) = match reply.observed {
+    let state = match &reply.observed {
         Ok(current) => {
             gtk_toggle_button_set_active(ui.check, i32::from(current.enabled));
-            let text = match (current.enabled, current.running) {
-                (true, true) => "Running",
-                (true, false) => "Enabled, currently stopped",
-                (false, true) => "Running for this session",
-                (false, false) => "Off",
-            };
-            (text.to_owned(), true)
+            match (current.enabled, current.running) {
+                (true, true) => OnRunning,
+                (true, false) => OnStopped,
+                (false, true) => OffRunning,
+                (false, false) => Off,
+            }
         }
-        Err(error) => (format!("Service status unavailable. {error}"), false),
+        Err(_) => ReadFailure,
     };
+    let readable = reply.observed.is_ok();
     let failed = reply.change_error.is_some() || !readable;
-    let caption = match reply.change_error {
-        Some(error) => format!("{caption}. Could not change the service. {error}"),
-        None => caption,
-    };
-    gtk_label_set_text(ui.status, cstring(&caption).as_ptr());
+    let state = caption(state);
+    if reply.change_error.is_some() {
+        let text = format!("{}\n{}", state.to_string_lossy(), caption(WriteFailure).to_string_lossy());
+        gtk_label_set_text(ui.status, cstring(&text).as_ptr());
+    } else {
+        gtk_label_set_text(ui.status, state.as_ptr());
+    }
+    // Keep system diagnostics available without expanding the status row.
+    let detail = reply.change_error.as_ref().or(reply.observed.as_ref().err())
+        .map(|error| cstring(&error.to_string()));
+    gtk_widget_set_tooltip_text(ui.status, detail.as_ref().map_or(ptr::null(), |text| text.as_ptr()));
     gtk_widget_set_visible(ui.retry, i32::from(failed));
     gtk_widget_set_sensitive(ui.retry, 1);
     gtk_toggle_button_set_inconsistent(ui.check, i32::from(!readable));
@@ -132,13 +139,14 @@ unsafe fn submit(ui: &Controls, request: Request) {
     gtk_widget_set_sensitive(ui.check, 0);
     gtk_widget_set_sensitive(ui.retry, 0);
     let message = match &request {
-        Request::Read => c"Checking service…",
+        Request::Read => Checking,
         Request::Set { enabled, .. } => {
             *CHANGES.lock().unwrap_or_else(|poison| poison.into_inner()) += 1;
-            if *enabled { c"Starting service…" } else { c"Stopping service…" }
+            if *enabled { Starting } else { Stopping }
         }
     };
-    gtk_label_set_text(ui.status, message.as_ptr());
+    gtk_widget_set_tooltip_text(ui.status, ptr::null());
+    gtk_label_set_text(ui.status, caption(message).as_ptr());
     // Only the completion, never the worker, receives this reference.
     let state = ptr::from_ref(ui);
     Rc::increment_strong_count(state);
@@ -167,27 +175,29 @@ unsafe extern "C" fn close_popover(popover: Widget, _: Widget) {
     gtk_widget_destroy(popover);
 }
 
-pub(super) unsafe fn button(profile: &Path) -> Widget {
+pub(super) unsafe fn button(root:Widget, profile: &Path) -> Widget {
     let button = gtk_menu_button_new();
     gtk_button_set_image(button, gtk_image_new_from_icon_name(c"preferences-system-symbolic".as_ptr(), 4));
     gtk_button_set_always_show_image(button, 1);
-    accessible_name(button, c"Settings");
-    gtk_widget_set_tooltip_text(button, c"Settings".as_ptr());
+    let settings = caption(Settings);
+    accessible_name(button, settings);
+    gtk_widget_set_tooltip_text(button, settings.as_ptr());
 
     let popover = gtk_popover_new(ptr::null_mut());
     let content = gtk_box_new(1, 8);
     gtk_container_set_border_width(content, 12);
-    let check = gtk_check_button_new_with_label(c"Run Email in the background".as_ptr());
+    let check = gtk_check_button_new_with_label(caption(BackgroundService).as_ptr());
     let status = gtk_label_new(ptr::null());
     gtk_label_set_xalign(status, 0.0);
     gtk_label_set_line_wrap(status, 1);
     gtk_label_set_max_width_chars(status, 36);
     gtk_label_set_line_wrap_mode(status, 2);
-    let retry = gtk_button_new_with_label(c"Retry".as_ptr());
+    let retry = gtk_button_new_with_label(caption(Retry).as_ptr());
     gtk_widget_set_no_show_all(retry, 1);
     gtk_box_pack_start(content, check, 0, 0, 0);
     gtk_box_pack_start(content, status, 0, 0, 0);
     gtk_box_pack_start(content, retry, 0, 0, 0);
+    gtk_box_pack_start(content,super::storage_ui::action(root,profile),0,1,0);
     gtk_container_add(popover, content);
     gtk_widget_show_all(content);
     gtk_menu_button_set_popover(button, popover);

@@ -29,19 +29,38 @@ pub struct TextSpan {
     pub end: usize,
     pub style: InlineStyle,
 }
+/// An explicitly authored web link in visible text. Bounds are UTF-8 byte offsets.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ReaderLink {
+    pub start: usize,
+    pub end: usize,
+    pub target: String,
+}
+impl ReaderLink {
+    /// Release a target to a native opener only after an explicit user action.
+    pub fn web_target(&self) -> Option<&str> { html::web_target(&self.target) }
+}
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct ReaderDocument {
     pub text: String,
     pub spans: Vec<TextSpan>,
+    pub links: Vec<ReaderLink>,
 }
 impl ReaderDocument {
     pub fn from_html(input: &str) -> Result<Self, &'static str> { html::project(input) }
     pub fn from_plain(input: &str) -> Self { Self::from_plain_owned(input.to_owned()) }
 
+    /// Find the link at a native control's converted UTF-8 byte offset.
+    pub fn link_at(&self, byte_index: usize) -> Option<&ReaderLink> {
+        let i = self.links.partition_point(|link| link.end <= byte_index);
+        self.links.get(i).filter(|link| link.start <= byte_index)
+    }
+
     /// Keep the decoded allocation when neither MIME nor the host needs normalization.
     pub fn from_plain_owned(input: String) -> Self {
         if !input.as_bytes().iter().any(|&b| matches!(b, b'\r' | 0)) {
-            return Self { text: input, spans: Vec::new() };
+            return Self { text: input, ..Self::default() };
         }
         let mut text = String::with_capacity(input.len());
         let mut chars = input.chars().peekable();
@@ -55,7 +74,7 @@ impl ReaderDocument {
                 _ => text.push(c),
             }
         }
-        Self { text, spans: Vec::new() }
+        Self { text, ..Self::default() }
     }
 
     /// Iterate styled *and* plain segments in source order without offset conversions.
@@ -94,6 +113,7 @@ mod tests {
             text: "élan🚀x".into(),
             spans: vec![TextSpan { start: 2, end: 5, style: InlineStyle::BOLD },
                         TextSpan { start: 5, end: 9, style: InlineStyle::ITALIC }],
+            ..ReaderDocument::default()
         };
         assert_eq!(doc.runs().collect::<Vec<_>>(), vec![("é", InlineStyle::default()),
             ("lan", InlineStyle::BOLD), ("🚀", InlineStyle::ITALIC), ("x", InlineStyle::default())]);
@@ -115,7 +135,7 @@ mod tests {
     fn invalid_producer_ranges_never_truncate_or_split_unicode() {
         let doc = ReaderDocument { text: "Été".into(),
             spans: vec![TextSpan { start: 1, end: 3, style: InlineStyle::BOLD },
-                        TextSpan { start: 0, end: 6, style: InlineStyle::ITALIC }] };
+                        TextSpan { start: 0, end: 6, style: InlineStyle::ITALIC }], ..ReaderDocument::default() };
         assert_eq!(doc.runs().collect::<Vec<_>>(), vec![("Été", InlineStyle::default())]);
     }
 }

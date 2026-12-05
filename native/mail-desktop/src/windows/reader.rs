@@ -2,6 +2,15 @@
 //! the control: no author markup, active links, fields, or image URLs.
 use mail_reader_document::{InlineStyle, ReaderDocument};
 use std::fmt::Write as _;
+#[cfg(windows)]
+#[path = "reader/actions.rs"]
+mod actions;
+#[path = "reader/gestures.rs"]
+mod gestures;
+#[path = "reader/links.rs"]
+mod links;
+#[cfg(windows)]
+pub(super) use actions::{dispatch_input, dispatch_notify};
 
 #[cfg(windows)]
 pub(super) use control::ReaderControl;
@@ -27,6 +36,7 @@ mod control {
         hwnd: Hwnd,
         rich: bool,
         half_points: Cell<u8>,
+        pub(super) links: actions::LinkState,
     }
     impl ReaderControl {
         pub(crate) fn new(parent: Hwnd, id: u16) -> Result<Self, String> {
@@ -74,12 +84,16 @@ mod control {
                     SendMessageW(hwnd, 0x452, 0, 0); // EM_SETUNDOLIMIT
                     SendMessageW(hwnd, 0x435, 0, i32::MAX as isize); // EM_EXLIMITTEXT
                     SendMessageW(hwnd, 0x45b, 0, 0); // EM_AUTOURLDETECT
+                    let mask = SendMessageW(hwnd, 0x43b, 0, 0); // EM_GETEVENTMASK
+                    SendMessageW(hwnd, 0x445, 0, mask | 0x04000000); // EM_SETEVENTMASK: ENM_LINK
+                    SendMessageW(hwnd, 0x4cc, 32, 32); // SES_NOFOCUSLINKNOTIFY
                 }
             }
             Ok(Self {
                 hwnd,
                 rich,
                 half_points: Cell::new(22),
+                links: actions::LinkState::default(),
             })
         }
         pub(crate) fn hwnd(&self) -> Hwnd {
@@ -122,9 +136,42 @@ mod control {
             }
         }
         pub(crate) fn set_document(&self, doc: &ReaderDocument, theme: &Theme, dpi: u32) {
+            self.links.clear();
             self.show(&doc.text, doc.runs(), theme, dpi);
+            if self.rich {
+                let mut positions = links::native_links(doc);
+                positions.retain(|range| doc.links[range.index].web_target().is_some());
+                if !positions.is_empty() {
+                    let link = CharFormat {
+                        size: size_of::<CharFormat>() as u32,
+                        mask: 0x20,
+                        effects: 0x20,
+                        ..Default::default()
+                    };
+                    unsafe {
+                        for range in &positions {
+                            SendMessageW(
+                                self.hwnd,
+                                EM_SETSEL,
+                                range.start as usize,
+                                range.end as isize,
+                            );
+                            SendMessageW(
+                                self.hwnd,
+                                EM_SETCHARFORMAT,
+                                1,
+                                (&link as *const CharFormat) as isize,
+                            );
+                        }
+                        SendMessageW(self.hwnd, EM_SETSEL, 0, 0);
+                        SendMessageW(self.hwnd, 0xb7, 0, 0);
+                    }
+                }
+                self.links.replace(positions);
+            }
         }
         pub(crate) fn set_placeholder(&self, text: &str, theme: &Theme, dpi: u32) {
+            self.links.clear();
             self.show(
                 text,
                 std::iter::once((text, InlineStyle::default())),
@@ -271,6 +318,7 @@ mod control {
                     end: 8,
                     style: InlineStyle::BOLD | InlineStyle::MONOSPACE,
                 }],
+                ..Default::default()
             };
             reader.set_document(&doc, &palette, 96);
             assert_ne!(GetWindowLongPtrW(w, -16) & ES_READONLY as isize, 0);
@@ -307,6 +355,16 @@ mod control {
                 .starts_with(&"Consolas".encode_utf16().collect::<Vec<_>>()));
             let margins = SendMessageW(w, 0xd4, 0, 0) as u32;
             assert_eq!((margins & 0xffff, margins >> 16), (18, 18));
+            let authored =
+                ReaderDocument::from_html("é🙂<a href='https://example.invalid/one'>go</a>!")
+                    .unwrap();
+            reader.set_document(&authored, &palette, 96);
+            SendMessageW(w, EM_SETSEL, 3, 5);
+            assert_eq!(selected(), "go");
+            assert_ne!(format().effects & 0x20, 0);
+            reader.set_placeholder("plain", &palette, 96);
+            SendMessageW(w, EM_SETSEL, 3, 5);
+            assert_eq!(format().effects & 0x20, 0);
         }
     }
 }
@@ -479,6 +537,7 @@ mod tests {
                     style: InlineStyle::ITALIC,
                 },
             ],
+            ..Default::default()
         };
         let encoded = collect(&doc, 1).0;
         assert!(encoded.contains(r"\red18\green52\blue82;"));
@@ -504,5 +563,26 @@ mod tests {
             edit_text("A🙂\r\nX\nY\rZ\0"),
             "A🙂\r\nX\r\nY\r\nZ�\0".encode_utf16().collect::<Vec<_>>()
         );
+    }
+    #[test]
+    fn authored_destinations_are_metadata_not_executable_rtf_fields() {
+        let doc = ReaderDocument::from_html(concat!(
+            "é🙂<a href='https://example.invalid/first'>one</a>",
+            "<a href='https://example.invalid/next'>two</a>",
+            "<a href='mailto:test@example.invalid'>plain</a>"
+        ))
+        .unwrap();
+        let ranges = super::links::native_links(&doc);
+        assert_eq!(ranges.len(), 2);
+        for (cp, target) in [
+            (3, "https://example.invalid/first"),
+            (6, "https://example.invalid/next"),
+        ] {
+            let link = super::gestures::keyboard_link(&ranges, cp, cp).unwrap();
+            assert_eq!(doc.links[link.index].web_target(), Some(target));
+        }
+        assert!(super::gestures::at(&ranges, 9).is_none());
+        let text = collect(&doc, 7).0;
+        assert!(!text.contains(r"\field") && !text.contains("example.invalid"));
     }
 }

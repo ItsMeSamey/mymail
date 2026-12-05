@@ -25,7 +25,9 @@ email --profile ./desktop.db
 
 Maildir refresh reads local mail; it doesn't sign in to a provider, send messages or import credentials. Opening an existing Mail database in the reader doesn't convert it.
 
-For an IMAP server that already admits this desktop client with a verified TLS PREAUTH greeting, register one mailbox using `--imap HOST PORT LABEL MAILBOX` with a **new** desktop profile and run `--sync`. Each request does bounded work and reports if another pass is needed. Ordinary password/OAuth sign-in, sending and remote flag/deletion reconciliation aren't implemented by this adapter.
+For an IMAP server that already admits this desktop client with a verified TLS PREAUTH greeting, register one mailbox using `--imap HOST PORT LABEL MAILBOX` with a **new** desktop profile and run `--sync`. Each request does bounded work and reports if another pass is needed. It checks remote flags and expunges for previously mirrored UIDs without writing to the server. Ordinary password/OAuth sign-in and sending aren't implemented by this adapter.
+
+Drafts composed here are unsent and stored separately from the viewed mailbox.
 
 ## Linux application menu
 

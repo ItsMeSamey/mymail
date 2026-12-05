@@ -14,6 +14,17 @@ use std::{
 pub(super) const READY: u32 = 0x8060;
 static NEXT_COOKIE: AtomicUsize = AtomicUsize::new(1);
 
+fn next_cookie(counter: &AtomicUsize) -> usize {
+    let mut current = counter.load(Ordering::Relaxed);
+    while let Some(next) = current.checked_add(1) {
+        match counter.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
+            Ok(_) => return current,
+            Err(observed) => current = observed,
+        }
+    }
+    0 // Exhaustion disables new requests rather than aliasing an old window.
+}
+
 #[link(name = "user32")]
 unsafe extern "system" {
     fn PostMessageW(h: Hwnd, message: u32, w: usize, l: isize) -> i32;
@@ -44,9 +55,7 @@ pub(super) struct Bodies {
 
 impl Bodies {
     pub(super) fn new(window: Hwnd, profile: PathBuf) -> Self {
-        let cookie = NEXT_COOKIE
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
-            .unwrap_or(0); // Never wrap and reuse an earlier window's cookie.
+        let cookie = next_cookie(&NEXT_COOKIE);
         let wake = Arc::new(Wake { window: Mutex::new(window), cookie, missed: AtomicBool::new(false) });
         let notify = Arc::clone(&wake);
         let loader = ReaderLoader::new(profile, move || notify.post());
@@ -94,4 +103,17 @@ impl Bodies {
 
 impl Drop for Bodies {
     fn drop(&mut self) { self.retire(); }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exhausted_cookie_space_never_reuses_an_identity() {
+        let seq = AtomicUsize::new(usize::MAX - 1);
+        assert_eq!(next_cookie(&seq), usize::MAX - 1);
+        assert_eq!(next_cookie(&seq), 0);
+        assert_eq!(next_cookie(&seq), 0);
+    }
 }

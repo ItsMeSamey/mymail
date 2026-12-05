@@ -1,6 +1,8 @@
 //! Read-only incremental fetch on an authenticated, TLS-verified IMAP stream.
 //! The session owner sets I/O deadlines. Commit checkpoint and messages atomically.
 use std::io::{self, BufRead, BufReader, Read, Write};
+#[path = "imap_reconcile.rs"]
+pub mod reconcile;
 #[path = "imap_seek.rs"]
 mod seek;
 
@@ -15,6 +17,7 @@ pub struct Message {
     pub flags: u8,
     pub body: Vec<u8>,
     pub body_complete: bool,
+    pub date_ms: Option<i64>,
 }
 #[derive(Debug)]
 pub struct Page {
@@ -200,6 +203,7 @@ fn quoted(s: &mut &[u8]) -> io::Result<Vec<u8>> {
 struct Record {
     seq: u32,
     uid: Option<u32>,
+    flags: Option<u8>,
     message: Option<Message>,
 }
 fn record<S: Read + Write>(wire: &mut Wire<S>, line: &[u8]) -> io::Result<Option<Record>> {
@@ -217,6 +221,7 @@ fn record<S: Read + Write>(wire: &mut Wire<S>, line: &[u8]) -> io::Result<Option
     let mut uid = None;
     let mut flags = None;
     let mut body = None;
+    let mut internal_date = None;
     let mut continuation: Vec<u8>;
     loop {
         if trim(s).starts_with(b")") {
@@ -231,6 +236,8 @@ fn record<S: Read + Write>(wire: &mut Wire<S>, line: &[u8]) -> io::Result<Option
             uid = Some(number(word(&mut s))?);
         } else if field.eq_ignore_ascii_case(b"FLAGS") && flags.is_none() {
             flags = Some(read_flags(&mut s)?);
+        } else if field.eq_ignore_ascii_case(b"INTERNALDATE") && internal_date.is_none() {
+            internal_date = Some(super::message_date::internal_date_ms(&quoted(&mut s)?));
         } else if (field.eq_ignore_ascii_case(b"BODY[]<0>")
             || field.eq_ignore_ascii_case(b"BODY[]"))
             && body.is_none()
@@ -276,13 +283,19 @@ fn record<S: Read + Write>(wire: &mut Wire<S>, line: &[u8]) -> io::Result<Option
             Some(Message {
                 uid: uid.ok_or_else(invalid)?,
                 flags: flags.ok_or_else(invalid)?,
+                date_ms: super::message_date::header_date_ms(&body).or(internal_date.flatten()),
                 body,
                 body_complete,
             })
         }
         None => None,
     };
-    Ok(Some(Record { seq, uid, message }))
+    Ok(Some(Record {
+        seq,
+        uid,
+        flags,
+        message,
+    }))
 }
 
 // Retain a bounded header, never the start of a body. A header block itself
@@ -309,14 +322,41 @@ fn header_only(bytes: &[u8]) -> Vec<u8> {
     Vec::new()
 }
 
-/// The dedicated input stream is already authenticated. Names are in the account's
-/// negotiated IMAP wire encoding. UIDVALIDITY changes restart the bounded scan.
-pub fn fetch_page<S: Read + Write>(
-    stream: S,
+struct Selected {
+    epoch: u32,
+    next: u32,
+    exists: Option<u32>,
+}
+fn examine<S: Read + Write>(
+    wire: &mut Wire<'_, S>,
     mailbox: &str,
-    checkpoint: Option<Checkpoint>,
-) -> io::Result<Page> {
-    fetch_buffered_page(&mut BufReader::new(stream), mailbox, checkpoint)
+    tag: &str,
+) -> io::Result<Selected> {
+    if mailbox.is_empty() || mailbox.len() > 4096 || mailbox.chars().any(char::is_control) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Invalid IMAP wire mailbox name",
+        ));
+    }
+    let send = wire.reader.get_mut();
+    let escaped = mailbox.replace('\\', "\\\\").replace('"', "\\\"");
+    write!(send, "{tag} EXAMINE \"{escaped}\"\r\n")?;
+    send.flush()?;
+    let (mut epoch, mut next, mut exists) = (None, None, None);
+    loop {
+        let line = wire.line()?;
+        let done = status(&line, tag.as_bytes())?;
+        response_code(&line, &mut epoch, &mut next)?;
+        update_count(&line, &mut exists)?;
+        if done {
+            break;
+        }
+    }
+    Ok(Selected {
+        epoch: epoch.ok_or_else(invalid)?,
+        next: next.ok_or_else(invalid)?,
+        exists,
+    })
 }
 
 /// Keep authentication and page read-ahead in one buffer across calls. On I/O
@@ -326,34 +366,19 @@ pub fn fetch_buffered_page<S: Read + Write>(
     mailbox: &str,
     checkpoint: Option<Checkpoint>,
 ) -> io::Result<Page> {
-    if mailbox.is_empty() || mailbox.len() > 4096 || mailbox.chars().any(char::is_control) {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Invalid IMAP wire mailbox name",
-        ));
-    }
     let mut wire = Wire {
         reader: stream,
         lines_left: 4096,
         text_left: 4 * 1024 * 1024,
         body_left: 32 * PROBE_LIMIT,
     };
-    let send = wire.reader.get_mut();
-    let escaped = mailbox.replace('\\', "\\\\").replace('"', "\\\"");
-    write!(send, "M1 EXAMINE \"{escaped}\"\r\n")?;
-    send.flush()?;
-    let (mut epoch, mut next, mut exists) = (None, None, None);
-    loop {
-        let line = wire.line()?;
-        let done = status(&line, b"M1")?;
-        response_code(&line, &mut epoch, &mut next)?;
-        update_count(&line, &mut exists)?;
-        if done {
-            break;
-        }
-    }
-    let uid_validity = epoch.ok_or_else(invalid)?;
-    let last = next.ok_or_else(invalid)? - 1;
+    let Selected {
+        epoch: uid_validity,
+        next,
+        mut exists,
+    } = examine(&mut wire, mailbox, "M1")?;
+    let mut epoch = Some(uid_validity);
+    let last = next - 1;
     let prev = checkpoint
         .filter(|c| c.uid_validity == uid_validity)
         .map_or(0, |c| c.through_uid);
@@ -393,7 +418,7 @@ pub fn fetch_buffered_page<S: Read + Write>(
         let send = wire.reader.get_mut();
         write!(
             send,
-            "M2 UID FETCH {start}:{end} (UID FLAGS BODY.PEEK[]<0.{PROBE_LIMIT}>)\r\n"
+            "M2 UID FETCH {start}:{end} (UID FLAGS INTERNALDATE BODY.PEEK[]<0.{PROBE_LIMIT}>)\r\n"
         )?;
         send.flush()?;
         loop {

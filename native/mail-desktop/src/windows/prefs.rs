@@ -4,7 +4,8 @@ use smallthingz_native_ui::mail::adaptive_layout::PaneState;
 use std::ffi::c_void;
 use std::ptr;
 
-const HKCU: isize = 0x80000001u32 as i32 as isize;
+type HKey = *mut c_void;
+const HKCU: HKey = -2_147_483_647isize as HKey;
 const PRESENTATION: &str = r"Software\SmallThingz\Mail\Presentation";
 const WIDTHS: &str = "PaneWidths";
 const REG_BINARY: u32 = 3;
@@ -14,11 +15,11 @@ const RRF_RT_REG_DWORD: u32 = 0x10;
 #[link(name = "advapi32")]
 extern "system" {
     fn RegGetValueW(
-        key: isize, subkey: *const u16, name: *const u16, flags: u32,
+        key: HKey, subkey: *const u16, name: *const u16, flags: u32,
         kind: *mut u32, data: *mut c_void, size: *mut u32,
     ) -> i32;
     fn RegSetKeyValueW(
-        key: isize, subkey: *const u16, name: *const u16, kind: u32,
+        key: HKey, subkey: *const u16, name: *const u16, kind: u32,
         data: *const c_void, size: u32,
     ) -> i32;
 }

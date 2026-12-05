@@ -25,23 +25,35 @@ unsafe fn label(text: &CStr, dim: bool) -> Widget {
         gtk_label_set_xalign(w, 0.);
         gtk_label_set_ellipsize(w, 3);
         if dim {
-            gtk_style_context_add_class(gtk_widget_get_style_context(w), c"mail-secondary".as_ptr());
+            gtk_style_context_add_class(
+                gtk_widget_get_style_context(w),
+                c"mail-secondary".as_ptr(),
+            );
         }
         w
     }
 }
 
-unsafe fn pack_date(line: Widget, millis: i64) {
+pub(super) unsafe fn local_date(millis: i64) -> Option<CString> {
     unsafe {
         let date = g_date_time_new_from_unix_local(millis.div_euclid(1000));
-        if !date.is_null() {
-            let text = g_date_time_format(date, c"%x".as_ptr());
-            if !text.is_null() {
-                let date_label = label(CStr::from_ptr(text), true);
-                gtk_box_pack_end(line, date_label, 0, 0, 0);
-                g_free(text.cast());
-            }
-            g_date_time_unref(date);
+        if date.is_null() {
+            return None;
+        }
+        let text = g_date_time_format(date, c"%x".as_ptr());
+        g_date_time_unref(date);
+        if text.is_null() {
+            return None;
+        }
+        let result = CStr::from_ptr(text).to_owned();
+        g_free(text.cast());
+        Some(result)
+    }
+}
+unsafe fn pack_date(line: Widget, millis: i64) {
+    unsafe {
+        if let Some(text) = local_date(millis) {
+            gtk_box_pack_end(line, label(&text, true), 0, 0, 0);
         }
     }
 }
@@ -50,7 +62,11 @@ fn status_description(read: Option<bool>, starred: bool) -> Option<&'static CStr
     let Some(read) = read else {
         return starred.then(|| caption(PaneLabel::Starred));
     };
-    let state = caption(if read { PaneLabel::Read } else { PaneLabel::Unread });
+    let state = caption(if read {
+        PaneLabel::Read
+    } else {
+        PaneLabel::Unread
+    });
     if !starred {
         return Some(state);
     }

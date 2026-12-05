@@ -1,0 +1,52 @@
+// Stock controls retain standard UIA, IME, selection and keyboard behavior.
+// Resource-only builds also run with binutils, without an installed Windows SDK.
+#define DS_SHELLFONT 0x48
+#define DS_MODALFRAME 0x80
+#define DS_CENTER 0x800
+#define WS_POPUP 0x80000000
+#define WS_CAPTION 0x00c00000
+#define WS_SYSMENU 0x00080000
+#define WS_VSCROLL 0x00200000
+#define WS_TABSTOP 0x00010000
+#define ES_MULTILINE 0x4
+#define ES_WANTRETURN 0x1000
+#define ES_AUTOVSCROLL 0x40
+#define ES_AUTOHSCROLL 0x80
+#define LBS_NOTIFY 0x1
+#define LBS_NOINTEGRALHEIGHT 0x100
+#define IDOK 1
+#define IDCANCEL 2
+
+4100 DIALOGEX 0, 0, 256, 160
+STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Local drafts"
+FONT 9, "MS Shell Dlg 2"
+BEGIN
+    LTEXT           "Choose a &draft", 104, 7, 7, 242, 11
+    LISTBOX         100, 7, 20, 242, 112, LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_TABSTOP
+    PUSHBUTTON      "&New draft", 101, 7, 138, 65, 15
+    DEFPUSHBUTTON   "&Resume", IDOK, 140, 138, 52, 15
+    PUSHBUTTON      "Close", IDCANCEL, 197, 138, 52, 15
+END
+
+4101 DIALOGEX 0, 0, 280, 208
+STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Local draft"
+FONT 9, "MS Shell Dlg 2"
+BEGIN
+    LTEXT           "&To", 217, 7, 10, 36, 11
+    EDITTEXT        200, 46, 7, 165, 14, ES_AUTOHSCROLL
+    PUSHBUTTON      "&Cc / Bcc", 210, 215, 7, 58, 14
+    LTEXT           "C&c", 211, 7, 28, 36, 11
+    EDITTEXT        201, 46, 25, 227, 14, ES_AUTOHSCROLL
+    LTEXT           "&Bcc", 212, 7, 46, 36, 11
+    EDITTEXT        202, 46, 43, 227, 14, ES_AUTOHSCROLL
+    LTEXT           "&Subject", 213, 7, 64, 36, 11
+    EDITTEXT        203, 46, 61, 227, 14, ES_AUTOHSCROLL
+    LTEXT           "&Message", 214, 7, 80, 266, 11
+    EDITTEXT        204, 7, 92, 266, 75, ES_MULTILINE | ES_WANTRETURN | ES_AUTOVSCROLL | WS_VSCROLL
+    LTEXT           "", 215, 7, 171, 266, 10
+    PUSHBUTTON      "&Discard...", 216, 7, 186, 58, 15
+    DEFPUSHBUTTON   "S&ave and close", IDOK, 154, 186, 62, 15
+    PUSHBUTTON      "Close", IDCANCEL, 221, 186, 52, 15
+END

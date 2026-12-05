@@ -1,0 +1,420 @@
+//! App-owned drafts live outside imported profiles and disposable mail mirrors.
+use super::{DraftFields, DraftId, DraftKey, Revision};
+use crate::sync::sqlite::{Db, Stmt};
+use std::{ffi::CStr, fs, io, path::Path};
+
+type Result<T> = std::result::Result<T, String>;
+const UNKNOWN: &str = "Not a supported local draft database.";
+const CONFLICT: &str = "This draft changed or is no longer available. Reopen it before editing.";
+use super::DRAFT_RECEIPT as RECEIPT;
+const TABLE: &CStr = c"CREATE TABLE drafts(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    profile BLOB NOT NULL CHECK(typeof(profile)='blob' AND length(profile)>0),
+    revision INTEGER NOT NULL CHECK(typeof(revision)='integer' AND revision>0),
+    changed INTEGER NOT NULL CHECK(typeof(changed)='integer' AND changed>0),
+    autosaved INTEGER NOT NULL CHECK(autosaved IN(0,1)),
+    recipients TEXT NOT NULL, cc TEXT NOT NULL, bcc TEXT NOT NULL, subject TEXT NOT NULL, body TEXT NOT NULL
+)";
+const ORDER: &CStr = c"CREATE UNIQUE INDEX drafts_changed ON drafts(profile,changed)";
+
+pub(crate) struct DraftRecord {
+    pub key: DraftKey,
+    pub fields: DraftFields,
+    pub autosaved: bool,
+}
+
+pub(crate) struct DraftSummary {
+    pub key: DraftKey,
+    pub subject: String,
+    pub to: String,
+    pub autosaved: bool,
+}
+
+pub(crate) struct DraftStore(Db);
+
+fn scalar(db: &Db, sql: &CStr) -> Result<i64> {
+    let q = db.prepare(sql)?;
+    if !q.row()? {
+        return Err(UNKNOWN.into());
+    }
+    Ok(q.integer(0))
+}
+
+fn verified(db: &Db) -> Result<()> {
+    if scalar(db, c"PRAGMA application_id")? != 0x534d4452
+        || scalar(db, c"PRAGMA user_version")? != 1
+    {
+        return Err(UNKNOWN.into());
+    }
+    // No unexpected triggers or views may participate in a draft operation.
+    let q = db.prepare(c"SELECT sql FROM main.sqlite_master WHERE name NOT GLOB 'sqlite_*' ORDER BY name COLLATE BINARY")?;
+    for sql in [TABLE, ORDER] {
+        if !q.row()? || !q.key_order(0, sql.to_bytes())?.is_eq() {
+            return Err(UNKNOWN.into());
+        }
+    }
+    if q.row()? {
+        return Err(UNKNOWN.into());
+    }
+    Ok(())
+}
+
+fn string(q: &Stmt<'_>, col: i32) -> Result<String> {
+    String::from_utf8(q.bytes(col)?).map_err(|_| "Unreadable text in this draft.".into())
+}
+
+fn changed_one(db: &Db) -> Result<()> {
+    if scalar(db, c"SELECT changes()")? == 1 {
+        Ok(())
+    } else {
+        Err(CONFLICT.into())
+    }
+}
+
+impl DraftStore {
+    /// Caller supplies the fixed application data path, never the open account path.
+    pub(crate) fn open(path: &Path) -> Result<Self> {
+        let receipt = path.with_file_name(RECEIPT);
+        let registered = match fs::symlink_metadata(&receipt) {
+            Ok(meta) if meta.is_file() => true,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => false,
+            _ => return Err("Cannot identify the local draft database.".into()),
+        };
+        if !registered {
+            Db::publish_new(path, |db| {
+                db.exec(c"BEGIN IMMEDIATE")?;
+                db.exec(TABLE)?;
+                db.exec(ORDER)?;
+                db.exec(c"PRAGMA application_id=0x534d4452; PRAGMA user_version=1; COMMIT")
+            })?;
+        }
+        let meta =
+            fs::symlink_metadata(path).map_err(|_| "Could not inspect local draft database.")?;
+        if !meta.is_file() {
+            return Err(UNKNOWN.into());
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if meta.permissions().mode() & 0o077 != 0 {
+                return Err("Local draft database is not private.".into());
+            }
+        }
+        if !registered {
+            // Never adopt or recover a database we cannot first verify read-only.
+            verified(&Db::open_readonly(path)?)?;
+            match fs::hard_link(path, &receipt) {
+                Ok(()) => {
+                    #[cfg(unix)]
+                    fs::File::open(receipt.parent().unwrap_or(Path::new(".")))
+                        .and_then(|dir| dir.sync_all())
+                        .map_err(|_| "Could not persist draft database registration.")?;
+                }
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(_) => return Err("Could not register the local draft database.".into()),
+            }
+        }
+        // The receipt is only an inode/FileId witness. Never open SQLite via
+        // that other name: journal files belong to the original path.
+        if !fs::symlink_metadata(&receipt).is_ok_and(|m| m.is_file())
+            || !super::file_identity::is_same_file(path, &receipt)
+                .map_err(|_| "Could not verify draft database registration.")?
+        {
+            return Err("The local draft database no longer matches its registration.".into());
+        }
+        // Only this registered file may undergo SQLite's normal hot-journal
+        // rollback. Failure is reported; unknown schemas are not repaired/reset.
+        let db = Db::open(path)?;
+        db.exec(c"PRAGMA trusted_schema=OFF")?;
+        verified(&db)?;
+        Ok(Self(db))
+    }
+
+    fn transaction<T>(
+        &self,
+        write: bool,
+        profile: &[u8],
+        operation: impl FnOnce(&Db) -> Result<T>,
+    ) -> Result<T> {
+        if profile.is_empty() {
+            return Err("Missing draft profile.".into());
+        }
+        let db = &self.0;
+        db.exec(if write { c"BEGIN IMMEDIATE" } else { c"BEGIN" })?;
+        let result = verified(db).and_then(|()| operation(db)).and_then(|value| {
+            db.exec(c"COMMIT")?;
+            Ok(value)
+        });
+        if result.is_err() {
+            let _ = db.exec(c"ROLLBACK");
+        }
+        result
+    }
+
+    pub(crate) fn save(
+        &self,
+        profile: &[u8],
+        prior: Option<DraftKey>,
+        fields: &DraftFields,
+        autosaved: bool,
+    ) -> Result<DraftKey> {
+        self.transaction(true, profile, |db| {
+            // Monotonic within this profile without trusting wall clock order. The index
+            // serves both the maximum lookup and a newest-first list without a sort.
+            let q = db.prepare(if prior.is_some() {
+                c"UPDATE drafts SET recipients=?2,cc=?3,bcc=?4,subject=?5,body=?6,autosaved=?7,revision=revision+1,
+                changed=(SELECT coalesce(max(changed),0)+1 FROM drafts WHERE profile=?1)
+                WHERE profile=?1 AND id=?8 AND revision=?9"
+            } else {
+                c"INSERT INTO drafts(profile,recipients,cc,bcc,subject,body,autosaved,revision,changed)
+                VALUES(?1,?2,?3,?4,?5,?6,?7,1,(SELECT coalesce(max(changed),0)+1 FROM drafts WHERE profile=?1))"
+            })?;
+            q.bind_blob(1,profile)?;
+            for (n,value) in [&fields.to,&fields.cc,&fields.bcc,&fields.subject,&fields.body].into_iter().enumerate() {
+                q.bind_text(n as i32+2,value)?;
+            }
+            q.bind_int(7,i64::from(autosaved))?;
+            if let Some(key) = prior {
+                q.bind_int(8,key.id.0)?;
+                q.bind_int(9,key.revision.0)?;
+            }
+            q.row()?;
+            changed_one(db)?;
+            if let Some(key) = prior {
+                Ok(DraftKey { id:key.id,revision:Revision(key.revision.0.checked_add(1).ok_or("Draft revision exhausted.")?) })
+            } else {
+                Ok(DraftKey { id:DraftId(scalar(db,c"SELECT last_insert_rowid()")?),revision:Revision(1) })
+            }
+        })
+    }
+
+    pub(crate) fn load(&self, profile: &[u8], id: DraftId) -> Result<DraftRecord> {
+        self.transaction(false, profile, |db| {
+            let q = db.prepare(c"SELECT revision,recipients,cc,bcc,subject,body,autosaved FROM drafts WHERE profile=? AND id=?")?;
+            q.bind_blob(1,profile)?;
+            q.bind_int(2,id.0)?;
+            if !q.row()? { return Err(CONFLICT.into()); }
+            Ok(DraftRecord { key:DraftKey { id, revision:Revision(q.integer(0)) }, autosaved:q.integer(6)!=0, fields:DraftFields {
+                to:string(&q,1)?,cc:string(&q,2)?,bcc:string(&q,3)?,subject:string(&q,4)?,body:string(&q,5)?,
+            } })
+        })
+    }
+
+    pub(crate) fn list(&self, profile: &[u8]) -> Result<Vec<DraftSummary>> {
+        self.transaction(false, profile, |db| {
+            let q = db.prepare(c"SELECT id,revision,subject,recipients,autosaved FROM drafts WHERE profile=? ORDER BY changed DESC")?;
+            q.bind_blob(1,profile)?;
+            let mut rows = Vec::new();
+            while q.row()? {
+                rows.push(DraftSummary { key:DraftKey { id:DraftId(q.integer(0)), revision:Revision(q.integer(1)) },
+                    subject:string(&q,2)?, to:string(&q,3)?, autosaved:q.integer(4)!=0 });
+            }
+            Ok(rows)
+        })
+    }
+
+    pub(crate) fn discard(&self, profile: &[u8], key: DraftKey, confirmed: bool) -> Result<()> {
+        if !confirmed {
+            return Err("Discard was not confirmed.".into());
+        }
+        self.transaction(true, profile, |db| {
+            let q = db.prepare(c"DELETE FROM drafts WHERE profile=? AND id=? AND revision=?")?;
+            q.bind_blob(1, profile)?;
+            q.bind_int(2, key.id.0)?;
+            q.bind_int(3, key.revision.0)?;
+            q.row()?;
+            changed_one(db)
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::Fixture;
+
+    #[test]
+    fn reopen_recovers_raw_fields_and_stale_editors_cannot_write_or_discard() {
+        let fixture = Fixture::new();
+        let path = fixture.path();
+        let a = b"profile-a";
+        let b = b"profile-b";
+        let mut fields = DraftFields {
+            to: "unfinished recipient, ".into(),
+            cc: "cc@fixture.invalid".into(),
+            bcc: "hidden".into(),
+            subject: "notes\0☃".into(),
+            body: "one\r\ntwo\n".into(),
+        };
+        let initial = DraftStore::open(&path)
+            .unwrap()
+            .save(a, None, &fields, true)
+            .unwrap();
+        let writer = DraftStore::open(&path).unwrap();
+        let other = DraftStore::open(&path).unwrap();
+        let restored = other.load(a, initial.id).unwrap();
+        assert_eq!(restored.key, initial);
+        assert_eq!(restored.fields, fields);
+        let rows = other.list(a).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].autosaved);
+        assert_eq!(
+            (&rows[0].subject, &rows[0].to),
+            (&fields.subject, &fields.to)
+        );
+        assert!(other.list(b).unwrap().is_empty());
+        assert!(other.load(b, initial.id).is_err());
+        assert!(other.save(b, Some(initial), &fields, false).is_err());
+        assert!(other.discard(b, initial, true).is_err());
+
+        let second = writer.save(a, None, &fields, true).unwrap();
+        fields.subject = "latest".into();
+        let updated = writer.save(a, Some(initial), &fields, false).unwrap();
+        assert_eq!(
+            updated,
+            DraftKey {
+                id: initial.id,
+                revision: Revision(2)
+            }
+        );
+        assert!(other
+            .save(a, Some(initial), &DraftFields::default(), true)
+            .is_err());
+        assert!(other.discard(a, initial, true).is_err());
+        assert!(other.discard(a, updated, false).is_err());
+        let rows = other.list(a).unwrap();
+        assert_eq!((rows[0].key, rows[1].key), (updated, second));
+        assert!(!rows[0].autosaved);
+        assert_eq!(other.load(a, initial.id).unwrap().fields, fields);
+        other.discard(a, updated, true).unwrap();
+        other.discard(a, second, true).unwrap();
+        assert!(writer.list(a).unwrap().is_empty());
+        let third = writer.save(a, None, &fields, true).unwrap();
+        assert!(third.id.0 > second.id.0);
+        assert!(other.discard(a, second, true).is_err());
+    }
+
+    #[test]
+    fn recover_interrupted_sqlite_draft_write() {
+        use std::{env, process};
+        const CHILD: &str = "MAIL_TEST_INTERRUPT_DRAFT_WRITE";
+        const DIR: &str = "crash-fixture";
+        const SIZE: usize = 256 * 1024;
+        if env::var_os(CHILD).is_some() {
+            // Operate only on a new fixture, never an existing database.
+            fs::create_dir(DIR).unwrap();
+            let store = DraftStore::open(&Path::new(DIR).join("private.db")).unwrap();
+            store
+                .save(
+                    b"test",
+                    None,
+                    &DraftFields {
+                        body: "a".repeat(SIZE),
+                        ..DraftFields::default()
+                    },
+                    true,
+                )
+                .unwrap();
+            // Spill dirty pages before terminating without Drop. Recovery must
+            // replay a real SQLite journal, not just remove an empty one.
+            store
+                .0
+                .exec(
+                    c"PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL;
+                PRAGMA cache_size=4; BEGIN IMMEDIATE; UPDATE drafts SET body=replace(body,'a','b')",
+                )
+                .unwrap();
+            process::exit(73);
+        }
+        let fixture = Fixture::new();
+        let root = fixture.path();
+        let root = root.parent().unwrap();
+        let child = process::Command::new(env::current_exe().unwrap())
+            .arg("recover_interrupted_sqlite_draft_write")
+            .env(CHILD, "1")
+            .current_dir(root)
+            .status()
+            .unwrap();
+        assert_eq!(child.code(), Some(73));
+        let path = root.join(DIR).join("private.db");
+        let journal = path.with_file_name("private.db-journal");
+        assert!(fs::metadata(&journal).unwrap().len() > 512);
+        assert!(verified(&Db::open_readonly(&path).unwrap()).is_err());
+        // An unregistered copy with the very same hot journal is not ours to recover.
+        let unknown = Fixture::new();
+        let copy = unknown.path();
+        let copy_journal = copy.with_file_name("mail.db-journal");
+        fs::copy(&path, &copy).unwrap();
+        fs::copy(&journal, &copy_journal).unwrap();
+        let before = (fs::read(&copy).unwrap(), fs::read(&copy_journal).unwrap());
+        assert!(DraftStore::open(&copy).is_err());
+        assert_eq!(
+            before,
+            (fs::read(&copy).unwrap(), fs::read(&copy_journal).unwrap())
+        );
+        assert!(!copy.with_file_name(RECEIPT).exists());
+
+        let store = DraftStore::open(&path).expect("reopen after an interrupted draft update");
+        let record = store.load(b"test", DraftId(1)).unwrap();
+        assert!(record.autosaved);
+        assert_eq!(record.fields.body.as_bytes(), vec![b'a'; SIZE]);
+        assert!(!journal.exists());
+    }
+
+    #[test]
+    fn missing_or_replaced_database_does_not_replace_its_registration() {
+        let fixture = Fixture::new();
+        let path = fixture.path();
+        let moved = path.with_file_name("original.db");
+        let receipt = path.with_file_name(RECEIPT);
+        let key = DraftStore::open(&path)
+            .unwrap()
+            .save(b"p", None, &DraftFields::default(), true)
+            .unwrap();
+
+        fs::rename(&path, &moved).unwrap();
+        assert!(DraftStore::open(&path).is_err());
+        assert!(!path.exists());
+        // Even a valid but different database cannot claim an existing receipt.
+        fs::copy(&moved, &path).unwrap();
+        let before = fs::read(&path).unwrap();
+        assert!(DraftStore::open(&path).is_err());
+        assert_eq!(fs::read(&path).unwrap(), before);
+        assert!(super::super::file_identity::is_same_file(&moved, &receipt).unwrap());
+
+        fs::remove_file(&path).unwrap();
+        fs::rename(moved, &path).unwrap();
+        assert_eq!(
+            DraftStore::open(&path)
+                .unwrap()
+                .load(b"p", key.id)
+                .unwrap()
+                .key,
+            key
+        );
+    }
+
+    #[test]
+    fn rejects_foreign_files_and_rechecks_ownership_before_mutation() {
+        let foreign = Fixture::new();
+        foreign.populate();
+        let bytes = fs::read(foreign.path()).unwrap();
+        assert!(DraftStore::open(&foreign.path()).is_err());
+        assert_eq!(fs::read(foreign.path()).unwrap(), bytes);
+
+        let fixture = Fixture::new();
+        let store = DraftStore::open(&fixture.path()).unwrap();
+        let key = store
+            .save(b"p", None, &DraftFields::default(), true)
+            .unwrap();
+        fixture.exec(c"CREATE TRIGGER erase AFTER UPDATE ON drafts BEGIN DELETE FROM drafts; END");
+        assert!(store
+            .save(b"p", Some(key), &DraftFields::default(), true)
+            .is_err());
+        fixture.exec(c"DROP TRIGGER erase; PRAGMA user_version=2");
+        assert!(store.discard(b"p", key, true).is_err());
+        assert!(DraftStore::open(&fixture.path()).is_err());
+        fixture.exec(c"PRAGMA user_version=1");
+        assert_eq!(store.load(b"p", key.id).unwrap().key, key);
+    }
+}

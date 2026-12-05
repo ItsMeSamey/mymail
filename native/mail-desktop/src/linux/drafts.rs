@@ -1,0 +1,842 @@
+//! A modal, local-only editor. Only the GTK thread accesses widgets. A single
+//! worker owns the database; GTK collects changed fields once per save, never
+//! the entire text buffer on each keystroke.
+use super::{captions::catalogs, gtk::*};
+use crate::draft::{DraftId, DraftSession, DraftSummary, Drafts, Field, SaveKind};
+use smallthingz_native_ui::mail::draft_labels::DraftLabel as L;
+use std::{
+    cell::{Cell, RefCell},
+    ffi::{c_char, c_void, CStr, CString},
+    path::{Path, PathBuf},
+    ptr,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc, OnceLock,
+    },
+};
+
+unsafe extern "C" {
+    fn gtk_combo_box_text_new() -> Widget;
+    fn gtk_combo_box_text_append_text(combo: Widget, text: *const c_char);
+    fn gtk_combo_box_text_remove_all(combo: Widget);
+    fn gtk_widget_set_size_request(widget: Widget, width: i32, height: i32);
+    fn gtk_cell_layout_get_cells(layout: Widget) -> *mut ListNode;
+    fn g_list_free(list: *mut ListNode);
+    fn g_object_set(object: Widget, property: *const c_char, ...);
+    fn gtk_window_set_transient_for(window: Widget, parent: Widget);
+    fn gtk_window_set_modal(window: Widget, modal: i32);
+    fn gtk_window_present(window: Widget);
+    fn gtk_window_is_active(window: Widget) -> i32;
+    fn gtk_entry_new() -> Widget;
+    fn gtk_entry_get_text(entry: Widget) -> *const c_char;
+    fn gtk_entry_set_text(entry: Widget, text: *const c_char);
+    fn gtk_text_view_new() -> Widget;
+    fn gtk_text_view_get_buffer(view: Widget) -> Widget;
+    fn gtk_text_view_set_wrap_mode(view: Widget, wrap: i32);
+    fn gtk_text_view_set_accepts_tab(view: Widget, accepts: i32);
+    fn gtk_text_buffer_set_text(buffer: Widget, text: *const c_char, len: i32);
+    fn gtk_label_new_with_mnemonic(text: *const c_char) -> Widget;
+    fn gtk_label_set_mnemonic_widget(label: Widget, target: Widget);
+    fn gtk_flow_box_new() -> Widget;
+    fn gtk_flow_box_set_selection_mode(flow: Widget, mode: i32);
+    fn gtk_flow_box_set_min_children_per_line(flow: Widget, count: u32);
+    fn gtk_flow_box_set_max_children_per_line(flow: Widget, count: u32);
+    fn gtk_flow_box_set_column_spacing(flow: Widget, spacing: u32);
+    fn gtk_flow_box_set_row_spacing(flow: Widget, spacing: u32);
+    fn gtk_widget_get_parent(widget: Widget) -> Widget;
+    fn gtk_widget_set_can_focus(widget: Widget, can_focus: i32);
+    fn gtk_button_set_label(button: Widget, label: *const c_char);
+    fn gtk_button_new_with_mnemonic(text: *const c_char) -> Widget;
+    fn g_free(p: *mut c_void);
+    fn g_idle_add(callback: unsafe extern "C" fn(Widget) -> i32, data: Widget) -> u32;
+}
+
+#[repr(C)]
+struct ListNode {
+    data: Widget,
+    next: *mut ListNode,
+    prev: *mut ListNode,
+}
+
+// A crash can lose edits since the last completed write. Focus changes and
+// normal close checkpoint shorter bursts; uninterrupted typing requests a
+// checkpoint after this many GTK changes, independent of wall-clock time.
+const EDIT_BATCH: u8 = 32;
+const FIELDS: [Field; 5] = [
+    Field::To,
+    Field::Cc,
+    Field::Bcc,
+    Field::Subject,
+    Field::Body,
+];
+
+fn label(key: L) -> &'static CStr {
+    static LABELS: [OnceLock<CString>; L::ALL.len()] = [const { OnceLock::new() }; L::ALL.len()];
+    LABELS[key.index()].get_or_init(|| cstring(key.label(catalogs())))
+}
+
+// Catalog strings are plain text. Escape literal underscores and retain each
+// command's shortcut, including in scripts without a matching Latin letter.
+fn mnemonic(key: L, shortcut: char, more: bool) -> CString {
+    let text = key.label(catalogs());
+    let at = text.find(|c: char| c.eq_ignore_ascii_case(&shortcut));
+    let mut marked = String::with_capacity(text.len() + 8);
+    for (i, c) in text.char_indices() {
+        if Some(i) == at || c == '_' {
+            marked.push('_');
+        }
+        marked.push(c);
+    }
+    if more {
+        marked.push('…');
+    }
+    if at.is_none() {
+        marked.push_str(" (_");
+        marked.push(shortcut.to_ascii_uppercase());
+        marked.push(')');
+    }
+    cstring(&marked)
+}
+
+pub(super) struct Controls {
+    root: Widget,
+    compose: Widget,
+    profile: PathBuf,
+    editor: RefCell<Option<Box<Editor>>>,
+}
+
+impl Controls {
+    pub(super) unsafe fn new(root: Widget, bar: Widget, profile: &Path) -> Self {
+        let compose = gtk_button_new_from_icon_name(c"mail-message-new-symbolic".as_ptr(), 1);
+        accessible_name(compose, label(L::Compose));
+        gtk_widget_set_tooltip_text(compose, label(L::Compose).as_ptr());
+        gtk_box_pack_end(bar, compose, 0, 0, 0);
+        Self {
+            root,
+            compose,
+            profile: profile.into(),
+            editor: RefCell::new(None),
+        }
+    }
+
+    /// Install only after the host Window has reached its final boxed address.
+    pub(super) unsafe fn connect(&self) {
+        let data = ptr::from_ref(self).cast_mut().cast();
+        connect(self.compose, c"clicked", compose as *const (), data);
+        connect(self.root, c"delete-event", parent_close as *const (), data);
+    }
+
+    pub(super) unsafe fn close(&self) {
+        if let Some(e) = self.editor.borrow_mut().take() {
+            if e.alive.load(Ordering::Acquire) {
+                gtk_widget_destroy(e.window);
+            }
+        }
+    }
+}
+
+unsafe extern "C" fn parent_close(_: Widget, _: Widget, data: Widget) -> i32 {
+    let controls = &*data.cast::<Controls>();
+    if let Some(e) = controls
+        .editor
+        .borrow()
+        .as_ref()
+        .filter(|e| e.alive.load(Ordering::Acquire))
+    {
+        gtk_window_present(e.window);
+        return 1;
+    }
+    0
+}
+
+unsafe extern "C" fn compose(_: Widget, data: Widget) {
+    let host = &*data.cast::<Controls>();
+    if parent_close(ptr::null_mut(), ptr::null_mut(), data) != 0 {
+        return;
+    }
+    let (tx, rx) = mpsc::sync_channel(1);
+    let editor = Editor::new(host.root, tx);
+    let target = ptr::from_ref(&*editor) as usize;
+    let alive = editor.alive.clone();
+    let profile = host.profile.clone();
+    if std::thread::Builder::new()
+        .name("draft-storage".into())
+        .spawn(move || worker(profile, rx, target, alive))
+        .is_err()
+    {
+        editor.note(label(L::StorageUnavailable));
+    }
+    gtk_widget_show_all(editor.window);
+    editor.page(Page::Edit);
+    gtk_widget_grab_focus(editor.inputs[0]);
+    *host.editor.borrow_mut() = Some(editor);
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Page {
+    Edit,
+    Choose,
+    Confirm,
+}
+#[derive(Clone, Copy, PartialEq)]
+enum Op {
+    Auto,
+    Save,
+    Copy,
+    List,
+    Resume(DraftId),
+    Discard,
+}
+struct Job {
+    op: Op,
+    session: DraftSession,
+}
+
+struct Done {
+    target: usize,
+    alive: Arc<AtomicBool>,
+    job: Job,
+    result: Result<Vec<DraftSummary>, String>,
+}
+
+fn worker(profile: PathBuf, rx: mpsc::Receiver<Job>, target: usize, alive: Arc<AtomicBool>) {
+    let mut db = None;
+    for mut job in rx {
+        let result = (|| {
+            if db.is_none() {
+                db = Some(Drafts::open(&profile)?);
+            }
+            let db = db.as_ref().unwrap();
+            match job.op {
+                Op::List => return db.list(),
+                Op::Resume(id) => job.session = db.resume(id)?,
+                Op::Discard => db.discard(&mut job.session, true)?,
+                Op::Auto => db.persist(&mut job.session, SaveKind::Automatic)?,
+                Op::Copy => db.save_copy(&mut job.session)?,
+                Op::Save => db.persist(&mut job.session, SaveKind::Explicit)?,
+            }
+            Ok(vec![])
+        })();
+        let done = Box::new(Some(Done {
+            job,
+            result,
+            target,
+            alive: alive.clone(),
+        }));
+        unsafe {
+            super::g_idle_add_full(0, finished, Box::into_raw(done).cast(), Some(free_done));
+        }
+    }
+}
+
+unsafe extern "C" fn free_done(p: Widget) {
+    drop(Box::from_raw(p.cast::<Option<Done>>()));
+}
+unsafe extern "C" fn finished(p: Widget) -> i32 {
+    let done = (&mut *p.cast::<Option<Done>>()).take().unwrap();
+    // This test and widget destruction run on the same GTK main context. A new
+    // editor gets a distinct liveness token even if the allocator reuses its address.
+    if done.alive.load(Ordering::Acquire) {
+        let e = &*(done.target as *const Editor);
+        e.complete(done.job, done.result);
+    }
+    0
+}
+
+struct Editor {
+    window: Widget,
+    form: Widget,
+    chooser: Widget,
+    confirm: Widget,
+    status: Widget,
+    inputs: [Widget; 5],
+    buffer: Widget,
+    list: Widget,
+    browse: Widget,
+    open: Widget,
+    save: Widget,
+    discard: Widget,
+    keep: Widget,
+    yes: Widget,
+    back: Widget,
+    prompt: Widget,
+    copy: Widget,
+    abandon: Widget,
+    rows: RefCell<Vec<DraftId>>,
+    session: RefCell<Option<DraftSession>>,
+    tx: RefCell<Option<mpsc::SyncSender<Job>>>,
+    alive: Arc<AtomicBool>,
+    screen: Cell<Page>,
+    edits: Cell<u8>,
+    pending_idle: Cell<u32>,
+    edit_count: Cell<u8>,
+    binding: Cell<bool>,
+    closing: Cell<bool>,
+    leaving: Cell<bool>,
+    failed: Cell<Option<Op>>,
+}
+
+unsafe fn button(key: L, shortcut: char, more: bool) -> Widget {
+    let b = gtk_button_new_with_mnemonic(mnemonic(key, shortcut, more).as_ptr());
+    accessible_name(b, label(key));
+    b
+}
+
+// Measure complete native buttons, then reflow their rows at the available
+// width. Do not shrink labels or infer capacity from a fixed pixel threshold.
+unsafe fn action_row(parent: Widget, buttons: &[Widget]) {
+    let row = gtk_flow_box_new();
+    gtk_flow_box_set_selection_mode(row, 0);
+    gtk_flow_box_set_min_children_per_line(row, 1);
+    gtk_flow_box_set_max_children_per_line(row, buttons.len() as u32);
+    gtk_flow_box_set_column_spacing(row, 4);
+    gtk_flow_box_set_row_spacing(row, 4);
+    for &b in buttons {
+        gtk_container_add(row, b);
+        // The generated GtkFlowBoxChild is layout only, not a second tab stop.
+        gtk_widget_set_can_focus(gtk_widget_get_parent(b), 0);
+    }
+    gtk_box_pack_start(parent, row, 0, 1, 0);
+}
+
+impl Editor {
+    unsafe fn new(root: Widget, tx: mpsc::SyncSender<Job>) -> Box<Self> {
+        let window = gtk_window_new(0);
+        gtk_widget_set_name(window, c"smallthingz-mail".as_ptr());
+        gtk_window_set_title(window, label(L::Compose).as_ptr());
+        gtk_window_set_transient_for(window, root);
+        gtk_window_set_modal(window, 1);
+        gtk_window_set_default_size(window, 540, 450);
+        let content = gtk_box_new(1, 8);
+        super::margins(content, 12, 12);
+        gtk_container_add(window, content);
+        let form = gtk_box_new(1, 6);
+        let chooser = gtk_box_new(1, 8);
+        let confirm = gtk_box_new(1, 8);
+        for child in [form, chooser, confirm] {
+            gtk_box_pack_start(content, child, 1, 1, 0);
+        }
+        let browse = button(L::LocalDrafts, 'd', true);
+        let save = button(L::SaveAndClose, 's', false);
+        let discard = button(L::DiscardDraft, 'c', true);
+        action_row(form, &[browse, save, discard]);
+        let inputs = [
+            gtk_entry_new(),
+            gtk_entry_new(),
+            gtk_entry_new(),
+            gtk_entry_new(),
+            gtk_text_view_new(),
+        ];
+        for ((input, key), shortcut) in inputs
+            .into_iter()
+            .zip([L::To, L::Cc, L::Bcc, L::Subject, L::Message])
+            .zip(['t', 'c', 'b', 'u', 'm'])
+        {
+            accessible_name(input, label(key));
+            let label = gtk_label_new_with_mnemonic(mnemonic(key, shortcut, false).as_ptr());
+            gtk_label_set_mnemonic_widget(label, input);
+            gtk_label_set_xalign(label, 0.);
+            if input == inputs[4] {
+                gtk_text_view_set_wrap_mode(input, 3);
+                gtk_text_view_set_accepts_tab(input, 0);
+                gtk_box_pack_start(form, label, 0, 1, 0);
+                gtk_box_pack_start(form, super::scroll(input), 1, 1, 0);
+            } else {
+                let row = gtk_box_new(0, 8);
+                gtk_widget_set_size_request(label, 58, -1);
+                gtk_box_pack_start(row, label, 0, 1, 0);
+                gtk_box_pack_start(row, input, 1, 1, 0);
+                gtk_box_pack_start(form, row, 0, 1, 0);
+            }
+        }
+        let buffer = gtk_text_view_get_buffer(inputs[4]);
+        let list = gtk_combo_box_text_new();
+        accessible_name(list, label(L::LocalDrafts));
+        let cells = gtk_cell_layout_get_cells(list);
+        if !cells.is_null() {
+            // GtkComboBoxText's sole renderer is GtkCellRendererText.
+            g_object_set(
+                (*cells).data,
+                c"ellipsize".as_ptr(),
+                3_i32,
+                c"max-width-chars".as_ptr(),
+                36_i32,
+                ptr::null::<c_char>(),
+            );
+            g_list_free(cells);
+        }
+        gtk_box_pack_start(chooser, list, 0, 1, 0);
+        let open = button(L::Resume, 'o', false);
+        let back = button(L::Back, 'b', false);
+        action_row(chooser, &[open, back]);
+        let prompt = gtk_label_new(ptr::null());
+        gtk_label_set_line_wrap(prompt, 1);
+        gtk_box_pack_start(confirm, prompt, 0, 1, 0);
+        let keep = button(L::KeepEditing, 'k', false);
+        let yes = button(L::DiscardDraft, 'c', false);
+        action_row(confirm, &[keep, yes]);
+        let status = gtk_label_new(ptr::null());
+        gtk_label_set_line_wrap(status, 1);
+        gtk_label_set_xalign(status, 0.);
+        gtk_box_pack_start(content, status, 0, 1, 0);
+        let copy = button(L::SaveAsNew, 'n', false);
+        gtk_box_pack_start(content, copy, 0, 0, 0);
+        let abandon = button(L::CloseWithoutSaving, 'h', true);
+        gtk_box_pack_start(content, abandon, 0, 0, 0);
+        let e = Box::new(Self {
+            window,
+            form,
+            chooser,
+            confirm,
+            status,
+            inputs,
+            buffer,
+            list,
+            browse,
+            open,
+            save,
+            discard,
+            keep,
+            yes,
+            back,
+            prompt,
+            copy,
+            abandon,
+            rows: RefCell::new(vec![]),
+            session: RefCell::new(Some(DraftSession::new())),
+            tx: RefCell::new(Some(tx)),
+            alive: Arc::new(true.into()),
+            screen: Cell::new(Page::Edit),
+            edits: Cell::new(0),
+            pending_idle: Cell::new(0),
+            edit_count: Cell::new(0),
+            binding: Cell::new(false),
+            closing: Cell::new(false),
+            leaving: Cell::new(false),
+            failed: Cell::new(None),
+        });
+        let data = ptr::from_ref(&*e).cast_mut().cast();
+        for w in [browse, save, discard, open, back, keep, yes, copy, abandon] {
+            connect(w, c"clicked", clicked as *const (), data);
+        }
+        for w in [inputs[0], inputs[1], inputs[2], inputs[3], buffer] {
+            connect(w, c"changed", changed as *const (), data);
+        }
+        for w in inputs {
+            connect(w, c"focus-out-event", field_left as *const (), data);
+        }
+        connect(window, c"notify::is-active", activation as *const (), data);
+        connect(window, c"delete-event", editor_close as *const (), data);
+        connect(window, c"destroy", destroyed as *const (), data);
+        e
+    }
+
+    unsafe fn note(&self, msg: &CStr) {
+        gtk_label_set_text(self.status, msg.as_ptr());
+    }
+    unsafe fn page(&self, page: Page) {
+        self.screen.set(page);
+        for (widget, visible) in [
+            (self.form, page == Page::Edit),
+            (self.chooser, page == Page::Choose),
+            (self.confirm, page == Page::Confirm),
+        ] {
+            gtk_widget_set_visible(widget, i32::from(visible));
+        }
+        self.controls();
+    }
+
+    unsafe fn controls(&self) {
+        let session = self.session.borrow();
+        let ready = session.is_some();
+        let fresh = session
+            .as_ref()
+            .is_some_and(|s| !s.is_dirty() && s.key().is_none())
+            && self.edits.get() == 0;
+        gtk_widget_set_sensitive(self.form, i32::from(!self.closing.get()));
+        gtk_widget_set_sensitive(self.save, i32::from(ready && !fresh));
+        gtk_widget_set_sensitive(self.discard, i32::from(ready && !fresh));
+        gtk_widget_set_sensitive(self.browse, i32::from(fresh));
+        gtk_widget_set_sensitive(self.chooser, i32::from(ready));
+        gtk_widget_set_sensitive(self.open, i32::from(!self.rows.borrow().is_empty()));
+        gtk_widget_set_sensitive(self.confirm, i32::from(ready));
+        let saving_failed = matches!(self.failed.get(), Some(Op::Save | Op::Copy | Op::Auto));
+        gtk_widget_set_visible(
+            self.copy,
+            i32::from(
+                self.screen.get() == Page::Edit
+                    && saving_failed
+                    && session.as_ref().is_some_and(|s| s.key().is_some()),
+            ),
+        );
+        gtk_widget_set_visible(
+            self.abandon,
+            i32::from(ready && self.failed.get().is_some() && self.screen.get() == Page::Edit),
+        );
+    }
+    unsafe fn cancel_idle(&self) {
+        let id = self.pending_idle.replace(0);
+        if id != 0 {
+            super::g_source_remove(id);
+        }
+    }
+    unsafe fn checkpoint(&self) {
+        if self.edits.get() == 0
+            || self.screen.get() != Page::Edit
+            || !self.alive.load(Ordering::Acquire)
+        {
+            return;
+        }
+        // Retain the request if an earlier snapshot is still being written.
+        self.edit_count.set(EDIT_BATCH);
+        if self.pending_idle.get() == 0 && self.session.borrow().is_some() {
+            self.pending_idle
+                .set(g_idle_add(autosave, ptr::from_ref(self).cast_mut().cast()));
+        }
+    }
+
+    unsafe fn capture(&self, session: &mut DraftSession) {
+        self.edit_count.set(0);
+        let edits = self.edits.replace(0);
+        for (i, field) in FIELDS
+            .into_iter()
+            .enumerate()
+            .filter(|(i, _)| edits & (1 << i) != 0)
+        {
+            let value = if field == Field::Body {
+                let mut ptr: *mut c_char = ptr::null_mut();
+                g_object_get(
+                    self.buffer,
+                    c"text".as_ptr(),
+                    &mut ptr,
+                    ptr::null::<c_char>(),
+                );
+                let value = CStr::from_ptr(ptr).to_string_lossy().into_owned();
+                g_free(ptr.cast());
+                value
+            } else {
+                CStr::from_ptr(gtk_entry_get_text(self.inputs[i]))
+                    .to_string_lossy()
+                    .into_owned()
+            };
+            session.set(field, value);
+        }
+    }
+
+    unsafe fn request(&self, op: Op) {
+        self.cancel_idle();
+        let Some(mut session) = self.session.borrow_mut().take() else {
+            return;
+        };
+        self.capture(&mut session);
+        if session.key().is_none()
+            && session.is_dirty()
+            && FIELDS.iter().all(|f| session.fields().get(*f).is_empty())
+        {
+            session = DraftSession::new();
+        }
+        if op == Op::Auto && !session.is_dirty() {
+            self.note(if session.key().is_some() {
+                label(L::SavedLocally)
+            } else {
+                c""
+            });
+            *self.session.borrow_mut() = Some(session);
+            if self.closing.get() {
+                gtk_widget_destroy(self.window);
+            } else {
+                self.controls();
+            }
+            return;
+        }
+        let job = Job { op, session };
+        self.controls();
+        if op == Op::List {
+            gtk_widget_set_sensitive(self.form, 0);
+        }
+        let result = self.tx.borrow().as_ref().unwrap().try_send(job);
+        if let Err(err) = result {
+            let job = match err {
+                mpsc::TrySendError::Full(j) | mpsc::TrySendError::Disconnected(j) => j,
+            };
+            self.complete(job, Err(String::new()));
+        }
+    }
+
+    unsafe fn bind(&self, session: &DraftSession) -> bool {
+        // GtkEntry has a platform length limit. Never let a GTK-normalized or
+        // truncated field overwrite an existing draft.
+        if FIELDS
+            .iter()
+            .any(|f| session.fields().get(*f).contains('\0'))
+        {
+            return false;
+        }
+        self.binding.set(true);
+        let mut exact = true;
+        for (i, field) in FIELDS.into_iter().enumerate() {
+            let text = session.fields().get(field);
+            if field == Field::Body {
+                if let Ok(n) = i32::try_from(text.len()) {
+                    let data = if n == 0 {
+                        c"".as_ptr()
+                    } else {
+                        text.as_ptr().cast()
+                    };
+                    gtk_text_buffer_set_text(self.buffer, data, n);
+                } else {
+                    exact = false;
+                }
+            } else {
+                gtk_entry_set_text(self.inputs[i], cstring(text).as_ptr());
+                exact &= CStr::from_ptr(gtk_entry_get_text(self.inputs[i])).to_bytes()
+                    == text.as_bytes();
+            }
+        }
+        self.binding.set(false);
+        exact
+    }
+
+    unsafe fn complete(&self, job: Job, result: Result<Vec<DraftSummary>, String>) {
+        let Job { op, mut session } = job;
+        // A closing write disabled the form and removed GTK keyboard focus. Only
+        // restore it for that transition; a background save must not move a caret.
+        let retry_focus = result.is_err()
+            && self.closing.get()
+            && self.screen.get() == Page::Edit
+            && matches!(op, Op::Save | Op::Copy | Op::Auto);
+        match result {
+            Err(_) => {
+                self.closing.set(false);
+                self.failed.set(Some(op));
+                if op == Op::Discard {
+                    self.page(Page::Edit);
+                }
+                self.note(match op {
+                    Op::List | Op::Resume(_) => label(L::OpenFailed),
+                    Op::Discard => label(L::DiscardFailed),
+                    Op::Copy => label(L::CopyFailed),
+                    Op::Auto | Op::Save => label(L::RetrySave),
+                });
+            }
+            Ok(rows) => {
+                self.failed.set(None);
+                match op {
+                    Op::List => {
+                        gtk_combo_box_text_remove_all(self.list);
+                        let mut ids = self.rows.borrow_mut();
+                        ids.clear();
+                        for row in rows {
+                            let subject = if row.subject.trim().is_empty() {
+                                L::NoSubject.label(catalogs())
+                            } else {
+                                &row.subject
+                            };
+                            let short = |s: &str| {
+                                s.chars()
+                                    .take(64)
+                                    .map(|c| if c.is_control() { ' ' } else { c })
+                                    .collect::<String>()
+                            };
+                            let mut label = short(subject);
+                            if !row.to.is_empty() {
+                                label.push_str(" — ");
+                                label.push_str(&short(&row.to));
+                            }
+                            if row.autosaved {
+                                label.push_str(" (");
+                                label.push_str(L::Autosaved.label(catalogs()));
+                                label.push(')');
+                            }
+                            gtk_combo_box_text_append_text(self.list, cstring(&label).as_ptr());
+                            ids.push(row.key.id);
+                        }
+                        let empty = ids.is_empty();
+                        drop(ids);
+                        if !empty {
+                            gtk_combo_box_set_active(self.list, 0);
+                        }
+                        self.page(Page::Choose);
+                        self.note(if empty {
+                            label(L::NoLocalDrafts)
+                        } else {
+                            label(L::ChooseDraft)
+                        });
+                    }
+                    Op::Resume(_) => {
+                        if self.bind(&session) {
+                            self.page(Page::Edit);
+                            let focus = FIELDS
+                                .iter()
+                                .position(|f| *f == session.focus())
+                                .unwrap_or(0);
+                            gtk_widget_grab_focus(self.inputs[focus]);
+                            self.note(label(L::LocalDraft));
+                        } else {
+                            session = DraftSession::new();
+                            self.bind(&session);
+                            self.note(label(L::CannotDisplay));
+                        }
+                    }
+                    Op::Discard | Op::Save | Op::Copy => {
+                        gtk_widget_destroy(self.window);
+                        return;
+                    }
+                    Op::Auto => self.note(if self.edits.get() == 0 {
+                        label(L::SavedLocally)
+                    } else {
+                        label(L::UnsavedChanges)
+                    }),
+                }
+            }
+        }
+        *self.session.borrow_mut() = Some(session);
+        self.controls();
+        if retry_focus {
+            let retry = if op == Op::Copy { self.copy } else { self.save };
+            gtk_widget_grab_focus(retry);
+        }
+        if self.closing.get() {
+            self.request(Op::Auto);
+        } else if self.edit_count.get() >= EDIT_BATCH && self.failed.get().is_none() {
+            self.checkpoint();
+        } else if op == Op::List && self.screen.get() == Page::Choose {
+            // GtkComboBoxText delegates focus to its internal toggle. Land on
+            // the real action for the selected row; Shift+Tab reaches the picker.
+            let target = if self.rows.borrow().is_empty() {
+                self.back
+            } else {
+                self.open
+            };
+            gtk_widget_grab_focus(target);
+        }
+    }
+}
+
+unsafe extern "C" fn editor_close(_: Widget, _: Widget, data: Widget) -> i32 {
+    let e = &*data.cast::<Editor>();
+    e.closing.set(true);
+    if e.session.borrow().is_some() {
+        e.request(Op::Auto);
+    } else {
+        e.controls();
+    }
+    1
+}
+unsafe extern "C" fn destroyed(_: Widget, data: Widget) {
+    let e = &*data.cast::<Editor>();
+    e.alive.store(false, Ordering::Release);
+    e.cancel_idle();
+    e.tx.borrow_mut().take();
+    e.session.borrow_mut().take();
+}
+unsafe extern "C" fn changed(w: Widget, data: Widget) {
+    let e = &*data.cast::<Editor>();
+    if e.binding.get() || !e.alive.load(Ordering::Acquire) {
+        return;
+    }
+    let i = e.inputs.iter().position(|p| *p == w).unwrap_or(4);
+    if e.edits.replace(e.edits.get() | 1 << i) == 0 {
+        e.note(label(L::UnsavedChanges));
+        e.controls();
+    }
+    e.edit_count.set(e.edit_count.get().saturating_add(1));
+    if e.edit_count.get() >= EDIT_BATCH {
+        e.checkpoint();
+    }
+}
+unsafe extern "C" fn field_left(_: Widget, _: Widget, data: Widget) -> i32 {
+    (&*data.cast::<Editor>()).checkpoint();
+    0
+}
+unsafe extern "C" fn activation(window: Widget, _: Widget, data: Widget) {
+    if gtk_window_is_active(window) == 0 {
+        (&*data.cast::<Editor>()).checkpoint();
+    }
+}
+unsafe extern "C" fn autosave(data: Widget) -> i32 {
+    let e = &*data.cast::<Editor>();
+    e.pending_idle.set(0);
+    // GTK can move focus on button press, before emitting clicked on release.
+    // Don't disable the very command the user is activating for a background save.
+    if gtk_window_is_active(e.window) == 0
+        || ![e.save, e.copy, e.discard, e.abandon].contains(&gtk_window_get_focus(e.window))
+    {
+        e.request(Op::Auto);
+    }
+    0
+}
+unsafe extern "C" fn clicked(w: Widget, data: Widget) {
+    let e = &*data.cast::<Editor>();
+    if e.session.borrow().is_none() {
+        return;
+    }
+    let page = e.screen.get();
+    if w == e.browse && page == Page::Edit {
+        if e.edits.get() == 0
+            && e.session
+                .borrow()
+                .as_ref()
+                .is_some_and(|s| !s.is_dirty() && s.key().is_none())
+        {
+            e.request(Op::List);
+        }
+    } else if w == e.save && page == Page::Edit {
+        e.closing.set(true);
+        e.request(Op::Save);
+    } else if w == e.copy
+        && page == Page::Edit
+        && matches!(e.failed.get(), Some(Op::Save | Op::Copy | Op::Auto))
+        && e.session
+            .borrow()
+            .as_ref()
+            .is_some_and(|s| s.key().is_some())
+    {
+        e.closing.set(true);
+        e.request(Op::Copy);
+    } else if w == e.open && page == Page::Choose {
+        let index = gtk_combo_box_get_active(e.list);
+        let id = e.rows.borrow().get(index as usize).copied();
+        if let Some(id) = id {
+            e.request(Op::Resume(id));
+        }
+    } else if (w == e.discard || w == e.abandon) && page == Page::Edit {
+        e.cancel_idle();
+        e.leaving.set(w == e.abandon);
+        let action = if e.leaving.get() {
+            L::CloseWithoutSaving
+        } else {
+            L::DiscardDraft
+        };
+        gtk_button_set_label(e.yes, mnemonic(action, 'c', false).as_ptr());
+        accessible_name(e.yes, label(action));
+        gtk_label_set_text(
+            e.prompt,
+            if e.leaving.get() {
+                label(L::ConfirmCloseWithoutSaving)
+            } else {
+                label(L::ConfirmDiscard)
+            }
+            .as_ptr(),
+        );
+        e.page(Page::Confirm);
+        gtk_widget_grab_focus(e.keep);
+    } else if page == Page::Confirm && w == e.yes {
+        if e.leaving.get()
+            || e.session
+                .borrow()
+                .as_ref()
+                .is_some_and(|s| s.key().is_none())
+        {
+            gtk_widget_destroy(e.window);
+        } else {
+            e.request(Op::Discard);
+        }
+    } else if (page == Page::Confirm && w == e.keep) || (page == Page::Choose && w == e.back) {
+        e.page(Page::Edit);
+        gtk_widget_grab_focus(e.inputs[0]);
+        if e.edits.get() != 0 {
+            e.checkpoint();
+        }
+    }
+}

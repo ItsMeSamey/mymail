@@ -3,12 +3,20 @@ mod account;
 mod appearance;
 mod async_reader;
 mod captions;
+mod drafts;
 mod folder_choice;
 mod gtk;
 mod inbox_row;
 mod pager;
+mod pane_prefs;
+mod reader_details;
+mod reader_link_hit;
+mod reader_links;
+mod reader_popover;
 mod reader_text;
+mod refresh_focus;
 mod service_ui;
+mod storage_ui;
 
 use crate::App;
 use captions::caption;
@@ -24,6 +32,11 @@ use std::{
 };
 
 struct Window {
+    details: reader_details::Controls,
+    reader_links: reader_links::Controls,
+    link_hit: reader_link_hit::Hit,
+    drafts: drafts::Controls,
+    prefs: pane_prefs::PanePrefs,
     async_reader: async_reader::AsyncReader,
     account: account::Controls,
     app: RefCell<App>,
@@ -33,12 +46,14 @@ struct Window {
     publishing: Cell<bool>,
     arranging: Cell<bool>,
     pending_layout: Cell<u32>,
+    pending_focus: refresh_focus::PendingRow,
     folder_title: Widget,
     back: Widget,
     chooser: Widget,
     rail: Widget,
     rail_scroll: Widget,
     feed: Widget,
+    open_index: Cell<i32>,
     pager: pager::Controls,
     reader: Widget,
     reader_scroll: Widget,
@@ -109,12 +124,13 @@ impl Window {
             gtk_label_set_ellipsize(folder_title, 3);
             margins(folder_title, 4, 0);
             gtk_box_pack_start(bar, folder_title, 1, 1, 0);
-            let settings = service_ui::button(&app.profile);
+            let settings = service_ui::button(root, &app.profile);
             for button in [settings, back] {
                 gtk_style_context_add_class(gtk_widget_get_style_context(button), c"flat".as_ptr());
             }
             gtk_box_pack_end(bar, settings, 0, 0, 0);
             let account = account::Controls::new(root, bar);
+            let drafts = drafts::Controls::new(root, bar, &app.profile);
             let outer = gtk_paned_new(0);
             let inner = gtk_paned_new(0);
             for (pane, name) in [
@@ -150,7 +166,17 @@ impl Window {
             let style = gtk_widget_get_style_context(title);
             gtk_style_context_add_class(style, c"title".as_ptr());
             margins(title, 16, 8);
-            gtk_box_pack_start(article, title, 0, 0, 0);
+            let reader_header = gtk_box_new(0, 4);
+            let reader_links = reader_links::Controls::new();
+            gtk_style_context_add_class(
+                gtk_widget_get_style_context(reader_links.button),
+                c"flat".as_ptr(),
+            );
+            gtk_box_pack_start(reader_header, title, 1, 1, 0);
+            gtk_box_pack_end(reader_header, reader_links.button, 0, 0, 0);
+            gtk_box_pack_start(article, reader_header, 0, 1, 0);
+            let details = reader_details::Controls::new();
+            gtk_box_pack_start(article, details.root, 0, 1, 0);
             gtk_box_pack_start(article, scroll(reader), 1, 1, 0);
             let rail_scroll = scroll(rail);
             let pager = pager::Controls::new(scroll(feed));
@@ -165,22 +191,31 @@ impl Window {
             gtk_label_set_xalign(status, 0.0);
             margins(status, 12, 8);
             gtk_box_pack_end(column, status, 0, 1, 0);
+            let mut panes = PaneState::default();
+            let prefs = pane_prefs::PanePrefs::prime(&mut panes);
             Self {
+                details,
+                reader_links,
+                link_hit: Default::default(),
+                drafts,
+                prefs,
                 async_reader,
                 account,
                 app: RefCell::new(app),
-                panes: RefCell::new(PaneState::default()),
+                panes: RefCell::new(panes),
                 single: Cell::new(SinglePane::Feed),
                 viewport: Cell::new(None),
                 publishing: Cell::new(false),
                 arranging: Cell::new(false),
                 pending_layout: Cell::new(0),
+                pending_focus: Default::default(),
                 folder_title,
                 back,
                 chooser,
                 rail,
                 rail_scroll,
                 feed,
+                open_index: Cell::new(-1),
                 pager,
                 reader,
                 reader_scroll,
@@ -189,6 +224,30 @@ impl Window {
                 inner,
                 status,
             }
+        }
+    }
+    fn request_reader(&self, id: i64) -> bool {
+        let Some(request) = self.app.borrow_mut().begin_reader(id) else {
+            return false;
+        };
+        if let Err(error) = self.async_reader.request(request) {
+            self.app
+                .borrow_mut()
+                .finish_reader(crate::reader_load::ReadResult {
+                    request,
+                    scene: Err(error),
+                });
+        }
+        true
+    }
+    unsafe fn refresh_loaded(&self) {
+        self.app.borrow_mut().reload();
+        let still_selected = self.app.borrow().message_id;
+        if let Some(id) = still_selected {
+            self.request_reader(id);
+        }
+        unsafe {
+            self.publish();
         }
     }
     unsafe fn publish(&self) {
@@ -233,10 +292,41 @@ impl Window {
             }
         }
     }
+    // The native selection follows keyboard navigation; this marker follows activation only.
+    unsafe fn mark_open(&self, index: i32) {
+        let old = self.open_index.replace(index);
+        if old == index {
+            return;
+        }
+        unsafe {
+            let target = gtk_widget_get_accessible(self.reader);
+            let relation = atk_relation_type_for_name(c"controller-for".as_ptr());
+            for (idx, open) in [(old, false), (index, true)] {
+                if idx < 0 {
+                    continue;
+                }
+                let row = gtk_list_box_get_row_at_index(self.feed, idx);
+                if row.is_null() {
+                    continue;
+                }
+                let style = gtk_widget_get_style_context(row);
+                let name = c"mail-open-message".as_ptr();
+                let accessible = gtk_widget_get_accessible(row);
+                if open {
+                    gtk_style_context_add_class(style, name);
+                    atk_object_add_relationship(accessible, relation, target);
+                } else {
+                    gtk_style_context_remove_class(style, name);
+                    atk_object_remove_relationship(accessible, relation, target);
+                }
+            }
+        }
+    }
     unsafe fn publish_messages(&self) {
         unsafe {
             self.publishing.set(true);
-            let had_focus = !gtk_container_get_focus_child(self.feed).is_null();
+            self.pending_focus.cancel();
+            self.mark_open(-1);
             clear(self.feed);
             {
                 let a = self.app.borrow();
@@ -252,10 +342,8 @@ impl Window {
                 }
                 gtk_widget_show_all(self.feed);
                 if !selected.is_null() {
+                    self.mark_open(gtk_list_box_row_get_index(selected));
                     gtk_list_box_select_row(self.feed, selected);
-                    if had_focus {
-                        gtk_widget_grab_focus(selected);
-                    }
                 } else {
                     self.single.set(SinglePane::Feed);
                 }
@@ -268,12 +356,18 @@ impl Window {
         unsafe {
             {
                 let a = self.app.borrow();
+                self.reader_links.update(&a);
+                self.details.update(&a);
                 let subject = a
                     .message_id
                     .and_then(|id| a.messages.iter().find(|r| r.0 == id))
                     .map(|r| r.1.as_str());
                 if let Some(subject) = subject {
-                    gtk_label_set_text(self.title, cstring(subject).as_ptr());
+                    let subject = cstring(subject);
+                    // Async body publication must not reset a deliberate heading selection.
+                    if CStr::from_ptr(gtk_label_get_text(self.title)) != subject.as_c_str() {
+                        gtk_label_set_text(self.title, subject.as_ptr());
+                    }
                 }
                 gtk_widget_set_visible(self.title, i32::from(subject.is_some()));
                 if a.message_id.is_none() && !a.messages.is_empty() {
@@ -413,18 +507,15 @@ unsafe extern "C" fn message_chosen(_: Widget, row: Widget, data: *mut c_void) {
         }
         let selected = s.app.borrow().messages.get(idx as usize).map(|x| x.0);
         if let Some(id) = selected {
-            let request = s.app.borrow_mut().begin_reader(id);
-            let Some(request) = request else { return };
-            if let Err(error) = s.async_reader.request(request) {
-                s.app
-                    .borrow_mut()
-                    .finish_reader(crate::reader_load::ReadResult {
-                        request,
-                        scene: Err(error),
-                    });
+            if !s.request_reader(id) {
+                return;
             }
+            s.mark_open(idx);
             s.single.set(SinglePane::Reader);
             s.publish_body();
+            // A newly opened message must not inherit a previous heading selection.
+            // Subsequent native Tab focus, drag selection and copy stay unchanged.
+            gtk_label_select_region(s.title, 0, 0);
             if s.viewport.get().is_some_and(|v| !v.uses_split()) {
                 gtk_widget_grab_focus(s.back);
             }
@@ -434,6 +525,7 @@ unsafe extern "C" fn message_chosen(_: Widget, row: Widget, data: *mut c_void) {
 unsafe extern "C" fn back_clicked(_: Widget, data: *mut c_void) {
     unsafe {
         let s = &*data.cast::<Window>();
+        s.details.dismiss();
         s.async_reader.cancel();
         s.single.set(SinglePane::Feed);
         s.layout();
@@ -493,6 +585,8 @@ unsafe extern "C" fn destroyed(_: Widget, data: *mut c_void) {
             g_source_remove(pending);
         }
         state.async_reader.close();
+        state.drafts.close();
+        let _ = state.prefs.close(&state.panes.borrow());
         state.account.close();
         gtk_main_quit()
     }
@@ -517,6 +611,11 @@ pub(super) fn run(app: App) -> Result<(), String> {
         let data = (&mut *state as *mut Window).cast();
         connect(root, c"destroy", destroyed as *const (), data);
         state.async_reader.connect(data)?;
+        state.details.connect(data);
+        state.reader_links.connect(data);
+        reader_link_hit::connect(state.reader, data);
+        state.drafts.connect();
+        connect(root, c"set-focus", refresh_focus::focus_changed as *const (), data);
         state.account.connect(data);
         state.pager.connect(data);
         connect(state.outer, c"size-allocate", allocated as *const (), data);

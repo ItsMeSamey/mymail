@@ -1,5 +1,5 @@
 //! Per-user Mail refresh requests. The worker blocks between explicit requests.
-use crate::sync::Outcome;
+use crate::{profile_path::profile_key, sync::Outcome};
 use std::env;
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -15,23 +15,7 @@ fn runtime_dir() -> io::Result<PathBuf> {
         .map(|p| p.join("app.smallthings.email"))
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "No Linux session runtime directory"))
 }
-fn profile_key(path: &Path) -> io::Result<PathBuf> {
-    let path = std::path::absolute(path)?;
-    // A not-yet-created database below a symlinked XDG_DATA_HOME must
-    // retain the same endpoint after the first refresh creates it.
-    for ancestor in path.ancestors() {
-        match fs::canonicalize(ancestor) {
-            Ok(mut key) => {
-                let suffix = path.strip_prefix(ancestor).expect("same ancestor");
-                if !suffix.as_os_str().is_empty() { key.push(suffix); }
-                return Ok(key);
-            }
-            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(e),
-        }
-    }
-    Ok(path)
-}
+
 fn endpoint(dir: &Path, profile: &Path) -> PathBuf {
     // UNIX socket names are short. Verify the full profile path on receipt.
     let id = profile.as_os_str().as_bytes().iter().fold(0xcbf29ce484222325u64,
