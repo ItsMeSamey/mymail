@@ -14,7 +14,7 @@ import androidx.fragment.app.FragmentActivity
 import app.smallthings.email.android.R
 import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
 import app.smallthings.email.compat.feature.settings.import.ui.PasswordPromptDialogFragment
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import kotlin.math.roundToInt
@@ -25,7 +25,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import smallthingz.ui.components.NativeMaterialButtonView
+import org.smallthingz.ui.NativeSurfaceMaterial
 import org.smallthingz.ui.NativeReaderPalette
 import org.smallthingz.ui.NativeSemanticPalette
 import org.smallthingz.ui.RaisedIconAction
@@ -60,9 +60,8 @@ class PasswordGlyphConsumersTest {
             assertThat(config.uiMode and Configuration.UI_MODE_NIGHT_MASK).isEqualTo(
                 if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO,
             )
-            val appearance = activity.reverbUiEnvironment()
-            assertThat(appearance.darkTheme).isEqualTo(dark)
-            val colors = appearance.colors
+            assertThat(activity.nativeThemeIsDark()).isEqualTo(dark)
+            val promptInk = NativeSurfaceMaterial.color(activity, dark, NativeSurfaceMaterial.NEUTRAL_INK)
             val form = NativeServerForm(activity, "Server", activity, {}, {})
             val field = form.password(InteractionMode.Create) {}
             form.collect {}
@@ -89,12 +88,12 @@ class PasswordGlyphConsumersTest {
             val root = requireNotNull(prompt.requireDialog().window).decorView
             val editor = root.findViewById<EditText>(R.id.settings_import_incoming_server_password)
             val button = root.button(R.string.settings_import_show_password)
-            checkGlyph(button, false, R.string.settings_import_show_password, colors.ink)
+            checkGlyph(button, false, R.string.settings_import_show_password, promptInk)
             button.performClick()
-            checkGlyph(button, true, R.string.settings_import_hide_password, colors.ink)
+            checkGlyph(button, true, R.string.settings_import_hide_password, promptInk)
             assertThat(editor.transformationMethod is PasswordTransformationMethod).isEqualTo(false)
             button.performClick()
-            checkGlyph(button, false, R.string.settings_import_show_password, colors.ink)
+            checkGlyph(button, false, R.string.settings_import_show_password, promptInk)
             assertThat(editor.transformationMethod is PasswordTransformationMethod).isEqualTo(true)
             prompt.dismissNow()
         } finally {
@@ -112,7 +111,7 @@ class PasswordGlyphConsumersTest {
         assertThat(button.contentDescription.toString()).isEqualTo(button.context.getString(label))
     }
 
-    private fun View.button(label: Int) = descendants().filter { it is NativeMaterialButtonView || it is RaisedIconAction }.single {
+    private fun View.button(label: Int) = descendants().filterIsInstance<RaisedIconAction>().single {
         it.isShown && it.contentDescription == context.getString(label)
     }
 

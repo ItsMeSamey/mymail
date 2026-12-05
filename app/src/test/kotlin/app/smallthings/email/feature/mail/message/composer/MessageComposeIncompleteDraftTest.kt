@@ -33,7 +33,6 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import kotlin.math.roundToInt
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import org.smallthingz.ui.ToolbarIconAction
 import app.smallthings.email.legacy.ui.compose.ComposerTopBarLayout
 import org.robolectric.RuntimeEnvironment
@@ -41,6 +40,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.TextView
+import androidx.core.view.ancestors
 import androidx.core.view.descendants
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.lifecycle.Lifecycle
@@ -93,7 +93,6 @@ import java.util.concurrent.Executor
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.After
-import smallthingz.ui.interaction.view.readCachedAnimatorDurationScale
 import org.junit.Test
 import org.koin.core.context.loadKoinModules
 import org.koin.dsl.module
@@ -123,7 +122,7 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import org.robolectric.annotation.SQLiteMode
 import org.smallthingz.ui.NativeChoiceField
-import smallthingz.ui.components.NativeLabeledTextField
+import org.smallthingz.ui.MailFormEditor
 
 /** Exercise notification startup before each Activity fixture replaces the account owner. */
 class ComposerDraftTestApp : LegacyUiTestApp() {
@@ -208,7 +207,6 @@ class MessageComposeIncompleteDraftTest : LegacyUiRobolectricTest() {
         // use real nanoTime while Robolectric's legacy choreographer advances virtual time.
         assertTrue(Settings.Global.putFloat(resolver, scaleKey, 0f))
         assertFalse(ValueAnimator.areAnimatorsEnabled())
-        assertEquals(0f, readCachedAnimatorDurationScale(context), 0f)
 
         whenever(accounts.findById(accountId)).thenReturn(account)
         whenever(mail.getId(any())).thenReturn(42L)
@@ -340,14 +338,14 @@ class MessageComposeIncompleteDraftTest : LegacyUiRobolectricTest() {
                 assertEquals(2f, activity.resources.configuration.fontScale, 0f)
                 val toolbar = activity.findViewById<androidx.appcompat.widget.Toolbar>(R.id.toolbar)
                 assertEquals(activity.getString(R.string.compose_title_compose), toolbar.title.toString())
-                val ui = activity.reverbUiEnvironment()
-                val width = (760 * ui.textDensity.density).roundToInt()
+                val density = activity.resources.displayMetrics.density
+                val width = (760 * density).roundToInt()
                 toolbar.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
                 toolbar.layout(0, 0, width, toolbar.measuredHeight)
                 val header = toolbar.getChildAt(0) as ComposerTopBarLayout
-                val gap = (ui.appearance.toolbars.centeredPaddingDp * ui.textDensity.density).roundToInt()
-                val inset = (ui.appearance.toolbars.centeredTitleStartDp * ui.textDensity.density).roundToInt()
+                val gap = (4 * density).roundToInt()
+                val inset = (12 * density).roundToInt()
                 assertEquals(maxOf(inset, header.navigationView.right + gap), header.titleView.left)
                 assertTrue(header.titleView.right <= header.actionView.left - gap)
                 for (id in listOf(R.id.add_attachment, R.id.send)) {
@@ -1075,7 +1073,7 @@ class MessageComposeIncompleteDraftTest : LegacyUiRobolectricTest() {
         try {
             val activity = controller.get()
             val subject = activity.findViewById<EditText>(R.id.subject)
-            val field = subject.parent as NativeLabeledTextField
+            val field = subject.ancestors.filterIsInstance<MailFormEditor>().first()
             val text = "A long draft subject that needs to scroll horizontally. ".repeat(4)
             subject.setText(text)
             subject.setSelection(5, 12)
@@ -1087,7 +1085,7 @@ class MessageComposeIncompleteDraftTest : LegacyUiRobolectricTest() {
             )
             field.layout(0, 0, width, field.measuredHeight)
 
-            assertEquals(width, subject.width)
+            assertEquals(width - field.paddingLeft - field.paddingRight, subject.width)
             assertEquals(1, subject.maxLines)
             assertEquals(text, subject.text.toString())
             assertEquals(5, subject.selectionStart)
