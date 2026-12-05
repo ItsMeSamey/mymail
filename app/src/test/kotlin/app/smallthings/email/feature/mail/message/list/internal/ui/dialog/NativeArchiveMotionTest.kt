@@ -2,52 +2,48 @@ package app.smallthings.email.feature.mail.message.list.internal.ui.dialog
 
 import android.app.Activity
 import android.os.Looper
+import android.view.Choreographer
 import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.descendants
+import app.smallthings.email.android.R
 import app.smallthings.email.core.common.resources.StringsResourceManager
 import app.smallthings.email.core.preference.GeneralSettings
 import app.smallthings.email.core.preference.GeneralSettingsManager
 import app.smallthings.email.feature.account.AccountIdFactory
+import app.smallthings.email.feature.mail.folder.FolderType
+import app.smallthings.email.feature.mail.folder.api.RemoteFolder
 import app.smallthings.email.feature.mail.message.list.domain.AccountFolderError
 import app.smallthings.email.feature.mail.message.list.domain.DomainContract
 import app.smallthings.email.feature.mail.message.list.domain.SetAccountFolderOutcome
+import app.smallthings.email.feature.mail.message.list.ui.dialog.SetupArchiveFolderDialogContract.Effect
+import app.smallthings.email.feature.mail.message.list.ui.dialog.SetupArchiveFolderDialogContract.Event
+import app.smallthings.email.feature.mail.message.list.ui.dialog.SetupArchiveFolderDialogContract.State
+import java.time.Duration
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import net.thunderbird.components.core.outcome.Outcome
-import org.mockito.kotlin.doReturn
-import org.mockito.kotlin.mock
-import app.smallthings.email.feature.mail.folder.FolderType
-import app.smallthings.email.feature.mail.folder.api.RemoteFolder
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
-import app.smallthings.email.android.R
-import app.smallthings.email.feature.mail.message.list.ui.dialog.SetupArchiveFolderDialogContract.Effect
-import app.smallthings.email.feature.mail.message.list.ui.dialog.SetupArchiveFolderDialogContract.Event
-import app.smallthings.email.feature.mail.message.list.ui.dialog.SetupArchiveFolderDialogContract.State
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.mock
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowChoreographer
-import smallthingz.ui.MotionDurationScale
-import smallthingz.ui.components.NativeTextField
-import smallthingz.ui.runtime.MonotonicFrameClock
-import java.time.Duration
+import org.smallthingz.ui.MaterialActionButton
 
 @RunWith(org.robolectric.RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -231,7 +227,7 @@ class NativeArchiveMotionTest {
     @Test fun `same class syncing and error updates retain attached editor and selection`() {
         DialogHarness().use { h ->
             h.show(State.CreateArchiveFolder("Archive"))
-            val editor = h.view.findViewById<NativeTextField>(R.id.native_archive_folder_name)
+            val editor = h.view.findViewById<EditText>(R.id.native_archive_folder_name)
             var detached = 0
             editor.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
                 override fun onViewAttachedToWindow(view: View) = Unit
@@ -245,11 +241,11 @@ class NativeArchiveMotionTest {
             assertTrue(editor.isFocused)
             assertEquals(2, editor.selectionStart)
             h.show(State.CreateArchiveFolder("Archive", syncingMessage = "Creating"))
-            assertSame(editor, h.view.findViewById<NativeTextField>(R.id.native_archive_folder_name))
+            assertSame(editor, h.view.findViewById<EditText>(R.id.native_archive_folder_name))
             assertEquals(2, editor.selectionStart)
             assertFalse(editor.isEnabled)
             h.show(State.CreateArchiveFolder("Archive", errorMessage = "Try again"))
-            assertSame(editor, h.view.findViewById<NativeTextField>(R.id.native_archive_folder_name))
+            assertSame(editor, h.view.findViewById<EditText>(R.id.native_archive_folder_name))
             assertEquals(2, editor.selectionStart)
             assertTrue(editor.isEnabled)
             assertEquals(0, detached)
@@ -262,7 +258,7 @@ class NativeArchiveMotionTest {
             val oldNext = h.action(1)
             h.show(State.CreateArchiveFolder("Archive"))
             oldNext.performClick()
-            val editor = h.view.findViewById<NativeTextField>(R.id.native_archive_folder_name)
+            val editor = h.view.findViewById<EditText>(R.id.native_archive_folder_name)
             val create = h.action(1)
             h.show(State.CreateArchiveFolder("Archive", syncingMessage = "Creating"))
             create.performClick()
@@ -437,7 +433,7 @@ class NativeArchiveMotionTest {
                 val afterTime = beforeTime + if (changed == .5f) 10_000_000L else 20_000_000L
                 h.tick(0); h.tick(beforeTime)
                 val before = h.host.getChildAt(1).translationX
-                h.motionScale.value = changed
+                h.clock.durationScale = changed
                 h.tick(beforeTime)
                 assertEquals(before, h.host.getChildAt(1).translationX, 0f)
                 h.tick(afterTime)
@@ -473,27 +469,23 @@ class NativeArchiveMotionTest {
         }
     }
 
-    private class FrameClock : MonotonicFrameClock {
-        private val pending = mutableListOf<(Long) -> Unit>()
+    private class FrameClock(override var durationScale: Float) : ArchiveFrameClock {
+        private val pending = mutableSetOf<Choreographer.FrameCallback>()
         val pendingCount get() = pending.size
-        override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R =
-            suspendCancellableCoroutine { continuation ->
-                pending += { time -> if (continuation.isActive) continuation.resumeWith(runCatching { onFrame(time) }) }
-            }
-        fun send(time: Long) { val callbacks = pending.toList(); pending.clear(); callbacks.forEach { it(time) } }
-    }
-
-    private class TestScale(var value: Float) : MotionDurationScale {
-        override val scaleFactor get() = value
+        override fun post(frame: Choreographer.FrameCallback) { pending += frame }
+        override fun cancel(frame: Choreographer.FrameCallback) { pending -= frame }
+        fun send(time: Long) {
+            val callbacks = pending.toList()
+            pending.clear()
+            callbacks.forEach { it.doFrame(time) }
+        }
     }
 
     private abstract class Harness(scale: Float) : AutoCloseable {
         val controller = Robolectric.buildActivity(Activity::class.java).setup().visible()
         val activity = controller.get()
-        val clock = FrameClock()
-        val motionScale = TestScale(scale)
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined + clock + motionScale)
-        override fun close() { scope.cancel(); controller.pause().stop().destroy() }
+        val clock = FrameClock(scale)
+        override fun close() { controller.pause().stop().destroy() }
         fun measure(view: View) {
             view.measure(View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.AT_MOST))
@@ -503,7 +495,7 @@ class NativeArchiveMotionTest {
 
     private class DialogHarness(onEvent: (Event) -> Unit = {}) : Harness(1f) {
         val events = mutableListOf<Event>()
-        val view = NativeArchiveFolderDialogView(activity, scope, { event ->
+        val view = NativeArchiveFolderDialogView(activity, clock, { event ->
             events += event
             onEvent(event)
         })
@@ -515,11 +507,11 @@ class NativeArchiveMotionTest {
             })
             view.setStarted(true)
         }
-        fun action(index: Int): smallthingz.ui.components.NativeMaterialButtonView {
-            fun buttons(parent: ViewGroup): List<smallthingz.ui.components.NativeMaterialButtonView> =
+        fun action(index: Int): MaterialActionButton {
+            fun buttons(parent: ViewGroup): List<MaterialActionButton> =
                 (0 until parent.childCount).flatMap { childIndex ->
                     when (val child = parent.getChildAt(childIndex)) {
-                        is smallthingz.ui.components.NativeMaterialButtonView -> listOf(child)
+                        is MaterialActionButton -> listOf(child)
                         is ViewGroup -> buttons(child)
                         else -> emptyList()
                     }
@@ -532,7 +524,7 @@ class NativeArchiveMotionTest {
     }
 
     private class PaneHarness(crossfade: Boolean = false, scale: Float = 1f) : Harness(scale) {
-        val host = ArchivePaneMotion(activity, scope, crossfade)
+        val host = ArchivePaneMotion(activity, clock, crossfade)
         init { activity.setContentView(host); host.setStarted(true) }
         fun show(key: String, height: Int) {
             host.show(key) { View(activity).apply { minimumHeight = height } to {} }

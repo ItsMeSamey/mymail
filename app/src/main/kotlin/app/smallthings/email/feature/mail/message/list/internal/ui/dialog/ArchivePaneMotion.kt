@@ -1,30 +1,38 @@
 package app.smallthings.email.feature.mail.message.list.internal.ui.dialog
 
+import android.animation.ValueAnimator
 import android.content.Context
+import android.view.Choreographer
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
-import kotlinx.coroutines.CoroutineScope
-import smallthingz.ui.animation.TransitionValue
-import smallthingz.ui.animation.core.AnimationVector1D
-import smallthingz.ui.animation.core.AnimationVector2D
-import smallthingz.ui.animation.core.FastOutSlowInEasing
-import smallthingz.ui.animation.core.Spring
-import smallthingz.ui.animation.core.SpringSpec
-import smallthingz.ui.animation.core.TweenSpec
-import smallthingz.ui.animation.core.VectorConverter
-import smallthingz.ui.animation.view.ViewFrameLoop
-import smallthingz.ui.unit.IntOffset
-import smallthingz.ui.unit.IntSize
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
+import kotlin.math.sqrt
+
+internal interface ArchiveFrameClock {
+    val durationScale: Float
+    fun post(frame: Choreographer.FrameCallback)
+    fun cancel(frame: Choreographer.FrameCallback)
+
+    object Display : ArchiveFrameClock {
+        override val durationScale get() = ValueAnimator.getDurationScale()
+        override fun post(frame: Choreographer.FrameCallback) = Choreographer.getInstance().postFrameCallback(frame)
+        override fun cancel(frame: Choreographer.FrameCallback) = Choreographer.getInstance().removeFrameCallback(frame)
+    }
+}
 
 /** Source class-keyed horizontal body transition, or its nested Boolean loading crossfade. */
 internal class ArchivePaneMotion(
     context: Context,
-    scope: CoroutineScope,
+    private val clock: ArchiveFrameClock = ArchiveFrameClock.Display,
     private val crossfade: Boolean = false,
+    private val slide: Boolean = true,
 ) : ViewGroup(context), AutoCloseable {
     internal class Pane(context: Context, val key: Any, val content: View, val dispose: () -> Unit) : FrameLayout(context) {
         var admitted = false
@@ -38,9 +46,64 @@ internal class ArchivePaneMotion(
         override fun dispatchKeyEvent(event: KeyEvent) = if (admitted) super.dispatchKeyEvent(event) else true
         init { addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)) }
     }
+    private class Track(initial: Float, private val fade: Boolean = false) {
+        var value = initial
+            private set
+        private var start = initial
+        private var target = initial
+        private var since = 0L
+        private var velocity = 0.0
+        private var initialVelocity = 0.0
+        private var tween = false
+        var running = false
+            private set
+
+        fun snap(next: Float) {
+            value = next
+            target = next
+            velocity = 0.0
+            running = false
+        }
+
+        fun target(next: Float, now: Long) {
+            if (next == target) return
+            tween = fade && !running
+            start = value
+            initialVelocity = velocity
+            target = next
+            since = now
+            running = true
+        }
+
+        fun frame(now: Long, finish: Boolean) {
+            if (!running) return
+            val seconds = (now - since).coerceAtLeast(0L) / 1e9
+            if (finish || (tween && seconds >= 0.3)) {
+                snap(target)
+            } else if (tween) {
+                val fraction = (seconds / 0.3).toFloat()
+                val progress = fadeCurve.getInterpolation(fraction)
+                value = start + (target - start) * progress
+                val prior = (fraction - 0.001f).coerceAtLeast(0f)
+                velocity = if (fraction == prior) 0.0 else
+                    ((target - start) * (progress - fadeCurve.getInterpolation(prior)) / ((fraction - prior) * 0.3))
+            } else {
+                // Critically damped spring. A reversal retains the displayed position and velocity.
+                val omega = if (fade) sqrt(1500.0) else sqrt(400.0)
+                val distance = (start - target).toDouble()
+                val factor = initialVelocity + omega * distance
+                val decay = exp(-omega * seconds)
+                value = (target + (distance + factor * seconds) * decay).toFloat()
+                velocity = (initialVelocity - omega * factor * seconds) * decay
+                val threshold = if (fade) 0.01 else 1.0
+                if (abs(value - target) < threshold && abs(velocity) < threshold * 10) snap(target)
+            }
+        }
+    }
+
     private class Entry(val pane: Pane, x: Int, alpha: Float) {
-        val offset = TransitionValue(IntOffset(x, 0), IntOffset.VectorConverter, offsetSpec) { AnimationVector2D(0f, 0f) }
-        val fade = TransitionValue(alpha, Float.VectorConverter, fadeInterruption) { AnimationVector1D(0f) }
+        val offset = Track(x.toFloat())
+        val fade = Track(alpha, fade = true)
         val running get() = offset.running || fade.running
     }
     private val entries = mutableListOf<Entry>()
@@ -51,8 +114,22 @@ internal class ArchivePaneMotion(
     private var playTime = 0L
     private var previousFrame: Long? = null
     private var resizing = false
-    private val size = TransitionValue(IntSize.Zero, IntSize.VectorConverter, sizeSpec) { AnimationVector2D(0f, 0f) }
-    private val frames = ViewFrameLoop(this, scope, { !closed && active && running }, ::sample)
+    private val size = Track(0f)
+    private var pending: Choreographer.FrameCallback? = null
+
+    private fun requestFrame() {
+        if (pending != null || !active || closed || !isAttachedToWindow || !running) return
+        val frame = object : Choreographer.FrameCallback {
+            override fun doFrame(time: Long) {
+                if (pending !== this) return
+                pending = null
+                sample(time, clock.durationScale)
+                requestFrame()
+            }
+        }
+        pending = frame
+        clock.post(frame)
+    }
     private val running get() = entries.any { it.running } || size.running
 
     init { clipChildren = true; clipToPadding = true }
@@ -76,27 +153,27 @@ internal class ArchivePaneMotion(
         if (current?.pane?.key == key) {
             // Content keys retain the pane; full transition state still drives SizeTransform.
             if (changed && !crossfade && active && isAttachedToWindow && width > 0) {
-                if (frames.durationScale > 0f) resizing = true else settle()
+                if (clock.durationScale > 0f) resizing = true else settle()
                 requestLayout()
             }
             return checkNotNull(current).pane.content
         }
         val old = current
-        val animate = old != null && active && isAttachedToWindow && width > 0 && frames.durationScale > 0f
+        val animate = old != null && active && isAttachedToWindow && width > 0 && clock.durationScale > 0f
         val next = entries.firstOrNull { it.pane.key == key } ?: factory().let { (view, close) ->
-            Entry(Pane(context, key, view, close), if (animate && !crossfade) width else 0, if (animate && crossfade) 0f else 1f)
+            Entry(Pane(context, key, view, close), if (animate && !crossfade && slide) width else 0, if (animate && crossfade) 0f else 1f)
                 .also { entries += it; addView(it.pane) }
         }
         current = next
         entries.forEach { entry ->
             entry.pane.admitted = entry === next && active
             if (animate) {
-                if (crossfade) entry.fade.target(if (entry === next) 1f else 0f, fadeSpec, playTime)
-                else entry.offset.target(IntOffset(if (entry === next) 0 else -width, 0), offsetSpec, playTime)
+                if (crossfade) entry.fade.target(if (entry === next) 1f else 0f, playTime)
+                else if (slide) entry.offset.target(if (entry === next) 0f else -width.toFloat(), playTime)
             }
         }
         resizing = animate && !crossfade
-        if (!animate) settle() else { publish(); frames.request() }
+        if (!animate) settle() else { publish(); requestFrame() }
         requestLayout()
         return next.pane.content
     }
@@ -106,14 +183,20 @@ internal class ArchivePaneMotion(
         entries.forEach {
             it.pane.measure(MeasureSpec.makeMeasureSpec(available, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
         }
-        val target = IntSize(available, current?.pane?.measuredHeight ?: 0)
+        val target = current?.pane?.measuredHeight?.toFloat() ?: 0f
         if (crossfade) {
-            size.snap(IntSize(available, entries.maxOfOrNull { it.pane.measuredHeight } ?: 0))
-        } else if (resizing && size.value != IntSize.Zero) {
-            size.target(target, sizeSpec, playTime)
+            size.snap(entries.maxOfOrNull { it.pane.measuredHeight }?.toFloat() ?: 0f)
+        } else if (resizing) {
+            size.target(target, playTime)
         } else size.snap(target)
-        setMeasuredDimension(resolveSize(size.value.width, widthMeasureSpec), resolveSize(size.value.height, heightMeasureSpec))
-        if (running) frames.request() else resizing = false
+        setMeasuredDimension(resolveSize(available, widthMeasureSpec), resolveSize(size.value.roundToInt().coerceAtLeast(0), heightMeasureSpec))
+        if (running) {
+            requestFrame()
+        } else if (entries.size > 1) {
+            settle()
+        } else {
+            resizing = false
+        }
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
@@ -133,11 +216,12 @@ internal class ArchivePaneMotion(
     }
 
     private fun publish() {
-        entries.forEach { it.pane.translationX = it.offset.value.x.toFloat(); it.pane.alpha = it.fade.value }
+        entries.forEach { it.pane.translationX = it.offset.value.roundToInt().toFloat(); it.pane.alpha = it.fade.value }
     }
 
     fun settle() {
-        frames.cancel()
+        pending?.let(clock::cancel)
+        pending = null
         val retained = current
         entries.toList().forEach { entry ->
             if (entry !== retained) {
@@ -148,10 +232,10 @@ internal class ArchivePaneMotion(
             }
         }
         retained?.let {
-            it.offset.snap(IntOffset.Zero); it.fade.snap(1f)
+            it.offset.snap(0f); it.fade.snap(1f)
             it.pane.translationX = 0f; it.pane.alpha = 1f
         }
-        size.snap(IntSize(width, retained?.pane?.measuredHeight ?: 0))
+        size.snap(retained?.pane?.measuredHeight?.toFloat() ?: 0f)
         playTime = 0L; previousFrame = null; resizing = false
         requestLayout()
     }
@@ -165,9 +249,6 @@ internal class ArchivePaneMotion(
     }
 
     private companion object {
-        val offsetSpec = SpringSpec(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset(1, 1))
-        val sizeSpec = SpringSpec(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntSize(1, 1))
-        val fadeInterruption = SpringSpec<Float>(visibilityThreshold = .01f)
-        val fadeSpec = TweenSpec<Float>(durationMillis = 300, easing = FastOutSlowInEasing)
+        val fadeCurve = PathInterpolator(0.4f, 0f, 0.2f, 1f)
     }
 }

@@ -1,57 +1,45 @@
 package app.smallthings.email.feature.mail.message.list.internal.ui.dialog
 
 import android.content.Context
-import android.content.res.Configuration
 import android.content.res.ColorStateList
-import android.graphics.Color
+import android.content.res.Configuration
 import android.graphics.Rect
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.RadioButton
 import android.widget.ScrollView
+import android.widget.TextView
+import androidx.appcompat.R as AppCompatR
+import androidx.appcompat.widget.ButtonBarLayout
 import androidx.core.view.OneShotPreDrawListener
-import androidx.core.view.ViewCompat
 import androidx.core.widget.doAfterTextChanged
-import kotlinx.coroutines.CoroutineScope
-import app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
-import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
-import app.smallthings.email.core.ui.theme.api.nativeErrorColor
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import app.smallthings.email.feature.mail.folder.api.RemoteFolder
 import app.smallthings.email.android.R
+import app.smallthings.email.core.ui.nativeui.MailParagraph
+import app.smallthings.email.core.ui.nativeui.MailParagraphRole
+import app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
+import app.smallthings.email.core.ui.theme.api.nativeErrorColor
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
+import app.smallthings.email.feature.mail.folder.api.RemoteFolder
 import app.smallthings.email.feature.mail.message.list.internal.ui.component.listDp
-import app.smallthings.email.feature.mail.message.list.internal.ui.component.listPalette
-import app.smallthings.email.feature.mail.message.list.internal.ui.component.listText
 import app.smallthings.email.feature.mail.message.list.ui.dialog.SetupArchiveFolderDialogContract.Event
 import app.smallthings.email.feature.mail.message.list.ui.dialog.SetupArchiveFolderDialogContract.State
-import smallthingz.ui.components.NativeActionSheetAccessibility
-import smallthingz.ui.components.NativeButtonRecipe
-import smallthingz.ui.components.NativeChip
-import smallthingz.ui.components.NativeChoiceColor
-import smallthingz.ui.components.NativeChoiceSemantics
-import smallthingz.ui.components.NativeChoiceStyle
-import smallthingz.ui.components.NativeMaterialButtonView
+import org.smallthingz.ui.MaterialActionButton
+import org.smallthingz.ui.SettingsActionRow
 import org.smallthingz.ui.SettingsSwitchMark
 import org.smallthingz.ui.SettingsToggleRow
-import smallthingz.ui.components.NativeExpansionContent
-import smallthingz.ui.components.NativeExpansionView
-import smallthingz.ui.components.NativeText
-import smallthingz.ui.components.NativeTextField
-import smallthingz.ui.components.NativeTextRole
-import smallthingz.ui.components.NativeTextStyle
-import smallthingz.ui.controls.ControlStyle
-import kotlin.math.roundToInt
 
 /** Native view over the existing archive state machine; motion never dispatches business events. */
 internal class NativeArchiveFolderDialogView(
     context: Context,
-    private val motionScope: CoroutineScope,
+    private val clock: ArchiveFrameClock,
     private val dispatch: (Event) -> Unit,
     initialFolderName: String = "",
-    private val semantics: NativeActionSheetAccessibility? = null,
     private val updateTitle: (String) -> Unit = {},
 ) : LinearLayout(context), AutoCloseable {
     var draftFolderName: String = initialFolderName
@@ -63,16 +51,15 @@ internal class NativeArchiveFolderDialogView(
     private var actionType: Class<*>? = null
     private var saveFallbackFocus: View? = null
     private var focusRecovery: OneShotPreDrawListener? = null
-    private var ui = context.reverbUiEnvironment()
-    private val description = context.listText(context.getString(R.string.setup_archive_folder_dialog_configure_archive_folder))
-    private val body = ArchivePaneMotion(context, motionScope)
-    val actions = app.smallthings.email.core.ui.theme.api.ReverbActionFooterFrame(context)
-    private data class Action(val view: NativeMaterialButtonView, val label: String, val allowed: (State) -> Boolean, val recipe: NativeButtonRecipe)
+    private var palette = context.nativeSemanticPalette()
+    private val description = label(context.getString(R.string.setup_archive_folder_dialog_configure_archive_folder))
+    private val body = ArchivePaneMotion(context, clock)
+    val actions = FrameLayout(context)
+    private data class Action(val view: MaterialActionButton, val label: String, val allowed: (State) -> Boolean)
     private val guardedButtons = mutableListOf<Action>()
-    private val actionSemantics = mutableListOf<AutoCloseable>()
     private val doNotShow = SettingsToggleRow(context,
-        context.listText(context.getString(R.string.setup_archive_folder_dialog_dont_show_again)),
-        null, SettingsSwitchMark(context, darkTheme = ui.darkTheme),
+        label(context.getString(R.string.setup_archive_folder_dialog_dont_show_again)),
+        null, SettingsSwitchMark(context, darkTheme = context.nativeThemeIsDark()),
         onChanged = { checked ->
             if (admitted() && state is State.EmailCantBeArchived) dispatch(Event.OnDoNotShowDialogAgainChanged(checked))
         })
@@ -85,9 +72,8 @@ internal class NativeArchiveFolderDialogView(
     }
 
     fun refreshAppearance() {
-        ui = context.reverbUiEnvironment()
-        description.applyPalette(ui.colors.pageControls)
-        guardedButtons.forEach(::bindActionOutline)
+        palette = context.nativeSemanticPalette()
+        description.setTextColor(palette.onSurface)
         state?.let(::render)
     }
 
@@ -139,7 +125,7 @@ internal class NativeArchiveFolderDialogView(
     private fun restoreDoneWhenLaidOut(
         owner: State.ChooseArchiveFolder,
         fallback: View,
-        done: NativeMaterialButtonView,
+        done: MaterialActionButton,
     ) {
         focusRecovery = OneShotPreDrawListener.add(done) {
             focusRecovery = null
@@ -162,13 +148,12 @@ internal class NativeArchiveFolderDialogView(
     }
 
     private fun bindToggle(next: State) {
-        doNotShow.bindToggle(next.isDoNotShowDialogAgainChecked, started, ui.darkTheme, ui.textDensity.density)
+        doNotShow.bindToggle(next.isDoNotShowDialogAgainChecked, started, context.nativeThemeIsDark(), resources.displayMetrics.density)
     }
 
     private fun bindActions(next: State) {
         guardedButtons.forEach { action ->
-            action.view.bindTypography(ui.textDensity, ui.fontResolver)
-            action.view.bind(action.label, started && action.allowed(next), ui.colors.buttonPalette)
+            action.view.bind(action.label, started && action.allowed(next), context.nativeThemeIsDark())
         }
     }
 
@@ -176,8 +161,6 @@ internal class NativeArchiveFolderDialogView(
         actionGeneration++
         actionType = next.javaClass
         actions.removeAllViews()
-        actionSemantics.forEach { it.close() }
-        actionSemantics.clear()
         guardedButtons.forEach { it.view.close() }
         guardedButtons.clear()
         when (next) {
@@ -198,40 +181,23 @@ internal class NativeArchiveFolderDialogView(
             }
             is State.Closed -> Unit
         }
-        if (guardedButtons.isNotEmpty()) actions.addView(
-            ReverbSheetActionRow(context, guardedButtons.map { it.view }), FrameLayout.LayoutParams(-1, -2))
+        if (guardedButtons.isNotEmpty()) {
+            val buttons = ButtonBarLayout(context, null).apply {
+                gravity = Gravity.END
+                guardedButtons.forEach { addView(it.view, LayoutParams(-2, -2)) }
+            }
+            actions.addView(buttons, FrameLayout.LayoutParams(-1, -2))
+        }
     }
 
     private fun action(label: Int, allowed: (State) -> Boolean, event: (State) -> Event) {
         val generation = actionGeneration
-        val style = if (guardedButtons.isEmpty()) ui.appearance.buttons.neutralText else ui.appearance.buttons.filled
-        val button = NativeMaterialButtonView(context, style, ui.textDensity, ui.fontResolver, onClick = {
+        val role = if (guardedButtons.isEmpty()) MaterialActionButton.Role.NEUTRAL_TEXT else MaterialActionButton.Role.FILLED
+        val button = MaterialActionButton(context, role) {
             val current = state
             if (generation == actionGeneration && admitted() && current != null && allowed(current)) dispatch(event(current))
-        })
-        val action = Action(button, context.getString(label), allowed, style)
-        guardedButtons += action
-        button.addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
-            if (minOf(r - l, b - t) != minOf(oldR - oldL, oldB - oldT)) bindActionOutline(action)
         }
-        semantics?.let { owner ->
-            actionSemantics += button.mergedRowAccessibility.bindSourceGeometry(owner.geometry,
-                { view -> owner.sourceNode(view, if (view === button) button.minimumTouchTargetDp * ui.textDensity.density else 0f) }) {
-                !closed && owner.sourceNode(button).present
-            }
-        }
-    }
-
-    private fun bindActionOutline(action: Action) {
-        val button = action.view
-        if (button.width <= 0 || button.height <= 0) return
-        val ink = action.recipe.contentColor(ui.colors.buttonPalette, enabled = true)
-        val colors = ui.colors.pageControls.copy(accent = ink, selection = Color.TRANSPARENT)
-        val radiusDp = (minOf(button.width, button.height) / (2f * resources.displayMetrics.density)).roundToInt()
-        // The content child's native ripple remains the only pointer indication.
-        button.foreground = ControlStyle(context, colors).background(filled = false, outlined = false, radius = radiusDp).apply {
-            setColor(ColorStateList.valueOf(Color.TRANSPARENT))
-        }
+        guardedButtons += Action(button, context.getString(label), allowed)
     }
 
     private fun admitted() = !closed && started && isAttachedToWindow
@@ -252,12 +218,12 @@ internal class NativeArchiveFolderDialogView(
     }
 
     private inner class ChoosePane : LinearLayout(context), AutoCloseable {
-        private val loading = ArchivePaneMotion(context, motionScope, crossfade = true)
+        private val loading = ArchivePaneMotion(context, clock, crossfade = true)
         private var folders: List<RemoteFolder>? = null
         private var lookupFailure: State.ChooseArchiveFolder.LookupFailure? = null
         private val selectionError = errorText("").apply { visibility = GONE }
         private var contentGeneration = 0L
-        private var rows: LinearLayout? = null
+        private val choices = mutableListOf<Pair<SettingsActionRow, RadioButton>>()
         private var scroll: ScrollView? = null
         private var lastScroll = 0
         private var pendingScrollRestore: ScrollView? = null
@@ -287,38 +253,47 @@ internal class NativeArchiveFolderDialogView(
                 folders = next.folders
                 lookupFailure = next.lookupFailure
                 closeChoices()
-                rows = null
                 scroll = null
                 pendingScrollRestore = null
                 val failure = next.lookupFailure
                 if (failure != null) {
                     container.addView(errorText(context.getString(R.string.setup_archive_folder_dialog_error_retrieve_folders)), fullWidth())
                     failure.detail?.let { detail ->
-                        container.addView(context.listText(context.getString(
+                        container.addView(label(context.getString(
                             R.string.setup_archive_folder_dialog_error_retrieve_folders_detailed_message, detail,
                         )), fullWidth())
                     }
                 } else {
                     val group = LinearLayout(context).apply { orientation = VERTICAL }
-                    next.folders.forEach { folder ->
-                        val choice = NativeChip(context, ui.colors.settingsControls,
-                            NativeChoiceStyle(minHeightDp = 48f, outlined = false,
-                                focusedSelectedOutline = NativeChoiceColor(NativeTextRole.ON_ACCENT)),
-                            NativeChoiceSemantics.RADIO).apply {
+                    next.folders.forEachIndexed { index, folder ->
+                        val mark = RadioButton(context).apply {
+                            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+                            isClickable = false
+                            isFocusable = false
+                        }
+                        val choice = SettingsActionRow(context, AppCompatR.attr.isLightTheme).apply {
                             tag = folder
-                            gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                            onActivationRequest = {
+                            setEdges(index == 0, index == next.folders.lastIndex)
+                            setAccessory(mark, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+                            bind(folder.name, null, null) {
                                 val current = state as? State.ChooseArchiveFolder
-                                val allowed = admitted() && body.owns(this@ChoosePane) && loading.owns(container) &&
+                                if (admitted() && body.owns(this@ChoosePane) && loading.owns(container) &&
                                     generation == contentGeneration && current != null && !current.isLoadingFolders &&
                                     !current.isSaving && current.lookupFailure == null && folder in current.folders
-                                if (allowed) dispatch(Event.OnFolderSelected(folder))
-                                allowed
+                                ) dispatch(Event.OnFolderSelected(folder))
+                            }
+                            accessibilityDelegate = object : View.AccessibilityDelegate() {
+                                override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                                    super.onInitializeAccessibilityNodeInfo(host, info)
+                                    info.className = RadioButton::class.java.name
+                                    info.isCheckable = true
+                                    info.isChecked = mark.isChecked
+                                }
                             }
                         }
+                        choices += choice to mark
                         group.addView(choice, fullWidth())
                     }
-                    rows = group
                     val restoreOffset = lastScroll
                     scroll = ScrollView(context).apply {
                         tag = "archiveFolders"; isFillViewport = false
@@ -331,23 +306,32 @@ internal class NativeArchiveFolderDialogView(
                     }.also { container.addView(it, LayoutParams(LayoutParams.MATCH_PARENT, minOf(context.listDp(240), context.listDp(48) * next.folders.size))) }
                 }
             }
-            rows?.let { group -> for (index in 0 until group.childCount) {
-                val choice = group.getChildAt(index) as NativeChip
-                val folder = choice.tag as RemoteFolder
-                choice.applyPalette(ui.colors.settingsControls)
-                choice.bind(folder.name, folder == next.selectedFolder, started && !next.isSaving)
-            } }
+            val colors = palette
+            val tint = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(colors.primary, colors.onSurfaceVariant))
+            choices.forEach { (choice, mark) ->
+                choice.refreshMaterial()
+                mark.buttonTintList = tint
+                mark.isChecked = choice.tag == next.selectedFolder
+                choice.isSelected = mark.isChecked
+                choice.isEnabled = started && !next.isSaving
+            }
         }
-        fun setStarted(value: Boolean) = loading.setStarted(value)
+        fun setStarted(value: Boolean) {
+            loading.setStarted(value)
+            (state as? State.ChooseArchiveFolder)?.let { next ->
+                choices.forEach { (choice, _) -> choice.isEnabled = value && !next.isSaving }
+            }
+        }
         private fun closeChoices() {
-            rows?.let { group -> for (index in 0 until group.childCount) (group.getChildAt(index) as NativeChip).close() }
+            choices.forEach { (choice, _) -> choice.bind("", null, null) }
+            choices.clear()
         }
         override fun close() { contentGeneration++; closeChoices(); loading.close() }
     }
 
     private inner class CreatePane(initial: State.CreateArchiveFolder) : LinearLayout(context), AutoCloseable {
-        private var syncing: String? = initial.syncingMessage
-        private val input = object : NativeTextField(context, ui.colors.pageControls) {
+        private val input = object : EditText(context) {
             override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
                 super.onInitializeAccessibilityNodeInfo(info)
                 val message = (state as? State.CreateArchiveFolder)?.errorMessage
@@ -365,24 +349,28 @@ internal class NativeArchiveFolderDialogView(
             doAfterTextChanged { if (admitted() && body.owns(this@CreatePane)) draftFolderName = it?.toString().orEmpty() }
         }
         private val error = errorText("")
-        private val syncHost = FrameLayout(context)
-        private var syncLabel: NativeText? = null
-        private var expansion = newExpansion(initial.syncingMessage != null)
+        private val expansion = ArchivePaneMotion(context, clock, slide = false)
+        private var syncLabel: TextView? = null
         init {
             orientation = VERTICAL
-            addView(input, fullWidth()); addView(error, fullWidth()); addView(syncHost, fullWidth())
-            syncHost.addView(expansion, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            addView(input, fullWidth())
+            addView(error, fullWidth())
+            addView(expansion, fullWidth())
         }
-        private fun newExpansion(visible: Boolean) = NativeExpansionView(context, visible, motionScope) {
-            val label = context.listText(syncing.orEmpty(), 12f, 16f).apply {
-                ViewCompat.setAccessibilityLiveRegion(this, ViewCompat.ACCESSIBILITY_LIVE_REGION_POLITE)
+
+        private fun bindSync(message: String?) {
+            expansion.setStarted(started)
+            expansion.show(message != null) {
+                if (message == null) View(context) to {} else {
+                    val status = label(message, MailParagraphRole.BODY_SMALL).apply {
+                        setPaddingRelative(0, context.listDp(12), 0, 0)
+                        accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
+                    }
+                    syncLabel = status
+                    status to { if (syncLabel === status) syncLabel = null }
+                }
             }
-            syncLabel = label
-            val group = LinearLayout(context).apply { orientation = VERTICAL; addView(space(12)); addView(label, fullWidth()) }
-            object : NativeExpansionContent {
-                override val view: View = group
-                override fun close() { if (syncLabel === label) syncLabel = null }
-            }
+            if (message != null) syncLabel?.text = message
         }
         fun bind(next: State.CreateArchiveFolder) {
             // An outgoing IME may mutate its local editor after admission was revoked.
@@ -392,21 +380,15 @@ internal class NativeArchiveFolderDialogView(
                 input.setText(draftFolderName)
                 input.setSelection(start.coerceAtMost(draftFolderName.length), end.coerceAtMost(draftFolderName.length))
             }
-            input.applyPalette(ui.colors.pageControls)
+            input.setTextColor(palette.onSurface)
+            input.setHintTextColor(palette.onSurfaceVariant)
+            input.backgroundTintList = ColorStateList.valueOf(palette.primary)
             input.isEnabled = started && next.syncingMessage.isNullOrBlank()
             error.text = next.errorMessage.orEmpty()
             error.visibility = if (next.errorMessage.isNullOrBlank()) GONE else VISIBLE
-            syncing = next.syncingMessage
-            // Retain the last nonnull text while its native visibility transition exits.
-            next.syncingMessage?.let { syncLabel?.text = it }
-            expansion.visible(next.syncingMessage != null)
+            bindSync(next.syncingMessage)
         }
-        fun settle() {
-            expansion.close()
-            syncHost.removeAllViews()
-            expansion = newExpansion(syncing != null)
-            syncHost.addView(expansion, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        }
+        fun settle() = expansion.setStarted(false)
         override fun close() { input.cancelPendingInputEvents(); expansion.close() }
     }
 
@@ -428,34 +410,23 @@ internal class NativeArchiveFolderDialogView(
         cancelFocusRecovery()
         closed = true; started = false; actionGeneration++
         body.close()
-        actionSemantics.forEach { it.close() }
-        actionSemantics.clear()
         guardedButtons.forEach { it.view.close() }
         doNotShow.close()
     }
 
-    private fun errorText(message: String): NativeText =
-        object : NativeText(context, context.listPalette(), NativeTextStyle(14f, 20f)) {
+    private fun label(message: String, role: MailParagraphRole = MailParagraphRole.BODY_MEDIUM) =
+        MailParagraph(context, role, palette.onSurface).apply { text = message }
+
+    private fun errorText(message: String): TextView =
+        object : MailParagraph(context, MailParagraphRole.BODY_MEDIUM, context.nativeErrorColor()) {
             init {
                 text = message
-                bindErrorInk()
-                ViewCompat.setAccessibilityLiveRegion(this, ViewCompat.ACCESSIBILITY_LIVE_REGION_POLITE)
+                accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
             }
-
             override fun onConfigurationChanged(newConfig: Configuration) {
                 super.onConfigurationChanged(newConfig)
-                bindErrorInk()
-            }
-
-            override fun onAttachedToWindow() {
-                super.onAttachedToWindow()
-                bindErrorInk()
-            }
-
-            private fun bindErrorInk() {
                 setTextColor(context.nativeErrorColor())
             }
         }
     private fun fullWidth() = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-    private fun space(height: Int) = View(context).apply { layoutParams = LayoutParams(1, context.listDp(height)) }
 }

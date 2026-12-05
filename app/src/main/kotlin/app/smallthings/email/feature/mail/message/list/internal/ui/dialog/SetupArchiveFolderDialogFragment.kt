@@ -1,31 +1,24 @@
 package app.smallthings.email.feature.mail.message.list.internal.ui.dialog
 
-import app.smallthings.email.core.ui.theme.api.hasReverbActionFooter
-
 import android.app.Dialog
-import android.content.Context
 import android.content.res.Configuration
-import android.widget.FrameLayout
-import app.smallthings.email.core.ui.theme.api.reverbActionSheet
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import kotlinx.coroutines.Job
-import smallthingz.ui.components.NativeActionSheet
-import smallthingz.ui.geometry.Size
-import smallthingz.ui.input.NativeAndroidInteropHost
-import smallthingz.ui.input.NativeAndroidInteropRequests
-import smallthingz.ui.input.phase.NativeAndroidInteropNode
 import android.os.Bundle
-import android.view.View
+import androidx.appcompat.R as AppCompatR
 import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.FragmentManager
 import androidx.fragment.app.setFragmentResult
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.launch
+import app.smallthings.email.android.R
+import app.smallthings.email.core.ui.dialog.PortableDialogWindow
+import app.smallthings.email.core.ui.dialog.SheetContentSlots
+import app.smallthings.email.core.ui.theme.api.ReverbSheetWindowOwner
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.mail.message.list.ui.dialog.SetupArchiveFolderDialogContract
 import app.smallthings.email.feature.mail.message.list.ui.dialog.SetupArchiveFolderDialogFragmentFactory
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import org.koin.core.parameter.parametersOf
 
@@ -34,10 +27,8 @@ internal class SetupArchiveFolderDialogFragment : DialogFragment() {
         parametersOf(AccountIdFactory.of(requireNotNull(requireArguments().getString(ACCOUNT_UUID_ARG))))
     }
     private var content: NativeArchiveFolderDialogView? = null
-    private var sheet: NativeActionSheet? = null
+    private var sheet: PortableDialogWindow? = null
     private var updates: Job? = null
-    private var bodyInput: NativeAndroidInteropNode? = null
-    private var actionInput: NativeAndroidInteropNode? = null
     private var resultDelivered = false
     private var closeRequested = false
     private var closeCommitted = false
@@ -49,31 +40,25 @@ internal class SetupArchiveFolderDialogFragment : DialogFragment() {
     }
 
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
-        val anchor = requireActivity().window.decorView
-        val ui = anchor.context.reverbUiEnvironment()
-        val dialog = reverbActionSheet(anchor, ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
-            "", ::requestDismissal,
-        )
-        sheet = dialog
-        dialog.setDismissalAdmission { canDismiss() }
-        val view = NativeArchiveFolderDialogView(dialog.context, dialog.contentContext.runtime.scope, { event ->
-            if (dialog.acceptsContentActions) {
-                if (event == SetupArchiveFolderDialogContract.Event.OnDismissClicked) dialog.requestAnimatedDismiss()
+        val activity = requireActivity()
+        val view = NativeArchiveFolderDialogView(activity, ArchiveFrameClock.Display, { event ->
+            val window = sheet
+            if (window != null && window.acceptsContentAction()) {
+                if (event == SetupArchiveFolderDialogContract.Event.OnDismissClicked) window.requestDismissal()
                 else model.event(event)
             }
-        },
-            savedInstanceState?.getString(DRAFT_FOLDER_NAME).orEmpty(), dialog.contentContext.accessibility) { title -> dialog.bind(title, ::requestDismissal) }
+        }, savedInstanceState?.getString(DRAFT_FOLDER_NAME).orEmpty()) { title -> sheet?.setContentTitle(title) }
         content = view
-        val body = SheetSlot(dialog.context, view)
-        val actions = SheetSlot(dialog.context, view.actions)
-        val bodyNode = NativeAndroidInteropNode(body, body.nativeInteropRequests).also { bodyInput = it }
-        val actionNode = NativeAndroidInteropNode(actions, actions.nativeInteropRequests).also { actionInput = it }
-        val slots = dialog.contentContext
-        dialog.setContent(body, actions, listOf(
-            slots.hit(body, listOf(bodyNode), minimumTouchTarget = Size.Zero),
-            slots.hit(actions, listOf(actionNode), minimumTouchTarget = Size.Zero),
-        ), scrollable = true)
-        return dialog
+        val window = PortableDialogWindow(activity, activity.window,
+            getString(R.string.setup_archive_folder_dialog_email_can_not_be_archived), "",
+            getString(android.R.string.cancel), null, AppCompatR.attr.isLightTheme,
+            takeover = (activity as? ReverbSheetWindowOwner)?.sheetWindowListener,
+            contentSlots = SheetContentSlots(view, view.actions, view::refreshAppearance),
+        ) { requestDismissal() }
+        sheet = window
+        window.useEditorBackPriority()
+        window.setDismissalAdmission(::canDismiss)
+        return window.dialog
     }
 
     private fun canDismiss(): Boolean {
@@ -112,9 +97,7 @@ internal class SetupArchiveFolderDialogFragment : DialogFragment() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        val ui = requireContext().reverbUiEnvironment()
-        sheet?.updateStyle(ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
-        content?.refreshAppearance()
+        sheet?.rebindEnvironment()
     }
 
     override fun onStop() {
@@ -126,7 +109,13 @@ internal class SetupArchiveFolderDialogFragment : DialogFragment() {
 
     override fun onResume() {
         super.onResume()
+        sheet?.setOwnerResumed(true)
         if (closeRequested || model.state.value is SetupArchiveFolderDialogContract.State.Closed) closeDialog()
+    }
+
+    override fun onPause() {
+        sheet?.setOwnerResumed(false)
+        super.onPause()
     }
 
     private fun closeDialog() {
@@ -156,10 +145,7 @@ internal class SetupArchiveFolderDialogFragment : DialogFragment() {
         content = null
         updates?.cancel()
         updates = null
-        bodyInput?.close()
-        actionInput?.close()
-        bodyInput = null
-        actionInput = null
+        sheet?.close()
         sheet = null
         super.onDestroyView()
     }
@@ -176,17 +162,5 @@ internal class SetupArchiveFolderDialogFragment : DialogFragment() {
                 arguments = Bundle().apply { putString(ACCOUNT_UUID_ARG, accountUuid) }
             }.show(fragmentManager, TAG)
         }
-    }
-}
-
-private class SheetSlot(context: Context, content: View) : FrameLayout(context), smallthingz.ui.components.NativeActionFooter, NativeAndroidInteropHost {
-    override val isActionFooter: Boolean get() = hasReverbActionFooter()
-    override val nativeInteropRequests = NativeAndroidInteropRequests()
-
-    init { addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)) }
-
-    override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
-        nativeInteropRequests.request(disallowIntercept)
-        super.requestDisallowInterceptTouchEvent(disallowIntercept)
     }
 }
