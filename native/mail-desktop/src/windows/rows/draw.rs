@@ -1,5 +1,10 @@
 //! The native list owns names, focus, scrolling and selection; only its rows are painted.
-use super::super::{api::*, fonts::bold_variant, theme::Theme};
+use super::super::{
+    api::*,
+    fonts::bold_variant,
+    surface::{Role, Surfaces},
+    theme::Theme,
+};
 use smallthingz_native_ui::mail::inbox_row::{BOLD, FILLED_STAR};
 
 #[repr(C)]
@@ -13,7 +18,6 @@ struct Size {
 unsafe extern "system" {
     fn GetDC(hwnd: Hwnd) -> isize;
     fn ReleaseDC(hwnd: Hwnd, dc: isize) -> i32;
-    fn FillRect(dc: isize, rect: *const Rect, brush: isize) -> i32;
     fn DrawFocusRect(dc: isize, rect: *const Rect) -> i32;
     fn DrawTextW(dc: isize, text: *const u16, len: i32, rect: *mut Rect, flags: u32) -> i32;
 }
@@ -96,27 +100,22 @@ impl Painter {
         subject: &[u16],
         sender: &[u16],
         date: &[u16],
+        surfaces: &Surfaces,
     ) {
         let saved = unsafe { SaveDC(dc) };
         if saved == 0 {
             return;
         }
         let unread = plan & BOLD != 0;
-        let (bg, fg) = if state & 1 != 0 {
-            (theme.accent, theme.accent_text)
+        let (role, fg) = if state & 1 != 0 {
+            (Role::Selected, theme.accent_text)
+        } else if unread {
+            (Role::Unread, theme.text)
         } else {
-            (
-                if unread {
-                    unread_background(theme)
-                } else {
-                    theme.background
-                },
-                theme.text,
-            )
+            (Role::Base, theme.text)
         };
+        surfaces.fill(dc, &rect, role);
         unsafe {
-            SetDCBrushColor(dc, bg);
-            FillRect(dc, &rect, GetStockObject(18)); // DC_BRUSH
             SetBkMode(dc, 1); // TRANSPARENT
             SetTextColor(dc, fg);
             if self.base != 0 {
@@ -217,22 +216,6 @@ unsafe fn text(dc: isize, value: &[u16], mut r: Rect, rtl: bool, trailing: bool)
 }
 // Only tint black/white ink palettes where the resulting contrast is at least 4.5:1.
 // Arbitrary high-contrast foreground/background pairs pass through unchanged.
-fn unread_background(t: &Theme) -> u32 {
-    if t.high_contrast {
-        return t.background;
-    }
-    let [r, g, b, _] = t.background.to_le_bytes();
-    let [a, c, d, _] = t.accent.to_le_bytes();
-    let mix = |u, v| ((u16::from(u) * 15 + u16::from(v) + 8) >> 4) as u8;
-    let m = [mix(r, a), mix(g, c), mix(b, d)];
-    if (t.text == 0 && m.iter().all(|&c| c >= 118))
-        || (t.text == 0xffffff && m.iter().all(|&c| c <= 118))
-    {
-        u32::from_le_bytes([m[0], m[1], m[2], 0])
-    } else {
-        t.background
-    }
-}
 struct Boxes {
     subject: Rect,
     sender: Option<Rect>,

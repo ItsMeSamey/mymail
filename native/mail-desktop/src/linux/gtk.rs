@@ -74,7 +74,11 @@ unsafe extern "C" {
     pub fn gtk_widget_set_visible(widget: Widget, visible: c_int);
     pub fn gtk_widget_set_no_show_all(widget: Widget, no_show_all: c_int);
     pub fn gtk_widget_set_sensitive(widget: Widget, sensitive: c_int);
+    pub fn gtk_list_box_get_selected_row(list: Widget) -> Widget;
     pub fn gtk_widget_grab_focus(widget: Widget);
+    pub fn gtk_window_get_focus(window: Widget) -> Widget;
+    pub fn gtk_widget_is_ancestor(widget: Widget, ancestor: Widget) -> c_int;
+    pub fn gtk_widget_get_mapped(widget: Widget) -> c_int;
     pub fn gtk_widget_has_focus(widget: Widget) -> c_int;
     pub fn gtk_widget_get_direction(widget: Widget) -> c_int;
     pub fn gtk_widget_set_tooltip_text(widget: Widget, text: *const c_char);

@@ -1,6 +1,6 @@
 use super::{
-    api::*, body, feed as feed_input, fonts::MessageFont, locale::Catalogs, prefs, rail,
-    reader::ReaderControl, rows, service, source, splitters, theme::Theme,
+    api::*, body, feed as feed_input, fonts::MessageFont, locale::Catalogs, participants, prefs,
+    rail, reader::ReaderControl, rows, service, source, splitters, theme::Theme,
 };
 use crate::App;
 use smallthingz_native_ui::mail::adaptive_layout::{
@@ -16,15 +16,35 @@ const READER: u16 = 103;
 const BACK: u16 = 104;
 const STATUS: u16 = 105;
 const SUBJECT: u16 = 106;
-const SENDER: u16 = 107;
+pub(super) const SENDER: u16 = 107;
+const HEADER_DATE: u16 = 0x7310;
 const NOTICE: u16 = 108;
 const SERVICE: u16 = 110;
 const SERVICE_STATUS: u16 = 111;
 const RETRY: u16 = 112;
+const RECHECK: u16 = 113;
 const CHOOSE: u16 = 114;
 const REFRESH: u16 = 115;
 const OLDER: u16 = 116;
 const NEWER: u16 = 117;
+const NEW_DRAFT: u16 = 118;
+const LOCAL_DRAFTS: u16 = 119;
+const STORAGE:u16=231;
+
+pub(super) fn grain_chrome(id: i32) -> bool {
+    matches!(
+        u16::try_from(id),
+        Ok(RAIL | FEED | STATUS | SUBJECT | SENDER | NOTICE | HEADER_DATE)
+    )
+}
+
+pub(super) enum Modal {
+    Pick,
+    Storage(std::path::PathBuf),
+    Participants(participants::Details),
+    Compose(std::path::PathBuf),
+    Drafts(std::path::PathBuf),
+}
 const CB_ADDSTRING: u32 = 0x143;
 const CB_GETCURSEL: u32 = 0x147;
 const CB_SETCURSEL: u32 = 0x14e;
@@ -44,17 +64,20 @@ pub(super) struct View {
     back_btn: Hwnd,
     subject: Hwnd,
     sender: Hwnd,
+    date: participants::date::Date,
     notice: Hwnd,
     show_notice: bool,
     notice_text: Option<String>,
     show_sender: bool,
+    show_title: bool,
+    painted_header: Option<Option<crate::reader_load::ReadRequest>>,
     status: Hwnd,
     menu: isize,
     mail: isize,
     font: MessageFont,
     labels: Catalogs,
     actions: source::Actions,
-    open_picker: bool,
+    modal: Option<Modal>,
     handles: splitters::Splitters,
     pane: PaneState,
     single: SinglePane,
@@ -120,16 +143,83 @@ unsafe fn sub_menu(bar: isize, title: &str, items: &[(u16, &str)]) -> Result<isi
     }
     Ok(menu)
 }
-unsafe fn menus(root: Hwnd) -> Result<(isize, isize), String> {
+// Set just the caption: replacing the popup would destroy its live submenu.
+#[repr(C)]
+#[derive(Default)]
+struct MenuItem {
+    size: u32,
+    mask: u32,
+    kind: u32,
+    state: u32,
+    id: u32,
+    submenu: isize,
+    checked: isize,
+    unchecked: isize,
+    data: usize,
+    text: *mut u16,
+    length: u32,
+    bitmap: isize,
+}
+const _: () = assert!(
+    std::mem::size_of::<MenuItem>()
+        == if cfg!(target_pointer_width = "64") {
+            80
+        } else {
+            48
+        }
+);
+#[link(name = "user32")]
+unsafe extern "system" {
+    fn GetMenu(window: Hwnd) -> isize;
+    fn SetMenuItemInfoW(menu: isize, item: u32, by_position: i32, info: *const MenuItem) -> i32;
+    fn DrawMenuBar(window: Hwnd) -> i32;
+}
+unsafe fn relabel_menus(window: Hwnd, mail: isize, menu: isize, labels: &Catalogs) {
+    let [compose, drafts] = labels.draft_menu();
+    ModifyMenuW(mail, NEW_DRAFT as u32, 0, NEW_DRAFT as usize, wide(&compose).as_ptr());
+    ModifyMenuW(mail, LOCAL_DRAFTS as u32, 0, LOCAL_DRAFTS as usize, wide(&drafts).as_ptr());
+    for (parent, item, position, text, mnemonic) in [
+        (GetMenu(window), 1, 1, labels.pane(PaneLabel::Settings), 's'),
+        (menu, STORAGE as u32, 0, labels.storage_title(), 't'),
+        (
+            menu,
+            SERVICE as u32,
+            0,
+            labels.pane(PaneLabel::BackgroundService),
+            'b',
+        ),
+    ] {
+        let mut text = wide(&super::locale::menu_caption(text, mnemonic));
+        let spec = MenuItem {
+            size: std::mem::size_of::<MenuItem>() as u32,
+            mask: 0x40,
+            text: text.as_mut_ptr(),
+            ..Default::default()
+        };
+        SetMenuItemInfoW(parent, item, position, &spec);
+    }
+    DrawMenuBar(window);
+}
+
+fn set_row_labels(rows: &mut rows::Rows, labels: &Catalogs) {
+    use PaneLabel::*;
+    rows.set_labels(labels.pane(Read), labels.pane(Unread), labels.pane(Starred));
+}
+
+unsafe fn menus(root: Hwnd, labels: &Catalogs) -> Result<(isize, isize), String> {
     let bar = CreateMenu();
     if bar == 0 {
         return Err(last_error("Create menu bar"));
     }
     let result = (|| {
+        let [compose, drafts] = labels.draft_menu();
         let mail = sub_menu(
             bar,
             "&Mail",
             &[
+                (NEW_DRAFT, &compose),
+                (LOCAL_DRAFTS, &drafts),
+                (0, ""),
                 (CHOOSE, "&Open mailbox folder…"),
                 (REFRESH, "&Refresh mailbox"),
                 (0, ""),
@@ -139,11 +229,18 @@ unsafe fn menus(root: Hwnd) -> Result<(isize, isize), String> {
         )?;
         let settings = sub_menu(
             bar,
-            "&Settings",
+            &super::locale::menu_caption(labels.pane(PaneLabel::Settings), 's'),
             &[
-                (SERVICE, "Run Mail in &background"),
-                (SERVICE_STATUS, "Not running"),
-                (RETRY, "&Retry background sync"),
+                (STORAGE, &super::locale::menu_caption(labels.storage_title(), 't')),
+                (
+                    SERVICE,
+                    &super::locale::menu_caption(labels.pane(PaneLabel::BackgroundService), 'b'),
+                ),
+                (SERVICE_STATUS, labels.pane(PaneLabel::Checking)),
+                (
+                    RETRY,
+                    &super::locale::menu_caption(labels.pane(PaneLabel::Retry), 'r'),
+                ),
             ],
         )?;
         if SetMenu(root, bar) == 0 {
@@ -157,6 +254,10 @@ unsafe fn menus(root: Hwnd) -> Result<(isize, isize), String> {
     result
 }
 impl View {
+    pub(super) fn reader_content(&self) -> (&ReaderControl, &mail_reader_document::ReaderDocument) {
+        (&self.reader, &self.app.reader)
+    }
+
     pub(super) unsafe fn new(
         root: Hwnd,
         app: App,
@@ -164,6 +265,7 @@ impl View {
         rows: std::rc::Rc<std::cell::RefCell<rows::Rows>>,
     ) -> Result<Self, String> {
         let labels = Catalogs::current();
+        set_row_labels(&mut rows.borrow_mut(), &labels);
         let rail = rail::Rail::new(root, RAIL, labels.pane(PaneLabel::Folders))?;
         let folders = control(
             root,
@@ -190,9 +292,10 @@ impl View {
         )?;
         let status = control(root, "STATIC", "", STATUS, 0x80)?;
         let subject = control(root, "STATIC", "", SUBJECT, 0x80 | 0x4000 | 0x200)?;
-        let sender = control(root, "STATIC", "", SENDER, 0x80 | 0x4000 | 0x200)?;
+        let sender = participants::activation::create(root, SENDER)?;
+        let date = participants::date::Date::new(root, HEADER_DATE)?;
         let notice = control(root, "STATIC", "", NOTICE, 0x80)?;
-        let (mail, menu) = menus(root)?;
+        let (mail, menu) = menus(root, &labels)?;
         let handles = splitters::Splitters::new(
             root,
             labels.pane(PaneLabel::ResizeFolders),
@@ -214,10 +317,13 @@ impl View {
             back_btn,
             subject,
             sender,
+            date,
             notice,
             show_notice: false,
             notice_text: None,
             show_sender: false,
+            show_title: false,
+            painted_header: None,
             status,
             mail,
             menu,
@@ -226,7 +332,7 @@ impl View {
             labels,
             font: MessageFont::default(),
             actions: source::Actions::new(root),
-            open_picker: false,
+            modal: None,
             single: SinglePane::Feed,
             split: false,
             changed_by_drag: false,
@@ -248,20 +354,63 @@ impl View {
             self.back_btn,
             self.subject,
             self.sender,
+            self.date.hwnd(),
             self.notice,
             self.status,
             0,
         ];
         let count = if let Some(edit) = self.reader.fallback_font_target() {
-            targets[7] = edit;
-            8
+            targets[8] = edit;
+            9
         } else {
-            7
+            8
         };
         self.font.refresh(dpi, &targets[..count]);
+        self.date.remeasure();
         self.rows.borrow_mut().font_changed(self.feed);
         self.reader
             .set_presentation(&self.theme, dpi, self.scale_text);
+    }
+    unsafe fn refresh_labels(&mut self) {
+        let labels = Catalogs::current();
+        if labels == self.labels {
+            return;
+        }
+        self.labels = labels;
+        self.painted_header = None;
+        let label = |key| self.labels.pane(key);
+        use PaneLabel::*;
+        SetWindowTextW(self.back_btn, wide(label(BackToList)).as_ptr());
+        SetWindowTextW(self.rail.hwnd(), wide(label(Folders)).as_ptr());
+        SetWindowTextW(self.feed, wide(label(Messages)).as_ptr());
+        let folder = SendMessageW(self.folders, CB_GETCURSEL, 0, 0);
+        SetWindowTextW(self.folders, wide(label(Folders)).as_ptr());
+        if folder >= 0 {
+            SendMessageW(self.folders, CB_SETCURSEL, folder as usize, 0);
+        }
+        self.handles
+            .set_labels(label(ResizeFolders), label(ResizeMessages));
+        relabel_menus(self.root, self.mail, self.menu, &self.labels);
+        // Preserve both the highlighted row (which can differ from the open
+        // message) and the scroll anchor while replacing native accessible names.
+        let selected = SendMessageW(self.feed, LB_GETCURSEL, 0, 0);
+        let top = SendMessageW(self.feed, 0x018e, 0, 0); // LB_GETTOPINDEX
+        let selected = usize::try_from(selected)
+            .ok()
+            .and_then(|i| self.app.messages.get(i))
+            .map(|m| m.0);
+        let mut rows = self.rows.borrow_mut();
+        set_row_labels(&mut rows, &self.labels);
+        if let Err(e) = rows.populate(self.feed, &self.app.messages, selected) {
+            self.error = Some(e);
+        }
+        if top >= 0 {
+            SendMessageW(self.feed, 0x0197, top as usize, 0);
+        } // LB_SETTOPINDEX
+        drop(rows);
+        if self.app.message_id.is_none() {
+            self.refresh_reader();
+        }
     }
     unsafe fn refresh_folders(&mut self) -> Result<(), String> {
         self.rail
@@ -278,6 +427,7 @@ impl View {
         Ok(())
     }
     unsafe fn refresh_feed(&mut self) -> Result<(), String> {
+        self.painted_header = None;
         self.rows
             .borrow_mut()
             .populate(self.feed, &self.app.messages, self.app.message_id)?;
@@ -286,17 +436,43 @@ impl View {
     }
     unsafe fn refresh_reader(&mut self) {
         let dpi = GetDpiForWindow(self.root).max(96);
-        let row = self
-            .app
-            .message_id
-            .and_then(|id| self.app.messages.iter().find(|r| r.0 == id));
-        SetWindowTextW(
-            self.subject,
-            wide(row.map_or("", |r| r.1.as_str())).as_ptr(),
-        );
-        let sender = row.map_or("", |r| r.2.address.as_str());
-        SetWindowTextW(self.sender, wide(sender).as_ptr());
-        self.show_sender = !sender.is_empty();
+        // Body completion cannot change the envelope. Don't scan the page,
+        // rebuild native strings, or remeasure the date for the same header.
+        let current = self.header_key();
+        if self.painted_header != Some(current) {
+            let selected = self
+                .app
+                .message_id
+                .and_then(|id| self.app.messages.iter().position(|row| row.0 == id));
+            let row = selected.map(|index| &self.app.messages[index]);
+            let subject = row.map_or("", |r| r.1.as_str());
+            let sender =
+                row.map(|r| crate::reader_envelope::compact_sender(&r.2.sender, &r.2.address));
+            let sender = sender.as_deref().unwrap_or("");
+            self.show_sender = !sender.is_empty();
+            self.show_title = row.is_some() && (!self.show_sender || !subject.trim().is_empty());
+            // A single real button opens details from the sender, or from the
+            // subject when no sender was stored. Never repeat the visible title.
+            let button = if self.show_sender {
+                sender
+            } else if !subject.is_empty() {
+                subject
+            } else if row.is_some() {
+                self.labels.pane(PaneLabel::DetailsTitle)
+            } else {
+                ""
+            };
+            SetWindowTextW(
+                self.subject,
+                wide(if self.show_sender { subject } else { "" }).as_ptr(),
+            );
+            SetWindowTextW(self.sender, wide(button).as_ptr());
+            let cache = self.rows.borrow();
+            self.date
+                .set(selected.map_or(&[], |index| cache.date_text(index)));
+            drop(cache);
+            self.painted_header = Some(current);
+        }
         if self.app.message_id.is_none() {
             let empty = if self.app.status.is_empty() || !self.app.messages.is_empty() {
                 self.labels.pane(PaneLabel::SelectMessage)
@@ -428,42 +604,39 @@ impl View {
             && self.app.message_id.is_none();
         place(self.feed, if show_status { zero } else { feed }, false);
         place(self.status, if show_status { feed } else { zero }, false);
-        let heading = if self.app.message_id.is_some() {
+        let heading = if self.show_title {
             bar.min(reader.height)
         } else {
             0
         };
+        let title = Area {
+            height: heading,
+            ..reader
+        };
+        let rest = Area {
+            y: reader.y + heading,
+            height: reader.height - heading,
+            ..reader
+        };
+        let parts = self
+            .date
+            .layout(rest, bar, self.show_sender, viewport.scale, self.rtl);
         place(
             self.subject,
-            Area {
-                height: heading,
-                ..reader
-            },
+            if self.show_sender { title } else { zero },
             false,
         );
-        let subtitle = if self.show_sender {
-            bar.min(reader.height - heading)
-        } else {
-            0
-        };
         place(
             self.sender,
-            Area {
-                y: reader.y + heading,
-                height: subtitle,
-                ..reader
+            if self.show_sender {
+                parts.sender
+            } else {
+                title
             },
             false,
         );
-        place(
-            self.reader.hwnd(),
-            Area {
-                y: reader.y + heading + subtitle,
-                height: reader.height - heading - subtitle,
-                ..reader
-            },
-            false,
-        );
+        place(self.date.hwnd(), parts.date, false);
+        place(self.reader.hwnd(), parts.body, false);
         if was_split != split && previous_focus != 0 {
             let hidden = if split {
                 previous_focus == self.back_btn || previous_focus == self.folders
@@ -554,38 +727,33 @@ impl View {
             if state.is_ok() { 0 } else { DISABLED },
         );
         CheckMenuItem(self.menu, SERVICE as u32, if enabled { 8 } else { 0 });
-        let (label, action, allow) = match state {
-            Ok(s) if s.failed => (
-                "Last background sync failed",
-                "&Retry background sync",
-                s.enabled,
-            ),
-            Ok(s) if s.more => (
-                "More mail available",
-                "&Continue background sync",
-                s.enabled,
-            ),
-            Ok(s) if s.running => ("Running", "Sync in &background", s.enabled),
-            Ok(s) => ("Not running", "&Start background sync", s.enabled),
-            Err(_) => (
-                "Background setting unavailable",
-                "&Retry background sync",
-                false,
-            ),
-        };
+        let (label, action) = super::locale::worker_menu(state.as_ref().ok());
         ModifyMenuW(
             self.menu,
             SERVICE_STATUS as u32,
             DISABLED,
             SERVICE_STATUS as usize,
-            wide(label).as_ptr(),
+            wide(self.labels.pane(label)).as_ptr(),
         );
         ModifyMenuW(
             self.menu,
-            RETRY as u32,
-            if allow { 0 } else { DISABLED },
-            RETRY as usize,
-            wide(action).as_ptr(),
+            2, // command slot after checkbox and status
+            0x400
+                | if enabled || state.is_err() {
+                    0
+                } else {
+                    DISABLED
+                }, // MF_BYPOSITION
+            if state.is_err() { RECHECK } else { RETRY } as usize,
+            wide(&super::locale::menu_caption(
+                self.labels.pane(action),
+                match action {
+                    PaneLabel::Retry => 'r',
+                    PaneLabel::ContinueSync => 'l',
+                    _ => 'c',
+                },
+            ))
+            .as_ptr(),
         );
     }
     unsafe fn mail_status(&self) {
@@ -599,8 +767,11 @@ impl View {
             EnableMenuItem(self.mail, id as u32, if enabled { 0 } else { DISABLED });
         }
     }
-    pub(super) fn take_picker(&mut self) -> bool {
-        std::mem::take(&mut self.open_picker)
+    pub(super) fn header_key(&self) -> Option<crate::reader_load::ReadRequest> {
+        self.app.reader_header_key()
+    }
+    pub(super) fn take_modal(&mut self) -> Option<Modal> {
+        self.modal.take()
     }
     pub(super) fn picked(&mut self, choice: Result<Option<std::path::PathBuf>, String>) {
         let result = choice.and_then(|path| match path {
@@ -663,6 +834,11 @@ impl View {
                 self.accept_body(cookie);
             }
         }
+        // WM_SETTINGCHANGE includes the OS display-language preference. Most
+        // such broadcasts leave the resolved catalog unchanged.
+        if m == 0x001a {
+            self.refresh_labels();
+        }
         if Theme::is_change_message(m) {
             self.theme = palette;
             self.theme.apply_title_bar(self.root);
@@ -678,6 +854,7 @@ impl View {
                 self.folders,
                 self.subject,
                 self.sender,
+                self.date.hwnd(),
                 self.notice,
                 self.status,
             ] {
@@ -717,6 +894,13 @@ impl View {
                 self.mail_status();
             }
             WM_COMMAND => match ((w & 0xffff) as u16, (w >> 16) as u16, l) {
+                (SENDER, 0, h) if h == self.sender => {
+                    if let Some(key) = self.header_key() {
+                        self.modal =
+                            participants::Details::for_selection(&self.app, key, &self.labels)
+                                .map(Modal::Participants);
+                    }
+                }
                 (RAIL, LBN_SELCHANGE, h) if h == self.rail.hwnd() => {
                     if let Some(idx) = self.rail.selected() {
                         self.select_folder(idx);
@@ -729,7 +913,14 @@ impl View {
                 (BACK, 0, h) if h == self.back_btn => {
                     self.back();
                 }
-                (CHOOSE, 0, 0) if !self.actions.busy() => self.open_picker = true,
+                (NEW_DRAFT, 0 | 1, 0) => {
+                    self.modal = Some(Modal::Compose(self.app.profile.clone()))
+                }
+                (STORAGE, 0, 0) => self.modal = Some(Modal::Storage(self.app.profile.clone())),
+                (LOCAL_DRAFTS, 0 | 1, 0) => {
+                    self.modal = Some(Modal::Drafts(self.app.profile.clone()))
+                }
+                (CHOOSE, 0, 0) if !self.actions.busy() => self.modal = Some(Modal::Pick),
                 (REFRESH, 0, 0) if !self.actions.busy() => {
                     if let Err(e) = self.actions.refresh(&self.app.profile) {
                         self.error = Some(e);
@@ -747,6 +938,12 @@ impl View {
                         }
                         self.layout();
                         self.focus();
+                    }
+                }
+                (RECHECK, 0, 0) => {
+                    // Retrying a failed settings read never starts a worker.
+                    if let Err(e) = service::state(&self.app.profile) {
+                        self.error = Some(e);
                     }
                 }
                 (RETRY, 0, 0) => {

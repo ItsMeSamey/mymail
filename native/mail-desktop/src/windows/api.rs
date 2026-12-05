@@ -3,6 +3,18 @@
 
 use std::ffi::c_void;
 
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(super) struct Guid(pub u32, pub u16, pub u16, pub [u8; 8]);
+#[link(name = "ole32")]
+unsafe extern "system" {
+    pub(super) fn CoInitializeEx(reserved: *mut c_void, flags: u32) -> i32;
+    pub(super) fn CoUninitialize();
+    pub(super) fn CoCreateInstance(
+        class: *const Guid, outer: *mut c_void, context: u32, iid: *const Guid, out: *mut *mut c_void,
+    ) -> i32;
+}
+
 pub type Hwnd = isize;
 pub type WndProc = unsafe extern "system" fn(Hwnd, u32, usize, isize) -> isize;
 

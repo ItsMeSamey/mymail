@@ -1,0 +1,125 @@
+//! Refresh replaces GTK rows. Remember the keyboard cursor independently of the reader.
+use super::{gtk::*, Window};
+
+struct RowCursor { id: i64, index: usize }
+
+impl RowCursor {
+    fn index_in(&self, mut ids: impl ExactSizeIterator<Item = i64>) -> Option<usize> {
+        let last = ids.len().checked_sub(1)?;
+        Some(ids.position(|id| id == self.id).unwrap_or(self.index.min(last)))
+    }
+}
+
+struct CompactBack { folder: i64, index: usize }
+
+#[derive(Debug, PartialEq, Eq)]
+enum ReturnTo { KeepBack, Feed(usize), Refresh }
+
+impl CompactBack {
+    fn after_reload(&self, back_mapped: bool, folder: Option<i64>, rows: usize) -> ReturnTo {
+        if back_mapped { return ReturnTo::KeepBack; }
+        let Some(last) = rows.checked_sub(1) else { return ReturnTo::Refresh };
+        // A replacement folder has its own ordering; don't transfer an ordinal into it.
+        ReturnTo::Feed(if Some(self.folder) == folder { self.index.min(last) } else { 0 })
+    }
+}
+
+enum Origin { Rail(RowCursor), Feed(RowCursor), Back(CompactBack) }
+pub(super) struct RowFocus(Origin);
+
+impl RowFocus {
+    pub(super) unsafe fn capture(window: &Window, root: Widget) -> Option<Self> {
+        let focus = gtk_window_get_focus(root);
+        if focus.is_null() { return None; }
+        let app = window.app.borrow();
+        if focus == window.back && gtk_widget_get_mapped(window.back) != 0 {
+            let id = app.message_id?;
+            let index = app.messages.iter().position(|r| r.0 == id)?;
+            return Some(Self(Origin::Back(CompactBack { folder: app.folder_id?, index })));
+        }
+        let focused_index = |list| {
+            let row = gtk_container_get_focus_child(list);
+            if row.is_null() || (row != focus && gtk_widget_is_ancestor(focus, row) == 0) {
+                return None;
+            }
+            usize::try_from(gtk_list_box_row_get_index(row)).ok()
+        };
+        if let Some(index) = focused_index(window.rail) {
+            return Some(Self(Origin::Rail(RowCursor { id: app.folders.get(index)?.0, index })));
+        }
+        let index = focused_index(window.feed)?;
+        Some(Self(Origin::Feed(RowCursor { id: app.messages.get(index)?.0, index })))
+    }
+
+    pub(super) unsafe fn restore(&self, window: &Window, fallback: Widget) {
+        let (list, index) = {
+            let app = window.app.borrow();
+            match &self.0 {
+                Origin::Rail(c) => (window.rail, c.index_in(app.folders.iter().map(|r| r.0))),
+                Origin::Feed(c) => (window.feed, c.index_in(app.messages.iter().map(|r| r.0))),
+                Origin::Back(c) => match c.after_reload(
+                    gtk_widget_get_mapped(window.back) != 0, app.folder_id, app.messages.len()
+                ) {
+                    ReturnTo::KeepBack => return,
+                    ReturnTo::Feed(i) => (window.feed, Some(i)),
+                    ReturnTo::Refresh => (window.feed, None),
+                },
+            }
+        };
+        let row = index.map(|i| gtk_list_box_get_row_at_index(list, i as i32));
+        if let Some(row) = row.filter(|r| !r.is_null() && gtk_widget_get_mapped(*r) != 0) {
+            let active = gtk_list_box_get_selected_row(list);
+            gtk_widget_grab_focus(row);
+            // A disappearing reader leaves no active message. Select a keyboard
+            // destination without activating/opening it; otherwise retain selection.
+            let wanted = if active.is_null() && matches!(&self.0, Origin::Back(_)) { row } else { active };
+            if gtk_list_box_get_selected_row(list) != wanted {
+                gtk_list_box_select_row(list, wanted);
+            }
+        } else {
+            gtk_widget_grab_focus(fallback);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keyboard_cursor_tracks_its_own_id_not_the_open_message() {
+        let cursor = RowCursor { id: 82, index: 1 };
+        // 19 remains open; 82 merely had keyboard focus when new mail arrived.
+        assert_eq!(cursor.index_in([90, 19, 82].into_iter()), Some(2));
+    }
+
+    #[test]
+    fn removed_folder_uses_the_nearest_surviving_row_or_toolbar() {
+        let cursor = RowCursor { id: 37, index: 2 };
+        assert_eq!(cursor.index_in([10, 24].into_iter()), Some(1));
+        assert_eq!(cursor.index_in([10, 24, 99, 101].into_iter()), Some(2));
+        assert_eq!(cursor.index_in([].into_iter()), None);
+    }
+
+    #[test]
+    fn surviving_compact_reader_keeps_its_back_button() {
+        let back = CompactBack { folder: 7, index: 4 };
+        assert_eq!(back.after_reload(true, Some(7), 6), ReturnTo::KeepBack);
+    }
+
+    #[test]
+    fn lost_reader_returns_to_nearest_survivor_or_refresh_in_same_folder() {
+        let back = CompactBack { folder: 7, index: 2 };
+        assert_eq!(back.after_reload(false, Some(7), 4), ReturnTo::Feed(2));
+        assert_eq!(back.after_reload(false, Some(7), 2), ReturnTo::Feed(1));
+        assert_eq!(back.after_reload(false, Some(7), 0), ReturnTo::Refresh);
+    }
+
+    #[test]
+    fn lost_folder_starts_at_the_new_feeds_first_row_or_refresh() {
+        let back = CompactBack { folder: 7, index: 2 };
+        assert_eq!(back.after_reload(false, Some(9), 6), ReturnTo::Feed(0));
+        assert_eq!(back.after_reload(false, Some(9), 0), ReturnTo::Refresh);
+        assert_eq!(back.after_reload(false, None, 0), ReturnTo::Refresh);
+    }
+}

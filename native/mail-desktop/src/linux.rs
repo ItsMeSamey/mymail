@@ -3,12 +3,19 @@ mod account;
 mod appearance;
 mod async_reader;
 mod captions;
+mod drafts;
 mod folder_choice;
 mod gtk;
 mod inbox_row;
 mod pager;
+mod pane_prefs;
+mod reader_details;
+mod reader_link_hit;
+mod reader_links;
 mod reader_text;
+mod refresh_focus;
 mod service_ui;
+mod storage_ui;
 
 use crate::App;
 use captions::caption;
@@ -24,6 +31,11 @@ use std::{
 };
 
 struct Window {
+    details: reader_details::Controls,
+    reader_links: reader_links::Controls,
+    link_hit: reader_link_hit::Hit,
+    drafts: drafts::Controls,
+    prefs: pane_prefs::PanePrefs,
     async_reader: async_reader::AsyncReader,
     account: account::Controls,
     app: RefCell<App>,
@@ -109,12 +121,13 @@ impl Window {
             gtk_label_set_ellipsize(folder_title, 3);
             margins(folder_title, 4, 0);
             gtk_box_pack_start(bar, folder_title, 1, 1, 0);
-            let settings = service_ui::button(&app.profile);
+            let settings = service_ui::button(root, &app.profile);
             for button in [settings, back] {
                 gtk_style_context_add_class(gtk_widget_get_style_context(button), c"flat".as_ptr());
             }
             gtk_box_pack_end(bar, settings, 0, 0, 0);
             let account = account::Controls::new(root, bar);
+            let drafts = drafts::Controls::new(root, bar, &app.profile);
             let outer = gtk_paned_new(0);
             let inner = gtk_paned_new(0);
             for (pane, name) in [
@@ -150,7 +163,17 @@ impl Window {
             let style = gtk_widget_get_style_context(title);
             gtk_style_context_add_class(style, c"title".as_ptr());
             margins(title, 16, 8);
-            gtk_box_pack_start(article, title, 0, 0, 0);
+            let reader_header = gtk_box_new(0, 4);
+            let reader_links = reader_links::Controls::new();
+            gtk_style_context_add_class(
+                gtk_widget_get_style_context(reader_links.button),
+                c"flat".as_ptr(),
+            );
+            gtk_box_pack_start(reader_header, title, 1, 1, 0);
+            gtk_box_pack_end(reader_header, reader_links.button, 0, 0, 0);
+            gtk_box_pack_start(article, reader_header, 0, 1, 0);
+            let details = reader_details::Controls::new();
+            gtk_box_pack_start(article, details.root, 0, 1, 0);
             gtk_box_pack_start(article, scroll(reader), 1, 1, 0);
             let rail_scroll = scroll(rail);
             let pager = pager::Controls::new(scroll(feed));
@@ -165,11 +188,18 @@ impl Window {
             gtk_label_set_xalign(status, 0.0);
             margins(status, 12, 8);
             gtk_box_pack_end(column, status, 0, 1, 0);
+            let mut panes = PaneState::default();
+            let prefs = pane_prefs::PanePrefs::prime(&mut panes);
             Self {
+                details,
+                reader_links,
+                link_hit: Default::default(),
+                drafts,
+                prefs,
                 async_reader,
                 account,
                 app: RefCell::new(app),
-                panes: RefCell::new(PaneState::default()),
+                panes: RefCell::new(panes),
                 single: Cell::new(SinglePane::Feed),
                 viewport: Cell::new(None),
                 publishing: Cell::new(false),
@@ -189,6 +219,30 @@ impl Window {
                 inner,
                 status,
             }
+        }
+    }
+    fn request_reader(&self, id: i64) -> bool {
+        let Some(request) = self.app.borrow_mut().begin_reader(id) else {
+            return false;
+        };
+        if let Err(error) = self.async_reader.request(request) {
+            self.app
+                .borrow_mut()
+                .finish_reader(crate::reader_load::ReadResult {
+                    request,
+                    scene: Err(error),
+                });
+        }
+        true
+    }
+    unsafe fn refresh_loaded(&self) {
+        self.app.borrow_mut().reload();
+        let still_selected = self.app.borrow().message_id;
+        if let Some(id) = still_selected {
+            self.request_reader(id);
+        }
+        unsafe {
+            self.publish();
         }
     }
     unsafe fn publish(&self) {
@@ -236,7 +290,6 @@ impl Window {
     unsafe fn publish_messages(&self) {
         unsafe {
             self.publishing.set(true);
-            let had_focus = !gtk_container_get_focus_child(self.feed).is_null();
             clear(self.feed);
             {
                 let a = self.app.borrow();
@@ -253,9 +306,6 @@ impl Window {
                 gtk_widget_show_all(self.feed);
                 if !selected.is_null() {
                     gtk_list_box_select_row(self.feed, selected);
-                    if had_focus {
-                        gtk_widget_grab_focus(selected);
-                    }
                 } else {
                     self.single.set(SinglePane::Feed);
                 }
@@ -268,6 +318,8 @@ impl Window {
         unsafe {
             {
                 let a = self.app.borrow();
+                self.reader_links.update(&a);
+                self.details.update(&a);
                 let subject = a
                     .message_id
                     .and_then(|id| a.messages.iter().find(|r| r.0 == id))
@@ -413,15 +465,8 @@ unsafe extern "C" fn message_chosen(_: Widget, row: Widget, data: *mut c_void) {
         }
         let selected = s.app.borrow().messages.get(idx as usize).map(|x| x.0);
         if let Some(id) = selected {
-            let request = s.app.borrow_mut().begin_reader(id);
-            let Some(request) = request else { return };
-            if let Err(error) = s.async_reader.request(request) {
-                s.app
-                    .borrow_mut()
-                    .finish_reader(crate::reader_load::ReadResult {
-                        request,
-                        scene: Err(error),
-                    });
+            if !s.request_reader(id) {
+                return;
             }
             s.single.set(SinglePane::Reader);
             s.publish_body();
@@ -434,6 +479,7 @@ unsafe extern "C" fn message_chosen(_: Widget, row: Widget, data: *mut c_void) {
 unsafe extern "C" fn back_clicked(_: Widget, data: *mut c_void) {
     unsafe {
         let s = &*data.cast::<Window>();
+        s.details.dismiss();
         s.async_reader.cancel();
         s.single.set(SinglePane::Feed);
         s.layout();
@@ -493,6 +539,8 @@ unsafe extern "C" fn destroyed(_: Widget, data: *mut c_void) {
             g_source_remove(pending);
         }
         state.async_reader.close();
+        state.drafts.close();
+        let _ = state.prefs.close(&state.panes.borrow());
         state.account.close();
         gtk_main_quit()
     }
@@ -517,6 +565,10 @@ pub(super) fn run(app: App) -> Result<(), String> {
         let data = (&mut *state as *mut Window).cast();
         connect(root, c"destroy", destroyed as *const (), data);
         state.async_reader.connect(data)?;
+        state.details.connect(data);
+        state.reader_links.connect(data);
+        reader_link_hit::connect(state.reader, data);
+        state.drafts.connect();
         state.account.connect(data);
         state.pager.connect(data);
         connect(state.outer, c"size-allocate", allocated as *const (), data);

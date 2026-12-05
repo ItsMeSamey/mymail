@@ -4,58 +4,160 @@ use smallthingz_native_ui::mail::pane_labels::PaneLabel;
 
 #[cfg_attr(target_os = "windows", link(name = "kernel32"))]
 unsafe extern "system" {
-    fn GetUserPreferredUILanguages(flags: u32, count: *mut u32, names: *mut u16, units: *mut u32) -> i32;
+    fn GetUserPreferredUILanguages(
+        flags: u32,
+        count: *mut u32,
+        names: *mut u16,
+        units: *mut u32,
+    ) -> i32;
 }
 
-pub(super) struct Catalogs([&'static str; 6]);
+#[derive(PartialEq, Eq)]
+pub(super) struct Catalogs {
+    pane: [&'static str; PaneLabel::ALL.len()],
+    storage: &'static str,
+    compose: &'static str,
+    drafts: &'static str,
+}
+
+/// Ordered catalog snapshot for a newly opened native surface. Rendering and
+/// accessibility reuse the result instead of querying the OS for each label.
+pub(super) fn preferred_ids() -> Vec<String> {
+    const MUI_LANGUAGE_NAME: u32 = 8;
+    const ERROR_INSUFFICIENT_BUFFER: i32 = 122;
+    // A preference change between size query and copy may grow the list.
+    for _ in 0..2 {
+        let (mut count, mut units) = (0, 0);
+        let ok = unsafe {
+            GetUserPreferredUILanguages(
+                MUI_LANGUAGE_NAME,
+                &mut count,
+                std::ptr::null_mut(),
+                &mut units,
+            )
+        };
+        if ok == 0 || !(2..=65_536).contains(&units) {
+            break;
+        }
+        let mut buffer = vec![0u16; units as usize];
+        let ok = unsafe {
+            GetUserPreferredUILanguages(
+                MUI_LANGUAGE_NAME,
+                &mut count,
+                buffer.as_mut_ptr(),
+                &mut units,
+            )
+        };
+        if ok != 0 {
+            if let Some(list) = buffer.get(..units as usize) {
+                return ordered_ids(list, count);
+            }
+            break;
+        }
+        if std::io::Error::last_os_error().raw_os_error() != Some(ERROR_INSUFFICIENT_BUFFER) {
+            break;
+        }
+    }
+    Vec::new()
+}
+
+fn ordered_ids(list: &[u16], count: u32) -> Vec<String> {
+    let Some(tags) = list.strip_suffix(&[0, 0]) else {
+        return Vec::new();
+    };
+    let mut ids = Vec::new();
+    let mut seen = 0;
+    for tag in tags.split(|c| *c == 0) {
+        if tag.is_empty() {
+            return Vec::new();
+        }
+        seen += 1;
+        if let Some(id) = String::from_utf16(tag)
+            .ok()
+            .as_deref()
+            .and_then(crate::catalog::preferred_id)
+        {
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+    }
+    if seen != count {
+        return Vec::new();
+    }
+    ids
+}
 
 impl Catalogs {
     pub(super) fn current() -> Self {
-        const MUI_LANGUAGE_NAME: u32 = 8;
-        const ERROR_INSUFFICIENT_BUFFER: i32 = 122;
-        // A preference change between size query and copy may grow the list.
-        for _ in 0..2 {
-            let (mut count, mut units) = (0, 0);
-            let ok = unsafe {
-                GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut count, std::ptr::null_mut(), &mut units)
-            };
-            if ok == 0 || !(2..=65_536).contains(&units) { break; }
-            let mut buffer = vec![0u16; units as usize];
-            let ok = unsafe {
-                GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut count, buffer.as_mut_ptr(), &mut units)
-            };
-            if ok != 0 {
-                if let Some(list) = buffer.get(..units as usize) { return Self::from_list(list, count); }
-                break;
-            }
-            if std::io::Error::last_os_error().raw_os_error() != Some(ERROR_INSUFFICIENT_BUFFER) { break; }
-        }
-        Self::resolve(&[])
+        Self::from_ids(&preferred_ids())
     }
 
-    fn from_list(list: &[u16], count: u32) -> Self {
-        let Some(tags) = list.strip_suffix(&[0, 0]) else { return Self::resolve(&[]); };
-        let mut ids = Vec::new();
-        let mut seen = 0;
-        for tag in tags.split(|c| *c == 0) {
-            if tag.is_empty() { return Self::resolve(&[]); }
-            seen += 1;
-            if let Some(id) = String::from_utf16(tag).ok().as_deref().and_then(crate::catalog::preferred_id) {
-                if !ids.contains(&id) { ids.push(id); }
-            }
-        }
-        if seen != count { return Self::resolve(&[]); }
+    fn from_ids(ids: &[String]) -> Self {
         let refs: Vec<_> = ids.iter().map(String::as_str).collect();
         Self::resolve(&refs)
     }
 
     fn resolve(ids: &[&str]) -> Self {
-        use PaneLabel::*;
-        Self([ResizeFolders, ResizeMessages, Folders, Messages, BackToList, SelectMessage]
-            .map(|label| label.label(ids)))
+        use smallthingz_native_ui::mail::{draft_labels::DraftLabel, storage_labels::StorageLabel};
+        Self {
+            pane: PaneLabel::ALL.map(|label| label.label(ids)),
+            storage: StorageLabel::Title.label(ids),
+            compose: DraftLabel::Compose.label(ids),
+            drafts: DraftLabel::LocalDrafts.label(ids),
+        }
     }
 
-    pub(super) fn pane(&self, label: PaneLabel) -> &'static str { self.0[label as usize] }
+    pub(super) fn storage_title(&self) -> &'static str { self.storage }
+
+    pub(super) fn draft_menu(&self) -> [String; 2] {
+        [
+            format!("{}…\tCtrl+N", menu_caption(self.compose, 'c')),
+            format!("{}…\tCtrl+Shift+D", menu_caption(self.drafts, 'l')),
+        ]
+    }
+
+    pub(super) fn pane(&self, label: PaneLabel) -> &'static str {
+        self.pane[label.index()]
+    }
+}
+
+/// Win32 menu accelerators aren't part of translated text. Prefer the historic
+/// mnemonic where it exists; otherwise select the first letter in this locale.
+pub(super) fn menu_caption(text: &str, preferred: char) -> String {
+    let index = text
+        .char_indices()
+        .find(|(_, ch)| ch.eq_ignore_ascii_case(&preferred))
+        .or_else(|| text.char_indices().find(|(_, ch)| ch.is_alphanumeric()))
+        .map(|(i, _)| i);
+    let mut out = String::with_capacity(text.len() + 1);
+    for (i, ch) in text.char_indices() {
+        if index == Some(i) || ch == '&' {
+            out.push('&');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// Registration and liveness are independent; a health result does not grant
+/// permission to start. The checkbox and retry enablement use registration.
+pub(super) fn worker_menu(state: Option<&super::service::State>) -> (PaneLabel, PaneLabel) {
+    use PaneLabel::*;
+    match state {
+        Some(s) if s.failed => (SyncFailure, Retry),
+        Some(s) if s.more => (MoreAvailable, ContinueSync),
+        Some(s) => (
+            match (s.enabled, s.running) {
+                (true, true) => OnRunning,
+                (true, false) => OnStopped,
+                (false, true) => OffRunning,
+                (false, false) => Off,
+            },
+            SyncNow,
+        ),
+        None => (ReadFailure, Retry),
+    }
 }
 
 #[cfg(test)]
@@ -65,9 +167,19 @@ mod tests {
 
     fn resolve(tags: &[&str]) -> Catalogs {
         let mut list = Vec::new();
-        for tag in tags { list.extend(tag.encode_utf16()); list.push(0); }
+        for tag in tags {
+            list.extend(tag.encode_utf16());
+            list.push(0);
+        }
         list.push(0);
-        Catalogs::from_list(&list, tags.len() as u32)
+        Catalogs::from_ids(&ordered_ids(&list, tags.len() as u32))
+    }
+
+    #[test]
+    fn translated_compose_and_local_drafts_keep_distinct_shortcuts() {
+        let [compose, drafts] = Catalogs::resolve(&["fr"]).draft_menu();
+        assert_eq!(compose, "&Rédiger…\tCtrl+N");
+        assert_eq!(drafts, "&Local drafts…\tCtrl+Shift+D");
     }
 
     #[test]
@@ -80,14 +192,76 @@ mod tests {
     }
 
     #[test]
+    fn windows_menu_keeps_a_real_mnemonic_and_literal_ampersands() {
+        assert_eq!(menu_caption("Settings", 's'), "&Settings");
+        assert_eq!(
+            menu_caption("Run Email in the background", 'b'),
+            "Run Email in the &background"
+        );
+        assert_eq!(menu_caption("Read & write", 'w'), "Read && &write");
+        assert_eq!(menu_caption("設定", 's'), "&設定");
+    }
+
+    #[test]
+    fn settings_distinguish_registration_liveness_and_transfer_state() {
+        use super::super::service::State;
+        use PaneLabel::*;
+        for (enabled, running, label) in [
+            (true, true, OnRunning),
+            (false, true, OffRunning),
+            (true, false, OnStopped),
+            (false, false, Off),
+        ] {
+            let state = State {
+                enabled,
+                running,
+                failed: false,
+                more: false,
+            };
+            assert_eq!(worker_menu(Some(&state)), (label, SyncNow));
+        }
+        let mut s = State {
+            enabled: true,
+            running: true,
+            failed: false,
+            more: true,
+        };
+        assert_eq!(worker_menu(Some(&s)), (MoreAvailable, ContinueSync));
+        s.failed = true;
+        assert_eq!(worker_menu(Some(&s)), (SyncFailure, Retry));
+        assert_eq!(worker_menu(None), (ReadFailure, Retry));
+    }
+
+    #[test]
+    fn every_sdk_key_has_the_same_caption_as_direct_lookup() {
+        let actual = resolve(&["de-DE", "en-US"]);
+        assert_eq!(actual.pane(PaneLabel::Unread), "Ungelesen");
+        assert_eq!(actual.pane(PaneLabel::Read), "Gelesen");
+        for key in PaneLabel::ALL {
+            assert_eq!(actual.pane(key), key.label(&["de", "en"]));
+        }
+    }
+
+    #[test]
     fn invalid_utf16_entry_does_not_shadow_the_next_choice() {
         let mut list = vec![0xd800, 0];
-        list.extend("fr-CA".encode_utf16()); list.extend([0, 0]);
-        assert_eq!(Catalogs::from_list(&list, 2).pane(Folders), "Dossiers");
+        list.extend("fr-CA".encode_utf16());
+        list.extend([0, 0]);
+        assert_eq!(
+            Catalogs::from_ids(&ordered_ids(&list, 2)).pane(Folders),
+            "Dossiers"
+        );
         // An invalid OS buffer, unlike an invalid individual tag, should not
         // produce a partial preference list.
-        for (data, count) in [(&list[..list.len()-1], 2), (&list[..], 1), (&[0, 0][..], 0)] {
-            assert_eq!(Catalogs::from_list(data, count).pane(Folders), "Folders");
+        for (data, count) in [
+            (&list[..list.len() - 1], 2),
+            (&list[..], 1),
+            (&[0, 0][..], 0),
+        ] {
+            assert_eq!(
+                Catalogs::from_ids(&ordered_ids(data, count)).pane(Folders),
+                "Folders"
+            );
         }
     }
 }

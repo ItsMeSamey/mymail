@@ -11,37 +11,47 @@ unsafe extern "C" {
     fn g_get_language_names() -> *const *const c_char;
 }
 
+pub(super) fn catalogs() -> &'static [&'static str] {
+    static NAMES: OnceLock<Box<[String]>> = OnceLock::new();
+    static IDS: OnceLock<Box<[&str]>> = OnceLock::new();
+
+    IDS.get_or_init(|| NAMES.get_or_init(locale_names).iter().map(String::as_str).collect())
+}
+
+fn locale_names() -> Box<[String]> {
+    let mut ids = Vec::new();
+    // GLib owns this NULL-terminated list and all its strings.
+    unsafe {
+        let mut p = g_get_language_names();
+        while !(*p).is_null() {
+            let first = *p;
+            if let Ok(locale) = CStr::from_ptr(first).to_str() {
+                ids.extend(preferred_id(locale));
+            }
+            // GLib expands each preference, e.g. sr_RS@latin also yields
+            // sr_RS and sr. Never mistake these for explicit Cyrillic choices.
+            p = p.add(1);
+            let variants = g_get_locale_variants(first);
+            let mut v = variants;
+            if !(*v).is_null() {
+                v = v.add(1);
+            }
+            while !(*v).is_null() && !(*p).is_null()
+                && CStr::from_ptr(*v) == CStr::from_ptr(*p)
+            {
+                v = v.add(1);
+                p = p.add(1);
+            }
+            g_strfreev(variants);
+        }
+    }
+    ids.into_boxed_slice()
+}
+
 pub(super) fn caption(key: PaneLabel) -> &'static CStr {
     static LABELS: OnceLock<[CString; PaneLabel::ALL.len()]> = OnceLock::new();
     &LABELS.get_or_init(|| {
-        let mut ids = Vec::new();
-        // GLib owns this NULL-terminated list and all its strings.
-        unsafe {
-            let mut p = g_get_language_names();
-            while !(*p).is_null() {
-                let first = *p;
-                if let Ok(locale) = CStr::from_ptr(first).to_str() {
-                    ids.extend(preferred_id(locale));
-                }
-                // GLib expands each preference, e.g. sr_RS@latin also yields
-                // sr_RS and sr. Never mistake these for explicit Cyrillic choices.
-                p = p.add(1);
-                let variants = g_get_locale_variants(first);
-                let mut v = variants;
-                if !(*v).is_null() {
-                    v = v.add(1);
-                }
-                while !(*v).is_null() && !(*p).is_null()
-                    && CStr::from_ptr(*v) == CStr::from_ptr(*p)
-                {
-                    v = v.add(1);
-                    p = p.add(1);
-                }
-                g_strfreev(variants);
-            }
-        }
-        let ids: Vec<_> = ids.iter().map(String::as_str).collect();
-        PaneLabel::ALL
-            .map(|key| CString::new(key.label(&ids)).expect("NUL in pane translation"))
+        let ids = catalogs();
+        PaneLabel::ALL.map(|key| CString::new(key.label(ids)).expect("NUL in pane translation"))
     })[key.index()]
 }

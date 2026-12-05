@@ -8,7 +8,7 @@ use std::ptr;
 // Stack ABI from GTK 3 gtk/gtktextiter.h.
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct Iter {
+pub(super) struct Iter {
     p1: [*mut c_void; 2],
     i1: [c_int; 6],
     p2: [*mut c_void; 2],

@@ -38,3 +38,73 @@ fn reopening_same_id_after_folder_switch_rejects_old_reader_completion() {
     assert!(app.finish_reader(ReadResult {request: fresh, scene: Ok(ReaderDocument::from_plain("new"))}));
     assert_eq!(app.body_text(),"new");
 }
+
+#[test]
+fn refreshed_header_never_pairs_with_an_old_message_body() {
+    let fixture = Fixture::new();
+    fixture.populate();
+    let mut app = App::open(&fixture.path());
+    app.select_message(10);
+    app.reload();
+    assert!(app.retained_prior_body && app.body_text().contains("Fixture body."));
+    let old = app.begin_reader(10).unwrap();
+    fixture.exec(c"UPDATE messages SET subject='Changed subject' WHERE id=10;
+        UPDATE message_parts SET data=CAST('Changed body' AS BLOB) WHERE id=20");
+    app.reload();
+    assert_eq!(app.message_id,Some(10));
+    assert!(!app.retained_prior_body && app.body_text().is_empty());
+    assert!(!app.finish_reader(ReadResult {request: old,scene:Ok(ReaderDocument::from_plain("stale"))}));
+    app.select_message(10);
+    assert_eq!(app.body_text(),"Changed body");
+}
+
+#[test]
+fn details_follow_the_selected_header_before_and_after_body_load() {
+    let fixture = Fixture::new();
+    fixture.populate();
+    fixture.exec(c"ALTER TABLE messages ADD COLUMN sender_list TEXT;
+        ALTER TABLE messages ADD COLUMN to_list TEXT;
+        UPDATE messages SET sender_list='author@example.test',to_list='team@example.test' WHERE id=10;
+        UPDATE messages SET deleted=0,sender_list='next@example.test' WHERE id=11");
+    let mut app = App::open(&fixture.path());
+    let first = app.begin_reader(10).unwrap();
+    assert_eq!(app.reader_header_key(), Some(first));
+    let details = app.reader_details(first).unwrap();
+    assert_eq!(details.groups[3][0].address, "team@example.test");
+    let second = app.begin_reader(11).unwrap();
+    assert!(app.reader_details(first).is_err());
+    assert!(!app.finish_reader(ReadResult { request: first, scene: Ok(ReaderDocument::from_plain("late")) }));
+    assert!(app.finish_reader(ReadResult { request: second, scene: Ok(ReaderDocument::from_plain("current")) }));
+    assert_eq!(app.reader_header_key(), Some(second));
+    let details = app.reader_details(second).unwrap();
+    assert_eq!(details.groups[0][0].address, "next@example.test");
+    assert!(details.groups[3].is_empty());
+    app.reload();
+    assert!(app.reader_details(second).is_err());
+    assert!(app.reader_header_key().is_none(), "old body must not expose new details");
+    let refreshed = app.begin_reader(second.id).unwrap();
+    assert!(app.reader_header_key().is_none());
+    assert!(app.finish_reader(ReadResult { request: refreshed, scene: Ok(ReaderDocument::from_plain("refreshed")) }));
+    assert_eq!(app.reader_header_key(),Some(refreshed));
+    assert_eq!(app.reader_details(refreshed).unwrap().groups[0][0].address, "next@example.test");
+    app.select_folder(2);
+    assert!(app.reader_header_key().is_none());
+}
+
+#[test]
+fn details_refuse_recycled_sqlite_ids_until_the_feed_is_reloaded() {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD COLUMN to_list TEXT;
+        UPDATE messages SET to_list='original@example.test' WHERE id=10");
+    let mut app = App::open(&f.path());
+    let old = app.begin_reader(10).unwrap();
+    assert_eq!(app.reader_details(old).unwrap().groups[3][0].address, "original@example.test");
+    f.exec(c"DELETE FROM messages WHERE id=10; INSERT INTO messages(id,folder_id,subject,deleted,empty,date,to_list)
+        VALUES(10,1,'Fixture subject',0,0,1700000000,'replacement@example.test')");
+    assert!(app.reader_details(old).is_err());
+    app.reload();
+    assert!(app.reader_details(old).is_err());
+    let new = app.reader_header_key().unwrap();
+    assert_eq!(app.reader_details(new).unwrap().groups[3][0].address, "replacement@example.test");
+}

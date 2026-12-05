@@ -1,13 +1,15 @@
 //! One desktop synchronization pass. The operating system owns worker activation.
 //! Explicit read-only Maildir and IMAP sources are mirrored in isolated profiles.
-//! IMAP imports new UIDs in bounded pages; it does not reconcile later expunges
-//! or changes to previously imported flags. Foreign account databases stay untouched.
+//! Each IMAP pass refreshes one bounded set of known UIDs and imports new mail.
+//! Foreign account databases stay untouched.
 mod imap;
 mod imap_admission;
 mod imap_mirror;
 mod maildir;
 mod message;
-mod sqlite;
+mod message_date;
+mod reconcile_lock;
+pub(crate) mod sqlite;
 mod store;
 mod tls;
 
@@ -139,25 +141,41 @@ fn run_imap_pass<S: std::io::Read + std::io::Write>(
     let mut stream = imap_admission::admit(tls, account_session)
         .map_err(|e| e.to_string())?
         .into_reader();
-    let (mut added, mut removed) = (0, 0);
+    let flags = imap_mirror::reconcile_buffered(profile, mailbox, &mut stream)?;
+    let (mut added, updated, mut removed) = (0, flags.updated, flags.removed);
     for _ in 0..8 {
-        let page = imap_mirror::sync_authenticated_buffered(profile, mailbox, &mut stream)?;
+        let page = imap_mirror::sync_authenticated_buffered(profile, mailbox, &mut stream)
+            .map_err(|err| if added + updated + removed == 0 {
+                err
+            } else {
+                format!("{err} Changes already committed: {added} added, {updated} updated, {removed} removed.")
+            })?;
         added += page.added;
         removed += page.removed;
         if page.caught_up {
-            return Ok(Outcome::Synced {
-                added,
-                updated: 0,
-                removed,
+            return Ok(if flags.more {
+                Outcome::MoreAvailable {
+                    added,
+                    updated,
+                    removed,
+                }
+            } else {
+                Outcome::Synced {
+                    added,
+                    updated,
+                    removed,
+                }
             });
         }
     }
     Ok(Outcome::MoreAvailable {
         added,
-        updated: 0,
+        updated,
         removed,
     })
 }
+#[cfg(test)]
+mod remote_reconcile_tests;
 #[cfg(test)]
 mod remote_worker_tests;
 

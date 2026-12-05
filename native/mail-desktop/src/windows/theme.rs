@@ -39,7 +39,7 @@ fn dwm_colorref(argb: u32) -> u32 {
     colorref(r, g, b)
 }
 
-fn luminance(color: u32) -> f64 {
+pub(super) fn luminance(color: u32) -> f64 {
     let linear = |component: u8| {
         let v = f64::from(component) / 255.0;
         if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }

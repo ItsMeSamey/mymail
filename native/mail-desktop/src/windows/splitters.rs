@@ -65,6 +65,11 @@ impl Splitters {
             }
         }
     }
+    pub(super) fn set_labels(&self, folders: &str, feed: &str) {
+        for (hwnd, label) in [(self.folders, folders), (self.feed, feed)] {
+            unsafe { super::api::SetWindowTextW(hwnd, wide(label).as_ptr()); }
+        }
+    }
     pub(super) fn contains(&self, window: Hwnd) -> bool {
         window == self.folders || window == self.feed
     }

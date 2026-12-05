@@ -27,12 +27,7 @@ unsafe extern "C" {
     fn gtk_native_dialog_destroy(dialog: Widget);
     fn g_free(p: *mut c_void);
     fn g_object_unref(p: Widget);
-    fn g_idle_add_full(
-        priority: i32,
-        callback: unsafe extern "C" fn(*mut c_void) -> i32,
-        data: *mut c_void,
-        destroy: unsafe extern "C" fn(*mut c_void),
-    ) -> u32;
+
 }
 
 pub(super) struct Controls {
@@ -41,6 +36,7 @@ pub(super) struct Controls {
     refresh: Widget,
     dialog: Cell<Widget>,
     busy: Cell<bool>,
+    initiating_focus: Cell<Widget>,
     alive: Arc<AtomicBool>,
 }
 
@@ -48,6 +44,7 @@ impl Controls {
     pub(super) unsafe fn new(root: Widget, bar: Widget) -> Self {
         unsafe fn action(bar: Widget, icon: &CStr, label: &CStr) -> Widget {
             let b = gtk_button_new_from_icon_name(icon.as_ptr(), 1);
+            gtk_style_context_add_class(gtk_widget_get_style_context(b), c"flat".as_ptr());
             accessible_name(b, label);
             gtk_widget_set_tooltip_text(b, label.as_ptr());
             gtk_box_pack_end(bar, b, 0, 0, 0);
@@ -63,6 +60,7 @@ impl Controls {
             refresh: action(bar, c"view-refresh-symbolic", c"Refresh mail"),
             dialog: Cell::new(ptr::null_mut()),
             busy: Cell::new(false),
+            initiating_focus: Cell::new(ptr::null_mut()),
             alive: Arc::new(AtomicBool::new(true)),
         }
     }
@@ -83,8 +81,18 @@ impl Controls {
 
     unsafe fn busy(&self, value: bool) {
         self.busy.set(value);
+        if value {
+            let focus = gtk_window_get_focus(self.root);
+            self.initiating_focus.set(if focus == self.choose || focus == self.refresh { focus } else { ptr::null_mut() });
+        }
         for b in [self.choose, self.refresh] {
             gtk_widget_set_sensitive(b, i32::from(!value));
+        }
+        if !value {
+            let origin = self.initiating_focus.replace(ptr::null_mut());
+            if !origin.is_null() && gtk_window_get_focus(self.root).is_null() {
+                gtk_widget_grab_focus(origin);
+            }
         }
     }
 }
@@ -171,6 +179,8 @@ unsafe extern "C" fn complete(data: *mut c_void) -> i32 {
     let done = &*data.cast::<Done>();
     if done.alive.load(Ordering::Acquire) {
         let s = &*(done.window as *const Window);
+        // Capture before reload: keyboard focus and the open message need not coincide.
+        let focus = super::refresh_focus::RowFocus::capture(s, s.account.root);
         s.account.busy(false);
         match &done.result {
             Ok(outcome) => {
@@ -185,8 +195,10 @@ unsafe extern "C" fn complete(data: *mut c_void) -> i32 {
                 if matches!(outcome, sync::Outcome::NotConfigured) {
                     status(s, "Choose a local Maildir folder before refreshing.");
                 } else {
-                    s.app.borrow_mut().reload();
-                    s.publish();
+                    s.refresh_loaded();
+                    if let Some(focus) = focus {
+                        focus.restore(s, s.account.refresh);
+                    }
                     if more {
                         status(s, "More mail is available. Select Refresh to continue.");
                     }
@@ -219,7 +231,7 @@ unsafe fn start(s: &Window, source: Option<PathBuf>) {
                 alive,
                 result,
             });
-            g_idle_add_full(0, complete, Box::into_raw(done).cast(), release);
+            super::g_idle_add_full(0, complete, Box::into_raw(done).cast(), Some(release));
         })
     {
         s.account.busy(false);

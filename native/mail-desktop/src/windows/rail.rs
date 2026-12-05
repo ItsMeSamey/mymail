@@ -1,7 +1,7 @@
 //! Accessible, keyboard-navigable native list of folder icons. Windows owns the
 //! item names; painting only replaces the visual representation, not the list.
 mod tooltips;
-use super::{api::*, theme::Theme};
+use super::{api::*, surface::{Role, Surfaces}, theme::Theme};
 use smallthingz_native_ui::mail::adaptive_layout::Rect as Bounds;
 use smallthingz_native_ui::mail::folder_glyph::MailFolderGlyph;
 use std::{cell::Cell, ptr};
@@ -130,14 +130,10 @@ struct MeasureItem {
 #[link(name = "user32")]
 unsafe extern "system" {
     fn IsWindowVisible(window: Hwnd) -> i32;
-    fn FillRect(dc: isize, rect: *const Rect, brush: isize) -> i32;
     fn DrawFocusRect(dc: isize, rect: *const Rect) -> i32;
-    fn GetSysColor(index: i32) -> u32;
 }
 #[link(name = "gdi32")]
 unsafe extern "system" {
-    fn SetDCBrushColor(dc: isize, color: u32) -> u32;
-    fn CreatePen(style: i32, width: i32, color: u32) -> isize;
     fn SelectObject(dc: isize, obj: isize) -> isize;
     fn Polyline(dc: isize, points: *const Point, count: i32) -> i32;
 }
@@ -153,24 +149,18 @@ pub(super) unsafe fn measure_item(lparam: isize, id: u16) -> bool {
 }
 
 // Called by the parent only from WM_DRAWITEM with the original LPARAM.
-pub(super) unsafe fn draw_item(lparam: isize, id: u16, theme: Option<&Theme>) -> bool {
+pub(super) unsafe fn draw_item(lparam: isize, id: u16, theme: &Theme, surface: &Surfaces) -> bool {
     let Some(item) = (unsafe { (lparam as *const DrawItem).as_ref() }) else { return false };
     if item.ctl_type != 2 || item.ctl_id != u32::from(id) {
         return false;
     }
     let selected = item.state & 1 != 0;
-    let (bg, fg) = match (theme, selected) {
-        (Some(t), true) => (t.accent, t.accent_text),
-        (Some(t), false) => (t.background, t.text),
-        (None, true) => unsafe { (GetSysColor(13), GetSysColor(14)) },
-        (None, false) => unsafe { (GetSysColor(5), GetSysColor(8)) },
-    };
+    let fg = if selected { theme.accent_text } else { theme.text };
+    let role = if selected { Role::Selected } else { Role::Base };
     unsafe {
-        let prev = SetDCBrushColor(item.dc, bg);
-        FillRect(item.dc, &item.rect, GetStockObject(18));
-        SetDCBrushColor(item.dc, prev);
+        surface.fill(item.dc, &item.rect, role);
         if item.item_id != u32::MAX {
-            paint_icon(item, fg);
+            paint_icon(item, selected, fg, surface);
         }
         if item.state & 0x10 != 0 && item.state & 0x200 == 0 {
             DrawFocusRect(item.dc, &item.rect);
@@ -179,7 +169,7 @@ pub(super) unsafe fn draw_item(lparam: isize, id: u16, theme: Option<&Theme>) ->
     true
 }
 
-unsafe fn paint_icon(item: &DrawItem, color: u32) {
+unsafe fn paint_icon(item: &DrawItem, selected: bool, color: u32, surface: &Surfaces) {
     let r = &item.rect;
     let height = r.bottom - r.top;
     let grid = i32::from(MailFolderGlyph::GRID);
@@ -190,7 +180,7 @@ unsafe fn paint_icon(item: &DrawItem, color: u32) {
     let start_x = r.left + (r.right - r.left - side) / 2;
     let start_y = r.top + (height - side) / 2;
     unsafe {
-        let pen = CreatePen(0, ((side + 6) / 12).max(1), color);
+        let pen = surface.folder_stroke(selected, ((side + 6) / 12).max(1), color);
         if pen == 0 {
             return;
         }
@@ -207,6 +197,5 @@ unsafe fn paint_icon(item: &DrawItem, color: u32) {
             }
             SelectObject(item.dc, previous);
         }
-        DeleteObject(pen);
     }
 }

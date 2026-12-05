@@ -5,7 +5,7 @@ use std::thread;
 use std::time::Duration;
 
 const EXAMINE: &str = "M1 EXAMINE \"INBOX\"\r\n";
-const FETCH: &str = "M2 UID FETCH 1:4 (UID FLAGS BODY.PEEK[]<0.1048577>)\r\n";
+const FETCH: &str = "M2 UID FETCH 1:4 (UID FLAGS INTERNALDATE BODY.PEEK[]<0.1048577>)\r\n";
 const SELECTED: &[u8] =
     b"* 1 EXISTS\r\n* OK [UIDVALIDITY 92] epoch\r\n* OK [UIDNEXT 5] next\r\nM1 OK [READ-ONLY] selected\r\n";
 
@@ -76,7 +76,7 @@ fn valid_checkpoint_resumes_after_last_scanned_uid_and_ignores_unsolicited_flags
         vec![
             (EXAMINE, SELECTED.to_vec()),
             (
-                "M2 UID FETCH 3:4 (UID FLAGS BODY.PEEK[]<0.1048577>)\r\n",
+                "M2 UID FETCH 3:4 (UID FLAGS INTERNALDATE BODY.PEEK[]<0.1048577>)\r\n",
                 response.to_vec(),
             ),
         ],
@@ -110,7 +110,7 @@ fn sparse_page_advances_only_through_the_bounded_requested_range() {
         vec![
             (EXAMINE, selected.to_vec()),
             (
-                "M2 UID FETCH 1:32 (UID FLAGS BODY.PEEK[]<0.1048577>)\r\n",
+                "M2 UID FETCH 1:32 (UID FLAGS INTERNALDATE BODY.PEEK[]<0.1048577>)\r\n",
                 b"M2 OK no matching messages\r\n".to_vec(),
             ),
         ],
@@ -207,7 +207,7 @@ fn sparse_initial_page_locates_existing_messages_before_fetching_bodies() {
             (EXAMINE, selected.to_vec()),
             ("M3 FETCH 1:2 (UID)\r\n", uids.to_vec()),
             (
-                "M2 UID FETCH 9900000:10000000 (UID FLAGS BODY.PEEK[]<0.1048577>)\r\n",
+                "M2 UID FETCH 9900000:10000000 (UID FLAGS INTERNALDATE BODY.PEEK[]<0.1048577>)\r\n",
                 bodies.to_vec(),
             ),
         ],
@@ -244,7 +244,7 @@ fn sparse_resume_finds_first_uid_strictly_after_checkpoint() {
             ("M3 FETCH 2 (UID)\r\n", at_checkpoint.to_vec()),
             ("M3 FETCH 3 (UID)\r\n", after_checkpoint.to_vec()),
             (
-                "M2 UID FETCH 9000000:10000000 (UID FLAGS BODY.PEEK[]<0.1048577>)\r\n",
+                "M2 UID FETCH 9000000:10000000 (UID FLAGS INTERNALDATE BODY.PEEK[]<0.1048577>)\r\n",
                 body.to_vec(),
             ),
         ],
@@ -275,4 +275,30 @@ fn expunge_during_sequence_seek_interrupts_before_fetching_bodies() {
     .err()
     .expect("changed mailbox must not yield a page or checkpoint");
     assert_eq!(err.kind(), io::ErrorKind::Interrupted);
+}
+
+#[test]
+fn append_prefers_original_date_then_internaldate_and_does_not_invent_a_date() {
+    let raw = b"Date: 1 Jan 1970 00:59:59 +0100\r\n\r\nbody";
+    let raw_body = b"Subject: example\r\n\r\nDate: 1 Jan 1970 00:00 GMT\r\n";
+    let mut response = format!(
+        "* 1 FETCH (UID 1 FLAGS () INTERNALDATE \" 1-Jan-2000 00:00:00 +0000\" BODY[] {{{}}}\r\n",
+        raw.len()
+    )
+    .into_bytes();
+    response.extend_from_slice(raw);
+    response.extend_from_slice(
+        format!(
+            ")\r\n* 2 FETCH (UID 2 FLAGS () BODY[] {{{}}}\r\n",
+            raw_body.len()
+        )
+        .as_bytes(),
+    );
+    response.extend_from_slice(raw_body);
+    response.extend_from_slice(b" INTERNALDATE \"31-Dec-1969 23:00:00 -0100\")\r\n* 3 FETCH (UID 3 FLAGS () INTERNALDATE \"invalid\" BODY[] \"body\")\r\n* 4 FETCH (UID 4 FLAGS () BODY[] \"body\")\r\nM2 OK fetched\r\n");
+    let page = exchange(vec![(EXAMINE, SELECTED.to_vec()), (FETCH, response)], None).unwrap();
+    assert_eq!(
+        page.messages.iter().map(|m| m.date_ms).collect::<Vec<_>>(),
+        [Some(-1000), Some(0), None, None]
+    );
 }

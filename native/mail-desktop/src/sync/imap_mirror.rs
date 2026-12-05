@@ -1,5 +1,9 @@
-//! Append-only IMAP mirror. An old UIDVALIDITY stays visible while its
+//! Read-only IMAP mirror. An old UIDVALIDITY stays visible while its
 //! replacement downloads; the final page publishes the new epoch atomically.
+mod dates;
+mod reconcile;
+pub use reconcile::reconcile_buffered;
+
 use super::{
     imap::{self, Checkpoint},
     message,
@@ -99,7 +103,7 @@ fn owned(db: &Db) -> Result<bool, String> {
     if scalar(db, c"PRAGMA application_id")? != APPLICATION_ID {
         return Ok(false);
     }
-    if scalar(db, c"PRAGMA user_version")? != 1 {
+    if !matches!(scalar(db, c"PRAGMA user_version")?, 1 | 2) {
         return Err("Unsupported desktop IMAP mirror version.".into());
     }
     Ok(true)
@@ -176,6 +180,7 @@ pub fn register(profile: &Path, mailbox: &Mailbox) -> Result<(), String> {
     }
     let published = Db::publish_new(profile, |db| {
         db.exec(SCHEMA)?;
+        reconcile::upgrade(db)?;
         let q =
             db.prepare(c"INSERT INTO remote(id,host,port,account,mailbox) VALUES(1,?,?,?,?)")?;
         q.bind_text(1, &mailbox.host)?;
@@ -263,6 +268,7 @@ pub fn sync_authenticated_buffered<S: Read + Write>(
         if !owned(&db)? || read(&db)? != (bound, before) {
             return Err(STALE.into());
         }
+        reconcile::upgrade(&db)?;
         let epoch = page.uid_validity;
         if before.epoch != epoch && before.epoch != before.active {
             if epoch == before.active {
@@ -296,6 +302,7 @@ pub fn sync_authenticated_buffered<S: Read + Write>(
             }
             q.row()?;
             q.reset()?;
+            dates::record_insert(&db, msg.date_ms)?;
         }
         let mut active = before.active;
         let mut removed = 0;
@@ -316,6 +323,7 @@ pub fn sync_authenticated_buffered<S: Read + Write>(
         update.bind_int(2, epoch.into())?;
         update.bind_int(3, page.through_uid.into())?;
         update.row()?;
+        reconcile::advance_view(&db)?;
         db.exec(c"COMMIT")?;
         Ok(PageReport {
             added,

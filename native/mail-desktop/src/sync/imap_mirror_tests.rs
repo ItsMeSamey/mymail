@@ -71,8 +71,9 @@ impl Exchange {
     fn assert_commands(&self, range: Option<(u32, u32)>) {
         let mut expected = "M1 EXAMINE \"INBOX\"\r\n".to_owned();
         if let Some((begin, end)) = range {
-            expected +=
-                &format!("M2 UID FETCH {begin}:{end} (UID FLAGS BODY.PEEK[]<0.1048577>)\r\n");
+            expected += &format!(
+                "M2 UID FETCH {begin}:{end} (UID FLAGS INTERNALDATE BODY.PEEK[]<0.1048577>)\r\n"
+            );
         }
         assert_eq!(self.commands, expected.as_bytes());
     }

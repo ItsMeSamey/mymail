@@ -12,61 +12,42 @@ pub struct RowMeta {
     pub preview: String,
 }
 
-// Mirrors retain an unfolded From header, not Android's packed list. Locate
-// the first mailbox without splitting a quoted name/local part or angle pair.
-// Unsupported syntax stays a source label instead of guessing a correspondent.
-fn first_mailbox(value: &[u8]) -> Option<(&[u8], &[u8])> {
-    let mut first = value.trim_ascii();
-    if first.is_empty() { return None; }
-    let (mut open, mut close, mut quoted, mut escaped) = (None, None, false, false);
-    for (i, &b) in first.iter().enumerate() {
-        match b {
-            _ if escaped => escaped = false,
-            b'\\' if quoted => escaped = true,
-            b'"' => quoted = !quoted,
-            _ if quoted => (),
-            b'<' if open.is_none() => open = Some(i),
-            b'>' if open.is_some() && close.is_none() => close = Some(i),
-            b',' if open.is_none() || close.is_some() => {
-                first = first[..i].trim_ascii_end();
-                break;
-            }
-            b'<' | b'>' | b'(' | b')' | b':' | b';' => return None,
-            _ => (),
-        }
-    }
-    if quoted { return None; }
-    let (email, name) = match (open, close) {
-        (Some(i), Some(j)) if j + 1 == first.len() => (first[i + 1..j].trim_ascii(), first[..i].trim_ascii()),
-        (None, None) => (first, &[][..]),
-        _ => return None,
-    };
+// Validate the original tuple, not a truncated or normalized display string.
+// Typical mailboxes need no temporary heap allocation for the shared UTF-16 grammar.
+fn valid_mailbox(email: &[u8]) -> bool {
     use mail_backend::mailbox::{parse, Config};
-    let wire: Vec<_> = std::str::from_utf8(email).ok()?.encode_utf16().collect();
-    parse(&wire, Config::RELAXED, |_, _, _| (email, name)).ok()
+    let Ok(text) = std::str::from_utf8(email) else { return false };
+    if text.contains(|c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')) { return false; }
+    let mut short = [0u16; 128];
+    let long;
+    let units: &[u16] = if text.len() <= short.len() {
+        let mut n = 0;
+        for unit in text.encode_utf16() { short[n] = unit; n += 1; }
+        &short[..n]
+    } else {
+        long = text.encode_utf16().collect::<Vec<_>>();
+        &long
+    };
+    parse(units, Config::RELAXED, |_, _, _| ()).is_ok()
 }
 
-fn mirror_sender(value: &[u8]) -> (String, String) {
-    let Some((email, name)) = first_mailbox(value) else {
-        return (String::new(), list_title(value));
-    };
-    let name = match name.strip_prefix(b"\"").and_then(|s| s.strip_suffix(b"\"")) {
-        Some(raw) if raw.contains(&b'\\') => {
-            let mut it = raw.iter().copied();
-            let name: Vec<_> = std::iter::from_fn(|| match it.next()? {
-                b'\\' => it.next(),
-                b => Some(b),
-            }).collect();
-            list_title(&name)
-        }
-        Some(raw) => list_title(raw),
-        None => list_title(name),
-    };
-    (list_title(email), name)
+// Address.pack records one mailbox per tuple. An embedded comma or angle pair is
+// not an address-list delimiter. Unsupported tuples remain passive source text.
+pub(super) fn packed_participant(pair: &[u8]) -> (String, String) {
+    let (email, name) = pair.windows(2).position(|w| w == b";\x01")
+        .map_or((pair, &[][..]), |i| (&pair[..i], &pair[i + 2..]));
+    if !valid_mailbox(email) { return (list_title(pair), String::new()); }
+    let address = list_title(email);
+    let name = list_title(name);
+    let name = if name == address || name.as_bytes().windows(2).any(|w| w[1] == b'@' && w[0] != b'(') {
+        String::new()
+    } else { name };
+    (name, address)
 }
 
 impl RowMeta {
-    pub(super) fn from_columns(
+    pub(super) fn from_source(
+        mirror: bool,
         sender: &[u8],
         preview: &[u8],
         preview_type: &[u8],
@@ -74,22 +55,17 @@ impl RowMeta {
         read: Option<bool>,
         starred: Option<bool>,
     ) -> Self {
-        // Address.pack uses two-byte delimiters, not RFC 5322 list syntax.
-        // Punctuation not followed by SOH is part of the address or name.
-        let first = sender
-            .windows(2)
-            .position(|w| w == b",\x01")
-            .map_or(sender, |i| &sender[..i]);
-        let (address, mut sender) = match first.windows(2).position(|w| w == b";\x01") {
-            Some(i) => (list_title(&first[..i]), list_title(&first[i + 2..])),
-            None if first.len() == sender.len() => mirror_sender(first),
-            None => (list_title(first), String::new()),
+        let (mut sender, address) = if sender.is_empty() || sender.contains(&0) {
+            (String::new(), String::new())
+        } else if mirror {
+            // An old mirror flattened encoded words before retaining From; a display
+            // name can contain the same punctuation as multiple apparent mailboxes.
+            (list_title(sender), String::new())
+        } else {
+            let first = sender.windows(2).position(|w| w == b",\x01").map_or(sender, |i| &sender[..i]);
+            packed_participant(first)
         };
-        // Match Android's friendly-name policy: a name impersonating another
-        // mailbox must not hide the actual From address.
-        if !address.is_empty() && (sender.is_empty() || sender.as_bytes().windows(2).any(|w| w[1] == b'@' && w[0] != b'(')) {
-            sender.clone_from(&address);
-        }
+        if sender.is_empty() { sender.clone_from(&address); }
         let preview = if preview_type == b"text" { list_title(preview) } else { String::new() };
         Self { sender, address, timestamp_ms, read, starred, preview }
     }
@@ -101,7 +77,7 @@ mod tests {
 
     #[test]
     fn packed_first_sender_and_text_preview() {
-        let meta = RowMeta::from_columns(
+        let meta = RowMeta::from_source(false,
             b"\"one,two\"@example.org;\x01Team, \"East\";\r\nOffice,\x01other@example.org;\x01Other",
             "One\u{2028}line".as_bytes(),
             b"text",
@@ -116,37 +92,23 @@ mod tests {
     }
 
     #[test]
-    fn mirror_accepts_single_angle_mailbox() {
-        let meta = RowMeta::from_columns(
-            br#""Doe, \"E\" <sales>" <"team>"@example.org>"#, b"", b"", None, None, None,
-        );
-        assert_eq!(meta.sender, r#"Doe, "E" <sales>"#);
-        assert_eq!(meta.address, r#""team>"@example.org"#);
-    }
-
-    #[test]
-    fn mirror_projects_first_author_not_the_whole_list() {
-        for (from, sender, address) in [
-            ("Alice <a@example.org>, Bob <b@example.org>", "Alice", "a@example.org"),
-            (r#""Doe, A" <"one,two"@example.org>, b@example.org"#, "Doe, A", r#""one,two"@example.org"#),
-            ("a@example.org, b@example.org", "a@example.org", "a@example.org"),
+    fn mirror_names_preserve_the_whole_source_without_claiming_an_address() {
+        for from in [
+            r#""Doe, A" <"one,two"@example.org>, b@example.org"#,
+            "Support <first@example.org>, Named <author@example.org>",
+            "Single <single@example.org>",
+            "a@example.org",
         ] {
-            let meta = RowMeta::from_columns(from.as_bytes(), b"", b"", None, None, None);
-            assert_eq!((meta.sender.as_str(), meta.address.as_str()), (sender, address));
+            let meta = RowMeta::from_source(true, from.as_bytes(), b"", b"", None, None, None);
+            assert_eq!(meta.sender, from);
+            assert!(meta.address.is_empty());
         }
     }
 
     #[test]
-    fn ambiguous_mirror_preserves_source_without_assigning_a_mailbox() {
-        for from in [
-            "Doe, Jane <a@example.org>",
-            "Alice <not an address>, Bob <b@example.org>",
-            "Alice <a@example.org> suffix <b@example.org>",
-            "Alice (\"Sales, Team\" <wrong@example.org>) <a@example.org>",
-        ] {
-            let meta = RowMeta::from_columns(from.as_bytes(), b"", b"", None, None, None);
-            assert_eq!(meta.sender, from);
-            assert!(meta.address.is_empty());
+    fn incomplete_or_nonpacked_table_text_never_invents_a_first_sender() {
+        for data in [b"name <first@example.org>, other@example.org".as_slice(), b"apparent@example.org\0hidden"] {
+            assert!(RowMeta::from_source(false, data, b"", b"", None,None,None).address.is_empty());
         }
     }
 
@@ -156,7 +118,7 @@ mod tests {
             b"a@example.org,\x01other@example.org;\x01Other".as_slice(),
             b"a@example.org;\x01wrong@example.org",
         ] {
-            let meta = RowMeta::from_columns(from, b"", b"none", None, None, None);
+            let meta = RowMeta::from_source(false, from, b"", b"none", None, None, None);
             assert_eq!(meta.sender, "a@example.org");
             assert_eq!(meta.address, meta.sender);
         }
@@ -165,7 +127,7 @@ mod tests {
     #[test]
     fn non_text_types_never_expose_stale_previews() {
         for kind in [b"none".as_slice(), b"encrypted", b"error", b"unknown", b""] {
-            assert_eq!(RowMeta::from_columns(b"", b"stale", kind, None, None, None), RowMeta::default());
+            assert_eq!(RowMeta::from_source(false, b"", b"stale", kind, None, None, None), RowMeta::default());
         }
     }
 }
