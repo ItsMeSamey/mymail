@@ -7,10 +7,9 @@ import android.content.Context
 import android.util.TypedValue
 import androidx.appcompat.R as AppCompatR
 import kotlin.math.min
-import kotlin.math.pow
-import smallthingz.ui.graphics.hct.Cam16Color
+import androidx.core.graphics.ColorUtils
 
-/** Semantic foreground/container pairs computed by the pinned native UI color engine. */
+/** Semantic foreground and container tones for a Mail swipe action. */
 data class NativeColorRoles(
     val accent: Int,
     val onAccent: Int,
@@ -18,13 +17,10 @@ data class NativeColorRoles(
     val onAccentContainer: Int,
 )
 
-/**
- * Keeps the existing swipe role tones while using the native library's HCT solver.
- * Its float CAM16 model can round differently from the retired double-precision implementation.
- */
+/** AndroidX Core supplies the Material hue, chroma, and tone conversion for the swipe palette. */
 fun nativeColorRoles(color: Int, isLight: Boolean): NativeColorRoles {
-    val source = Cam16Color.fromArgb(color)
-    fun tone(value: Float) = Cam16Color.toneToArgb(source.hue, source.chroma, value)
+    val source = FloatArray(3).also { ColorUtils.colorToM3HCT(color, it) }
+    fun tone(value: Float) = ColorUtils.M3HCTToColor(source[0], source[1], value)
     return if (isLight) {
         NativeColorRoles(tone(40f), tone(100f), tone(90f), tone(10f))
     } else {
@@ -42,33 +38,16 @@ fun nativeColorRoles(context: Context, color: Int): NativeColorRoles {
 
 /** Moves hue at most 15 degrees toward the other color, retaining source chroma and L*. */
 fun nativeHarmonize(color: Int, towards: Int): Int {
-    val source = Cam16Color.fromArgb(color)
-    val target = Cam16Color.fromArgb(towards)
-    val clockwise = normalizedHue(target.hue - source.hue)
+    val source = FloatArray(3).also { ColorUtils.colorToM3HCT(color, it) }
+    val target = FloatArray(3).also { ColorUtils.colorToM3HCT(towards, it) }
+    val clockwise = normalizedHue(target[0] - source[0])
     val distance = min(clockwise, 360f - clockwise)
     val direction = if (clockwise <= 180f) 1f else -1f
-    val hue = normalizedHue(source.hue + min(distance * 0.5f, 15f) * direction)
-    return Cam16Color.toneToArgb(hue, source.chroma, lightness(color))
+    val hue = normalizedHue(source[0] + min(distance * 0.5f, 15f) * direction)
+    return ColorUtils.M3HCTToColor(hue, source[1], source[2])
 }
 
 fun nativeHarmonizeWithPrimary(context: Context, color: Int): Int =
     nativeHarmonize(color, context.nativeSemanticPalette().primary)
 
 private fun normalizedHue(value: Float): Float = ((value % 360f) + 360f) % 360f
-
-/** CIE L* from linear sRGB luminance; alpha does not affect opaque semantic color roles. */
-private fun lightness(color: Int): Float {
-    fun linear(channel: Int): Double {
-        val encoded = channel / 255.0
-        return if (encoded <= 0.040449936) encoded / 12.92 else ((encoded + 0.055) / 1.055).pow(2.4)
-    }
-    val luminance = 0.2126 * linear((color ushr 16) and 255) +
-        0.7152 * linear((color ushr 8) and 255) +
-        0.0722 * linear(color and 255)
-    val lightness = if (luminance > 216.0 / 24389.0) {
-        116.0 * Math.cbrt(luminance) - 16.0
-    } else {
-        (24389.0 / 27.0) * luminance
-    }
-    return lightness.toFloat()
-}

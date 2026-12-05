@@ -27,13 +27,14 @@ import smallthingz.ui.components.NativeUiAppearance
 import smallthingz.ui.components.NativeFeedbackTone
 import smallthingz.ui.graphics.NoiseDrawable
 import smallthingz.ui.graphics.NoiseTexture
-import smallthingz.ui.graphics.hct.Cam16Color
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 class NativeSemanticColorsTest {
     private val context: Context
         get() = ApplicationProvider.getApplicationContext()
+
+    private fun hue(color: Int) = FloatArray(3).also { ColorUtils.colorToM3HCT(color, it) }[0]
 
     @Test
     fun semanticRolePairsRemainOpaqueAndReadableAcrossSourceColors() {
@@ -76,11 +77,11 @@ class NativeSemanticColorsTest {
 
     @Test
     fun harmonizationCrossesZeroByTheShortHuePath() {
-        val source = Cam16Color.toneToArgb(350f, 50f, 60f)
-        val target = Cam16Color.toneToArgb(10f, 50f, 60f)
-        val before = Cam16Color.fromArgb(source).hue
-        val destination = Cam16Color.fromArgb(target).hue
-        val after = Cam16Color.fromArgb(nativeHarmonize(source, target)).hue
+        val source = ColorUtils.M3HCTToColor(350f, 50f, 60f)
+        val target = ColorUtils.M3HCTToColor(10f, 50f, 60f)
+        val before = hue(source)
+        val destination = hue(target)
+        val after = hue(nativeHarmonize(source, target))
         assertTrue(hueDistance(after, destination) < hueDistance(before, destination))
         assertTrue(hueDistance(before, after) <= 15.5f)
     }
@@ -90,8 +91,8 @@ class NativeSemanticColorsTest {
         val pairs = listOf(Color.RED to Color.BLUE, Color.BLUE to Color.GREEN, Color.GREEN to Color.RED)
         for ((source, target) in pairs) {
             val result = nativeHarmonize(source, target)
-            val before = Cam16Color.fromArgb(source).hue
-            val after = Cam16Color.fromArgb(result).hue
+            val before = hue(source)
+            val after = hue(result)
             assertTrue(hueDistance(before, after) <= 15.5f)
             val sourceLab = DoubleArray(3).also { ColorUtils.colorToLAB(source, it) }
             val resultLab = DoubleArray(3).also { ColorUtils.colorToLAB(result, it) }
