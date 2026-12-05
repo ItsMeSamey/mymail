@@ -39,6 +39,13 @@ impl Shared {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    // Only this worker starts reads. After a replacement, active stays false until
+    // run() takes the next job, even when it selects the very same message.
+    fn hint_if_active<T>(&self, lookup: impl FnOnce() -> Option<T>) -> Option<T> {
+        let active = self.lock().active;
+        if active { lookup() } else { None } // No mailbox lock during the query.
+    }
+
     fn run(&self, mut read: impl FnMut(ReadRequest) -> Result<(ReaderDocument, Option<crate::reply::Offer>), String>) {
         loop {
             let req = {
@@ -103,7 +110,7 @@ impl ReaderLoader {
                 // The SQLite handle never crosses threads. Retry a failed open only when another
                 // selection is explicitly requested (e.g. after initial account setup).
                 let mut store = None;
-                shared.run(move |req| {
+                shared.run(|req| {
                     let s = match &mut store {
                         Some(s) => s,
                         empty => empty.insert(Store::open(&path)?),
@@ -111,8 +118,10 @@ impl ReaderLoader {
                     let doc = s.read_scene(req.folder, req.id)?;
                     // This is only a presentation hint. Activation checks the published
                     // feed's SQLite revision, open file identity, and exact offered route.
-                    let reply = s.direct_reply(req.folder, req.id, false).ok().flatten()
-                        .map(|pair| crate::reply::Offer::new(req, pair));
+                    let reply = shared.hint_if_active(|| {
+                        s.direct_reply(req.folder, req.id, false).ok().flatten()
+                            .map(|pair| crate::reply::Offer::new(req, pair))
+                    });
                     Ok((doc, reply))
                 });
             }).map_err(|_| "Unable to start the message reader.".to_owned())?);
@@ -201,6 +210,7 @@ mod tests {
         let shared = Arc::clone(&loader.shared);
         let (entered, started) = mpsc::channel();
         let (resume, wait) = mpsc::channel();
+        let (looked, lookups) = mpsc::channel();
         let rows = "<tr><td>Earlier weekly newsletter</td><td>details</td></tr>".repeat(3300);
         assert!((100 * 1024..250 * 1024).contains(&rows.len()));
         let html = format!("<table>{rows}</table>");
@@ -211,7 +221,7 @@ mod tests {
                 ReaderDocument::from_html(&html).map_err(str::to_owned)
             } else {
                 Ok(ReaderDocument::from_plain("Current selection"))
-            }.map(|doc| (doc,None))
+            }.map(|doc| (doc, shared.hint_if_active(|| { looked.send(r).unwrap(); None })))
         })));
         loader.request(req(1)).unwrap();
         assert_eq!(next(&started), req(1));
@@ -222,11 +232,14 @@ mod tests {
         loader.request(last).unwrap();
         resume.send(()).unwrap();
         assert_eq!(next(&started), last);
+        assert!(lookups.try_recv().is_err()); // Old body finished, but its metadata query did not run.
         assert!(loader.take().is_none());
         assert!(wake.try_recv().is_err());
         resume.send(()).unwrap();
         next(&wake);
         let result = loader.take().unwrap();
+        assert_eq!(next(&lookups), last);
+        assert!(lookups.try_recv().is_err());
         assert_eq!(result.request, last);
         assert_eq!(result.scene.unwrap().text, "Current selection");
     }
@@ -239,11 +252,12 @@ mod tests {
         let (entered, started) = mpsc::channel();
         let (resume, wait) = mpsc::channel();
         let (exited, exit) = mpsc::channel();
+        let (looked, lookups) = mpsc::channel();
         loader.worker = Some(thread::spawn(move || {
             shared.run(|_| {
                 entered.send(()).unwrap();
                 next(&wait);
-                Ok((ReaderDocument::default(),None))
+                Ok((ReaderDocument::default(), shared.hint_if_active(|| { looked.send(()).unwrap(); None })))
             });
             exited.send(()).unwrap();
         }));
@@ -252,6 +266,37 @@ mod tests {
         drop(loader);
         resume.send(()).unwrap();
         next(&exit);
+        assert!(lookups.try_recv().is_err());
         assert!(wake.try_recv().is_err());
+    }
+
+    #[test]
+    fn cancel_without_replacement_skips_the_hint_and_wake() {
+        let (woken, wake) = mpsc::channel();
+        let mut loader = ReaderLoader::new(PathBuf::new(), move || woken.send(()).unwrap());
+        let shared = Arc::clone(&loader.shared);
+        let (entered, started) = mpsc::channel();
+        let (resume, wait) = mpsc::channel();
+        let (finished, done) = mpsc::channel();
+        loader.worker = Some(thread::spawn(move || shared.run(|_| {
+            entered.send(()).unwrap();
+            next(&wait);
+            let hint = shared.hint_if_active(|| panic!("canceled read ran metadata lookup"));
+            finished.send(()).unwrap();
+            Ok((ReaderDocument::default(), hint))
+        })));
+        loader.request(req(1)).unwrap();
+        next(&started);
+        loader.cancel();
+        resume.send(()).unwrap();
+        next(&done);
+        loader.request(req(2)).unwrap();
+        next(&started); // The worker has passed the previous request's publication guard.
+        assert!(loader.take().is_none());
+        assert!(wake.try_recv().is_err());
+        let worker = loader.worker.take().unwrap();
+        drop(loader);
+        resume.send(()).unwrap();
+        worker.join().unwrap();
     }
 }
