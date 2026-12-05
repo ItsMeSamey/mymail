@@ -14,6 +14,7 @@ mod reader_link_hit;
 mod reader_links;
 mod reader_popover;
 mod reader_text;
+mod reader_transition;
 mod refresh_focus;
 mod service_ui;
 mod storage_ui;
@@ -47,6 +48,8 @@ struct Window {
     arranging: Cell<bool>,
     pending_layout: Cell<u32>,
     pending_focus: refresh_focus::PendingRow,
+    bar: Widget,
+    compact_spacing: Cell<bool>,
     folder_title: Widget,
     back: Widget,
     chooser: Widget,
@@ -107,8 +110,8 @@ impl Window {
         unsafe {
             let column = gtk_box_new(1, 0);
             gtk_container_add(root, column);
-            let bar = gtk_box_new(0, 6);
-            margins(bar, 8, 4);
+            let bar = gtk_box_new(0, 2);
+            margins(bar, 2, 4);
             gtk_box_pack_start(column, bar, 0, 1, 0);
             let back = gtk_button_new_from_icon_name(c"go-previous-symbolic".as_ptr(), 1);
             accessible_name(back, caption(PaneLabel::BackToList));
@@ -209,6 +212,8 @@ impl Window {
                 arranging: Cell::new(false),
                 pending_layout: Cell::new(0),
                 pending_focus: Default::default(),
+                bar,
+                compact_spacing: Cell::new(true),
                 folder_title,
                 back,
                 chooser,
@@ -285,7 +290,9 @@ impl Window {
                 .ok()
                 .and_then(|i: usize| a.folders.get(i))
                 .map_or("", |row| row.1.as_str());
-            gtk_label_set_text(self.folder_title, cstring(title).as_ptr());
+            let title = cstring(title);
+            gtk_label_set_text(self.folder_title, title.as_ptr());
+            gtk_widget_set_tooltip_text(self.chooser, title.as_ptr());
             gtk_combo_box_set_active(self.chooser, idx);
             if idx >= 0 {
                 gtk_list_box_select_row(self.rail, gtk_list_box_get_row_at_index(self.rail, idx));
@@ -411,6 +418,14 @@ impl Window {
             }
             let pane = self.single.get();
             let geo = self.panes.borrow().layout(v, pane);
+            // Reduce only exterior chrome, never icon targets or text size.
+            let tight = !geo.split && v.width as f32 <= 360.0 * v.font_scale.max(1.0);
+            if self.compact_spacing.replace(tight) != tight {
+                gtk_box_set_spacing(self.bar, if tight { 2 } else { 6 });
+                let gutter = if tight { 2 } else { 8 };
+                gtk_widget_set_margin_start(self.bar, gutter);
+                gtk_widget_set_margin_end(self.bar, gutter);
+            }
             for (w, visible) in [
                 (self.rail_scroll, geo.split),
                 (self.pager.root, geo.split || pane == SinglePane::Feed),
@@ -618,6 +633,7 @@ pub(super) fn run(app: App) -> Result<(), String> {
         connect(root, c"set-focus", refresh_focus::focus_changed as *const (), data);
         state.account.connect(data);
         state.pager.connect(data);
+        connect(root, c"configure-event", reader_transition::configured as *const (), data);
         connect(state.outer, c"size-allocate", allocated as *const (), data);
         connect(
             state.outer,
