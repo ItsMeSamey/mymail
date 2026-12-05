@@ -1,5 +1,24 @@
 # Current verification increment
 
+<a id="portable-mail-release-3c91bf54"></a>
+
+## Portable Mail release 3c91bf54, December 5, 2026
+
+The Inbox preview and reader quote routes use Rust for text cleanup and section boundaries. Host checks matched 20,117 seeded comparisons and exercised nine synthetic cases through the production preview creator. Incoming and outgoing server forms use Rust for offline validation and port defaults. A pasted username with a line break now produces an accessible field error and can be corrected in place. The recovery matrix covered 2,400 setup submissions and a mounted API 28 host fixture verified correction and resubmission. `backend-preview-validation-7272/qualified.json` · `server-username-cc4d-qa/receipt.json`
+
+The frozen native producer `2298fa28` matched SDK `0dc19b3a`, engine `a2b423e59` and the registered digests for all four Android ABI libraries. The unsigned optimized `FossDelivery` APKs passed resources, R8, lint, packaging and 16 KiB alignment checks. Optimized DEX retained all 83 JNI declarations and callers for the four new methods. Both resource tables retained the default username error. [Registered native digests](../../native/android-runtime/artifacts.json) · `backend-preview-validation-7272/qualified.json` · `android-preview-validation-release/3c91bf54de15edc815280dd4571c6ce4af0e54bb/{verified,delta-verification}.json`
+
+| Cloud APK | Bytes | SHA-256 | Private custody file |
+| --- | ---: | --- | --- |
+| Unsigned delivery ARM64 | 9,116,318 | `4da7e36af4ac52d5b5e79fac49aef1d43149ec3a0d6601c21606d09abb258b65` | [APK](../../../custody/android-preview-validation-release/3c91bf54de15edc815280dd4571c6ce4af0e54bb/mail-3c91bf54d-arm64-v8a-foss-delivery-unsigned.apk) |
+| Unsigned delivery universal | 16,279,732 | `fdaccc09ffeb76e9a155ebfe9cbfac5d7c94a54d7a142acfa8348030488dfc33` | [APK](../../../custody/android-preview-validation-release/3c91bf54de15edc815280dd4571c6ce4af0e54bb/mail-3c91bf54d-universal-foss-delivery-unsigned.apk) |
+| Isolated `.nativeqa` app | 57,291,506 | `eed9f6b268b84a29e674f91b3d6e8e3af920435a8baec3e53fcc26e90fbbc4ca` | [APK](../../../custody/port-nativeqa-build/3c91bf54de15edc815280dd4571c6ce4af0e54bb/app-foss-debug.apk) |
+| Isolated `.nativeqa.test` instrumentation | 1,432,111 | `c653f3d9246285e64d3243b63396da70abee8249f9393c421e598c613cbb9870` | [APK](../../../custody/port-nativeqa-build/3c91bf54de15edc815280dd4571c6ce4af0e54bb/app-foss-debug-androidTest.apk) |
+
+The separate debug-signed QA pair passed package isolation and build checks against the same source. Its compiled reader and server-form selectors await physical execution. [Selectors](../../tools/qa/README.md) · `port-nativeqa-build/3c91bf54de15edc815280dd4571c6ce4af0e54bb/verified.json`
+
+CM received the unsigned ARM64 APK through native upload to Termux, and independent readback matched its byte count and SHA-256. Signing submission, a verified in-place update, physical QA admission and execution, and reader timing remain open. The latest verified personal CM installation is [15fd461f](#installed-checkpoint-15fd461f). `android-preview-validation-release/3c91bf54de15edc815280dd4571c6ce4af0e54bb/cm-arm64-stage.json`
+
 <a id="portable-mail-cutover-7272c911"></a>
 
 ## Portable Mail cutover 7272c911, December 5, 2026
