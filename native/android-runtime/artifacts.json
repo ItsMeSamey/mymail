@@ -1,9 +1,9 @@
 {
   "android": {
-    "arm64-v8a": "a526dbed31f1e62b6deaa572b1bb9a8cf485dd8207188b9de975d175f1d13b5b",
-    "armeabi-v7a": "3fb15afa7b3e8982ede997ecb3fe76dd42b1814920c8134f01d798e84dac4513",
-    "x86": "d7bed28e83aed25ee8a6852bf5ac91abe4d25bd8ef5992d219f0a6583f9ea667",
-    "x86_64": "9dd7ebe14144f13e60c7bcbec8f1fc0e397d910a42dbde4b76ff06127278e6dd"
+    "arm64-v8a": "4e1c171782d265d80c7787083bcc37d418fd8740a16423468063946f559e2fb4",
+    "armeabi-v7a": "468fda9809468be5118002dbc401c2fc49c794dcfdc1870902ea53b240a6a1cb",
+    "x86": "f50393440a0ab46e817052a846f44eaa6f8e330672fa100d68e91bdd62f22f2e",
+    "x86_64": "e103ed272840d9c4deecb04b9ecbe287dcf72d0ccedf6232375920961ed0af74"
   },
   "bindings": {
     "java/org/smallthingz/ui/NativeAccountMenu.java": {
@@ -148,7 +148,7 @@
     },
     "kotlin/org/smallthingz/ui/MaterialActionButton.kt": {
       "source": "platform/android/MaterialActionButton.kt",
-      "sha256": "f971be7ce1d4250a4c75e91c85ff84f8c6609198149426df8db03a41e24e8fc0"
+      "sha256": "fa0b73eff02ec31996a342972409fe06ee7a7881bd70689b7d238d913fbec29c"
     },
     "java/org/smallthingz/ui/MaterialButtonNative.java": {
       "source": "platform/android/MaterialButtonNative.java",
@@ -156,7 +156,11 @@
     },
     "kotlin/org/smallthingz/ui/MailFormEditor.kt": {
       "source": "app/mail/android/MailFormEditor.kt",
-      "sha256": "440c0bea2adf60e4f726055e73cfc99492791c60e278d29fcc32a8117c5417e7"
+      "sha256": "146fccdff3a0e54ca24f05b4b97e9c13d5ef30282d09e9517667f2c43f163490"
+    },
+    "kotlin/org/smallthingz/ui/SettingsIntegerSlider.kt": {
+      "source": "platform/android/SettingsIntegerSlider.kt",
+      "sha256": "279daa329a53b7552ddf732f34a47f70f6b2738dd1aa3045063c0bca5273dc70"
     }
   },
   "components": [
@@ -165,12 +169,14 @@
     "date-choice",
     "home",
     "imap",
+    "imap-folder-name",
     "inbox-row",
     "material-button",
     "notifications",
     "outbox-dialog",
     "settings-action",
     "settings-label",
+    "settings-slider",
     "settings-toggle",
     "smtp",
     "storage",
@@ -181,11 +187,11 @@
   ],
   "inputs": {
     "native/android-runtime/build.py": "055f733560fcad9f55b08993a61e37bf20fe70f90bcf2d8dd331e0be4937353d",
-    "native/android-runtime/components.json": "c3fc9cdab6f05a866845db42f890ab91b37f33400c1b5aefa80eed6aeb0abb48",
+    "native/android-runtime/components.json": "f5f1d46620eaddad1e6fb4b4eba337a8fa8bf2950c46da685dd986f019b1f075",
     "native/android-runtime/generate.py": "5035dd0b3b1ac15be010bbc2290cd85165bc10c56ee1c884eb9d76803bb2b5c0",
     "native/android-runtime/package.gradle": "a9d80d678c53a8cd21355cf5af257d780a9b9f32a62b7ecbdfd5a78513e57173",
     "native/android-runtime/packaged.py": "a191b8d928617d9c38fcd171650fdb1ba1974d40c5e91898ddd080a500939b93",
-    "native/android-runtime/source.json": "85142d45766bb3d5dbb1928022a0e4f4f5b988c7ce191dabeb4f9933e3af0f34",
+    "native/android-runtime/source.json": "8ff8560ccfaf8010f6738ef291829362e04ca5e78fe7e532584340c6942a7474",
     "native/android-runtime/ui_source.py": "4de200cc556746081ebe3cbea5884ec57c8d545fd58a30f922684663cffc8ca7",
     "native/mail-backend/Cargo.toml": "bb161f4d39e49b33d7189571439c47178a06f3184e81a396f20048f60902d28c",
     "native/mail-backend/android/imap_jni.c": "740b48786ca313ab609fb4f434bf24f52ef6829134d15e20084e0bb67bcd8593",
@@ -193,12 +199,14 @@
     "native/mail-backend/android/storage_jni.c": "8eee8dab85b930ee308544e669819f960a15bb09a769ba6b8f5129d0e0d035c0",
     "native/mail-backend/src/ffi.rs": "031e2900a681b446d67f98d1e5357070b9c795f2262e1841d1b9f0774bce2e32",
     "native/mail-backend/src/imap.rs": "67f87938fc2dbcd7b86b24b4aa31577ef8d0dcb63bfb67f790e17512130ba850",
-    "native/mail-backend/src/lib.rs": "f10a6f49db47249cef0421fa8ba7662fae2723a450a293c5669f138da9e7686d",
+    "native/mail-backend/src/lib.rs": "0525209e55b232fc4442be909078ac2cefc392817f8873d581ec1ec0c6ae8f5b",
     "native/mail-backend/src/storage.rs": "59036961ee40e350274f1cfd5dd2a5250c29be1667a1fa85ea1029bc0f29a3ac",
-    "native/android-runtime/engine.json": "6144db27a3b63f231f1fb928e860b874276f3a661df339371d8b904e4848fbd7",
-    "native/android-runtime/Cargo.lock": "5f853603edf84cd7207c71d3223ba9fa036374eed0c89df28c80e5212be13ac1",
+    "native/android-runtime/engine.json": "cfd8415c3ce13d448152373b1521234241055e3c5bd0951a80e04048f769ed98",
+    "native/android-runtime/Cargo.lock": "1bcbe66015883da15405437394d9bfa9cec4f2cd58c25ef10065ce15edaaa054",
     "native/mail-backend/android/smtp_jni.c": "fb6a1c0c48d8dff376a81fc121c0e224511b83ad43dfae6936caf205b3aa1dcb",
-    "native/mail-backend/src/smtp.rs": "c60b767914ea9aac16943f65946e0286068c72ea52d3b26540822517d9bd6649"
+    "native/mail-backend/src/smtp.rs": "c60b767914ea9aac16943f65946e0286068c72ea52d3b26540822517d9bd6649",
+    "native/mail-backend/android/folder_name_jni.c": "3c758f85a50eabc18a91bf5286ea2977c04072d80dbe8ebfa9f60893b313f851",
+    "native/mail-backend/src/folder_name.rs": "947e55a9a6b77365d34d05f43b6dd1237714e9aad6562df03644e687302d3244"
   },
   "keep": [
     "-keep,allowoptimization class org.smallthingz.ui.NativeUi { native <methods>; }",
@@ -220,7 +228,8 @@
     "-keep,allowoptimization class org.smallthingz.ui.NativeSemanticPalette { native <methods>; }",
     "-keep,allowoptimization class org.smallthingz.ui.ToolbarIconAction { native <methods>; }",
     "-keep,allowoptimization class org.smallthingz.ui.CircularProgressView { native <methods>; }",
-    "-keep,allowoptimization class org.smallthingz.ui.MaterialButtonNative { native <methods>; }"
+    "-keep,allowoptimization class org.smallthingz.ui.MaterialButtonNative { native <methods>; }",
+    "-keep,allowoptimization class org.smallthingz.ui.SettingsIntegerSlider { native <methods>; }"
   ],
   "legal": {
     "LICENSE": {
@@ -248,8 +257,8 @@
     },
     "LICENSES/native-ui-android-dependencies.txt": {
       "asset": "legal/native-ui-engine-dependencies.txt",
-      "sha256": "26c7c7dc26b0564480880d405ac56a2914ae8e3110cb7e1c19be05ee94516929"
+      "sha256": "7cbd4e7d39d0ed2167b5e110b5a28fe0c564d2742513111aa548ebd8587c3335"
     }
   },
-  "linuxX86_64": "f88e348613e4eed0625d93c60c0818e1ac1bb6ec220dfe69f7cfaf47a34c6e06"
+  "linuxX86_64": "5039eaa7ab43d7c3d5927eeb7d281d3391a1865f17bf0664adb51f582425bef4"
 }

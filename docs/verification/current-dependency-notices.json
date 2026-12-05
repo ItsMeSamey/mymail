@@ -1,5 +1,5 @@
 {
-  "scope": "Manual license records for the selected Mail runtime. The resolved fossDelivery graph contains 135 external artifacts. JZlib is maintained with the protocol tests.",
+  "scope": "Manual license records for the selected Mail runtime. JZlib and jutf7 are maintained with the protocol tests.",
   "packaging_gap": "Inherited root META-INF LICENSE/NOTICE exclusions and binaries without bundled license text require these explicit legal assets. Existing root LICENSE, NOTICE, and native UI license bytes are unchanged.",
   "records": [
     {

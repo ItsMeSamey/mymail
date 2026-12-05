@@ -33,7 +33,7 @@ class VibrationDialogFragment : PreferenceDialogFragmentCompat() {
         }
 
         renderer = VibrationNativeSheet(
-            anchor = requireActivity().window.decorView,
+            activity = requireActivity(),
             title = (vibrationPreference.dialogTitle ?: vibrationPreference.title).toString(),
             initialEnabled = isVibrationEnabled,
             entries = vibrationPreference.entries.map { it.toString() },

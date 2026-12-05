@@ -374,5 +374,42 @@
         "material-button"
       ]
     }
+  },
+  "settings-slider": {
+    "bit": 2048,
+    "sources": [
+      [
+        "ui",
+        "platform/android/settings_slider.cpp"
+      ]
+    ],
+    "exports": [
+      "Java_org_smallthingz_ui_SettingsIntegerSlider_openNative",
+      "Java_org_smallthingz_ui_SettingsIntegerSlider_closeNative",
+      "Java_org_smallthingz_ui_SettingsIntegerSlider_placeNative",
+      "Java_org_smallthingz_ui_SettingsIntegerSlider_eventNative"
+    ],
+    "crates": [
+      "smallthingz-native-ui"
+    ],
+    "features": {
+      "smallthingz-native-ui": [
+        "settings-slider"
+      ]
+    }
+  },
+  "imap-folder-name": {
+    "crates": [
+      "mail-backend"
+    ],
+    "sources": [
+      [
+        "mail",
+        "native/mail-backend/android/folder_name_jni.c"
+      ]
+    ],
+    "exports": [
+      "Java_app_smallthings_email_backend_ImapFolderNameBackend_convert"
+    ]
   }
 }

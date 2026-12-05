@@ -26,7 +26,7 @@ import org.robolectric.annotation.SQLiteMode
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowViewRootImpl
 import org.robolectric.util.ReflectionHelpers
-import smallthingz.ui.components.NativeSlider
+import org.smallthingz.ui.SettingsIntegerSlider
 
 /** Exercises the real native cancellation path; previews are collected, never sent to hardware. */
 @RunWith(RobolectricTestRunner::class)
@@ -37,7 +37,7 @@ import smallthingz.ui.components.NativeSlider
 class VibrationNativeSheetPreviewTest {
     private lateinit var controller: ActivityController<AppCompatActivity>
     private lateinit var renderer: VibrationNativeSheet
-    private lateinit var slider: NativeSlider
+    private lateinit var slider: SettingsIntegerSlider
     private val previews = mutableListOf<Pair<VibratePattern, Int>>()
     private var downTime = 0L
 
@@ -48,7 +48,7 @@ class VibrationNativeSheetPreviewTest {
         // Focus the empty owner before native controls start their frame-driven lifetimes.
         controller.setup().visible().windowFocusChanged(true)
         renderer = VibrationNativeSheet(
-            anchor = controller.get().window.decorView,
+            activity = controller.get(),
             title = "Vibration",
             initialEnabled = true,
             entries = listOf("Default"),

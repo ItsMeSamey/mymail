@@ -1,36 +1,21 @@
 package app.smallthings.email.legacy.mail.store.imap
 
-import com.beetstra.jutf7.CharsetProvider
-import java.nio.ByteBuffer
-import java.nio.charset.CodingErrorAction
-import java.nio.charset.StandardCharsets
+import app.smallthings.email.backend.ImapFolderNameBackend
+import java.nio.charset.MalformedInputException
 
 internal class FolderNameCodec {
-    private val modifiedUtf7Charset = CharsetProvider().charsetForName("X-RFC-3501")
-    private val asciiCharset = StandardCharsets.US_ASCII
     var acceptUtf8Encoding = false
 
     fun encode(folderName: String): String {
-        if (acceptUtf8Encoding) {
-            return folderName
-        }
-
-        val byteBuffer = modifiedUtf7Charset.encode(folderName)
-        val bytes = ByteArray(byteBuffer.limit())
-        byteBuffer.get(bytes)
-
-        return String(bytes, asciiCharset)
+        if (acceptUtf8Encoding || folderName.isDirectAscii()) return folderName
+        return checkNotNull(ImapFolderNameBackend.convert(folderName, encodeName = true))
     }
 
     fun decode(encodedFolderName: String): String {
-        if (acceptUtf8Encoding) {
-            return encodedFolderName
-        }
-
-        val decoder = modifiedUtf7Charset.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
-        val byteBuffer = ByteBuffer.wrap(encodedFolderName.toByteArray(asciiCharset))
-        val charBuffer = decoder.decode(byteBuffer)
-
-        return charBuffer.toString()
+        if (acceptUtf8Encoding || encodedFolderName.isDirectAscii()) return encodedFolderName
+        return ImapFolderNameBackend.convert(encodedFolderName, encodeName = false) ?: throw MalformedInputException(1)
     }
+
+    // A direct US-ASCII mailbox needs no byte or UTF-16 conversion in either direction.
+    private fun String.isDirectAscii() = all { it in ' '..'~' && it != '&' }
 }
