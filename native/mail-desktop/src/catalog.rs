@@ -1,0 +1,49 @@
+//! Map platform locale preferences to the shared translation catalog IDs.
+pub(crate) fn preferred_id(locale: &str) -> Option<String> {
+    let (tag, modifier) = locale.split_once('@').unwrap_or((locale, ""));
+    let mut parts = tag.split('.').next()?.split(['_', '-']);
+    let lang = parts.next()?.to_ascii_lowercase();
+    if matches!(lang.as_str(), "c" | "posix") {
+        return Some("en".into());
+    }
+    let mut script = modifier.to_ascii_lowercase();
+    let mut region = String::new();
+    for part in parts {
+        if part.len() == 4 {
+            script = part.to_ascii_lowercase();
+        } else if part.len() == 2 {
+            region = part.to_ascii_uppercase();
+        }
+    }
+    let id = match lang.as_str() {
+        "zh" => match (script.as_str(), region.as_str()) {
+            ("hant", _) | ("", "TW" | "HK" | "MO") => "zh-TW",
+            ("hans", _) | ("", "CN" | "SG" | "MY") => "zh-CN",
+            _ => return None,
+        },
+        "sr" if !matches!(script.as_str(), "" | "cyrillic" | "cyrl") => return None,
+        "pt" if region == "BR" => "pt-BR",
+        "pt" => "pt-PT",
+        "ta" => "ta-IN",
+        "en" if region == "GB" => "en-GB",
+        _ => return Some(lang),
+    };
+    Some(id.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::preferred_id;
+    #[test]
+    fn normalizes_glib_and_scripted_tags() {
+        for (tag, id) in [
+            ("zh_HK.UTF-8", "zh-TW"), ("zh-Hans-TW", "zh-CN"),
+            ("zh-Hant-SG", "zh-TW"), ("pt_BR.UTF-8", "pt-BR"),
+            ("de_AT", "de"), ("C.UTF-8", "en"),
+        ] {
+            assert_eq!(preferred_id(tag).as_deref(), Some(id));
+        }
+        assert_eq!(preferred_id("sr_RS.UTF-8@latin"), None);
+        assert_eq!(preferred_id("zh-Latn-CN"), None);
+    }
+}

@@ -1,0 +1,60 @@
+//! Explicit source selection and finite sync. Filesystem/database operations
+//! run outside the message loop and never borrow a view.
+mod job;
+mod picker;
+use super::service;
+use crate::sync::{self, Outcome};
+use std::path::{Path, PathBuf};
+
+pub(super) const COMPLETED: u32 = 0x8050;
+
+#[link(name="user32")]
+unsafe extern "system" { fn PostMessageW(hwnd:isize, msg:u32, w:usize, l:isize)->i32; }
+
+pub(super) fn pick(root:isize) -> Result<Option<PathBuf>,String> { picker::choose(root) }
+
+type Reply = Result<Option<String>,String>;
+pub(super) struct Actions(job::Job<Reply>);
+impl Actions {
+    pub(super) fn new(root:isize) -> Self { Self(job::Job::new(root)) }
+    pub(super) fn busy(&self) -> bool { self.0.busy() }
+    pub(super) fn retire(&self) { self.0.retire(); }
+    pub(super) fn ready_token(&self) -> Option<usize> { self.0.ready() }
+    pub(super) fn finish(&self, token:usize) -> Option<Reply> { self.0.take(token) }
+    pub(super) fn choose(&mut self, profile:&Path, selected:PathBuf) -> Result<bool,String> {
+        self.start(profile, Some(selected))
+    }
+    pub(super) fn refresh(&mut self, profile:&Path) -> Result<bool,String> {
+        self.start(profile, None)
+    }
+    fn start(&mut self, profile:&Path, selected:Option<PathBuf>) -> Result<bool,String> {
+        let Some(job) = self.0.begin()? else { return Ok(false) };
+        let token = job.token;
+        let profile = profile.to_owned();
+        let thread = std::thread::Builder::new().name("mail-refresh".into()).spawn(move || {
+            let result = refresh(&profile, selected.as_deref());
+            job.complete(result, |window, token| unsafe {
+                // A full/closed queue cannot leak a payload. A still-live
+                // window can pick up its answer on the next menu interaction.
+                PostMessageW(window, COMPLETED, token, 0);
+            });
+        });
+        if let Err(error) = thread {
+            self.0.cancel(token);
+            return Err(format!("Could not start Mail refresh: {error}"));
+        }
+        Ok(true)
+    }
+}
+fn refresh(profile:&Path, source:Option<&Path>) -> Reply {
+    if let Some(source) = source { sync::configure_maildir(profile, source)?; }
+    let result = sync::run_pending(profile);
+    // Rebind an already enabled watcher after registration even if the initial
+    // scan failed. Never start or register a worker as a side effect.
+    let wake_failed = source.is_some() && service::wake(profile).is_err();
+    let outcome = result?;
+    if matches!(outcome, Outcome::NotConfigured) { return Err("Choose a mail source first.".into()); }
+    if wake_failed { return Ok(Some("Background sync needs attention.".into())); }
+    if matches!(outcome, Outcome::Synced { .. }) { Ok(None) }
+    else { Ok(Some("More messages are available. Refresh to continue.".into())) }
+}

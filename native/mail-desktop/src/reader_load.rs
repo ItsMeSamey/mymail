@@ -1,0 +1,249 @@
+//! One lazy, read-only worker per window. Its single pending slot follows the latest selection.
+use crate::store::Store;
+use mail_reader_document::ReaderDocument;
+use std::path::PathBuf;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::thread;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct ReadRequest {
+    pub generation: u64,
+    pub folder: i64,
+    pub id: i64,
+}
+
+pub(crate) struct ReadResult {
+    pub request: ReadRequest,
+    pub scene: Result<ReaderDocument, String>,
+}
+
+#[derive(Default)]
+struct State {
+    pending: Option<ReadRequest>,
+    ready: Option<ReadResult>,
+    active: bool, // still interested in the read already executing
+    wake_queued: bool,
+    notifying: bool,
+    closed: bool,
+}
+
+struct Shared {
+    state: Mutex<State>,
+    changed: Condvar,
+    notify: Box<dyn Fn() + Send + Sync>,
+}
+
+impl Shared {
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn run(&self, mut read: impl FnMut(ReadRequest) -> Result<ReaderDocument, String>) {
+        loop {
+            let req = {
+                let s = self.lock();
+                let mut s = self.changed.wait_while(s, |s| !s.closed && s.pending.is_none())
+                    .unwrap_or_else(|e| e.into_inner());
+                if s.closed { return; }
+                s.active = true;
+                s.pending.take().unwrap()
+            };
+            let scene = read(req); // No mutex held across storage, decoding, or event posting.
+            let mut s = self.lock();
+            if s.closed { return; }
+            if !std::mem::take(&mut s.active) { continue; }
+            s.ready = Some(ReadResult { request: req, scene });
+            if !s.wake_queued {
+                s.wake_queued = true;
+                s.notifying = true;
+                drop(s);
+                // Never strand a closing window on the post fence, even on unwinding.
+                let _finish = PostGuard(self);
+                (self.notify)();
+            }
+        }
+    }
+}
+
+struct PostGuard<'a>(&'a Shared);
+impl Drop for PostGuard<'_> {
+    fn drop(&mut self) {
+        self.0.lock().notifying = false;
+        self.0.changed.notify_all();
+    }
+}
+
+pub(crate) struct ReaderLoader {
+    profile: PathBuf,
+    shared: Arc<Shared>,
+    worker: Option<thread::JoinHandle<()>>,
+}
+
+impl ReaderLoader {
+    /// The notifier only enqueues a payload-free native event; it must not run UI code or wait
+    /// for the event thread. A delivery queued before teardown must validate the window incarnation.
+    pub fn new(profile: PathBuf, notify: impl Fn() + Send + Sync + 'static) -> Self {
+        Self {
+            profile,
+            shared: Arc::new(Shared {
+                state: Mutex::default(), changed: Condvar::new(), notify: Box::new(notify),
+            }),
+            worker: None,
+        }
+    }
+
+    pub fn request(&mut self, req: ReadRequest) -> Result<(), String> {
+        if self.worker.is_none() {
+            let shared = Arc::clone(&self.shared);
+            let path = self.profile.clone();
+            self.worker = Some(thread::Builder::new().name("mail-reader".into()).spawn(move || {
+                // The SQLite handle never crosses threads. Retry a failed open only when another
+                // selection is explicitly requested (e.g. after initial account setup).
+                let mut store = None;
+                shared.run(move |req| {
+                    let s = match &mut store {
+                        Some(s) => s,
+                        empty => empty.insert(Store::open(&path)?),
+                    };
+                    s.read_scene(req.folder, req.id)
+                });
+            }).map_err(|_| "Unable to start the message reader.".to_owned())?);
+        }
+        let old = {
+            let mut s = self.shared.lock();
+            s.active = false;
+            s.pending = Some(req);
+            s.ready.take()
+        };
+        self.shared.changed.notify_one();
+        drop(old);
+        Ok(())
+    }
+
+    /// Called from the native event handler even when a former request was canceled.
+    pub fn take(&self) -> Option<ReadResult> {
+        let mut s = self.shared.lock();
+        s.wake_queued = false;
+        s.ready.take()
+    }
+
+    pub fn cancel(&self) {
+        let old = {
+            let mut s = self.shared.lock();
+            s.active = false;
+            s.pending = None;
+            s.ready.take()
+        };
+        drop(old);
+    }
+}
+
+impl Drop for ReaderLoader {
+    fn drop(&mut self) {
+        let mut s = self.shared.lock();
+        s.closed = true;
+        s.pending = None;
+        s.active = false;
+        let ready = s.ready.take();
+        self.shared.changed.notify_all();
+        // Close before destroying native handles. Fence only a nonblocking post already in
+        // progress; a slow body read is allowed to finish privately and will never notify.
+        drop(self.shared.changed.wait_while(s, |s| s.notifying).unwrap_or_else(|e| e.into_inner()));
+        drop(ready);
+        // Dropping JoinHandle detaches instead of joining on the event thread.
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc::{self, Receiver};
+    use std::time::Duration;
+
+    fn req(id: i64) -> ReadRequest { ReadRequest { generation: id as u64, folder: 1, id } }
+
+    fn next<T>(rx: &Receiver<T>) -> T { rx.recv_timeout(Duration::from_secs(8)).expect("worker signal") }
+
+    #[test]
+    fn failed_open_can_recover_and_folder_is_rechecked_in_worker() {
+        let fixture = crate::tests::Fixture::new();
+        let (tx, rx) = mpsc::channel();
+        let mut loader = ReaderLoader::new(fixture.path(), move || tx.send(()).unwrap());
+        assert!(loader.worker.is_none());
+        loader.request(req(10)).unwrap();
+        next(&rx);
+        assert!(loader.take().unwrap().scene.is_err());
+        assert!(!fixture.path().exists());
+        fixture.populate();
+        loader.request(req(10)).unwrap();
+        next(&rx);
+        assert!(loader.take().unwrap().scene.unwrap().text.contains("Fixture body."));
+        loader.request(ReadRequest { generation: 11, folder: 2, id: 10 }).unwrap();
+        next(&rx);
+        assert!(loader.take().unwrap().scene.is_err());
+        let worker = loader.worker.take().unwrap();
+        drop(loader);
+        worker.join().unwrap(); // Release fixture file before temp-dir cleanup on Windows.
+    }
+
+    #[test]
+    fn unfinished_table_newsletter_never_replaces_newer_selection() {
+        let (woken, wake) = mpsc::channel();
+        let mut loader = ReaderLoader::new(PathBuf::new(), move || woken.send(()).unwrap());
+        let shared = Arc::clone(&loader.shared);
+        let (entered, started) = mpsc::channel();
+        let (resume, wait) = mpsc::channel();
+        let rows = "<tr><td>Earlier weekly newsletter</td><td>details</td></tr>".repeat(3300);
+        assert!((100 * 1024..250 * 1024).contains(&rows.len()));
+        let html = format!("<table>{rows}</table>");
+        loader.worker = Some(thread::spawn(move || shared.run(|r| {
+            entered.send(r).unwrap();
+            next(&wait);
+            if r.generation == 1 {
+                ReaderDocument::from_html(&html).map_err(str::to_owned)
+            } else {
+                Ok(ReaderDocument::from_plain("Current selection"))
+            }
+        })));
+        loader.request(req(1)).unwrap();
+        assert_eq!(next(&started), req(1));
+        loader.request(req(2)).unwrap();
+        loader.cancel();
+        loader.request(req(3)).unwrap();
+        let last = ReadRequest { id: 1, ..req(4) }; // same message; a new selection generation
+        loader.request(last).unwrap();
+        resume.send(()).unwrap();
+        assert_eq!(next(&started), last);
+        assert!(loader.take().is_none());
+        assert!(wake.try_recv().is_err());
+        resume.send(()).unwrap();
+        next(&wake);
+        let result = loader.take().unwrap();
+        assert_eq!(result.request, last);
+        assert_eq!(result.scene.unwrap().text, "Current selection");
+    }
+
+    #[test]
+    fn dropping_while_reading_neither_waits_for_decode_nor_notifies_dead_window() {
+        let (woken, wake) = mpsc::channel();
+        let mut loader = ReaderLoader::new(PathBuf::new(), move || woken.send(()).unwrap());
+        let shared = Arc::clone(&loader.shared);
+        let (entered, started) = mpsc::channel();
+        let (resume, wait) = mpsc::channel();
+        let (exited, exit) = mpsc::channel();
+        loader.worker = Some(thread::spawn(move || {
+            shared.run(|_| {
+                entered.send(()).unwrap();
+                next(&wait);
+                Ok(ReaderDocument::default())
+            });
+            exited.send(()).unwrap();
+        }));
+        loader.request(req(1)).unwrap();
+        next(&started);
+        drop(loader);
+        resume.send(()).unwrap();
+        next(&exit);
+        assert!(wake.try_recv().is_err());
+    }
+}

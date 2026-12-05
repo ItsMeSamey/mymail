@@ -1,0 +1,97 @@
+//! Wakes the UI thread for a completed reader request. Bodies remain owned by
+//! the shared loader: queued window messages never contain a Rust pointer.
+use super::api::Hwnd;
+use crate::reader_load::{ReadRequest, ReadResult, ReaderLoader};
+use std::{
+    cell::Cell,
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        Arc, Mutex,
+    },
+};
+
+pub(super) const READY: u32 = 0x8060;
+static NEXT_COOKIE: AtomicUsize = AtomicUsize::new(1);
+
+#[link(name = "user32")]
+unsafe extern "system" {
+    fn PostMessageW(h: Hwnd, message: u32, w: usize, l: isize) -> i32;
+}
+
+struct Wake {
+    window: Mutex<Hwnd>,
+    cookie: usize,
+    missed: AtomicBool,
+}
+
+impl Wake {
+    fn post(&self) {
+        let window = self.window.lock().unwrap_or_else(|e| e.into_inner());
+        // Hold the lock across the nonblocking post. Once retired, a worker
+        // cannot post to this HWND, including after handle recycling.
+        if *window != 0 && unsafe { PostMessageW(*window, READY, self.cookie, 0) } == 0 {
+            self.missed.store(true, Ordering::Release);
+        }
+    }
+}
+
+pub(super) struct Bodies {
+    loader: ReaderLoader,
+    wake: Arc<Wake>,
+    expected: Cell<Option<ReadRequest>>,
+}
+
+impl Bodies {
+    pub(super) fn new(window: Hwnd, profile: PathBuf) -> Self {
+        let cookie = NEXT_COOKIE
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+            .unwrap_or(0); // Never wrap and reuse an earlier window's cookie.
+        let wake = Arc::new(Wake { window: Mutex::new(window), cookie, missed: AtomicBool::new(false) });
+        let notify = Arc::clone(&wake);
+        let loader = ReaderLoader::new(profile, move || notify.post());
+        Self { loader, wake, expected: Cell::new(None) }
+    }
+
+    pub(super) fn request(&mut self, request: ReadRequest) -> Result<(), String> {
+        self.expected.set(None);
+        if self.wake.cookie == 0 || *self.wake.window.lock().unwrap_or_else(|e| e.into_inner()) == 0 {
+            return Err("Message reader is unavailable.".into());
+        }
+        self.loader.request(request)?;
+        self.expected.set(Some(request));
+        Ok(())
+    }
+
+    pub(super) fn take(&self, cookie: usize) -> Option<ReadResult> {
+        if cookie == 0 || cookie != self.wake.cookie { return None; }
+        self.wake.missed.store(false, Ordering::Release);
+        let result = self.loader.take()?;
+        if self.expected.get() != Some(result.request) { return None; }
+        self.expected.set(None);
+        Some(result)
+    }
+
+    // If the OS queue was full, the next ordinary UI event can drain the
+    // stored result without a timer, another worker, or decoding it twice.
+    pub(super) fn missed_wake(&self) -> Option<usize> {
+        self.wake.missed.load(Ordering::Acquire).then_some(self.wake.cookie)
+    }
+
+    pub(super) fn cancel(&self) {
+        self.expected.set(None);
+        self.loader.cancel();
+    }
+
+    pub(super) fn retire(&self) {
+        let was_live = {
+            let mut window = self.wake.window.lock().unwrap_or_else(|e| e.into_inner());
+            std::mem::take(&mut *window) != 0
+        };
+        if was_live { self.cancel(); }
+    }
+}
+
+impl Drop for Bodies {
+    fn drop(&mut self) { self.retire(); }
+}

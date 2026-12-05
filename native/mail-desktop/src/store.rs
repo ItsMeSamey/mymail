@@ -1,0 +1,268 @@
+//! Read the existing Mail account database without creating a profile.
+use std::ffi::{c_char, c_int, c_void, CStr, CString};
+use std::path::{Path, PathBuf};
+use std::ptr;
+
+#[path = "reader_data.rs"]
+mod reader_data;
+pub(crate) use reader_data::{ReaderKind, ReaderPart};
+#[path = "row_meta.rs"]
+mod row_meta;
+pub use row_meta::RowMeta;
+
+type Handle = *mut c_void;
+type Result<T> = std::result::Result<T, String>;
+
+#[cfg_attr(
+    target_os = "linux",
+    link(name = "libsqlite3.so.0", kind = "dylib", modifiers = "+verbatim")
+)]
+#[cfg_attr(target_os = "windows", link(name = "winsqlite3", kind = "raw-dylib"))]
+unsafe extern "C" {
+    fn sqlite3_open_v2(
+        path: *const c_char,
+        db: *mut Handle,
+        flags: c_int,
+        vfs: *const c_char,
+    ) -> c_int;
+    fn sqlite3_close(db: Handle) -> c_int;
+    fn sqlite3_prepare_v2(
+        db: Handle,
+        sql: *const c_char,
+        len: c_int,
+        stmt: *mut Handle,
+        tail: *mut *const c_char,
+    ) -> c_int;
+    fn sqlite3_finalize(stmt: Handle) -> c_int;
+    fn sqlite3_bind_int64(stmt: Handle, col: c_int, value: i64) -> c_int;
+    fn sqlite3_step(stmt: Handle) -> c_int;
+    fn sqlite3_column_int64(stmt: Handle, col: c_int) -> i64;
+    fn sqlite3_column_type(stmt: Handle, col: c_int) -> c_int;
+    fn sqlite3_column_blob(stmt: Handle, col: c_int) -> *const u8;
+    fn sqlite3_column_text(stmt: Handle, col: c_int) -> *const u8;
+    fn sqlite3_column_bytes(stmt: Handle, col: c_int) -> c_int;
+}
+
+pub struct Store(Handle, PathBuf, u8);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MessageRow(pub i64, pub String, pub RowMeta);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct MessageCursor { date: Option<i64>, id: i64 }
+#[derive(Clone, Copy, Debug)]
+pub enum PageRequest { Newest, Older(MessageCursor), Newer(MessageCursor) }
+pub struct MessagePage {
+    pub rows: Vec<MessageRow>,
+    pub older: Option<MessageCursor>,
+    pub newer: Option<MessageCursor>,
+}
+struct Statement<'a> {
+    raw: Handle,
+    _store: &'a Store,
+}
+
+impl Drop for Store {
+    fn drop(&mut self) {
+        unsafe {
+            sqlite3_close(self.0);
+        }
+    }
+}
+
+impl Drop for Statement<'_> {
+    fn drop(&mut self) {
+        unsafe {
+            sqlite3_finalize(self.raw);
+        }
+    }
+}
+
+impl Statement<'_> {
+    fn next(&mut self) -> Result<bool> {
+        match unsafe { sqlite3_step(self.raw) } {
+            100 => Ok(true),
+            101 => Ok(false),
+            _ => Err("Unable to read the mail database.".into()),
+        }
+    }
+    fn bytes(&self, col: c_int) -> Result<&[u8]> {
+        unsafe {
+            // TEXT can be stored in UTF-16 SQLite profiles. Request UTF-8 for
+            // labels/headers but preserve the exact octets in BLOB MIME bodies.
+            let data = if sqlite3_column_type(self.raw,col) == 3 {
+                sqlite3_column_text(self.raw,col)
+            } else { sqlite3_column_blob(self.raw,col) };
+            let count = sqlite3_column_bytes(self.raw, col);
+            if count == 0 {
+                return Ok(&[]);
+            }
+            if data.is_null() || !(0..=1_048_576).contains(&count) {
+                return Err("The stored value exceeds the reader limit.".into());
+            }
+            Ok(std::slice::from_raw_parts(data, count as usize))
+        }
+    }
+    fn string(&self, col: c_int) -> Result<String> {
+        String::from_utf8(self.bytes(col)?.to_vec()).map_err(|_| "Unsupported text encoding.".into())
+    }
+}
+
+impl Store {
+    pub fn open(path: &Path) -> Result<Self> {
+        #[cfg(unix)]
+        let bytes = std::os::unix::ffi::OsStrExt::as_bytes(path.as_os_str());
+        #[cfg(not(unix))]
+        let bytes = path
+            .to_str()
+            .ok_or("Unsupported database path.")?
+            .as_bytes();
+        let mut attachments = path.as_os_str().to_owned();
+        attachments.push("_att");
+        let path = CString::new(bytes).map_err(|_| "Invalid database path.")?;
+        let mut db = ptr::null_mut();
+        let result = unsafe { sqlite3_open_v2(path.as_ptr(), &mut db, 1, ptr::null()) };
+        let mut store = Self(db, PathBuf::from(attachments), 0);
+        if result != 0 {
+            return Err("Unable to open the mail database.".into());
+        }
+        // Mirrored desktop profiles and Android account files share the basic
+        // list schema but may have different optional metadata.
+        store.2 = {
+            let mut fields = 0;
+            let mut q = store.prepare(c"PRAGMA table_info(messages)", &[])?;
+            while q.next()? {
+                fields |= match q.bytes(1)? {
+                    b"sender_list" => 1, b"preview" => 2, b"preview_type" => 4,
+                    b"read" => 8, b"flagged" => 16, _ => 0,
+                };
+            }
+            fields
+        };
+        Ok(store)
+    }
+
+    fn prepare(&self, sql: &CStr, ids: &[i64]) -> Result<Statement<'_>> {
+        let mut stmt = ptr::null_mut();
+        let result =
+            unsafe { sqlite3_prepare_v2(self.0, sql.as_ptr(), -1, &mut stmt, ptr::null_mut()) };
+        let stmt = Statement {
+            raw: stmt,
+            _store: self,
+        };
+        if result != 0 {
+            return Err("Unable to read the Mail database schema.".into());
+        }
+        for (index, &id) in ids.iter().enumerate() {
+            if unsafe { sqlite3_bind_int64(stmt.raw, (index + 1) as c_int, id) } != 0 {
+                return Err("Unable to select mail.".into());
+            }
+        }
+        Ok(stmt)
+    }
+
+    pub fn folder_list(&self) -> Result<(Vec<(i64, String)>, bool)> {
+        let mut stmt = self.prepare(c"SELECT id,substr(name,1,512),substr(server_id,1,512)
+            FROM folders WHERE visible=1 ORDER BY (lower(type)='inbox') DESC,
+            (upper(server_id)='INBOX') DESC,2 COLLATE NOCASE,id LIMIT 2049", &[])?;
+        let mut rows = Vec::new();
+        while stmt.next()? {
+            if rows.len() == 2048 { return Ok((rows, true)); }
+            let mut name = list_title(stmt.bytes(1)?);
+            if name.is_empty() { name = list_title(stmt.bytes(2)?); }
+            if name.is_empty() { name.push_str("Unnamed folder"); }
+            rows.push((unsafe { sqlite3_column_int64(stmt.raw, 0) }, name));
+        }
+        Ok((rows, false))
+    }
+
+    #[cfg(test)]
+    pub fn folders(&self) -> Result<Vec<(i64, String)>> { self.folder_list().map(|v| v.0) }
+
+    #[cfg(test)]
+    pub fn messages(&self, folder: i64) -> Result<Vec<(i64, String)>> {
+        self.message_page(folder, PageRequest::Newest).map(|p| p.rows.into_iter().map(|r| (r.0, r.1)).collect())
+    }
+
+    pub fn message_page(&self, folder: i64, page: PageRequest) -> Result<MessagePage> {
+        // Sort by the unmodified date so the Maildir expression index can stream
+        // the page. SQLite sorts NULL dates last in descending order.
+        let key = match page { PageRequest::Newest => None, PageRequest::Older(c) | PageRequest::Newer(c) => Some(c) };
+        let seek = match page {
+            PageRequest::Newest => "",
+            PageRequest::Older(MessageCursor{date:Some(_),..}) => " AND ((m.date,m.id)<(?2,?3) OR m.date IS NULL)",
+            PageRequest::Newer(MessageCursor{date:Some(_),..}) => " AND (m.date,m.id)>(?2,?3)",
+            PageRequest::Older(_) => " AND m.date IS NULL AND m.id<?2",
+            PageRequest::Newer(_) => " AND (m.date IS NOT NULL OR m.id>?2)",
+        };
+        let order = if matches!(page, PageRequest::Newer(_)) { "m.date,m.id" } else { "m.date DESC,m.id DESC" };
+        let mut sql = String::with_capacity(420);
+        sql.push_str("SELECT m.id,substr(m.subject,1,1024),m.date");
+        for (bit, expression) in [
+            (1, ",substr(m.sender_list,1,2048)"), (2,",substr(m.preview,1,256)"),
+            (4,",substr(m.preview_type,1,32)"), (8,",m.read"), (16,",m.flagged"),
+        ] {
+            sql.push_str(if self.2 & bit != 0 { expression } else { ",NULL" });
+        }
+        sql.push_str(" FROM messages m WHERE m.folder_id=?1 AND m.deleted=0 AND m.empty=0
+            AND EXISTS(SELECT 1 FROM folders WHERE id=?1 AND visible=1)");
+        sql.push_str(seek);
+        sql.push_str(" ORDER BY ");
+        sql.push_str(order);
+        sql.push_str(" LIMIT 501");
+        let sql = CString::new(sql).expect("static SQL fragments contain no NULs");
+        let mut stmt = match key {
+            None => self.prepare(&sql,&[folder]),
+            Some(MessageCursor{date:Some(date),id}) => self.prepare(&sql,&[folder,date,id]),
+            Some(c) => self.prepare(&sql,&[folder,c.id]),
+        }?;
+        let (mut first, mut last, mut more) = (None, None, false);
+        let mut rows = Vec::new();
+        while stmt.next()? {
+            if rows.len() == 500 { more = true; break; }
+            let id = unsafe { sqlite3_column_int64(stmt.raw, 0) };
+            let date = unsafe {
+                (sqlite3_column_type(stmt.raw, 2) != 5).then(|| sqlite3_column_int64(stmt.raw, 2))
+            };
+            let key = MessageCursor { date, id };
+            first.get_or_insert(key);
+            last = Some(key);
+            let mut title = list_title(stmt.bytes(1)?);
+            if title.is_empty() { title.push_str("(No subject)"); }
+            let flag = |column| unsafe {
+                (sqlite3_column_type(stmt.raw,column) == 1).then(|| sqlite3_column_int64(stmt.raw,column) != 0)
+            };
+            let meta = RowMeta::from_columns(stmt.bytes(3)?, stmt.bytes(4)?, stmt.bytes(5)?, date, flag(6), flag(7));
+            rows.push(MessageRow(id,title,meta));
+        }
+        let (older,newer) = match page {
+            PageRequest::Newest => (last.filter(|_| more), None),
+            PageRequest::Older(c) => (last.filter(|_| more), first.or(Some(c))),
+            PageRequest::Newer(c) => { rows.reverse(); (first.or(Some(c)), last.filter(|_| more)) }
+        };
+        Ok(MessagePage {rows,older,newer})
+    }
+
+    pub fn read_scene(&self, folder: i64, id: i64) -> Result<mail_reader_document::ReaderDocument> {
+        crate::reader::read_scene(self, folder, id)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn reader_text(&self, folder: i64, id: i64) -> Result<String> {
+        self.read_scene(folder,id).map(|s| s.text)
+    }
+}
+
+// List entries must stay single-line even for folded subjects. A damaged title
+// should not discard an otherwise readable mailbox.
+fn list_title(bytes: &[u8]) -> String {
+    let value = String::from_utf8_lossy(bytes);
+    if value.trim().is_empty() { return String::new(); }
+    if !value.contains(|ch: char| ch.is_control() || matches!(ch, '\u{2028}' | '\u{2029}')) { return value.into_owned(); }
+    let mut title = String::with_capacity(value.len());
+    for word in value.split(|c: char| c.is_whitespace() || c.is_control()).filter(|w| !w.is_empty()) {
+        if !title.is_empty() { title.push(' '); }
+        title.push_str(word);
+    }
+    title
+}

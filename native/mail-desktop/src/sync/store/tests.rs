@@ -1,0 +1,294 @@
+use super::{apply, register, source};
+use crate::store::Store;
+use crate::sync::{maildir, Outcome};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+#[path = "upgrade_tests.rs"]
+mod upgrade_tests;
+
+struct Fixture {
+    root: PathBuf,
+    maildir: PathBuf,
+    profile: PathBuf,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let root = loop {
+            let dir = std::env::temp_dir().join(format!(
+                "maildir-store-test-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            match fs::create_dir(&dir) {
+                Ok(()) => break dir,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("creating synthetic mailbox directory: {e}"),
+            }
+        };
+        let maildir = root.join("source");
+        for folder in ["new", "cur", "tmp"] {
+            fs::create_dir_all(maildir.join(folder)).unwrap();
+        }
+        let maildir = fs::canonicalize(maildir).unwrap();
+        Self {
+            profile: root.join("profile.db"),
+            root,
+            maildir,
+        }
+    }
+
+    fn message(&self, key: &str, subject: &str, body: &str) -> PathBuf {
+        let path = self.maildir.join("new").join(key);
+        fs::write(&path, format!(
+            "From: Example <fixture@example.invalid>\r\nSubject: {subject}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n{body}"
+        )).unwrap();
+        path
+    }
+
+    fn sync(&self) -> (usize, usize, usize) {
+        let entries = maildir::scan(&self.maildir).unwrap();
+        match apply(&self.profile, &self.maildir, &entries).unwrap() {
+            Outcome::Synced {
+                added,
+                updated,
+                removed,
+            } => (added, updated, removed),
+            _ => panic!("expected a result for the configured mailbox"),
+        }
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+fn inbox(profile: &Path) -> (Store, i64) {
+    let store = Store::open(profile).unwrap();
+    let folders = store.folders().unwrap();
+    let (id, _) = folders
+        .into_iter()
+        .find(|(_, name)| name.eq_ignore_ascii_case("inbox"))
+        .unwrap();
+    (store, id)
+}
+
+fn part_for(profile: &Path, message: i64) -> i64 {
+    let db = crate::sync::sqlite::Db::open_readonly(profile).unwrap();
+    let statement = db
+        .prepare(c"SELECT message_part_id FROM messages WHERE id=?")
+        .unwrap();
+    statement.bind_int(1, message).unwrap();
+    assert!(statement.row().unwrap());
+    statement.integer(0)
+}
+
+#[test]
+fn desktop_reads_synced_mail_and_flag_renames_preserve_identity() {
+    let f = Fixture::new();
+    assert_eq!(source(&f.profile).unwrap(), None);
+    assert!(!f.profile.exists());
+    register(&f.profile, &f.maildir).unwrap();
+    assert_eq!(
+        source(&f.profile).unwrap().as_deref(),
+        Some(f.maildir.as_path())
+    );
+    let new = f.message("01", "Lou's notes — part 1", "One line.\nLou's next line.");
+    let original = fs::read(&new).unwrap();
+    assert_eq!(f.sync(), (1, 0, 0));
+    let id = {
+        let (store, folder) = inbox(&f.profile);
+        let rows = store.messages(folder).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].1, "Lou's notes — part 1");
+        assert_eq!(
+            store.read_scene(folder, rows[0].0).unwrap().text,
+            "One line.\nLou's next line."
+        );
+        rows[0].0
+    };
+    let part = part_for(&f.profile, id);
+    assert_eq!(f.sync(), (0, 0, 0));
+    let current = f
+        .maildir
+        .join("cur")
+        .join(if cfg!(windows) { "01!2,FS" } else { "01:2,FS" });
+    fs::rename(new, &current).unwrap();
+    assert_eq!(f.sync(), (0, 1, 0));
+    assert_eq!(part_for(&f.profile, id), part);
+    {
+        let (store, folder) = inbox(&f.profile);
+        assert_eq!(
+            store.messages(folder).unwrap(),
+            [(id, "Lou's notes — part 1".to_owned())]
+        );
+        assert_eq!(
+            store.read_scene(folder, id).unwrap().text,
+            "One line.\nLou's next line."
+        );
+    }
+    assert_eq!(fs::read(&current).unwrap(), original);
+    fs::remove_file(current).unwrap();
+    f.message("02", "Replacement", "Published by the next pass.");
+    assert_eq!(f.sync(), (1, 0, 1));
+    let (store, folder) = inbox(&f.profile);
+    let rows = store.messages(folder).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].1, "Replacement");
+    assert_ne!(rows[0].0, id);
+    assert!(store.read_scene(folder, id).is_err());
+    let db = crate::sync::sqlite::Db::open_readonly(&f.profile).unwrap();
+    let stmt = db
+        .prepare(c"SELECT 1 FROM maildir_bodies WHERE id=?")
+        .unwrap();
+    stmt.bind_int(1, part).unwrap();
+    assert!(
+        !stmt.row().unwrap(),
+        "body storage must be pruned with its message"
+    );
+}
+
+#[test]
+fn flags_only_delta_never_writes_the_body_table() {
+    let f = Fixture::new();
+    register(&f.profile, &f.maildir).unwrap();
+    let new = f.message("one", "Subject", "Preserve this text.");
+    assert_eq!(f.sync(), (1, 0, 0));
+    fs::rename(new, f.maildir.join("cur/one!2,S")).unwrap();
+    let entries = maildir::scan(&f.maildir).unwrap();
+    let db = crate::sync::sqlite::Db::open(&f.profile).unwrap();
+    db.exec(
+        c"CREATE TEMP TRIGGER noadd BEFORE INSERT ON main.maildir_bodies
+            BEGIN SELECT RAISE(ABORT,'unexpected body insert'); END;
+        CREATE TEMP TRIGGER noedit BEFORE UPDATE ON main.maildir_bodies
+            BEGIN SELECT RAISE(ABORT,'unexpected body update'); END;
+        CREATE TEMP TRIGGER nodrop BEFORE DELETE ON main.maildir_bodies
+            BEGIN SELECT RAISE(ABORT,'unexpected body delete'); END;
+        BEGIN IMMEDIATE",
+    )
+    .unwrap();
+    assert_eq!(
+        super::changes::synchronize(&db, &entries).unwrap(),
+        Outcome::Synced {
+            added: 0,
+            updated: 1,
+            removed: 0
+        }
+    );
+    db.exec(c"COMMIT").unwrap();
+}
+
+#[test]
+fn same_size_subsecond_replacement_refreshes_an_open_reader() {
+    use std::time::{Duration, UNIX_EPOCH};
+    let f = Fixture::new();
+    register(&f.profile, &f.maildir).unwrap();
+    let second = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    let path = f.message("same-size", "Subject", "Body A");
+    let stamp = |ms| {
+        let mtime = second + Duration::from_millis(ms);
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(mtime)
+            .unwrap();
+        fs::metadata(&path).unwrap().modified().unwrap()
+    };
+    let first = stamp(100);
+    assert_eq!(f.sync(), (1, 0, 0));
+    let (reader, folder) = inbox(&f.profile);
+    let id = reader.messages(folder).unwrap()[0].0;
+    f.message("same-size", "Subject", "Body B");
+    let latest = stamp(800);
+    assert_ne!(first, latest, "fixture requires subsecond file timestamps");
+    assert_eq!(f.sync(), (0, 1, 0));
+    assert_eq!(reader.read_scene(folder, id).unwrap().text, "Body B");
+}
+
+#[test]
+fn stale_snapshot_rolls_back_adds_and_pruning() {
+    let f = Fixture::new();
+    register(&f.profile, &f.maildir).unwrap();
+    let old = f.message("baseline", "Retained subject", "Retained body.");
+    assert_eq!(f.sync(), (1, 0, 0));
+    fs::remove_file(old).unwrap();
+    f.message("a", "Should roll back", "Pending.");
+    let lost = f.message("z", "Vanished", "Previously present.");
+    let snapshot = maildir::scan(&f.maildir).unwrap();
+    fs::remove_file(lost).unwrap();
+    assert!(apply(&f.profile, &f.maildir, &snapshot).is_err());
+    {
+        let (store, folder) = inbox(&f.profile);
+        let rows = store.messages(folder).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].1, "Retained subject");
+        assert_eq!(
+            store.read_scene(folder, rows[0].0).unwrap().text,
+            "Retained body."
+        );
+    }
+    assert_eq!(f.sync(), (1, 0, 1));
+}
+
+#[test]
+fn replacement_of_unavailable_body_recovers_without_stale_text() {
+    let f = Fixture::new();
+    register(&f.profile, &f.maildir).unwrap();
+    let key = "same-message";
+    let path = f.message(key, "Available", "First version.");
+    assert_eq!(f.sync(), (1, 0, 0));
+    let (reader, folder) = inbox(&f.profile);
+    let id = reader.messages(folder).unwrap()[0].0;
+    assert_eq!(
+        reader.read_scene(folder, id).unwrap().text,
+        "First version."
+    );
+    fs::write(
+        path,
+        b"Subject: Document\r\nContent-Type: application/pdf\r\n\r\n%PDF fixture",
+    )
+    .unwrap();
+    assert_eq!(f.sync(), (0, 1, 0));
+    assert_eq!(
+        reader.messages(folder).unwrap(),
+        [(id, "Document".to_owned())]
+    );
+    assert!(reader.read_scene(folder, id).is_err());
+    f.message(key, "Available again", "New body.");
+    assert_eq!(f.sync(), (0, 1, 0));
+    assert_eq!(reader.read_scene(folder, id).unwrap().text, "New body.");
+}
+
+#[test]
+fn rejects_an_existing_empty_or_unrelated_profile_without_changes() {
+    let f = Fixture::new();
+    fs::write(&f.profile, b"").unwrap();
+    assert!(register(&f.profile, &f.maildir).is_err());
+    assert_eq!(fs::metadata(&f.profile).unwrap().len(), 0);
+    {
+        let db = crate::sync::sqlite::Db::open(&f.profile).unwrap();
+        db.exec(c"CREATE TABLE settings(name TEXT); INSERT INTO settings VALUES('unchanged')")
+            .unwrap();
+    }
+    let original = fs::read(&f.profile).unwrap();
+    assert!(register(&f.profile, &f.maildir).is_err());
+    assert!(apply(&f.profile, &f.maildir, &[]).is_err());
+    assert_eq!(fs::read(&f.profile).unwrap(), original);
+}
+
+#[test]
+fn supplied_source_must_match_registered_source_even_for_empty_snapshot() {
+    let f = Fixture::new();
+    let other = Fixture::new();
+    register(&f.profile, &f.maildir).unwrap();
+    f.message("owned", "Owned message", "Local source.");
+    assert_eq!(f.sync(), (1, 0, 0));
+    assert!(apply(&f.profile, &other.maildir, &[]).is_err());
+    let (store, folder) = inbox(&f.profile);
+    assert_eq!(store.messages(folder).unwrap()[0].1, "Owned message");
+}

@@ -1,0 +1,228 @@
+//! User-initiated Maildir configuration and one-shot refresh.
+use super::{gtk::*, Window};
+use crate::{linux_platform::worker, sync};
+use std::{
+    cell::Cell,
+    ffi::{c_char, c_void, CStr, OsStr},
+    os::unix::ffi::OsStrExt,
+    path::PathBuf,
+    ptr,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+};
+
+unsafe extern "C" {
+    fn gtk_file_chooser_native_new(
+        title: *const c_char,
+        parent: Widget,
+        action: i32,
+        accept: *const c_char,
+        cancel: *const c_char,
+    ) -> Widget;
+    fn gtk_file_chooser_get_filename(chooser: Widget) -> *mut c_char;
+    fn gtk_native_dialog_set_modal(dialog: Widget, modal: i32);
+    fn gtk_native_dialog_show(dialog: Widget);
+    fn gtk_native_dialog_destroy(dialog: Widget);
+    fn g_free(p: *mut c_void);
+    fn g_object_unref(p: Widget);
+    fn g_idle_add_full(
+        priority: i32,
+        callback: unsafe extern "C" fn(*mut c_void) -> i32,
+        data: *mut c_void,
+        destroy: unsafe extern "C" fn(*mut c_void),
+    ) -> u32;
+}
+
+pub(super) struct Controls {
+    root: Widget,
+    choose: Widget,
+    refresh: Widget,
+    dialog: Cell<Widget>,
+    busy: Cell<bool>,
+    alive: Arc<AtomicBool>,
+}
+
+impl Controls {
+    pub(super) unsafe fn new(root: Widget, bar: Widget) -> Self {
+        unsafe fn action(bar: Widget, icon: &CStr, label: &CStr) -> Widget {
+            let b = gtk_button_new_from_icon_name(icon.as_ptr(), 1);
+            accessible_name(b, label);
+            gtk_widget_set_tooltip_text(b, label.as_ptr());
+            gtk_box_pack_end(bar, b, 0, 0, 0);
+            b
+        }
+        Self {
+            root,
+            choose: action(
+                bar,
+                c"folder-open-symbolic",
+                c"Choose a local Maildir folder",
+            ),
+            refresh: action(bar, c"view-refresh-symbolic", c"Refresh mail"),
+            dialog: Cell::new(ptr::null_mut()),
+            busy: Cell::new(false),
+            alive: Arc::new(AtomicBool::new(true)),
+        }
+    }
+
+    pub(super) unsafe fn connect(&self, window: *mut c_void) {
+        connect(self.choose, c"clicked", choose as *const (), window);
+        connect(self.refresh, c"clicked", refresh as *const (), window);
+    }
+
+    pub(super) unsafe fn close(&self) {
+        self.alive.store(false, Ordering::Release);
+        let dialog = self.dialog.replace(ptr::null_mut());
+        if !dialog.is_null() {
+            gtk_native_dialog_destroy(dialog);
+            g_object_unref(dialog);
+        }
+    }
+
+    unsafe fn busy(&self, value: bool) {
+        self.busy.set(value);
+        for b in [self.choose, self.refresh] {
+            gtk_widget_set_sensitive(b, i32::from(!value));
+        }
+    }
+}
+
+impl Drop for Controls {
+    fn drop(&mut self) {
+        unsafe {
+            self.close();
+        }
+    }
+}
+
+unsafe extern "C" fn choose(_: Widget, data: *mut c_void) {
+    let s = &*data.cast::<Window>();
+    let a = &s.account;
+    if a.busy.get() || !a.dialog.get().is_null() {
+        return;
+    }
+    let d = gtk_file_chooser_native_new(
+        c"Choose a local Maildir folder".as_ptr(),
+        a.root,
+        2,
+        c"Choose folder".as_ptr(),
+        c"Cancel".as_ptr(),
+    );
+    a.dialog.set(d);
+    gtk_native_dialog_set_modal(d, 1);
+    connect(d, c"response", response as *const (), data);
+    gtk_native_dialog_show(d);
+}
+
+unsafe extern "C" fn response(d: Widget, id: i32, data: *mut c_void) {
+    let s = &*data.cast::<Window>();
+    if s.account.dialog.replace(ptr::null_mut()) != d {
+        return;
+    }
+    let file = if id == -3 {
+        gtk_file_chooser_get_filename(d)
+    } else {
+        ptr::null_mut()
+    };
+    let path = (!file.is_null())
+        .then(|| PathBuf::from(OsStr::from_bytes(CStr::from_ptr(file).to_bytes())))
+        .filter(|p| !p.as_os_str().is_empty());
+    g_free(file.cast());
+    gtk_native_dialog_destroy(d);
+    g_object_unref(d);
+    if let Some(path) = path {
+        start(s, Some(path));
+    } else if id == -3 {
+        status(s, "Choose a folder on the local filesystem.");
+    }
+}
+
+unsafe extern "C" fn refresh(_: Widget, data: *mut c_void) {
+    start(&*data.cast::<Window>(), None);
+}
+
+fn run(db: PathBuf, source: Option<PathBuf>) -> Result<sync::Outcome, String> {
+    if let Some(source) = source {
+        sync::configure_maildir(&db, &source)?;
+    }
+    match worker::request_sync(&db).map_err(|e| format!("Mail refresh failed: {e}"))? {
+        Some(outcome) => Ok(outcome),
+        None => sync::run_pending(&db),
+    }
+}
+
+unsafe fn status(s: &Window, message: &str) {
+    s.app.borrow_mut().status = message.to_owned();
+    gtk_label_set_text(s.status, cstring(message).as_ptr());
+    gtk_widget_set_visible(s.status, 1);
+}
+
+// Only the main loop dereferences the Window, after checking that its original
+// owner is still alive. Closing a window never waits on a Maildir scan.
+struct Done {
+    window: usize,
+    alive: Arc<AtomicBool>,
+    result: Result<sync::Outcome, String>,
+}
+
+unsafe extern "C" fn complete(data: *mut c_void) -> i32 {
+    let done = &*data.cast::<Done>();
+    if done.alive.load(Ordering::Acquire) {
+        let s = &*(done.window as *const Window);
+        s.account.busy(false);
+        match &done.result {
+            Ok(outcome) => {
+                let more = matches!(outcome, sync::Outcome::MoreAvailable { .. });
+                let label = if more {
+                    c"Continue mail refresh"
+                } else {
+                    c"Refresh mail"
+                };
+                accessible_name(s.account.refresh, label);
+                gtk_widget_set_tooltip_text(s.account.refresh, label.as_ptr());
+                if matches!(outcome, sync::Outcome::NotConfigured) {
+                    status(s, "Choose a local Maildir folder before refreshing.");
+                } else {
+                    s.app.borrow_mut().reload();
+                    s.publish();
+                    if more {
+                        status(s, "More mail is available. Select Refresh to continue.");
+                    }
+                }
+            }
+            Err(e) => status(s, e),
+        }
+    }
+    0
+}
+unsafe extern "C" fn release(data: *mut c_void) {
+    drop(Box::from_raw(data.cast::<Done>()));
+}
+
+unsafe fn start(s: &Window, source: Option<PathBuf>) {
+    if s.account.busy.get() || !s.account.alive.load(Ordering::Acquire) {
+        return;
+    }
+    let db = s.app.borrow().profile.clone();
+    let alive = s.account.alive.clone();
+    let window = s as *const Window as usize;
+    s.account.busy(true);
+    status(s, "Refreshing mail…");
+    if let Err(e) = std::thread::Builder::new()
+        .name("mail-refresh".into())
+        .spawn(move || {
+            let result = run(db, source);
+            let done = Box::new(Done {
+                window,
+                alive,
+                result,
+            });
+            g_idle_add_full(0, complete, Box::into_raw(done).cast(), release);
+        })
+    {
+        s.account.busy(false);
+        status(s, &format!("Could not start mail refresh: {e}"));
+    }
+}

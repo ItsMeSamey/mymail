@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Email
+Exec=email
+Icon=internet-mail
+Terminal=false
+Categories=Network;Email;

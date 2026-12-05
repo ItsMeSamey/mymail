@@ -1,0 +1,329 @@
+//! Conservative inline display projection; the source retains the full MIME message.
+const MAX_HEADERS: usize = 64 * 1024;
+const MAX_TEXT: usize = 1024 * 1024;
+const MAX_FROM: usize = 4096;
+pub(super) struct Parsed {
+    pub subject: String,
+    /// Display metadata from the top-level From header, not a delivery address.
+    pub sender: Option<String>,
+    pub text: Option<String>,
+    /// Decoded source data, not plain display text. Interpreted only by the reader.
+    pub html: Option<String>,
+}
+
+enum Body {
+    Plain(String),
+    Html(String),
+}
+
+#[derive(Default)]
+struct Fields {
+    subject: Option<String>,
+    sender: Option<String>,
+    media: Option<String>,
+    disposition: Option<String>,
+    encoding: Option<String>,
+}
+fn invalid_display_char(c: char) -> bool {
+    (c.is_control() && c != '\t') || matches!(c, '\u{2028}' | '\u{2029}')
+}
+
+// Ambiguous or unrepresentable sender metadata must not discard the body.
+fn append_from(field: &mut Option<String>, line: &[u8]) {
+    let Some(value) = field else { return };
+    let Ok(part) = std::str::from_utf8(line) else {
+        *field = None;
+        return;
+    };
+    let part = part.trim_matches([' ', '\t']);
+    if part.is_empty() {
+        return;
+    }
+    if value.len() + usize::from(!value.is_empty()) + part.len() > MAX_FROM
+        || part.chars().any(invalid_display_char)
+    {
+        *field = None;
+        return;
+    }
+    if !value.is_empty() {
+        value.push(' ');
+    }
+    value.push_str(part);
+}
+
+fn headers(raw: &[u8]) -> Option<(Fields, &[u8])> {
+    let mut f = Fields::default();
+    let mut value: Option<&mut String> = None;
+    let (mut seen_from, mut continuing_from) = (false, false);
+    let mut rest = raw;
+    loop {
+        let budget = MAX_HEADERS.checked_sub(raw.len() - rest.len())?;
+        let end = rest.iter().take(budget).position(|&b| b == b'\n')?;
+        let line = rest[..end].strip_suffix(b"\r").unwrap_or(&rest[..end]);
+        rest = &rest[end + 1..];
+        if line.is_empty() {
+            return Some((f, rest));
+        }
+        if matches!(line.first(), Some(b' ' | b'\t')) {
+            if continuing_from {
+                append_from(&mut f.sender, line);
+            } else if let Some(field) = value.as_deref_mut() {
+                field.push(' ');
+                field.push_str(std::str::from_utf8(line).ok()?.trim());
+            }
+            continue;
+        }
+        let colon = line.iter().position(|&v| v == b':')?;
+        let name = &line[..colon];
+        value = None;
+        continuing_from = name.eq_ignore_ascii_case(b"From");
+        if continuing_from {
+            f.sender = (!seen_from).then(String::new);
+            seen_from = true;
+            append_from(&mut f.sender, &line[colon + 1..]);
+            continue;
+        }
+        let field = if name.eq_ignore_ascii_case(b"Subject") {
+            &mut f.subject
+        } else if name.eq_ignore_ascii_case(b"Content-Type") {
+            &mut f.media
+        } else if name.eq_ignore_ascii_case(b"Content-Disposition") {
+            &mut f.disposition
+        } else if name.eq_ignore_ascii_case(b"Content-Transfer-Encoding") {
+            &mut f.encoding
+        } else {
+            continue;
+        };
+        if field.is_some() {
+            return None;
+        }
+        value = Some(
+            field.insert(
+                std::str::from_utf8(&line[colon + 1..])
+                    .ok()?
+                    .trim()
+                    .to_owned(),
+            ),
+        );
+    }
+}
+
+fn charset(data: &[u8], label: &str) -> Option<String> {
+    let s = match label.to_ascii_lowercase().as_str() {
+        "" | "utf-8" | "utf8" => std::str::from_utf8(data).ok()?.to_owned(),
+        "us-ascii" | "ascii" if data.is_ascii() => std::str::from_utf8(data).ok()?.to_owned(),
+        "iso-8859-1" | "latin1" => data.iter().map(|&v| char::from(v)).collect(),
+        _ => return None,
+    };
+    (!s.chars()
+        .any(|c| c.is_control() && !matches!(c, '\r' | '\n' | '\t')))
+    .then_some(s)
+}
+fn base64(data: &[u8]) -> Option<Vec<u8>> {
+    let mut output = Vec::with_capacity(data.len() / 4 * 3);
+    let mut quartet = [0u8; 4];
+    let mut count = 0;
+    let mut ended = false;
+    for &byte in data {
+        if matches!(byte, b' ' | b'\r' | b'\n' | b'\t') {
+            continue;
+        }
+        if ended {
+            return None;
+        }
+        quartet[count] = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' => 64,
+            _ => return None,
+        };
+        count += 1;
+        if count == 4 {
+            let [a, b, c, d] = quartet;
+            if a == 64 || b == 64 || (c == 64 && d != 64) {
+                return None;
+            }
+            output.push(a << 2 | b >> 4);
+            if c != 64 {
+                output.push(b << 4 | c >> 2);
+            }
+            if d != 64 {
+                output.push(c << 6 | d);
+            }
+            ended = d == 64;
+            count = 0;
+        }
+    }
+    (count == 0).then_some(output)
+}
+
+fn quoted(bytes: &[u8], word: bool) -> Option<Vec<u8>> {
+    let mut source = bytes.iter().copied();
+    let mut output = Vec::with_capacity(bytes.len());
+    while let Some(byte) = source.next() {
+        match byte {
+            b'=' => match source.next()? {
+                b'\n' if !word => (),
+                b'\r' if !word => {
+                    if source.next()? != b'\n' {
+                        return None;
+                    }
+                }
+                high => {
+                    let hex = |b: u8| char::from(b).to_digit(16).map(|value| value as u8);
+                    output.push(hex(high)? << 4 | hex(source.next()?)?);
+                }
+            },
+            b'_' if word => output.push(b' '),
+            other => output.push(other),
+        }
+    }
+    Some(output)
+}
+
+fn encoded_word(token: &str) -> Option<String> {
+    let mut fields = token.strip_prefix("=?")?.strip_suffix("?=")?.splitn(3, '?');
+    let (label, encoding, raw) = (fields.next()?, fields.next()?, fields.next()?.as_bytes());
+    let bytes = if encoding.eq_ignore_ascii_case("b") {
+        base64(raw)?
+    } else if encoding.eq_ignore_ascii_case("q") {
+        quoted(raw, true)?
+    } else {
+        return None;
+    };
+    charset(&bytes, label)
+}
+
+fn decode_words(mut remaining: &str) -> String {
+    let mut output = String::new();
+    let mut previous_encoded = false;
+    while !remaining.is_empty() && output.len() <= MAX_FROM {
+        let words = remaining.trim_start_matches([' ', '\t']);
+        let whitespace = &remaining[..remaining.len() - words.len()];
+        let end = words.find([' ', '\t']).unwrap_or(words.len());
+        if let Some(decoded) = encoded_word(&words[..end]) {
+            if !previous_encoded {
+                output.push_str(whitespace);
+            }
+            output.push_str(&decoded);
+            previous_encoded = true;
+        } else {
+            output.push_str(whitespace);
+            output.push_str(&words[..end]);
+            previous_encoded = false;
+        }
+        remaining = &words[end..];
+    }
+    output
+}
+
+fn sender(raw: String) -> Option<String> {
+    if raw.is_empty() {
+        return None;
+    }
+    let mut decoded = if raw.contains("=?") {
+        decode_words(&raw)
+    } else {
+        raw
+    };
+    if decoded.is_empty() || decoded.len() > MAX_FROM || decoded.chars().any(invalid_display_char) {
+        return None;
+    }
+    if decoded.contains('\t') {
+        decoded = decoded.replace('\t', " ");
+    }
+    Some(decoded)
+}
+
+fn body(fields: &Fields, data: &[u8]) -> Option<Body> {
+    if data.len() > MAX_TEXT * 2 {
+        return None;
+    }
+    let mut media = fields.media.as_deref().unwrap_or("text/plain").split(';');
+    let kind = media.next()?.trim();
+    let wrap = if kind.eq_ignore_ascii_case("text/plain") {
+        Body::Plain
+    } else if kind.eq_ignore_ascii_case("text/html") {
+        Body::Html
+    } else {
+        return None;
+    };
+    let mut label = None;
+    for parameter in media {
+        let (name, value) = parameter.trim().split_once('=')?;
+        let name = name.trim().to_ascii_lowercase();
+        if name == "name" || name.starts_with("name*") {
+            return None;
+        }
+        if name == "charset" {
+            if label.is_some() {
+                return None;
+            }
+            label = Some(value.trim().trim_matches('"'));
+        }
+    }
+    if fields
+        .disposition
+        .as_deref()
+        .is_some_and(|value| !value.trim().eq_ignore_ascii_case("inline"))
+    {
+        return None;
+    }
+    let decoded;
+    let data = match fields
+        .encoding
+        .as_deref()
+        .unwrap_or("7bit")
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "7bit" | "8bit" | "binary" => data,
+        "base64" => {
+            decoded = base64(data)?;
+            &decoded
+        }
+        "quoted-printable" => {
+            decoded = quoted(data, false)?;
+            &decoded
+        }
+        _ => return None,
+    };
+    if data.len() > MAX_TEXT {
+        return None;
+    }
+    let text = charset(data, label.unwrap_or(""))?;
+    if text.len() > MAX_TEXT || text.trim_start().starts_with("-----BEGIN PGP MESSAGE-----") {
+        return None;
+    }
+    Some(wrap(text))
+}
+
+pub(super) fn parse(raw: &[u8]) -> Parsed {
+    let mut parsed = Parsed {
+        subject: String::new(),
+        sender: None,
+        text: None,
+        html: None,
+    };
+    if let Some((mut fields, data)) = headers(raw) {
+        parsed.subject = decode_words(fields.subject.as_deref().unwrap_or(""))
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(1024)
+            .collect();
+        parsed.sender = fields.sender.take().and_then(sender);
+        match body(&fields, data) {
+            Some(Body::Plain(s)) => parsed.text = Some(s),
+            Some(Body::Html(s)) => parsed.html = Some(s),
+            None => (),
+        }
+    }
+    parsed
+}
+
+#[cfg(test)]
+#[path = "message_tests.rs"]
+mod tests;

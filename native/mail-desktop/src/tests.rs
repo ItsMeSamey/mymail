@@ -1,0 +1,278 @@
+use super::App;
+use std::{
+    ffi::{c_char, c_int, c_void, CString},
+    fs,
+    path::PathBuf,
+    ptr,
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+pub(crate) struct Fixture(PathBuf);
+
+impl Fixture {
+    pub(crate) fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        loop {
+            let name = format!("email-state-test-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+            let dir = std::env::temp_dir().join(name);
+            match fs::create_dir(&dir) {
+                Ok(()) => return Self(dir),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("create temporary mail fixture: {e}"),
+            }
+        }
+    }
+
+    pub(crate) fn path(&self) -> PathBuf { self.0.join("mail.db") }
+
+    pub(crate) fn populate(&self) {
+        self.exec(c"CREATE TABLE folders(id INTEGER PRIMARY KEY,name,server_id,visible,type);
+            CREATE TABLE messages(id INTEGER PRIMARY KEY,folder_id,subject,deleted,empty,date,message_part_id,encryption_type);
+            CREATE TABLE message_parts(id INTEGER PRIMARY KEY,root,parent,mime_type,display_name,encoding,charset,data_location,data,seq,header TEXT,content_id TEXT);
+            INSERT INTO folders VALUES(1,'Inbox','INBOX',1,'inbox'),(2,'Archive','Archive',1,'regular');
+            INSERT INTO messages VALUES(10,1,'Fixture subject',0,0,1700000000,20,NULL),
+                (11,1,'Deleted fixture',1,0,1700000001,NULL,NULL);
+            INSERT INTO message_parts VALUES(20,20,-1,'text/plain',NULL,'8bit','utf-8',1,CAST('Fixture body.' AS BLOB),0,NULL,NULL);");
+    }
+
+    pub(crate) fn exec(&self, sql: &std::ffi::CStr) {
+        #[cfg_attr(target_os = "windows", link(name = "winsqlite3", kind = "raw-dylib"))]
+        unsafe extern "C" {
+            fn sqlite3_open(name: *const c_char, db: *mut *mut c_void) -> c_int;
+            fn sqlite3_exec(db: *mut c_void, sql: *const c_char,
+                callback: Option<unsafe extern "C" fn(*mut c_void, c_int, *mut *mut c_char, *mut *mut c_char) -> c_int>,
+                arg: *mut c_void, err: *mut *mut c_char) -> c_int;
+            fn sqlite3_close(db: *mut c_void) -> c_int;
+        }
+        let path = CString::new(self.path().to_str().unwrap()).unwrap();
+        let mut db = ptr::null_mut();
+        // SQLite borrows these NUL-terminated buffers for the synchronous call only.
+        unsafe {
+            assert_eq!(sqlite3_open(path.as_ptr(), &mut db), 0);
+            let result = sqlite3_exec(db, sql.as_ptr(), None, ptr::null_mut(), ptr::null_mut());
+            assert_eq!(sqlite3_close(db), 0);
+            assert_eq!(result, 0);
+        }
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
+}
+
+#[test]
+fn missing_profile_reports_status_without_creating_a_database() {
+    let fixture = Fixture::new();
+    let app = App::open(&fixture.path());
+    assert!(app.folders.is_empty() && app.messages.is_empty());
+    assert!(!app.status.is_empty());
+    assert!(!fixture.path().exists());
+}
+
+#[test]
+fn malformed_profile_reports_status_and_preserves_bytes() {
+    let fixture = Fixture::new();
+    fs::write(fixture.path(), b"invalid mail database").unwrap();
+    let app = App::open(&fixture.path());
+    assert!(app.folders.is_empty() && app.messages.is_empty());
+    assert!(!app.status.is_empty());
+    assert_eq!(fs::read(fixture.path()).unwrap(), b"invalid mail database");
+}
+
+#[test]
+fn switching_folders_clears_an_open_reader() {
+    let fixture = Fixture::new();
+    fixture.populate();
+    let mut app = App::open(&fixture.path());
+    assert_eq!(app.folders, vec![(1,"Inbox".to_owned()), (2,"Archive".to_owned())]);
+    app.select_folder(1);
+    assert_eq!(app.messages.len(),1);
+    assert_eq!((app.messages[0].0,app.messages[0].1.as_str()), (10,"Fixture subject"));
+    app.select_message(10);
+    assert!(app.body_text().contains("Fixture body."));
+    app.select_folder(2);
+    assert!(app.messages.is_empty());
+    assert!(!app.body_text().contains("Fixture body."));
+}
+
+
+#[test]
+fn multipart_mixed_reads_html_alternative_and_not_enclosed_files() {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"UPDATE messages SET message_part_id=100 WHERE id=10;
+        INSERT INTO message_parts VALUES
+        (100,100,-1,'multipart/mixed',NULL,NULL,NULL,0,NULL,0,NULL,NULL),
+        (101,100,100,'multipart/alternative',NULL,NULL,NULL,0,NULL,1,NULL,NULL),
+        (102,100,101,'text/plain',NULL,'8bit',NULL,1,CAST('Chosen plain body.' AS BLOB),2,CAST('Content-Type: text/plain;
+            charset=\"UTF-8\"' AS BLOB),NULL),
+        (103,100,101,'text/html',NULL,'8bit',NULL,1,CAST('<p>other format</p>' AS BLOB),3,NULL,NULL),
+        (104,100,100,'text/plain',NULL,'8bit',NULL,1,CAST('file payload' AS BLOB),4,NULL,NULL);");
+    let s = super::store::Store::open(&f.path()).unwrap();
+    assert_eq!(s.reader_text(1,10).unwrap(),"other format");
+    // Multipart attachments don't always have display_name populated.
+    f.exec(c"UPDATE message_parts SET header=CAST('Content-Disposition:
+        attachment' AS BLOB) WHERE id=101;");
+    assert!(s.reader_text(1,10).is_err());
+}
+
+#[test]
+fn stored_charset_is_respected_and_unnamed_attachments_are_not_opened_as_mail() {
+    let f = Fixture::new();
+    f.populate();
+    let s = super::store::Store::open(&f.path()).unwrap();
+    f.exec(c"UPDATE message_parts SET charset=NULL,data=x'61006200',
+        header=CAST('cOnTeNt-tYpE: text/plain;
+            charset=UTF-16LE' AS BLOB);");
+    assert_eq!(s.reader_text(1,10).unwrap(),"ab");
+    f.exec(c"UPDATE message_parts SET data=CAST('file payload' AS BLOB),
+        header=CAST('Content-Disposition: attachment' AS BLOB);");
+    assert!(s.reader_text(1,10).is_err());
+    f.exec(c"UPDATE message_parts SET header=NULL,data=x'EFBBBF41';");
+    assert_eq!(s.reader_text(1,10).unwrap(),"A");
+}
+
+#[test]
+fn stale_folder_move_delete_and_damaged_root_never_show_previous_text() {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"UPDATE messages SET id=4294967308, subject='O''Brien — ✓' WHERE id=10;");
+    let s = super::store::Store::open(&f.path()).unwrap();
+    const ID:i64 = 4_294_967_308;
+    assert_eq!(s.messages(1).unwrap(),[(ID, "O'Brien — ✓".into())]);
+    f.exec(c"UPDATE messages SET folder_id=2 WHERE id=4294967308;");
+    assert!(s.reader_text(1,ID).is_err());
+    assert_eq!(s.reader_text(2,ID).unwrap(), "Fixture body.");
+    f.exec(c"UPDATE messages SET deleted=1;");
+    assert!(s.reader_text(2,ID).is_err());
+    f.exec(c"UPDATE messages SET deleted=0; UPDATE message_parts SET root=999;");
+    assert!(s.reader_text(2,ID).is_err());
+    f.exec(c"UPDATE folders SET visible=0 WHERE id=2;");
+    assert!(s.messages(2).unwrap().is_empty());
+}
+
+#[test]
+fn html_renders_as_document_while_large_encrypted_and_noncached_bodies_fall_back() {
+    let f = Fixture::new();
+    f.populate();
+    let s = super::store::Store::open(&f.path()).unwrap();
+    f.exec(c"UPDATE message_parts SET mime_type='text/html',data=CAST('<p>Do not show markup.</p>' AS BLOB);");
+    assert_eq!(s.reader_text(1,10).unwrap(),"Do not show markup.");
+    f.exec(c"UPDATE message_parts SET mime_type='text/plain',data=zeroblob(1048577);");
+    assert!(s.reader_text(1,10).is_err());
+    f.exec(c"UPDATE message_parts SET data=CAST('text' AS BLOB),data_location=2;");
+    assert!(s.reader_text(1,10).is_err());
+    f.exec(c"UPDATE message_parts SET data_location=1; UPDATE messages SET encryption_type='pgp';");
+    assert!(s.reader_text(1,10).is_err());
+}
+
+#[test]
+fn unreadable_row_label_does_not_hide_a_folder_or_other_messages() {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"UPDATE folders SET name=' ',server_id='' WHERE id=2;
+        INSERT INTO folders VALUES(3,'Hidden','Hidden',0,'regular');
+        INSERT INTO messages VALUES(21,1,CAST(x'CEA9FF' AS TEXT),0,0,1700000003,NULL,NULL),
+            (22,1,'  ',0,0,1700000002,NULL,NULL),
+            (23,1,'Folded' || char(13,10,9) || 'subject',0,0,1700000004,NULL,NULL);");
+    let s = super::store::Store::open(&f.path()).unwrap();
+    assert_eq!(s.folders().unwrap(),[(1,"Inbox".into()),(2,"Unnamed folder".into())]);
+    assert_eq!(s.messages(1).unwrap(),[(23,"Folded subject".into()),(21,"Ω�".into()),
+        (22,"(No subject)".into()),(10,"Fixture subject".into())]);
+}
+
+#[test]
+fn role_beats_english_folder_label_and_unicode_titles_stay_on_one_line() {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"UPDATE folders SET name='Posteingang' WHERE id=1;
+        UPDATE folders SET name='Inbox',server_id='Other' WHERE id=2;
+        INSERT INTO folders VALUES (3,char(9,160),'Actual name',1,'regular'),
+            (4,'One' || char(8232) || 'line','Line',1,'regular');");
+    let app = App::open(&f.path());
+    assert_eq!(app.folder_id,Some(1));
+    assert!(app.folders.contains(&(3,"Actual name".into())));
+    assert!(app.folders.contains(&(4,"One line".into())));
+}
+
+#[test]
+fn pages_tie_break_and_reach_null_dates_after_cursor_message_moves_or_disappears() {
+    use super::store::PageRequest::*;
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"DELETE FROM messages;
+        WITH RECURSIVE x(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM x WHERE n<1002)
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date)
+        SELECT n,1,'Mail',0,0,CASE WHEN n<=2 THEN NULL ELSE 99 END FROM x;");
+    let store = super::store::Store::open(&f.path()).unwrap();
+    let first = store.message_page(1,Newest).unwrap();
+    assert_eq!((first.rows.len(),first.rows[0].0,first.rows[499].0),(500,1002,503));
+    assert!(first.newer.is_none());
+    f.exec(c"UPDATE messages SET folder_id=2 WHERE id=503; UPDATE messages SET deleted=1 WHERE id=500;");
+    let middle = store.message_page(1,Older(first.older.unwrap())).unwrap();
+    assert_eq!((middle.rows.len(),middle.rows[0].0,middle.rows[499].0),(500,502,2));
+    assert!(middle.rows.iter().all(|r| r.0!=500));
+    let end = store.message_page(1,Older(middle.older.unwrap())).unwrap();
+    assert_eq!(end.rows.len(),1);
+    assert_eq!((end.rows[0].0,end.rows[0].1.as_str()),(1,"Mail"));
+    assert!(end.older.is_none());
+    let prior = store.message_page(1,Newer(end.newer.unwrap())).unwrap();
+    assert_eq!(prior.rows,middle.rows);
+    let newest = store.message_page(1,Newer(prior.newer.unwrap())).unwrap();
+    assert_eq!((newest.rows.len(),newest.rows[0].0,newest.rows.last().unwrap().0),(499,1002,504));
+    assert!(newest.newer.is_none());
+}
+
+#[test]
+fn folder_cap_is_reported_only_when_an_extra_visible_row_exists() {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"WITH RECURSIVE x(n) AS (VALUES(3) UNION ALL SELECT n+1 FROM x WHERE n<2049)
+        INSERT INTO folders SELECT n,'Folder',NULL,CASE WHEN n=2049 THEN 0 ELSE 1 END,'regular' FROM x;");
+    let store = super::store::Store::open(&f.path()).unwrap();
+    assert!(!store.folder_list().unwrap().1);
+    f.exec(c"UPDATE folders SET visible=1 WHERE id=2049;");
+    let (folders,more)=store.folder_list().unwrap();
+    assert!(more);
+    assert_eq!(folders.len(),2048);
+}
+
+#[test]
+fn feed_only_reports_metadata_actually_recorded_by_each_store() {
+    let f = Fixture::new();
+    f.populate();
+    let basic=super::store::Store::open(&f.path()).unwrap();
+    let page=basic.message_page(1,super::store::PageRequest::Newest).unwrap();
+    let meta=&page.rows[0].2;
+    assert!(meta.sender.is_empty() && meta.preview.is_empty());
+    assert_eq!((meta.read,meta.starred,meta.timestamp_ms),(None,None,Some(1700000000)));
+    drop(basic);
+    f.exec(c"ALTER TABLE messages ADD COLUMN sender_list TEXT;
+        ALTER TABLE messages ADD COLUMN preview TEXT; ALTER TABLE messages ADD COLUMN preview_type TEXT;
+        ALTER TABLE messages ADD COLUMN read INTEGER; ALTER TABLE messages ADD COLUMN flagged INTEGER;
+        UPDATE messages SET date=1700000000123,sender_list='sender@example.invalid;' || char(1) || 'Sender Name',
+          preview='Stored preview',preview_type='text',read=0,flagged=1 WHERE id=10;");
+    let s=super::store::Store::open(&f.path()).unwrap();
+    let page=s.message_page(1,super::store::PageRequest::Newest).unwrap();
+    let r=&page.rows[0].2;
+    assert_eq!((&*r.sender,&*r.address,&*r.preview),("Sender Name","sender@example.invalid","Stored preview"));
+    assert_eq!((r.timestamp_ms,r.read,r.starred),(Some(1700000000123),Some(false),Some(true)));
+    f.exec(c"UPDATE messages SET preview_type='encrypted',date=NULL,read=NULL;");
+    let page=s.message_page(1,super::store::PageRequest::Newest).unwrap();
+    assert!(page.rows[0].2.preview.is_empty());
+    assert_eq!((page.rows[0].2.timestamp_ms,page.rows[0].2.read),(None,None));
+}
+
+#[test]
+fn unicode_sqlite_text_converts_to_utf8_without_transcoding_raw_mime_bytes() {
+    let f = Fixture::new();
+    f.exec(c"PRAGMA encoding='UTF-16le'; CREATE TABLE encoding_marker(n);");
+    f.populate();
+    f.exec(c"UPDATE folders SET name='郵件' WHERE id=1;
+        UPDATE messages SET subject='新しい便り' WHERE id=10;
+        UPDATE message_parts SET data=x'E4BDA0E5A5BD',charset='UTF-8' WHERE id=20;");
+    let s = super::store::Store::open(&f.path()).unwrap();
+    assert_eq!(s.folders().unwrap()[0].1,"郵件");
+    assert_eq!(s.messages(1).unwrap()[0].1,"新しい便り");
+    assert_eq!(s.reader_text(1,10).unwrap(),"你好");
+}

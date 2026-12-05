@@ -1,0 +1,257 @@
+//! Decode a stored MIME body before passing its text to the reader.
+//! The caller bounds the selected part; no file or network access happens here.
+use encoding_rs::{Encoding, UTF_8, WINDOWS_1252};
+use std::borrow::Cow;
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum DecodeError {
+    TransferEncoding,
+    InvalidBase64,
+    Charset,
+}
+
+impl std::fmt::Display for DecodeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::TransferEncoding => "Unsupported message transfer encoding.",
+            Self::InvalidBase64 => "Incomplete or invalid Base64 message body.",
+            Self::Charset => "Unsupported message character encoding.",
+        })
+    }
+}
+
+pub fn decode(encoding: &str, charset: &str, bytes: &[u8]) -> Result<String, DecodeError> {
+    decode_input(encoding, charset, Cow::Borrowed(bytes))
+}
+
+pub fn decode_owned(encoding: &str, charset: &str, bytes: Vec<u8>) -> Result<String, DecodeError> {
+    decode_input(encoding, charset, Cow::Owned(bytes))
+}
+
+fn decode_input(
+    encoding: &str,
+    charset: &str,
+    bytes: Cow<'_, [u8]>,
+) -> Result<String, DecodeError> {
+    let body = transfer(encoding, bytes)?;
+    if let Some((enc, n)) = Encoding::for_bom(&body) {
+        return Ok(enc.decode_without_bom_handling(&body[n..]).0.into_owned());
+    }
+    let label = charset.trim().trim_matches('"');
+    let assume = label.is_empty() || label == "0" || label.eq_ignore_ascii_case("us-ascii")
+        || label.eq_ignore_ascii_case("ascii");
+    let enc = if assume {
+        None
+    } else if label.eq_ignore_ascii_case("cp932") {
+        Some(encoding_rs::SHIFT_JIS)
+    } else {
+        Encoding::for_label_no_replacement(label.as_bytes())
+    };
+    if let Some(enc) = enc.filter(|&e| e != UTF_8) {
+        return Ok(enc.decode_without_bom_handling(&body).0.into_owned());
+    }
+    // UTF-8 or unlabeled UTF-8: reuse the transfer buffer, if there is one.
+    // Unknown MIME labels are recoverable when the bytes are already valid UTF-8.
+    let bad_utf8 = match body {
+        Cow::Borrowed(b) => match std::str::from_utf8(b) {
+            Ok(text) => return Ok(text.to_owned()),
+            Err(_) => Cow::Borrowed(b),
+        },
+        Cow::Owned(b) => match String::from_utf8(b) {
+            Ok(text) => return Ok(text),
+            Err(e) => Cow::Owned(e.into_bytes()),
+        },
+    };
+    let fallback = if assume { WINDOWS_1252 } else { enc.ok_or(DecodeError::Charset)? };
+    Ok(fallback.decode_without_bom_handling(&bad_utf8).0.into_owned())
+}
+
+fn transfer<'a>(encoding: &str, bytes: Cow<'a, [u8]>) -> Result<Cow<'a, [u8]>, DecodeError> {
+    let encoding = encoding.trim();
+    Ok(if encoding.is_empty()
+        || ["7bit", "8bit", "binary"].iter().any(|s| encoding.eq_ignore_ascii_case(s))
+    {
+        bytes
+    } else if encoding.eq_ignore_ascii_case("quoted-printable") {
+        match quoted_printable(&bytes) {
+            Cow::Borrowed(_) => bytes,
+            Cow::Owned(decoded) => Cow::Owned(decoded),
+        }
+    } else if encoding.eq_ignore_ascii_case("base64") {
+        Cow::Owned(base64(&bytes)?)
+    } else {
+        return Err(DecodeError::TransferEncoding);
+    })
+}
+
+fn hex(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'A'..=b'F' | b'a'..=b'f' => Some((byte | 32) - b'a' + 10),
+        _ => None,
+    }
+}
+
+fn quoted_printable(bytes: &[u8]) -> Cow<'_, [u8]> {
+    // Decode physical lines before joining soft breaks. Literal spaces and tabs
+    // at the edge of a transport line are padding; escaped ones are message data.
+    let mut out = None;
+    let mut offset = 0;
+    for line in bytes.split_inclusive(|&b| b == b'\n') {
+        let before_lf = line.strip_suffix(b"\n");
+        let raw = match before_lf {
+            Some(l) => l.strip_suffix(b"\r").unwrap_or(l),
+            None => line,
+        };
+        let end = raw.iter().rposition(|b| !matches!(b, b' ' | b'\t'))
+            .map_or(0, |i| i + 1);
+        let mut text = &raw[..end];
+        let first_escape = text.iter().position(|&b| b == b'=');
+        if end == raw.len() && first_escape.is_none() {
+            if let Some(buffer) = out.as_mut() {
+                Vec::extend_from_slice(buffer, line);
+            }
+        } else {
+            let buffer = out.get_or_insert_with(|| {
+                let mut vec = Vec::with_capacity(bytes.len());
+                vec.extend_from_slice(&bytes[..offset]);
+                vec
+            });
+            let soft = before_lf.is_some() && text.last() == Some(&b'=');
+            if soft {
+                text = &text[..text.len() - 1];
+            }
+            let n = first_escape.unwrap_or(text.len()).min(text.len());
+            buffer.extend_from_slice(&text[..n]);
+            let mut tail = &text[n..];
+            while let Some((&b, next)) = tail.split_first() {
+                if let (b'=', [a, b, rest @ ..]) = (b, next) {
+                    if let (Some(a), Some(b)) = (hex(*a), hex(*b)) {
+                        buffer.push(a << 4 | b);
+                        tail = rest;
+                        continue;
+                    }
+                }
+                buffer.push(b);
+                tail = next;
+            }
+            if !soft {
+                buffer.extend_from_slice(&line[raw.len()..]);
+            }
+        }
+        offset += line.len();
+    }
+    match out {
+        Some(bytes) => Cow::Owned(bytes),
+        None => Cow::Borrowed(bytes),
+    }
+}
+
+fn base64(bytes: &[u8]) -> Result<Vec<u8>, DecodeError> {
+    let mut out = Vec::with_capacity(bytes.len() / 4 * 3 + 2);
+    let (mut bits, mut count, mut pads) = (0u16, 0u8, 0u8);
+    for &b in bytes {
+        let value = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b' ' | b'\t' | b'\r' | b'\n' => continue,
+            b'=' if pads < 2 => { pads += 1; continue; }
+            _ => return Err(DecodeError::InvalidBase64),
+        };
+        if pads != 0 { return Err(DecodeError::InvalidBase64); }
+        bits = (bits << 6) | u16::from(value);
+        count += 6;
+        if count >= 8 {
+            count -= 8;
+            out.push((bits >> count) as u8);
+        }
+    }
+    // Missing padding is common. If present it must finish exactly the last group.
+    if count == 6 || (pads != 0 && pads * 2 != count) {
+        return Err(DecodeError::InvalidBase64);
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn normal_identity_encodings_pass_text_unchanged() {
+        for tag in ["", "7BIT", " 8bit ", "BiNaRy"] {
+            assert_eq!(decode(tag, "UTF-8", "Grüße\r\n".as_bytes()).unwrap(), "Grüße\r\n");
+        }
+        assert_eq!(decode("x-uuencode", "", b""), Err(DecodeError::TransferEncoding));
+    }
+    #[test]
+    fn owned_utf8_keeps_the_storage_allocation() {
+        for (tag, charset, body) in [
+            ("8bit", "UTF-8", "Grüße"),
+            ("7bit", "us-ascii", "plain text"),
+            ("binary", "", "¡Hola!"),
+            ("quoted-printable", "", "ordinary unescaped bytes"),
+        ] {
+            let bytes = body.as_bytes().to_vec();
+            let storage = bytes.as_ptr();
+            let decoded = decode_owned(tag, charset, bytes).unwrap();
+            assert_eq!(decoded, body);
+            assert_eq!(decoded.as_ptr(), storage);
+        }
+    }
+    #[test]
+    fn owned_input_obeys_bom_stateful_and_invalid_encoding_rules() {
+        // ISO-2022-JP can be valid as bytewise UTF-8 while containing non-ASCII text.
+        for (encoding, charset, input, expected) in [
+            ("7bit", "ISO-2022-JP", b"\x1b$B$\x22\x1b(B".as_slice(), "あ"),
+            ("binary", "windows-1252", b"\xff\xfeh\0", "h"),
+            ("binary", "UTF-8", b"\xef\xbb\xbfa", "a"),
+            ("8bit", "UTF-8", b"a\xffb", "a�b"),
+            ("8bit", "", b"a\x80b", "a€b"),
+            ("base64", "Shift_JIS", b"gqA=", "あ"),
+            ("quoted-printable", "", b"=C3=A9", "é"),
+        ] {
+            assert_eq!(decode_owned(encoding, charset, input.to_vec()).unwrap(), expected);
+        }
+        assert_eq!(decode_owned("binary", "bad-charset", vec![255]), Err(DecodeError::Charset));
+    }
+    #[test]
+    fn qp_body_handles_wrapping_and_keeps_underscores() {
+        assert_eq!(decode("Quoted-Printable", "iso-8859-1",
+            b"<p>caf=E9=_x=\r\n_y=3d=\n_z\r\nend==ZZ").unwrap(), "<p>café=_x_y=_z\r\nend==ZZ");
+        assert!(matches!(quoted_printable(b"plain_body"), Cow::Borrowed(_)));
+    }
+    #[test]
+    fn qp_ignores_only_transport_padding() {
+        let input = b"a \t\r\nb=20=09= \t\r\nc\nend\t";
+        assert_eq!(decode("quoted-printable", "", input).unwrap(), "a\r\nb \tc\nend");
+    }
+    #[test]
+    fn base64_handles_mime_whitespace_and_missing_padding() {
+        for (b64, expected) in [("", ""), ("YQ==", "a"), ("YQ", "a"), ("YmM=", "bc"),
+                              ("Y\tmM", "bc"), ("TWFu\r\nIE1hbg==", "Man Man")] {
+            assert_eq!(decode("base64", "", b64.as_bytes()).unwrap(), expected);
+        }
+        for bad in ["=", "A", "AB=", "AAA==", "YQ==YQ==", "AAAA=", "AAAA!", "===="] {
+            assert_eq!(decode("base64", "", bad.as_bytes()), Err(DecodeError::InvalidBase64));
+        }
+    }
+    #[test]
+    fn charset_decoding_works_after_transfer_decoding() {
+        assert_eq!(decode("base64", "Shift_JIS", b"gqA=").unwrap(), "あ");
+        assert_eq!(decode("base64", "cp932", b"gqA=").unwrap(), "あ");
+        assert_eq!(decode("8bit", "", "¡Hola!".as_bytes()).unwrap(), "¡Hola!");
+        assert_eq!(decode("8bit", "us-ascii", b"\x93hello\x94").unwrap(), "“hello”");
+        assert_eq!(decode("8bit", "X-no-such-encoding", b"hello").unwrap(), "hello");
+        assert_eq!(decode("8bit", "X-no-such-encoding", b"\xff"), Err(DecodeError::Charset));
+        assert_eq!(decode("8bit", "UTF-8", b"a\xffb").unwrap(), "a�b");
+    }
+    #[test]
+    fn unicode_bom_wins_over_wrong_or_missing_label() {
+        assert_eq!(decode("binary","ISO-8859-1", b"\xff\xfeh\0i\0").unwrap(), "hi");
+        assert_eq!(decode("binary","", b"\xfe\xff\0A").unwrap(), "A");
+        assert_eq!(decode("8bit","windows-1252", b"\xef\xbb\xbfcaf\xc3\xa9").unwrap(), "café");
+    }
+}

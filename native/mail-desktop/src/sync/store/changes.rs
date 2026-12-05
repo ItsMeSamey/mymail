@@ -1,0 +1,148 @@
+use crate::sync::{
+    maildir::Entry,
+    sqlite::{Db, Stmt},
+    Outcome,
+};
+use std::cmp::Ordering;
+
+enum Change<'a> {
+    Add(&'a Entry),
+    Replace(i64, &'a Entry),
+    Flags(i64, u8),
+    Remove(i64),
+}
+
+// Finish the read cursor before changing the table it is scanning.
+// Only the delta is retained; a no-op pass never reads a body or copies one.
+fn differences<'a>(db: &Db, entries: &'a [Entry]) -> Result<Vec<Change<'a>>, String> {
+    let rows = db.prepare(
+        c"SELECT source_key,id,flags,modified,nanos,bytes
+        FROM maildir_messages ORDER BY source_key",
+    )?;
+    let mut input = entries.iter().peekable();
+    let mut changes = Vec::new();
+    'rows: while rows.row()? {
+        let id = rows.integer(1);
+        while let Some(&entry) = input.peek() {
+            match rows.key_order(0, &entry.key)? {
+                Ordering::Greater => {
+                    changes.push(Change::Add(entry));
+                    input.next();
+                }
+                Ordering::Less => break,
+                Ordering::Equal => {
+                    if entry.modified != rows.integer(3)
+                        || i64::from(entry.modified_nanos) != rows.integer(4)
+                        || Some(entry.bytes) != u64::try_from(rows.integer(5)).ok()
+                    {
+                        changes.push(Change::Replace(id, entry));
+                    } else if i64::from(entry.flags) != rows.integer(2) {
+                        changes.push(Change::Flags(id, entry.flags));
+                    }
+                    input.next();
+                    continue 'rows;
+                }
+            }
+        }
+        changes.push(Change::Remove(id));
+    }
+    changes.extend(input.map(Change::Add));
+    Ok(changes)
+}
+
+fn finish(stmt: &Stmt<'_>) -> Result<(), String> {
+    if stmt.row()? {
+        return Err("Unexpected result while updating the Mail mirror.".into());
+    }
+    stmt.reset()
+}
+
+fn metadata(stmt: &Stmt<'_>, entry: &Entry) -> Result<Option<(i64, String)>, String> {
+    let size = i64::try_from(entry.bytes).map_err(|_| "Maildir message is too large.")?;
+    let message = super::parsed(entry)?;
+    stmt.bind_int(1, i64::from(entry.flags))?;
+    stmt.bind_int(2, entry.modified)?;
+    stmt.bind_int(3, i64::from(entry.modified_nanos))?;
+    stmt.bind_int(4, size)?;
+    stmt.bind_text(5, &message.subject)?;
+    match message.sender.as_deref() {
+        Some(sender) => stmt.bind_text(6, sender)?,
+        None => stmt.bind_null(6)?,
+    }
+    // Body kind is compact on disk; MIME labels are exposed by the reader view.
+    Ok(message
+        .text
+        .map(|s| (0, s))
+        .or_else(|| message.html.map(|s| (1, s))))
+}
+
+pub(super) fn synchronize(db: &Db, entries: &[Entry]) -> Result<Outcome, String> {
+    let changes = differences(db, entries)?;
+    let (mut added, mut updated, mut removed) = (0, 0, 0);
+    if !changes.is_empty() {
+        let insert = db.prepare(
+            c"INSERT INTO maildir_messages
+            (flags,modified,nanos,bytes,subject,sender,source_key) VALUES(?,?,?,?,?,?,?)",
+        )?;
+        let replace = db.prepare(
+            c"UPDATE maildir_messages SET flags=?,modified=?,nanos=?,
+            bytes=?,subject=?,sender=? WHERE id=?",
+        )?;
+        let flags = db.prepare(c"UPDATE maildir_messages SET flags=? WHERE id=?")?;
+        let delete = db.prepare(c"DELETE FROM maildir_messages WHERE id=?")?;
+        let new_body = db
+            .prepare(c"INSERT INTO maildir_bodies(id,body,html) VALUES(last_insert_rowid(),?,?)")?;
+        let put_body =
+            db.prepare(c"INSERT OR REPLACE INTO maildir_bodies(id,body,html) VALUES(?,?,?)")?;
+        let drop_body = db.prepare(c"DELETE FROM maildir_bodies WHERE id=?")?;
+        for change in changes {
+            match change {
+                Change::Add(entry) => {
+                    let body = metadata(&insert, entry)?;
+                    insert.bind_blob(7, &entry.key)?;
+                    finish(&insert)?;
+                    if let Some((html, body)) = body {
+                        // No other insert may intervene before last_insert_rowid().
+                        new_body.bind_blob(1, body.as_bytes())?;
+                        new_body.bind_int(2, html)?;
+                        finish(&new_body)?;
+                    }
+                    added += 1;
+                }
+                Change::Replace(id, entry) => {
+                    let body = metadata(&replace, entry)?;
+                    replace.bind_int(7, id)?;
+                    finish(&replace)?;
+                    if let Some((html, body)) = body {
+                        put_body.bind_int(1, id)?;
+                        put_body.bind_blob(2, body.as_bytes())?;
+                        put_body.bind_int(3, html)?;
+                        finish(&put_body)?;
+                    } else {
+                        drop_body.bind_int(1, id)?;
+                        finish(&drop_body)?;
+                    }
+                    updated += 1;
+                }
+                Change::Flags(id, value) => {
+                    flags.bind_int(1, i64::from(value))?;
+                    flags.bind_int(2, id)?;
+                    finish(&flags)?;
+                    updated += 1;
+                }
+                Change::Remove(id) => {
+                    drop_body.bind_int(1, id)?;
+                    finish(&drop_body)?;
+                    delete.bind_int(1, id)?;
+                    finish(&delete)?;
+                    removed += 1;
+                }
+            }
+        }
+    }
+    Ok(Outcome::Synced {
+        added,
+        updated,
+        removed,
+    })
+}

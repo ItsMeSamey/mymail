@@ -1,0 +1,336 @@
+//! Append-only IMAP mirror. An old UIDVALIDITY stays visible while its
+//! replacement downloads; the final page publishes the new epoch atomically.
+use super::{
+    imap::{self, Checkpoint},
+    message,
+    sqlite::Db,
+};
+use std::{
+    fs,
+    io::{self, BufReader, Read, Write},
+    path::Path,
+};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Mailbox {
+    pub host: String,
+    pub port: u16,
+    /// Non-secret account identifier, not an authentication token.
+    pub account: String,
+    /// Mailbox in the IMAP session's negotiated wire encoding.
+    pub mailbox: String,
+}
+
+impl Mailbox {
+    fn validate(&self) -> Result<(), String> {
+        let domain = !self.host.is_empty()
+            && self.host.len() <= 253
+            && self
+                .host
+                .strip_suffix('.')
+                .unwrap_or(&self.host)
+                .split('.')
+                .all(|part| {
+                    !part.is_empty()
+                        && part.len() <= 63
+                        && !part.starts_with('-')
+                        && !part.ends_with('-')
+                        && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                });
+        if self.port == 0
+            || !(domain || self.host.parse::<std::net::IpAddr>().is_ok())
+            || self.account.trim().is_empty()
+            || self.account.len() > 320
+            || self.account.chars().any(char::is_control)
+            || self.mailbox.is_empty()
+            || self.mailbox.len() > 4096
+            || !self.mailbox.bytes().all(|b| (32..127).contains(&b))
+        {
+            return Err("Invalid IMAP mailbox configuration.".into());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+pub struct PageReport {
+    /// Changes published to the active epoch, not an unpublished replacement.
+    pub added: usize,
+    pub removed: usize,
+    pub caught_up: bool,
+    pub uid_validity: u32,
+    pub through_uid: u32,
+}
+
+const APPLICATION_ID: i64 = 0x4d49_4d50;
+const _: () = assert!(
+    super::maildir::TRASHED == 8 && super::maildir::SEEN == 4 && super::maildir::FLAGGED == 32
+);
+const SCHEMA: &std::ffi::CStr = c"BEGIN IMMEDIATE;
+    PRAGMA application_id=0x4D494D50; PRAGMA user_version=1;
+    CREATE TABLE remote(id INTEGER PRIMARY KEY CHECK(id=1), host TEXT NOT NULL, port INTEGER NOT NULL,
+        account TEXT NOT NULL, mailbox TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 0,
+        epoch INTEGER NOT NULL DEFAULT 0, through_uid INTEGER NOT NULL DEFAULT 0, instance INTEGER NOT NULL DEFAULT (random()));
+    CREATE TABLE imap_messages(id INTEGER PRIMARY KEY AUTOINCREMENT, epoch INTEGER NOT NULL, uid INTEGER NOT NULL,
+        flags INTEGER NOT NULL, subject TEXT NOT NULL, sender TEXT, raw BLOB NOT NULL, complete INTEGER NOT NULL,
+        html INTEGER NOT NULL, text_start INTEGER, decoded BLOB, UNIQUE(epoch,uid));
+    CREATE INDEX imap_epoch_list ON imap_messages(epoch,id DESC);
+    CREATE VIEW folders AS SELECT id, mailbox AS name, mailbox AS server_id, 1 AS visible,
+        CASE WHEN mailbox='INBOX' COLLATE NOCASE THEN 'inbox' ELSE 'regular' END AS type FROM remote;
+    CREATE VIEW messages AS SELECT m.id,r.id AS folder_id,m.subject,(m.flags & 8) != 0 AS deleted,
+        0 AS empty,NULL AS date,m.id AS message_part_id,NULL AS encryption_type,
+        (m.flags & 4) != 0 AS read,(m.flags & 32) != 0 AS flagged,m.sender AS sender_list
+        FROM remote r JOIN imap_messages m ON m.epoch=r.active;
+    CREATE VIEW message_parts AS SELECT id,id AS root,-1 AS parent,
+        CASE html WHEN 1 THEN 'text/html' ELSE 'text/plain' END AS mime_type,
+        NULL AS content_id,NULL AS header,NULL AS display_name,'8bit' AS encoding,'utf-8' AS charset,1 AS data_location,
+        CASE WHEN text_start IS NULL THEN decoded ELSE substr(raw,text_start) END AS data,
+        0 AS seq FROM imap_messages WHERE text_start IS NOT NULL OR decoded IS NOT NULL;";
+
+fn scalar(db: &Db, sql: &std::ffi::CStr) -> Result<i64, String> {
+    let q = db.prepare(sql)?;
+    if !q.row()? {
+        return Err("Missing IMAP mirror metadata.".into());
+    }
+    Ok(q.integer(0))
+}
+
+fn owned(db: &Db) -> Result<bool, String> {
+    if scalar(db, c"PRAGMA application_id")? != APPLICATION_ID {
+        return Ok(false);
+    }
+    if scalar(db, c"PRAGMA user_version")? != 1 {
+        return Err("Unsupported desktop IMAP mirror version.".into());
+    }
+    Ok(true)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Cursor {
+    instance: i64,
+    active: u32,
+    epoch: u32,
+    through: u32,
+}
+
+fn read(db: &Db) -> Result<(Mailbox, Cursor), String> {
+    let q = db.prepare(
+        c"SELECT host,port,account,mailbox,active,epoch,through_uid,instance FROM remote WHERE id=1",
+    )?;
+    if !q.row()? {
+        return Err("Missing IMAP mailbox registration.".into());
+    }
+    let text = |col| {
+        String::from_utf8(q.bytes(col)?).map_err(|_| "Invalid registered mailbox text.".to_owned())
+    };
+    let num =
+        |col| u32::try_from(q.integer(col)).map_err(|_| "Invalid mailbox checkpoint.".to_owned());
+    let mailbox = Mailbox {
+        host: text(0)?,
+        port: u16::try_from(q.integer(1)).map_err(|_| "Invalid registered IMAP port.")?,
+        account: text(2)?,
+        mailbox: text(3)?,
+    };
+    mailbox.validate()?;
+    let cursor = Cursor {
+        instance: q.integer(7),
+        active: num(4)?,
+        epoch: num(5)?,
+        through: num(6)?,
+    };
+    if (cursor.epoch == 0) != (cursor.active == 0) || (cursor.epoch == 0 && cursor.through != 0) {
+        return Err("Invalid mailbox checkpoint.".into());
+    }
+    Ok((mailbox, cursor))
+}
+
+fn open_registered(profile: &Path) -> Result<Option<Db>, String> {
+    match fs::symlink_metadata(profile) {
+        Ok(info) if info.is_file() => (),
+        Ok(_) => return Err("The IMAP profile must be a regular file.".into()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err("Cannot inspect the selected desktop profile.".into()),
+    }
+    let db = Db::open_readonly(profile)?;
+    if !owned(&db)? {
+        return Ok(None);
+    }
+    Ok(Some(db))
+}
+
+pub fn registered(profile: &Path) -> Result<Option<Mailbox>, String> {
+    open_registered(profile)?
+        .map(|db| read(&db).map(|(mailbox, _)| mailbox))
+        .transpose()
+}
+
+/// Register only a new profile or an identical registration. Do not take
+/// ownership of a foreign database, empty file, or different account.
+pub fn register(profile: &Path, mailbox: &Mailbox) -> Result<(), String> {
+    mailbox.validate()?;
+    if profile.file_name().is_none() {
+        return Err("Choose a file for the IMAP profile.".into());
+    }
+    if let Some(dir) = profile.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(dir).map_err(|_| "Cannot create the IMAP profile directory.")?;
+    }
+    let published = Db::publish_new(profile, |db| {
+        db.exec(SCHEMA)?;
+        let q =
+            db.prepare(c"INSERT INTO remote(id,host,port,account,mailbox) VALUES(1,?,?,?,?)")?;
+        q.bind_text(1, &mailbox.host)?;
+        q.bind_int(2, mailbox.port.into())?;
+        q.bind_text(3, &mailbox.account)?;
+        q.bind_text(4, &mailbox.mailbox)?;
+        q.row()?;
+        db.exec(c"COMMIT")
+    })?;
+    if published || registered(profile)?.as_ref() == Some(mailbox) {
+        Ok(())
+    } else {
+        Err("This existing desktop profile belongs to another source.".into())
+    }
+}
+
+fn count(db: &Db, epoch: u32) -> Result<usize, String> {
+    let q = db.prepare(c"SELECT count(*) FROM imap_messages WHERE epoch=?")?;
+    q.bind_int(1, epoch.into())?;
+    if !q.row()? {
+        return Err("Missing IMAP mirror count.".into());
+    }
+    usize::try_from(q.integer(0)).map_err(|_| "Invalid IMAP mirror count.".to_owned())
+}
+fn retire(db: &Db, epoch: u32) -> Result<(), String> {
+    let q = db.prepare(c"DELETE FROM imap_messages WHERE epoch=?")?;
+    q.bind_int(1, epoch.into())?;
+    q.row()?;
+    Ok(())
+}
+
+/// Sync one range. A caller running several pages should retain one reader
+/// across calls to sync_authenticated_buffered so read-ahead isn't discarded.
+pub fn sync_authenticated(
+    profile: &Path,
+    mailbox: &Mailbox,
+    stream: impl Read + Write,
+) -> Result<PageReport, String> {
+    sync_authenticated_buffered(profile, mailbox, &mut BufReader::new(stream))
+}
+
+/// No DB transaction or write lock spans network I/O. The transport must
+/// already be authenticated as the registered mailbox owner.
+pub fn sync_authenticated_buffered<S: Read + Write>(
+    profile: &Path,
+    mailbox: &Mailbox,
+    stream: &mut BufReader<S>,
+) -> Result<PageReport, String> {
+    let db = open_registered(profile)?.ok_or("No registered desktop IMAP mirror.")?;
+    let (bound, before) = read(&db)?;
+    if &bound != mailbox {
+        return Err("The session does not match the registered IMAP mailbox.".into());
+    }
+    let checkpoint = (before.epoch != 0).then_some(Checkpoint {
+        uid_validity: before.epoch,
+        through_uid: before.through,
+    });
+    let page = imap::fetch_buffered_page(stream, &bound.mailbox, checkpoint)
+        .map_err(|e| format!("Cannot fetch IMAP mail: {e}"))?;
+    const STALE: &str = "IMAP mirror changed during the fetch. Retry from its current checkpoint.";
+    if page.caught_up
+        && before.active == page.uid_validity
+        && before.epoch == page.uid_validity
+        && before.through == page.through_uid
+        && page.messages.is_empty()
+    {
+        if read(&db)? != (bound, before) {
+            return Err(STALE.into());
+        }
+        return Ok(PageReport {
+            added: 0,
+            removed: 0,
+            uid_validity: page.uid_validity,
+            through_uid: page.through_uid,
+            caught_up: true,
+        });
+    }
+    drop(db);
+    let db = Db::open(profile)?;
+    if !owned(&db)? {
+        return Err(STALE.into());
+    }
+    db.exec(c"BEGIN IMMEDIATE")?;
+    let result = (|| {
+        if !owned(&db)? || read(&db)? != (bound, before) {
+            return Err(STALE.into());
+        }
+        let epoch = page.uid_validity;
+        if before.epoch != epoch && before.epoch != before.active {
+            if epoch == before.active {
+                return Err("The server returned to an obsolete UIDVALIDITY. The previous mailbox was preserved.".into());
+            }
+            // A third epoch supersedes an unpublished, incomplete replacement.
+            retire(&db, before.epoch)?;
+        }
+        let mut added = page.messages.len();
+        let q=db.prepare(c"INSERT INTO imap_messages(epoch,uid,flags,subject,raw,complete,text_start,decoded,html,sender) VALUES(?,?,?,?,?,?,?,?,?,?)")?;
+        for msg in page.messages {
+            let body = message::parse(&msg.body);
+            q.bind_int(1, epoch.into())?;
+            q.bind_int(2, msg.uid.into())?;
+            q.bind_int(3, msg.flags.into())?;
+            q.bind_text(4, &body.subject)?;
+            q.bind_blob(5, &msg.body)?;
+            q.bind_int(6, msg.body_complete.into())?;
+            // Large messages store headers only. For complete messages store
+            // the original octets once if the displayed text is their suffix.
+            q.bind_int(9, i64::from(body.html.is_some()))?;
+            if let Some(sender) = body.sender.as_deref() {
+                q.bind_text(10, sender)?;
+            }
+            if let Some(text) = body.html.or(body.text).filter(|_| msg.body_complete) {
+                if msg.body.ends_with(text.as_bytes()) {
+                    q.bind_int(7, (msg.body.len() - text.len() + 1) as i64)?;
+                } else {
+                    q.bind_blob(8, text.as_bytes())?;
+                }
+            }
+            q.row()?;
+            q.reset()?;
+        }
+        let mut active = before.active;
+        let mut removed = 0;
+        if active == 0 {
+            active = epoch;
+        } else if active != epoch {
+            if page.caught_up {
+                removed = count(&db, active)?;
+                added = count(&db, epoch)?;
+                retire(&db, active)?;
+                active = epoch;
+            } else {
+                added = 0;
+            }
+        }
+        let update = db.prepare(c"UPDATE remote SET active=?,epoch=?,through_uid=? WHERE id=1")?;
+        update.bind_int(1, active.into())?;
+        update.bind_int(2, epoch.into())?;
+        update.bind_int(3, page.through_uid.into())?;
+        update.row()?;
+        db.exec(c"COMMIT")?;
+        Ok(PageReport {
+            added,
+            removed,
+            caught_up: page.caught_up,
+            uid_validity: epoch,
+            through_uid: page.through_uid,
+        })
+    })();
+    if result.is_err() {
+        let _ = db.exec(c"ROLLBACK");
+    }
+    result
+}
+
+#[cfg(test)]
+#[path = "imap_mirror_tests.rs"]
+mod tests;

@@ -1,0 +1,111 @@
+use super::parse;
+
+#[test]
+fn defaults_an_untyped_message_to_plain_text() {
+    let message = parse(b"Subject: A short message\r\n\r\nMeet at noon.");
+    assert_eq!(message.subject, "A short message");
+    assert_eq!(message.text.as_deref(), Some("Meet at noon."));
+    assert!(message.html.is_none());
+}
+
+#[test]
+fn unfolds_subject_and_decodes_encoded_words() {
+    let folded = parse(b"Subject: Revised\r\n schedule\r\n\r\nHello");
+    assert_eq!(folded.subject, "Revised schedule");
+
+    let encoded = parse(b"Subject: =?UTF-8?B?Q2Fmw6k=?=\r\n\r\nHello");
+    assert_eq!(encoded.subject, "Café");
+}
+
+#[test]
+fn unfolds_and_decodes_the_top_level_from_field() {
+    let message = parse(b"From: =?UTF-8?Q?Ren=C3=A9?=\r\n <owner@example.invalid>\r\nReply-To: Support <support@example.invalid>\r\n\r\nHello");
+    assert_eq!(
+        message.sender.as_deref(),
+        Some("René <owner@example.invalid>")
+    );
+}
+
+#[test]
+fn missing_from_does_not_fall_back_to_reply_to_or_body_lines() {
+    let message = parse(
+        b"Reply-To: Support <support@example.invalid>\r\n\r\nFrom: Body <body@example.invalid>",
+    );
+    assert!(message.sender.is_none());
+    assert_eq!(
+        message.text.as_deref(),
+        Some("From: Body <body@example.invalid>")
+    );
+}
+
+#[test]
+fn invalid_from_does_not_discard_other_message_fields() {
+    let overlong = format!("From: {} <owner@example.invalid>", "A".repeat(16 * 1024));
+    for header in [
+        overlong.as_str(),
+        "From: A\u{1b}B <owner@example.invalid>",
+        "From: One <one@example.invalid>\r\nfRoM: Two <two@example.invalid>",
+    ] {
+        let raw = format!("Subject: Preserved\r\n{header}\r\n\r\nOriginal body");
+        let message = parse(raw.as_bytes());
+        assert!(message.sender.is_none());
+        assert_eq!(message.subject, "Preserved");
+        assert_eq!(message.text.as_deref(), Some("Original body"));
+    }
+}
+
+#[test]
+fn decodes_plain_utf8_transfer_encodings() {
+    let base64 = parse(b"Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\nQ2Fm\r\nw6k=");
+    assert_eq!(base64.text.as_deref(), Some("Café"));
+
+    let quoted = parse(b"Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nCaf=\r\n=C3=A9");
+    assert_eq!(quoted.text.as_deref(), Some("Café"));
+}
+
+#[test]
+fn leaves_unlabelled_binary_and_invalid_utf8_opaque() {
+    for raw in [
+        &b"Subject: Binary\r\n\r\nabc\0def"[..],
+        &b"Subject: Invalid bytes\r\n\r\n\xff\xfe"[..],
+        &b"Content-Type: text/plain; charset=utf-8\r\n\r\n\xc3("[..],
+    ] {
+        let message = parse(raw);
+        assert!(message.text.is_none());
+        assert!(message.html.is_none());
+    }
+}
+
+#[test]
+fn returns_inline_html_separately_and_preserves_markup_and_spacing() {
+    let expected = "<p>Café  </p>\r\n";
+    for raw in [
+        "Content-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n<p>Café  </p>\r\n".as_bytes(),
+        &b"Content-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n<p>Caf=\r\n=C3=A9=20=20</p>\r\n"[..],
+        &b"Content-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\nPHA+Q2Fm\r\nw6kgIDwvcD4NCg=="[..],
+    ] {
+        let message = parse(raw);
+        assert!(message.text.is_none());
+        assert_eq!(message.html.as_deref(), Some(expected));
+    }
+}
+
+#[test]
+fn preserves_subject_but_omits_opaque_or_attached_bodies() {
+    for raw in [
+        &b"Subject: Report\r\nContent-Type: multipart/mixed; boundary=a\r\n\r\n--a\r\nContent-Type: text/plain\r\n\r\nAttachment\r\n--a--"[..],
+        &b"Subject: Report\r\nContent-Type: text/plain\r\nContent-Disposition: attachment; filename=notes.txt\r\n\r\nPrivate attachment"[..],
+        &b"Subject: Report\r\nContent-Type: application/pkcs7-mime\r\n\r\nMII"[..],
+        &b"Subject: Report\r\nContent-Type: application/xhtml+xml\r\n\r\n<html/>"[..],
+        &b"Subject: Report\r\nContent-Type: text/xml\r\n\r\n<body>Report</body>"[..],
+        &b"Subject: Report\r\nContent-Type: text/html; name=report.html\r\n\r\n<h1>Report</h1>"[..],
+        &b"Subject: Report\r\nContent-Type: text/html\r\nContent-Disposition: attachment\r\n\r\n<h1>Report</h1>"[..],
+        &b"Subject: Report\r\nContent-Type: text/html\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n<p>=ZZ</p>"[..],
+        &b"Subject: Report\r\nContent-Type: text/html\r\nContent-Transfer-Encoding: base64\r\n\r\nPHA"[..],
+    ] {
+        let message = parse(raw);
+        assert_eq!(message.subject, "Report");
+        assert!(message.text.is_none());
+        assert!(message.html.is_none());
+    }
+}

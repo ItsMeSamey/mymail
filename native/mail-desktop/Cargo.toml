@@ -1,0 +1,21 @@
+[package]
+name = "mail-desktop"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[[bin]]
+name = "email"
+path = "src/main.rs"
+
+[dependencies]
+mail-reader-document = { path = "../mail-renderer/reader-document" }
+encoding_rs = "=0.8.42"
+native-tls = { version = "=0.2.18", default-features = false }
+mail-backend = { path = "../mail-backend" }
+smallthingz-native-ui = { git = "https://github.com/SmallThingz/native-ui-components.git", rev = "1422396b6cd4b33511574fef6b1642f49f04dbe0", default-features = false, features = ["mail", "mail-inbox-row"] }
+
+[profile.dev]
+debug = 0
+incremental = false

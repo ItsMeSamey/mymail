@@ -1,0 +1,98 @@
+//! A worker wakes GTK through a datagram, never through a borrowed window pointer.
+use super::{gtk::g_unix_fd_add_full, Window};
+use crate::reader_load::{ReadRequest, ReaderLoader};
+use std::{
+    cell::{Cell, RefCell},
+    ffi::c_void,
+    io::ErrorKind,
+    os::{fd::AsRawFd, unix::net::UnixDatagram},
+    path::Path,
+};
+
+pub(super) struct AsyncReader {
+    rx: UnixDatagram,
+    source: Cell<u32>,
+    loader: RefCell<ReaderLoader>,
+}
+
+impl AsyncReader {
+    pub(super) fn new(profile: &Path) -> Result<Self, String> {
+        let setup = || {
+            "Cannot start the message reader. Close unused applications and reopen Mail.".to_owned()
+        };
+        let (rx, tx) = UnixDatagram::pair().map_err(|_| setup())?;
+        rx.set_nonblocking(true)
+            .and_then(|_| tx.set_nonblocking(true))
+            .map_err(|_| setup())?;
+        let loader = ReaderLoader::new(profile.to_owned(), move || loop {
+            match tx.send(&[1]) {
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                // WouldBlock means there is already a wake queued.
+                _ => break,
+            }
+        });
+        Ok(Self {
+            rx,
+            source: Cell::new(0),
+            loader: RefCell::new(loader),
+        })
+    }
+
+    /// The boxed window must outlive this watch; remove it before destroying widgets.
+    pub(super) unsafe fn connect(&self, window: *mut c_void) -> Result<(), String> {
+        if self.source.get() == 0 {
+            let source =
+                unsafe { g_unix_fd_add_full(0, self.rx.as_raw_fd(), 1, ready, window, None) };
+            if source == 0 {
+                return Err("Cannot connect the message reader. Reopen Mail.".into());
+            }
+            self.source.set(source);
+        }
+        Ok(())
+    }
+
+    pub(super) fn request(&self, request: ReadRequest) -> Result<(), String> {
+        if self.source.get() == 0 {
+            return Err("Message reader is disconnected. Reopen Mail.".into());
+        }
+        self.loader.borrow_mut().request(request)
+    }
+    pub(super) fn cancel(&self) {
+        self.loader.borrow().cancel();
+    }
+    pub(super) fn close(&self) {
+        let source = self.source.replace(0);
+        if source != 0 {
+            unsafe {
+                super::g_source_remove(source);
+            }
+        }
+        self.cancel();
+    }
+}
+
+impl Drop for AsyncReader {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
+unsafe extern "C" fn ready(_: i32, _: u32, data: *mut c_void) -> i32 {
+    let window = unsafe { &*data.cast::<Window>() };
+    let adapter = &window.async_reader;
+    loop {
+        match adapter.rx.recv(&mut [0]) {
+            Ok(_) => continue,
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            _ => break,
+        }
+    }
+    let result = adapter.loader.borrow().take();
+    if let Some(result) = result {
+        let applied = window.app.borrow_mut().finish_reader(result);
+        if applied {
+            unsafe { window.publish_body() };
+        }
+    }
+    1
+}

@@ -1,0 +1,275 @@
+//! One desktop synchronization pass. The operating system owns worker activation.
+//! Explicit read-only Maildir and IMAP sources are mirrored in isolated profiles.
+//! IMAP imports new UIDs in bounded pages; it does not reconcile later expunges
+//! or changes to previously imported flags. Foreign account databases stay untouched.
+mod imap;
+mod imap_admission;
+mod imap_mirror;
+mod maildir;
+mod message;
+mod sqlite;
+mod store;
+mod tls;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Outcome {
+    NotConfigured,
+    Synced {
+        added: usize,
+        updated: usize,
+        removed: usize,
+    },
+    /// A bounded IMAP pass committed its cursor; more server UIDs remain.
+    MoreAvailable {
+        added: usize,
+        updated: usize,
+        removed: usize,
+    },
+}
+
+/// Register the source only after the user selects a Maildir and destination.
+/// The mirror database must live outside that directory so it cannot index itself.
+pub fn configure_maildir(profile: &Path, source: &Path) -> Result<(), String> {
+    let source = source
+        .canonicalize()
+        .map_err(|_| "Cannot open the selected Maildir.".to_owned())?;
+    for subdir in ["cur", "new", "tmp"] {
+        if !fs::symlink_metadata(source.join(subdir))
+            .map(|info| info.file_type().is_dir())
+            .unwrap_or(false)
+        {
+            return Err("Choose a Maildir containing cur, new and tmp directories.".to_owned());
+        }
+    }
+    let parent = profile
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    if profile.file_name().is_none() {
+        return Err("Choose a file for the desktop Mail profile.".to_owned());
+    }
+    if !parent.is_dir()
+        && parent
+            .components()
+            .any(|c| c == std::path::Component::ParentDir)
+    {
+        return Err("Choose an existing directory or a path without parent traversal.".into());
+    }
+    // Validate the closest existing ancestor before creating a new profile directory.
+    let ancestor = parent
+        .ancestors()
+        .find(|p| p.exists())
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let ancestor = ancestor
+        .canonicalize()
+        .map_err(|_| "Cannot locate the profile directory.".to_owned())?;
+    if ancestor.starts_with(&source) {
+        return Err("The desktop profile must be outside its Maildir.".to_owned());
+    }
+    fs::create_dir_all(parent)
+        .map_err(|_| "Cannot create the desktop profile directory.".to_owned())?;
+    if parent
+        .canonicalize()
+        .map_err(|_| "Cannot locate the profile directory.".to_owned())?
+        .starts_with(&source)
+    {
+        return Err("The desktop profile must be outside its Maildir.".to_owned());
+    }
+    store::register(profile, &source)
+}
+
+/// Prepare existing *owned* desktop mirror views before opening the read-only
+/// reader. Never creates a missing profile or writes a foreign account.
+pub fn prepare_profile(profile: &Path) -> Result<(), String> {
+    store::source(profile).map(|_| ())
+}
+
+pub fn source_path(profile: &Path) -> Result<Option<PathBuf>, String> {
+    store::source(profile)
+}
+
+/// Register a dedicated, read-only IMAP mirror, never an existing account
+/// database. The account label is not a credential.
+pub fn configure_imap(
+    profile: &Path,
+    host: &str,
+    port: u16,
+    account: &str,
+    mailbox: &str,
+) -> Result<(), String> {
+    imap_mirror::register(
+        profile,
+        &imap_mirror::Mailbox {
+            host: host.to_owned(),
+            port,
+            account: account.to_owned(),
+            mailbox: mailbox.to_owned(),
+        },
+    )
+}
+
+pub fn run_pending(profile: &Path) -> Result<Outcome, String> {
+    if let Some(source) = source_path(profile)? {
+        return store::apply_current(profile, &source);
+    }
+    let Some(mailbox) = imap_mirror::registered(profile)? else {
+        return Ok(Outcome::NotConfigured);
+    };
+    let tls = tls::connect(
+        &mailbox.host,
+        mailbox.port,
+        std::time::Duration::from_secs(10),
+    )
+    .map_err(|e| format!("Cannot connect to the registered IMAP server: {e}"))?;
+    // Only explicitly registered sources. An unauthenticated greeting requires
+    // an authorized session; do not silently import credentials from another app.
+    run_imap_pass(profile, &mailbox, tls, None)
+}
+
+fn run_imap_pass<S: std::io::Read + std::io::Write>(
+    profile: &Path,
+    mailbox: &imap_mirror::Mailbox,
+    tls: S,
+    account_session: Option<&mut dyn imap_admission::Xoauth2Session>,
+) -> Result<Outcome, String> {
+    let mut stream = imap_admission::admit(tls, account_session)
+        .map_err(|e| e.to_string())?
+        .into_reader();
+    let (mut added, mut removed) = (0, 0);
+    for _ in 0..8 {
+        let page = imap_mirror::sync_authenticated_buffered(profile, mailbox, &mut stream)?;
+        added += page.added;
+        removed += page.removed;
+        if page.caught_up {
+            return Ok(Outcome::Synced {
+                added,
+                updated: 0,
+                removed,
+            });
+        }
+    }
+    Ok(Outcome::MoreAvailable {
+        added,
+        updated: 0,
+        removed,
+    })
+}
+#[cfg(test)]
+mod remote_worker_tests;
+
+#[cfg(test)]
+mod integration_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    pub(super) struct Fixture(pub(super) PathBuf);
+    impl Fixture {
+        pub(super) fn new() -> Self {
+            static NEXT: AtomicUsize = AtomicUsize::new(0);
+            loop {
+                let path = std::env::temp_dir().join(format!(
+                    "mail-sync-check-{}-{}",
+                    std::process::id(),
+                    NEXT.fetch_add(1, Ordering::Relaxed)
+                ));
+                match fs::create_dir(&path) {
+                    Ok(()) => return Self(path),
+                    Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                    Err(err) => panic!("fixture directory: {err}"),
+                }
+            }
+        }
+        fn maildir(&self) -> PathBuf {
+            let dir = self.0.join("mail");
+            for name in ["cur", "new", "tmp"] {
+                fs::create_dir_all(dir.join(name)).unwrap();
+            }
+            dir
+        }
+    }
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    #[test]
+    fn worker_opens_real_desktop_reader_and_keeps_identity_on_flag_change() {
+        let fixture = Fixture::new();
+        let src = fixture.maildir();
+        let profile = fixture.0.join("my/mail.db");
+        assert_eq!(run_pending(&profile).unwrap(), Outcome::NotConfigured);
+        assert!(!profile.exists());
+        configure_maildir(&profile, &src).unwrap();
+        let raw=b"Subject: Local fixture\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nBody fixture\r\n";
+        fs::write(src.join("new/agent123"), raw).unwrap();
+        assert_eq!(
+            run_pending(&profile).unwrap(),
+            Outcome::Synced {
+                added: 1,
+                updated: 0,
+                removed: 0
+            }
+        );
+        let ui = crate::store::Store::open(&profile).unwrap();
+        let folder = ui.folders().unwrap()[0].0;
+        let (id, subject) = ui.messages(folder).unwrap().pop().unwrap();
+        assert_eq!(subject, "Local fixture");
+        assert!(ui
+            .read_scene(folder, id)
+            .unwrap()
+            .text
+            .contains("Body fixture"));
+        assert_eq!(
+            run_pending(&profile).unwrap(),
+            Outcome::Synced {
+                added: 0,
+                updated: 0,
+                removed: 0
+            }
+        );
+        fs::rename(src.join("new/agent123"), src.join("cur/agent123!2,S")).unwrap();
+        assert_eq!(
+            run_pending(&profile).unwrap(),
+            Outcome::Synced {
+                added: 0,
+                updated: 1,
+                removed: 0
+            }
+        );
+        assert_eq!(ui.messages(folder).unwrap()[0].0, id);
+        assert_eq!(fs::read(src.join("cur/agent123!2,S")).unwrap(), raw);
+        fs::rename(src.join("new"), src.join("new-offline")).unwrap();
+        assert!(run_pending(&profile).is_err());
+        assert_eq!(ui.messages(folder).unwrap()[0].0, id);
+        fs::rename(src.join("new-offline"), src.join("new")).unwrap();
+        fs::remove_file(src.join("cur/agent123!2,S")).unwrap();
+        assert_eq!(
+            run_pending(&profile).unwrap(),
+            Outcome::Synced {
+                added: 0,
+                updated: 0,
+                removed: 1
+            }
+        );
+        assert!(ui.messages(folder).unwrap().is_empty());
+    }
+    #[test]
+    fn invalid_source_and_destination_never_become_managed() {
+        let fixture = Fixture::new();
+        let src = fixture.maildir();
+        let unrelated = fixture.0.join("existing");
+        fs::write(&unrelated, b"keep original bytes").unwrap();
+        assert!(configure_maildir(&unrelated, &src).is_err());
+        assert_eq!(fs::read(&unrelated).unwrap(), b"keep original bytes");
+        let nested = src.join("cur/nested/profile.db");
+        assert!(configure_maildir(&nested, &src).is_err());
+        assert!(!nested.parent().unwrap().exists());
+        let indirect = fixture.0.join("spurious/../mail/cur/nested/profile.db");
+        assert!(configure_maildir(&indirect, &src).is_err());
+        assert!(!fixture.0.join("spurious").exists());
+    }
+}
