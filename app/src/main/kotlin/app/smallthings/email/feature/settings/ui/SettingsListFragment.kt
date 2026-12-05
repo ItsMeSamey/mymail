@@ -42,7 +42,7 @@ import com.mikepenz.fastadapter.drag.ItemTouchCallback
 import com.mikepenz.fastadapter.drag.SimpleDragCallback
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
-import smallthingz.ui.components.NativeThemeMode
+import app.smallthings.email.core.preference.AppTheme
 import app.smallthings.email.android.R as SettingsImportR
 
 class SettingsListFragment : Fragment() {
@@ -233,7 +233,7 @@ class SettingsListFragment : Fragment() {
         fun addTheme(
             settings: DisplayCoreSettingsPreferenceManager,
             dropdowns: ReverbDropdownOwner,
-            onSelection: (NativeThemeMode) -> Boolean,
+            onSelection: (AppTheme) -> Boolean,
         ) {
             // Keep the other home rows' stable identities across the new selector.
             settingsList.add(SettingsThemeItem(settings, dropdowns, onSelection))

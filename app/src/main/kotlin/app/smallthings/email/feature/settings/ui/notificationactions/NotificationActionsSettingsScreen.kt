@@ -8,7 +8,6 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import androidx.recyclerview.widget.DiffUtil
@@ -18,9 +17,10 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons as LegacyIcons
 import app.smallthings.email.android.R
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import smallthingz.ui.components.NativeForeground
-import smallthingz.ui.controls.ControlStyle
+import app.smallthings.email.core.ui.theme.api.nativePageBackground
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
+import org.smallthingz.ui.NativeWindowBackdrop
+import org.smallthingz.ui.ToolbarIconAction
 import app.smallthings.email.core.ui.nativeui.MailParagraphRole
 import app.smallthings.email.core.ui.nativeui.mailParagraphColors
 import app.smallthings.email.core.ui.nativeui.MailParagraph
@@ -41,13 +41,9 @@ private class NotificationActionsSettingsView(
     initialCutoff: Int,
     onStateChange: (List<MessageNotificationAction>, Int) -> Unit,
 ) : LinearLayout(context) {
-    private val ui = context.reverbUiEnvironment()
     private val paragraphColors = context.mailParagraphColors()
-    private val palette = ui.colors.settingsControls
-    private val style = ControlStyle(context, palette)
-    private val spacing = ui.appearance.settingsSelectors.retentionSection
-    private val side = (spacing.sideInsetDp * ui.textDensity.density).roundToInt()
-    private val gap = (spacing.stackedGapDp * ui.textDensity.density).roundToInt()
+    private val side = dp(16)
+    private val gap = dp(8)
     private val controller = NotificationActionsReorderController(initialActions, initialCutoff, onStateChange)
     private val list = RecyclerView(context)
     private val actionAdapter = ActionsAdapter()
@@ -57,7 +53,7 @@ private class NotificationActionsSettingsView(
 
     init {
         orientation = VERTICAL
-        background = ui.appearance.backdrops.pageBackground(ui.colors)
+        background = context.nativePageBackground()
         addView(paragraph(MailParagraphRole.BODY_MEDIUM).apply {
             setPlainText(description)
             setTextColor(paragraphColors.onSurfaceVariant)
@@ -212,16 +208,16 @@ private class NotificationActionsSettingsView(
                     setTextColor(paragraphColors.onSurfaceVariant)
                 }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
                 row.addView(View(context).apply {
-                    setBackgroundColor(ui.colors.border)
+                    setBackgroundColor(paragraphColors.outlineVariant)
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 }, LayoutParams(0, dp(1), 1f).apply { marginStart = gap })
             } else {
                 row.minimumHeight = dp(48)
-                row.background = NativeForeground.foregroundBackground(palette, ui.colors.surface)
+                row.background = NativeWindowBackdrop.foreground(paragraphColors.surface, context.nativeThemeIsDark())
                 val handle = ImageView(context).apply {
                     setImageResource(LegacyIcons.Outlined.DragHandle)
                     scaleType = ImageView.ScaleType.CENTER_INSIDE
-                    setColorFilter(palette.muted)
+                    setColorFilter(paragraphColors.onSurfaceVariant)
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                     setOnTouchListener { _, event ->
                         if (event.actionMasked == MotionEvent.ACTION_DOWN && bindingAdapterPosition != RecyclerView.NO_POSITION) {
@@ -239,16 +235,13 @@ private class NotificationActionsSettingsView(
                 })
                 row.addView(up, LayoutParams(dp(48), dp(48)))
                 row.addView(down, LayoutParams(dp(48), dp(48)))
-                up.setOnClickListener { move(-1) }
-                down.setOnClickListener { move(1) }
             }
         }
 
-        private fun arrowButton(pointsUp: Boolean): ImageButton = ImageButton(context).apply {
-            style.configureIcon(this)
-            setImageResource(if (pointsUp) LegacyIcons.Outlined.ExpandLess else LegacyIcons.Outlined.ExpandMore)
-            style.applyIcon(this, radius = 24)
-        }
+        private fun arrowButton(pointsUp: Boolean) = ToolbarIconAction(context,
+            context.getDrawable(if (pointsUp) LegacyIcons.Outlined.ExpandLess else LegacyIcons.Outlined.ExpandMore),
+            "", androidx.appcompat.R.attr.isLightTheme,
+        )
 
         private fun move(delta: Int) {
             val itemKey = key ?: return
@@ -268,8 +261,8 @@ private class NotificationActionsSettingsView(
             val state = context.getString(if (dimmed) R.string.notification_actions_hidden_state else R.string.notification_actions_shown_state)
             up.contentDescription = "$state. ${context.getString(R.string.accessibility_move_item_up, label)}"
             down.contentDescription = "$state. ${context.getString(R.string.accessibility_move_item_down, label)}"
-            up.isEnabled = controller.canMove(item.key, -1)
-            down.isEnabled = controller.canMove(item.key, 1)
+            up.bindAction(controller.canMove(item.key, -1)) { move(-1) }
+            down.bindAction(controller.canMove(item.key, 1)) { move(1) }
         }
     }
 }

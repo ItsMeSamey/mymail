@@ -59,11 +59,10 @@ import org.robolectric.shadows.ShadowChoreographer
 import org.smallthingz.ui.SettingsSwitchMark
 import org.smallthingz.ui.NativeChoiceField
 import smallthingz.ui.components.NativeSegmentedChoice
-import smallthingz.ui.components.NativeSegmentedControl
 import org.smallthingz.ui.SettingsActionRow
 import smallthingz.ui.components.NativeSettingsRow
 import android.widget.EditText
-import smallthingz.ui.components.NativeThemeSelector
+import app.smallthings.email.core.ui.setting.dialog.SettingsSegments
 import org.smallthingz.ui.SettingsToggleRow
 import org.smallthingz.ui.NativeSettingsLabel
 import smallthingz.ui.text.view.ParagraphView
@@ -552,7 +551,7 @@ class NativeSettingsPreferencesTest {
             val compactBounds = bounds(trigger())
             assertEquals(inset, compactBounds.left)
             assertEquals(row.width - inset, compactBounds.right)
-            val hiddenChoices = descendants(row).filterIsInstance<NativeSegmentedChoice>().single()
+            val hiddenChoices = descendants(row).filterIsInstance<SettingsSegments>().single()
             assertFalse(hiddenChoices.isShown)
             assertTrue(light(options()).performClick())
             await("vetoed choice dismissed") { !owner.isExpanded }
@@ -589,11 +588,11 @@ class NativeSettingsPreferencesTest {
             assertFalse(stale.performClick())
             assertTrue(hiddenChoices.isShown)
             assertTrue(hiddenChoices.hasFocus())
-            assertEquals("LIGHT", hiddenChoices.selectedId)
+            assertEquals("Light", (0 until hiddenChoices.childCount).map(hiddenChoices::getChildAt).single { it.isSelected }.contentDescription)
             assertTrue((0 until hiddenChoices.childCount).map { hiddenChoices.getChildAt(it).top }.distinct().size == 1)
-            val selector = descendants(row).filterIsInstance<NativeThemeSelector>().single()
-            val titleBounds = bounds(descendants(selector).filterIsInstance<ParagraphView>().single())
-            val capsuleBounds = bounds(descendants(selector).filterIsInstance<NativeSegmentedControl>().single())
+            val selector = hiddenChoices.parent as ViewGroup
+            val titleBounds = bounds(descendants(selector).filterIsInstance<app.smallthings.email.core.ui.nativeui.MailParagraph>().single())
+            val capsuleBounds = bounds(hiddenChoices)
             val rtl = selector.layoutDirection == View.LAYOUT_DIRECTION_RTL
             assertEquals(inset, if (rtl) row.width - titleBounds.right else titleBounds.left)
             assertEquals(inset, if (rtl) capsuleBounds.left else row.width - capsuleBounds.right)

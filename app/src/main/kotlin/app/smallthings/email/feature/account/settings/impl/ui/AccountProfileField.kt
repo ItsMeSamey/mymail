@@ -10,8 +10,8 @@ import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import org.smallthingz.ui.MailFormEditor
 import org.smallthingz.ui.MailFormGroup
 
-internal class AccountProfileField(context: Context, label: String) {
-    val editor = EditText(context).apply { id = View.generateViewId() }
+internal class AccountProfileField @JvmOverloads constructor(context: Context, label: String, editorId: Int = View.generateViewId()) {
+    val editor = EditText(context).apply { id = editorId }
     val view = MailFormEditor(context, label, editor,
         R.style.TextAppearance_Email_BodySmall, R.style.TextAppearance_Email_BodyLarge)
 }

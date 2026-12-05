@@ -12,11 +12,14 @@ import androidx.core.view.isVisible
 import app.smallthings.email.core.ui.nativeui.MailParagraph
 import app.smallthings.email.core.ui.nativeui.MailParagraphRole
 import app.smallthings.email.core.ui.nativeui.mailParagraphColors
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativePageBackground
+import app.smallthings.email.core.ui.theme.api.nativeReaderPalette
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
+import app.smallthings.email.feature.account.settings.impl.ui.AccountProfileField
+import app.smallthings.email.feature.account.settings.impl.ui.AccountProfileFields
+import org.smallthingz.ui.MailFormGroup
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.view.NativeMessageBodyView
-import smallthingz.ui.components.NativeGroupLayout
-import smallthingz.ui.components.NativeLabeledTextField
 import kotlin.math.roundToInt
 
 /** Native retained controls for the existing identity editor; persistence stays in EditIdentity. */
@@ -24,7 +27,6 @@ class NativeIdentityEditor @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
 ) : LinearLayout(context, attrs), AutoCloseable {
-    private var ui = context.reverbUiEnvironment()
     private var closed = false
     private val descriptionField = field(R.id.description, R.string.edit_identity_description_label,
         R.string.edit_identity_description_hint)
@@ -33,15 +35,15 @@ class NativeIdentityEditor @JvmOverloads constructor(
         InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
     private val replyToField = field(R.id.reply_to, R.string.edit_identity_reply_to_label,
         R.string.edit_identity_reply_to_hint, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
-    private val profileFields = ui.appearance.joinedFields.createGroup(
-        context, ui.colors, descriptionField, nameField, emailField, replyToField,
+    private val profileFields = AccountProfileFields(
+        context, descriptionField, nameField, emailField, replyToField,
     )
     private val signatureField = field(R.id.signature, R.string.account_settings_signature_label,
         R.string.edit_identity_signature_hint,
         InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
             InputType.TYPE_TEXT_FLAG_AUTO_CORRECT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES,
         singleLine = false)
-    private val signatureFields = ui.appearance.joinedFields.createGroup(context, ui.colors, signatureField)
+    private val signatureFields = AccountProfileFields(context, signatureField)
 
     val signatureUse = NativeIdentityToggle(context, R.string.account_settings_signature_use_label).apply {
         id = R.id.signature_use
@@ -50,8 +52,8 @@ class NativeIdentityEditor @JvmOverloads constructor(
         R.string.account_settings_signature_is_html_summary, R.id.signature_is_html_summary).apply {
         id = R.id.signature_is_html
     }
-    private val useGroup = ui.appearance.groupSurfaces.settingsGroup.create(context)
-    private val htmlGroup = ui.appearance.groupSurfaces.settingsGroup.create(context)
+    private val useGroup = MailFormGroup(context)
+    private val htmlGroup = MailFormGroup(context)
     private val signatureLayout = LinearLayout(context).apply {
         id = R.id.signature_layout
         orientation = VERTICAL
@@ -68,8 +70,8 @@ class NativeIdentityEditor @JvmOverloads constructor(
     init {
         orientation = VERTICAL
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        useGroup.addRow(signatureUse, NativeGroupLayout.LayoutParams(-1, -2))
-        htmlGroup.addRow(signatureIsHtml, NativeGroupLayout.LayoutParams(-1, -2))
+        useGroup.addView(signatureUse, LayoutParams(-1, -2))
+        htmlGroup.addView(signatureIsHtml, LayoutParams(-1, -2))
         addView(profileFields.view, spaced())
         addView(useGroup, spaced())
         signatureLayout.addView(htmlGroup, spaced())
@@ -83,10 +85,9 @@ class NativeIdentityEditor @JvmOverloads constructor(
     private fun field(
         id: Int, label: Int, placeholder: Int,
         input: Int = InputType.TYPE_CLASS_TEXT, singleLine: Boolean = true,
-    ): NativeLabeledTextField =
-        ui.appearance.joinedFields.createField(context, ui.colors, context.getString(label)).apply {
-            setPlaceholder(context.getString(placeholder))
-            editor.id = id
+    ): AccountProfileField =
+        AccountProfileField(context, context.getString(label), id).apply {
+            editor.hint = context.getString(placeholder)
             editor.inputType = input
             editor.setSingleLine(singleLine)
             if (!singleLine) editor.gravity = Gravity.TOP or Gravity.START
@@ -94,8 +95,8 @@ class NativeIdentityEditor @JvmOverloads constructor(
         }
 
     fun bindAddressErrors(emailError: String?, replyToError: String?) {
-        emailField.setError(emailError)
-        replyToField.setError(replyToError)
+        emailField.view.setError(emailError)
+        replyToField.view.setError(replyToError)
     }
 
     fun bindSignatureVisibility(): Boolean {
@@ -108,19 +109,19 @@ class NativeIdentityEditor @JvmOverloads constructor(
 
     fun rebindEnvironment() {
         if (closed) return
-        ui = context.reverbUiEnvironment()
-        val spacing = ui.appearance.settingsSelectors.retentionSection
-        val side = (spacing.sideInsetDp * ui.textDensity.density).roundToInt()
-        val gap = (spacing.stackedGapDp * ui.textDensity.density).roundToInt()
+        val side = dp(16)
+        val gap = dp(8)
         setPaddingRelative(side, gap, side, gap)
-        background = ui.appearance.backdrops.pageBackground(ui.colors)
-        profileFields.bindPalette(ui.colors)
-        signatureFields.bindPalette(ui.colors)
-        ui.appearance.groupSurfaces.settingsGroup.bind(useGroup, ui.colors)
-        ui.appearance.groupSurfaces.settingsGroup.bind(htmlGroup, ui.colors)
+        background = context.nativePageBackground()
+        profileFields.bindAppearance()
+        signatureFields.bindAppearance()
+        val dark = context.nativeThemeIsDark()
+        val reader = context.nativeReaderPalette()
+        useGroup.bindPalette(reader, dark)
+        htmlGroup.bindPalette(reader, dark)
         val colors = context.mailParagraphColors()
-        signatureUse.rebind(ui.darkTheme, colors)
-        signatureIsHtml.rebind(ui.darkTheme, colors)
+        signatureUse.rebind(dark, colors)
+        signatureIsHtml.rebind(dark, colors)
         previewTitle.setTextColor(colors.onSurface)
         listOf(profileFields.view, useGroup, htmlGroup, signatureFields.view, previewTitle).forEach { view ->
             (view.layoutParams as? LayoutParams)?.let { params ->
@@ -133,9 +134,10 @@ class NativeIdentityEditor @JvmOverloads constructor(
     }
 
     private fun spaced() = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-        bottomMargin = (ui.appearance.settingsSelectors.retentionSection.stackedGapDp *
-            ui.textDensity.density).roundToInt()
+        bottomMargin = dp(8)
     }
+
+    private fun dp(value: Int) = (resources.displayMetrics.density * value).roundToInt()
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)

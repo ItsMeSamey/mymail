@@ -21,7 +21,7 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.core.graphics.ColorUtils
 import app.smallthings.email.android.R
-import app.smallthings.email.core.ui.theme.api.nativePalette
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.account.avatar.Avatar
 import app.smallthings.email.feature.account.avatar.ui.AvatarColors
@@ -102,7 +102,7 @@ internal class NativeAvatarPhotoRequestTest {
                 uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or mode
             }
             val context = ContextThemeWrapper(activity.createConfigurationContext(configuration), R.style.Theme2_Main_DayNight)
-            val colors = AvatarColors(context.nativePalette().raised, Color.MAGENTA)
+            val colors = AvatarColors(context.nativeSemanticPalette().surfaceContainerHigh, Color.MAGENTA)
             val avatar = NativeAvatarView(context)
             val monogram = Avatar.Monogram(AccountIdFactory.create(), "TE")
             activity.setContentView(FrameLayout(activity).apply { addView(avatar) })

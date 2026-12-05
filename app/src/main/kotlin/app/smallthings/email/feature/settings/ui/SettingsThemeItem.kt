@@ -8,12 +8,12 @@ import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.settings.general.ApplicationThemeView
 import com.mikepenz.fastadapter.FastAdapter
 import com.mikepenz.fastadapter.items.AbstractItem
-import smallthingz.ui.components.NativeThemeMode
+import app.smallthings.email.core.preference.AppTheme
 
 internal class SettingsThemeItem(
     private val settings: DisplayCoreSettingsPreferenceManager,
     private val dropdowns: ReverbDropdownOwner,
-    private val onSelection: (NativeThemeMode) -> Boolean,
+    private val onSelection: (AppTheme) -> Boolean,
 ) : AbstractItem<SettingsThemeItem.ViewHolder>() {
     // Static home rows use positive IDs and account rows have the account UUID's hash space.
     override var identifier = Long.MIN_VALUE

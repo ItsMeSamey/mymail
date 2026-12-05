@@ -1,12 +1,16 @@
 package app.smallthings.email.core.ui.setting.dialog
 
 import android.content.Context
+import android.graphics.drawable.Drawable
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.LinearLayout
 import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import org.smallthingz.ui.MaterialActionButton
 
-internal class SettingsSegments(context: Context) : LinearLayout(context), AutoCloseable {
+internal class SettingsSegments @JvmOverloads constructor(
+    context: Context,
+    private val icon: (String) -> Drawable? = { null },
+) : LinearLayout(context), AutoCloseable {
     private val buttons = linkedMapOf<String, MaterialActionButton>()
     private var closed = false
 
@@ -26,6 +30,7 @@ internal class SettingsSegments(context: Context) : LinearLayout(context), AutoC
                 val accessibilityFocused = button?.isAccessibilityFocused == true
                 button?.let { it.close(); removeView(it) }
                 button = MaterialActionButton(context, role) {}
+                icon(id)?.let(button::setLeadingIcon)
                 button.accessibilityDelegate = settingRadioSemantics
                 buttons[id] = button
                 addView(button, index, LayoutParams(0, -2, 1f))
@@ -38,6 +43,16 @@ internal class SettingsSegments(context: Context) : LinearLayout(context), AutoC
         if (ids.indices.any { getChildAt(it) !== buttons[ids[it]] }) {
             ids.forEach { bringChildToFront(buttons.getValue(it)) }
         }
+    }
+
+    fun cancelInput() = buttons.values.forEach { it.cancelInput() }
+
+    fun preferredWidth(): Int {
+        val natural = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+        return buttons.values.maxOfOrNull { button ->
+            button.measure(natural, natural)
+            button.measuredWidth
+        }?.times(buttons.size) ?: 0
     }
 
     override fun close() {

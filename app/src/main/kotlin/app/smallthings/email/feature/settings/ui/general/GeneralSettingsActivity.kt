@@ -34,7 +34,6 @@ import app.smallthings.email.feature.mcp.api.McpSettingsNavigation
 import app.smallthings.email.core.featureflag.FeatureFlagProvider
 import app.smallthings.email.core.featureflag.keys.GeneratedFeatureFlagKey
 import org.koin.android.ext.android.inject
-import smallthingz.ui.components.NativeSettingsRow
 
 class GeneralSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback {
     private lateinit var searchView: NativeSearchView
@@ -288,7 +287,7 @@ class GeneralSettingsActivity : BaseActivity(), OnPreferenceStartScreenCallback 
             }
             focusable(root)?.let { target ->
                 target.requestFocus()
-                if (target is NativeSettingsRow || target is org.smallthingz.ui.SettingsActionRow) {
+                if (target is org.smallthingz.ui.SettingsActionRow) {
                     target.isSelected = true
                     target.postDelayed({ target.isSelected = false }, 1200L)
                 }
