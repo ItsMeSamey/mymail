@@ -4,10 +4,10 @@ import android.app.Dialog
 import android.content.DialogInterface
 import android.os.Bundle
 import androidx.fragment.app.DialogFragment
-import app.smallthings.email.legacy.ui.compose.NativeComposerPromptSheet
+import app.smallthings.email.legacy.ui.compose.ComposerProgressSheet
 
 class ProgressDialogFragment : DialogFragment() {
-    private var nativePrompt: NativeComposerPromptSheet? = null
+    private var nativePrompt: ComposerProgressSheet? = null
     private var viewDestroyed = false
     private var cancelDelivered = false
 
@@ -15,8 +15,8 @@ class ProgressDialogFragment : DialogFragment() {
         val args = requireArguments()
         viewDestroyed = false
         cancelDelivered = false
-        val owner = NativeComposerPromptSheet.progress(
-            requireActivity().window.decorView, args.getString(ARG_TITLE), args.getString(ARG_MESSAGE),
+        val owner = ComposerProgressSheet(
+            requireActivity(), args.getString(ARG_TITLE), args.getString(ARG_MESSAGE),
             canCancel = { isCancelable },
             onCancel = { dialog ->
                 onCancel(dialog)

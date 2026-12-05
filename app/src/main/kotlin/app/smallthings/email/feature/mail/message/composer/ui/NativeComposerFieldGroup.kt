@@ -19,13 +19,13 @@ import app.smallthings.email.core.ui.nativeui.MailParagraphRole
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
 import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativeReaderPalette
 import org.smallthingz.ui.NativeSemanticPalette
 import app.smallthings.email.legacy.LegacyMail
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.view.RecipientSelectView
-import smallthingz.ui.common.ControlTheme
-import smallthingz.ui.email.EmailComposerFields
+import org.smallthingz.ui.MailFormEditor
+import org.smallthingz.ui.MailFormGroup
 import kotlin.math.roundToInt
 
 /**
@@ -39,7 +39,8 @@ class NativeComposerFieldGroup @JvmOverloads constructor(
     attrs: AttributeSet? = null,
 ) : LinearLayout(context, attrs) {
     private var recipientRows = emptyList<View>()
-    private var fields: EmailComposerFields? = null
+    private var fields: MailFormGroup? = null
+    private lateinit var subjectField: MailFormEditor
     private val validationLabels = mutableListOf<MailParagraph>()
 
     override fun onFinishInflate() {
@@ -51,17 +52,15 @@ class NativeComposerFieldGroup @JvmOverloads constructor(
         removeAllViews()
         val dark = context.nativeThemeIsDark()
         val label = context.getText(R.string.message_compose_subject_hint)
-        val content = EmailComposerFields(
-            context, ControlTheme.resolve(context, dark), label, LegacyMail.fontSizes.messageComposeInput.toFloat(),
-        )
+        val content = MailFormGroup(context).apply { showDividers = SHOW_DIVIDER_NONE }
         val errorInk = context.nativeSemanticPalette(dark).error
         originalChildren.forEachIndexed { index, child ->
             val params = originalLayout[index]
-            content.addRecipientRow(child, params)
+            content.addView(child, params)
             val editor = (child as? ViewGroup)?.children?.filterIsInstance<RecipientSelectView>()?.singleOrNull()
             if (editor != null) {
                 val label = createValidationLabel(editor, errorInk)
-                content.addRecipientRow(
+                content.addView(
                     label,
                     LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                         marginStart = (params as? MarginLayoutParams)?.marginStart ?: 0
@@ -70,9 +69,10 @@ class NativeComposerFieldGroup @JvmOverloads constructor(
                 )
             }
         }
-        content.subjectEditor.apply {
+        val subject = EditText(context).apply {
             id = R.id.subject
             hint = label
+            minHeight = (48f * resources.displayMetrics.density).roundToInt()
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_SUBJECT or
                 InputType.TYPE_TEXT_FLAG_AUTO_CORRECT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             setSingleLine(true)
@@ -80,7 +80,14 @@ class NativeComposerFieldGroup @JvmOverloads constructor(
                 EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
             nextFocusForwardId = R.id.message_content
         }
-        addView(content.view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        subjectField = MailFormEditor(context, label.toString(), subject,
+            R.style.TextAppearance_Email_BodySmall, R.style.TextAppearance_Email_BodyMedium)
+        val inputSize = LegacyMail.fontSizes.messageComposeInput.toFloat()
+        if (inputSize > 0) subject.textSize = inputSize
+        content.addView(subjectField, LayoutParams(-1, -2).apply {
+            topMargin = (6f * resources.displayMetrics.density).roundToInt()
+        })
+        addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         recipientRows = originalChildren
         fields = content
         bindPalette()
@@ -132,12 +139,14 @@ class NativeComposerFieldGroup @JvmOverloads constructor(
 
     private fun bindPalette() {
         val content = fields ?: return
-        val ui = context.reverbUiEnvironment()
+        val dark = context.nativeThemeIsDark()
         // Plain retained TextViews change ink immediately, so their underlay must change atomically too.
-        content.bindTheme(ControlTheme.resolve(context, ui.darkTheme))
-        val colors = context.nativeSemanticPalette(ui.darkTheme)
-        recipientRows.forEach { bindTextAndDividers(it, colors, ui.colors.border) }
-        val supportingPadding = (ui.appearance.outlinedField.supportingPaddingDp * ui.textDensity.density).roundToInt()
+        val reader = context.nativeReaderPalette()
+        val colors = context.nativeSemanticPalette(dark)
+        content.bindPalette(reader, dark)
+        subjectField.bindPalette(reader, colors.error)
+        recipientRows.forEach { bindTextAndDividers(it, colors, colors.outlineVariant) }
+        val supportingPadding = (4f * resources.displayMetrics.density).roundToInt()
         validationLabels.forEach { label ->
             label.setPaddingRelative(0, 0, 0, supportingPadding)
             label.animateTextColor(colors.error)

@@ -13,7 +13,7 @@ import androidx.core.view.descendants
 import app.smallthings.email.android.R
 import app.smallthings.email.core.android.testing.RobolectricTest
 import app.smallthings.email.legacy.fragment.NativeLegacyDialogSheet
-import app.smallthings.email.legacy.ui.compose.NativeComposerPromptSheet
+import app.smallthings.email.legacy.ui.compose.ComposerProgressSheet
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isTrue
@@ -27,7 +27,7 @@ import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowViewRootImpl
 import org.robolectric.util.ReflectionHelpers
-import smallthingz.ui.components.NativeMaterialButtonView
+import org.smallthingz.ui.MaterialActionButton
 import smallthingz.ui.components.NativeStandardIconButtonView
 import java.time.Duration
 
@@ -141,7 +141,7 @@ class NativeMailModalContractTest : RobolectricTest() {
                 // The indeterminate indicator requests another vsync for as long as its sheet is visible.
                 ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
                 ShadowChoreographer.setPaused(true)
-                checkComposerProgress(controller.get().window.decorView)
+                checkComposerProgress(controller.get())
             } finally {
                 ShadowChoreographer.setFrameDelay(oldDelay)
                 ShadowChoreographer.setPaused(wasPaused)
@@ -149,15 +149,15 @@ class NativeMailModalContractTest : RobolectricTest() {
         }
     }
 
-    private fun checkComposerProgress(anchor: View) {
+    private fun checkComposerProgress(activity: Activity) {
         var allowed = false
         var cancellations = 0
-        val sheet = NativeComposerPromptSheet.progress(anchor,
+        val sheet = ComposerProgressSheet(activity,
             "Progress", "Working", { allowed }, { cancellations++; it.dismiss() })
         sheet.use {
             sheet.setOwnerResumed(true)
             val decor = show(sheet.dialog)
-            val cancel = decor.descendants.filterIsInstance<NativeMaterialButtonView>().single()
+            val cancel = decor.descendants.filterIsInstance<MaterialActionButton>().single()
             assertThat(cancel.visibility).isEqualTo(View.GONE)
             assertThat(cancel.performClick()).isFalse()
             allowed = true

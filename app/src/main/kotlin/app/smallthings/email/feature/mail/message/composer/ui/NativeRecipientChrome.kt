@@ -7,22 +7,67 @@ import android.text.style.UpdateAppearance
 import android.util.TypedValue
 import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import org.smallthingz.ui.NativeSurfaceMaterial
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import app.smallthings.email.android.R as NativeThemeR
-import smallthingz.ui.common.ControlTheme
-import smallthingz.ui.email.emailRecipientMatchColor
+import android.graphics.Canvas
+import android.graphics.Path
+import android.graphics.Rect
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.DrawableWrapper
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
+import org.smallthingz.ui.NativeWindowBackdrop
+import kotlin.math.roundToInt
 
 /** Shared paint cache for retained rows and off-hierarchy token snapshots; never owns editor state. */
 internal class RecipientChromePalette(private val context: Context) {
-    var ui = context.reverbUiEnvironment()
+    var dark = context.nativeThemeIsDark()
         private set
     private val surfaceValue = TypedValue()
     private var configuration = context.resources.configuration.hashCode()
     private var themeSurface = currentSurface()
-    var theme = ControlTheme.resolve(context, ui.darkTheme)
+    var colors = context.nativeSemanticPalette(dark)
         private set
-    var accent: Int = emailRecipientMatchColor(theme)
+    var accent: Int = matchInk()
         private set
+
+    private fun matchInk(): Int {
+        val grain = NativeSurfaceMaterial.foregroundGrainAlpha(dark)
+        fun resolve(fill: Int, ink: Int) = NativeSurfaceMaterial.pageInk(fill, grain, ink).toInt()
+        val ink = resolve(colors.surfaceContainerHighest, colors.primary)
+        if (resolve(colors.surfaceContainerHigh, ink) == ink) return ink
+        return resolve(colors.surfaceContainerHighest, colors.onSurface)
+    }
+
+    fun surface(fill: Int, stroke: Int, radiusDp: Int, paddingDp: Int = 0): Drawable {
+        val density = context.resources.displayMetrics.density
+        val radius = radiusDp * density
+        val clipped = object : DrawableWrapper(NativeWindowBackdrop.foreground(fill, dark)) {
+            private val path = Path()
+            override fun onBoundsChange(bounds: Rect) {
+                super.onBoundsChange(bounds)
+                path.rewind()
+                path.addRoundRect(bounds.left.toFloat(), bounds.top.toFloat(), bounds.right.toFloat(),
+                    bounds.bottom.toFloat(), radius, radius, Path.Direction.CW)
+            }
+            override fun draw(canvas: Canvas) {
+                val save = canvas.save()
+                try {
+                    canvas.clipPath(path)
+                    super.draw(canvas)
+                } finally {
+                    canvas.restoreToCount(save)
+                }
+            }
+        }
+        val edge = GradientDrawable().apply {
+            setColor(android.graphics.Color.TRANSPARENT)
+            cornerRadius = radius
+            setStroke(density.roundToInt().coerceAtLeast(1), stroke)
+        }
+        val padding = (paddingDp * density).roundToInt()
+        return LayerDrawable(arrayOf(clipped, edge)).apply { setPadding(padding, padding, padding, padding) }
+    }
 
     private fun currentSurface(): Int {
         val resolved = context.theme.resolveAttribute(NativeThemeR.attr.colorSurface, surfaceValue, true)
@@ -39,9 +84,9 @@ internal class RecipientChromePalette(private val context: Context) {
         if (configuration == currentConfiguration && themeSurface == currentSurface) return false
         configuration = currentConfiguration
         themeSurface = currentSurface
-        ui = context.reverbUiEnvironment()
-        theme = ControlTheme.resolve(context, ui.darkTheme)
-        accent = emailRecipientMatchColor(theme)
+        dark = context.nativeThemeIsDark()
+        colors = context.nativeSemanticPalette(dark)
+        accent = matchInk()
         return true
     }
 }

@@ -6,8 +6,6 @@ import android.util.AttributeSet
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
-import smallthingz.ui.components.NativeForeground
-import smallthingz.ui.components.NativeGroupLayout
 import app.smallthings.email.android.R
 
 /**
@@ -16,7 +14,7 @@ import app.smallthings.email.android.R
  * Note: This layout is tightly coupled to recipient_token_item.xml
  */
 class RecipientTokenLayout(context: Context, attrs: AttributeSet?) : ViewGroup(context, attrs) {
-    private lateinit var background: NativeGroupLayout
+    private lateinit var tokenSurface: View
     private val chrome = RecipientChromePalette(context)
     private var paintedSelected = false
     private lateinit var contactPicture: View
@@ -25,14 +23,7 @@ class RecipientTokenLayout(context: Context, attrs: AttributeSet?) : ViewGroup(c
 
     override fun onFinishInflate() {
         super.onFinishInflate()
-        val previousBackground = findViewById<View>(R.id.background)
-        val position = indexOfChild(previousBackground)
-        background = chrome.ui.appearance.groupSurfaces.settingsChoices.create(context).apply {
-            id = previousBackground.id
-            layoutParams = previousBackground.layoutParams
-        }
-        removeViewAt(position)
-        addView(background, position)
+        tokenSurface = findViewById(R.id.background)
         contactPicture = findViewById(R.id.contact_photo)
         recipientName = findViewById(android.R.id.text1)
         cryptoStatus = findViewById(R.id.crypto_status_container)
@@ -44,12 +35,10 @@ class RecipientTokenLayout(context: Context, attrs: AttributeSet?) : ViewGroup(c
         val changed = chrome.refresh()
         if (!force && !changed && paintedSelected == isSelected) return
         paintedSelected = isSelected
-        val colors = chrome.ui.colors
-        val recipe = chrome.ui.appearance.groupSurfaces.settingsChoices
-        NativeForeground.bindGroup(background, colors.pageControls)
-        background.setPaletteImmediately(
-            if (isSelected) colors.surfaceContainerHighest else recipe.fillColor(colors),
-            if (isSelected) chrome.accent else recipe.borderColor(colors),
+        val colors = chrome.colors
+        tokenSurface.background = chrome.surface(
+            if (isSelected) colors.surfaceContainerHighest else colors.surfaceContainerHigh,
+            if (isSelected) chrome.accent else colors.outlineVariant, 12,
         )
         (recipientName as TextView).setTextColor(colors.onSurface)
     }
@@ -89,7 +78,7 @@ class RecipientTokenLayout(context: Context, attrs: AttributeSet?) : ViewGroup(c
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         val contactPictureSize = height
-        background.layout(contactPictureSize / 2, 0, width, height)
+        tokenSurface.layout(contactPictureSize / 2, 0, width, height)
         contactPicture.layout(0, 0, contactPictureSize, contactPictureSize)
 
         val recipientNameHeight = recipientName.measuredHeight

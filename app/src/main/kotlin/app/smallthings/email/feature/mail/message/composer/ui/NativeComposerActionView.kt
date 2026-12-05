@@ -2,7 +2,6 @@ package app.smallthings.email.legacy.ui.compose
 
 import android.content.Context
 import android.content.res.Configuration
-import android.graphics.Rect
 import android.util.AttributeSet
 import android.view.Gravity
 import android.view.View
@@ -12,11 +11,11 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.findViewTreeLifecycleOwner
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.android.R
 import app.smallthings.email.android.R as DesignSystemR
-import smallthingz.ui.components.NativeButtonTouchTarget
-import smallthingz.ui.components.NativeMaterialButtonView
+import org.smallthingz.ui.MaterialActionButton
+import org.smallthingz.ui.RaisedIconAction
 
 /**
  * XML-facing action identity around an actual native button. Existing presenters keep installing
@@ -26,13 +25,14 @@ class NativeComposerActionView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
 ) : FrameLayout(context, attrs) {
-    private var button: NativeMaterialButtonView? = null
+    private var caption: MaterialActionButton? = null
+    private var icon: RaisedIconAction? = null
     private var ownerLifecycle: Lifecycle? = null
     private val lifecycleObserver = LifecycleEventObserver { _, event ->
         if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP ||
             event == Lifecycle.Event.ON_DESTROY
         ) {
-            button?.cancelInput()
+            cancelInput()
         }
     }
 
@@ -43,49 +43,34 @@ class NativeComposerActionView @JvmOverloads constructor(
         buildControl()
     }
 
+    private fun activate() {
+        if (isEnabled && isShown && hasWindowFocus()) performClick()
+    }
+
+    private fun cancelInput() {
+        caption?.cancelInput()
+        icon?.cancelInput()
+    }
+
     private fun buildControl() {
-        if (button != null) return
-        removeAllViews()
-        val ui = context.reverbUiEnvironment()
-        val recipe = if (id == R.id.quoted_text_show) ui.appearance.buttons.neutralText else ui.appearance.buttons.raisedIcon
-        val control = object : NativeMaterialButtonView(
-            context, recipe, ui.textDensity, ui.fontResolver,
-            onClick = {
-                // Keep source listeners and their view-ID dispatch authoritative.
-                with(this@NativeComposerActionView) {
-                    if (isEnabled && isShown && hasWindowFocus()) performClick()
-                }
-            },
-        ) {
-            override fun onFocusChanged(focused: Boolean, direction: Int, rect: Rect?) {
-                super.onFocusChanged(focused, direction, rect)
-                if (!focused) cancelInput()
-            }
+        if (childCount != 0) return
+        val view = if (id == R.id.quoted_text_show) {
+            MaterialActionButton(context, MaterialActionButton.Role.NEUTRAL_TEXT, ::activate).also { caption = it }
+        } else {
+            val drawable = if (id == R.id.quoted_text_edit) DesignSystemR.drawable.ic_edit else DesignSystemR.drawable.ic_close
+            RaisedIconAction(context, requireNotNull(ContextCompat.getDrawable(context, drawable)),
+                contentDescription ?: "", androidx.appcompat.R.attr.isLightTheme).also { icon = it }
         }
-        if (id != R.id.quoted_text_show) {
-            val icon = if (id == R.id.quoted_text_edit) DesignSystemR.drawable.ic_edit else DesignSystemR.drawable.ic_close
-            control.setLeadingIcon(ContextCompat.getDrawable(context, icon))
-            control.contentDescription = contentDescription
-        }
-        button = control
-        addView(
-            NativeButtonTouchTarget(control),
-            LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER),
-        )
+        addView(view, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         bindAppearance()
     }
 
     private fun bindAppearance() {
-        val control = button ?: return
-        val ui = context.reverbUiEnvironment()
-        control.bindTypography(ui.textDensity, ui.fontResolver)
-        val label = if (id == R.id.quoted_text_show) {
-            context.getString(R.string.message_compose_show_quoted_text_action)
-        } else {
-            ""
+        caption?.bind(context.getString(R.string.message_compose_show_quoted_text_action), isEnabled, context.nativeThemeIsDark())
+        icon?.apply {
+            contentDescription = this@NativeComposerActionView.contentDescription
+            bindAction(this@NativeComposerActionView.isEnabled, ::activate)
         }
-        control.bind(label, isEnabled, ui.colors.buttonPalette)
-        if (label.isEmpty()) control.contentDescription = contentDescription
     }
 
     override fun setEnabled(enabled: Boolean) {
@@ -107,17 +92,17 @@ class NativeComposerActionView @JvmOverloads constructor(
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
-        if (!hasWindowFocus) button?.cancelInput()
+        if (!hasWindowFocus) cancelInput()
     }
 
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        if (visibility != VISIBLE) button?.cancelInput()
+        if (visibility != VISIBLE) cancelInput()
     }
 
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
         super.onVisibilityChanged(changedView, visibility)
-        if (visibility != VISIBLE || !isShown) button?.cancelInput()
+        if (visibility != VISIBLE || !isShown) cancelInput()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -130,8 +115,12 @@ class NativeComposerActionView @JvmOverloads constructor(
         // A later reattachment creates only the button renderer, preserving this source action View.
         ownerLifecycle?.removeObserver(lifecycleObserver)
         ownerLifecycle = null
-        button?.close()
-        button = null
+        caption?.close()
+        caption = null
+        icon?.cancelInput()
+        icon?.bindAction(false) {}
+        icon = null
+        removeAllViews()
         super.onDetachedFromWindow()
     }
 }
