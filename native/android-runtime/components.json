@@ -57,6 +57,11 @@
       ]
     }
   },
+  "reader-refile": {
+    "crates": ["mail-backend"],
+    "sources": [["mail", "native/mail-backend/android/message_capability_jni.c"]],
+    "exports": ["Java_app_smallthings_email_feature_mail_message_reader_ui_NativeMessageCapability_refile"]
+  },
   "message-details": {
     "crates": ["smallthingz-native-ui"],
     "features": {"smallthingz-native-ui": ["mail"]},

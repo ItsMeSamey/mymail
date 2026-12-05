@@ -87,6 +87,7 @@ import app.smallthings.email.legacy.controller.UiDeleteRow
 import app.smallthings.email.legacy.activity.MessageHomeActivity
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
 import app.smallthings.email.android.R
+import app.smallthings.email.feature.mail.message.reader.ui.NativeMessageCapability
 import app.smallthings.email.feature.mail.message.reader.ui.prepareRefileActions
 import app.smallthings.email.legacy.ui.helper.DisplayAddressHelper
 import app.smallthings.email.legacy.ui.base.extensions.withArguments
@@ -1691,12 +1692,20 @@ class MessageViewFragment :
             menu.findItem(R.id.toggle_unread).icon = readToggleIcons?.forMessage(isMessageRead)
         }
 
-        val canMove = isMoveCapable
+        val actions = NativeMessageCapability.forReader(
+            loaded = message != null,
+            outbox = isOutbox,
+            supportsMove = { messagingController.isMoveCapable(account.id) },
+            supportsCopy = { messagingController.isCopyCapable(account.id) },
+            archiveFolder = { account.archiveFolderId },
+            spamFolder = { account.spamFolderId },
+            currentFolder = { messageReference.folderId },
+        )
         menu.prepareRefileActions(
-            canMove = canMove,
-            canArchive = canMove && canMessageBeArchived(),
-            canSpam = canMove && canMessageBeMovedToSpam(),
-            canCopy = isCopyCapable,
+            canMove = actions.canMove,
+            canArchive = actions.canArchive,
+            canSpam = actions.canSpam,
+            canCopy = actions.canCopy,
         )
 
         prepareColorMenu(menu)
@@ -2541,22 +2550,6 @@ class MessageViewFragment :
 
     private val isMessageRead: Boolean
         get() = message?.isSet(Flag.SEEN) == true
-
-    private val isCopyCapable: Boolean
-        get() = message != null && !isOutbox && messagingController.isCopyCapable(account.id)
-
-    private val isMoveCapable: Boolean
-        get() = message != null && !isOutbox && messagingController.isMoveCapable(account.id)
-
-    private fun canMessageBeArchived(): Boolean {
-        val archiveFolderId = account.archiveFolderId ?: return false
-        return messageReference.folderId != archiveFolderId
-    }
-
-    private fun canMessageBeMovedToSpam(): Boolean {
-        val spamFolderId = account.spamFolderId ?: return false
-        return messageReference.folderId != spamFolderId
-    }
 
     private fun canMessageBeUnsubscribed(): Boolean {
         return preferredUnsubscribeUri != null

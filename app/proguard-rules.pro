@@ -167,3 +167,4 @@
 -keep,allowoptimization class app.smallthings.email.backend.FolderRoleBackend { native <methods>; }
 -keep,allowoptimization class app.smallthings.email.legacy.backend.api.FolderDownloadPlan { native <methods>; }
 -keep,includedescriptorclasses,allowoptimization class app.smallthings.email.core.common.mail.MailboxNative { native <methods>; static *** parsed(...); static *** encoding(...); static void fail(java.lang.String,int,int); }
+-keep,allowoptimization class app.smallthings.email.feature.mail.message.reader.ui.NativeMessageCapability { native <methods>; }
