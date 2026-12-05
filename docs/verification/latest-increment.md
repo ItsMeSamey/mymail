@@ -1,5 +1,38 @@
 # Current verification increment
 
+<a id="portable-mail-port-aa71747c6"></a>
+
+## Portable Mail port, December 5, 2026
+
+Production source `aa71747c6` registers `native-ui-components` at `79a6f8a` and `native-ui` at `a2b423e`. `bc20fb166` removed the retired Kotlin UI AAR from the production graph and deleted `third_party/native-ui/dependency.gradle`. Production source has no imports of the retired `smallthingz.ui` namespace. `third_party/native-ui` retains the historical license and provenance, and the runtime inventory check rejects the legacy artifact and namespace. The port still has Android host code and application logic to migrate. [SDK pin](../../native/android-runtime/source.json) · [Engine pin](../../native/android-runtime/engine.json) · [Retired artifact removal](https://github.com/ItsMeSamey/email/commit/bc20fb166b872d743b8104bb721a99671e793647)
+
+| Production route | Rust responsibility | Mail source |
+| --- | --- | --- |
+| SMTP reply parser | Enhanced status prefix parsing | `eea62b150` |
+| IMAP folder name codec | Modified UTF-7 encoding and decoding | `53861108e` |
+| MIME parameter decoder | RFC 2045/2231 parameter syntax, ordering and continuation assembly | `aa71747c6` |
+| Plain-text extraction | RFC 3676 flowed-body reconstruction with `DelSp` | `aa71747c6` |
+| Message-store threading | Extraction of message IDs from `References` and `In-Reply-To` | `aa71747c6` |
+
+The first two ports have separate host evidence. The SMTP parser passed 43 tests. The folder codec matched 328,647 paired outcomes, including exceptions and UTF-8 pass-through, and the IMAP parser passed 52 tests. For the three ports integrated at `aa71747c6`, the combined MIME and flowed host suite passed 75 tests plus 100,000 synthetic UTF-16 comparisons. The MIME oracle matched 36,000 structured outcomes and the threading oracle matched 20,007 header pairs. The registered JNI matrix verified 101 bindings and four Android ABI libraries at `aa71747c6`. These checks cover the listed inputs and native boundaries. Live-provider behavior, physical interaction and end-to-end performance require their own evidence. `imap-folder-codec-qa/final-{smtp,codec,parser}.log` · `mime-flowed-qa/combined-{host-tests,mime-parity,thread-parity}.log` · `mime-flowed-qa/final-matrix.log` · [Runtime registry](../../native/android-runtime/components.json)
+
+<a id="delivery-and-physical-qa-december-5"></a>
+
+### Delivery and physical QA
+
+Cloud built and verified both unsigned optimized `FossDelivery` APKs at `aa71747c6`. Resource generation, R8, release lint and packaging passed. Both APKs passed 16 KiB ZIP alignment and matched the registered native payloads. The ARM64 and universal packages had the same 631 non-native entries. Linked resources in both `c16986874` and `aa71747c6` had generated defaults for nine checked plurals with 447 localized declarations. `android-production-aa71747c6/{verified,linked-plurals}.json` · `android-production-on-disk/{apk,arm64-apk,linked-plurals}.json`
+
+| Source | Unsigned delivery | Bytes | SHA-256 |
+| --- | --- | ---: | --- |
+| `aa71747c6` | ARM64 | 9,039,198 | `e3b6d2fc1da662b99880233fbcf2795491f20d12bb62a53ec024d4fac4d9d0ce` |
+| `aa71747c6` | Universal | 15,952,800 | `7ac527353c13be97245e5629f2ba66bd378370bbe91676fb5787df995fb266f1` |
+| `c16986874` | ARM64 | 8,997,406 | `b5586804e2b1845df89223f20854b5a9604590de1d213310ec2803bfcbea36e9` |
+| `c16986874` | Universal | 15,785,784 | `0b4e56ea1340affb9f4ab332c2bc3bf330b47c9884a1da4daae12d083c13e599` |
+
+The CM release operator rejected the `c16986874` universal input with `ABI or alignment` and the ARM64 input with `qualified identity` at line 7. The latest verified personal CM installation is [15fd461f](#installed-checkpoint-15fd461f).
+
+The isolated `c16986874` physical suite ran zero tests. RD/DC stopped at an unverified touch-capable upper bar. The CM background preflight found an active instrumentation owner. Neither admission recorded a package installation, device input or capture. The current port still needs owned-window interaction, accessibility, gesture and IME checks, measured reader performance, and an independently verified signed in-place update. `nativeqa-c16986874-dc/admission.json` · `nativeqa-c16986874-cm/admission.json`
+
 ## Installed checkpoint 15fd461f
 
 On December 4, 2026, CM installed signed ARM64 `15fd461f` over `f6cbfd7e`. Independent package readback confirmed the enrolled certificate, package UID and checked OS grants matched. CM retained the previous signed APK for rollback. The installed `app.smallthings.email.debug` is version `0.1.0` (4), 9,193,449 bytes, with SHA-256 `92e8c96140ed3f1329e19025117c0a38628b368ed4eb178b063044e763c65850`. Device verification covered installation and package state. Settings gestures, physical keyboard and TalkBack behavior, and live IMAP provider behavior remain unverified by this run. [Installed source](https://github.com/ItsMeSamey/email/commit/15fd461f73b61959fe9cfc38a223ccc1a225aea2)
