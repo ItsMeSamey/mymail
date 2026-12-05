@@ -35,13 +35,12 @@ internal class MailChoiceDropdown(
         onSelected: (T) -> Unit,
     ) {
         close()
-        val start = content.options.indexOf(content.selected)
-        val choices = if (start > 0) content.options.drop(start) + content.options.take(start) else content.options.toList()
+        val choices = content.options.toList()
         val rows = AnchoredChoiceOptions(presentation.minimumWidthDp, showSelectionMark, presentation.footer,
             anchor.context.getString(R.string.mcp_previous), anchor.context.getString(R.string.mcp_next),
             presentation.wrapAccountLabels) { ordinal, old ->
             presentation.optionContent(choices[ordinal], old)
-        }
+        }.apply { currentFirst = true }
         dropdown.show(content.title, choices.map(content.label), choices.indexOf(content.selected),
             anchor.context.nativeThemeIsDark(), rows, ::admitsInput, { onSelected(choices[it]) }) {
             onTerminal()

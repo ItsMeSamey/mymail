@@ -101,12 +101,10 @@ class MessageListAdapter internal constructor(
         if (ticket != submission) return false
         val groupingChanged = committedThreading?.let { it != threaded } == true
         // A previously selected individual message might now represent an entire thread.
-        if (groupingChanged) {
-            groupingGeneration++
-            clearSelected()
-        }
+        if (groupingChanged) groupingGeneration++
+        val previousGrouping = committedThreading ?: threaded
         committedThreading = threaded
-        applyRows(next, change, diff)
+        applyRows(next, change, diff, previousGrouping)
         if (groupingChanged) notifyItemRangeChanged(0, next.size)
         return true
     }
@@ -133,15 +131,17 @@ class MessageListAdapter internal constructor(
         return MessageListChange(rows.size, previous, same, positions, sameOrder)
     }
 
-    private fun applyRows(next: List<MessageListViewItem>, change: MessageListChange, diff: DiffUtil.DiffResult?) {
+    private fun applyRows(
+        next: List<MessageListViewItem>, change: MessageListChange, diff: DiffUtil.DiffResult?, previousGrouping: Boolean,
+    ) {
         val oldSize = rows.size
         rows = next
         messagePositions = change.positions
         if (selected.isNotEmpty()) {
-            selectedIds = selected.filterTo(mutableSetOf()) { id ->
-                change.positions[id]?.let { change.hasPrevious(it) } == true
-            }
-            selectedCount = calculateSelectionCount()
+            // DiffUtil has already matched the complete live identity, including UIDVALIDITY and grouped root.
+            membership = InboxSelection.membership(
+                InboxSelection.Change.Keep, committedThreading == true, previousGrouping, selected, selected,
+            ) { id -> change.positions[id]?.takeIf(change::hasPrevious)?.let(::getItem) }
         }
         when {
             change.sameOrder -> change.dispatchChangedRows(this)
@@ -179,41 +179,20 @@ class MessageListAdapter internal constructor(
             newPosition?.let { position -> notifyItemChanged(position) }
         }
 
-    private var selectedIds: Set<Long> = emptySet()
-    var selected: Set<Long>
-        get() = selectedIds
-        private set(value) {
-            if (value == selectedIds) return
-
-            val previous = selectedIds
-            selectedIds = value
-            selectedCount = calculateSelectionCount()
-
-            // Selection removed
-            previous.asSequence()
-                .filter { uniqueId -> uniqueId !in value }
-                .mapNotNull(messagePositions::get)
-                .forEach { position ->
-                    notifyItemChanged(position)
-                }
-
-            // Selection added
-            value.asSequence()
-                .filter { uniqueId -> uniqueId !in previous }
-                .mapNotNull(messagePositions::get)
-                .forEach { position ->
-                    notifyItemChanged(position)
-                }
-        }
+    private var membership = InboxSelection.Membership()
+    val selected: Set<Long> get() = membership.ids
+    val selectedCount: Int get() = membership.messageCount
+    internal val selectableRowCount: Int get() = messagePositions.size
 
     val selectedMessages: List<MessageListItem>
         get() = selected.mapNotNull(::getItemById)
 
-    val isAllSelected: Boolean
-        get() = selected.isNotEmpty() && selected.size == messagePositions.size
-
-    var selectedCount: Int = 0
-        private set
+    private fun publishSelection(next: InboxSelection.Membership) {
+        val previous = selected
+        membership = next
+        for (id in previous) if (id !in selected) messagePositions[id]?.let { notifyItemChanged(it) }
+        for (id in selected) if (id !in previous) messagePositions[id]?.let { notifyItemChanged(it) }
+    }
 
     private val footerClickListener = OnClickListener {
         listItemListener.onFooterClicked()
@@ -360,34 +339,28 @@ class MessageListAdapter internal constructor(
         return item.uniqueId in selected
     }
 
-    fun toggleSelection(item: MessageListItem) {
-        if (getPosition(item) == null) {
-            // MessageListItem is no longer in the list
-            return
-        }
+    fun toggleSelection(item: MessageListItem) = changeSelection(InboxSelection.Change.Toggle, item)
 
-        if (item.uniqueId in selected) {
-            deselectMessage(item)
-        } else {
-            selectMessage(item)
-        }
-    }
+    fun selectMessage(item: MessageListItem) = changeSelection(InboxSelection.Change.Add, item)
 
-    fun selectMessage(item: MessageListItem) {
-        if (getPosition(item) != null) selected = selected + item.uniqueId
-    }
+    fun deselectMessage(item: MessageListItem) = changeSelection(InboxSelection.Change.Remove, item)
 
-    fun deselectMessage(item: MessageListItem) {
-        selected = selected - item.uniqueId
+    private fun changeSelection(change: InboxSelection.Change, target: MessageListItem) {
+        if (getPosition(target) == null) return
+        val id = target.uniqueId
+        val candidates = if (id in selected) selected else selected + id
+        val grouped = committedThreading == true
+        publishSelection(InboxSelection.membership(change, grouped, grouped, candidates, selected, id, find = ::getItemById))
     }
 
     fun selectAll() {
-        selected = messagePositions.keys.toSet()
+        val grouped = committedThreading == true
+        publishSelection(InboxSelection.membership(
+            InboxSelection.Change.All, grouped, grouped, messagePositions.keys, selected, find = ::getItemById,
+        ))
     }
 
-    fun clearSelected() {
-        selected = emptySet()
-    }
+    fun clearSelected() = publishSelection(InboxSelection.Membership())
 
     internal fun captureSelection(): MessageListSelection? {
         val threaded = committedThreading ?: return null
@@ -395,15 +368,16 @@ class MessageListAdapter internal constructor(
     }
 
     internal fun restoreSelection(snapshot: MessageListSelection) {
-        selected = snapshot.matchingIds(committedThreading, ::getItemById)
-    }
-
-    private fun calculateSelectionCount(): Int {
-        return when {
-            selected.isEmpty() -> 0
-            !appearance().showingThreadedList -> selected.size
-            else -> selected.sumOf { uniqueId -> getItemById(uniqueId)?.threadCount?.coerceAtLeast(1) ?: 0 }
+        val grouped = committedThreading
+        val saved = snapshot.readRows()
+        if (grouped == null || saved == null) {
+            clearSelected()
+            return
         }
+        publishSelection(InboxSelection.membership(
+            InboxSelection.Change.Restore, grouped, saved.grouped, saved.ids.asList(), emptySet(), saved = saved,
+            find = ::getItemById,
+        ))
     }
 }
 

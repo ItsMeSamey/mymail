@@ -1,14 +1,10 @@
 package app.smallthings.email.legacy.message.quote;
 
 
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-
 import app.smallthings.email.legacy.CoreResourceProvider;
 import app.smallthings.email.compat.legacy.di.DI;
 import app.smallthings.email.legacy.message.html.HTMLTag;
 import app.smallthings.email.core.android.account.QuoteStyle;
-import app.smallthings.email.legacy.logging.Log;
 import app.smallthings.email.legacy.mail.Address;
 import app.smallthings.email.legacy.mail.Message;
 import app.smallthings.email.legacy.mail.Message.RecipientType;
@@ -19,28 +15,16 @@ import org.jsoup.parser.Parser;
 
 
 public class HtmlQuoteCreator {
-    private static final String TAG = "HtmlQuoteCreator";
-
     private static final String PREFIX_OPEN = "<div class=\"gmail_quote\">";
     private static final String PREFIX_CLOSE = "</blockquote></div>";
 
-    // Regular expressions to look for various HTML tags. This is no HTML::Parser, but hopefully it's good enough for
-    // our purposes.
-    private static final Pattern FIND_INSERTION_POINT_HTML = Pattern.compile("(?si:.*?(<html(?:>|\\s+[^>]*>)).*)");
-    private static final Pattern FIND_INSERTION_POINT_HEAD = Pattern.compile("(?si:.*?(<head(?:>|\\s+[^>]*>)).*)");
-    private static final Pattern FIND_INSERTION_POINT_BODY = Pattern.compile("(?si:.*?(<body(?:>|\\s+[^>]*>)).*)");
-    private static final Pattern FIND_INSERTION_POINT_HTML_END = Pattern.compile("(?si:.*(</html>).*?)");
-    private static final Pattern FIND_INSERTION_POINT_BODY_END = Pattern.compile("(?si:.*(</body>).*?)");
-    // The first group in a Matcher contains the first capture group. We capture the tag found in the above REs so that
-    // we can locate the *end* of that tag.
-    private static final int FIND_INSERTION_POINT_FIRST_GROUP = 1;
     // HTML bits to insert as appropriate
     // TODO is it safe to assume utf-8 here?
     private static final String FIND_INSERTION_POINT_HTML_CONTENT = "<!DOCTYPE html PUBLIC \"-//W3C//DTD HTML 4.0 Transitional//EN\">\r\n<html>";
     private static final String FIND_INSERTION_POINT_HTML_END_CONTENT = "</html>";
     private static final String FIND_INSERTION_POINT_HEAD_CONTENT = "<head><meta content=\"text/html; charset=utf-8\" http-equiv=\"Content-Type\"></head>";
-    // Index of the start of the beginning of a String.
-    private static final int FIND_INSERTION_POINT_START_OF_STRING = 0;
+    private static final int ADD_HEAD = 1;
+    private static final int WRAP_FRAGMENT = 2;
 
 
     public static InsertableHtmlContent restoreDraftQuote(String quoted, int bodyOffset, Integer footerOffset,
@@ -157,97 +141,27 @@ public class HtmlQuoteCreator {
     private static InsertableHtmlContent findInsertionPoints(final String content) {
         InsertableHtmlContent insertable = new InsertableHtmlContent();
 
-        // If there is no content, don't bother doing any of the regex dancing.
-        if (content == null || content.equals("")) {
-            return insertable;
+        if (content == null || content.isEmpty()) return insertable;
+
+        int[] plan = ComposeQuote.insertionPoints(content);
+        int header = plan[1];
+        int footer = plan[2];
+        StringBuilder quoted = new StringBuilder(content);
+        if (plan[0] == ADD_HEAD) {
+            quoted.insert(header, FIND_INSERTION_POINT_HEAD_CONTENT);
+            if (footer >= header) footer += FIND_INSERTION_POINT_HEAD_CONTENT.length();
+            header += FIND_INSERTION_POINT_HEAD_CONTENT.length();
+        } else if (plan[0] == WRAP_FRAGMENT) {
+            String preamble = FIND_INSERTION_POINT_HTML_CONTENT + FIND_INSERTION_POINT_HEAD_CONTENT;
+            quoted.insert(0, preamble);
+            quoted.append(FIND_INSERTION_POINT_HTML_END_CONTENT);
+            header = preamble.length();
+            footer += preamble.length();
         }
 
-        // Search for opening tags.
-        boolean hasHtmlTag = false;
-        boolean hasHeadTag = false;
-        boolean hasBodyTag = false;
-        // First see if we have an opening HTML tag.  If we don't find one, we'll add one later.
-        Matcher htmlMatcher = FIND_INSERTION_POINT_HTML.matcher(content);
-        if (htmlMatcher.matches()) {
-            hasHtmlTag = true;
-        }
-        // Look for a HEAD tag.  If we're missing a BODY tag, we'll use the close of the HEAD to start our content.
-        Matcher headMatcher = FIND_INSERTION_POINT_HEAD.matcher(content);
-        if (headMatcher.matches()) {
-            hasHeadTag = true;
-        }
-        // Look for a BODY tag.  This is the ideal place for us to start our content.
-        Matcher bodyMatcher = FIND_INSERTION_POINT_BODY.matcher(content);
-        if (bodyMatcher.matches()) {
-            hasBodyTag = true;
-        }
-
-        Log.d(TAG, "Open: hasHtmlTag:%s hasHeadTag:%s hasBodyTag:%s", hasHtmlTag, hasHeadTag, hasBodyTag);
-
-        // Given our inspections, let's figure out where to start our content.
-        // This is the ideal case -- there's a BODY tag and we insert ourselves just after it.
-        if (hasBodyTag) {
-            insertable.setQuotedContent(new StringBuilder(content));
-            insertable.setHeaderInsertionPoint(bodyMatcher.end(FIND_INSERTION_POINT_FIRST_GROUP));
-        } else if (hasHeadTag) {
-            // Now search for a HEAD tag.  We can insert after there.
-
-            // If BlackBerry sees a HEAD tag, it inserts right after that, so long as there is no BODY tag. It doesn't
-            // try to add BODY, either.  Right or wrong, it seems to work fine.
-            insertable.setQuotedContent(new StringBuilder(content));
-            insertable.setHeaderInsertionPoint(headMatcher.end(FIND_INSERTION_POINT_FIRST_GROUP));
-        } else if (hasHtmlTag) {
-            // Lastly, check for an HTML tag.
-            // In this case, it will add a HEAD, but no BODY.
-            StringBuilder newContent = new StringBuilder(content);
-            // Insert the HEAD content just after the HTML tag.
-            newContent.insert(htmlMatcher.end(FIND_INSERTION_POINT_FIRST_GROUP), FIND_INSERTION_POINT_HEAD_CONTENT);
-            insertable.setQuotedContent(newContent);
-            // The new insertion point is the end of the HTML tag, plus the length of the HEAD content.
-            insertable.setHeaderInsertionPoint(htmlMatcher.end(FIND_INSERTION_POINT_FIRST_GROUP) + FIND_INSERTION_POINT_HEAD_CONTENT.length());
-        } else {
-            // If we have none of the above, we probably have a fragment of HTML.  Yahoo! and Gmail both do this.
-            // Again, we add a HEAD, but not BODY.
-            StringBuilder newContent = new StringBuilder(content);
-            // Add the HTML and HEAD tags.
-            newContent.insert(FIND_INSERTION_POINT_START_OF_STRING, FIND_INSERTION_POINT_HEAD_CONTENT);
-            newContent.insert(FIND_INSERTION_POINT_START_OF_STRING, FIND_INSERTION_POINT_HTML_CONTENT);
-            // Append the </HTML> tag.
-            newContent.append(FIND_INSERTION_POINT_HTML_END_CONTENT);
-            insertable.setQuotedContent(newContent);
-            insertable.setHeaderInsertionPoint(FIND_INSERTION_POINT_HTML_CONTENT.length() + FIND_INSERTION_POINT_HEAD_CONTENT.length());
-        }
-
-        // Search for closing tags. We have to do this after we deal with opening tags since it may
-        // have modified the message.
-        boolean hasHtmlEndTag = false;
-        boolean hasBodyEndTag = false;
-        // First see if we have an opening HTML tag.  If we don't find one, we'll add one later.
-        Matcher htmlEndMatcher = FIND_INSERTION_POINT_HTML_END.matcher(insertable.getQuotedContent());
-        if (htmlEndMatcher.matches()) {
-            hasHtmlEndTag = true;
-        }
-        // Look for a BODY tag.  This is the ideal place for us to place our footer.
-        Matcher bodyEndMatcher = FIND_INSERTION_POINT_BODY_END.matcher(insertable.getQuotedContent());
-        if (bodyEndMatcher.matches()) {
-            hasBodyEndTag = true;
-        }
-
-        Log.d(TAG, "Close: hasHtmlEndTag:%s hasBodyEndTag:%s", hasHtmlEndTag, hasBodyEndTag);
-
-        // Now figure out where to put our footer.
-        // This is the ideal case -- there's a BODY tag and we insert ourselves just before it.
-        if (hasBodyEndTag) {
-            insertable.setFooterInsertionPoint(bodyEndMatcher.start(FIND_INSERTION_POINT_FIRST_GROUP));
-        } else if (hasHtmlEndTag) {
-            // Check for an HTML tag.  Add ourselves just before it.
-            insertable.setFooterInsertionPoint(htmlEndMatcher.start(FIND_INSERTION_POINT_FIRST_GROUP));
-        } else {
-            // If we have none of the above, we probably have a fragment of HTML.
-            // Set our footer insertion point as the end of the string.
-            insertable.setFooterInsertionPoint(insertable.getQuotedContent().length());
-        }
-
+        insertable.setQuotedContent(quoted);
+        insertable.setHeaderInsertionPoint(header);
+        insertable.setFooterInsertionPoint(footer);
         return insertable;
     }
 }

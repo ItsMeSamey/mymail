@@ -76,7 +76,6 @@ import app.smallthings.email.legacy.controller.HomeMailSynchronizer
 import app.smallthings.email.legacy.fragment.ConfirmationDialogFragment
 import app.smallthings.email.legacy.fragment.ConfirmationDialogFragment.ConfirmationDialogFragmentListener
 import app.smallthings.email.legacy.helper.Utility
-import app.smallthings.email.legacy.helper.mapToSet
 import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mailstore.LocalStoreProvider
 import app.smallthings.email.legacy.search.getLegacyAccounts
@@ -127,7 +126,6 @@ import app.smallthings.email.core.preference.GeneralSettingsManager
 import app.smallthings.email.core.ui.theme.api.FeatureThemeProvider
 import app.smallthings.email.core.preference.interaction.InteractionSettings
 import app.smallthings.email.feature.account.AccountId
-import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.mail.message.list.domain.DomainContract
 import app.smallthings.email.feature.mail.message.list.ui.dialog.SetupArchiveFolderDialogFragmentFactory
 import app.smallthings.email.feature.notification.api.content.InAppNotification
@@ -1650,19 +1648,8 @@ open class LegacyMessageListFragment :
     }
 
     private fun selectAll() {
-        if (adapter.itemCount == 0) {
-            // Nothing to do if there are no messages
-            return
-        }
-
         adapter.selectAll()
-
-        if (actionMode == null) {
-            startAndPrepareActionMode()
-        }
-
-        computeBatchDirection()
-        updateActionMode()
+        updateAfterSelectionChange()
     }
 
     private fun toggleMessageSelect(messageListItem: MessageListItem) {
@@ -1691,12 +1678,13 @@ open class LegacyMessageListFragment :
             return
         }
 
-        if (actionMode == null) {
-            startAndPrepareActionMode()
+        val current = actionMode
+        if (current == null) {
+            actionMode = fragmentListener.startSupportActionMode(actionModeCallback)
+        } else {
+            current.invalidate()
         }
-
-        computeBatchDirection()
-        updateActionMode()
+        actionMode?.title = getString(MessageListApiR.string.actionbar_selected, adapter.selectedCount)
     }
 
     override fun onToggleMessageSelection(item: MessageListItem) {
@@ -1705,23 +1693,6 @@ open class LegacyMessageListFragment :
 
     override fun onToggleMessageFlag(item: MessageListItem) {
         setFlag(item, Flag.FLAGGED, !item.isStarred)
-    }
-
-    private fun updateActionMode() {
-        val actionMode = actionMode ?: error("actionMode == null")
-        actionMode.title = getString(MessageListApiR.string.actionbar_selected, adapter.selectedCount)
-        actionModeCallback.enableSelectAll(!adapter.isAllSelected)
-
-        actionMode.invalidate()
-    }
-
-    private fun computeBatchDirection() {
-        val selectedMessages = adapter.selectedMessages
-        val notAllRead = !selectedMessages.all { it.isRead }
-        val notAllStarred = !selectedMessages.all { it.isStarred }
-
-        actionModeCallback.showMarkAsRead(notAllRead)
-        actionModeCallback.showFlag(notAllStarred)
     }
 
     private fun setFlag(messageListItem: MessageListItem, flag: Flag, newState: Boolean) {
@@ -1733,18 +1704,14 @@ open class LegacyMessageListFragment :
             val messageId = messageListItem.databaseId
             messagingController.setFlag(account.id, listOf(messageId), flag, newState)
         }
-
-        computeBatchDirection()
     }
 
-    private fun setFlagForSelected(flag: Flag, newState: Boolean) {
-        if (adapter.selected.isEmpty()) return
-
+    private fun setFlagForSelected(items: List<MessageListItem>, flag: Flag, newState: Boolean) {
         val messageMap = mutableMapOf<LegacyAccount, MutableList<Long>>()
         val threadMap = mutableMapOf<LegacyAccount, MutableList<Long>>()
         val accounts = mutableSetOf<LegacyAccount>()
 
-        for (messageListItem in adapter.selectedMessages) {
+        for (messageListItem in items) {
             val account = messageListItem.account
             accounts.add(account)
 
@@ -1766,8 +1733,6 @@ open class LegacyMessageListFragment :
                 messagingController.setFlagForThreads(account.id, threadRootIds, flag, newState)
             }
         }
-
-        computeBatchDirection()
     }
 
     private fun onMove(message: MessageReference) {
@@ -2110,9 +2075,6 @@ open class LegacyMessageListFragment :
             return bound.takeIf { adapter.getPosition(it) != null }
         }
 
-    private val selectedMessages: List<MessageReference>
-        get() = adapter.selectedMessages.map { it.messageReference }
-
     private val selectedMessagesCount
         get() = adapter.selectedCount
 
@@ -2275,7 +2237,6 @@ open class LegacyMessageListFragment :
             .forEach { accountId -> messagingController.checkAuthenticationProblem(accountId) }
 
         resetActionMode()
-        computeBatchDirection()
 
         invalidateMenu()
 
@@ -2350,16 +2311,7 @@ open class LegacyMessageListFragment :
             return
         }
 
-        if (actionMode == null) {
-            startAndPrepareActionMode()
-        }
-
-        updateActionMode()
-    }
-
-    private fun startAndPrepareActionMode() {
-        actionMode = fragmentListener.startSupportActionMode(actionModeCallback)
-        actionMode?.invalidate()
+        updateAfterSelectionChange()
     }
 
     fun finishActionMode() {
@@ -2783,221 +2735,68 @@ open class LegacyMessageListFragment :
     }
 
     internal inner class ActionModeCallback : ActionMode.Callback {
-        private var selectAll: MenuItem? = null
-        private var markAsRead: MenuItem? = null
-        private var markAsUnread: MenuItem? = null
-        private var flag: MenuItem? = null
-        private var unflag: MenuItem? = null
-        private var disableMarkAsRead = false
-        private var disableFlag = false
-
-        private fun readableSelection() = adapter.selectedMessages.singleOrNull()?.takeUnless {
-            isOutbox || it.folderId == it.account.draftsFolderId || showingThreadedList && it.threadCount > 1
-        }?.messageReference
-
-        private fun transferSelection(): List<MessageReference>? {
-            val rows = adapter.selectedMessages
-            if (isOutbox || rows.any { it.isInOutbox }) return null
-            return rows.map { it.messageReference }.takeIf { it.commonTransferAccount() != null }
+        private fun commands(rows: List<MessageListItem>): Int = InboxSelection.actions(
+            rows, adapter.selectableRowCount, showingThreadedList, isSingleAccountMode,
+            isOutbox, isArchiveFolder, isSpamFolder,
+        ) { id ->
+            val owner = accountManager.findById(id) ?: return@actions 0L
+            var capabilities = 0L
+            if (messagingController.isMoveCapable(id)) capabilities = capabilities or InboxSelection.CAN_MOVE
+            if (messagingController.isCopyCapable(id)) capabilities = capabilities or InboxSelection.CAN_COPY
+            if (owner.hasArchiveFolder()) capabilities = capabilities or InboxSelection.HAS_ARCHIVE
+            if (owner.hasSpamFolder()) capabilities = capabilities or InboxSelection.HAS_SPAM
+            capabilities
         }
 
         override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
-            menu.findItem(R.id.open_as_plain_text).isVisible = readableSelection() != null
-            selectAll = menu.findItem(R.id.select_all)
-            markAsRead = menu.findItem(R.id.mark_as_read)
-            markAsUnread = menu.findItem(R.id.mark_as_unread)
-            flag = menu.findItem(R.id.flag)
-            unflag = menu.findItem(R.id.unflag)
-
-            // we don't support cross account actions atm
-            if (!isSingleAccountMode) {
-                val accounts = accountUuidsForSelected.mapNotNull { accountUuid ->
-                    accountManager.findById(AccountIdFactory.of(accountUuid))
-                }
-
-                // Disable archive/spam options here and maybe enable below when checking account capabilities
-                menu.findItem(R.id.archive).isVisible = false
-                menu.findItem(R.id.spam).isVisible = false
-
-                for (account in accounts) {
-                    setContextCapabilities(account, menu)
-                }
+            val mask = commands(adapter.selectedMessages)
+            for (action in InboxSelection.Action.entries) {
+                val item = menu.findItem(action.menuId)
+                val enabled = mask and action.bit != 0
+                if (action == InboxSelection.Action.SelectAll) item.isEnabled = enabled else item.isVisible = enabled
             }
-
-            val transferOwner = transferSelection()?.first()?.accountId?.let(accountManager::findById)
-            menu.findItem(R.id.move).isVisible = transferOwner?.let { messagingController.isMoveCapable(it.id) } == true
-            menu.findItem(R.id.copy).isVisible = transferOwner?.let { messagingController.isCopyCapable(it.id) } == true
-
             return true
         }
 
-        private val accountUuidsForSelected: Set<String>
-            get() = adapter.selectedMessages.mapToSet { it.account.id.toString() }
-
         override fun onDestroyActionMode(mode: ActionMode) {
             actionMode = null
-            selectAll = null
-            markAsRead = null
-            markAsUnread = null
-            flag = null
-            unflag = null
-
             adapter.clearSelected()
         }
 
         override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
             mode.menuInflater.inflate(R.menu.message_list_context_menu, menu)
-
-            setContextCapabilities(account, menu)
+            menu.findItem(R.id.move_to_drafts).setTitle(R.string.outbox_delivery_title)
             return true
         }
 
-        private fun setContextCapabilities(account: LegacyAccount?, menu: Menu) {
-            if (!isSingleAccountMode || account == null) {
-                // We don't support cross-account copy/move operations right now
-                menu.findItem(R.id.move).isVisible = false
-                menu.findItem(R.id.copy).isVisible = false
-
-                if (account?.hasArchiveFolder() == true) {
-                    menu.findItem(R.id.archive).isVisible = true
-                }
-
-                if (account?.hasSpamFolder() == true) {
-                    menu.findItem(R.id.spam).isVisible = true
-                }
-            } else if (isOutbox) {
-                menu.findItem(R.id.mark_as_read).isVisible = false
-                menu.findItem(R.id.mark_as_unread).isVisible = false
-                menu.findItem(R.id.archive).isVisible = false
-                menu.findItem(R.id.copy).isVisible = false
-                menu.findItem(R.id.flag).isVisible = false
-                menu.findItem(R.id.unflag).isVisible = false
-                menu.findItem(R.id.spam).isVisible = false
-                menu.findItem(R.id.move).isVisible = false
-
-                disableMarkAsRead = true
-                disableFlag = true
-
-                menu.findItem(R.id.move_to_drafts).apply {
-                    isVisible = true
-                    setTitle(R.string.outbox_delivery_title)
-                }
-            } else {
-                if (!messagingController.isCopyCapable(account.id)) {
-                    menu.findItem(R.id.copy).isVisible = false
-                }
-
-                if (!messagingController.isMoveCapable(account.id)) {
-                    menu.findItem(R.id.move).isVisible = false
-                    menu.findItem(R.id.archive).isVisible = false
-                    menu.findItem(R.id.spam).isVisible = false
-                } else {
-                    if (!account.hasArchiveFolder() || isArchiveFolder) {
-                        menu.findItem(R.id.archive).isVisible = false
-                    }
-
-                    if (!account.hasSpamFolder() || isSpamFolder) {
-                        menu.findItem(R.id.spam).isVisible = false
-                    }
-                }
-            }
-        }
-
-        fun enableSelectAll(enabled: Boolean) {
-            selectAll?.isEnabled = enabled
-        }
-
-        fun showMarkAsRead(show: Boolean) {
-            if (!disableMarkAsRead) {
-                markAsRead?.isVisible = show
-                markAsUnread?.isVisible = !show
-            }
-        }
-
-        fun showFlag(show: Boolean) {
-            if (!disableFlag) {
-                flag?.isVisible = show
-                unflag?.isVisible = !show
-            }
-        }
-
         override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
-            // In the following we assume that we can't move or copy mails to the same folder. Also that spam isn't
-            // available if we are in the spam folder, same for archive.
+            val action = InboxSelection.Action.entries.firstOrNull { it.menuId == item.itemId } ?: return false
+            val rows = adapter.selectedMessages
+            val mask = commands(rows)
+            if (mask and action.bit == 0) return false
 
-            val endSelectionMode = when (item.itemId) {
-                R.id.open_as_plain_text -> {
-                    val target = readableSelection() ?: return false
+            fun references() = rows.map { it.messageReference }
+            when (action) {
+                InboxSelection.Action.Plain -> {
+                    val target = rows.single().messageReference
                     clearPressedDocument()
                     mode.finish()
                     fragmentListener.openMessageAsPlainText(target)
                     return true
                 }
-
-                R.id.delete -> {
-                    onDelete(adapter.selectedMessages, selectedMessagesCount)
-                    true
-                }
-
-                R.id.mark_as_read -> {
-                    setFlagForSelected(Flag.SEEN, true)
-                    false
-                }
-
-                R.id.mark_as_unread -> {
-                    setFlagForSelected(Flag.SEEN, false)
-                    false
-                }
-
-                R.id.flag -> {
-                    setFlagForSelected(Flag.FLAGGED, true)
-                    false
-                }
-
-                R.id.unflag -> {
-                    setFlagForSelected(Flag.FLAGGED, false)
-                    false
-                }
-
-                R.id.select_all -> {
-                    selectAll()
-                    false
-                }
-
-                R.id.archive -> {
-                    onArchive(selectedMessages)
-                    // TODO: Only finish action mode if all messages have been moved.
-                    true
-                }
-
-                R.id.spam -> {
-                    onSpam(selectedMessages, selectedMessagesCount)
-                    // TODO: Only finish action mode if all messages have been moved.
-                    true
-                }
-
-                R.id.move -> {
-                    onMove(transferSelection() ?: return false)
-                    true
-                }
-
-                R.id.move_to_drafts -> {
-                    onMoveToDraftsFolder(selectedMessages)
-                    true
-                }
-
-                R.id.copy -> {
-                    onCopy(transferSelection() ?: return false)
-                    true
-                }
-
-                else -> return false
+                InboxSelection.Action.Delete -> onDelete(rows, selectedMessagesCount)
+                InboxSelection.Action.Read -> setFlagForSelected(rows, Flag.SEEN, true)
+                InboxSelection.Action.Unread -> setFlagForSelected(rows, Flag.SEEN, false)
+                InboxSelection.Action.Flag -> setFlagForSelected(rows, Flag.FLAGGED, true)
+                InboxSelection.Action.Unflag -> setFlagForSelected(rows, Flag.FLAGGED, false)
+                InboxSelection.Action.SelectAll -> selectAll()
+                InboxSelection.Action.Archive -> onArchive(references())
+                InboxSelection.Action.Spam -> onSpam(references(), selectedMessagesCount)
+                InboxSelection.Action.Move -> onMove(references())
+                InboxSelection.Action.Copy -> onCopy(references())
+                InboxSelection.Action.Drafts -> onMoveToDraftsFolder(references())
             }
-
-            if (endSelectionMode) {
-                mode.finish()
-            }
-
+            if (mask and (action.bit shl 12) != 0) mode.finish()
             return true
         }
     }

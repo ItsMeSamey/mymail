@@ -5,26 +5,23 @@ import java.util.UUID
 
 /** The original displayed rows and the scope of their batch action. A RecyclerView ID alone can be reused. */
 internal class MessageListSelection(val rows: Bundle) {
-    fun matchingIds(threaded: Boolean?, find: (Long) -> MessageListItem?): Set<Long> {
-        if (!rows.containsKey(THREADED) || rows.getBoolean(THREADED) != threaded) return emptySet()
-        val ids = rows.getLongArray(IDS) ?: return emptySet()
-        val references = rows.getStringArray(REFERENCES) ?: return emptySet()
-        val databaseIds = rows.getLongArray(DATABASE_IDS) ?: return emptySet()
-        val epochs = rows.getLongArray(EPOCHS) ?: return emptySet()
-        val roots = rows.getLongArray(ROOTS)
-        if (references.size != ids.size || databaseIds.size != ids.size || epochs.size != ids.size ||
-            (threaded == true && roots?.size != ids.size)
-        ) return emptySet()
+    class SavedRows(
+        val grouped: Boolean, val ids: LongArray, val references: Array<String>,
+        val databaseIds: LongArray, val epochs: LongArray, val roots: LongArray?,
+    )
 
-        return buildSet {
-            for ((index, id) in ids.withIndex()) {
-                val current = find(id) ?: continue
-                if (current.databaseId == databaseIds[index] && current.uidValidity == epochs[index] &&
-                    (threaded != true || roots!![index] == current.threadRoot) &&
-                    current.messageReference.toIdentityString() == references[index]
-                ) add(id)
-            }
-        }
+    fun readRows(): SavedRows? {
+        if (!rows.containsKey(THREADED)) return null
+        val grouped = rows.getBoolean(THREADED)
+        val ids = rows.getLongArray(IDS) ?: return null
+        val references = rows.getStringArray(REFERENCES) ?: return null
+        val databaseIds = rows.getLongArray(DATABASE_IDS) ?: return null
+        val epochs = rows.getLongArray(EPOCHS) ?: return null
+        val roots = if (grouped) rows.getLongArray(ROOTS) else null
+        if (references.size != ids.size || databaseIds.size != ids.size || epochs.size != ids.size ||
+            (grouped && roots?.size != ids.size) || ids.toSet().size != ids.size
+        ) return null
+        return SavedRows(grouped, ids, references, databaseIds, epochs, roots)
     }
 
     fun fitsSavedState(): Boolean {

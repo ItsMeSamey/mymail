@@ -114,6 +114,7 @@
 -keep,allowoptimization class org.smallthingz.ui.NativeInboxRow { native <methods>; }
 -keep,allowoptimization class org.smallthingz.ui.NativeMailChoice { native <methods>; }
 -keep,allowoptimization class org.smallthingz.ui.NativeDateChoice { native <methods>; }
+-keep,allowoptimization class org.smallthingz.ui.NativeChoiceWindow { native <methods>; }
 -keep,allowoptimization class org.smallthingz.ui.MailServerFormPresentation { native <methods>; }
 -keep,allowoptimization class org.smallthingz.ui.NativeSurfaceMaterial { native <methods>; }
 -keep,allowoptimization class org.smallthingz.ui.NativeComposer { native <methods>; }
@@ -143,12 +144,15 @@
 
 -keep,allowoptimization class app.smallthings.email.legacy.mail.internet.MimeParameterDecoder { native <methods>; static boolean supportsCharset(java.lang.String); static void fail(java.lang.String, int); }
 -keep,allowoptimization class app.smallthings.email.legacy.mail.internet.FlowedMessageUtils { native <methods>; }
+-keep,allowoptimization class app.smallthings.email.legacy.message.quote.ComposeQuote { native <methods>; }
 -keep,allowoptimization class app.smallthings.email.legacy.message.extractors.PreviewTextBackend { native <methods>; }
 -keep,allowoptimization class app.smallthings.email.legacy.message.html.EmailSectionExtractor { native <methods>; }
 -keep,allowoptimization class app.smallthings.email.compat.feature.account.server.settings.domain.ServerFormNative { native <methods>; }
+-keep,allowoptimization class app.smallthings.email.compat.feature.account.setup.domain.AccountSetupPolicy { native <methods>; }
 -keep,allowoptimization class app.smallthings.email.backend.ThreadHeaderBackend { native <methods>; }
 -keep,allowoptimization class app.smallthings.email.backend.MimeCatalogBackend { native <methods>; }
 -keep,allowoptimization class app.smallthings.email.backend.StorageBackend { native <methods>; }
+-keep,allowoptimization class app.smallthings.email.legacy.ui.messagelist.InboxSelection { native <methods>; }
 -keep,allowoptimization class app.smallthings.email.legacy.mail.internet.MimeHeaderEncoder { native <methods>; }
 -keep,allowoptimization class app.smallthings.email.legacy.mail.internet.MimeParameterEncoder { native <methods>; }
 -keep,allowoptimization class app.smallthings.email.backend.FolderRoleBackend { native <methods>; }

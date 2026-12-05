@@ -1,4 +1,18 @@
 {
+  "account-setup": {
+    "crates": [
+      "mail-backend"
+    ],
+    "sources": [
+      [
+        "mail",
+        "native/mail-backend/android/account_setup_jni.c"
+      ]
+    ],
+    "exports": [
+      "Java_app_smallthings_email_compat_feature_account_setup_domain_AccountSetupPolicy_loadV1"
+    ]
+  },
   "storage": {
     "bit": 1,
     "sources": [
@@ -49,6 +63,14 @@
         "mail"
       ]
     }
+  },
+  "inbox-selection": {
+    "crates": ["mail-backend"],
+    "sources": [["mail", "native/mail-backend/android/inbox_selection_jni.c"]],
+    "exports": [
+      "Java_app_smallthings_email_legacy_ui_messagelist_InboxSelection_reduce",
+      "Java_app_smallthings_email_legacy_ui_messagelist_InboxSelection_toolbar"
+    ]
   },
   "imap": {
     "crates": [
@@ -179,13 +201,16 @@
       [
         "ui",
         "app/mail/android/date_choice.cpp"
-      ]
+      ],
+      ["ui", "platform/android/choice_window.cpp"]
     ],
     "exports": [
       "Java_org_smallthingz_ui_NativeDateChoice_openNative",
       "Java_org_smallthingz_ui_NativeMailChoice_openNative",
       "Java_org_smallthingz_ui_NativeDateChoice_eventNative",
-      "Java_org_smallthingz_ui_NativeDateChoice_viewportNative"
+      "Java_org_smallthingz_ui_NativeDateChoice_viewportNative",
+      "Java_org_smallthingz_ui_NativeChoiceWindow_orderNative",
+      "Java_org_smallthingz_ui_NativeChoiceWindow_layoutNative"
     ],
     "crates": [
       "smallthingz-native-ui"
@@ -558,6 +583,21 @@
     "exports": [
       "Java_app_smallthings_email_compat_feature_account_server_settings_domain_ServerFormNative_submitV1",
       "Java_app_smallthings_email_compat_feature_account_server_settings_domain_ServerFormNative_defaultPortsV1"
+    ]
+  },
+  "compose-quote": {
+    "crates": [
+      "mail-backend"
+    ],
+    "sources": [
+      [
+        "mail",
+        "native/mail-backend/android/compose_quote_jni.c"
+      ]
+    ],
+    "exports": [
+      "Java_app_smallthings_email_legacy_message_quote_ComposeQuote_prefixText",
+      "Java_app_smallthings_email_legacy_message_quote_ComposeQuote_htmlPoints"
     ]
   }
 }

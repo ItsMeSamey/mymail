@@ -10,8 +10,6 @@ class TextQuoteCreator(
     private val quoteDateFormatter: QuoteDateFormatter,
     private val resourceProvider: CoreResourceProvider,
 ) {
-    private val prefixInsertionRegex = Regex("(?m)^")
-
     fun quoteOriginalTextMessage(
         originalMessage: Message,
         messageBody: String?,
@@ -35,20 +33,12 @@ class TextQuoteCreator(
         val sentDate = quoteDateFormatter.format(originalMessage.sentDate, hideTimeZone)
         val sender = Address.toString(originalMessage.from)
 
-        return buildString {
-            val replyHeader = if (sentDate.isEmpty()) {
-                resourceProvider.replyHeader(sender)
-            } else {
-                resourceProvider.replyHeader(sender, sentDate)
-            }
-            append(replyHeader)
-            append(CRLF)
-
-            val escapedPrefix = Regex.escapeReplacement(prefix)
-            val prefixedText = body.replace(prefixInsertionRegex, escapedPrefix)
-
-            append(prefixedText)
+        val replyHeader = if (sentDate.isEmpty()) {
+            resourceProvider.replyHeader(sender)
+        } else {
+            resourceProvider.replyHeader(sender, sentDate)
         }
+        return ComposeQuote.prefix(replyHeader, body, prefix)
     }
 
     private fun headerQuoteText(body: String, originalMessage: Message, hideTimeZone: Boolean): String {

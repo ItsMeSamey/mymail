@@ -4,12 +4,15 @@
 
 extern crate alloc;
 
+mod account_setup;
+pub mod compose_quote;
 mod email_sections;
 pub mod ffi;
 mod flowed;
 mod folder_name;
 pub mod folder_roles;
 pub mod imap;
+mod inbox_selection;
 pub mod mailbox;
 mod mailbox_ffi;
 mod mime_catalog;

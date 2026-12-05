@@ -18,6 +18,9 @@ import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.
 import app.smallthings.email.compat.feature.account.server.validation.ui.IncomingServerValidationViewModel
 import app.smallthings.email.compat.feature.account.server.validation.ui.OutgoingServerValidationViewModel
 import app.smallthings.email.compat.feature.account.server.validation.ui.ServerValidationScreen
+import app.smallthings.email.compat.feature.account.setup.domain.AccountSetupPolicy
+import app.smallthings.email.compat.feature.account.setup.domain.SetupAction
+import app.smallthings.email.compat.feature.account.setup.domain.SetupEvent
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryScreen
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryViewModel
 import app.smallthings.email.compat.feature.account.setup.ui.createaccount.CreateAccountScreen
@@ -45,6 +48,34 @@ private const val SYNC_OPTIONS = "sync-options"
 private const val CREATE_ACCOUNT = "create-account"
 private const val SAVED_STATE_KEY = "email.account.setup"
 
+// Strings are saved by NativeNavigationHost. Wire IDs only index this adapter.
+private val setupRoutes = arrayOf(
+    null, NESTED_NAVIGATION_AUTO_CONFIG, INCOMING_CONFIG, NESTED_NAVIGATION_INCOMING_SERVER_VALIDATION,
+    OUTGOING_CONFIG, OUTGOING_VALIDATION, SPECIAL_FOLDERS, DISPLAY_OPTIONS, SYNC_OPTIONS, CREATE_ACCOUNT,
+)
+
+internal class SetupNavigator(
+    var automatic: Boolean,
+    var specialFolders: Boolean,
+    private val navigate: (String, String?) -> Unit,
+    private val pop: () -> Boolean,
+    private val onBack: () -> Unit,
+    private val onFinish: (AccountSetupRoute) -> Unit,
+) {
+    fun startRoute(startWithValidation: Boolean): String =
+        checkNotNull(setupRoutes[AccountSetupPolicy.action(SetupEvent.Start, startWithValidation, false).destination])
+
+    fun dispatch(event: SetupEvent, accountId: String? = null) {
+        val action = AccountSetupPolicy.action(event, automatic, specialFolders)
+        when (action.destination) {
+            SetupAction.FINISH -> onFinish(AccountSetupRoute.AccountSetup(checkNotNull(accountId)))
+            SetupAction.EXIT -> onBack()
+            SetupAction.BACK -> if (!pop()) onBack()
+            else -> navigate(checkNotNull(setupRoutes[action.destination]), setupRoutes[action.anchor])
+        }
+    }
+}
+
 private class SetupRetention : ViewModel() {
     var mounted = false
 }
@@ -66,23 +97,27 @@ fun AccountSetupNavHost(
     val restored = savedSetup?.takeIf { retention?.mounted == true }
     val startWithValidation = skipToIncomingValidation && (savedSetup == null || restored != null)
     retention?.mounted = true
-    var automatic = restored?.getBoolean("automatic") ?: startWithValidation
-    var specialFolders = restored?.getBoolean("specialFolders") ?: false
+    lateinit var host: NativeNavigationHost
+    val navigation = SetupNavigator(
+        automatic = restored?.getBoolean("automatic") ?: startWithValidation,
+        specialFolders = restored?.getBoolean("specialFolders") ?: false,
+        navigate = { target, anchor -> host.navigate(target, popUpTo = anchor) },
+        pop = { host.popBackStack() },
+        onBack = onBack, onFinish = onFinish,
+    )
     val brand = GlobalContext.get().get<BrandNameProvider>()
     val routes = NativeRouteRegistry()
-    lateinit var host: NativeNavigationHost
-    val back = { if (!host.popBackStack()) onBack() }
-    fun configRoute() = if (automatic) NESTED_NAVIGATION_AUTO_CONFIG else OUTGOING_CONFIG
+    val back = { navigation.dispatch(SetupEvent.ScreenBack) }
 
     routes.register(NESTED_NAVIGATION_AUTO_CONFIG) { scope ->
         AccountAutoDiscoveryScreen(
             context = scope.context, lifecycleOwner = scope.lifecycleOwner,
             onNext = { result ->
-                automatic = result.isAutomaticConfig
-                specialFolders = checkSpecialFoldersSupport(result.incomingProtocolType)
-                host.navigate(if (automatic) NESTED_NAVIGATION_INCOMING_SERVER_VALIDATION else INCOMING_CONFIG)
+                navigation.automatic = result.isAutomaticConfig
+                navigation.specialFolders = result.incomingProtocolType == IncomingProtocolType.IMAP
+                navigation.dispatch(SetupEvent.DiscoveryResult)
             },
-            onBack = onBack,
+            onBack = { navigation.dispatch(SetupEvent.DiscoveryBack) },
             viewModel = scope.setupViewModel<AccountAutoDiscoveryViewModel>(),
             brandNameProvider = brand,
         )
@@ -91,8 +126,8 @@ fun AccountSetupNavHost(
         IncomingServerSettingsScreen(
             context = scope.context, lifecycleOwner = scope.lifecycleOwner,
             onNext = { state ->
-                specialFolders = checkSpecialFoldersSupport(state.protocolType)
-                host.navigate(NESTED_NAVIGATION_INCOMING_SERVER_VALIDATION)
+                navigation.specialFolders = state.protocolType == IncomingProtocolType.IMAP
+                navigation.dispatch(SetupEvent.IncomingEdited)
             },
             onBack = back, viewModel = scope.setupViewModel<IncomingServerSettingsViewModel>(),
         )
@@ -100,12 +135,7 @@ fun AccountSetupNavHost(
     routes.register(NESTED_NAVIGATION_INCOMING_SERVER_VALIDATION) { scope ->
         ServerValidationScreen(
             context = scope.context, lifecycleOwner = scope.lifecycleOwner,
-            onNext = {
-                host.navigate(
-                    if (automatic) OUTGOING_VALIDATION else OUTGOING_CONFIG,
-                    popUpTo = if (automatic) NESTED_NAVIGATION_AUTO_CONFIG else INCOMING_CONFIG,
-                )
-            },
+            onNext = { navigation.dispatch(SetupEvent.IncomingValidated) },
             onBack = back, viewModel = scope.setupViewModel<IncomingServerValidationViewModel>(),
             brandNameProvider = brand,
         )
@@ -113,14 +143,14 @@ fun AccountSetupNavHost(
     routes.register(OUTGOING_CONFIG) { scope ->
         OutgoingServerSettingsScreen(
             context = scope.context, lifecycleOwner = scope.lifecycleOwner,
-            onNext = { host.navigate(OUTGOING_VALIDATION) },
+            onNext = { navigation.dispatch(SetupEvent.OutgoingEdited) },
             onBack = back, viewModel = scope.setupViewModel<OutgoingServerSettingsViewModel>(),
         )
     }
     routes.register(OUTGOING_VALIDATION) { scope ->
         ServerValidationScreen(
             context = scope.context, lifecycleOwner = scope.lifecycleOwner,
-            onNext = { host.navigate(if (specialFolders) SPECIAL_FOLDERS else DISPLAY_OPTIONS, popUpTo = configRoute()) },
+            onNext = { navigation.dispatch(SetupEvent.OutgoingValidated) },
             onBack = back, viewModel = scope.setupViewModel<OutgoingServerValidationViewModel>(),
             brandNameProvider = brand,
         )
@@ -128,41 +158,41 @@ fun AccountSetupNavHost(
     routes.register(SPECIAL_FOLDERS) { scope ->
         SpecialFoldersScreen(
             context = scope.context, lifecycleOwner = scope.lifecycleOwner,
-            onNext = { manual -> host.navigate(DISPLAY_OPTIONS, popUpTo = if (manual) SPECIAL_FOLDERS else configRoute()) },
+            onNext = { manual -> navigation.dispatch(if (manual) SetupEvent.FoldersEdited else SetupEvent.FoldersDetected) },
             onBack = back, viewModel = scope.setupViewModel<SpecialFoldersViewModel>(), brandNameProvider = brand,
         )
     }
     routes.register(DISPLAY_OPTIONS) { scope ->
         DisplayOptionsScreen(
             context = scope.context, lifecycleOwner = scope.lifecycleOwner,
-            onNext = { host.navigate(SYNC_OPTIONS) },
+            onNext = { navigation.dispatch(SetupEvent.DisplayAccepted) },
             onBack = back, viewModel = scope.setupViewModel<DisplayOptionsViewModel>(), brandNameProvider = brand,
         )
     }
     routes.register(SYNC_OPTIONS) { scope ->
         SyncOptionsScreen(
             context = scope.context, lifecycleOwner = scope.lifecycleOwner,
-            onNext = { host.navigate(CREATE_ACCOUNT) },
+            onNext = { navigation.dispatch(SetupEvent.SyncAccepted) },
             onBack = back, viewModel = scope.setupViewModel<SyncOptionsViewModel>(), brandNameProvider = brand,
         )
     }
     routes.register(CREATE_ACCOUNT) { scope ->
         CreateAccountScreen(
             context = scope.context, lifecycleOwner = scope.lifecycleOwner,
-            onNext = { id -> onFinish(AccountSetupRoute.AccountSetup(id.toString())) },
+            onNext = { id -> navigation.dispatch(SetupEvent.AccountCreated, id.toString()) },
             onBack = back, viewModel = scope.setupViewModel<CreateAccountViewModel>(), brandNameProvider = brand,
         )
     }
     host = NativeNavigationHost(
         context = context, registry = routes, parentLifecycleOwner = lifecycleOwner,
-        startRoute = if (startWithValidation) NESTED_NAVIGATION_INCOMING_SERVER_VALIDATION else NESTED_NAVIGATION_AUTO_CONFIG,
+        startRoute = navigation.startRoute(startWithValidation),
         onFinish = onBack, restoredState = restored?.getBundle("navigation"),
     )
     savedState?.unregisterSavedStateProvider(SAVED_STATE_KEY)
     savedState?.registerSavedStateProvider(SAVED_STATE_KEY) {
         Bundle().apply {
-            putBoolean("automatic", automatic)
-            putBoolean("specialFolders", specialFolders)
+            putBoolean("automatic", navigation.automatic)
+            putBoolean("specialFolders", navigation.specialFolders)
             putBundle("navigation", host.saveState())
         }
     }
@@ -175,8 +205,4 @@ private inline fun <reified T : ViewModel> NativeRouteScope.setupViewModel(): T 
         override fun <V : ViewModel> create(modelClass: Class<V>): V = GlobalContext.get().get<T>() as V
     }
     return ViewModelProvider(viewModelStoreOwner, factory)[T::class.java]
-}
-
-internal fun checkSpecialFoldersSupport(protocolType: IncomingProtocolType?): Boolean {
-    return protocolType == IncomingProtocolType.IMAP
 }

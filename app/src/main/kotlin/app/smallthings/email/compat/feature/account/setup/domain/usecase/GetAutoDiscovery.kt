@@ -6,6 +6,8 @@ import app.smallthings.email.compat.autodiscovery.api.AutoDiscoveryService
 import app.smallthings.email.compat.autodiscovery.api.ImapServerSettings
 import app.smallthings.email.compat.autodiscovery.api.SmtpServerSettings
 import app.smallthings.email.compat.autodiscovery.demo.DemoServerSettings
+import app.smallthings.email.compat.feature.account.setup.domain.AccountSetupPolicy
+import app.smallthings.email.compat.feature.account.setup.domain.ProviderPlan
 import app.smallthings.email.compat.feature.account.setup.domain.DomainContract
 import app.smallthings.email.core.common.mail.toUserEmailAddress
 import app.smallthings.email.core.common.oauth.OAuthConfigurationProvider
@@ -31,51 +33,32 @@ internal class GetAutoDiscovery(
     }
 
     private fun validateOAuthSupport(settings: AutoDiscoveryResult.Settings): AutoDiscoveryResult {
-        if (settings.incomingServerSettings !is ImapServerSettings ||
-            settings.outgoingServerSettings !is SmtpServerSettings
-        ) {
-            return AutoDiscoveryResult.NoUsableSettingsFound
-        }
-
-        val incomingServerSettings = settings.incomingServerSettings as ImapServerSettings
-        val outgoingServerSettings = settings.outgoingServerSettings as SmtpServerSettings
-
-        val incomingAuthenticationTypes = cleanAuthenticationTypes(
-            authenticationTypes = incomingServerSettings.authenticationTypes,
-            hostname = incomingServerSettings.hostname.value,
+        val incoming = settings.incomingServerSettings as? ImapServerSettings
+            ?: return AutoDiscoveryResult.NoUsableSettingsFound
+        val outgoing = settings.outgoingServerSettings as? SmtpServerSettings
+            ?: return AutoDiscoveryResult.NoUsableSettingsFound
+        val plan = AccountSetupPolicy.providerPlan(
+            incoming.authenticationTypes, incoming.hostname.value,
+            outgoing.authenticationTypes, outgoing.hostname.value, oauthProvider,
         )
-        val outgoingAuthenticationTypes = cleanAuthenticationTypes(
-            authenticationTypes = outgoingServerSettings.authenticationTypes,
-            hostname = outgoingServerSettings.hostname.value,
-        )
-
-        return if (incomingAuthenticationTypes.isNotEmpty() && outgoingAuthenticationTypes.isNotEmpty()) {
-            settings.copy(
-                incomingServerSettings = incomingServerSettings.copy(
-                    authenticationTypes = incomingAuthenticationTypes,
-                ),
-                outgoingServerSettings = outgoingServerSettings.copy(
-                    authenticationTypes = outgoingAuthenticationTypes,
-                ),
+        return when (plan) {
+            ProviderPlan.Unusable -> AutoDiscoveryResult.NoUsableSettingsFound
+            ProviderPlan.Preserve -> settings
+            ProviderPlan.StripIncomingOAuth -> settings.copy(incomingServerSettings = incoming.withoutOAuth())
+            ProviderPlan.StripOutgoingOAuth -> settings.copy(outgoingServerSettings = outgoing.withoutOAuth())
+            ProviderPlan.StripBothOAuth -> settings.copy(
+                incomingServerSettings = incoming.withoutOAuth(), outgoingServerSettings = outgoing.withoutOAuth(),
             )
-        } else {
-            AutoDiscoveryResult.NoUsableSettingsFound
         }
     }
 
-    private fun cleanAuthenticationTypes(
-        authenticationTypes: List<AuthenticationType>,
-        hostname: String,
-    ): List<AuthenticationType> {
-        return if (AuthenticationType.OAuth2 in authenticationTypes && !isOAuthSupportedFor(hostname)) {
-            // OAuth2 is not supported for this hostname; remove it from the list of supported authentication types
-            authenticationTypes.filter { it != AuthenticationType.OAuth2 }
-        } else {
-            authenticationTypes
-        }
-    }
+    private fun ImapServerSettings.withoutOAuth() =
+        copy(authenticationTypes = authenticationTypes.withoutOAuth())
 
-    private fun isOAuthSupportedFor(hostname: String): Boolean {
-        return oauthProvider.getConfiguration(hostname) != null
-    }
+    private fun SmtpServerSettings.withoutOAuth() =
+        copy(authenticationTypes = authenticationTypes.withoutOAuth())
+
+    // A filtered offer cannot exceed its source. Ten retains ArrayList's usual initial capacity for long offers.
+    private fun List<AuthenticationType>.withoutOAuth(): List<AuthenticationType> =
+        filterTo(ArrayList(minOf(size, 10))) { it != AuthenticationType.OAuth2 }
 }
