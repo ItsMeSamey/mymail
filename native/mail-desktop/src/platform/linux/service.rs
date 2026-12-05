@@ -170,7 +170,7 @@ fn apply(
     // to serialize enable and disable from different windows/processes.
     let _lock = match fs::File::open(dir) {
         Ok(lock) => {
-            lock.lock()?;
+            super::file_lock::exclusive(&lock)?;
             Some(lock)
         }
         Err(e) if desired.is_none() && e.kind() == io::ErrorKind::NotFound => None,

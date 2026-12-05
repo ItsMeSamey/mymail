@@ -39,7 +39,7 @@ impl Server {
         let addr = endpoint(dir, profile);
         let lock = OpenOptions::new().create(true).truncate(false).write(true).mode(0o600)
             .open(addr.with_extension("lock"))?;
-        lock.try_lock().map_err(io::Error::from)?;
+        super::file_lock::try_exclusive(&lock)?;
         match fs::symlink_metadata(&addr) {
             Ok(st) if st.file_type().is_socket() => fs::remove_file(&addr)?,
             Ok(_) => return Err(io::Error::new(io::ErrorKind::AlreadyExists, "Unexpected file at Mail socket path")),
