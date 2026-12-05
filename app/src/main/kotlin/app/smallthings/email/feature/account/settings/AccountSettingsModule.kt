@@ -24,10 +24,7 @@ import app.smallthings.email.feature.account.settings.impl.domain.usecase.Update
 import app.smallthings.email.feature.account.settings.impl.domain.usecase.UpdateSendingMailSettings
 import app.smallthings.email.feature.account.settings.impl.domain.usecase.ValidateAccountName
 import app.smallthings.email.feature.account.settings.impl.domain.usecase.ValidateAvatarMonogram
-import app.smallthings.email.feature.account.settings.impl.ui.fetchingMail.FetchingMailSettingsBuilder
-import app.smallthings.email.feature.account.settings.impl.ui.fetchingMail.FetchingMailSettingsContract
-import app.smallthings.email.feature.account.settings.impl.ui.fetchingMail.FetchingMailSettingsOptionsMapper
-import app.smallthings.email.feature.account.settings.impl.ui.fetchingMail.FetchingMailSettingsViewModel
+import app.smallthings.email.feature.account.settings.impl.ui.fetchingMail.AccountPollingViewModel
 import app.smallthings.email.feature.account.settings.impl.ui.general.GeneralSettingsBuilder
 import app.smallthings.email.feature.account.settings.impl.ui.general.DefaultAccountAvatarEditor
 import app.smallthings.email.feature.account.settings.impl.ui.general.GeneralSettingsContract
@@ -173,12 +170,6 @@ val featureAccountSettingsModule = module {
         )
     }
 
-    factory<FetchingMailSettingsOptionsMapper> {
-        FetchingMailSettingsOptionsMapper(
-            resources = get<StringsResourceManager>(),
-        )
-    }
-
     factory<SendingMailSettingsOptionsMapper> {
         SendingMailSettingsOptionsMapper(
             resources = get<StringsResourceManager>(),
@@ -189,13 +180,6 @@ val featureAccountSettingsModule = module {
         SendingMailSettingsBuilder(
             resources = get<StringsResourceManager>(),
             optionMapper = get<SendingMailSettingsOptionsMapper>(),
-        )
-    }
-
-    factory<FetchingMailSettingsContract.SettingsBuilder> {
-        FetchingMailSettingsBuilder(
-            resources = get<StringsResourceManager>(),
-            fetchingMailSettingsOptionsMapper = get<FetchingMailSettingsOptionsMapper>(),
         )
     }
 
@@ -229,14 +213,11 @@ val featureAccountSettingsModule = module {
     }
 
     viewModel { params ->
-        FetchingMailSettingsViewModel(
+        AccountPollingViewModel(
             accountId = params.get(),
             logger = get(),
-            getAccountName = get(),
-            getLegacyAccount = get(),
             updateFetchingMailSettings = get(),
             pollingReconciliation = get(),
-            fetchingMailSettingsOptionsMapper = get(),
         )
     }
 

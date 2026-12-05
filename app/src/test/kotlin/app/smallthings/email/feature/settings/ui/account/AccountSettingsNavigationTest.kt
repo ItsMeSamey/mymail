@@ -15,10 +15,8 @@ import app.smallthings.email.compat.legacy.ui.folder.DisplayFolder
 import app.smallthings.email.compat.legacy.ui.folder.DisplayFolderRepository
 import app.smallthings.email.compat.legacy.ui.folder.FolderIconProvider
 import app.smallthings.email.compat.legacy.ui.folder.FolderNameFormatter
-import app.smallthings.email.core.common.resources.StringsResourceManager
 import app.smallthings.email.feature.account.settings.impl.domain.AccountSettingsDomainContract.UseCase.PollingReconciliation
-import app.smallthings.email.feature.account.settings.impl.ui.fetchingMail.FetchingMailSettingsOptionsMapper
-import app.smallthings.email.feature.account.settings.impl.ui.fetchingMail.FetchingMailSettingsViewModel
+import app.smallthings.email.feature.account.settings.impl.ui.fetchingMail.AccountPollingViewModel
 import app.smallthings.email.legacy.ui.managefolders.ManageFoldersFragment
 import app.smallthings.email.legacy.ui.managefolders.ManageFoldersViewModel
 import kotlinx.coroutines.flow.flow
@@ -221,22 +219,12 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
                     accounts, lazyOf(mock()), saveExecutor, mock(), mock(), mock(), LegacyUiTestApp.logger,
                 )
             }
-            single {
-                FetchingMailSettingsOptionsMapper(object : StringsResourceManager {
-                    override fun stringResource(resourceId: Int) = context.getString(resourceId)
-                    override fun stringResource(resourceId: Int, vararg formatArgs: Any?) =
-                        context.getString(resourceId, *formatArgs)
-                })
-            }
             viewModel {
-                FetchingMailSettingsViewModel(
-                    account.id, LegacyUiTestApp.logger,
-                    getAccountName = { flowOf(Outcome.success(account.profile.name)) },
-                    getLegacyAccount = { Outcome.success(account) }, updateFetchingMailSettings = mock(),
+                AccountPollingViewModel(
+                    account.id, LegacyUiTestApp.logger, updateFetchingMailSettings = mock(),
                     pollingReconciliation = mock<PollingReconciliation> {
                         on { observePendingFrequency(account.id) } doReturn flowOf(null)
                     },
-                    fetchingMailSettingsOptionsMapper = get(),
                 )
             }
             single { FolderNameFormatter(context.resources) }

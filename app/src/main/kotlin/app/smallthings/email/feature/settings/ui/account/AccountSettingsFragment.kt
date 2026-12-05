@@ -68,9 +68,7 @@ import app.smallthings.email.feature.account.settings.api.AccountAvatarEditor
 import app.smallthings.email.feature.account.settings.api.BackgroundAccountRemover
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
-import app.smallthings.email.feature.account.settings.impl.ui.fetchingMail.FetchingMailSettingsContract.Event as FetchEvent
-import app.smallthings.email.feature.account.settings.impl.ui.fetchingMail.FetchingMailSettingsOptionsMapper
-import app.smallthings.email.feature.account.settings.impl.ui.fetchingMail.FetchingMailSettingsViewModel
+import app.smallthings.email.feature.account.settings.impl.ui.fetchingMail.AccountPollingViewModel
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import org.koin.androidx.viewmodel.ext.android.activityViewModel
 import org.koin.core.parameter.parametersOf
@@ -81,8 +79,7 @@ import app.smallthings.email.android.R as BaseR
 
 open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFragmentListener {
     private val viewModel: AccountSettingsViewModel by activityViewModel()
-    private val polling: FetchingMailSettingsViewModel by viewModel { parametersOf(accountId) }
-    private val pollingOptions: FetchingMailSettingsOptionsMapper by inject()
+    private val polling: AccountPollingViewModel by viewModel { parametersOf(accountId) }
     private val dataStoreFactory: AccountSettingsDataStoreFactory by inject()
     private val openPgpApiManager: OpenPgpApiManager by inject { parametersOf(this) }
     private val messagingController: MessagingController by inject()
@@ -371,9 +368,20 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
     private fun bindPolling(owner: LifecycleOwner) {
         val choice = requireNotNull(findPreference<ListPreference>("account_check_frequency"))
         val retry = requireNotNull(findPreference<Preference>("retry_poll_scheduling"))
-        val options = pollingOptions.folderPollFrequencyOptions()
-        choice.entries = options.map { it.title() }.toTypedArray()
-        choice.entryValues = options.map { it.id }.toTypedArray()
+        val captions = intArrayOf(
+            R.string.account_settings_options_mail_check_frequency_never,
+            R.string.account_settings_options_mail_check_frequency_15min,
+            R.string.account_settings_options_mail_check_frequency_30min,
+            R.string.account_settings_options_mail_check_frequency_1hour,
+            R.string.account_settings_options_mail_check_frequency_2hour,
+            R.string.account_settings_options_mail_check_frequency_3hour,
+            R.string.account_settings_options_mail_check_frequency_6hour,
+            R.string.account_settings_options_mail_check_frequency_12hour,
+            R.string.account_settings_options_mail_check_frequency_24hour,
+        )
+        val values = resources.getStringArray(R.array.check_frequency_values)
+        choice.entries = Array(captions.size) { getString(captions[it]) }
+        choice.entryValues = values
         choice.summaryProvider = Preference.SummaryProvider<ListPreference> { field ->
             field.entry ?: field.value?.toIntOrNull()?.let { minutes ->
                 if (minutes <= 0) getString(R.string.account_settings_options_mail_check_frequency_never)
@@ -381,16 +389,17 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
             }
         }
         choice.setOnPreferenceChangeListener { _, selected ->
-            options.firstOrNull { it.id == selected }?.let { polling.event(FetchEvent.OnFolderPollFrequencyChange(it)) }
+            val index = if (selected is String) values.indexOf(selected) else -1
+            if (index >= 0) polling.select(values[index].toInt())
             false
         }
-        retry.onClick { polling.event(FetchEvent.OnRetryPollScheduling) }
+        retry.onClick { polling.retry() }
         owner.lifecycleScope.launch {
             owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                polling.state.collect { state ->
-                    val value = state.pendingPollFrequency?.toString() ?: dataStore.getString("account_check_frequency", null)
+                polling.pendingPollFrequency.collect { pending ->
+                    val value = pending?.toString() ?: dataStore.getString("account_check_frequency", null)
                     if (choice.value != value) choice.displayValue { this.value = value }
-                    retry.isVisible = state.pendingPollFrequency != null
+                    retry.isVisible = pending != null
                 }
             }
         }
@@ -407,7 +416,7 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
                 if (it.isChecked != checked) it.displayValue { isChecked = checked }
             }
         }
-        val interval = polling.state.value.pendingPollFrequency ?: account.automaticCheckIntervalMinutes
+        val interval = polling.pendingPollFrequency.value ?: account.automaticCheckIntervalMinutes
         findPreference<ListPreference>("account_check_frequency")?.let {
             if (it.value != interval.toString()) it.displayValue { value = interval.toString() }
         }
