@@ -1,18 +1,22 @@
 package app.smallthings.email.feature.notification.api.ui
 
-import smallthingz.ui.components.NativeSurfaceStyle
-import smallthingz.ui.components.NativeSurface
-import smallthingz.ui.components.NativeForeground
 import android.content.Context
-import android.graphics.Color
+import android.graphics.Outline
+import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import app.smallthings.email.core.ui.theme.api.nativeColorScheme
-import app.smallthings.email.feature.notification.api.NotificationSeverity
 import app.smallthings.email.android.R
+import app.smallthings.email.core.ui.nativeui.MailParagraph
+import app.smallthings.email.core.ui.nativeui.MailParagraphRole
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
+import app.smallthings.email.feature.notification.api.NotificationSeverity
 import app.smallthings.email.feature.notification.api.ui.action.NotificationAction
 import app.smallthings.email.feature.notification.api.ui.host.visual.BannerGlobalVisual
 import app.smallthings.email.feature.notification.api.ui.host.visual.BannerInlineVisual
@@ -24,60 +28,45 @@ import app.smallthings.email.feature.notification.resources.api.notificationStri
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlinx.collections.immutable.persistentListOf
-import smallthingz.ui.components.NativeButtonTouchTarget
-import smallthingz.ui.components.NativeFeedbackTone
-import smallthingz.ui.components.NativeMaterialButtonStyle
-import smallthingz.ui.components.NativeMaterialButtonView
-import smallthingz.ui.components.NativeUiAppearance
-import smallthingz.ui.text.TextStyle
-import smallthingz.ui.text.font.FontWeight
-import smallthingz.ui.text.font.createFontFamilyResolver
-import smallthingz.ui.text.style.TextOverflow
-import smallthingz.ui.text.view.ParagraphView
-import smallthingz.ui.unit.Density
-import smallthingz.ui.unit.sp
+import org.smallthingz.ui.MaterialActionButton
+import org.smallthingz.ui.NativeWindowBackdrop
 
 /** Native equivalents of the released banner spacing, typography, shapes and severity colors. */
 internal class NativeNotificationCards(private val context: Context) {
-    private val density = Density(context)
-    private val resolver = createFontFamilyResolver(context)
-    // Resolve the selected application theme from this wrapped Context, not the system night mode.
-    private val scheme = context.nativeColorScheme()
-    private val groupRecipes = NativeUiAppearance.Default.groupSurfaces
-    fun dp(value: Int) = (value * density.density).roundToInt()
+    private val density = context.resources.displayMetrics.density
+    private val dark = context.nativeThemeIsDark()
+    private val scheme = context.nativeSemanticPalette(dark)
+
+    fun dp(value: Int) = (value * density).roundToInt()
+
     private fun palette(severity: NotificationSeverity): Pair<Int, Int> = when (severity) {
-        NotificationSeverity.Fatal, NotificationSeverity.Critical ->
-            groupRecipes.feedback.fillColor(scheme, NativeFeedbackTone.ERROR) to
-                groupRecipes.feedback.inkColor(scheme, NativeFeedbackTone.ERROR)
-        // The library's warning group is neutral; severity remains in the warning icon and text.
-        NotificationSeverity.Warning -> groupRecipes.settingsWarning.fillColor(scheme) to scheme.settingsControls.content
-        else -> groupRecipes.feedback.fillColor(scheme, NativeFeedbackTone.INFO) to
-            groupRecipes.feedback.inkColor(scheme, NativeFeedbackTone.INFO)
+        NotificationSeverity.Fatal, NotificationSeverity.Critical -> scheme.errorContainer to scheme.onErrorContainer
+        else -> scheme.surfaceContainerHigh to scheme.onSurface
     }
 
-    fun label(text: CharSequence, color: Int, medium: Boolean, lines: Int = Int.MAX_VALUE) =
-        ParagraphView(context, TextStyle(fontSize = 14.sp, lineHeight = 20.sp,
-            fontWeight = if (medium) FontWeight.Medium else FontWeight.Normal,
-            letterSpacing = if (medium) 0.1.sp else 0.25.sp), density, resolver, color).apply {
-            setText(text.toString())
-            setTextLayout(maxLines = lines, overflow = TextOverflow.Ellipsis)
+    private fun label(text: CharSequence, color: Int, medium: Boolean, lines: Int = Int.MAX_VALUE) =
+        MailParagraph(context, if (medium) MailParagraphRole.TITLE_SMALL else MailParagraphRole.BANNER_BODY, color).apply {
+            maxLines = lines
+            ellipsize = TextUtils.TruncateAt.END
+            setPlainText(text.toString())
         }
 
-    fun button(action: NotificationAction, color: Int, onAction: (NotificationAction) -> Unit): NativeButtonTouchTarget {
-        val button = NativeMaterialButtonView(context, filled = false,
-            textStyle = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.1.sp),
-            density = density, resolver = resolver,
-            style = NativeMaterialButtonStyle(horizontalPaddingDp = 12, minimumHeightDp = 40,
-                iconSizeDp = 16, iconGapDp = 8),
-            onClick = { onAction(action) })
+    private fun MailParagraph.hasHiddenText(): Boolean {
+        val measured = layout ?: return false
+        if (measured.lineCount > maxLines) return true
+        val last = measured.lineCount - 1
+        return last >= 0 && (measured.getEllipsisCount(last) > 0 || measured.getLineEnd(last) < text.length)
+    }
+
+    private fun button(action: NotificationAction, color: Int, onAction: (NotificationAction) -> Unit): MaterialActionButton {
+        val button = MaterialActionButton(context, MaterialActionButton.Role.STATUS_TEXT) { onAction(action) }
         // Resolve labels against the screen Context so its selected locale is respected.
         val title = action.labelResource?.let { context.notificationString(it) } ?: action.label
-        button.bind(title, true, Color.TRANSPARENT, color)
+        button.bindStatus(title, dark, color)
         if (action is NotificationAction.ViewSupportArticle) {
             button.setLeadingIcon(context.getDrawable(R.drawable.email_notification_open_in_new))
         }
-        // Keep the same intrinsic button and callback inside the library's 48dp target.
-        return NativeButtonTouchTarget(button)
+        return button
     }
 
     fun global(visual: BannerGlobalVisual, onAction: (NotificationAction) -> Unit): View {
@@ -87,7 +76,7 @@ internal class NativeNotificationCards(private val context: Context) {
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = dp(48)
             setPaddingRelative(dp(8), 0, dp(8), 0)
-            this.background = NativeForeground.foregroundBackground(scheme.pageControls, background)
+            this.background = NativeWindowBackdrop.foreground(background, dark)
             addView(icon(foreground, when (visual.severity) {
                 NotificationSeverity.Fatal, NotificationSeverity.Critical -> R.drawable.ic_report
                 NotificationSeverity.Warning -> R.drawable.ic_warning
@@ -131,8 +120,8 @@ internal class NativeNotificationCards(private val context: Context) {
                     // The heading is measured before the action group, so Learn more participates
                     // in the same pass as the ellipsized text that makes it necessary.
                     if (learnMore != null) {
-                        val needsDetails = hitTextLimit || title.currentParagraph?.didExceedMaxLines == true ||
-                            supportingText.currentParagraph?.didExceedMaxLines == true
+                        val needsDetails = hitTextLimit || title.hasHiddenText() ||
+                            supportingText.hasHiddenText()
                         learnMore.visibility = if (needsDetails) View.VISIBLE else View.GONE
                     }
                 }
@@ -151,21 +140,28 @@ internal class NativeNotificationCards(private val context: Context) {
                 }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8) })
             }
             addView(heading)
-            addView(InlineActionLayout(context, dp(8), density.density).apply {
+            addView(InlineActionLayout(context, dp(8)).apply {
                 if (learnMore != null) addAction(learnMore)
                 visual.actions.forEach { action -> addAction(button(action, foreground, onAction)) }
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                 .apply { topMargin = dp(8) })
         }
-        val style = NativeSurfaceStyle(
-            fillColor = background, cornerRadiusDp = 12f, outlineColor = foreground,
-            outlineWidthDp = ceil(density.density) / density.density,
-        )
-        return NativeSurface(context, style).apply {
-            NativeForeground.bindSurface(this, scheme.pageControls, style)
-            addView(content, android.widget.FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-            ))
+        val radius = 12f * density
+        val border = GradientDrawable().apply {
+            cornerRadius = radius
+            setStroke(ceil(density).toInt(), foreground)
+            setColor(android.graphics.Color.TRANSPARENT)
+        }
+        return FrameLayout(context).apply {
+            this.background = NativeWindowBackdrop.foreground(background, dark)
+            this.foreground = border
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, radius)
+                }
+            }
+            clipToOutline = true
+            addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
     }
 
@@ -199,7 +195,7 @@ internal class NativeNotificationCards(private val context: Context) {
     }
 }
 
-private class InlineActionLayout(context: Context, private val gap: Int, private val density: Float) :
+private class InlineActionLayout(context: Context, private val gap: Int) :
     LinearLayout(context) {
 
     init {
@@ -207,16 +203,14 @@ private class InlineActionLayout(context: Context, private val gap: Int, private
         isBaselineAligned = false
     }
 
-    fun addAction(target: NativeButtonTouchTarget) {
+    fun addAction(target: MaterialActionButton) {
         addView(target, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val visibleActions = (0 until childCount).map { getChildAt(it) as NativeButtonTouchTarget }
+        val visibleActions = (0 until childCount).map { getChildAt(it) as MaterialActionButton }
             .filter { it.visibility != View.GONE }
-        val preferredWidth = visibleActions.sumOf { target ->
-            maxOf(target.button.preferredWidth(compact = false), (target.button.minimumTouchTargetDp * density).roundToInt())
-        } + gap * (visibleActions.size - 1).coerceAtLeast(0)
+        val preferredWidth = visibleActions.sumOf { it.preferredWidth() } + gap * (visibleActions.size - 1).coerceAtLeast(0)
         val stack = MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED &&
             preferredWidth > MeasureSpec.getSize(widthMeasureSpec)
 

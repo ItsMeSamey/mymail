@@ -25,6 +25,7 @@ internal enum class MailParagraphRole(val appearance: Int, val weight: Int = 400
     LABEL_LARGE(R.style.TextAppearance_Email_LabelLarge, 600, 0.1f),
     BODY_SMALL(R.style.TextAppearance_Email_BodySmall),
     BODY_MEDIUM(R.style.TextAppearance_Email_BodyMedium),
+    BANNER_BODY(R.style.TextAppearance_Email_BodyMedium, trackingSp = 0.25f),
     BODY_LARGE(R.style.TextAppearance_Email_BodyLarge),
 }
 
