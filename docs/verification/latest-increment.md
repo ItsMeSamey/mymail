@@ -1,5 +1,51 @@
 # Current verification increment
 
+<a id="portable-mail-cutover-7272c911"></a>
+
+## Portable Mail cutover 7272c911, December 5, 2026
+
+Seven additional production routes delegate decisions to Rust after `aa71747c6`. Android continues to own platform text measurement, input, network and persistence. `719ee9a53` separately updates delivery compression verification to use the generated Mail text catalog.
+
+| Production route | Rust responsibility | Mail source | Paired or focused host evidence |
+| --- | --- | --- | --- |
+| MIME catalog | Extension and MIME-type lookup | `ed1fb5615` | 5,134 matched lookups |
+| Outgoing MIME | Encoded words in headers and MIME parameter encoding | `ed1fb5615` | 2,200 wire comparisons per family, 19 JUnit cases and five attachment round trips |
+| Storage mail parts | Accumulation of mail-part usage by category | `ed1fb5615` | 144 usage reports |
+| Reader participant header | Visible names and overflow, inline date and LTR/RTL placement | `7272c911` | 100,000 seeded comparisons and 12 Robolectric checks |
+| Incoming and outgoing server settings | Visible rows, choice projections and grouping, including validation presentation | `7272c911` | 1,072 projections, 16 ordinary Robolectric checks and one native-graphics check |
+| Mailbox input and formatting | Parsing, formatting and validation used by setup, account identity and composer recipients | `7272c911` | 43,252 mailbox and 25,000 hostname comparisons, plus 65 JUnit checks |
+| Special folders | IMAP role discovery, account assignment and setup/settings previews | `7272c911` | 52 matched synthetic folder cases, rerun against the combined host library |
+
+The receipts bind the earlier MIME and storage checks to `ed1fb5615` and the combined host run to frozen Mail source `df9eb4d4` with SDK `0dc19b3a`. The final seal ties that producer and its registered inputs to `7272c911`. The combined run also passed 75 prior JUnit cases and four Rust groups of 12, 2, 2 and 10 tests. `ports-three-qa/report.json` · `ui-cutover-release/qualified.json` · `folder-roles-aa717/qualification.json`
+
+Five synthetic server-form frames matched stock pixel for pixel. In API 28 Robolectric at 360 × 640 dp, English light theme and 1× font, both incoming and outgoing forms matched in ready and validation states. Both error fixtures focused the server field and exposed a localized accessibility error. A separate outgoing frame matched in dark Arabic RTL at 2× font. `server-form-projection-qa/ordinary-frame-parity.json` · `server-form-projection-qa/final-host-receipt.json`
+
+The native qualification verified the `native-ui-components` pin `0dc19b3a47f53eab074c3db8df9bd9f23baf49ba` and the `native-ui` pin `a2b423e599b598a124643f8ac1bf3201b29666ab`. All four Android targets and the separate Linux x86_64 host build contain 28 registered components and 79 JNI exports. The source check verified 41 registered bridge files. The receipt records compiler, Rust archive and linked ELF digests per target. [Source pin](../../native/android-runtime/source.json) · [Engine pin](../../native/android-runtime/engine.json) · [Registered ELF digests](../../native/android-runtime/artifacts.json) · `ui-cutover-release/qualified.json`
+
+| Android ABI | Aggregate JNI library bytes | SHA-256 |
+| --- | ---: | --- |
+| `arm64-v8a` | 641,640 | `da6acd39b94b74d942a650905bec742071d7adea0ea2b1388bc248a2c6e2dcc7` |
+| `armeabi-v7a` | 457,636 | `caf36003fcde77606bd12240c9e7875cbadf181c8c6f8f436a973f7c79976ced` |
+| `x86` | 736,944 | `6c5cc13980b342a187c512179c4c02cdf5b348012df5015457f07fadf7f233e9` |
+| `x86_64` | 701,344 | `a3462e465361df11f9aa3c1b5310cc415101e0cae8c86ede5071ca6dc53b736f` |
+
+<a id="7272c911-delivery-and-physical-qa"></a>
+
+### Delivery and physical QA for 7272c911
+
+The official cloud build produced both unsigned optimized `FossDelivery` APKs from `7272c911`, version 0.1.0 (4). Resources, R8, release lint, packaging and compression verification passed. The packages passed 16 KiB ZIP and ELF alignment, matched the registered native payloads and shared 631 identical non-native entries. The universal DEX retained declarations for all 79 registered JNI exports. The linked resource check covered nine generated plural defaults and 447 localized declarations. `android-combined-release/7272c91126190482049e960466ef9c610e99bca0/{verified,linked-plurals}.json`
+
+| Unsigned delivery | Bytes | Change from `aa71747c6` | SHA-256 |
+| --- | ---: | ---: | --- |
+| ARM64 | 9,101,898 | +62,700 | `7d1411651e2e9cc7dffe79c385b5e429b0de94e9722227f7b794d42c84e5d38b` |
+| Universal | 16,223,564 | +270,764 | `3ffc1ddf1b4fbe5bb9ffe612aa4a3f4c1bbd27caa497da9696e7ec463f07c407` |
+
+The latest verified personal CM installation remains [15fd461f](#installed-checkpoint-15fd461f).
+
+The fixture author reported a pre-package Kotlin compile and `javap` check for both selectors at `8f85005e`. The reader selector exercises synthetic recipients and date placement across widths. The server-form selector exercises row grouping and local validation with in-memory state. Physical execution of both selectors remains open. [Isolated Android fixture and selectors](../../tools/qa/README.md)
+
+Physical reader and server-form interaction, TalkBack, focus, gestures, IME arbitration and reader tap-to-visible-glyph timing remain open. Live provider behavior, genuine provider consent and installed MCP pairing and revocation need separate evidence. Mail and preference schemas remain 92 and 32. Schema 1, cold recovery, and forward and reverse migration with preserved data remain open. Send verification remains restricted to test doubles.
+
 <a id="portable-mail-port-aa71747c6"></a>
 
 ## Portable Mail port, December 5, 2026
