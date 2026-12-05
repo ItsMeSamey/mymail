@@ -151,11 +151,23 @@ unsafe extern "C" fn parent_close(_: Widget, _: Widget, data: Widget) -> i32 {
 
 unsafe extern "C" fn compose(_: Widget, data: Widget) {
     let host = &*data.cast::<Controls>();
-    if parent_close(ptr::null_mut(), ptr::null_mut(), data) != 0 {
-        return;
-    }
+    open_editor(host, None);
+}
+
+pub(super) unsafe fn open_editor(host: &Controls, seed: Option<DraftSession>) {
+    if parent_close(ptr::null_mut(), ptr::null_mut(), ptr::from_ref(host).cast_mut().cast()) != 0 { return; }
     let (tx, rx) = mpsc::sync_channel(1);
     let editor = Editor::new(host.root, tx);
+    let mut focus = 0;
+    if let Some(session) = seed {
+        if !editor.bind(&session) {
+            gtk_widget_destroy(editor.window);
+            return;
+        }
+        focus = FIELDS.iter().position(|&f| f == session.focus()).unwrap_or(0);
+        *editor.session.borrow_mut() = Some(session);
+        super::reader_text::start_cursor(editor.buffer);
+    }
     let target = ptr::from_ref(&*editor) as usize;
     let alive = editor.alive.clone();
     let profile = host.profile.clone();
@@ -168,7 +180,7 @@ unsafe extern "C" fn compose(_: Widget, data: Widget) {
     }
     gtk_widget_show_all(editor.window);
     editor.page(Page::Edit);
-    gtk_widget_grab_focus(editor.inputs[0]);
+    gtk_widget_grab_focus(editor.inputs[focus]);
     *host.editor.borrow_mut() = Some(editor);
 }
 

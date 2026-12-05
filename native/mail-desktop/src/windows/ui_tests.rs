@@ -41,6 +41,8 @@ const FEED_DIVIDER: i32 = 0x7301;
 // callback must not assert or retain a borrow across nested SendMessage calls.
 thread_local! {
     static OBSERVE_DETAILS: Cell<Hwnd> = const { Cell::new(0) };
+    static OBSERVE_REPLY: Cell<Hwnd> = const { Cell::new(0) };
+    static REPLY_FIELDS: RefCell<Option<[Option<String>; 5]>> = const { RefCell::new(None) };
     static OBSERVED: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
 }
 
@@ -63,6 +65,12 @@ unsafe fn control_text(child: Hwnd) -> Option<String> {
 // Production handles every control message. Only remove normal desktop monitor
 // tracking bounds, so the same offscreen window can cover wide mode on small hosts.
 unsafe extern "system" fn fixture_proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
+    if m == 0x0121 && w == 0 && l != 0 && OBSERVE_REPLY.get() == h && GetDlgItem(l, 204) != 0 {
+        OBSERVE_REPLY.set(0);
+        REPLY_FIELDS.replace(Some([200,201,202,203,204].map(|id| control_text(GetDlgItem(l, id)))));
+        SendMessageW(GetDlgItem(l,1), 0xf5, 0, 0); // stock Save and close button
+        return 0;
+    }
     if m == 0x0121 && w == 0 && l != 0 && OBSERVE_DETAILS.get() == h // WM_ENTERIDLE, MSGF_DIALOGBOX
         && GetPropW(h, wide("SmallThingz.Mail.MessageDetails.Dialog").as_ptr()) == l
     {
@@ -462,6 +470,7 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
         let mut child = Command::new(std::env::current_exe().unwrap())
             .args(["--exact", &name, "--nocapture"])
             .env(CHILD, "1")
+            .env("LOCALAPPDATA", dir)
             .env("TMP", dir)
             .env("TEMP", dir)
             .stdout(Stdio::piped())
@@ -489,10 +498,14 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
         return;
     }
 
+    assert_eq!(std::env::var_os("LOCALAPPDATA"), std::env::var_os("TMP"));
+    assert!(std::env::temp_dir().file_name().unwrap().to_string_lossy().starts_with("email-state-test-"));
     let fixture = Fixture::new();
     fixture.populate();
     fixture.exec(
-        c"ALTER TABLE messages ADD COLUMN sender_list TEXT;
+        c"UPDATE message_parts SET header=CAST('From: sender@example.invalid'||char(13,10)||
+        'Reply-To: reply@example.invalid'||char(13,10)||'Bcc: blind@example.invalid'||char(13,10) AS BLOB);
+        ALTER TABLE messages ADD COLUMN sender_list TEXT;
         ALTER TABLE messages ADD COLUMN to_list TEXT;
         ALTER TABLE messages ADD COLUMN cc_list TEXT;
         UPDATE messages SET sender_list='sender@example.invalid', to_list='to@example.invalid',
@@ -507,6 +520,19 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
         SendMessageW(feed, WM_KEYDOWN, 0x0d, 1); // VK_RETURN
         window.consume_open();
         assert!(window.visible(SENDER) && window.is_header_button());
+        window.await_body("Fixture body.");
+        let reply = super::view::REPLY as i32;
+        assert!(window.visible(reply));
+        OBSERVE_REPLY.set(window.hwnd);
+        SendMessageW(window.item(reply), WM_KEYDOWN, 13, 1);
+        assert_eq!(REPLY_FIELDS.take().unwrap().map(|s| s.unwrap()),
+            ["reply@example.invalid","","","Re: Fixture subject","\r\n\r\n> Fixture body."]);
+        let drafts = crate::draft::Drafts::open(&fixture.path()).unwrap();
+        let rows = drafts.list().unwrap();
+        assert_eq!(rows.len(), 1);
+        let edit = drafts.resume(rows[0].key.id).unwrap();
+        assert_eq!(edit.fields().body, "\n\n> Fixture body.");
+        assert!(edit.fields().bcc.is_empty() && edit.fields().cc.is_empty());
         OBSERVE_DETAILS.set(window.hwnd);
         SendMessageW(window.item(SENDER), 0x00f5, 0, 0); // native BM_CLICK
         let (title, body) = OBSERVED

@@ -18,6 +18,7 @@ pub(super) struct Catalogs {
     storage: &'static str,
     compose: &'static str,
     drafts: &'static str,
+    pub(super) reply: &'static str,
 }
 
 /// Ordered catalog snapshot for a newly opened native surface. Rendering and
@@ -105,6 +106,7 @@ impl Catalogs {
             storage: StorageLabel::Title.label(ids),
             compose: DraftLabel::Compose.label(ids),
             drafts: DraftLabel::LocalDrafts.label(ids),
+            reply: smallthingz_native_ui::reader_actions::direct_reply::label(ids),
         }
     }
 

@@ -5,7 +5,7 @@ mod store;
 mod usage;
 #[cfg(windows)]
 pub(crate) use file_identity::part_id_if_linked;
-pub(crate) use file_identity::{file_id_for_storage, StorageFileId};
+pub(crate) use file_identity::{file_id_for_storage, still_at, StorageFileId};
 pub(crate) use usage::registered_for_storage;
 pub(crate) use model::{DraftFields, DraftId, DraftKey, DraftSession, Field, Revision};
 pub(crate) use store::DraftSummary;
@@ -200,4 +200,34 @@ mod tests {
         assert_eq!(fs::read(&profile).unwrap(), before);
         assert!(Drafts::in_app_data(&root,&root.join("drafts/local.sqlite3")).is_err());
     }
+}
+
+#[cfg(test)]
+#[test]
+fn opening_reply_does_not_retarget_blank_compose_or_save_without_an_edit_checkpoint() {
+    use crate::{tests::Fixture, App};
+    let fixture = Fixture::new();
+    fixture.populate();
+    fixture.exec(c"UPDATE message_parts SET header=CAST('From: author@example.invalid'||char(13,10)||
+        'Reply-To: contact@example.invalid'||char(13,10)||'To: me@example.invalid'||char(13,10)||
+        'Cc: other@example.invalid'||char(13,10)||'Bcc: blind@example.invalid'||char(13,10) AS BLOB)");
+    let profile = fixture.path();
+    let before = std::fs::read(&profile).unwrap();
+    let mut app = App::open(&profile);
+    app.select_message(10);
+    let drafts = Drafts::in_app_data(&profile.with_file_name("synthetic-app-data"), &profile).unwrap();
+    let mut seeded = app.reply_draft(app.drawn_reply().unwrap()).unwrap();
+    let mut blank = DraftSession::new();
+    assert_eq!(blank.fields(), &DraftFields::default());
+    drafts.persist(&mut blank, SaveKind::Explicit).unwrap();
+    assert!(drafts.list().unwrap().is_empty());
+    drafts.persist(&mut seeded, SaveKind::Explicit).unwrap();
+    let rows = drafts.list().unwrap();
+    assert_eq!(rows.len(), 1);
+    let saved = drafts.resume(rows[0].key.id).unwrap();
+    assert_eq!(saved.fields().to, "contact@example.invalid");
+    assert!(saved.fields().cc.is_empty() && saved.fields().bcc.is_empty());
+    assert_eq!(saved.fields().body, "\n\n> Fixture body.");
+    assert_eq!(blank.fields(), &DraftFields::default());
+    assert_eq!(std::fs::read(profile).unwrap(), before);
 }

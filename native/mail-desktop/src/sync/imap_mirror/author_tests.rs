@@ -125,3 +125,22 @@ fn metadata_failure_rolls_back_message_its_first_author_and_uid_checkpoint() {
     assert_eq!(recovered[1].2, "real@example.invalid");
     assert_eq!(recovered[2].2, "second@example.invalid");
 }
+
+#[test]
+fn only_complete_active_inbox_source_can_seed_a_direct_reply() {
+    let f = Profile::new();
+    f.page(7, 2, 1, "From <author@example.invalid>\r\nReply-To: Reply <reply@example.invalid>\r\nBcc: private@example.invalid").unwrap();
+    let mut app = crate::App::open(&f.file);
+    let id = app.messages[0].0;
+    app.select_message(id);
+    let drawn = app.drawn_reply().unwrap();
+    let edit = app.reply_draft(drawn).unwrap();
+    assert_eq!(edit.fields().to, "reply@example.invalid");
+    assert!(edit.fields().bcc.is_empty() && edit.fields().cc.is_empty());
+    assert_eq!(edit.fields().body, "\n\n> Body.");
+    assert!(f.page(8, 2, 1, "Next <next@example.invalid>").unwrap().caught_up);
+    assert!(app.reply_draft(drawn).is_none());
+    app.reload();
+    app.select_message(app.messages[0].0);
+    assert_eq!(app.reply_draft(app.drawn_reply().unwrap()).unwrap().fields().to, "next@example.invalid");
+}

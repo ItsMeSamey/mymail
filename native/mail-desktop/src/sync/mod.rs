@@ -9,6 +9,7 @@ mod imap_admission;
 mod imap_mirror;
 mod maildir;
 mod message;
+pub(crate) use message::direct_reply;
 mod message_date;
 #[cfg(test)]
 mod multipart_store_tests;
@@ -307,4 +308,10 @@ mod integration_tests {
         assert!(configure_maildir(&indirect, &src).is_err());
         assert!(!fixture.0.join("spurious").exists());
     }
+}
+
+// Same live reader handle and pinned publication as the header lookup. Never
+// treat an unrelated view with familiar column names as an IMAP registration.
+pub(crate) unsafe fn owns_reply_raw(handle: *mut std::ffi::c_void) -> Result<bool, String> {
+    unsafe { sqlite::Db::with_borrowed(handle, imap_mirror::owns_reply_schema) }
 }

@@ -141,3 +141,14 @@ mod tests {
         assert!(!is_same_file(&store, &source).unwrap());
     }
 }
+
+/// Compare a handle held since publication, rather than reopening both names
+/// after a mailbox path was replaced.
+pub(crate) fn still_at(file: &std::fs::File, path: &Path) -> io::Result<bool> {
+    #[cfg(unix)] {
+        Ok(file_id_for_storage(path, &file.metadata()?)? == file_id_for_storage(path, &std::fs::metadata(path)?)?)
+    }
+    #[cfg(windows)] {
+        Ok(file_id(file)? == file_id(&open_for_id(path, 0)?)?)
+    }
+}

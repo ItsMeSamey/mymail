@@ -15,6 +15,7 @@ pub(crate) struct ReadRequest {
 pub(crate) struct ReadResult {
     pub request: ReadRequest,
     pub scene: Result<ReaderDocument, String>,
+    pub reply: Option<crate::reply::Offer>,
 }
 
 #[derive(Default)]
@@ -38,7 +39,7 @@ impl Shared {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn run(&self, mut read: impl FnMut(ReadRequest) -> Result<ReaderDocument, String>) {
+    fn run(&self, mut read: impl FnMut(ReadRequest) -> Result<(ReaderDocument, Option<crate::reply::Offer>), String>) {
         loop {
             let req = {
                 let s = self.lock();
@@ -48,11 +49,13 @@ impl Shared {
                 s.active = true;
                 s.pending.take().unwrap()
             };
-            let scene = read(req); // No mutex held across storage, decoding, or event posting.
+            let (scene, reply) = match read(req) {
+                Ok((doc, reply)) => (Ok(doc), reply), Err(err) => (Err(err), None),
+            }; // No mutex held across storage, decoding, or event posting.
             let mut s = self.lock();
             if s.closed { return; }
             if !std::mem::take(&mut s.active) { continue; }
-            s.ready = Some(ReadResult { request: req, scene });
+            s.ready = Some(ReadResult { request: req, scene, reply });
             if !s.wake_queued {
                 s.wake_queued = true;
                 s.notifying = true;
@@ -105,7 +108,12 @@ impl ReaderLoader {
                         Some(s) => s,
                         empty => empty.insert(Store::open(&path)?),
                     };
-                    s.read_scene(req.folder, req.id)
+                    let doc = s.read_scene(req.folder, req.id)?;
+                    // This is only a presentation hint. Activation checks the published
+                    // feed's SQLite revision, open file identity, and exact offered route.
+                    let reply = s.direct_reply(req.folder, req.id, false).ok().flatten()
+                        .map(|pair| crate::reply::Offer::new(req, pair));
+                    Ok((doc, reply))
                 });
             }).map_err(|_| "Unable to start the message reader.".to_owned())?);
         }
@@ -203,7 +211,7 @@ mod tests {
                 ReaderDocument::from_html(&html).map_err(str::to_owned)
             } else {
                 Ok(ReaderDocument::from_plain("Current selection"))
-            }
+            }.map(|doc| (doc,None))
         })));
         loader.request(req(1)).unwrap();
         assert_eq!(next(&started), req(1));
@@ -235,7 +243,7 @@ mod tests {
             shared.run(|_| {
                 entered.send(()).unwrap();
                 next(&wait);
-                Ok(ReaderDocument::default())
+                Ok((ReaderDocument::default(),None))
             });
             exited.send(()).unwrap();
         }));

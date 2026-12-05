@@ -34,8 +34,8 @@ fn reopening_same_id_after_folder_switch_rejects_old_reader_completion() {
     app.select_folder(2);
     app.select_folder(1);
     let fresh = app.begin_reader(10).unwrap();
-    assert!(!app.finish_reader(ReadResult {request: old, scene: Ok(ReaderDocument::from_plain("old"))}));
-    assert!(app.finish_reader(ReadResult {request: fresh, scene: Ok(ReaderDocument::from_plain("new"))}));
+    assert!(!app.finish_reader(ReadResult { reply: None, request: old, scene: Ok(ReaderDocument::from_plain("old"))}));
+    assert!(app.finish_reader(ReadResult { reply: None, request: fresh, scene: Ok(ReaderDocument::from_plain("new"))}));
     assert_eq!(app.body_text(),"new");
 }
 
@@ -53,7 +53,7 @@ fn refreshed_header_never_pairs_with_an_old_message_body() {
     app.reload();
     assert_eq!(app.message_id,Some(10));
     assert!(!app.retained_prior_body && app.body_text().is_empty());
-    assert!(!app.finish_reader(ReadResult {request: old,scene:Ok(ReaderDocument::from_plain("stale"))}));
+    assert!(!app.finish_reader(ReadResult { reply: None, request: old,scene:Ok(ReaderDocument::from_plain("stale"))}));
     app.select_message(10);
     assert_eq!(app.body_text(),"Changed body");
 }
@@ -73,8 +73,8 @@ fn details_follow_the_selected_header_before_and_after_body_load() {
     assert_eq!(details.groups[3][0].address, "team@example.test");
     let second = app.begin_reader(11).unwrap();
     assert!(app.reader_details(first).is_err());
-    assert!(!app.finish_reader(ReadResult { request: first, scene: Ok(ReaderDocument::from_plain("late")) }));
-    assert!(app.finish_reader(ReadResult { request: second, scene: Ok(ReaderDocument::from_plain("current")) }));
+    assert!(!app.finish_reader(ReadResult { reply: None, request: first, scene: Ok(ReaderDocument::from_plain("late")) }));
+    assert!(app.finish_reader(ReadResult { reply: None, request: second, scene: Ok(ReaderDocument::from_plain("current")) }));
     assert_eq!(app.reader_header_key(), Some(second));
     let details = app.reader_details(second).unwrap();
     assert_eq!(details.groups[0][0].address, "next@example.test");
@@ -84,7 +84,7 @@ fn details_follow_the_selected_header_before_and_after_body_load() {
     assert!(app.reader_header_key().is_none(), "old body must not expose new details");
     let refreshed = app.begin_reader(second.id).unwrap();
     assert!(app.reader_header_key().is_none());
-    assert!(app.finish_reader(ReadResult { request: refreshed, scene: Ok(ReaderDocument::from_plain("refreshed")) }));
+    assert!(app.finish_reader(ReadResult { reply: None, request: refreshed, scene: Ok(ReaderDocument::from_plain("refreshed")) }));
     assert_eq!(app.reader_header_key(),Some(refreshed));
     assert_eq!(app.reader_details(refreshed).unwrap().groups[0][0].address, "next@example.test");
     app.select_folder(2);

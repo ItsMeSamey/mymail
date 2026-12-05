@@ -131,10 +131,10 @@ unsafe fn paint(w: Hwnd, msg: u32, wp: usize, colors: &Cell<Theme>) -> Option<is
     None
 }
 
-pub(super) fn compose(owner: Hwnd, profile: &Path) -> Result<()> {
+pub(super) fn compose(owner: Hwnd, profile: &Path, seed: Option<DraftSession>) -> Result<()> {
     let labels = Labels::current();
     let store = Drafts::open(profile).map_err(|_| labels.get(L::OpenFailed))?;
-    editor(owner, &store, DraftSession::new(), &labels)
+    editor(owner, &store, seed.unwrap_or_else(DraftSession::new), &labels)
 }
 
 pub(super) fn drafts(owner: Hwnd, profile: &Path) -> Result<()> {
@@ -361,6 +361,7 @@ unsafe extern "system" fn edit_proc(w: Hwnd, msg: u32, wp: usize, lp: isize) -> 
             _ => TO,
         };
         SetFocus(GetDlgItem(w, focus));
+        if focus == 204 { SendMessageW(GetDlgItem(w, focus), 0xb1, 0, 0); }
         e.busy.set(false);
         return 0;
     }

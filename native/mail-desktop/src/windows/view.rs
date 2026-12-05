@@ -17,6 +17,8 @@ const BACK: u16 = 104;
 const STATUS: u16 = 105;
 const SUBJECT: u16 = 106;
 pub(super) const SENDER: u16 = 107;
+pub(super) const REPLY_PRESS: u32 = 0x8068;
+pub(super) const REPLY: u16 = 0x7311;
 const HEADER_DATE: u16 = 0x7310;
 const NOTICE: u16 = 108;
 const SERVICE: u16 = 110;
@@ -42,7 +44,7 @@ pub(super) enum Modal {
     Pick,
     Storage(std::path::PathBuf),
     Participants(participants::Details),
-    Compose(std::path::PathBuf),
+    Compose(std::path::PathBuf, Option<crate::draft::DraftSession>),
     Drafts(std::path::PathBuf),
 }
 const CB_GETCURSEL: u32 = 0x147;
@@ -61,6 +63,8 @@ pub(super) struct View {
     back_btn: Hwnd,
     subject: Hwnd,
     sender: Hwnd,
+    reply: Hwnd,
+    reply_press: Option<crate::reader_load::ReadRequest>,
     date: participants::date::Date,
     notice: Hwnd,
     show_notice: bool,
@@ -283,6 +287,8 @@ impl View {
         let status = control(root, "STATIC", "", STATUS, 0x80)?;
         let subject = control(root, "STATIC", "", SUBJECT, 0x80 | 0x4000 | 0x200)?;
         let sender = participants::activation::create(root, SENDER)?;
+        let reply = participants::activation::create(root, REPLY)?;
+        SetWindowTextW(reply, wide(labels.reply).as_ptr());
         let date = participants::date::Date::new(root, HEADER_DATE)?;
         let notice = control(root, "STATIC", "", NOTICE, 0x80)?;
         let (mail, menu) = menus(root, &labels)?;
@@ -306,6 +312,8 @@ impl View {
             back_btn,
             subject,
             sender,
+            reply,
+            reply_press: None,
             date,
             notice,
             show_notice: false,
@@ -371,6 +379,7 @@ impl View {
         use PaneLabel::*;
         SetWindowTextW(self.back_btn, wide(label(BackToList)).as_ptr());
         self.folders.set_label(label(Folders));
+        SetWindowTextW(self.reply, wide(self.labels.reply).as_ptr());
         SetWindowTextW(self.feed, wide(label(Messages)).as_ptr());
         self.handles
             .set_labels(label(ResizeFolders), label(ResizeMessages));
@@ -592,9 +601,11 @@ impl View {
             height: reader.height - heading,
             ..reader
         };
-        let parts = self
-            .date
-            .layout(rest, bar, self.show_sender, viewport.scale, self.rtl);
+        let slot = if self.app.drawn_reply().is_some() { bar.min(rest.width).min(rest.height) } else { 0 };
+        place(self.reply, Area { x: if self.rtl { rest.x + rest.width - slot } else { rest.x },
+            y: rest.y, width: slot, height: slot }, false);
+        let header = Area { x: rest.x + if self.rtl { 0 } else { slot }, width: rest.width - slot, ..rest };
+        let parts = self.date.layout(header, bar, self.show_sender || slot > 0, viewport.scale, self.rtl);
         place(
             self.subject,
             if self.show_sender { title } else { zero },
@@ -610,7 +621,7 @@ impl View {
             false,
         );
         place(self.date.hwnd(), parts.date, false);
-        place(self.reader.hwnd(), parts.body, false);
+        place(self.reader.hwnd(), Area { x: rest.x, width: rest.width, ..parts.body }, false);
         if was_split != split && previous_focus != 0 {
             let hidden = if split {
                 previous_focus == self.back_btn || previous_focus == self.folders.chooser()
@@ -683,6 +694,7 @@ impl View {
             self.loading = true;
             if let Err(error) = self.bodies.request(request) {
                 self.app.finish_reader(crate::reader_load::ReadResult {
+                    reply: None,
                     request,
                     scene: Err(error),
                 });
@@ -827,6 +839,7 @@ impl View {
                 self.folders.chooser(),
                 self.subject,
                 self.sender,
+                self.reply,
                 self.date.hwnd(),
                 self.notice,
                 self.status,
@@ -836,6 +849,7 @@ impl View {
             return None;
         }
         match m {
+            REPLY_PRESS if l == self.reply => self.reply_press = self.header_key(),
             WM_SIZE => self.layout(),
             WM_DPICHANGED => {
                 if let Some(r) = (l as *const Rect).as_ref() {
@@ -867,6 +881,15 @@ impl View {
                 self.mail_status();
             }
             WM_COMMAND => match ((w & 0xffff) as u16, (w >> 16) as u16, l) {
+                (REPLY, 0, h) if h == self.reply => {
+                    if self.reply_press.take().is_some_and(|old| Some(old) != self.header_key()) { return Some(0); }
+                    if let Some(seed) = self.app.drawn_reply().and_then(|drawn| self.app.reply_draft(drawn)) {
+                        self.modal = Some(Modal::Compose(self.app.profile.clone(), Some(seed)));
+                    } else {
+                        self.app.reply = None;
+                        self.layout();
+                    }
+                }
                 (SENDER, 0, h) if h == self.sender => {
                     if let Some(key) = self.header_key() {
                         self.modal =
@@ -887,7 +910,7 @@ impl View {
                     self.back();
                 }
                 (NEW_DRAFT, 0 | 1, 0) => {
-                    self.modal = Some(Modal::Compose(self.app.profile.clone()))
+                    self.modal = Some(Modal::Compose(self.app.profile.clone(), None))
                 }
                 (STORAGE, 0, 0) => self.modal = Some(Modal::Storage(self.app.profile.clone())),
                 (LOCAL_DRAFTS, 0 | 1, 0) => {

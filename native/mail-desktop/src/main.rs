@@ -5,6 +5,7 @@ use mail_reader_document::ReaderDocument;
 mod body_decode;
 mod reader;
 mod reader_load;
+mod reply;
 mod reader_envelope;
 mod catalog;
 mod draft;
@@ -27,6 +28,8 @@ mod app_state_tests;
 pub struct App {
     pub profile: PathBuf,
     store: Option<store::Store>,
+    source_file: Option<std::fs::File>,
+    reply: Option<reply::Offer>,
     pub folders: Vec<(i64, String)>,
     pub messages: Vec<store::MessageRow>,
     pub folder_id: Option<i64>,
@@ -68,6 +71,7 @@ impl App {
     fn open_selected(path: &Path, folder: Option<i64>, page: store::PageRequest) -> Self {
         let mut app = Self {
             profile: path.to_owned(),
+            source_file: None, reply: None,
             store: None, folders: vec![], messages: vec![], folder_id: None, message_id: None,
             reader: ReaderDocument::default(), reader_generation: 0, retained_prior_body: false, page: store::PageRequest::Newest, older: None, newer: None, folder_limit: false, status: String::new(),
         };
@@ -80,6 +84,7 @@ impl App {
             return app;
         }
         if let Err(error) = sync::prepare_profile(path) { app.status = error; return app; }
+        app.source_file = std::fs::File::open(path).ok();
         match store::Store::open(path).and_then(|store| Ok((store.folder_list()?, store))) {
             Ok(((folders, limited), store)) => {
                 app.folder_limit = limited;
@@ -155,6 +160,7 @@ impl App {
         let folder = self.folder_id?;
         if !self.messages.iter().any(|row| row.0 == id) { return None; }
         self.reader_generation = self.reader_generation.wrapping_add(1);
+        self.reply = None;
         if self.message_id != Some(id) { self.reader = ReaderDocument::default(); self.retained_prior_body = false; }
         self.status.clear();
         self.message_id = Some(id);
@@ -178,6 +184,7 @@ impl App {
         let req = result.request;
         if self.reader_generation != req.generation || self.folder_id != Some(req.folder) || self.message_id != Some(req.id) { return false; }
         self.retained_prior_body = false;
+        self.reply = result.reply;
         match result.scene {
             Ok(body) => { self.reader = body; self.status.clear(); }
             Err(error) => { self.reader = ReaderDocument::default(); self.status = error; }
@@ -190,7 +197,9 @@ impl App {
         let Some(request) = self.begin_reader(id) else { return };
         if let Some(store) = &self.store {
             let scene = store.read_scene(request.folder, id);
-            self.finish_reader(reader_load::ReadResult { request, scene });
+            let reply = store.direct_reply(request.folder, request.id, true).ok().flatten()
+                .map(|pair| reply::Offer::new(request, pair));
+            self.finish_reader(reader_load::ReadResult { request, scene, reply });
         }
     }
 }

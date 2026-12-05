@@ -42,6 +42,12 @@ unsafe extern "C" {
 
 const TAGS: [&CStr; 4] = [c"strong", c"emphasis", c"fixed", c"underline"];
 
+pub(super) unsafe fn start_cursor(buffer: Widget) {
+    let mut iter = MaybeUninit::<Iter>::uninit();
+    gtk_text_buffer_get_start_iter(buffer, iter.as_mut_ptr());
+    gtk_text_buffer_place_cursor(buffer, iter.as_ptr());
+}
+
 pub(super) unsafe fn new() -> Widget {
     let view = gtk_text_view_new();
     gtk_text_view_set_editable(view, 0);

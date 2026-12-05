@@ -5,6 +5,8 @@ use smallthingz_native_ui::mail::pane_labels::PaneLabel;
 use std::{cell::Cell, ffi::{c_char, c_void, CStr}, ptr};
 
 unsafe extern "C" {
+    fn gtk_widget_get_visible(w: Widget) -> i32;
+    fn gtk_box_reorder_child(parent: Widget, child: Widget, position: i32);
     fn gtk_menu_button_new() -> Widget;
     fn gtk_menu_button_set_popover(button: Widget, popover: Widget);
     fn gtk_popover_new(relative_to: Widget) -> Widget;
@@ -30,9 +32,11 @@ pub(super) struct Controls {
     sender: Widget,
     date: Widget,
     button: Widget,
+    reply: Widget,
     popover: Widget,
     panel: Cell<Option<Panel>>,
     selection: Cell<Option<ReadRequest>>,
+    press: Cell<Option<ReadRequest>>,
 }
 
 impl Controls {
@@ -52,6 +56,12 @@ impl Controls {
         gtk_box_pack_start(root, sender, 1, 1, 0);
         gtk_box_pack_end(root, button, 0, 0, 0);
         gtk_box_pack_end(root, date, 0, 0, 0);
+        let reply = super::reply_button::new();
+        gtk_widget_show_all(reply);
+        gtk_widget_set_no_show_all(reply, 1);
+        gtk_widget_set_visible(reply, 0);
+        gtk_box_pack_start(root, reply, 0, 0, 0);
+        gtk_box_reorder_child(root, reply, 0);
         let popover = gtk_popover_new(ptr::null_mut());
         accessible_name(popover, caption(DetailsTitle));
         gtk_widget_set_no_show_all(popover, 1);
@@ -62,10 +72,12 @@ impl Controls {
         gtk_widget_set_visible(date, 0);
         gtk_widget_set_no_show_all(root, 1);
         gtk_widget_set_visible(root, 0);
-        Self { root, sender, date, button, popover, panel: Cell::new(None), selection: Cell::new(None) }
+        Self { root, sender, date, button, reply, popover, panel: Cell::new(None), selection: Cell::new(None), press: Cell::new(None) }
     }
 
     pub(super) unsafe fn connect(&self, state: *mut c_void) {
+        connect(self.reply, c"pressed", press_reply as *const (), state);
+        connect(self.reply, c"clicked", activate_reply as *const (), state);
         connect(self.root, c"size-allocate", allocate as *const (), state);
         connect(self.popover, c"show", expand as *const (), state);
     }
@@ -81,6 +93,7 @@ impl Controls {
     }
 
     pub(super) unsafe fn update(&self, app: &App) {
+        gtk_widget_set_visible(self.reply, i32::from(app.drawn_reply().is_some()));
         let key = app.reader_header_key();
         if self.selection.replace(key) == key { return; }
         self.dismiss();
@@ -106,7 +119,8 @@ impl Controls {
         let visible = present && {
             let mut date_width = 0;
             pango_layout_get_pixel_size(gtk_label_get_layout(self.date), &mut date_width, ptr::null_mut());
-            let available = width - gtk_widget_get_allocated_width(self.button) - 12;
+            let reply = if gtk_widget_get_visible(self.reply) != 0 { gtk_widget_get_allocated_width(self.reply) + 6 } else { 0 };
+            let available = width - gtk_widget_get_allocated_width(self.button) - reply - 12;
             inline_date(available, date_width, (10. * 96. / 72.) * font_scale(self.sender), 1.)
         };
         gtk_widget_set_visible(self.date, i32::from(visible));
@@ -184,4 +198,23 @@ unsafe extern "C" fn expand(_: Widget, state: *mut c_void) {
     gtk_label_set_text(panel.text, cstring(&text).as_ptr());
     gtk_widget_show_all(panel.scroll);
     gtk_adjustment_set_value(gtk_scrolled_window_get_vadjustment(panel.scroll), 0.);
+}
+
+unsafe extern "C" fn press_reply(_: Widget, state: Widget) {
+    let w = &*state.cast::<Window>();
+    w.details.press.set(w.details.selection.get());
+}
+unsafe extern "C" fn activate_reply(_: Widget, state: Widget) {
+    let w = &*state.cast::<Window>();
+    if w.details.press.take().is_some_and(|old| Some(old) != w.details.selection.get()) { return; }
+    let session = {
+        let Ok(app) = w.app.try_borrow() else { return; };
+        app.drawn_reply().filter(|_| app.reader_header_key() == w.details.selection.get())
+            .and_then(|drawn| app.reply_draft(drawn))
+    };
+    if let Some(session) = session {
+        super::drafts::open_editor(&w.drafts, Some(session));
+    } else {
+        gtk_widget_set_visible(w.details.reply, 0);
+    }
 }

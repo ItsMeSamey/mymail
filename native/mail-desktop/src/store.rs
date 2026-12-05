@@ -11,6 +11,8 @@ pub(crate) use reader_data::{ReaderKind, ReaderPart};
 mod store_authors;
 #[path = "store_headers.rs"]
 mod store_headers;
+#[path = "store_reply.rs"]
+mod store_reply;
 #[path = "row_meta.rs"]
 mod row_meta;
 pub use row_meta::RowMeta;

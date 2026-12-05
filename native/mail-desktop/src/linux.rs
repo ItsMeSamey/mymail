@@ -9,6 +9,7 @@ mod inbox_row;
 mod pager;
 mod pane_prefs;
 mod reader_details;
+mod reply_button;
 mod reader_link_hit;
 mod reader_links;
 mod reader_popover;
@@ -207,6 +208,7 @@ impl Window {
             self.app
                 .borrow_mut()
                 .finish_reader(crate::reader_load::ReadResult {
+                    reply: None,
                     request,
                     scene: Err(error),
                 });

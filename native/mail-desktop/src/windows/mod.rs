@@ -203,7 +203,7 @@ unsafe extern "system" fn window_proc(w: Hwnd, m: u32, wp: usize, lp: isize) -> 
         if matches!(m, 0x2b | WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX | WM_CTLCOLORSTATIC | 0x14) {
             if let Ok(surfaces) = slot.surfaces.try_borrow() {
                 match m {
-                    0x2b if participants::activation::draw_item(lp, view::SENDER, &theme, &surfaces, slot.rtl.get()) => return 1,
+                    0x2b if participants::activation::draw_item(lp, &theme, &surfaces, slot.rtl.get()) => return 1,
                     0x2b if rail::draw_item(lp, view::RAIL,
                         |dc, [left, top, right, bottom], active| surfaces.fill(
                             dc, &Rect { left, top, right, bottom },
@@ -262,7 +262,7 @@ unsafe extern "system" fn window_proc(w: Hwnd, m: u32, wp: usize, lp: isize) -> 
                     result
                 }
                 Some(Modal::Participants(_)) => None,
-                Some(Modal::Compose(profile)) => drafts::compose(w, &profile).err(),
+                Some(Modal::Compose(profile, seed)) => drafts::compose(w, &profile, seed).err(),
                 Some(Modal::Drafts(profile)) => drafts::drafts(w, &profile).err(),
                 None => None,
             }

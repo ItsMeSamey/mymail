@@ -234,6 +234,9 @@ fn decode_words(mut remaining: &str) -> String {
 #[path = "message_sender.rs"]
 mod message_sender;
 pub(super) use message_sender::Author;
+#[path = "message_reply.rs"]
+mod message_reply;
+pub(crate) use message_reply::direct_reply;
 
 #[path = "message_framing.rs"]
 mod framing;

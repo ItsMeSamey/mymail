@@ -14,11 +14,13 @@ unsafe extern "system" {
 }
 #[link(name = "user32")]
 unsafe extern "system" {
+    fn GetParent(child: Hwnd) -> Hwnd;
     fn GetWindowTextW(h: Hwnd, out: *mut u16, size: i32) -> i32;
     fn GetWindowTextLengthW(h: Hwnd) -> i32;
     fn DrawTextW(dc: isize, text: *const u16, len: i32, area: *mut Rect, flags: u32) -> i32;
     fn DrawFocusRect(dc: isize, area: *const Rect) -> i32;
     fn SetCursor(cursor: isize) -> isize;
+    fn FillRect(dc: isize, rect: &Rect, brush: isize) -> i32;
 }
 #[link(name = "gdi32")]
 unsafe extern "system" {
@@ -30,7 +32,7 @@ pub(crate) unsafe fn create(root: Hwnd, id: u16) -> Result<Hwnd, String> {
         WS_CHILD | WS_TABSTOP | 0xb /* BS_OWNERDRAW */, 0, 0, 1, 1, root, id as isize,
         GetModuleHandleW(ptr::null()), ptr::null_mut());
     if button == 0 { return Err(last_error("Create message header button")); }
-    if SetWindowSubclass(button, input, 1, 0) == 0 {
+    if SetWindowSubclass(button, input, 1, usize::from(id)) == 0 {
         let error = last_error("Attach message header input");
         DestroyWindow(button);
         return Err(error);
@@ -38,8 +40,12 @@ pub(crate) unsafe fn create(root: Hwnd, id: u16) -> Result<Hwnd, String> {
     Ok(button)
 }
 
-unsafe extern "system" fn input(h: Hwnd, msg: u32, w: usize, l: isize, id: usize, _: usize) -> isize {
+unsafe extern "system" fn input(h: Hwnd, msg: u32, w: usize, l: isize, id: usize, control: usize) -> isize {
     const RETURN: usize = 13;
+    if control == usize::from(crate::windows::view::REPLY)
+        && (msg == 0x201 || (msg == WM_KEYDOWN && matches!(w, 13 | 32) && l & (1 << 30) == 0)) {
+        SendMessageW(GetParent(h), crate::windows::view::REPLY_PRESS, 0, h);
+    }
     match (msg, w) {
         // IsDialogMessage must deliver Enter to this button, not the dialog default.
         (0x87, RETURN) => DefSubclassProc(h, msg, w, l) | 4, // DLGC_WANTMESSAGE
@@ -84,10 +90,11 @@ unsafe fn paint_caption(button: Hwnd, dc: isize, area: &mut Rect, rtl: bool) {
     DrawTextW(dc, buf.as_ptr(), n as i32, area, flags | if rtl { 2 | 0x20000 } else { 0 });
 }
 
-pub(crate) unsafe fn draw_item(l: isize, id: u16,
+pub(crate) unsafe fn draw_item(l: isize,
                               theme: &Theme, surfaces: &Surfaces, rtl: bool) -> bool {
     let Some(item) = (l as *const DrawItem).as_ref() else { return false; };
-    if item.kind != 4 || item.id != u32::from(id) {
+    let icon = item.id == u32::from(crate::windows::view::REPLY);
+    if item.kind != 4 || (!icon && item.id != u32::from(crate::windows::view::SENDER)) {
         return false;
     }
     let pressed = item.state & 1 != 0; // ODS_SELECTED
@@ -101,7 +108,29 @@ pub(crate) unsafe fn draw_item(l: isize, id: u16,
     let prev_font = if font != 0 { SelectObject(item.dc, font) } else { 0 };
     let old_mode = SetBkMode(item.dc, 1);
     let old_fg = SetTextColor(item.dc, if pressed { theme.accent_text } else { theme.text });
-    paint_caption(item.button, item.dc, &mut area, rtl);
+    if icon {
+        let side = ((dpi as u64 * 24 + 48) / 96) as i32;
+        let rect = &item.rect;
+        let side = side.min(rect.right - rect.left).min(rect.bottom - rect.top);
+        let left = (rect.left + rect.right - side) / 2;
+        let top = (rect.top + rect.bottom - side) / 2;
+        let previous = crate::windows::SetDCBrushColor(item.dc, if pressed {theme.accent_text} else {theme.text});
+        let brush = GetStockObject(18); // DC_BRUSH
+        for (y, mut row) in smallthingz_native_ui::reader_actions::direct_reply::ICON.into_iter().enumerate() {
+            while row != 0 {
+                let x = row.trailing_zeros();
+                let n = (row >> x).trailing_ones();
+                let start = if rtl { 24 - x - n } else { x } as i32;
+                let y = y as i32;
+                FillRect(item.dc, &Rect { left: left + side * start / 24, top: top + side * y / 24,
+                    right: left + side * (start + n as i32) / 24, bottom: top + side * (y + 1) / 24 }, brush);
+                row &= !(((1 << n) - 1) << x);
+            }
+        }
+        crate::windows::SetDCBrushColor(item.dc, previous);
+    } else {
+        paint_caption(item.button, item.dc, &mut area, rtl);
+    }
     if item.state & (0x10 | 0x200) == 0x10 { DrawFocusRect(item.dc, &item.rect); }
     SetTextColor(item.dc, old_fg);
     SetBkMode(item.dc, old_mode);

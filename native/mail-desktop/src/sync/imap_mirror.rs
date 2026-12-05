@@ -159,6 +159,17 @@ pub(super) fn owns_author_schema(db: &Db) -> Result<bool, String> {
     reconcile::owns_author_views(db)
 }
 
+// The author projection verifies active-epoch views. Reply additionally reads
+// original octets, so require the original physical payload table, not a view
+// or a table with expressions imitating that format.
+pub(super) fn owns_reply_schema(db: &Db) -> Result<bool, String> {
+    if !owns_author_schema(db)? { return Ok(false); }
+    let expected = SCHEMA.to_bytes().split(|&b| b == b';').map(<[u8]>::trim_ascii)
+        .find(|s| s.starts_with(b"CREATE TABLE imap_messages(")).expect("IMAP schema");
+    let q = db.prepare(c"SELECT sql FROM main.sqlite_master WHERE type='table' AND name='imap_messages'")?;
+    Ok(q.row()? && q.key_order(0, expected)?.is_eq())
+}
+
 fn open_registered(profile: &Path) -> Result<Option<Db>, String> {
     match fs::symlink_metadata(profile) {
         Ok(info) if info.is_file() => (),
