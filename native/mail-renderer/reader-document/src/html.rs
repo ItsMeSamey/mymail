@@ -1,0 +1,507 @@
+//! Inert, streaming reading view. html5ever owns tokenization, entities and raw
+//! text. Only native text and semantic spans leave this module; author CSS,
+//! URLs, scripts and image bytes are never submitted to a platform widget.
+use super::{InlineStyle, ReaderDocument, TextSpan};
+use html5ever::buffer_queue::BufferQueue;
+use html5ever::tendril::StrTendril;
+use html5ever::tokenizer::states::RawKind;
+use html5ever::tokenizer::{Tag, TagKind, Token, TokenSink, TokenSinkResult, Tokenizer};
+use html5ever::{LocalName, TokenizerResult};
+use std::cell::RefCell;
+
+const MAX_BYTES: usize = 1 << 20;
+const MAX_DEPTH: usize = 128;
+const MAX_SPANS: usize = 16_384;
+const LIMIT: &str = "Message exceeds readable view limits";
+
+pub(super) fn project(input: &str) -> Result<ReaderDocument, &'static str> {
+    if input.len() > MAX_BYTES {
+        return Err(LIMIT);
+    }
+    let parser = Tokenizer::new(
+        Sink(RefCell::new(Projection::default())),
+        Default::default(),
+    );
+    let queue = BufferQueue::default();
+    let mut rest = input.strip_prefix('\u{feff}').unwrap_or(input);
+    // Stop on a projection limit without tokenizing the rest of the message.
+    while !rest.is_empty() {
+        let mut cut = rest.len().min(8192);
+        while !rest.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        queue.push_back(StrTendril::from_slice(&rest[..cut]));
+        while !matches!(parser.feed(&queue), TokenizerResult::Done) {}
+        if parser.sink.0.borrow().over_limit {
+            return Err(LIMIT);
+        }
+        rest = &rest[cut..];
+    }
+    parser.end();
+    let result = parser.sink.0.into_inner();
+    if result.over_limit {
+        Err(LIMIT)
+    } else if result.out.text.trim().is_empty() {
+        Err("No readable message body")
+    } else {
+        Ok(result.out)
+    }
+}
+
+#[derive(Copy, Clone, Default, PartialEq, Eq, PartialOrd, Ord)]
+enum Gap {
+    #[default]
+    None,
+    Space,
+    Cell,
+    Line,
+    Paragraph,
+}
+
+#[derive(Copy, Clone, Default)]
+struct Format {
+    style: InlineStyle,
+    hidden: bool,
+    pre: bool,
+}
+
+struct Frame {
+    name: LocalName,
+    fmt: Format,
+    end: Gap,
+    // Only meaningful on <ol>. The bounded input cannot overflow via normal
+    // counting; authored ordinals are allowed to saturate.
+    ordinal: i32,
+}
+
+#[derive(Default)]
+struct Projection {
+    stack: Vec<Frame>,
+    out: ReaderDocument,
+    pending: Gap,
+    over_limit: bool,
+}
+
+fn html_space(b: u8) -> bool {
+    matches!(b, b' ' | b'\n' | b'\r' | b'\t' | 0x0c)
+}
+
+fn void(name: &str) -> bool {
+    matches!(
+        name,
+        "area"
+            | "base"
+            | "br"
+            | "col"
+            | "embed"
+            | "hr"
+            | "img"
+            | "input"
+            | "link"
+            | "meta"
+            | "param"
+            | "source"
+            | "track"
+            | "wbr"
+    )
+}
+
+fn hidden(name: &str) -> bool {
+    matches!(
+        name,
+        "head"
+            | "title"
+            | "style"
+            | "script"
+            | "template"
+            | "iframe"
+            | "object"
+            | "svg"
+            | "math"
+            | "canvas"
+            | "textarea"
+            | "select"
+            | "button"
+            | "audio"
+            | "video"
+    )
+}
+
+// Honor the common inline declarations that affect *what text to read*.
+// Outlook-only conditional rules don't apply to this reader.
+fn inline_format(style: &str, fmt: &mut Format) {
+    for (name, value) in style.split(';').filter_map(|s| s.split_once(':')) {
+        let name = name.trim();
+        let value = value.split('!').next().unwrap_or("").trim();
+        if name.eq_ignore_ascii_case("white-space") {
+            if ["pre", "pre-wrap", "break-spaces"]
+                .iter()
+                .any(|v| value.eq_ignore_ascii_case(v))
+            {
+                fmt.pre = true;
+            } else if value.eq_ignore_ascii_case("normal") || value.eq_ignore_ascii_case("nowrap") {
+                fmt.pre = false;
+            }
+        } else if (name.eq_ignore_ascii_case("display") && value.eq_ignore_ascii_case("none"))
+            || (name.eq_ignore_ascii_case("visibility")
+                && (value.eq_ignore_ascii_case("hidden") || value.eq_ignore_ascii_case("collapse")))
+        {
+            fmt.hidden = true;
+        }
+    }
+}
+
+fn attr<'a>(tag: &'a Tag, name: &str) -> Option<&'a str> {
+    tag.attrs
+        .iter()
+        .find(|a| &*a.name.local == name)
+        .map(|a| a.value.as_ref())
+}
+
+fn boundary(name: &str) -> Gap {
+    match name {
+        "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => Gap::Paragraph,
+        "address" | "article" | "aside" | "blockquote" | "caption" | "dd" | "div" | "dl" | "dt"
+        | "fieldset" | "figcaption" | "figure" | "footer" | "form" | "header" | "li" | "main"
+        | "nav" | "ol" | "pre" | "section" | "table" | "tr" | "ul" => Gap::Line,
+        _ => Gap::None,
+    }
+}
+
+impl Projection {
+    fn format(&self) -> Format {
+        self.stack.last().map_or_else(Format::default, |f| f.fmt)
+    }
+
+    fn run(&mut self, text: &str, style: InlineStyle) {
+        if text.is_empty() || self.over_limit {
+            return;
+        }
+        let start = self.out.text.len();
+        let end = start + text.len();
+        if end > MAX_BYTES {
+            self.over_limit = true;
+            return;
+        }
+        if style != InlineStyle::default() {
+            if let Some(s) = self
+                .out
+                .spans
+                .last_mut()
+                .filter(|s| s.end == start && s.style == style)
+            {
+                s.end = end;
+            } else if self.out.spans.len() == MAX_SPANS {
+                self.over_limit = true;
+                return;
+            } else {
+                self.out.spans.push(TextSpan { start, end, style });
+            }
+        }
+        self.out.text.push_str(text);
+    }
+
+    fn gap(&mut self, gap: Gap) {
+        self.pending = self.pending.max(gap);
+    }
+
+    fn flush(&mut self, next: InlineStyle) {
+        let gap = std::mem::take(&mut self.pending);
+        let Some(&last) = self.out.text.as_bytes().last() else {
+            return;
+        };
+        let sep = match gap {
+            Gap::None => "",
+            Gap::Space if html_space(last) => "",
+            Gap::Space => " ",
+            Gap::Cell if matches!(last, b'\n' | b'\t') => "",
+            Gap::Cell => "\t",
+            Gap::Line if last == b'\n' => "",
+            Gap::Line => "\n",
+            Gap::Paragraph if self.out.text.ends_with("\n\n") => "",
+            Gap::Paragraph if last == b'\n' => "\n",
+            Gap::Paragraph => "\n\n",
+        };
+        // Whitespace between like styles belongs to the adjacent run. Leaving
+        // it unstyled would allocate one span per word in a long bold section.
+        let style = if gap == Gap::Space
+            && self
+                .out
+                .spans
+                .last()
+                .is_some_and(|s| s.end == self.out.text.len() && s.style == next)
+        {
+            next
+        } else {
+            InlineStyle::default()
+        };
+        self.run(sep, style);
+    }
+
+    fn text(&mut self, text: &str, fmt: Format) {
+        if fmt.hidden || self.over_limit {
+            return;
+        }
+        if fmt.pre {
+            self.flush(fmt.style);
+            self.run(text, fmt.style);
+            return;
+        }
+        // HTML space is ASCII. A non-breaking space stays in the text; all
+        // slices below end at UTF-8 character boundaries without decoding.
+        let mut bytes = text.as_bytes();
+        let mut rest = text;
+        while !bytes.is_empty() && !self.over_limit {
+            let spaces = html_space(bytes[0]);
+            let end = bytes
+                .iter()
+                .position(|&b| html_space(b) != spaces)
+                .unwrap_or(bytes.len());
+            if spaces {
+                self.gap(Gap::Space);
+            } else {
+                self.flush(fmt.style);
+                self.run(&rest[..end], fmt.style);
+            }
+            rest = &rest[end..];
+            bytes = &bytes[end..];
+        }
+    }
+
+    fn pop_to(&mut self, index: usize) {
+        while self.stack.len() > index {
+            let frame = self.stack.pop().unwrap();
+            if !frame.fmt.hidden {
+                self.gap(frame.end);
+            }
+        }
+    }
+
+    // Recognize common optional end tags in generated lists/tables. Never
+    // implicitly close a hidden subtree or cross its containing table/list.
+    fn close_optional(&mut self, names: &[&str], stop: &[&str]) {
+        for (idx, frame) in self.stack.iter().enumerate().rev() {
+            let n = frame.name.as_ref();
+            if names.contains(&n) {
+                self.pop_to(idx);
+                return;
+            }
+            if frame.fmt.hidden || stop.contains(&n) {
+                return;
+            }
+        }
+    }
+
+    fn start(&mut self, tag: Tag) -> TokenSinkResult<()> {
+        let name = tag.name.as_ref();
+        if self.stack.last().is_some_and(|f| &*f.name == "head")
+            && !matches!(
+                name,
+                "base" | "link" | "meta" | "title" | "style" | "script" | "template" | "noscript"
+            )
+        {
+            self.stack.pop();
+        }
+        match name {
+            "li" => self.close_optional(&["li"], &["ol", "ul"]),
+            "tr" => self.close_optional(&["tr"], &["table"]),
+            "th" | "td" => self.close_optional(&["td", "th"], &["tr", "table"]),
+            "p" => self.close_optional(&["p"], &["td", "th", "body"]),
+            _ => {}
+        }
+        let mut fmt = self.format();
+        fmt.pre |= name == "pre";
+        fmt.hidden |= hidden(name)
+            || attr(&tag, "hidden").is_some()
+            || attr(&tag, "aria-hidden").is_some_and(|a| a.trim().eq_ignore_ascii_case("true"));
+        if !fmt.hidden {
+            if let Some(css) = attr(&tag, "style") {
+                inline_format(css, &mut fmt);
+            }
+        }
+        let mut end = boundary(name);
+        if !fmt.hidden {
+            self.gap(end);
+            fmt.style |= match name {
+                "strong" | "b" | "th" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+                    InlineStyle::BOLD
+                }
+                "em" | "i" | "cite" => InlineStyle::ITALIC,
+                "code" | "kbd" | "samp" | "pre" => InlineStyle::MONOSPACE,
+                "u" => InlineStyle::UNDERLINE,
+                "blockquote" => InlineStyle::QUOTE,
+                _ => InlineStyle::default(),
+            };
+            match name {
+                "br" if self.pending >= Gap::Line => self.gap(Gap::Paragraph),
+                "br" | "hr" => self.gap(Gap::Line),
+                "td" | "th" => end = Gap::Cell,
+                "img" => {
+                    if let Some(alt) = attr(&tag, "alt") {
+                        self.text(alt, fmt);
+                    }
+                }
+                "li" => {
+                    let mut ordinal = None;
+                    if let Some(list) = self
+                        .stack
+                        .iter_mut()
+                        .rev()
+                        .find(|s| matches!(s.name.as_ref(), "ul" | "ol"))
+                    {
+                        if &*list.name == "ol" {
+                            let n = attr(&tag, "value")
+                                .and_then(|s| s.trim().parse().ok())
+                                .unwrap_or(list.ordinal);
+                            list.ordinal = n.saturating_add(1);
+                            ordinal = Some(n);
+                        }
+                    }
+                    self.flush(fmt.style);
+                    if let Some(n) = ordinal {
+                        self.run(&n.to_string(), fmt.style);
+                        self.run(".", fmt.style);
+                    } else {
+                        self.run("•", fmt.style);
+                    }
+                    self.gap(Gap::Space);
+                }
+                _ => {}
+            }
+        }
+        if !void(name) && !(tag.self_closing && matches!(name, "svg" | "math")) {
+            if self.stack.len() == MAX_DEPTH {
+                self.over_limit = true;
+                return TokenSinkResult::Continue;
+            }
+            let ordinal = if name == "ol" {
+                attr(&tag, "start")
+                    .and_then(|s| s.trim().parse().ok())
+                    .unwrap_or(1)
+            } else {
+                0
+            };
+            let raw = match name {
+                "title" | "textarea" => Some(RawKind::Rcdata),
+                "style" | "iframe" | "xmp" | "noembed" | "noframes" => Some(RawKind::Rawtext),
+                "script" => Some(RawKind::ScriptData),
+                _ => None,
+            };
+            self.stack.push(Frame {
+                name: tag.name,
+                fmt,
+                end,
+                ordinal,
+            });
+            if let Some(kind) = raw {
+                return TokenSinkResult::RawData(kind);
+            }
+        }
+        TokenSinkResult::Continue
+    }
+}
+
+struct Sink(RefCell<Projection>);
+
+impl TokenSink for Sink {
+    type Handle = ();
+    fn process_token(&self, token: Token, _: u64) -> TokenSinkResult<()> {
+        let mut p = self.0.borrow_mut();
+        if !p.over_limit {
+            match token {
+                Token::TagToken(tag) if tag.kind == TagKind::StartTag => return p.start(tag),
+                Token::TagToken(tag) => {
+                    if let Some(i) = p.stack.iter().rposition(|f| f.name == tag.name) {
+                        p.pop_to(i);
+                    }
+                }
+                Token::CharacterTokens(text) => {
+                    let fmt = p.format();
+                    p.text(&text, fmt);
+                }
+                Token::NullCharacterToken => {
+                    let fmt = p.format();
+                    p.text("\u{fffd}", fmt);
+                }
+                _ => {}
+            }
+        }
+        TokenSinkResult::Continue
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn newsletter_preheader_entities_and_unicode() {
+        let doc = project("<head><title>x</title><body><div style='DISPLAY: none !important'>Preview</div><p>Hello <b>Zoë</b> &amp; Lee&nbsp;💌</p>").unwrap();
+        assert_eq!(doc.text, "Hello Zoë & Lee\u{a0}💌");
+        assert_eq!(doc.spans.len(), 1);
+        let s = &doc.spans[0];
+        assert_eq!(&doc.text[s.start..s.end], "Zoë");
+        assert_eq!(s.style, InlineStyle::BOLD);
+    }
+
+    #[test]
+    fn receipt_rows_and_optional_ends() {
+        let doc = project("<table><tr><td>Order<td>42<tr><td>Total<td>$9</table>").unwrap();
+        assert_eq!(doc.text, "Order\t42\nTotal\t$9");
+    }
+
+    #[test]
+    fn messages_preserve_pre_and_skip_decorative_images() {
+        let doc=project("<p>Build<br>failed</p><pre> x  = 1\n y</pre><img src='https://invalid.invalid/t' alt=''>").unwrap();
+        assert_eq!(doc.text, "Build\nfailed\n\n x  = 1\n y");
+    }
+
+    #[test]
+    fn composed_html_preserves_indents_and_non_outlook_call_to_action() {
+        let doc = project(concat!(
+            "<div style='white-space:PRE-WRAP'>first\n  second</div>",
+            "<!--[if mso]><a>Outlook link</a><![endif]-->",
+            "<a style='mso-hide:all'>View receipt</a>"
+        ))
+        .unwrap();
+        assert_eq!(doc.text, "first\n  second\nView receipt");
+    }
+
+    #[test]
+    fn raw_text_and_mismatched_tags_never_surface_source_code() {
+        let doc = project(r#"<div>One<script>let fake = "</div><strong>hidden</b>";</script><style>.x::after { content: "</div><i>wrong</i>" }</style></b> two</div>"#).unwrap();
+        assert_eq!(doc.text, "One two");
+    }
+
+    #[test]
+    fn remote_images_only_supply_their_alt_text() {
+        let doc=project("<script>const s='<b>wrong</b>'</script><iframe src='//tracker'><b>x</b></iframe><template>no</template><img src='file:///private' alt='Your receipt'><img src='//tracker'><p>Go <em><strong>now</strong></em></p>").unwrap();
+        assert_eq!(doc.text, "Your receipt\n\nGo now");
+        assert_eq!(
+            doc.spans.last().unwrap().style,
+            InlineStyle::BOLD | InlineStyle::ITALIC
+        );
+    }
+
+    #[test]
+    fn list_and_inert_hidden_subtrees() {
+        let doc=project("<ol start='4'><li>Four<li>Five<span hidden>Not me</span></ol><img aria-hidden='true' alt='noise'>").unwrap();
+        assert_eq!(doc.text, "4. Four\n5. Five");
+    }
+
+    #[test]
+    fn long_styled_paragraph_coalesces_across_words_and_tokenizer_chunks() {
+        let message = "some words ".repeat(20_000);
+        let doc = project(&format!("<b>{message}</b>")).unwrap();
+        assert_eq!(doc.text, message.trim_end());
+        assert_eq!(doc.spans.len(), 1);
+        assert_eq!(doc.spans[0].end, doc.text.len());
+    }
+
+    #[test]
+    fn rejects_empty_and_bounded_input_without_partial_render() {
+        assert!(project("<style>.hide{display:none}</style>").is_err());
+        assert!(project(&"x".repeat(MAX_BYTES + 1)).is_err());
+        assert!(project(&("<div>".repeat(MAX_DEPTH + 1) + "ignored")).is_err());
+    }
+}
