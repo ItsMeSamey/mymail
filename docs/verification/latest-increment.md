@@ -1,5 +1,30 @@
 # Current verification increment
 
+<a id="portable-mail-cohort-e1523ecc"></a>
+
+## Account setup, Inbox selection, compose quoting and anchored choices e1523ecc, December 5, 2026
+
+Mail `725cc183` moved four production workflows to the portable runtime. Published `e1523ecc` rebuilt them with SDK `f8938603` and engine `c8c9a199`. The sealed runtime covers four Android ABIs and Linux x86_64. [SDK pin](../../native/android-runtime/source.json) · [Engine pin](../../native/android-runtime/engine.json) · [Registered ABI digests](../../native/android-runtime/artifacts.json) · `port-cohort-c8c9/{qualified,host-validation}.json`
+
+| Workflow | Production responsibility and measured host tradeoff |
+| --- | --- |
+| Account setup | Rust supplies the route, Back and finish table and determines which authentication offers to keep using registration facts from Android. Filtering one server's offers went from 336 to 272 JVM bytes per call and 347 to 396 ns of thread CPU. Filtering both went from 416 to 352 bytes and 207.5 to 204 ns. `setup-graph-bde7/filter-trial/qualification.json` |
+| Inbox contextual selection | Rust updates selected row IDs and grouped counts, validates restored mailbox identity and projects available actions. On 2,048 synthetic grouped rows, Select All plus toolbar projection went from 355 to 130 µs and 1,001,384 to 438,984 JVM bytes. Adapter-only Select All and clear went from 329,880 to 342,248 bytes. `inbox-selection-21017/{handoff.md,measurement.json}` |
+| Compose quoting | Rust generates plain `PREFIX` quotes and computes HTML insertion offsets. The combined host run matched 17,920 UTF-16 outputs and offsets. At 128 lines, plain `PREFIX` went from 13.8 to 6.5 µs and 42,904 to 9,152 JVM bytes. HTML `PREFIX` went from 33.3 to 7.5 µs and 45,584 to 32,032 bytes. `HEADER` retains its existing builder after the native prototype cost more CPU for short bodies. `compose-quote-21017/{README.md,final-paired.txt}` |
+| Anchored dropdowns | The shared SDK owns choice ordering, placement and input state. The host clipping and focus loop with six visible of 512 choices went from 396.59 to 11.75 ns per frame. A three-choice direction lookup went from 1.14 to 2.00 ns. These samples reported zero JVM allocation. `port-cohort-c8c9/host-dropdown.log` |
+
+These synthetic JVM measurements cover the stated operations. Android latency and native heap use remain unmeasured.
+
+Three mounted API 28 Robolectric tests exercised the production setup launcher and Inbox. Setup restored its nested route across recreation and a fresh launch from parcelled state. Back returned to Welcome. The Inbox showed single and bulk actions with one keyboard-focusable Back control that cleared selection. Selection survived recreation and a fresh launch from parcelled state. A fresh launch after UIDVALIDITY changed cleared stale selection. The corrected fixture passed and captured five frames after earlier attempts hit a pre-layout selector and a missing renderer class. `cohort-activity-dec05/receipt.json`
+
+Both unsigned `FossDelivery` APKs passed resource, R8, lint, packaging and 16 KiB ZIP and ELF alignment checks. They share 631 identical non-native entries. The packaged DEX retained all 93 registered JNI declarations. R8 call-site evidence traced eight production paths to the seven added methods across the four workflows. [APK table](#cloud-apks-december-5) · `android-cohort-release/e1523ecce668d5b1eaef84c43a3520d2d6dac81b/{verified,production-dex-call-paths}.json`
+
+From `bde7d643`, ARM64 grew by 13,160 bytes and universal by 42,300 bytes. Compressed DEX grew by 2,906 bytes in each APK. The native library payload grew by 9,704 bytes on ARM64 and 39,772 bytes on universal. `android-cohort-release/e1523ecce668d5b1eaef84c43a3520d2d6dac81b/size-comparison.json`
+
+CM staged the unsigned `e1523ecc` ARM64 APK through Termux. Independent readback matched the cloud size and SHA-256. Signing and in-place installation remain open. [Latest verified personal installation](#installed-checkpoint-15fd461f) · `android-cohort-release/e1523ecce668d5b1eaef84c43a3520d2d6dac81b/cm-arm64-stage.json`
+
+The isolated QA pair built at test-only `75344064` uses the `e1523ecc` production sources and native payloads. The debug-signed packages passed isolation checks and retained all four documented selectors, including anchored choices and local onboarding. Physical execution awaits an available foreground window. RD had an active device lease and CM had no verified instrumentation handback. No physical selectors ran. [Selectors](../../tools/qa/README.md) · `cohort-nativeqa-build/e1523ecce668d5b1eaef84c43a3520d2d6dac81b/{verified,device-admission-after-53664}.json`
+
 <a id="storage-detail-release-bde7d643"></a>
 
 ## Storage category detail bde7d643, December 5, 2026
@@ -24,6 +49,10 @@ The frozen native producer `2298fa28` matched SDK `0dc19b3a`, engine `a2b423e59`
 
 | Mail source | Cloud APK | Bytes | SHA-256 | Private custody file |
 | --- | --- | ---: | --- | --- |
+| `e1523ecc` | Unsigned delivery ARM64 | 9,131,526 | `54342a65e522ce8a6631bf330ca323d0756935eef90afd9c299a1bd2eb015dcb` | [APK](../../../custody/android-cohort-release/e1523ecce668d5b1eaef84c43a3520d2d6dac81b/mail-e1523ecce-arm64-v8a-foss-delivery-unsigned.apk) |
+| `e1523ecc` | Unsigned delivery universal | 16,324,528 | `62453f6f80d72d6dca9fb695b706389bfc0db737aeaa99f2047668dc3f88da59` | [APK](../../../custody/android-cohort-release/e1523ecce668d5b1eaef84c43a3520d2d6dac81b/mail-e1523ecce-universal-foss-delivery-unsigned.apk) |
+| `75344064` | Isolated `.nativeqa` app | 57,335,162 | `7ec2357d74fadc869c034d2578e9b838af6a6192beb3b4d61901f66a457f02c5` | [APK](../../../custody/cohort-nativeqa-build/e1523ecce668d5b1eaef84c43a3520d2d6dac81b/app-foss-debug.apk) |
+| `75344064` | Isolated `.nativeqa.test` instrumentation | 1,463,875 | `d314f94ecc17351788229b16281bbe72eef0e0b4ef6a28fbce98e07fef6dca2d` | [APK](../../../custody/cohort-nativeqa-build/e1523ecce668d5b1eaef84c43a3520d2d6dac81b/app-foss-debug-androidTest.apk) |
 | `bde7d643` | Unsigned delivery ARM64 | 9,118,366 | `fb21d941dde5e7b4497810c39c9a8fa04fd17892c443e798c0004c93ff948f74` | [APK](../../../custody/android-storage-detail-release/bde7d64304bcaff545b5f6ec4b3e87c2423ec825/mail-bde7d6430-arm64-v8a-foss-delivery-unsigned.apk) |
 | `bde7d643` | Unsigned delivery universal | 16,282,228 | `0cf8e72224f369f0e3c51613f7d1d29cb61517890684785d3c0f257654e5b53f` | [APK](../../../custody/android-storage-detail-release/bde7d64304bcaff545b5f6ec4b3e87c2423ec825/mail-bde7d6430-universal-foss-delivery-unsigned.apk) |
 | `3c91bf54` | Unsigned delivery ARM64 | 9,116,318 | `4da7e36af4ac52d5b5e79fac49aef1d43149ec3a0d6601c21606d09abb258b65` | [APK](../../../custody/android-preview-validation-release/3c91bf54de15edc815280dd4571c6ce4af0e54bb/mail-3c91bf54d-arm64-v8a-foss-delivery-unsigned.apk) |
