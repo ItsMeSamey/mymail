@@ -34,14 +34,11 @@ unsafe extern "C" {
     fn cairo_set_line_width(cr: Widget, w: f64);
     fn cairo_arc(cr: Widget, x: f64, y: f64, r: f64, start: f64, end: f64);
     fn cairo_stroke(cr: Widget);
-    fn cairo_image_surface_create(format: i32, width: i32, height: i32) -> Widget;
-    fn cairo_image_surface_get_data(surface: Widget) -> *mut u32;
-    fn cairo_surface_mark_dirty(surface: Widget);
-    fn cairo_surface_destroy(surface: Widget);
-    fn cairo_pattern_create_for_surface(surface: Widget) -> Widget;
-    fn cairo_pattern_set_extend(pattern: Widget, extend: i32);
-    fn cairo_pattern_destroy(pattern: Widget);
-    fn cairo_set_source(cr: Widget, pattern: Widget);
+    fn cairo_save(cr: Widget);
+    fn cairo_restore(cr: Widget);
+    fn cairo_new_sub_path(cr: Widget);
+    fn cairo_clip(cr: Widget);
+    fn cairo_arc_negative(cr: Widget, x: f64, y: f64, r: f64, start: f64, end: f64);
     fn cairo_fill(cr: Widget);
 }
 unsafe extern "C" {
@@ -66,6 +63,14 @@ unsafe extern "C" {
     fn gtk_widget_get_allocated_height(widget: Widget) -> i32;
     fn gtk_widget_queue_draw(widget: Widget);
     fn gtk_style_context_get_color(context: Widget, state: u32, color: *mut [f64; 4]);
+    fn gtk_style_context_lookup_color(
+        context: Widget,
+        name: *const c_char,
+        color: *mut [f64; 4],
+    ) -> i32;
+    fn gtk_style_context_save(context: Widget);
+    fn gtk_style_context_restore(context: Widget);
+    fn gtk_render_background(context: Widget, cr: Widget, x: f64, y: f64, width: f64, height: f64);
     fn gtk_widget_set_valign(widget: Widget, align: i32);
     fn g_object_set_data_full(object: Widget, key: *const c_char, data: Widget, destroy: Destroy);
     fn g_object_unref(object: Widget);
@@ -76,39 +81,6 @@ unsafe extern "C" fn free<T>(p: Widget) {
 fn boxed<T>(x: T) -> Widget {
     Box::into_raw(Box::new(x)).cast()
 }
-// Cairo owns this tiny repeating tile, using the same SDK noise as the desktop surface.
-struct Grain(Widget);
-impl Grain {
-    unsafe fn new() -> Self {
-        let surface = cairo_image_surface_create(0, 32, 32);
-        let data = cairo_image_surface_get_data(surface);
-        if data.is_null() {
-            cairo_surface_destroy(surface);
-            return Self(ptr::null_mut());
-        }
-        let pixels = std::slice::from_raw_parts_mut(data, 32 * 32);
-        use smallthingz_native_ui::surface::{fill_grain, GRAIN_SEED};
-        fill_grain(pixels, GRAIN_SEED);
-        for px in pixels {
-            let a = ((*px >> 24) * 61 + 127) / 255;
-            *px = a << 24 | if *px & 255 != 0 { a * 0x010101 } else { 0 };
-        }
-        cairo_surface_mark_dirty(surface);
-        let pattern = cairo_pattern_create_for_surface(surface);
-        cairo_pattern_set_extend(pattern, 1);
-        cairo_surface_destroy(surface);
-        Self(pattern)
-    }
-}
-impl Drop for Grain {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            unsafe {
-                cairo_pattern_destroy(self.0);
-            }
-        }
-    }
-}
 struct Action {
     parent: Widget,
     profile: PathBuf,
@@ -116,7 +88,6 @@ struct Action {
 struct Ui {
     path: PathBuf,
     area: Widget,
-    grain: Grain,
     summary: Widget,
     legend: Widget,
     retry: Widget,
@@ -154,12 +125,23 @@ unsafe extern "C" fn draw(w: Widget, cr: Widget, data: Widget) -> i32 {
         width: gtk_widget_get_allocated_width(w).max(0) as u32,
         height: gtk_widget_get_allocated_height(w).max(0) as u32,
     };
-    ui.view.borrow().chart.paint(
-        rect,
-        1.,
-        outline,
-        if ui.grain.0.is_null() { 0 } else { 61 },
-        |op| {
+    let style = gtk_widget_get_style_context(w);
+    let mut marker = [0.; 4];
+    // Only the material provider with a usable cached tile publishes this name.
+    let grain = if gtk_style_context_lookup_color(
+        style,
+        c"mail_storage_grain".as_ptr(),
+        &mut marker,
+    ) != 0
+    {
+        (marker[3] * 255.).round() as u8
+    } else {
+        0
+    };
+    ui.view
+        .borrow()
+        .chart
+        .paint(rect, 1., outline, grain, |op| {
             let (argb, start, sweep) = match op.paint {
                 RingPaint::Oval { argb } => (argb, 0., 360.),
                 RingPaint::Arc {
@@ -168,15 +150,48 @@ unsafe extern "C" fn draw(w: Widget, cr: Widget, data: Widget) -> i32 {
                     sweep_degrees,
                     ..
                 } => (argb, start_degrees, sweep_degrees),
-                RingPaint::Grain { .. } => (0, 0., 360.),
+                RingPaint::Grain { .. } => {
+                    // GTK owns the precomposited tile; clip its transparent CSS
+                    // layer to the SDK annulus without touching the sector ink.
+                    let b = op.bounds;
+                    cairo_save(cr);
+                    cairo_new_sub_path(cr);
+                    cairo_arc(
+                        cr,
+                        b.center_x,
+                        b.center_y,
+                        b.outer_radius,
+                        0.,
+                        std::f64::consts::TAU,
+                    );
+                    cairo_new_sub_path(cr);
+                    cairo_arc_negative(
+                        cr,
+                        b.center_x,
+                        b.center_y,
+                        b.inner_radius,
+                        std::f64::consts::TAU,
+                        0.,
+                    );
+                    cairo_clip(cr);
+                    gtk_style_context_save(style);
+                    gtk_style_context_add_class(style, c"mail-material-grain".as_ptr());
+                    gtk_render_background(
+                        style,
+                        cr,
+                        0.,
+                        0.,
+                        f64::from(rect.width),
+                        f64::from(rect.height),
+                    );
+                    gtk_style_context_restore(style);
+                    cairo_restore(cr);
+                    return;
+                }
             };
             let channel = |s: u32| f64::from((argb >> s) & 255) / 255.;
             let b = op.bounds;
-            if matches!(op.paint, RingPaint::Grain { .. }) {
-                cairo_set_source(cr, ui.grain.0);
-            } else {
-                cairo_set_source_rgba(cr, channel(16), channel(8), channel(0), channel(24));
-            }
+            cairo_set_source_rgba(cr, channel(16), channel(8), channel(0), channel(24));
             cairo_set_line_width(cr, b.outer_radius - b.inner_radius);
             cairo_arc(
                 cr,
@@ -187,8 +202,7 @@ unsafe extern "C" fn draw(w: Widget, cr: Widget, data: Widget) -> i32 {
                 f64::from(start + sweep).to_radians(),
             );
             cairo_stroke(cr);
-        },
-    );
+        });
     0
 }
 unsafe extern "C" fn swatch(_: Widget, cr: Widget, color: Widget) -> i32 {
@@ -312,6 +326,9 @@ unsafe extern "C" fn open(button: Widget, data: Widget) {
         gtk_popover_popdown(popover);
     }
     let dialog = gtk_dialog_new();
+    // A transient is a separate CSS root. Bind the same material as the main
+    // window so its viewport, buttons and inherited ink follow live appearance.
+    gtk_widget_set_name(dialog, c"smallthingz-mail".as_ptr());
     gtk_window_set_title(
         dialog,
         cstring(StorageLabel::Title.label(catalogs())).as_ptr(),
@@ -348,7 +365,6 @@ unsafe extern "C" fn open(button: Widget, data: Widget) {
     );
     let state = boxed(Rc::new(Ui {
         path: a.profile.clone(),
-        grain: Grain::new(),
         area,
         legend,
         summary,

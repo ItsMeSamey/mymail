@@ -1,5 +1,5 @@
 //! GTK disclosure for the selected reader. No envelope query or detail content on first paint.
-use super::{captions::caption, gtk::*, inbox_row, margins, Window};
+use super::{captions::caption, gtk::*, inbox_row, margins, reader_popover, Window};
 use crate::{reader_envelope::{compact_sender, inline_date}, reader_load::ReadRequest, App};
 use smallthingz_native_ui::mail::pane_labels::PaneLabel;
 use std::{cell::Cell, ffi::{c_char, c_void, CStr}, ptr};
@@ -13,7 +13,6 @@ unsafe extern "C" {
     fn gtk_widget_get_allocated_width(widget: Widget) -> i32;
     fn gtk_widget_get_allocated_height(widget: Widget) -> i32;
     fn gtk_widget_get_toplevel(widget: Widget) -> Widget;
-    fn gtk_scrolled_window_set_min_content_width(scroll: Widget, width: i32);
     fn gtk_scrolled_window_set_max_content_height(scroll: Widget, height: i32);
     fn gtk_scrolled_window_set_propagate_natural_height(scroll: Widget, propagate: i32);
     fn gtk_scrolled_window_get_vadjustment(scroll: Widget) -> Widget;
@@ -128,7 +127,6 @@ impl Controls {
         margins(text, 12, 8);
         gtk_container_add(scroll, text);
         gtk_container_add(self.popover, scroll);
-        gtk_widget_show_all(scroll);
         let panel = Panel { scroll, text };
         self.panel.set(Some(panel));
         panel
@@ -180,9 +178,10 @@ unsafe extern "C" fn expand(_: Widget, state: *mut c_void) {
         text.push_str("\n—");
     }
     let panel = ui.panel();
+    reader_popover::fit(panel.scroll, ui.button);
     let top = gtk_widget_get_toplevel(ui.root);
-    gtk_scrolled_window_set_min_content_width(panel.scroll, (gtk_widget_get_allocated_width(top) - 48).clamp(1, 420));
     gtk_scrolled_window_set_max_content_height(panel.scroll, (gtk_widget_get_allocated_height(top) / 2).clamp(1, 400));
     gtk_label_set_text(panel.text, cstring(&text).as_ptr());
+    gtk_widget_show_all(panel.scroll);
     gtk_adjustment_set_value(gtk_scrolled_window_get_vadjustment(panel.scroll), 0.);
 }

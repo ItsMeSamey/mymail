@@ -61,7 +61,6 @@ unsafe extern "C" {
     fn gtk_menu_button_set_popover(button: Widget, popover: Widget);
     fn gtk_popover_new(relative: Widget) -> Widget;
     fn gtk_popover_popdown(popover: Widget);
-    fn gtk_scrolled_window_set_min_content_width(scroll: Widget, width: c_int);
     fn gtk_scrolled_window_set_min_content_height(scroll: Widget, height: c_int);
     fn gtk_list_store_new(cols: c_int, ...) -> Widget;
     fn gtk_list_store_clear(store: Widget);
@@ -72,6 +71,7 @@ unsafe extern "C" {
     fn gtk_tree_view_set_fixed_height_mode(view: Widget, fixed: c_int);
     fn gtk_tree_view_get_model(view: Widget) -> Widget;
     fn gtk_tree_view_column_new_with_attributes(title: *const c_char, cell: Widget, ...) -> Widget;
+    fn gtk_tree_view_column_set_expand(column: Widget, expand: c_int);
     fn gtk_tree_view_column_set_sizing(column: Widget, sizing: c_int);
     fn gtk_tree_view_append_column(view: Widget, column: Widget) -> c_int;
     fn gtk_cell_renderer_text_new() -> Widget;
@@ -82,6 +82,10 @@ unsafe extern "C" {
     fn gtk_tree_model_get_iter(model: Widget, iter: *mut Iter, path: Widget) -> c_int;
     fn gtk_tree_model_get(model: Widget, iter: *const Iter, ...);
     fn gtk_widget_get_toplevel(widget: Widget) -> Widget;
+    fn gtk_widget_is_sensitive(widget: Widget) -> c_int;
+    fn gtk_widget_is_ancestor(widget: Widget, ancestor: Widget) -> c_int;
+    fn gtk_window_has_toplevel_focus(window: Widget) -> c_int;
+    fn gdk_event_get_keyval(event: Widget, key: *mut u32) -> c_int;
     fn gtk_show_uri_on_window(window: Widget, uri: *const c_char, time: u32, error: *mut Widget) -> c_int;
     fn gtk_get_current_event_time() -> u32;
     fn g_error_free(error: Widget);
@@ -96,6 +100,7 @@ pub(super) struct Controls {
     scroll: Widget,
     tree: Widget,
     offered: Cell<Option<Selection>>,
+    escape: Cell<Option<Selection>>,
 }
 
 impl Controls {
@@ -117,19 +122,23 @@ impl Controls {
         g_object_set(cell, c"ellipsize".as_ptr(), 3i32, ptr::null::<c_char>());
         let col = gtk_tree_view_column_new_with_attributes(super::caption(super::PaneLabel::Link).as_ptr(), cell, c"text".as_ptr(), 0i32, ptr::null::<c_char>());
         gtk_tree_view_column_set_sizing(col, 2); // GTK_TREE_VIEW_COLUMN_FIXED
+        gtk_tree_view_column_set_expand(col, 1);
         gtk_tree_view_append_column(tree, col);
         gtk_tree_view_set_fixed_height_mode(tree, 1);
         let scroll = gtk_scrolled_window_new(ptr::null_mut(), ptr::null_mut());
-        gtk_scrolled_window_set_policy(scroll, 2, 1);
-        gtk_scrolled_window_set_min_content_width(scroll, 220);
+        // GTK_POLICY_NEVER ignores the scrolled child's minimum content width.
+        // EXTERNAL keeps the horizontal bar hidden without discarding that request.
+        gtk_scrolled_window_set_policy(scroll, 3, 1);
         gtk_container_add(scroll, tree);
         gtk_container_add(popover, scroll);
         gtk_widget_show_all(scroll);
         gtk_menu_button_set_popover(button, popover);
-        Self { button, popover, scroll, tree, offered: Cell::new(None) }
+        Self { button, popover, scroll, tree, offered: Cell::new(None), escape: Cell::new(None) }
     }
 
     pub(super) unsafe fn connect(&self, window: *mut c_void) {
+        super::reader_popover::fit(self.scroll, self.button);
+        connect(self.tree, c"key-press-event", dismiss as *const (), window);
         connect(self.popover, c"map", opened as *const (), window);
         connect(self.popover, c"unmap", closed as *const (), window);
         connect(self.tree, c"row-activated", activated as *const (), window);
@@ -140,6 +149,7 @@ impl Controls {
         let visible = key.is_some() && !app.reader.links.is_empty();
         if self.offered.get().is_some() && (self.offered.get() != key || !visible) {
             self.offered.set(None);
+            self.escape.set(None);
             gtk_popover_popdown(self.popover);
         }
         gtk_widget_set_visible(self.button, i32::from(visible));
@@ -149,6 +159,7 @@ impl Controls {
 unsafe extern "C" fn opened(_: Widget, data: Widget) {
     let w = &*data.cast::<Window>();
     let c = &w.reader_links;
+    c.escape.set(None);
     let store = gtk_tree_view_get_model(c.tree);
     gtk_list_store_clear(store);
     let Ok(app) = w.app.try_borrow() else { return };
@@ -166,18 +177,48 @@ unsafe extern "C" fn opened(_: Widget, data: Widget) {
     let first = gtk_tree_path_new_first();
     gtk_tree_view_set_cursor(c.tree, first, ptr::null_mut(), 0);
     gtk_tree_path_free(first);
-    gtk_widget_grab_focus(c.tree);
+    // Mapping precedes GTK's modal focus snapshot. Taking the tree's focus
+    // here records a disappearing widget as the opener. GtkPopover handles
+    // initial child focus after saving the real window focus.
+}
+
+unsafe extern "C" fn dismiss(_: Widget, event: Widget, data: Widget) -> c_int {
+    let mut key = 0;
+    if gdk_event_get_keyval(event, &mut key) == 0 || key != 0xff1b { return 0; }
+    let w = &*data.cast::<Window>();
+    let c = &w.reader_links;
+    let current = w.app.try_borrow().ok().and_then(|a| Selection::current(&a));
+    if current.is_none() || current != c.offered.get() { return 0; }
+    c.escape.set(current);
+    gtk_popover_popdown(c.popover); // retain GTK's native closing transition
+    1
+}
+
+fn return_after_escape(escape: Option<Selection>, opened: Option<Selection>,
+                       current: Option<Selection>, eligible: bool) -> bool {
+    eligible && escape.is_some() && escape == opened && escape == current
 }
 
 unsafe extern "C" fn closed(_: Widget, data: Widget) {
-    let c = &(*data.cast::<Window>()).reader_links;
-    c.offered.set(None);
+    let w = &*data.cast::<Window>();
+    let c = &w.reader_links;
+    let opened = c.offered.take();
+    let escape = c.escape.take();
     gtk_list_store_clear(gtk_tree_view_get_model(c.tree));
+    if escape.is_none() || gtk_widget_get_mapped(c.button) == 0 || gtk_widget_is_sensitive(c.button) == 0 { return; }
+    let root = gtk_widget_get_toplevel(c.button);
+    if gtk_window_has_toplevel_focus(root) == 0 { return; }
+    let focus = gtk_window_get_focus(root);
+    let within = focus.is_null() || focus == c.button || focus == c.popover
+        || gtk_widget_is_ancestor(focus, c.popover) != 0;
+    let current = w.app.try_borrow().ok().and_then(|a| Selection::current(&a));
+    if return_after_escape(escape, opened, current, within) { gtk_widget_grab_focus(c.button); }
 }
 
 unsafe extern "C" fn activated(view: Widget, path: Widget, _: Widget, data: Widget) {
     let w = &*data.cast::<Window>();
     let c = &w.reader_links;
+    c.escape.set(None);
     let mut depth = 0;
     let index = gtk_tree_path_get_indices_with_depth(path, &mut depth);
     if depth != 1 || index.is_null() || *index < 0 { return; }
@@ -240,6 +281,17 @@ mod tests {
         let mut changed = doc;
         changed.links[0].target = "file:///unavailable".into();
         assert_eq!(selected_target(&changed, Some(key), Some(key), 0, &changed.links[0].target), None);
+    }
+
+    #[test]
+    fn escape_only_returns_to_the_current_opener_not_after_replacement_or_other_focus() {
+        let key = Selection { folder: 3, message: 4, generation: 5 };
+        assert!(return_after_escape(Some(key), Some(key), Some(key), true));
+        assert!(!return_after_escape(None, Some(key), Some(key), true)); // outside click or activation
+        assert!(!return_after_escape(Some(key), None, Some(key), true)); // programmatic dismissal
+        assert!(!return_after_escape(Some(key), Some(key), None, true)); // cleared selection
+        assert!(!return_after_escape(Some(key), Some(key), Some(Selection { generation: 6, ..key }), true));
+        assert!(!return_after_escape(Some(key), Some(key), Some(key), false)); // moved focus or hidden
     }
 
     #[test]

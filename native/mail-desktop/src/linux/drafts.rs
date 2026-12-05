@@ -37,16 +37,18 @@ unsafe extern "C" {
     fn gtk_text_buffer_set_text(buffer: Widget, text: *const c_char, len: i32);
     fn gtk_label_new_with_mnemonic(text: *const c_char) -> Widget;
     fn gtk_label_set_mnemonic_widget(label: Widget, target: Widget);
+    fn gtk_flow_box_new() -> Widget;
+    fn gtk_flow_box_set_selection_mode(flow: Widget, mode: i32);
+    fn gtk_flow_box_set_min_children_per_line(flow: Widget, count: u32);
+    fn gtk_flow_box_set_max_children_per_line(flow: Widget, count: u32);
+    fn gtk_flow_box_set_column_spacing(flow: Widget, spacing: u32);
+    fn gtk_flow_box_set_row_spacing(flow: Widget, spacing: u32);
+    fn gtk_widget_get_parent(widget: Widget) -> Widget;
+    fn gtk_widget_set_can_focus(widget: Widget, can_focus: i32);
     fn gtk_button_set_label(button: Widget, label: *const c_char);
     fn gtk_button_new_with_mnemonic(text: *const c_char) -> Widget;
     fn g_free(p: *mut c_void);
     fn g_idle_add(callback: unsafe extern "C" fn(Widget) -> i32, data: Widget) -> u32;
-    fn g_idle_add_full(
-        priority: i32,
-        callback: unsafe extern "C" fn(Widget) -> i32,
-        data: Widget,
-        destroy: unsafe extern "C" fn(Widget),
-    ) -> u32;
 }
 
 #[repr(C)]
@@ -222,7 +224,7 @@ fn worker(profile: PathBuf, rx: mpsc::Receiver<Job>, target: usize, alive: Arc<A
             alive: alive.clone(),
         }));
         unsafe {
-            g_idle_add_full(0, finished, Box::into_raw(done).cast(), free_done);
+            super::g_idle_add_full(0, finished, Box::into_raw(done).cast(), Some(free_done));
         }
     }
 }
@@ -274,11 +276,27 @@ struct Editor {
     failed: Cell<Option<Op>>,
 }
 
-unsafe fn button(row: Widget, key: L, shortcut: char, more: bool) -> Widget {
+unsafe fn button(key: L, shortcut: char, more: bool) -> Widget {
     let b = gtk_button_new_with_mnemonic(mnemonic(key, shortcut, more).as_ptr());
     accessible_name(b, label(key));
-    gtk_box_pack_start(row, b, 0, 0, 0);
     b
+}
+
+// Measure complete native buttons, then reflow their rows at the available
+// width. Do not shrink labels or infer capacity from a fixed pixel threshold.
+unsafe fn action_row(parent: Widget, buttons: &[Widget]) {
+    let row = gtk_flow_box_new();
+    gtk_flow_box_set_selection_mode(row, 0);
+    gtk_flow_box_set_min_children_per_line(row, 1);
+    gtk_flow_box_set_max_children_per_line(row, buttons.len() as u32);
+    gtk_flow_box_set_column_spacing(row, 4);
+    gtk_flow_box_set_row_spacing(row, 4);
+    for &b in buttons {
+        gtk_container_add(row, b);
+        // The generated GtkFlowBoxChild is layout only, not a second tab stop.
+        gtk_widget_set_can_focus(gtk_widget_get_parent(b), 0);
+    }
+    gtk_box_pack_start(parent, row, 0, 1, 0);
 }
 
 impl Editor {
@@ -298,11 +316,10 @@ impl Editor {
         for child in [form, chooser, confirm] {
             gtk_box_pack_start(content, child, 1, 1, 0);
         }
-        let bar = gtk_box_new(0, 6);
-        gtk_box_pack_start(form, bar, 0, 1, 0);
-        let browse = button(bar, L::LocalDrafts, 'd', true);
-        let save = button(bar, L::SaveAndClose, 's', false);
-        let discard = button(bar, L::DiscardDraft, 'c', true);
+        let browse = button(L::LocalDrafts, 'd', true);
+        let save = button(L::SaveAndClose, 's', false);
+        let discard = button(L::DiscardDraft, 'c', true);
+        action_row(form, &[browse, save, discard]);
         let inputs = [
             gtk_entry_new(),
             gtk_entry_new(),
@@ -349,23 +366,23 @@ impl Editor {
             g_list_free(cells);
         }
         gtk_box_pack_start(chooser, list, 0, 1, 0);
-        let choices = gtk_box_new(0, 6);
-        gtk_box_pack_start(chooser, choices, 0, 1, 0);
-        let open = button(choices, L::Resume, 'o', false);
-        let back = button(choices, L::Back, 'b', false);
+        let open = button(L::Resume, 'o', false);
+        let back = button(L::Back, 'b', false);
+        action_row(chooser, &[open, back]);
         let prompt = gtk_label_new(ptr::null());
         gtk_label_set_line_wrap(prompt, 1);
         gtk_box_pack_start(confirm, prompt, 0, 1, 0);
-        let buttons = gtk_box_new(0, 6);
-        gtk_box_pack_start(confirm, buttons, 0, 1, 0);
-        let keep = button(buttons, L::KeepEditing, 'k', false);
-        let yes = button(buttons, L::DiscardDraft, 'c', false);
+        let keep = button(L::KeepEditing, 'k', false);
+        let yes = button(L::DiscardDraft, 'c', false);
+        action_row(confirm, &[keep, yes]);
         let status = gtk_label_new(ptr::null());
         gtk_label_set_line_wrap(status, 1);
         gtk_label_set_xalign(status, 0.);
         gtk_box_pack_start(content, status, 0, 1, 0);
-        let copy = button(content, L::SaveAsNew, 'n', false);
-        let abandon = button(content, L::CloseWithoutSaving, 'h', true);
+        let copy = button(L::SaveAsNew, 'n', false);
+        gtk_box_pack_start(content, copy, 0, 0, 0);
+        let abandon = button(L::CloseWithoutSaving, 'h', true);
+        gtk_box_pack_start(content, abandon, 0, 0, 0);
         let e = Box::new(Self {
             window,
             form,
@@ -582,6 +599,12 @@ impl Editor {
 
     unsafe fn complete(&self, job: Job, result: Result<Vec<DraftSummary>, String>) {
         let Job { op, mut session } = job;
+        // A closing write disabled the form and removed GTK keyboard focus. Only
+        // restore it for that transition; a background save must not move a caret.
+        let retry_focus = result.is_err()
+            && self.closing.get()
+            && self.screen.get() == Page::Edit
+            && matches!(op, Op::Save | Op::Copy | Op::Auto);
         match result {
             Err(_) => {
                 self.closing.set(false);
@@ -669,12 +692,23 @@ impl Editor {
         }
         *self.session.borrow_mut() = Some(session);
         self.controls();
+        if retry_focus {
+            let retry = if op == Op::Copy { self.copy } else { self.save };
+            gtk_widget_grab_focus(retry);
+        }
         if self.closing.get() {
             self.request(Op::Auto);
         } else if self.edit_count.get() >= EDIT_BATCH && self.failed.get().is_none() {
             self.checkpoint();
         } else if op == Op::List && self.screen.get() == Page::Choose {
-            gtk_widget_grab_focus(self.list);
+            // GtkComboBoxText delegates focus to its internal toggle. Land on
+            // the real action for the selected row; Shift+Tab reaches the picker.
+            let target = if self.rows.borrow().is_empty() {
+                self.back
+            } else {
+                self.open
+            };
+            gtk_widget_grab_focus(target);
         }
     }
 }

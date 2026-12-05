@@ -1,5 +1,34 @@
 //! Refresh replaces GTK rows. Remember the keyboard cursor independently of the reader.
-use super::{gtk::*, Window};
+use super::{gtk::*, SinglePane, Window};
+use std::cell::Cell;
+
+// Non-owning identity only; cancellation precedes any feed rebuild.
+#[derive(Default)]
+pub(super) struct PendingRow(Cell<Widget>);
+
+impl PendingRow {
+    pub(super) fn cancel(&self) { self.0.set(std::ptr::null_mut()); }
+    fn arm(&self, row: Widget) { self.0.set(row); }
+    fn take(&self, row: Widget) -> bool {
+        if self.0.get() != row { return false; }
+        self.cancel();
+        true
+    }
+}
+
+pub(super) unsafe extern "C" fn focus_changed(_: Widget, _: Widget, data: Widget) {
+    (&*data.cast::<Window>()).pending_focus.cancel();
+}
+
+unsafe extern "C" fn row_mapped(row: Widget, data: Widget) {
+    let window = &*data.cast::<Window>();
+    if window.pending_focus.take(row) && window.single.get() == SinglePane::Feed
+        && window.viewport.get().is_some_and(|v| !v.uses_split())
+    {
+        gtk_widget_grab_focus(row);
+        gtk_list_box_select_row(window.feed, row);
+    }
+}
 
 struct RowCursor { id: i64, index: usize }
 
@@ -67,7 +96,18 @@ impl RowFocus {
             }
         };
         let row = index.map(|i| gtk_list_box_get_row_at_index(list, i as i32));
-        if let Some(row) = row.filter(|r| !r.is_null() && gtk_widget_get_mapped(*r) != 0) {
+        if let Some(row) = row.filter(|r| !r.is_null()) {
+            if gtk_widget_get_mapped(row) == 0 {
+                if matches!(&self.0, Origin::Back(_)) {
+                    // GtkPaned remaps its newly visible child during allocation.
+                    // Any subsequent focus change cancels the handoff.
+                    window.pending_focus.arm(row);
+                    connect(row, c"map", row_mapped as *const (), std::ptr::from_ref(window).cast_mut().cast());
+                } else {
+                    gtk_widget_grab_focus(fallback);
+                }
+                return;
+            }
             let active = gtk_list_box_get_selected_row(list);
             gtk_widget_grab_focus(row);
             // A disappearing reader leaves no active message. Select a keyboard
@@ -85,6 +125,21 @@ impl RowFocus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pending_handoff_only_runs_once_for_the_current_row_without_intervening_focus() {
+        let pending = PendingRow::default();
+        let (mut a, mut b) = (0u8, 0u8);
+        let row = std::ptr::from_mut(&mut a).cast();
+        let other = std::ptr::from_mut(&mut b).cast();
+        pending.arm(row);
+        assert!(!pending.take(other));
+        pending.cancel();
+        assert!(!pending.take(row));
+        pending.arm(row);
+        assert!(pending.take(row));
+        assert!(!pending.take(row));
+    }
 
     #[test]
     fn keyboard_cursor_tracks_its_own_id_not_the_open_message() {

@@ -77,11 +77,9 @@ pub(crate) enum RowKind {
     Wal,
     Shm,
     Journal,
-    SharedDrafts,
 }
 
 pub(crate) struct Row {
-    pub kind: RowKind,
     pub label: &'static str,
     pub value: String,
     pub argb: Option<u32>,
@@ -142,7 +140,7 @@ impl Presentation {
         chart.bind(0, &segments[..count]);
         let files = std::array::from_fn(|i| {
             let arc = chart.arcs().iter().find(|arc| arc.segment.id == slots[i].0);
-            Row { kind: slots[i].0, label: slots[i].1.label(catalogs),
+            Row { label: slots[i].1.label(catalogs),
                 argb: arc.map(|arc| arc.segment.argb),
                 value: match amounts.map(|a| a[i]) {
                     None => L::Measuring.label(catalogs).into(),
@@ -161,7 +159,7 @@ impl Presentation {
         });
         let draft_amount = snapshot.and_then(|s| s.shared_drafts);
         let shared_drafts = draft_amount.map(|a| Row {
-            kind: RowKind::SharedDrafts, label: L::SharedDrafts.label(catalogs), argb: None,
+            label: L::SharedDrafts.label(catalogs), argb: None,
             value: match a {
                 Amount::Empty => bytes(0, catalogs),
                 Amount::Measured(n) => bytes(n, catalogs),

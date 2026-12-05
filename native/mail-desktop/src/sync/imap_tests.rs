@@ -1,4 +1,4 @@
-use super::{fetch_page, Checkpoint, Page};
+use super::{fetch_buffered_page, Checkpoint, Page};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::thread;
@@ -36,7 +36,7 @@ fn exchange(
     let stream = TcpStream::connect(address).unwrap();
     stream.set_read_timeout(timeout).unwrap();
     stream.set_write_timeout(timeout).unwrap();
-    let page = fetch_page(stream, "INBOX", checkpoint);
+    let page = fetch_buffered_page(&mut BufReader::new(stream), "INBOX", checkpoint);
     peer.join().unwrap();
     page
 }

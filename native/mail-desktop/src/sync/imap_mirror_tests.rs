@@ -1,11 +1,15 @@
-use super::{register, registered, sync_authenticated, Mailbox};
+use super::{register, registered, sync_authenticated_buffered, Mailbox, PageReport};
 use crate::store::Store;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::{
     fs,
-    io::{self, Cursor, Read, Write},
+    io::{self, BufReader, Cursor, Read, Write},
     path::{Path, PathBuf},
 };
+
+fn sync_authenticated(profile: &Path, mailbox: &Mailbox, stream: impl Read + Write) -> Result<PageReport, String> {
+    sync_authenticated_buffered(profile, mailbox, &mut BufReader::new(stream))
+}
 
 fn inbox() -> Mailbox {
     Mailbox {
@@ -355,7 +359,7 @@ fn oversize_keeps_headers_without_presenting_truncated_text_as_complete_mail() {
     bytes.extend_from_slice(b")\r\nM2 OK completed\r\n");
     let report = sync_authenticated(&profile, &mailbox, &mut wire).unwrap();
     assert_eq!(
-        (report.added, report.through_uid, report.caught_up),
+        (report.added, super::read(&super::Db::open_readonly(&profile).unwrap()).unwrap().1.through, report.caught_up),
         (2, 2, true)
     );
     let store = Store::open(&profile).unwrap();
@@ -437,7 +441,7 @@ fn caught_up_does_not_compete_with_a_reserved_writer() {
         (
             report.added,
             report.removed,
-            report.through_uid,
+            super::read(&competing).unwrap().1.through,
             report.caught_up
         ),
         (0, 0, 2, true)

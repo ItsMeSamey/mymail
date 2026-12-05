@@ -47,6 +47,10 @@ fn selection(fill: u32, grain_alpha: u8, preferred: u32) -> (u32, u32) {
 pub(super) const STRUCTURE: &str = r#"
 #mail-folder-rail row { margin: 3px 6px; border-radius: 9999px; -gtk-outline-radius: 9999px; }
 #mail-feed row { margin: 2px 4px; border-radius: 8px; -gtk-outline-radius: 8px; }
+/* Persistent reading marker, independent of GTK cursor fill/focus outline.
+   System high contrast keeps its own foreground; normal palettes override below. */
+#mail-feed row.mail-open-message:dir(ltr) { box-shadow: inset 5px 0 currentColor; }
+#mail-feed row.mail-open-message:dir(rtl) { box-shadow: inset -5px 0 currentColor; }
 #mail-folder-title { font-size: 1.22em; font-weight: bold; }
 #mail-subject { font-size: 1.32em; font-weight: bold; }
 "#;
@@ -81,8 +85,14 @@ pub(super) fn stylesheet(dark: bool, accent: Option<[f64; 3]>, grain: Option<&st
     // Menu and tooltip windows can live outside their owner in the GTK CSS
     // tree. The screen's provider belongs to this single-application process.
     let texture = grain.unwrap_or("none");
+    // Custom shapes use the alpha of this color for SDK contrast bounds.
+    // High contrast and missing tiles advertise no overlay.
+    let grain_marker = grain.map_or_else(String::new, |_| format!(
+        "@define-color mail_storage_grain rgba(0,0,0,{:.6});", f64::from(PAINT_ALPHA) / 255.
+    ));
     format!(
-        r#"{STRUCTURE}
+        r#"{grain_marker}
+{STRUCTURE}
 #smallthingz-mail, textview#mail-reader-text, textview#mail-reader-text > text {{
     background-color: #{page:06x}; color: #{page_ink:06x};
 }}
@@ -122,6 +132,14 @@ textview#mail-reader-text > text > selection {{
 #smallthingz-mail #mail-feed row:not(:disabled):selected {{
     background-color: #{hover:06x}; color: #{hover_ink:06x};
 }}
+/* Keep the shared selection accent visible even if a custom desktop accent
+   matches the row: its thin inner edge uses the checked selection ink. */
+#smallthingz-mail #mail-feed row.mail-open-message:dir(ltr) {{
+    box-shadow: inset 5px 0 #{active:06x}, inset 6px 0 #{active_ink:06x};
+}}
+#smallthingz-mail #mail-feed row.mail-open-message:dir(rtl) {{
+    box-shadow: inset -5px 0 #{active:06x}, inset -6px 0 #{active_ink:06x};
+}}
 #smallthingz-mail row:not(:disabled):selected label {{ color: inherit; }}
 /* Metadata hierarchy comes from the shared on-surface-variant ink, never
    GTK dim-label opacity: compositing translucent text loses contrast. */
@@ -135,9 +153,11 @@ textview#mail-reader-text > text > selection {{
 #smallthingz-mail paned > separator:hover {{ background-color: #{hover:06x}; }}
 tooltip.background {{ background-color: #{tip:06x}; border-color: #{edge:06x}; }}
 tooltip label {{ color: #{tip_ink:06x}; text-shadow: none; }}
+.mail-material-grain {{ background-color: transparent; }}
 /* Only opaque material owners get tiles. Normal rows, the reader viewport
-   and resting flat actions show the grain of the surface underneath. */
-#smallthingz-mail, #smallthingz-mail list, textview#mail-reader-text > text,
+   and resting flat actions show the grain of the surface underneath. The
+   chart explicitly clips the transparent overlay to its opaque ring. */
+.mail-material-grain, #smallthingz-mail, #smallthingz-mail list, textview#mail-reader-text > text,
 #smallthingz-mail row:not(:disabled):hover, #smallthingz-mail row:not(:disabled):selected,
 #smallthingz-mail button:not(.flat):not(:disabled), #smallthingz-mail button.flat:not(:disabled):hover,
 #smallthingz-mail button.flat:not(:disabled):checked, #smallthingz-mail button.flat:not(:disabled):active,
@@ -175,6 +195,21 @@ mod tests {
         for paint in ["color:", "background", "outline-color", "opacity", "image:"] {
             assert!(!STRUCTURE.contains(paint));
         }
+    }
+
+    #[test]
+    fn storage_chart_can_reuse_a_tile_only_when_material_provides_it() {
+        for dark in [false, true] {
+            let enabled = stylesheet(dark, None, Some("url(test-tile)"));
+            let opacity = enabled.split("@define-color mail_storage_grain rgba(0,0,0,")
+                .nth(1).unwrap().split(");").next().unwrap().parse::<f64>().unwrap();
+            assert_eq!((opacity * 255.).round() as u8, PAINT_ALPHA);
+            assert!(enabled.contains(".mail-material-grain { background-color: transparent; }"));
+            assert_eq!(enabled.matches("url(test-tile)").count(), 1);
+            assert!(!stylesheet(dark, None, None).contains("mail_storage_grain"));
+        }
+        assert!(!STRUCTURE.contains("mail_storage_grain"));
+        assert!(!STRUCTURE.contains(".mail-material-grain"));
     }
 
     #[test]

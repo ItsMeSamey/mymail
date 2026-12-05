@@ -359,16 +359,6 @@ fn examine<S: Read + Write>(
     })
 }
 
-/// The dedicated input stream is already authenticated. Names are in the account's
-/// negotiated IMAP wire encoding. UIDVALIDITY changes restart the bounded scan.
-pub fn fetch_page<S: Read + Write>(
-    stream: S,
-    mailbox: &str,
-    checkpoint: Option<Checkpoint>,
-) -> io::Result<Page> {
-    fetch_buffered_page(&mut BufReader::new(stream), mailbox, checkpoint)
-}
-
 /// Keep authentication and page read-ahead in one buffer across calls. On I/O
 /// or protocol failure discard the session: unread response bytes may remain.
 pub fn fetch_buffered_page<S: Read + Write>(

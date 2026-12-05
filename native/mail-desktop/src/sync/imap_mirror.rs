@@ -62,8 +62,6 @@ pub struct PageReport {
     pub added: usize,
     pub removed: usize,
     pub caught_up: bool,
-    pub uid_validity: u32,
-    pub through_uid: u32,
 }
 
 const APPLICATION_ID: i64 = 0x4d49_4d50;
@@ -212,16 +210,6 @@ fn retire(db: &Db, epoch: u32) -> Result<(), String> {
     Ok(())
 }
 
-/// Sync one range. A caller running several pages should retain one reader
-/// across calls to sync_authenticated_buffered so read-ahead isn't discarded.
-pub fn sync_authenticated(
-    profile: &Path,
-    mailbox: &Mailbox,
-    stream: impl Read + Write,
-) -> Result<PageReport, String> {
-    sync_authenticated_buffered(profile, mailbox, &mut BufReader::new(stream))
-}
-
 /// No DB transaction or write lock spans network I/O. The transport must
 /// already be authenticated as the registered mailbox owner.
 pub fn sync_authenticated_buffered<S: Read + Write>(
@@ -253,8 +241,6 @@ pub fn sync_authenticated_buffered<S: Read + Write>(
         return Ok(PageReport {
             added: 0,
             removed: 0,
-            uid_validity: page.uid_validity,
-            through_uid: page.through_uid,
             caught_up: true,
         });
     }
@@ -329,8 +315,6 @@ pub fn sync_authenticated_buffered<S: Read + Write>(
             added,
             removed,
             caught_up: page.caught_up,
-            uid_validity: epoch,
-            through_uid: page.through_uid,
         })
     })();
     if result.is_err() {

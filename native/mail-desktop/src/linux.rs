@@ -12,6 +12,7 @@ mod pane_prefs;
 mod reader_details;
 mod reader_link_hit;
 mod reader_links;
+mod reader_popover;
 mod reader_text;
 mod refresh_focus;
 mod service_ui;
@@ -45,12 +46,14 @@ struct Window {
     publishing: Cell<bool>,
     arranging: Cell<bool>,
     pending_layout: Cell<u32>,
+    pending_focus: refresh_focus::PendingRow,
     folder_title: Widget,
     back: Widget,
     chooser: Widget,
     rail: Widget,
     rail_scroll: Widget,
     feed: Widget,
+    open_index: Cell<i32>,
     pager: pager::Controls,
     reader: Widget,
     reader_scroll: Widget,
@@ -205,12 +208,14 @@ impl Window {
                 publishing: Cell::new(false),
                 arranging: Cell::new(false),
                 pending_layout: Cell::new(0),
+                pending_focus: Default::default(),
                 folder_title,
                 back,
                 chooser,
                 rail,
                 rail_scroll,
                 feed,
+                open_index: Cell::new(-1),
                 pager,
                 reader,
                 reader_scroll,
@@ -287,9 +292,41 @@ impl Window {
             }
         }
     }
+    // The native selection follows keyboard navigation; this marker follows activation only.
+    unsafe fn mark_open(&self, index: i32) {
+        let old = self.open_index.replace(index);
+        if old == index {
+            return;
+        }
+        unsafe {
+            let target = gtk_widget_get_accessible(self.reader);
+            let relation = atk_relation_type_for_name(c"controller-for".as_ptr());
+            for (idx, open) in [(old, false), (index, true)] {
+                if idx < 0 {
+                    continue;
+                }
+                let row = gtk_list_box_get_row_at_index(self.feed, idx);
+                if row.is_null() {
+                    continue;
+                }
+                let style = gtk_widget_get_style_context(row);
+                let name = c"mail-open-message".as_ptr();
+                let accessible = gtk_widget_get_accessible(row);
+                if open {
+                    gtk_style_context_add_class(style, name);
+                    atk_object_add_relationship(accessible, relation, target);
+                } else {
+                    gtk_style_context_remove_class(style, name);
+                    atk_object_remove_relationship(accessible, relation, target);
+                }
+            }
+        }
+    }
     unsafe fn publish_messages(&self) {
         unsafe {
             self.publishing.set(true);
+            self.pending_focus.cancel();
+            self.mark_open(-1);
             clear(self.feed);
             {
                 let a = self.app.borrow();
@@ -305,6 +342,7 @@ impl Window {
                 }
                 gtk_widget_show_all(self.feed);
                 if !selected.is_null() {
+                    self.mark_open(gtk_list_box_row_get_index(selected));
                     gtk_list_box_select_row(self.feed, selected);
                 } else {
                     self.single.set(SinglePane::Feed);
@@ -325,7 +363,11 @@ impl Window {
                     .and_then(|id| a.messages.iter().find(|r| r.0 == id))
                     .map(|r| r.1.as_str());
                 if let Some(subject) = subject {
-                    gtk_label_set_text(self.title, cstring(subject).as_ptr());
+                    let subject = cstring(subject);
+                    // Async body publication must not reset a deliberate heading selection.
+                    if CStr::from_ptr(gtk_label_get_text(self.title)) != subject.as_c_str() {
+                        gtk_label_set_text(self.title, subject.as_ptr());
+                    }
                 }
                 gtk_widget_set_visible(self.title, i32::from(subject.is_some()));
                 if a.message_id.is_none() && !a.messages.is_empty() {
@@ -468,8 +510,12 @@ unsafe extern "C" fn message_chosen(_: Widget, row: Widget, data: *mut c_void) {
             if !s.request_reader(id) {
                 return;
             }
+            s.mark_open(idx);
             s.single.set(SinglePane::Reader);
             s.publish_body();
+            // A newly opened message must not inherit a previous heading selection.
+            // Subsequent native Tab focus, drag selection and copy stay unchanged.
+            gtk_label_select_region(s.title, 0, 0);
             if s.viewport.get().is_some_and(|v| !v.uses_split()) {
                 gtk_widget_grab_focus(s.back);
             }
@@ -569,6 +615,7 @@ pub(super) fn run(app: App) -> Result<(), String> {
         state.reader_links.connect(data);
         reader_link_hit::connect(state.reader, data);
         state.drafts.connect();
+        connect(root, c"set-focus", refresh_focus::focus_changed as *const (), data);
         state.account.connect(data);
         state.pager.connect(data);
         connect(state.outer, c"size-allocate", allocated as *const (), data);

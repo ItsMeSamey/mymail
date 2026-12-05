@@ -1,6 +1,6 @@
 //! Editing state for a local unsent draft. Only its raw fields and key are persisted.
 use mail_backend::mailbox::{self, Config};
-use smallthingz_native_ui::composer::{self, form::Slot, EditorField, RecipientEvent, RecipientFields};
+use smallthingz_native_ui::composer::{self, EditorField, RecipientEvent, RecipientFields};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,18 +15,6 @@ pub struct DraftKey {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Field { To, Cc, Bcc, Subject, Body }
-
-impl Field {
-    pub fn slot(self) -> Slot {
-        match self {
-            Self::To => Slot::To,
-            Self::Cc => Slot::Cc,
-            Self::Bcc => Slot::Bcc,
-            Self::Subject => Slot::Subject,
-            Self::Body => Slot::Body,
-        }
-    }
-}
 
 #[derive(Default, Clone, PartialEq, Eq)]
 pub struct DraftFields {
@@ -120,7 +108,9 @@ impl DraftSession {
         self.edit = self.edit.checked_add(1).expect("draft edit counter exhausted");
     }
 
+    #[cfg(any(target_os = "windows", test))]
     pub fn recipient_fields(&self) -> &RecipientFields { &self.rows }
+    #[cfg(any(target_os = "windows", test))]
     pub fn update_recipient_fields(&mut self, event: RecipientEvent) {
         self.rows = composer::recipient_fields(event, self.rows.cc, self.rows.bcc,
             !self.fields.cc.is_empty(), !self.fields.bcc.is_empty());
@@ -217,9 +207,9 @@ mod tests {
     fn complete_mailbox_advances_focus_without_reformatting() {
         let mut edit = DraftSession::new();
         edit.set(Field::To, " \"last, first\"@example.org ".into());
-        assert_eq!(edit.focus().slot(), Slot::Subject);
+        assert_eq!(edit.focus(), Field::Subject);
         edit.set(Field::Subject, "subject".into());
-        assert_eq!(edit.focus().slot(), Slot::Body);
+        assert_eq!(edit.focus(), Field::Body);
         assert_eq!(edit.fields().to, " \"last, first\"@example.org ");
     }
 
