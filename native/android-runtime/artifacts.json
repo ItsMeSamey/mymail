@@ -148,7 +148,7 @@
     },
     "kotlin/org/smallthingz/ui/MaterialActionButton.kt": {
       "source": "platform/android/MaterialActionButton.kt",
-      "sha256": "fa0b73eff02ec31996a342972409fe06ee7a7881bd70689b7d238d913fbec29c"
+      "sha256": "bd7f7329a1efe35b1516dcaf2e0b6ea9b2b0f6fbaaaf7baf9097997e3f964b76"
     },
     "java/org/smallthingz/ui/MaterialButtonNative.java": {
       "source": "platform/android/MaterialButtonNative.java",

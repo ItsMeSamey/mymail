@@ -30,6 +30,7 @@ internal class SettingsSegments @JvmOverloads constructor(
                 val accessibilityFocused = button?.isAccessibilityFocused == true
                 button?.let { it.close(); removeView(it) }
                 button = MaterialActionButton(context, role) {}
+                button.setCompactHorizontalPadding(true)
                 icon(id)?.let(button::setLeadingIcon)
                 button.accessibilityDelegate = settingRadioSemantics
                 buttons[id] = button
