@@ -8,6 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.core.view.descendants
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import app.smallthings.email.core.ui.theme.api.nativePageBackground
 import app.smallthings.email.android.R
 import java.time.Duration
 import kotlinx.coroutines.Dispatchers
@@ -114,7 +115,7 @@ class McpConnectionsViewTest {
             assertEquals(dark, ui.darkTheme)
             McpConnectionsView(context, ui, vm) { error("No pending consent") }.use { view ->
                 mount(view)
-                view.background = ui.appearance.backdrops.pageBackground(ui.colors)
+                view.background = context.nativePageBackground(ui.darkTheme)
                 view.bind(snapshots.value, vm.state.value, ui)
                 idle()
                 captureConnectedApps(if (dark) "dark-large" else "light-large", view)
