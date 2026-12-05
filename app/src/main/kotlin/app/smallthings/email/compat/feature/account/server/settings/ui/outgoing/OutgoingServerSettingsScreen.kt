@@ -15,6 +15,7 @@ import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
+import org.smallthingz.ui.MailServerFormPresentation
 
 fun OutgoingServerSettingsScreen(
     context: Context,
@@ -54,14 +55,20 @@ fun OutgoingServerSettingsScreen(
         launch(start = CoroutineStart.UNDISPATCHED) {
             viewModel.state.collect { state -> form.bind {
                 form.showLoadState(state.loadState) { viewModel.event(Event.RetryLoadAccountState) }
+                val rows = MailServerFormPresentation.outgoing(
+                    usernameRequired = state.authenticationType.isUsernameRequired,
+                    passwordRequired = state.authenticationType.isPasswordRequired,
+                    secure = state.security != ConnectionSecurity.None,
+                    certificateAuth = state.authenticationType == AuthenticationType.ClientCertificate,
+                )
                 server.bind(state.server.value, state.server.error?.toResourceString(resources))
                 security.bind()
                 port.bind(state.port.value?.toString().orEmpty(), state.port.error?.toResourceString(resources))
                 authentication.bind()
-                username.bind(state.username.value, state.username.error?.toResourceString(resources), state.isUsernameFieldVisible)
-                password.bind(state.password.value, state.password.error?.toResourceString(resources), state.isPasswordFieldVisible)
+                username.bind(state.username.value, state.username.error?.toResourceString(resources), rows.username)
+                password.bind(state.password.value, state.password.error?.toResourceString(resources), rows.password)
                 certificate.bind(state.clientCertificateAlias ?: context.getString(R.string.account_server_settings_client_certificate_none_selected),
-                    visible = state.security != ConnectionSecurity.None || state.authenticationType == AuthenticationType.ClientCertificate)
+                    visible = rows.certificate)
             } }
         }
         if (!loaded) { loaded = true; viewModel.event(Event.LoadAccountState) }

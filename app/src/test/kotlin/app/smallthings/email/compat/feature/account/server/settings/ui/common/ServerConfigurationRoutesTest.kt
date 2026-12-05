@@ -87,6 +87,31 @@ class ServerConfigurationRoutesTest {
     }
 
     @Test
+    fun hiddenClientIdentityProfileStaysHiddenWhenTheRetainedSelectorRefreshes() {
+        Robolectric.buildActivity(FragmentActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val vm = IncomingServerSettingsViewModel(mode = InteractionMode.Create,
+                validator = IncomingServerSettingsValidator(), accountStateRepository = InMemoryAccountStateRepository())
+            val form = IncomingServerSettingsScreen(activity, activity, {}, {}, vm, onConnectionInvalid = {}) as ViewGroup
+            activity.setContentView(form)
+            idle()
+            val profile = form.descendants.filterIsInstance<NativeServerChoiceField<*>>().single()
+            fun sendClientInfo(enabled: Boolean) {
+                vm.event(IncomingServerSettingsContract.Event.ImapSendClientInfoChanged(enabled))
+                idle()
+            }
+            sendClientInfo(true)
+            assertTrue(profile.isShown)
+            sendClientInfo(false)
+            assertFalse(profile.isShown)
+            form.dispatchConfigurationChanged(activity.resources.configuration)
+            assertFalse(profile.isShown)
+            sendClientInfo(true)
+            assertTrue(profile.isShown)
+        }
+    }
+
+    @Test
     fun outgoingFailureOffersRetryAndRestoresTheSameEditors() {
         Robolectric.buildActivity(FragmentActivity::class.java).setup().visible().use { controller ->
             controller.windowFocusChanged(true)

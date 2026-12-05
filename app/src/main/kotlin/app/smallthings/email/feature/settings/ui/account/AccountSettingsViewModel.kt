@@ -91,7 +91,7 @@ class AccountSettingsViewModel(
                                 compareByDescending<RemoteFolder> { it.type == FolderType.INBOX }
                                     .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name },
                             )
-                            RemoteFolderLoadState.Loaded(RemoteFolderInfo(sorted, getAutomaticSpecialFolders(sorted)))
+                            RemoteFolderLoadState.Loaded(RemoteFolderInfo(sorted, specialFolderSelectionStrategy.automaticFolders(sorted)))
                         },
                         onFailure = { RemoteFolderLoadState.Failed },
                     )
@@ -103,15 +103,6 @@ class AccountSettingsViewModel(
         }
     }
 
-    private fun getAutomaticSpecialFolders(folders: List<RemoteFolder>): Map<FolderType, RemoteFolder?> {
-        return mapOf(
-            FolderType.ARCHIVE to specialFolderSelectionStrategy.selectSpecialFolder(folders, FolderType.ARCHIVE),
-            FolderType.DRAFTS to specialFolderSelectionStrategy.selectSpecialFolder(folders, FolderType.DRAFTS),
-            FolderType.SENT to specialFolderSelectionStrategy.selectSpecialFolder(folders, FolderType.SENT),
-            FolderType.SPAM to specialFolderSelectionStrategy.selectSpecialFolder(folders, FolderType.SPAM),
-            FolderType.TRASH to specialFolderSelectionStrategy.selectSpecialFolder(folders, FolderType.TRASH),
-        )
-    }
 }
 
 internal sealed interface RemoteFolderLoadState {

@@ -18,6 +18,7 @@ import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
+import org.smallthingz.ui.MailServerFormPresentation
 
 fun IncomingServerSettingsScreen(
     context: Context,
@@ -62,6 +63,7 @@ fun IncomingServerSettingsScreen(
     }
     var boundProfile: String? = null
     var desktopOffered = false
+    var profileVisible: Boolean? = null
     var loaded = false
     form.collect(joinIdentityRows = onConnectionInvalid != null) {
         launch(start = CoroutineStart.UNDISPATCHED) {
@@ -73,24 +75,34 @@ fun IncomingServerSettingsScreen(
         launch(start = CoroutineStart.UNDISPATCHED) {
             viewModel.state.collect { state -> form.bind {
                 form.showLoadState(state.loadState) { viewModel.event(Event.RetryLoadAccountState) }
-                bindConnection?.invoke(state)
-                val imap = state.protocolType == IncomingProtocolType.IMAP
-                clientInfo.visibility = if (imap) View.VISIBLE else View.GONE
+                val rows = MailServerFormPresentation.incoming(
+                    connection = bindConnection != null,
+                    creating = viewModel.mode == InteractionMode.Create,
+                    imap = state.protocolType == IncomingProtocolType.IMAP,
+                    autoNamespace = state.imapAutodetectNamespaceEnabled,
+                    sendClientInfo = state.imapSendClientInfo,
+                    customProfile = state.imapClientIdPresetKey == ClientIdPresets.CUSTOM_KEY,
+                    oauth = state.authenticationType == AuthenticationType.OAuth2,
+                    passwordRequired = state.authenticationType.isPasswordRequired,
+                    secure = state.security != ConnectionSecurity.None,
+                    certificateAuth = state.authenticationType == AuthenticationType.ClientCertificate,
+                )
+                bindConnection?.invoke(state, rows)
+                clientInfo.visibility = if (rows.sendClientInfo) View.VISIBLE else View.GONE
                 clientInfo.isChecked = state.imapSendClientInfo
                 val offersDesktop = ClientIdPresets.EMAIL_DESKTOP.key in offeredClientProfiles(state.server.value)
-                if (boundProfile != state.imapClientIdPresetKey || desktopOffered != offersDesktop) {
+                if (boundProfile != state.imapClientIdPresetKey || desktopOffered != offersDesktop ||
+                    profileVisible != rows.clientProfile
+                ) {
                     boundProfile = state.imapClientIdPresetKey
                     desktopOffered = offersDesktop
-                    profile.bind()
+                    profileVisible = rows.clientProfile
+                    profile.bind(visible = rows.clientProfile)
                 }
-                val profileVisible = !imap || state.imapSendClientInfo
-                profile.visibility = if (profileVisible) View.VISIBLE else View.GONE
-                val custom = profileVisible && state.imapClientIdPresetKey == ClientIdPresets.CUSTOM_KEY
-                clientName.bind(state.imapClientIdCustomName.value, visible = custom)
-                clientVersion.bind(state.imapClientIdCustomVersion.value, visible = custom)
-                val customOAuth = custom && state.authenticationType == AuthenticationType.OAuth2
-                oauthClient.bind(state.imapClientIdOauthClientId.value, visible = customOAuth)
-                oauthRedirect.bind(state.imapClientIdOauthRedirectUri.value, visible = customOAuth)
+                clientName.bind(state.imapClientIdCustomName.value, visible = rows.customNameAndVersion)
+                clientVersion.bind(state.imapClientIdCustomVersion.value, visible = rows.customNameAndVersion)
+                oauthClient.bind(state.imapClientIdOauthClientId.value, visible = rows.customOAuthFields)
+                oauthRedirect.bind(state.imapClientIdOauthRedirectUri.value, visible = rows.customOAuthFields)
             } }
         }
         if (!loaded) { loaded = true; viewModel.event(Event.LoadAccountState) }
@@ -101,7 +113,7 @@ fun IncomingServerSettingsScreen(
 private fun NativeServerForm.connectionFields(
     context: Context,
     viewModel: IncomingServerSettingsContract.ViewModel,
-): (IncomingServerSettingsContract.State) -> Unit {
+): (IncomingServerSettingsContract.State, MailServerFormPresentation.Rows) -> Unit {
     val resources = context.resources
     val protocol = selector(R.string.account_server_settings_protocol_type_label,
         { IncomingProtocolType.all() }, { it.toString() }, { viewModel.state.value.protocolType }, { viewModel.event(Event.ProtocolTypeChanged(it)) })
@@ -130,23 +142,22 @@ private fun NativeServerForm.connectionFields(
     val compression = toggle(R.string.account_server_settings_incoming_imap_compression_label) {
         viewModel.event(Event.ImapUseCompressionChanged(it))
     }
-    return { state ->
-        protocol.bind(visible = viewModel.mode == InteractionMode.Create)
-        hint.visibility = if (viewModel.mode == InteractionMode.Create && state.protocolType == IncomingProtocolType.POP3) View.VISIBLE else View.GONE
+    return { state, rows ->
+        protocol.bind(visible = rows.protocol)
+        hint.visibility = if (rows.pop3Hint) View.VISIBLE else View.GONE
         server.bind(state.server.value, state.server.error?.toResourceString(resources))
         security.bind()
         port.bind(state.port.value?.toString().orEmpty(), state.port.error?.toResourceString(resources))
         authentication.bind()
         username.bind(state.username.value, state.username.error?.toResourceString(resources))
-        password.bind(state.password.value, state.password.error?.toResourceString(resources), state.isPasswordFieldVisible)
+        password.bind(state.password.value, state.password.error?.toResourceString(resources), rows.password)
         certificate.bind(state.clientCertificateAlias ?: context.getString(R.string.account_server_settings_client_certificate_none_selected),
-                    visible = state.security != ConnectionSecurity.None || state.authenticationType == AuthenticationType.ClientCertificate)
-        val imap = state.protocolType == IncomingProtocolType.IMAP
-        autoNamespace.visibility = if (imap) View.VISIBLE else View.GONE
+                    visible = rows.certificate)
+        autoNamespace.visibility = if (rows.namespaceAndCompression) View.VISIBLE else View.GONE
         autoNamespace.isChecked = state.imapAutodetectNamespaceEnabled
         prefix.bind(if (state.imapAutodetectNamespaceEnabled) "" else state.imapPrefix.value,
-            state.imapPrefix.error?.toResourceString(resources), imap && !state.imapAutodetectNamespaceEnabled)
-        compression.visibility = if (imap) View.VISIBLE else View.GONE
+            state.imapPrefix.error?.toResourceString(resources), rows.imapPrefix)
+        compression.visibility = if (rows.namespaceAndCompression) View.VISIBLE else View.GONE
         compression.isChecked = state.imapUseCompression
     }
 }

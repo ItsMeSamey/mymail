@@ -10,6 +10,8 @@ import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
 import assertk.assertions.isNull
 import app.smallthings.email.core.android.testing.RobolectricTest
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 private const val COLOR = 0xFF0000
@@ -37,9 +39,14 @@ class RecipientLayoutCreatorTest : RobolectricTest() {
         additionalRecipientsPrefix = "+",
     )
 
+    private fun layout(recipientNames: List<CharSequence>, totalNumberOfRecipients: Int, availableWidth: Int): RecipientLayoutData {
+        recipientLayoutCreator.bindNames(recipientNames)
+        return recipientLayoutCreator.createRecipientLayout(totalNumberOfRecipients, availableWidth)
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun `empty recipient list should throw`() {
-        recipientLayoutCreator.createRecipientLayout(
+        layout(
             recipientNames = emptyList(),
             totalNumberOfRecipients = 0,
             availableWidth = 100,
@@ -48,7 +55,7 @@ class RecipientLayoutCreatorTest : RobolectricTest() {
 
     @Test
     fun `single recipient name that fits available width`() {
-        val result = recipientLayoutCreator.createRecipientLayout(
+        val result = layout(
             recipientNames = listOf("me"),
             totalNumberOfRecipients = 1,
             availableWidth = 10,
@@ -60,7 +67,7 @@ class RecipientLayoutCreatorTest : RobolectricTest() {
 
     @Test
     fun `single colored recipient name`() {
-        val result = recipientLayoutCreator.createRecipientLayout(
+        val result = layout(
             recipientNames = listOf(coloredString("Alice")),
             totalNumberOfRecipients = 1,
             availableWidth = 10,
@@ -72,7 +79,7 @@ class RecipientLayoutCreatorTest : RobolectricTest() {
 
     @Test
     fun `single recipient name that doesn't fit available width`() {
-        val result = recipientLayoutCreator.createRecipientLayout(
+        val result = layout(
             recipientNames = listOf("me"),
             totalNumberOfRecipients = 1,
             availableWidth = 1,
@@ -84,7 +91,7 @@ class RecipientLayoutCreatorTest : RobolectricTest() {
 
     @Test
     fun `two recipient names where first one doesn't fit available width`() {
-        val result = recipientLayoutCreator.createRecipientLayout(
+        val result = layout(
             recipientNames = listOf(coloredString("Alice"), coloredString("Bob")),
             totalNumberOfRecipients = 2,
             availableWidth = 5,
@@ -96,7 +103,7 @@ class RecipientLayoutCreatorTest : RobolectricTest() {
 
     @Test
     fun `two recipient names where both fit available width`() {
-        val result = recipientLayoutCreator.createRecipientLayout(
+        val result = layout(
             recipientNames = listOf("Alice", coloredString("Bob")),
             totalNumberOfRecipients = 2,
             availableWidth = 13,
@@ -108,7 +115,7 @@ class RecipientLayoutCreatorTest : RobolectricTest() {
 
     @Test
     fun `three recipient names where only first one fits available width`() {
-        val result = recipientLayoutCreator.createRecipientLayout(
+        val result = layout(
             recipientNames = listOf("Alice", coloredString("Bob"), "Charly"),
             totalNumberOfRecipients = 3,
             availableWidth = 13,
@@ -120,7 +127,7 @@ class RecipientLayoutCreatorTest : RobolectricTest() {
 
     @Test
     fun `three recipient names where only first two fit available width`() {
-        val result = recipientLayoutCreator.createRecipientLayout(
+        val result = layout(
             recipientNames = listOf("Alice", coloredString("Bob"), "Charly"),
             totalNumberOfRecipients = 3,
             availableWidth = 16,
@@ -132,7 +139,7 @@ class RecipientLayoutCreatorTest : RobolectricTest() {
 
     @Test
     fun `three recipient names where all fit available width`() {
-        val result = recipientLayoutCreator.createRecipientLayout(
+        val result = layout(
             recipientNames = listOf("Alice", "Bob", "Charly"),
             totalNumberOfRecipients = 3,
             availableWidth = 100,
@@ -144,7 +151,7 @@ class RecipientLayoutCreatorTest : RobolectricTest() {
 
     @Test
     fun `five recipient names and additional recipients where only two fit available width`() {
-        val result = recipientLayoutCreator.createRecipientLayout(
+        val result = layout(
             recipientNames = listOf(coloredString("One"), coloredString("Two"), "Three", "Four", "Five"),
             totalNumberOfRecipients = 10,
             availableWidth = 20,
@@ -156,7 +163,7 @@ class RecipientLayoutCreatorTest : RobolectricTest() {
 
     @Test
     fun `five recipient names and additional recipients where all five fit available width`() {
-        val result = recipientLayoutCreator.createRecipientLayout(
+        val result = layout(
             recipientNames = listOf("One", "Two", "Three", "Four", coloredString("Five")),
             totalNumberOfRecipients = 10,
             availableWidth = 100,
@@ -164,6 +171,18 @@ class RecipientLayoutCreatorTest : RobolectricTest() {
 
         assertThat(result.recipientList).isEqualToSpanned("to One, Two, Three, Four, <color>Five</color>")
         assertThat(result.additionalRecipients).isEqualTo("+5")
+    }
+
+    @Test
+    fun `repeated widths reuse names until a contact rebind or clear`() {
+        val names = listOf(coloredString("Alice"), "Bob")
+        val first = layout(names, 2, 100)
+        layout(names, 2, 1)
+        val again = layout(names, 2, 100)
+        assertSame(first.recipientList, again.recipientList)
+        assertThat(layout(listOf("Carol"), 1, 100).recipientList).isEqualToSpanned("to Carol")
+        recipientLayoutCreator.bindNames(emptyList())
+        assertNotSame(first.recipientList, layout(names, 2, 100).recipientList)
     }
 
     private fun coloredString(text: String): Spannable {

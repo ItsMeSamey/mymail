@@ -114,9 +114,11 @@
 -keep,allowoptimization class org.smallthingz.ui.NativeInboxRow { native <methods>; }
 -keep,allowoptimization class org.smallthingz.ui.NativeMailChoice { native <methods>; }
 -keep,allowoptimization class org.smallthingz.ui.NativeDateChoice { native <methods>; }
+-keep,allowoptimization class org.smallthingz.ui.MailServerFormPresentation { native <methods>; }
 -keep,allowoptimization class org.smallthingz.ui.NativeSurfaceMaterial { native <methods>; }
 -keep,allowoptimization class org.smallthingz.ui.NativeComposer { native <methods>; }
 -keep,allowoptimization class org.smallthingz.ui.NativeMailNotification { native <methods>; }
+-keep,allowoptimization class org.smallthingz.ui.NativeReaderHeader { native <methods>; int measureLabel(boolean,int); }
 -keep,allowoptimization class org.smallthingz.ui.NativeUi { native <methods>; }
 -keep,allowoptimization class org.smallthingz.ui.NativeAccountMenu { native <methods>; }
 -keep,allowoptimization class org.smallthingz.ui.NativeStorageOverview { native <methods>; }
@@ -145,3 +147,5 @@
 -keep,allowoptimization class app.smallthings.email.backend.StorageBackend { native <methods>; }
 -keep,allowoptimization class app.smallthings.email.legacy.mail.internet.MimeHeaderEncoder { native <methods>; }
 -keep,allowoptimization class app.smallthings.email.legacy.mail.internet.MimeParameterEncoder { native <methods>; }
+-keep,allowoptimization class app.smallthings.email.backend.FolderRoleBackend { native <methods>; }
+-keep,includedescriptorclasses,allowoptimization class app.smallthings.email.core.common.mail.MailboxNative { native <methods>; static *** parsed(...); static *** encoding(...); static void fail(java.lang.String,int,int); }

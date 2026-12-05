@@ -1,7 +1,5 @@
 package app.smallthings.email.core.common.mail
 
-import kotlin.text.iterator
-
 // See RFC 5321, 4.5.3.1.3.
 // The maximum length of 'Path' indirectly limits the length of 'Mailbox'.
 internal const val MAXIMUM_EMAIL_ADDRESS_LENGTH = 254
@@ -17,30 +15,13 @@ internal const val MAXIMUM_LOCAL_PART_LENGTH = 64
 class EmailAddress internal constructor(
     val localPart: String,
     val domain: EmailDomain,
+    encoding: LocalEncoding,
 ) {
-    val encodedLocalPart: String = if (localPart.isDotString) localPart else quoteString(localPart)
+    internal constructor(localPart: String, domain: EmailDomain) :
+        this(localPart, domain, MailboxNative.format(localPart, domain.value.length))
 
-    val warnings: Set<Warning>
-
-    init {
-        warnings = buildSet {
-            if (localPart.length > MAXIMUM_LOCAL_PART_LENGTH) {
-                add(Warning.LocalPartExceedsLengthLimit)
-            }
-
-            if (address.length > MAXIMUM_EMAIL_ADDRESS_LENGTH) {
-                add(Warning.EmailAddressExceedsLengthLimit)
-            }
-
-            if (localPart.isEmpty()) {
-                add(Warning.EmptyLocalPart)
-            }
-
-            if (!localPart.isDotString) {
-                add(Warning.QuotedStringInLocalPart)
-            }
-        }
-    }
+    val encodedLocalPart: String = encoding.text
+    val warnings: Set<Warning> = encoding.warnings
 
     val address: String
         get() = "$encodedLocalPart@$domain"
@@ -66,19 +47,6 @@ class EmailAddress internal constructor(
         var result = localPart.hashCode()
         result = 31 * result + domain.hashCode()
         return result
-    }
-
-    private fun quoteString(input: String): String {
-        return buildString {
-            append(DQUOTE)
-            for (character in input) {
-                if (!character.isQtext) {
-                    append(BACKSLASH)
-                }
-                append(character)
-            }
-            append(DQUOTE)
-        }
     }
 
     enum class Warning {

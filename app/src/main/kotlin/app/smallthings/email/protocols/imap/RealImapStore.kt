@@ -1,5 +1,7 @@
 package app.smallthings.email.legacy.mail.store.imap
 
+import app.smallthings.email.backend.FolderRoleBackend
+import app.smallthings.email.backend.ProviderRole
 import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.AuthenticationFailedException
 import app.smallthings.email.legacy.mail.ConnectionSecurity
@@ -22,18 +24,6 @@ import app.smallthings.email.core.common.mail.Flag
 import app.smallthings.email.legacy.logging.Log
 
 private const val TAG = "RealImapStore"
-
-private val OUTLOOK_FOLDER_ALIASES = mapOf(
-    "deleted items" to FolderType.TRASH,
-    "sent items" to FolderType.SENT,
-    "junk email" to FolderType.SPAM,
-    "junk e-mail" to FolderType.SPAM,
-    "drafts" to FolderType.DRAFTS,
-    "archive" to FolderType.ARCHIVE,
-)
-private val STRUCTURAL_LIST_ATTRIBUTES = setOf(
-    "\\haschildren", "\\hasnochildren", "\\noinferiors", "\\marked", "\\unmarked", "\\subscribed",
-)
 
 private const val LAST_ASCII_CODE = 127
 
@@ -168,8 +158,9 @@ internal open class RealImapStore(
             ListResponse.parseList(responses)
         }
 
+        val roles = FolderRoleBackend.discover(host, subscribedOnly, listResponses, { it.name }, { it.attributes })
         val folderMap = mutableMapOf<String, FolderListItem>()
-        for (listResponse in listResponses) {
+        for ((index, listResponse) in listResponses.withIndex()) {
             val serverId = listResponse.name
 
             if (pathDelimiter == null) {
@@ -177,58 +168,15 @@ internal open class RealImapStore(
                 _combinedPrefix = null
             }
 
-            if (RealImapFolder.INBOX.equals(serverId, ignoreCase = true)) {
-                // We always add our own inbox entry to the returned list.
-                continue
-            } else if (listResponse.hasAttribute("\\NoSelect")) {
-                // RFC 3501, section 7.2.2: It is not possible to use this name as a selectable mailbox.
-                continue
-            } else if (listResponse.hasAttribute("\\NonExistent")) {
-                // RFC 5258, section 3: The "\NonExistent" attribute implies "\NoSelect".
-                continue
+            val role = roles[index]
+            if (role >= 0) {
+                folderMap[serverId] = FolderListItem(serverId, getFolderDisplayName(serverId), ProviderRole.entries[role].legacy, pathDelimiter)
             }
-
-            val name = getFolderDisplayName(serverId)
-
-            val type = when {
-                listResponse.hasAttribute("\\Archive") -> FolderType.ARCHIVE
-                listResponse.hasAttribute("\\All") -> FolderType.ARCHIVE
-                listResponse.hasAttribute("\\Drafts") -> FolderType.DRAFTS
-                listResponse.hasAttribute("\\Sent") -> FolderType.SENT
-                listResponse.hasAttribute("\\Junk") -> FolderType.SPAM
-                listResponse.hasAttribute("\\Trash") -> FolderType.TRASH
-                else -> FolderType.REGULAR
-            }
-
-            val existingItem = folderMap[serverId]
-            if (existingItem == null || existingItem.type == FolderType.REGULAR) {
-                folderMap[serverId] = FolderListItem(serverId, name, type, pathDelimiter)
-            }
-        }
-
-        if (!subscribedOnly && (host.equals("outlook.office365.com", ignoreCase = true) ||
-                host.equals("imap-mail.outlook.com", ignoreCase = true))) {
-            applyOutlookFallbacks(folderMap, listResponses)
         }
 
         return buildList {
             add(FolderListItem(RealImapFolder.INBOX, RealImapFolder.INBOX, FolderType.INBOX, pathDelimiter))
             addAll(folderMap.values)
-        }
-    }
-
-    private fun applyOutlookFallbacks(folders: MutableMap<String, FolderListItem>, responses: List<ListResponse>) {
-        val declaredTypes = folders.values.map { it.type }.toSet()
-        // Match the full wire ID, never a display name or a nested folder's last component.
-        val candidates = folders.values.filter { it.type == FolderType.REGULAR && it.serverId.lowercase() in OUTLOOK_FOLDER_ALIASES }
-        for ((role, matches) in candidates.groupBy { OUTLOOK_FOLDER_ALIASES.getValue(it.serverId.lowercase()) }) {
-            val folder = matches.singleOrNull() ?: continue
-            if (role in declaredTypes) continue
-            // Respect unhandled special-use attributes such as Flagged, including duplicate LIST records.
-            val structuralOnly = responses.filter { it.name == folder.serverId }.all { row ->
-                row.attributes.all { it.lowercase() in STRUCTURAL_LIST_ATTRIBUTES }
-            }
-            if (structuralOnly) folders[folder.serverId] = folder.copy(type = role)
         }
     }
 

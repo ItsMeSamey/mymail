@@ -1,8 +1,8 @@
 package app.smallthings.email.legacy.view
 
 import app.smallthings.email.legacy.mail.Address
-import app.smallthings.email.core.common.net.HostNameUtils
-import org.apache.james.mime4j.util.CharsetUtil
+import app.smallthings.email.core.common.mail.MailboxNative
+import app.smallthings.email.core.common.mail.RecipientMailboxResult
 
 /**
  * Used to parse name & email address pairs entered by the user.
@@ -16,20 +16,13 @@ internal class UserInputEmailAddressParser {
     fun parse(input: String): List<Address> {
         return Address.parseUnencoded(input)
             .mapNotNull { address ->
-                when {
-                    address.isIncomplete() -> null
-                    address.isNonAsciiAddress() -> throw NonAsciiEmailAddressException(address.address)
-                    address.isInvalidDomainPart() -> null
-                    else -> Address.parse(address.toEncodedString()).firstOrNull()
+                when (MailboxNative.validateRecipient(address.address)) {
+                    RecipientMailboxResult.Accept -> Address.parse(address.toEncodedString()).firstOrNull()
+                    RecipientMailboxResult.Skip -> null
+                    RecipientMailboxResult.NonAscii -> throw NonAsciiEmailAddressException(address.address)
                 }
             }
     }
-
-    private fun Address.isIncomplete() = hostname.isNullOrBlank()
-
-    private fun Address.isNonAsciiAddress() = !CharsetUtil.isASCII(address)
-
-    private fun Address.isInvalidDomainPart() = HostNameUtils.isLegalHostNameOrIP(hostname) == null
 }
 
 internal class NonAsciiEmailAddressException(message: String) : Exception(message)

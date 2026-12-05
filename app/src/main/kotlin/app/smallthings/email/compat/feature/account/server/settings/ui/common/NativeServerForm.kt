@@ -47,6 +47,7 @@ import kotlinx.coroutines.launch
 import net.thunderbird.components.core.outcome.Outcome
 import org.smallthingz.ui.MailFormEditor
 import org.smallthingz.ui.MailFormGroup
+import org.smallthingz.ui.MailServerFormPresentation
 import org.smallthingz.ui.MaterialActionButton
 import org.smallthingz.ui.NativeReaderPalette
 import org.smallthingz.ui.NativeRichTextView
@@ -459,7 +460,7 @@ internal class NativeServerForm(
         }
     }
     fun collect(joinIdentityRows: Boolean = false, block: suspend CoroutineScope.() -> Unit) {
-        if (joinIdentityRows) assembleIdentityGroup() else assembleGroups()
+        assembleGroups(joinIdentityRows)
         var job: Job? = null
         val callback = object : OnBackPressedCallback(true) {
             override fun handleOnBackStarted(backEvent: BackEventCompat) {
@@ -509,24 +510,25 @@ internal class NativeServerForm(
     }
     private data class GroupBinding(val view: MailFormGroup, val rows: List<View>)
 
-    private fun assembleIdentityGroup() = assembleGroups(joinAll = true)
-
-    private fun assembleGroups(joinAll: Boolean = false) {
+    private fun assembleGroups(identityOnly: Boolean) {
         if (groupsBuilt) return
         groupsBuilt = true
         val children = List(body.childCount, body::getChildAt)
         body.removeAllViews()
-        var previousKind = -1
-        var group: MailFormGroup? = null
-        children.forEach { row ->
-            val kind = when {
-                joinAll || row is MailFormEditor -> 1
-                row is NativeServerChoiceField<*> || row is Toggle -> 2
-                else -> 0
+        val groupIds = IntArray(children.size) { index ->
+            when (children[index]) {
+                is MailFormEditor -> MailServerFormPresentation.EDITOR
+                is NativeServerChoiceField<*>, is Toggle -> MailServerFormPresentation.OPTION
+                else -> MailServerFormPresentation.STANDALONE
             }
-            if (kind == 0) body.addView(row, itemLayout())
+        }
+        MailServerFormPresentation.groupRows(groupIds, identityOnly)
+        var group: MailFormGroup? = null
+        children.forEachIndexed { index, row ->
+            val id = groupIds[index]
+            if (id == 0) body.addView(row, itemLayout())
             else {
-                if (kind != previousKind) {
+                if (index == 0 || id != groupIds[index - 1]) {
                     group = MailFormGroup(context).also {
                         it.bindPalette(palette, dark)
                         body.addView(it, itemLayout())
@@ -534,7 +536,6 @@ internal class NativeServerForm(
                 }
                 checkNotNull(group).addView(row, LayoutParams(-1, -2))
             }
-            previousKind = kind
         }
         for (i in 0 until body.childCount) {
             val view = body.getChildAt(i) as? MailFormGroup ?: continue

@@ -7,6 +7,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.core.ui.theme.api.ReverbChoiceContent
+import org.smallthingz.ui.MailServerFormPresentation
 import org.smallthingz.ui.SettingsActionRow
 import androidx.appcompat.R as AppCompatR
 
@@ -44,9 +45,10 @@ internal class NativeServerChoiceField<T>(
         requestedVisible = visible
         val choices = options().distinct()
         val value = selected()
-        val editable = enabled && visible && choices.isNotEmpty() && (choices.size != 1 || choices.single() != value)
+        val mode = MailServerFormPresentation.choice(visible, enabled, choices.size, choices.singleOrNull() == value)
+        val editable = mode == MailServerFormPresentation.Choice.Editable
         isEnabled = enabled
-        visibility = if (visible && choices.isNotEmpty()) VISIBLE else GONE
+        visibility = if (mode == MailServerFormPresentation.Choice.Hidden) GONE else VISIBLE
         dropdown.bind(ReverbChoiceContent(label, value, if (editable) choices else emptyList(), display))
         dropdown.view.visibility = if (editable) VISIBLE else GONE
         readOnly.visibility = if (editable) GONE else VISIBLE

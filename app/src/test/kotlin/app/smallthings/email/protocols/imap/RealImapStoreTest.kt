@@ -127,6 +127,33 @@ class RealImapStoreTest {
     }
 
     @Test
+    fun `duplicate LIST flags suppress fallback without collapsing distinct Unicode server IDs`() {
+        val store = createTestImapStore(host = "imap-mail.outlook.com")
+        val rows = listOf(
+            """* LIST () "/" "Deleted Items"""",
+            """* LIST (\Flagged) "/" "Deleted Items"""",
+            """* LIST () "/" "Junk Email"""",
+            """* LIST () "/" "Café"""",
+            """* LIST (\Sent) "/" "Café"""",
+            """* LIST () "/" "[Gmail]/Trash"""",
+            """* LIST (\Trash \Drafts) "/" "下書き"""",
+            "5 OK Success",
+        ).map { createImapResponse(it, true) }
+        val connection = createMockConnection().stub { on { executeSimpleCommand(anyString()) } doReturn rows }
+        store.enqueueImapConnection(connection)
+
+        assertThat(store.getFolders().map { it.serverId to it.type }).containsExactly(
+            "INBOX" to FolderType.INBOX,
+            "Deleted Items" to FolderType.REGULAR,
+            "Junk Email" to FolderType.SPAM,
+            "Café" to FolderType.REGULAR,
+            "Café" to FolderType.SENT,
+            "[Gmail]/Trash" to FolderType.REGULAR,
+            "下書き" to FolderType.DRAFTS,
+        )
+    }
+
+    @Test
     fun `getFolders() without SPECIAL-USE capability should use simple LIST command`() {
         val imapConnection = createMockConnection().stub {
             on { hasCapability(Capabilities.LIST_EXTENDED) } doReturn true

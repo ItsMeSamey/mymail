@@ -18,7 +18,7 @@ import app.smallthings.email.core.common.mail.Protocols
 import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.mail.folder.FolderType
-import app.smallthings.email.feature.mail.folder.api.RemoteFolder
+import app.smallthings.email.backend.ProviderRole
 import app.smallthings.email.feature.mail.folder.api.SpecialFolderSelection
 import app.smallthings.email.feature.mail.folder.api.SpecialFolderUpdater
 import app.smallthings.email.feature.mail.folder.api.data.FolderError
@@ -63,11 +63,12 @@ class DefaultSpecialFolderUpdater(
         remoteFolderQueryRepository.getAllByAccountId(accountId).handleAsync(
             onSuccess = { folders ->
                 if (!binding.isCurrent()) return@handleAsync
-                account = updateInbox(account, folders)
+                val plan = specialFolderSelectionStrategy.reconcile(account, folders)
+                account = updateInbox(account, plan.inbox)
 
                 if (!account.isPop3()) {
-                    for (type in SELECTABLE_FOLDER_TYPES) {
-                        account = updateSpecialFolderSynchronous(account, type, folders)
+                    for ((type, assignment) in plan.choices) {
+                        account = setSpecialFolderSynchronous(account, type, assignment.folderId, assignment.selection)
                     }
                 }
 
@@ -85,9 +86,8 @@ class DefaultSpecialFolderUpdater(
         )
     }
 
-    private suspend fun updateInbox(account: LegacyAccount, folders: List<RemoteFolder>): LegacyAccount {
+    private suspend fun updateInbox(account: LegacyAccount, newInboxId: Long?): LegacyAccount {
         val oldInboxId = account.inboxFolderId
-        val newInboxId = folders.firstOrNull { it.type == FolderType.INBOX }?.id
         if (newInboxId == oldInboxId) return account
 
         val updated = account.copy(inboxFolderId = newInboxId)
@@ -103,47 +103,6 @@ class DefaultSpecialFolderUpdater(
         }
 
         return updated
-    }
-
-    private suspend fun updateSpecialFolderSynchronous(
-        account: LegacyAccount,
-        type: FolderType,
-        folders: List<RemoteFolder>,
-    ): LegacyAccount {
-        val assignment = account.specialFolderAssignment(type)
-        val selection = assignment.selection
-        val manualChoices = SELECTABLE_FOLDER_TYPES.filter { it != type }.map(account::specialFolderAssignment)
-            .filter { it.selection == SpecialFolderSelection.MANUAL }
-        val reservedIds = manualChoices.mapNotNull { it.folderId }
-        val reservedServerIds = manualChoices.mapNotNull { it.importedServerId }
-        fun availableForAutomatic(folder: RemoteFolder) = folder.id !in reservedIds && folder.serverId !in reservedServerIds
-
-        val importedServerId = assignment.importedServerId
-        if (importedServerId != null) {
-            val folder = folders.firstOrNull { it.serverId == importedServerId }
-            if (folder != null && (selection == SpecialFolderSelection.MANUAL || availableForAutomatic(folder))) {
-                return setSpecialFolderSynchronous(account, type, folder.id, selection)
-            }
-        }
-
-        fun automaticFolder() = specialFolderSelectionStrategy.selectSpecialFolder(folders.filter(::availableForAutomatic), type)
-
-        return when (selection) {
-            SpecialFolderSelection.AUTOMATIC -> {
-                val specialFolder = automaticFolder()
-                setSpecialFolderSynchronous(account, type, specialFolder?.id, SpecialFolderSelection.AUTOMATIC)
-            }
-
-            SpecialFolderSelection.MANUAL -> {
-                val selectedId = assignment.folderId
-                if (selectedId != null && folders.none { it.id == selectedId }) {
-                    val specialFolder = automaticFolder()
-                    setSpecialFolderSynchronous(account, type, specialFolder?.id, SpecialFolderSelection.AUTOMATIC)
-                } else {
-                    account
-                }
-            }
-        }
     }
 
     override fun setSpecialFolder(type: FolderType, folderId: Long?, selection: SpecialFolderSelection) {
@@ -274,13 +233,10 @@ private class AccountField<T>(
     }
 }
 
-private val SELECTABLE_FOLDER_TYPES = listOf(
-    FolderType.ARCHIVE, FolderType.DRAFTS, FolderType.SENT, FolderType.SPAM, FolderType.TRASH,
-)
-
 // Compare the imported server ID together with the resolved ID and selection mode when merging a refresh.
 private val SPECIAL_FOLDER_FIELDS: List<AccountField<*>> = listOf(
     AccountField({ it.inboxFolderId }) { copy(inboxFolderId = it) },
-) + SELECTABLE_FOLDER_TYPES.map { type ->
+) + ProviderRole.selectable.map { role ->
+    val type = role.type
     AccountField({ it.specialFolderAssignment(type) }) { withSpecialFolderAssignment(type, it) }
 }

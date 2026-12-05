@@ -37,6 +37,13 @@ data class EmailAddressParserConfig(
     val isLocalPartRequiringQuotedStringAllowed: Boolean,
     val isEmptyLocalPartAllowed: Boolean = false,
 ) {
+    internal val nativeFlags: Int
+        get() = (if (isLocalPartLengthCheckEnabled) 1 else 0) or
+            (if (isEmailAddressLengthCheckEnabled) 2 else 0) or
+            (if (isQuotedLocalPartAllowed) 4 else 0) or
+            (if (isLocalPartRequiringQuotedStringAllowed) 8 else 0) or
+            (if (isEmptyLocalPartAllowed) 16 else 0)
+
     companion object {
         /**
          * This allows local parts requiring quoted strings and disables length checks for the local part and the

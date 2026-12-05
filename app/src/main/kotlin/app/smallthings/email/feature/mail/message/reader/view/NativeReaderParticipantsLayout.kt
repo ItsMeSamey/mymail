@@ -10,6 +10,7 @@ import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.messageview.RecipientNamesView
 import kotlin.math.ceil
 import kotlin.math.roundToInt
+import org.smallthingz.ui.NativeReaderHeader
 
 /** Place fullscreen recipient and date metadata on separate rows when the labels need more space. */
 class NativeReaderParticipantsLayout @JvmOverloads constructor(
@@ -94,26 +95,17 @@ class NativeReaderParticipantsLayout @JvmOverloads constructor(
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        if (::date.isInitialized && MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
+        if (fullscreen && ::date.isInitialized && MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
             val contentWidth = MeasureSpec.getSize(widthMeasureSpec) - paddingStart - paddingEnd
-            val measuredDate = if (date.visibility == GONE) 0 else {
-                ceil(date.paint.measureText(date.text, 0, date.length())).toInt()
-            }
-            if (fullscreen) {
-                bindFullscreenMetadata(
-                    date.visibility != GONE && contentWidth >= measuredDate + preferredInlineMetadataWidth(),
-                )
-                val recipientHeight = maxOf(inlineRecipientMinimumHeight, sender.lineHeight)
-                if (recipients.minimumHeight != recipientHeight) recipients.minimumHeight = recipientHeight
-            }
+            val dateWidth = if (date.visibility == GONE) -1 else ceil(date.paint.measureText(date.text, 0, date.length())).toInt()
+            val cryptoWidth = if (crypto.visibility == GONE) -1 else crypto.layoutParams.width
+            bindFullscreenMetadata(NativeReaderHeader.inlineDate(
+                contentWidth, dateWidth, cryptoWidth, recipients.recipientTextSize, resources.displayMetrics.density,
+            ))
+            val recipientHeight = maxOf(inlineRecipientMinimumHeight, sender.lineHeight)
+            if (recipients.minimumHeight != recipientHeight) recipients.minimumHeight = recipientHeight
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-    }
-
-    private fun preferredInlineMetadataWidth(): Int {
-        val leadingWidth = if (crypto.visibility == GONE) 0 else crypto.layoutParams.width + dp(4)
-        val labelWidth = recipients.preferredInlineWidth()
-        return maxOf(dp(160), dp(40) + leadingWidth + ceil(labelWidth).toInt())
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()

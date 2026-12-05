@@ -93,6 +93,17 @@
       "Java_app_smallthings_email_backend_StorageBackend_accumulateParts"
     ]
   },
+  "reader-header": {
+    "sources": [["ui", "app/mail/android/reader_header.cpp"]],
+    "exports": [
+      "Java_org_smallthingz_ui_NativeReaderHeader_selectRecipients",
+      "Java_org_smallthingz_ui_NativeReaderHeader_nameSlot",
+      "Java_org_smallthingz_ui_NativeReaderHeader_positions",
+      "Java_org_smallthingz_ui_NativeReaderHeader_inlineDate"
+    ],
+    "crates": ["smallthingz-native-ui"],
+    "features": {"smallthingz-native-ui": ["mail-reader-header"]}
+  },
   "composer": {
     "bit": 8,
     "sources": [
@@ -259,6 +270,17 @@
         "inspection-action-surface"
       ]
     }
+  },
+  "server-form": {
+    "sources": [["ui", "app/mail/android/server_form.cpp"]],
+    "exports": [
+      "Java_org_smallthingz_ui_MailServerFormPresentation_incomingNative",
+      "Java_org_smallthingz_ui_MailServerFormPresentation_outgoingNative",
+      "Java_org_smallthingz_ui_MailServerFormPresentation_choiceNative",
+      "Java_org_smallthingz_ui_MailServerFormPresentation_groupRows"
+    ],
+    "crates": ["smallthingz-native-ui"],
+    "features": {"smallthingz-native-ui": ["mail-server-form"]}
   },
   "settings-label": {
     "bit": 1024,
@@ -464,6 +486,41 @@
     ],
     "exports": [
       "Java_app_smallthings_email_legacy_mail_internet_FlowedMessageUtils_reconstruct"
+    ]
+  },
+  "folder-roles": {
+    "crates": [
+      "mail-backend"
+    ],
+    "sources": [
+      [
+        "mail",
+        "native/mail-backend/android/folder_roles_jni.c"
+      ]
+    ],
+    "exports": [
+      "Java_app_smallthings_email_backend_FolderRoleBackend_planV1",
+      "Java_app_smallthings_email_backend_FolderRoleBackend_discoverV2"
+    ]
+  },
+  "mailbox": {
+    "crates": [
+      "mail-backend"
+    ],
+    "sources": [
+      [
+        "mail",
+        "native/mail-backend/android/mailbox_jni.c"
+      ]
+    ],
+    "exports": [
+      "Java_app_smallthings_email_core_common_mail_MailboxNative_scan",
+      "Java_app_smallthings_email_core_common_mail_MailboxNative_parseEscaped",
+      "Java_app_smallthings_email_core_common_mail_MailboxNative_format",
+      "Java_app_smallthings_email_core_common_mail_MailboxNative_checkDomain",
+      "Java_app_smallthings_email_core_common_mail_MailboxNative_validIdentity",
+      "Java_app_smallthings_email_core_common_mail_MailboxNative_account",
+      "Java_app_smallthings_email_core_common_mail_MailboxNative_recipient"
     ]
   }
 }

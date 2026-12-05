@@ -1,5 +1,7 @@
 package app.smallthings.email.compat.feature.account.setup.domain.usecase
 
+import app.smallthings.email.backend.FolderRoleBackend
+import app.smallthings.email.backend.ProviderRole
 import app.smallthings.email.compat.feature.account.common.domain.AccountDomainContract
 import app.smallthings.email.compat.feature.account.common.domain.AccountDomainContract.ServerOperation
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
@@ -38,42 +40,24 @@ class GetSpecialFolderOptions(
                 )
 
             if (!operation.isCurrent()) throw superseded()
+            val automatic = FolderRoleBackend.preview(remoteFolders) { ProviderRole.from(it.type) }
+            val options = remoteFolders.map { getFolderByType(it) }
+            fun choices(role: ProviderRole): List<SpecialFolderOption> {
+                val suggested = automatic[role]?.let { getFolderByType(it, isAutomatic = true) }
+                    ?: SpecialFolderOption.None(isAutomatic = true)
+                return listOf(suggested, SpecialFolderOption.None()) + options
+            }
             SpecialFolderOptions(
-                archiveSpecialFolderOptions = mapByFolderType(FolderType.ARCHIVE, remoteFolders),
-                draftsSpecialFolderOptions = mapByFolderType(FolderType.DRAFTS, remoteFolders),
-                sentSpecialFolderOptions = mapByFolderType(FolderType.SENT, remoteFolders),
-                spamSpecialFolderOptions = mapByFolderType(FolderType.SPAM, remoteFolders),
-                trashSpecialFolderOptions = mapByFolderType(FolderType.TRASH, remoteFolders),
+                archiveSpecialFolderOptions = choices(ProviderRole.Archive),
+                draftsSpecialFolderOptions = choices(ProviderRole.Drafts),
+                sentSpecialFolderOptions = choices(ProviderRole.Sent),
+                spamSpecialFolderOptions = choices(ProviderRole.Spam),
+                trashSpecialFolderOptions = choices(ProviderRole.Trash),
             )
         }
     }
 
     private fun superseded() = FolderFetcherException(IOException("Account setup changed; retry fetching folders"))
-
-    private fun mapByFolderType(
-        folderType: FolderType,
-        remoteFolders: List<RemoteFolder>,
-    ): List<SpecialFolderOption> {
-        val automaticFolder = selectAutomaticFolderByType(folderType, remoteFolders)
-        val folders = remoteFolders.map { remoteFolder ->
-            getFolderByType(remoteFolder)
-        }
-
-        return (listOf(automaticFolder, SpecialFolderOption.None()) + folders)
-    }
-
-    // This uses the same implementation as the SpecialFolderSelectionStrategy. In case the implementation of the
-    // SpecialFolderSelectionStrategy changes, this use case should be updated accordingly.
-    private fun selectAutomaticFolderByType(
-        folderType: FolderType,
-        remoteFolders: List<RemoteFolder>,
-    ): SpecialFolderOption = remoteFolders.firstOrNull { folder -> folder.type == folderType }
-        ?.let {
-            getFolderByType(
-                remoteFolder = it,
-                isAutomatic = true,
-            )
-        } ?: SpecialFolderOption.None(isAutomatic = true)
 
     private fun getFolderByType(
         remoteFolder: RemoteFolder,

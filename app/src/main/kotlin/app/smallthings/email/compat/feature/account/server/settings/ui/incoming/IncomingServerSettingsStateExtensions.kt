@@ -5,9 +5,6 @@ import app.smallthings.email.compat.feature.account.common.domain.entity.Incomin
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 
-internal val IncomingServerSettingsContract.State.isPasswordFieldVisible: Boolean
-    get() = authenticationType.isPasswordRequired
-
 internal val IncomingServerSettingsContract.State.allowedAuthenticationTypes: ImmutableList<AuthenticationType>
     get() = protocolType.allowedAuthenticationTypes.toImmutableList()
 

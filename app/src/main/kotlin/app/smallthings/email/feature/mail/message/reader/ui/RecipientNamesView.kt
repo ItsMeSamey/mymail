@@ -8,6 +8,7 @@ import android.view.ViewGroup
 import androidx.core.view.isGone
 import app.smallthings.email.android.R
 import android.widget.TextView
+import org.smallthingz.ui.NativeReaderHeader
 
 private const val MAX_NUMBER_OF_RECIPIENT_NAMES = 5
 
@@ -41,7 +42,6 @@ class RecipientNamesView(context: Context, attrs: AttributeSet?) : ViewGroup(con
         additionRecipientSpacing = (recipientCountTextView.layoutParams as MarginLayoutParams).marginStart
     }
 
-    private var recipientNames: List<CharSequence> = emptyList()
     private var numberOfRecipients: Int = 0
     private var measuredRecipientGap = 0
 
@@ -75,13 +75,13 @@ class RecipientNamesView(context: Context, attrs: AttributeSet?) : ViewGroup(con
         )
 
         if (isInEditMode) {
-            recipientNames = listOf(
+            recipientLayoutCreator.bindNames(listOf(
                 "Grace Hopper",
                 "Katherine Johnson",
                 "Margaret Hamilton",
                 "Adele Goldberg",
                 "Steve Shirley",
-            )
+            ))
             numberOfRecipients = 8
         }
     }
@@ -92,8 +92,7 @@ class RecipientNamesView(context: Context, attrs: AttributeSet?) : ViewGroup(con
     }
 
     fun setRecipients(recipientNames: List<CharSequence>, numberOfRecipients: Int) {
-        if (recipientNames != this.recipientNames || numberOfRecipients != this.numberOfRecipients) {
-            this.recipientNames = recipientNames
+        if (recipientLayoutCreator.bindNames(recipientNames) || numberOfRecipients != this.numberOfRecipients) {
             this.numberOfRecipients = numberOfRecipients
             if (numberOfRecipients == 0) {
                 recipientNameTextView.text = ""
@@ -105,7 +104,7 @@ class RecipientNamesView(context: Context, attrs: AttributeSet?) : ViewGroup(con
     }
 
     // Keep the date placement stable when the recipient envelope or contact name arrives.
-    internal fun preferredInlineWidth(): Float = recipientNameTextView.textSize * 8
+    internal val recipientTextSize: Float get() = recipientNameTextView.textSize
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         require(MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
@@ -119,25 +118,21 @@ class RecipientNamesView(context: Context, attrs: AttributeSet?) : ViewGroup(con
         var nameWidth = availableWidth
         measuredRecipientGap = 0
         if (numberOfRecipients > 0) {
-            val data = recipientLayoutCreator.createRecipientLayout(recipientNames, numberOfRecipients, availableWidth)
+            val data = recipientLayoutCreator.createRecipientLayout(numberOfRecipients, availableWidth)
             if (recipientNameTextView.text != data.recipientList) recipientNameTextView.text = data.recipientList
             val count = data.additionalRecipients
             recipientCountTextView.isGone = count == null
             if (count != null) {
                 if (recipientCountTextView.text != count) recipientCountTextView.text = count
                 recipientCountTextView.measure(MeasureSpec.makeMeasureSpec(availableWidth, MeasureSpec.AT_MOST), childHeightSpec)
-                val countWidth = recipientCountTextView.measuredWidth
-                val remaining = (availableWidth - countWidth).coerceAtLeast(0)
-                if (countWidth > 0) {
-                    measuredRecipientGap = minOf(additionRecipientSpacing, (remaining - 1).coerceAtLeast(0))
-                }
-                nameWidth = remaining - measuredRecipientGap
+                val slot = NativeReaderHeader.nameSlot(availableWidth, recipientCountTextView.measuredWidth, additionRecipientSpacing)
+                nameWidth = (slot ushr 32).toInt()
+                measuredRecipientGap = slot.toInt()
             }
         }
         // Fallback glyphs can be taller than the empty label. Measure the final localized
         // text before publishing the row height to the header.
         recipientNameTextView.measure(MeasureSpec.makeMeasureSpec(nameWidth, MeasureSpec.AT_MOST), childHeightSpec)
-        if (recipientNameTextView.measuredWidth == 0) measuredRecipientGap = 0
         val countHeight = if (numberOfRecipients > 0 && !recipientCountTextView.isGone) recipientCountTextView.measuredHeight else 0
         val height = maxOf(suggestedMinimumHeight, recipientNameTextView.measuredHeight, countHeight)
         setMeasuredDimension(availableWidth, resolveSize(height, heightMeasureSpec))
@@ -145,15 +140,13 @@ class RecipientNamesView(context: Context, attrs: AttributeSet?) : ViewGroup(con
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         if (numberOfRecipients == 0) return
-        val availableWidth = width
-        val rtl = layoutDirection == LAYOUT_DIRECTION_RTL
         val nameWidth = recipientNameTextView.measuredWidth
-        val nameLeft = if (rtl) availableWidth - nameWidth else 0
+        val countWidth = if (recipientCountTextView.isGone) 0 else recipientCountTextView.measuredWidth
+        val positions = NativeReaderHeader.positions(width, nameWidth, countWidth, measuredRecipientGap, layoutDirection == LAYOUT_DIRECTION_RTL)
+        val nameLeft = (positions ushr 32).toInt()
         recipientNameTextView.layout(nameLeft, 0, nameLeft + nameWidth, recipientNameTextView.measuredHeight)
         if (recipientCountTextView.isGone) return
-
-        val countWidth = recipientCountTextView.measuredWidth
-        val countLeft = if (rtl) nameLeft - measuredRecipientGap - countWidth else nameLeft + nameWidth + measuredRecipientGap
+        val countLeft = positions.toInt()
         recipientCountTextView.layout(countLeft, 0, countLeft + countWidth, recipientCountTextView.measuredHeight)
     }
 
