@@ -120,3 +120,35 @@ fn eight_multipart_levels_are_readable_but_nine_preserve_only_metadata() {
     expect(&entity, Some("Plain"), None);
     expect(&multipart("mixed", "tooDeep", "", &[&entity]), None, None);
 }
+
+const SIGNED_PARAMS: &str = "; protocol=\"application/pgp-signature\"; micalg=pgp-sha256";
+const SIGNATURE: &str = "Content-Type: application/pgp-signature\r\n\r\nSYNTHETIC SIGNATURE";
+
+#[test]
+fn signed_displays_only_first_inline_data_including_its_preferred_alternative() {
+    let alt = multipart("alternative", "alt", "", &[HTML, PLAIN]);
+    for (data, plain, html) in [
+        (PLAIN, Some("Plain"), None),
+        (alt.as_str(), None, Some("<p>Rich</p>")),
+    ] {
+        expect(&multipart("signed", "sig", SIGNED_PARAMS, &[data, SIGNATURE]), plain, html);
+    }
+}
+
+#[test]
+fn signed_does_not_promote_a_signature_or_a_later_visible_sibling() {
+    let unsupported = "Content-Type: application/octet-stream\r\n\r\nOpaque";
+    for first in [ATTACHED, unsupported, SIGNATURE] {
+        expect(&multipart("signed", "sig", SIGNED_PARAMS, &[first, SIGNATURE]), None, None);
+        expect(&multipart("signed", "sig", SIGNED_PARAMS, &[first, HTML]), None, None);
+    }
+    expect(&multipart("signed", "sig", SIGNED_PARAMS, &[SIGNATURE]), None, None);
+}
+
+#[test]
+fn multipart_encrypted_does_not_expose_even_a_displayable_child() {
+    let params = "; protocol=\"application/pgp-encrypted\"";
+    let version = "Content-Type: application/pgp-encrypted\r\n\r\nVersion: 1";
+    expect(&multipart("encrypted", "enc", params, &[version, HTML]), None, None);
+    expect(&multipart("encrypted", "enc", params, &[PLAIN, HTML]), None, None);
+}

@@ -44,15 +44,21 @@ pub(super) fn plan(db: &Db, entries: &[Entry]) -> Result<Option<Plan>, String> {
     Ok(Some(Plan { cursor, ceiling, rows }))
 }
 
-pub(super) fn pass(db: &Db, entries: &[Entry], plan: Option<Plan>) -> Result<usize, String> {
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct Progress {
+    pub(super) updated: usize,
+    pub(super) more: bool,
+}
+
+pub(super) fn pass(db: &Db, entries: &[Entry], plan: Option<Plan>) -> Result<Progress, String> {
     pass_with(db, entries, plan, read::body)
 }
 
 pub(super) fn pass_with(
     db: &Db, entries: &[Entry], plan: Option<Plan>,
     mut project: impl FnMut(&Entry) -> Result<Option<(bool, String)>, String>,
-) -> Result<usize, String> {
-    let Some(plan) = plan else { return Ok(0); };
+) -> Result<Progress, String> {
+    let Some(plan) = plan else { return Ok(Progress::default()); };
     let mut cursor = plan.cursor;
     let mut attempts = 0;
     let mut updated = 0;
@@ -81,12 +87,26 @@ pub(super) fn pass_with(
         }
         cursor = row.id;
     }
-    if !paused && (plan.rows.len() < ROW_LIMIT || cursor == plan.ceiling) {
-        db.exec(c"DELETE FROM maildir_repair WHERE slot=1")?;
+    // The normal merge may have deleted the old ceiling or a sparse suffix.
+    // One primary-key seek after a full window distinguishes real remaining
+    // inventory from a numeric gap without scanning it or retrying this pass.
+    let more = if paused {
+        true
+    } else if plan.rows.len() == ROW_LIMIT && cursor < plan.ceiling {
+        let next = db.prepare(c"SELECT id FROM maildir_messages
+            WHERE id>? AND id<=? ORDER BY id LIMIT 1")?;
+        next.bind_int(1, cursor)?;
+        next.bind_int(2, plan.ceiling)?;
+        next.row()?
     } else {
+        false
+    };
+    if more {
         let set = db.prepare(c"UPDATE maildir_repair SET cursor=? WHERE slot=1")?;
         set.bind_int(1, cursor)?;
         set.row()?;
+    } else {
+        db.exec(c"DELETE FROM maildir_repair WHERE slot=1")?;
     }
-    Ok(updated)
+    Ok(Progress { updated, more })
 }

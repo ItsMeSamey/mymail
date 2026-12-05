@@ -50,15 +50,18 @@ impl Fixture {
         path
     }
 
+    fn sync_outcome(&self) -> Outcome {
+        super::apply_current(&self.profile, &self.maildir).unwrap()
+    }
+
     fn sync(&self) -> (usize, usize, usize) {
-        let entries = maildir::scan(&self.maildir).unwrap();
-        match apply(&self.profile, &self.maildir, &entries).unwrap() {
+        match self.sync_outcome() {
             Outcome::Synced {
                 added,
                 updated,
                 removed,
             } => (added, updated, removed),
-            _ => panic!("expected a result for the configured mailbox"),
+            other => panic!("expected a completed sync, got {other:?}"),
         }
     }
 }

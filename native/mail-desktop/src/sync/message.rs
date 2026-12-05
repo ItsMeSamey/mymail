@@ -121,6 +121,9 @@ fn charset(data: &[u8], label: &str) -> Option<String> {
         "" | "utf-8" | "utf8" => std::str::from_utf8(data).ok()?.to_owned(),
         "us-ascii" | "ascii" if data.is_ascii() => std::str::from_utf8(data).ok()?.to_owned(),
         "iso-8859-1" | "latin1" => data.iter().map(|&v| char::from(v)).collect(),
+        "windows-1252" | "cp1252" => encoding_rs::WINDOWS_1252
+            .decode_without_bom_handling_and_without_replacement(data)?
+            .into_owned(),
         _ => return None,
     };
     (!s.chars()

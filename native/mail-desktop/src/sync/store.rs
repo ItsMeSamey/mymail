@@ -174,11 +174,15 @@ fn apply(profile: &Path, src: &Path, entries: &[maildir::Entry]) -> Result<Outco
 // ordinary changes, then repair just unmatched projections in the same transaction.
 fn synchronize(db: &Db, entries: &[maildir::Entry]) -> Result<Outcome, String> {
     let plan = repair::plan(db, entries)?;
-    let mut result = changes::synchronize(db, entries)?;
-    let repaired = repair::pass(db, entries, plan)?;
-    if let Outcome::Synced { updated, .. } = &mut result {
-        *updated += repaired;
-    }
+    let Outcome::Synced { added, updated, removed } = changes::synchronize(db, entries)? else {
+        return Err("Incomplete Maildir change reconciliation.".into());
+    };
+    let progress = repair::pass(db, entries, plan)?;
+    let updated = updated + progress.updated;
     db.exec(c"COMMIT")?;
-    Ok(result)
+    Ok(if progress.more {
+        Outcome::MoreAvailable { added, updated, removed }
+    } else {
+        Outcome::Synced { added, updated, removed }
+    })
 }

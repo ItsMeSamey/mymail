@@ -1,6 +1,6 @@
 use super::{inbox, register, source, Fixture};
 use super::super::repair;
-use crate::sync::{maildir, sqlite::Db};
+use crate::sync::{maildir, sqlite::Db, Outcome};
 use std::{fs, path::Path};
 
 const BODY: &[u8] = b"From: First <first@example.invalid>\r\nSubject: Two parts\r\nContent-Type: multipart/alternative; boundary=fixture\r\n\r\n--fixture\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nRecovered letter\r\n--fixture--\r\n";
@@ -75,10 +75,10 @@ fn unchanged_v3_multipart_repairs_four_per_pass_without_rewriting_mail() {
     assert!(crate::sync::run_pending(&f.profile).is_err());
     assert_passive_v3(&db);
     fs::rename(offline, &f.maildir).unwrap();
-    assert_eq!(f.sync(), (0, 4, 0));
+    assert_eq!(f.sync_outcome(), Outcome::MoreAvailable { added: 0, updated: 4, removed: 0 });
     assert_eq!(tracking(&f.profile), Some((4, 6)));
     assert_eq!(body_count(&f.profile), 4);
-    assert_eq!(f.sync(), (0, 2, 0));
+    assert_eq!(f.sync_outcome(), Outcome::Synced { added: 0, updated: 2, removed: 0 });
     assert_eq!(tracking(&f.profile), None);
     assert_eq!(f.sync(), (0, 0, 0));
     assert_eq!(rows, reader.messages(folder).unwrap());
@@ -102,11 +102,11 @@ fn legacy_index_walk_counts_cached_rows_and_stops_at_its_original_ceiling() {
     multipart(&f, "new/last");
     assert_eq!(f.sync(), (17, 0, 0));
     v3(&f, c"DELETE FROM maildir_bodies WHERE id=17");
-    f.message("new-arrival", "New", "Not legacy");
-    assert_eq!(f.sync(), (1, 0, 0));
+    assert_eq!(f.sync_outcome(), Outcome::MoreAvailable { added: 0, updated: 0, removed: 0 });
     assert_eq!(tracking(&f.profile), Some((16, 17)));
-    assert_eq!(body_count(&f.profile), 17);
-    assert_eq!(f.sync(), (0, 1, 0));
+    assert_eq!(body_count(&f.profile), 16);
+    f.message("new-arrival", "New", "Not legacy");
+    assert_eq!(f.sync_outcome(), Outcome::Synced { added: 1, updated: 1, removed: 0 });
     assert_eq!(tracking(&f.profile), None);
     assert_eq!(f.sync(), (0, 0, 0));
 }
@@ -129,11 +129,11 @@ fn attempts_include_present_trashed_and_exactly_one_mib_but_skip_missing_and_ove
     let db = super::super::writer(&f.profile, &f.maildir).unwrap();
     let plan = repair::plan(&db, &entries).unwrap();
     let mut attempted = Vec::new();
-    let count = repair::pass_with(&db, &entries, plan, |entry| {
+    let progress = repair::pass_with(&db, &entries, plan, |entry| {
         attempted.push(entry.key.clone());
         Ok(None)
     }).unwrap();
-    assert_eq!(count, 0);
+    assert_eq!((progress.updated, progress.more), (0, false));
     assert_eq!(attempted, [b"at-limit".to_vec(), b"opaque".to_vec(), b"trashed".to_vec()]);
     db.exec(c"COMMIT").unwrap();
     assert_eq!(tracking(&f.profile), None, "opaque input is attempted only once");
@@ -250,4 +250,40 @@ fn repaired_trashed_mail_stays_hidden_and_restores_without_a_source_read() {
     assert_eq!(reader.read_scene(folder, id).unwrap().text.trim(), "Recovered letter");
     assert_eq!(fs::read(restored).unwrap(), original);
     assert_eq!(f.sync(), (0, 0, 0));
+}
+
+#[test]
+fn final_four_opaque_bodies_at_sixteen_rows_do_not_offer_an_empty_next_pass() {
+    let f = fixture();
+    for n in 0..12 {
+        f.message(&format!("cached-{n:02}"), "Saved", "Has a body");
+    }
+    for n in 0..4 {
+        fs::write(f.maildir.join(format!("new/opaque-{n}")),
+            b"Subject: Opaque\r\nContent-Type: application/octet-stream\r\n\r\nopaque").unwrap();
+    }
+    assert_eq!(f.sync(), (16, 0, 0));
+    assert_eq!(body_count(&f.profile), 12);
+    v3(&f, c"DELETE FROM maildir_bodies WHERE id<0");
+    assert_eq!(f.sync_outcome(), Outcome::Synced { added: 0, updated: 0, removed: 0 });
+    assert_eq!(tracking(&f.profile), None);
+    assert_eq!(body_count(&f.profile), 12);
+}
+
+#[test]
+fn a_full_sixteen_row_window_finishes_when_reconciliation_removed_the_tail() {
+    let f = fixture();
+    for n in 0..20 {
+        f.message(&format!("cached-{n:02}"), "Saved", "Has a body");
+    }
+    assert_eq!(f.sync(), (20, 0, 0));
+    fs::remove_file(f.maildir.join("new/cached-05")).unwrap(); // A hole within the first window.
+    assert_eq!(f.sync(), (0, 0, 1));
+    v3(&f, c"DELETE FROM maildir_bodies WHERE id<0");
+    for n in 17..20 { // Includes the original high-water ID, 20.
+        fs::remove_file(f.maildir.join(format!("new/cached-{n:02}"))).unwrap();
+    }
+    assert_eq!(f.sync_outcome(), Outcome::Synced { added: 0, updated: 0, removed: 3 });
+    assert_eq!(tracking(&f.profile), None);
+    assert_eq!(body_count(&f.profile), 16);
 }

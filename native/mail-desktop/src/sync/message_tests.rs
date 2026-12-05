@@ -77,6 +77,31 @@ fn leaves_unlabelled_binary_and_invalid_utf8_opaque() {
 }
 
 #[test]
+fn explicitly_declared_windows_1252_can_supply_the_preferred_body() {
+    let plain = parse(b"Content-Type: text/plain; charset=Windows-1252\r\n\r\n\x93Price: \x805\x94");
+    assert_eq!(plain.text.as_deref(), Some("“Price: €5”"));
+
+    let alt = b"Content-Type: multipart/alternative; boundary=a\r\n\r\n\
+        --a\r\nContent-Type: text/plain\r\n\r\nFallback\r\n\
+        --a\r\nContent-Type: text/html; charset=cp1252\r\n\
+        Content-Transfer-Encoding: quoted-printable\r\n\r\n<p>=93Price: =805=94</p>\r\n--a--";
+    let selected = parse(alt);
+    assert_eq!(selected.html.as_deref(), Some("<p>“Price: €5”</p>"));
+    assert!(selected.text.is_none());
+
+    for raw in [
+        &b"Content-Type: text/plain; charset=windows-1252\r\n\r\na\x81b"[..],
+        &b"Content-Type: text/plain; charset=windows-1252\r\n\r\na\0b"[..],
+        &b"Content-Type: text/plain; charset=iso-8859-1\r\n\r\n\x93not smart quotes\x94"[..],
+        &b"Content-Type: text/plain; charset=x-unknown\r\n\r\n\x80"[..],
+        &b"Content-Type: text/plain; charset=windows-1252\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n=9Z"[..],
+    ] {
+        let rejected = parse(raw);
+        assert!(rejected.text.is_none() && rejected.html.is_none());
+    }
+}
+
+#[test]
 fn returns_inline_html_separately_and_preserves_markup_and_spacing() {
     let expected = "<p>Café  </p>\r\n";
     for raw in [

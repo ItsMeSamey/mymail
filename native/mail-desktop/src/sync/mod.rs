@@ -28,7 +28,7 @@ pub enum Outcome {
         updated: usize,
         removed: usize,
     },
-    /// A bounded IMAP pass committed its cursor; more server UIDs remain.
+    /// A bounded sync pass committed its progress; an explicit sync can continue.
     MoreAvailable {
         added: usize,
         updated: usize,

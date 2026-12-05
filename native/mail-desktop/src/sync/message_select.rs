@@ -5,7 +5,7 @@ const MAX_PARTS: usize = 128;
 const MAX_DEPTH: usize = 8;
 
 #[derive(Clone, Copy, PartialEq)]
-enum Multipart { Alternative, Mixed, Related }
+enum Multipart { Alternative, Mixed, Related, Signed }
 
 fn multipart(kind: &str) -> Option<Multipart> {
     if kind.eq_ignore_ascii_case("multipart/alternative") {
@@ -14,6 +14,8 @@ fn multipart(kind: &str) -> Option<Multipart> {
         Some(Multipart::Mixed)
     } else if kind.eq_ignore_ascii_case("multipart/related") {
         Some(Multipart::Related)
+    } else if kind.eq_ignore_ascii_case("multipart/signed") {
+        Some(Multipart::Signed)
     } else {
         None
     }
@@ -94,7 +96,11 @@ impl<'a> Plan<'a> {
         let saved = self.candidates.len();
         let mut matches = 0usize;
         let mut ambiguous = false;
-        for offset in 0..parts.len() {
+        // In multipart/signed the first entity is the content; the detached
+        // signature is not a representation or a fallback. Count/framing-check
+        // the enclosing parts but never parse the signature as another message.
+        let visible = if kind == Multipart::Signed { 1 } else { parts.len() };
+        for offset in 0..visible {
             let index = if kind == Multipart::Alternative { parts.len() - 1 - offset } else { offset };
             let part = parts[index];
             let Some((child, bytes)) = part_headers(part, explicit) else {
