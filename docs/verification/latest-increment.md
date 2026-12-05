@@ -1,5 +1,15 @@
 # Current verification increment
 
+<a id="storage-detail-release-bde7d643"></a>
+
+## Storage category detail bde7d643, December 5, 2026
+
+Mail `bde7d643` uses SDK `b17a24e0` for Storage category usage, list and item presentation. Seven scenarios mounted the production screen in API 28 Robolectric with a synthetic storage owner. All 19 frames matched `3c91bf54`, and the native matrix matched 7,328 usage, limit, list and action projections through JNI. [APK table](#cloud-apks-december-5) · `storage-detail-3c91/{qualified,mounted-comparison}.json` · `storage-detail-3c91/host-qualification.log`
+
+Both unsigned `FossDelivery` APKs passed cloud verification. The universal APK matched all four registered Android ABI payloads. Optimized DEX retained 86 JNI declarations and callers for all three new Storage methods. The ARM64 and universal APKs grew by 2,048 and 2,496 bytes respectively from `3c91bf54`. `android-storage-detail-release/bde7d64304bcaff545b5f6ec4b3e87c2423ec825/{verified,delta-verification}.json`
+
+CM staged the unsigned `bde7d643` ARM64 APK through Termux. Independent readback matched the cloud size and SHA-256. Signing, installation and physical Storage acceptance remain open. `android-storage-detail-release/bde7d64304bcaff545b5f6ec4b3e87c2423ec825/cm-arm64-stage.json`
+
 <a id="portable-mail-release-3c91bf54"></a>
 
 ## Portable Mail release 3c91bf54, December 5, 2026
@@ -8,16 +18,22 @@ The Inbox preview and reader quote routes use Rust for text cleanup and section 
 
 The frozen native producer `2298fa28` matched SDK `0dc19b3a`, engine `a2b423e59` and the registered digests for all four Android ABI libraries. The unsigned optimized `FossDelivery` APKs passed resources, R8, lint, packaging and 16 KiB alignment checks. Optimized DEX retained all 83 JNI declarations and callers for the four new methods. Both resource tables retained the default username error. [Registered native digests](../../native/android-runtime/artifacts.json) · `backend-preview-validation-7272/qualified.json` · `android-preview-validation-release/3c91bf54de15edc815280dd4571c6ce4af0e54bb/{verified,delta-verification}.json`
 
-| Cloud APK | Bytes | SHA-256 | Private custody file |
-| --- | ---: | --- | --- |
-| Unsigned delivery ARM64 | 9,116,318 | `4da7e36af4ac52d5b5e79fac49aef1d43149ec3a0d6601c21606d09abb258b65` | [APK](../../../custody/android-preview-validation-release/3c91bf54de15edc815280dd4571c6ce4af0e54bb/mail-3c91bf54d-arm64-v8a-foss-delivery-unsigned.apk) |
-| Unsigned delivery universal | 16,279,732 | `fdaccc09ffeb76e9a155ebfe9cbfac5d7c94a54d7a142acfa8348030488dfc33` | [APK](../../../custody/android-preview-validation-release/3c91bf54de15edc815280dd4571c6ce4af0e54bb/mail-3c91bf54d-universal-foss-delivery-unsigned.apk) |
-| Isolated `.nativeqa` app | 57,291,506 | `eed9f6b268b84a29e674f91b3d6e8e3af920435a8baec3e53fcc26e90fbbc4ca` | [APK](../../../custody/port-nativeqa-build/3c91bf54de15edc815280dd4571c6ce4af0e54bb/app-foss-debug.apk) |
-| Isolated `.nativeqa.test` instrumentation | 1,432,111 | `c653f3d9246285e64d3243b63396da70abee8249f9393c421e598c613cbb9870` | [APK](../../../custody/port-nativeqa-build/3c91bf54de15edc815280dd4571c6ce4af0e54bb/app-foss-debug-androidTest.apk) |
+<a id="cloud-apks-december-5"></a>
 
-The separate debug-signed QA pair passed package isolation and build checks against the same source. Its compiled reader and server-form selectors await physical execution. [Selectors](../../tools/qa/README.md) · `port-nativeqa-build/3c91bf54de15edc815280dd4571c6ce4af0e54bb/verified.json`
+### Cloud APKs
 
-CM received the unsigned ARM64 APK through native upload to Termux, and independent readback matched its byte count and SHA-256. Signing submission, a verified in-place update, physical QA admission and execution, and reader timing remain open. The latest verified personal CM installation is [15fd461f](#installed-checkpoint-15fd461f). `android-preview-validation-release/3c91bf54de15edc815280dd4571c6ce4af0e54bb/cm-arm64-stage.json`
+| Mail source | Cloud APK | Bytes | SHA-256 | Private custody file |
+| --- | --- | ---: | --- | --- |
+| `bde7d643` | Unsigned delivery ARM64 | 9,118,366 | `fb21d941dde5e7b4497810c39c9a8fa04fd17892c443e798c0004c93ff948f74` | [APK](../../../custody/android-storage-detail-release/bde7d64304bcaff545b5f6ec4b3e87c2423ec825/mail-bde7d6430-arm64-v8a-foss-delivery-unsigned.apk) |
+| `bde7d643` | Unsigned delivery universal | 16,282,228 | `0cf8e72224f369f0e3c51613f7d1d29cb61517890684785d3c0f257654e5b53f` | [APK](../../../custody/android-storage-detail-release/bde7d64304bcaff545b5f6ec4b3e87c2423ec825/mail-bde7d6430-universal-foss-delivery-unsigned.apk) |
+| `3c91bf54` | Unsigned delivery ARM64 | 9,116,318 | `4da7e36af4ac52d5b5e79fac49aef1d43149ec3a0d6601c21606d09abb258b65` | [APK](../../../custody/android-preview-validation-release/3c91bf54de15edc815280dd4571c6ce4af0e54bb/mail-3c91bf54d-arm64-v8a-foss-delivery-unsigned.apk) |
+| `3c91bf54` | Unsigned delivery universal | 16,279,732 | `fdaccc09ffeb76e9a155ebfe9cbfac5d7c94a54d7a142acfa8348030488dfc33` | [APK](../../../custody/android-preview-validation-release/3c91bf54de15edc815280dd4571c6ce4af0e54bb/mail-3c91bf54d-universal-foss-delivery-unsigned.apk) |
+| `3c91bf54` | Isolated `.nativeqa` app | 57,291,506 | `eed9f6b268b84a29e674f91b3d6e8e3af920435a8baec3e53fcc26e90fbbc4ca` | [APK](../../../custody/port-nativeqa-build/3c91bf54de15edc815280dd4571c6ce4af0e54bb/app-foss-debug.apk) |
+| `3c91bf54` | Isolated `.nativeqa.test` instrumentation | 1,432,111 | `c653f3d9246285e64d3243b63396da70abee8249f9393c421e598c613cbb9870` | [APK](../../../custody/port-nativeqa-build/3c91bf54de15edc815280dd4571c6ce4af0e54bb/app-foss-debug-androidTest.apk) |
+
+The separate debug-signed `3c91bf54` QA pair passed package isolation and build checks. Its compiled reader and server-form selectors await physical execution. [Selectors](../../tools/qa/README.md) · `port-nativeqa-build/3c91bf54de15edc815280dd4571c6ce4af0e54bb/verified.json`
+
+CM received the `3c91bf54` unsigned ARM64 APK through native upload to Termux, and independent readback matched its byte count and SHA-256. Signing submission, a verified in-place update, physical QA admission and execution, and reader timing remain open. The latest verified personal CM installation is [15fd461f](#installed-checkpoint-15fd461f). `android-preview-validation-release/3c91bf54de15edc815280dd4571c6ce4af0e54bb/cm-arm64-stage.json`
 
 <a id="portable-mail-cutover-7272c911"></a>
 
