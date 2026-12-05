@@ -36,6 +36,7 @@ pub(super) struct Controls {
     refresh: Widget,
     dialog: Cell<Widget>,
     busy: Cell<bool>,
+    pending_disable: Cell<u32>,
     initiating_focus: Cell<Widget>,
     alive: Arc<AtomicBool>,
 }
@@ -60,6 +61,7 @@ impl Controls {
             refresh: action(bar, c"view-refresh-symbolic", c"Refresh mail"),
             dialog: Cell::new(ptr::null_mut()),
             busy: Cell::new(false),
+            pending_disable: Cell::new(0),
             initiating_focus: Cell::new(ptr::null_mut()),
             alive: Arc::new(AtomicBool::new(true)),
         }
@@ -72,6 +74,7 @@ impl Controls {
 
     pub(super) unsafe fn close(&self) {
         self.alive.store(false, Ordering::Release);
+        self.cancel_pending_disable();
         let dialog = self.dialog.replace(ptr::null_mut());
         if !dialog.is_null() {
             gtk_native_dialog_destroy(dialog);
@@ -79,22 +82,52 @@ impl Controls {
         }
     }
 
-    unsafe fn busy(&self, value: bool) {
-        self.busy.set(value);
-        if value {
-            let focus = gtk_window_get_focus(self.root);
-            self.initiating_focus.set(if focus == self.choose || focus == self.refresh { focus } else { ptr::null_mut() });
-        }
+    unsafe fn sensitive(&self, enabled: bool) {
         for b in [self.choose, self.refresh] {
-            gtk_widget_set_sensitive(b, i32::from(!value));
-        }
-        if !value {
-            let origin = self.initiating_focus.replace(ptr::null_mut());
-            if !origin.is_null() && gtk_window_get_focus(self.root).is_null() {
-                gtk_widget_grab_focus(origin);
-            }
+            gtk_widget_set_sensitive(b, i32::from(enabled));
         }
     }
+
+    unsafe fn cancel_pending_disable(&self) {
+        let id = self.pending_disable.replace(0);
+        if id != 0 {
+            super::g_source_remove(id);
+        }
+    }
+
+    unsafe fn begin(&self, from_refresh_button: bool) {
+        self.busy.set(true);
+        let focus = gtk_window_get_focus(self.root);
+        self.initiating_focus.set(if focus == self.choose || focus == self.refresh { focus } else { ptr::null_mut() });
+        if from_refresh_button {
+            // Let GtkButton finish release and queued pointer crossings before disabling it.
+            // GTK handles input at priority 0 and redraw at 120. Admission is already closed.
+            const HIGH_IDLE: i32 = 100;
+            self.pending_disable.set(super::g_idle_add_full(
+                HIGH_IDLE, disable_actions, ptr::from_ref(self).cast_mut().cast(), None,
+            ));
+        } else {
+            self.sensitive(false);
+        }
+    }
+
+    unsafe fn finish(&self) {
+        self.cancel_pending_disable();
+        self.busy.set(false);
+        self.sensitive(true);
+        let origin = self.initiating_focus.replace(ptr::null_mut());
+        if !origin.is_null() && gtk_window_get_focus(self.root).is_null() {
+            gtk_widget_grab_focus(origin);
+        }
+    }
+}
+
+unsafe extern "C" fn disable_actions(data: *mut c_void) -> i32 {
+    let controls = &*data.cast::<Controls>();
+    // Controls lives in the boxed window; close cancels this source before that box drops.
+    controls.pending_disable.set(0);
+    controls.sensitive(false);
+    0
 }
 
 impl Drop for Controls {
@@ -181,7 +214,7 @@ unsafe extern "C" fn complete(data: *mut c_void) -> i32 {
         let s = &*(done.window as *const Window);
         // Capture before reload: keyboard focus and the open message need not coincide.
         let focus = super::refresh_focus::RowFocus::capture(s, s.account.root);
-        s.account.busy(false);
+        s.account.finish();
         match &done.result {
             Ok(outcome) => {
                 let more = matches!(outcome, sync::Outcome::MoreAvailable { .. });
@@ -220,7 +253,7 @@ unsafe fn start(s: &Window, source: Option<PathBuf>) {
     let db = s.app.borrow().profile.clone();
     let alive = s.account.alive.clone();
     let window = s as *const Window as usize;
-    s.account.busy(true);
+    s.account.begin(source.is_none());
     status(s, "Refreshing mail…");
     if let Err(e) = std::thread::Builder::new()
         .name("mail-refresh".into())
@@ -234,7 +267,7 @@ unsafe fn start(s: &Window, source: Option<PathBuf>) {
             super::g_idle_add_full(0, complete, Box::into_raw(done).cast(), Some(release));
         })
     {
-        s.account.busy(false);
+        s.account.finish();
         status(s, &format!("Could not start mail refresh: {e}"));
     }
 }
