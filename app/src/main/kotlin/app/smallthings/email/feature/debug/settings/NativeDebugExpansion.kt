@@ -8,10 +8,10 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
-import kotlinx.coroutines.CoroutineScope
-import smallthingz.ui.components.NativeExpansionContent
-import smallthingz.ui.components.NativeExpansionView
-import smallthingz.ui.components.NativeInputGate
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
+import kotlin.math.roundToInt
 
 /**
  * The native expansion owns only presentation. The screen retains editors and controls
@@ -20,43 +20,80 @@ import smallthingz.ui.components.NativeInputGate
 internal class NativeDebugExpansion(
     context: Context,
     initiallyVisible: Boolean,
-    parentScope: CoroutineScope,
     private val retainedContent: View,
     private val inputAllowed: () -> Boolean,
-) : FrameLayout(context), NativeInputGate, AutoCloseable {
+) : FrameLayout(context), AutoCloseable {
     private var closed = false
     private val contentAccessibility = retainedContent.importantForAccessibility
     var targetVisible: Boolean = initiallyVisible
         private set
 
-    override val acceptsNativeInput: Boolean
+    val acceptsNativeInput: Boolean
         get() = !closed && targetVisible && isAttachedToWindow && isShown && inputAllowed()
 
-    private val expansion = NativeExpansionView(
-        context, initiallyVisible, parentScope,
-        factory = {
-            object : NativeExpansionContent {
-                override val view = retainedContent
-                // NativeExpansionView detaches this child after exit. Its draft/identity stays here.
-                override fun close() = Unit
-            }
-        },
-    )
+    private var started = false
+    private var progress = if (initiallyVisible) 1f else 0f
+    private var animation: ValueAnimator? = null
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        addView(expansion, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        settle()
         publishAccessibility()
     }
 
+    fun setStarted(value: Boolean) {
+        if (started == value) return
+        started = value
+        if (!value) settle()
+    }
+
     fun bindVisible(visible: Boolean) {
-        if (closed) return
-        val revoke = targetVisible && !visible
+        if (closed || targetVisible == visible) return
         targetVisible = visible
-        // Revoke semantics and in-flight input before starting the outgoing presentation.
         publishAccessibility()
-        if (revoke) cancelInputAndFocus()
-        expansion.visible(visible)
+        if (!visible) cancelInputAndFocus()
+        stopAnimation()
+        if (!started || !isAttachedToWindow || !ValueAnimator.areAnimatorsEnabled()) {
+            settle()
+            return
+        }
+        if (visible && retainedContent.parent == null) addView(retainedContent, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        visibility = VISIBLE
+        val end = if (visible) 1f else 0f
+        animation = ValueAnimator.ofFloat(progress, end).also { animator ->
+            animator.duration = (200 * kotlin.math.abs(end - progress)).toLong()
+            animator.addUpdateListener {
+                progress = it.animatedValue as Float
+                requestLayout()
+            }
+            animator.addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) = settle()
+            })
+            animator.start()
+        }
+    }
+
+    private fun stopAnimation() {
+        animation?.let {
+            it.removeAllListeners()
+            it.removeAllUpdateListeners()
+            it.cancel()
+        }
+        animation = null
+    }
+
+    private fun settle() {
+        stopAnimation()
+        progress = if (targetVisible) 1f else 0f
+        if (targetVisible && retainedContent.parent == null) addView(retainedContent, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        if (!targetVisible && retainedContent.parent === this) removeView(retainedContent)
+        visibility = if (targetVisible) VISIBLE else GONE
+        requestLayout()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        setMeasuredDimension(measuredWidth, (measuredHeight * progress).roundToInt())
     }
 
     private fun publishAccessibility() {
@@ -96,6 +133,6 @@ internal class NativeDebugExpansion(
         targetVisible = false
         publishAccessibility()
         cancelInputAndFocus()
-        expansion.close()
+        settle()
     }
 }

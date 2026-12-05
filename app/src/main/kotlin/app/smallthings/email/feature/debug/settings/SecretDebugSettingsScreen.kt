@@ -2,8 +2,20 @@ package app.smallthings.email.feature.debug.settings
 
 import app.smallthings.email.core.ui.nativeui.MailParagraph
 import app.smallthings.email.core.ui.nativeui.MailParagraphRole
-import app.smallthings.email.core.ui.nativeui.mailParagraphColors
 import app.smallthings.email.android.R
+import android.widget.EditText
+import app.smallthings.email.compat.core.android.common.activity.findActivity
+import app.smallthings.email.core.ui.dialog.NativeSheetEdge
+import app.smallthings.email.core.ui.dialog.PortableDialogWindow
+import app.smallthings.email.core.ui.dialog.SheetDecision
+import app.smallthings.email.core.ui.setting.dialog.SettingsSegments
+import app.smallthings.email.core.ui.theme.api.nativeReaderPalette
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
+import app.smallthings.email.core.ui.theme.api.nativePageBackground
+import app.smallthings.email.core.ui.theme.api.ReverbSheetWindowOwner
+import org.smallthingz.ui.MailFormEditor
+import org.smallthingz.ui.MailFormGroup
+import org.smallthingz.ui.SettingsActionRow
 
 import android.content.Context
 import android.content.ContextWrapper
@@ -14,7 +26,6 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import android.widget.Space
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import androidx.activity.OnBackPressedCallback
@@ -32,12 +43,7 @@ import app.smallthings.email.core.featureflag.FeatureFlagKey
 import app.smallthings.email.core.ui.navigation.NativeRouteScope
 import app.smallthings.email.core.ui.theme.api.NativeToolbarBackAction
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
-import app.smallthings.email.core.ui.theme.api.ReverbSegmentedTouchTarget
-import app.smallthings.email.core.ui.theme.api.ReverbStartTopBarLayout
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
 import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
-import app.smallthings.email.core.ui.theme.api.nativeColorScheme
 import app.smallthings.email.feature.debug.settings.featureflag.DebugFeatureFlagSectionContract
 import app.smallthings.email.feature.debug.settings.featureflag.DebugFeatureFlagSectionViewModel
 import app.smallthings.email.feature.debug.settings.navigation.SecretDebugSettingsRoute
@@ -49,21 +55,9 @@ import app.smallthings.email.feature.notification.api.content.MailNotification
 import kotlin.reflect.KClass
 import app.smallthings.email.core.ui.theme.api.ReverbChoiceContent
 import org.koin.core.context.GlobalContext
-import smallthingz.ui.components.NativeFloatingDialog
-import smallthingz.ui.components.NativeFloatingDialogContent
-import smallthingz.ui.components.NativeFloatingPanelSurface
-import smallthingz.ui.components.NativeChoice
-import smallthingz.ui.components.NativeLabeledTextField
-import smallthingz.ui.components.NativeToolbarBackground
 import org.smallthingz.ui.MaterialActionButton
 import org.smallthingz.ui.SettingsSwitchMark
-import smallthingz.ui.components.NativeModalWindowRuntime
-import smallthingz.ui.components.NativeSettingsRow
-import smallthingz.ui.components.NativeTextRole
 import org.smallthingz.ui.SettingsToggleRow
-import smallthingz.ui.components.NativeText
-import smallthingz.ui.components.NativeTextStyle
-import smallthingz.ui.text.view.ParagraphView
 import app.smallthings.email.feature.debug.settings.featureflag.DebugFeatureFlagSectionContract.Event as FlagEvent
 import app.smallthings.email.feature.debug.settings.notification.DebugNotificationSectionContract.Event as NotificationEvent
 
@@ -81,25 +75,22 @@ private class NativeDebugSettingsScreen(
     private val onFinish: (SecretDebugSettingsRoute.Tab) -> Unit,
 ) {
     private val context = scope.context
-    private val ui = context.reverbUiEnvironment()
-    private val palette = ui.colors.settingsControls
-    private val expansionRuntime = NativeModalWindowRuntime(context)
+    private val palette = context.nativeSemanticPalette()
     private var expansionsClosed = false
     private val buttons = mutableListOf<MaterialActionButton>()
     private val flagViewModel = scope.debugViewModel<DebugFeatureFlagSectionViewModel>()
     private val notificationViewModel = scope.debugViewModel<DebugNotificationSectionViewModel>()
-    private var dialog: NativeFloatingDialog? = null
+    private var dialog: PortableDialogWindow? = null
     private var bindingFields = false
     private var selectedTab = scope.savedStateRegistryOwner.savedStateRegistry
         .consumeRestoredStateForKey(SAVED_STATE)?.getString("tab")
         ?.let { name -> SecretDebugSettingsRoute.Tab.entries.find { it.name == name } } ?: starterTab
     val view = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        background = ui.appearance.backdrops.pageBackground(ui.colors)
+        background = context.nativePageBackground()
         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
     }
-    private val tabs = ui.appearance.settingsSelectors.createSegmentedControl(context, palette, ui.textDensity.density)
-    private val tabTarget = ReverbSegmentedTouchTarget(context, tabs)
+    private val tabs = SettingsSegments(context)
     private val panels = FrameLayout(context)
     private val flagRows = column()
     private val notifications = column()
@@ -154,7 +145,7 @@ private class NativeDebugSettingsScreen(
     private val preview = textField(R.string.debug_settings_notifications_single_mail_preview) {
         notificationViewModel.event(NotificationEvent.OnPreviewChange(it))
     }
-    private val status = NativeText(context, palette, NativeTextStyle(14f, 20f))
+    private val status = MailParagraph(context, MailParagraphRole.BODY_MEDIUM, palette.onSurface)
     private val clearLog = button(R.string.debug_settings_notifications_clear_status_log, false) {
         if (acceptsStatusLogInput()) notificationViewModel.event(NotificationEvent.ClearStatusLog)
     }
@@ -163,18 +154,16 @@ private class NativeDebugSettingsScreen(
     private val singleMailExpansion = NativeDebugExpansion(
         context,
         notificationViewModel.state.value.selectedSystemNotificationType == MailNotification.NewMailSingleMail::class,
-        expansionRuntime.scope,
         singleMailFields,
     ) { acceptsTabInput(SecretDebugSettingsRoute.Tab.Notification) }
     private val statusExpansion = NativeDebugExpansion(
         context,
         notificationViewModel.state.value.notificationStatusLog.isNotEmpty(),
-        expansionRuntime.scope,
         statusContent,
     ) { acceptsTabInput(SecretDebugSettingsRoute.Tab.Notification) }
     private val expansionAttachment = object : View.OnAttachStateChangeListener {
         override fun onViewAttachedToWindow(view: View) = syncExpansionRuntime()
-        override fun onViewDetachedFromWindow(view: View) = expansionRuntime.setStarted(false)
+        override fun onViewDetachedFromWindow(view: View) = setExpansionsStarted(false)
     }
 
     init {
@@ -199,9 +188,11 @@ private class NativeDebugSettingsScreen(
         )
         scope.lifecycleOwner.lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) = syncExpansionRuntime()
+            override fun onResume(owner: LifecycleOwner) { dialog?.setOwnerResumed(true) }
+            override fun onPause(owner: LifecycleOwner) { dialog?.setOwnerResumed(false) }
             override fun onStop(owner: LifecycleOwner) {
                 dropdowns.dismiss()
-                expansionRuntime.setStarted(false)
+                setExpansionsStarted(false)
             }
             override fun onDestroy(owner: LifecycleOwner) {
                 expansionsClosed = true
@@ -210,13 +201,12 @@ private class NativeDebugSettingsScreen(
                 systemSelector.close()
                 inAppSelector.close()
                 dropdowns.close()
-                tabTarget.close()
+                tabs.close()
                 singleMailExpansion.close()
                 statusExpansion.close()
                 retainedFlags.values.forEach { it.close() }
                 retainedFlags.clear()
-                expansionRuntime.close()
-                dialog?.dismiss()
+                dialog?.let { it.close(); it.dialog.dismiss() }
                 dialog = null
                 buttons.forEach { it.close() }
                 scope.savedStateRegistryOwner.savedStateRegistry.unregisterSavedStateProvider(SAVED_STATE)
@@ -238,31 +228,25 @@ private class NativeDebugSettingsScreen(
     }
 
     private fun createToolbar() {
-        val recipe = ui.appearance.toolbars
         val back = NativeToolbarBackAction(context)
-        back.bind(onBack = { requestBack(smallthingz.ui.components.NativeDialogEdge.fromTrigger(back)) })
-        val title = ParagraphView(context, ui.appearance.typography[recipe.centeredTitleRole], ui.textDensity,
-            ui.fontResolver, recipe.contentColor(ui.colors)).apply {
-            setText(context.getString(R.string.debug_settings_screen_title))
+        back.bind(onBack = { requestBack(NativeSheetEdge.fromTrigger(back)) })
+        val title = MailParagraph(context, MailParagraphRole.TITLE_LARGE, palette.onSurface).apply {
+            setPlainText(context.getString(R.string.debug_settings_screen_title))
             isAccessibilityHeading = true
         }
-        val bar = ReverbStartTopBarLayout(context, ui.textDensity.density, back, title, Space(context), recipe)
-        NativeToolbarBackground(bar, recipe, recipe.backgroundColor(ui.colors))
+        val bar = LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(64)
+            setPaddingRelative(dp(4), 0, dp(16), 0)
+            addView(back, LinearLayout.LayoutParams(dp(48), dp(48)))
+            addView(title, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
+        }
         view.addView(bar, LinearLayout.LayoutParams(-1, -2))
     }
 
     private fun createTabs() {
-        tabs.onSelectionRequest = { id ->
-            val tab = SecretDebugSettingsRoute.Tab.entries.firstOrNull { it.name == id }
-            if (tab != null) {
-                if (tab != selectedTab) dropdowns.dismiss()
-                selectedTab = tab
-                bindTab()
-            }
-            tab != null
-        }
-        val side = (ui.appearance.settingsSelectors.retentionSection.sideInsetDp * ui.textDensity.density).toInt()
-        view.addView(tabTarget, LinearLayout.LayoutParams(-1, -2).apply {
+        val side = dp(16)
+        view.addView(tabs, LinearLayout.LayoutParams(-1, -2).apply {
             marginStart = side
             marginEnd = side
         })
@@ -273,8 +257,13 @@ private class NativeDebugSettingsScreen(
     private fun bindTab() {
         flagScroll.visibility = if (selectedTab == SecretDebugSettingsRoute.Tab.FeatureFlag) View.VISIBLE else View.GONE
         notificationScroll.visibility = if (selectedTab == SecretDebugSettingsRoute.Tab.Notification) View.VISIBLE else View.GONE
-        tabs.bind(SecretDebugSettingsRoute.Tab.entries.map { NativeChoice(it.name, context.getString(it.titleRes)) },
-            selectedTab.name, palette, ui.textDensity.density)
+        tabs.bind(SecretDebugSettingsRoute.Tab.entries.map { it.name to context.getString(it.titleRes) },
+            selectedTab.name, true) { id ->
+            val next = SecretDebugSettingsRoute.Tab.valueOf(id)
+            if (next != selectedTab) dropdowns.dismiss()
+            selectedTab = next
+            bindTab()
+        }
     }
 
     private fun bindFlags(state: DebugFeatureFlagSectionContract.State) {
@@ -308,10 +297,10 @@ private class NativeDebugSettingsScreen(
         initialState: DebugFeatureFlagSectionContract.State,
     ) : AutoCloseable {
         private var retired = false
-        private val title = NativeText(context, palette, NativeTextStyle(16f, 24f))
-        private val detail = NativeText(context, palette, NativeTextStyle(12f, 16f), NativeTextRole.MUTED)
+        private val title = MailParagraph(context, MailParagraphRole.BODY_LARGE, palette.onSurface)
+        private val detail = MailParagraph(context, MailParagraphRole.BODY_SMALL, palette.onSurfaceVariant)
         private val row = SettingsToggleRow(
-            context, title, detail, SettingsSwitchMark(context, darkTheme = ui.darkTheme),
+            context, title, detail, SettingsSwitchMark(context, darkTheme = context.nativeThemeIsDark()),
             onChanged = {
                 if (!retired && acceptsTabInput(SecretDebugSettingsRoute.Tab.FeatureFlag) &&
                     key in flagViewModel.state.value.defaults
@@ -320,13 +309,12 @@ private class NativeDebugSettingsScreen(
                 }
             },
         )
-        private val explanation = NativeText(context, palette, NativeTextStyle(12f, 16f)).apply {
+        private val explanation = MailParagraph(context, MailParagraphRole.BODY_SMALL, palette.onSurface).apply {
             setPaddingRelative(dp(16), 0, dp(16), dp(8))
         }
         private val reveal = NativeDebugExpansion(
             context,
             (initialState.pendingOverrides[key] ?: initialState.overrides[key])?.let { it != default } == true,
-            expansionRuntime.scope,
             explanation,
         ) { acceptsTabInput(SecretDebugSettingsRoute.Tab.FeatureFlag) }
         val container = column().apply {
@@ -335,14 +323,17 @@ private class NativeDebugSettingsScreen(
             addView(View(context).apply { setBackgroundColor(palette.outline) }, LinearLayout.LayoutParams(-1, dp(1)))
         }
 
+        fun setStarted(started: Boolean) = reveal.setStarted(started)
+
         fun bind(state: DebugFeatureFlagSectionContract.State, default: Boolean) {
+            setStarted(view.isAttachedToWindow && scope.lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
             if (retired) return
             val checked = state.pendingOverrides[key] ?: state.overrides[key] ?: default
             val changed = key in state.pendingOverrides
             val overridden = (state.pendingOverrides[key] ?: state.overrides[key])?.let { it != default } == true
-            val colors = context.nativeColorScheme()
-            title.applyPalette(colors.settingsControls)
-            detail.applyPalette(colors.settingsControls)
+            val colors = context.nativeSemanticPalette()
+            title.animateTextColor(colors.onSurface)
+            detail.animateTextColor(colors.onSurfaceVariant)
             title.text = (if (changed) context.getString(R.string.debug_settings_feature_flag_modified_indicator) else "") + key.key
             detail.text = key.description
             detail.visibility = if (key.description.isNullOrEmpty()) View.GONE else View.VISIBLE
@@ -364,7 +355,10 @@ private class NativeDebugSettingsScreen(
         notifications.addView(accountSelector)
         notifications.addView(systemSelector)
         notifications.addView(systemTrigger)
-        singleMailFields.addView(ui.appearance.joinedFields.createGroup(context, ui.colors, sender, subject, summary, preview).view)
+        singleMailFields.addView(MailFormGroup(context).apply {
+            bindPalette(context.nativeReaderPalette(), context.nativeThemeIsDark())
+            listOf(sender, subject, summary, preview).forEach { addView(it.field) }
+        })
         notifications.addView(singleMailExpansion)
         notifications.addView(inAppSelector)
         notifications.addView(inAppTrigger)
@@ -389,7 +383,7 @@ private class NativeDebugSettingsScreen(
             state.selectedAccount != null && state.selectedInAppNotificationType != null, context.nativeThemeIsDark())
         val singleMailVisible = state.selectedSystemNotificationType == MailNotification.NewMailSingleMail::class
         singleMailExpansion.bindVisible(singleMailVisible)
-        listOf(sender, subject, summary, preview).forEach { it.isEnabled = singleMailVisible }
+        listOf(sender, subject, summary, preview).forEach { it.field.setEditorEnabled(singleMailVisible) }
         bindingFields = true
         listOf(sender to state.singleNotificationData.sender, subject to state.singleNotificationData.subject,
             summary to state.singleNotificationData.summary, preview to state.singleNotificationData.preview).forEach { (field, value) ->
@@ -418,13 +412,19 @@ private class NativeDebugSettingsScreen(
             notificationViewModel.state.value.notificationStatusLog.isNotEmpty() && statusExpansion.acceptsNativeInput
 
     private fun syncExpansionRuntime() {
-        expansionRuntime.setStarted(
+        setExpansionsStarted(
             !expansionsClosed && view.isAttachedToWindow &&
                 scope.lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
         )
     }
 
-    private fun requestBack(entryEdge: smallthingz.ui.components.NativeDialogEdge? = null) {
+    private fun setExpansionsStarted(started: Boolean) {
+        singleMailExpansion.setStarted(started)
+        statusExpansion.setStarted(started)
+        retainedFlags.values.forEach { it.setStarted(started) }
+    }
+
+    private fun requestBack(entryEdge: NativeSheetEdge? = null) {
         if (dropdowns.isExpanded) {
             dropdowns.dismiss()
             return
@@ -433,29 +433,31 @@ private class NativeDebugSettingsScreen(
             onNavigateBack()
             return
         }
-        showDialog(context.getString(R.string.debug_settings_feature_flag_unsaved_changes), entryEdge) { content, dismiss ->
-            val message = context.getString(R.string.debug_settings_feature_flag_unsaved_changes_content_text)
-            content.addView(MailParagraph(
-                content.context, MailParagraphRole.BODY_MEDIUM, content.context.mailParagraphColors().onSurfaceVariant,
-            ).apply {
-                setText(message)
-                contentDescription = message
-            })
-            val leave = button(R.string.debug_settings_feature_flag_unsaved_changes_leave_button, false) {
-                dismiss(); onNavigateBack()
-            }
-            val stay = button(R.string.debug_settings_feature_flag_unsaved_changes_stay_button, true) { dismiss() }
-            content.addView(ReverbSheetActionRow(content.context, listOf(leave, stay)), LinearLayout.LayoutParams(-1, -2).apply {
-                topMargin = dp(ui.appearance.modals.sheet.actionsGapDp)
-            })
+        if (dialog != null) return
+        val activity = context.findActivity() ?: return
+        val window = PortableDialogWindow(context, activity.window,
+            context.getString(R.string.debug_settings_feature_flag_unsaved_changes),
+            context.getString(R.string.debug_settings_feature_flag_unsaved_changes_content_text),
+            context.getString(R.string.debug_settings_feature_flag_unsaved_changes_leave_button),
+            context.getString(R.string.debug_settings_feature_flag_unsaved_changes_stay_button),
+            androidx.appcompat.R.attr.isLightTheme, edge = entryEdge ?: NativeSheetEdge.BOTTOM,
+            dismissBeforeDecision = true, takeover = (activity as? ReverbSheetWindowOwner)?.sheetWindowListener,
+        ) { decision -> if (decision == SheetDecision.SECONDARY) onNavigateBack() }
+        dialog = window
+        window.dialog.setOnDismissListener {
+            window.close()
+            if (dialog === window) dialog = null
         }
+        window.setOwnerResumed(scope.lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+        if (entryEdge == null) window.dialog.window?.setGravity(Gravity.CENTER)
+        window.dialog.show()
     }
 
     private inner class DebugChoice<T : Any>(titleRes: Int, onSelected: (T) -> Unit) :
         FrameLayout(this@NativeDebugSettingsScreen.context), AutoCloseable {
         private val label = context.getString(titleRes)
         private val loading = context.getString(R.string.debug_settings_notifications_loading)
-        private val readOnly = NativeSettingsRow(context, palette)
+        private val readOnly = SettingsActionRow(context, androidx.appcompat.R.attr.isLightTheme)
         private val field = dropdowns.field(context, ReverbChoiceContent<T?>(label, null, emptyList()) { loading }) { value ->
             if (value != null) onSelected(value)
         }
@@ -470,52 +472,11 @@ private class NativeDebugSettingsScreen(
             field.bind(content)
             val fixed = options.none { it != selected }
             readOnly.visibility = if (fixed) View.VISIBLE else View.GONE
-            readOnly.bind(title = label, detail = content.optionLabel(selected))
+            readOnly.bind(label, content.optionLabel(selected), null)
+            field.view.visibility = if (fixed) View.GONE else View.VISIBLE
         }
 
         override fun close() = field.close()
-    }
-
-    private fun showDialog(title: String, entryEdge: smallthingz.ui.components.NativeDialogEdge?,
-        build: (LinearLayout, () -> Unit) -> Unit,
-    ) {
-        if (dialog != null) return
-        lateinit var window: NativeFloatingDialog
-        window = NativeFloatingDialog(view, context.resources.displayMetrics.density, onDismiss = {
-            window.dismiss()
-            dialog = null
-        }, statusBarProtection = null, shadowDp = ui.appearance.floatingWindowRecipe.shadowDp,
-            entryEdge = entryEdge) { dialogContext, _, dismiss ->
-            val recipe = ui.appearance.floatingWindowRecipe
-            val content = LinearLayout(dialogContext).apply { orientation = LinearLayout.VERTICAL }
-            content.addView(ParagraphView(dialogContext, ui.appearance.typography[recipe.headlineRole],
-                ui.textDensity, ui.fontResolver, ui.colors.onSurface).apply {
-                setText(title)
-                isAccessibilityHeading = true
-                contentDescription = title
-            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(recipe.headingGapDp) })
-            val firstDialogButton = buttons.size
-            build(content) { dismiss(); dialog = null }
-            val ownedButtons = buttons.drop(firstDialogButton)
-            val viewport = ScrollView(dialogContext).apply {
-                setPadding(dp(recipe.horizontalPaddingDp.toFloat()), dp(recipe.topPaddingDp.toFloat()),
-                    dp(recipe.horizontalPaddingDp.toFloat()), dp(recipe.bottomPaddingDp.toFloat()))
-                addView(content)
-            }
-            val panel = object : NativeFloatingPanelSurface(dialogContext, ui.textDensity.density, recipe, ui.colors) {
-                init { setPanelViewport(viewport) }
-            }
-            NativeFloatingDialogContent(
-                panel,
-                bindWindowAccessibility = { it.contentDescription = title },
-                dispose = {
-                    ownedButtons.forEach { it.close(); buttons.remove(it) }
-                },
-            )
-        }
-        dialog = window
-        window.show()
-        if (entryEdge == null) window.window?.setGravity(Gravity.CENTER)
     }
 
     private fun button(text: Int, filled: Boolean, onClick: () -> Unit): MaterialActionButton =
@@ -528,15 +489,20 @@ private class NativeDebugSettingsScreen(
             buttons.add(this)
         }
 
-    private fun heading(title: Int) = NativeText(context, palette, NativeTextStyle(16f, 24f, weight = 500)).apply {
+    private fun heading(title: Int) = MailParagraph(context, MailParagraphRole.TITLE_SMALL, palette.onSurface).apply {
         text = context.getString(title)
         setPadding(0, dp(24), 0, dp(12))
     }
 
-    private fun textField(label: Int, changed: (String) -> Unit): NativeLabeledTextField =
-        ui.appearance.joinedFields.createField(context, ui.colors, context.getString(label)).apply {
-            editor.hint = context.getString(label)
-            editor.addTextChangedListener(object : TextWatcher {
+    private class DebugEditor(val editor: EditText, val field: MailFormEditor)
+
+    private fun textField(label: Int, changed: (String) -> Unit): DebugEditor {
+        val title = context.getString(label)
+        val editor = EditText(context).apply {
+            id = View.generateViewId()
+            hint = title
+            setSingleLine(true)
+            addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                     if (!bindingFields && acceptsSingleMailInput()) changed(s?.toString().orEmpty())
@@ -544,10 +510,13 @@ private class NativeDebugSettingsScreen(
                 override fun afterTextChanged(s: Editable?) = Unit
             })
         }
+        val field = MailFormEditor(context, title, editor, R.style.TextAppearance_Email_BodySmall,
+            R.style.TextAppearance_Email_BodyLarge).apply { bindPalette(context.nativeReaderPalette(), palette.error) }
+        return DebugEditor(editor, field)
+    }
 
     private fun column() = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
-    private fun dp(value: Float) = (value * context.resources.displayMetrics.density + 0.5f).toInt()
 
     companion object {
         private const val SAVED_STATE = "native_debug_settings"
