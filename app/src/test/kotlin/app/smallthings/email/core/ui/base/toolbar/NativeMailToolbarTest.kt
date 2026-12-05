@@ -26,7 +26,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.MenuProvider
 import androidx.core.view.ViewCompat
 import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.base.toolbar.MailToolbarBackdrop
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailMenu
@@ -61,7 +61,6 @@ import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.feature.mail.folder.api.Folder
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayFolder
-import smallthingz.ui.components.NativeDecorativeIconView
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.navigation.drawer.dropdown.DropDownDrawer
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayAccount
@@ -143,7 +142,7 @@ class NativeMailToolbarTest {
 
     private fun exerciseHomeChooser(semantics: Boolean) {
         assertEquals(2f, activity.resources.configuration.fontScale, 0f)
-        assertEquals(semantics, activity.reverbUiEnvironment().darkTheme)
+        assertEquals(semantics, activity.nativeThemeIsDark())
         val unified = UnifiedDisplayAccount(0, 0, false)
         val first = MailDisplayAccount(AccountIdFactory.create(), "Work", "one@example.invalid", 0,
             hasAutoExpandFolder = false, unreadMessageCount = 0, starredMessageCount = 0, hasError = false)

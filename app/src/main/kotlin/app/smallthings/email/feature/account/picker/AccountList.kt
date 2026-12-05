@@ -7,7 +7,9 @@ import android.view.ViewGroup
 import android.widget.AdapterView
 import android.widget.AdapterView.OnItemClickListener
 import android.widget.ArrayAdapter
-import app.smallthings.email.core.ui.theme.api.nativeColorScheme
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
+import org.smallthingz.ui.NativeSurfaceMaterial
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -107,7 +109,9 @@ abstract class AccountList : BaseListActivity(), OnItemClickListener {
         0,
         accounts,
     ) {
-        private val colors = this@AccountList.nativeColorScheme()
+        private val dark = this@AccountList.nativeThemeIsDark()
+        private val fallbackColor = this@AccountList.nativeSemanticPalette(dark).onSurfaceVariant
+        private val borderColor = NativeSurfaceMaterial.color(this@AccountList, dark, NativeSurfaceMaterial.DIVIDER)
 
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
             val account = getItem(position)
@@ -125,8 +129,8 @@ abstract class AccountList : BaseListActivity(), OnItemClickListener {
                 error("Unknown account type: $account")
             }
 
-            holder.swatch.setColor(if (account is LegacyAccount) account.profile.color else colors.muted)
-            holder.swatch.setStroke(resources.displayMetrics.density.toInt().coerceAtLeast(1), colors.border)
+            holder.swatch.setColor(if (account is LegacyAccount) account.profile.color else fallbackColor)
+            holder.swatch.setStroke(resources.displayMetrics.density.toInt().coerceAtLeast(1), borderColor)
 
             return view
         }

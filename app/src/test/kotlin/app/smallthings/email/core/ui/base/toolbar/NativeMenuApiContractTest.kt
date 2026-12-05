@@ -13,7 +13,6 @@ import android.widget.LinearLayout
 import android.widget.PopupMenu
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.view.ActionMode
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailActionMode
 import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
@@ -332,10 +331,10 @@ class NativeMenuApiContractTest {
         toolbar.menu.add(Menu.NONE, 903, Menu.NONE, "More")
         toolbar.bindMenu(toolbar.menu)
         val content = toolbar.getChildAt(0) as ComposerTopBarLayout
-        val ui = activity.reverbUiEnvironment()
-        val gap = (ui.appearance.toolbars.centeredPaddingDp * ui.textDensity.density).roundToInt()
-        val inset = (ui.appearance.toolbars.centeredTitleStartDp * ui.textDensity.density).roundToInt()
-        val width = (600 * ui.textDensity.density).roundToInt()
+        val density = activity.resources.displayMetrics.density
+        val gap = (4 * density).roundToInt()
+        val inset = (12 * density).roundToInt()
+        val width = (600 * density).roundToInt()
         layout(toolbar, width)
         assertEquals(maxOf(inset, content.navigationView.right + gap), content.titleView.left)
         assertTrue(content.titleView.right <= content.actionView.left - gap)
