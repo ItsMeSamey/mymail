@@ -4,7 +4,7 @@ use std::{fs, path::Path};
 
 // Keep the literal from the originally shipped v1 schema, not the current migration code.
 fn downgrade(profile: &Path) {
-    Db::open(profile).unwrap().exec(c"BEGIN IMMEDIATE; DROP TABLE maildir_repair; DROP TABLE mail_authors;
+    Db::open(profile).unwrap().exec(c"BEGIN IMMEDIATE; DROP TABLE maildir_reply; DROP TABLE maildir_repair; DROP TABLE mail_authors;
 DROP VIEW messages; DROP INDEX maildir_messages_date;
 ALTER TABLE maildir_messages RENAME TO fixture_messages;
 CREATE TABLE maildir_messages(
@@ -39,7 +39,7 @@ fn assert_version(db: &Db, expected: i64) {
 
 fn assert_passive_v2(db: &Db) {
     assert_version(db, 2);
-    let tables = db.prepare(c"SELECT 1 FROM sqlite_master WHERE name IN ('mail_authors','maildir_repair')").unwrap();
+    let tables = db.prepare(c"SELECT 1 FROM sqlite_master WHERE name IN ('mail_authors','maildir_repair','maildir_reply')").unwrap();
     assert!(!tables.row().unwrap());
 }
 
@@ -108,6 +108,7 @@ fn owned_v1_upgrades_once_and_preserves_the_readable_body_and_ids() {
     assert_eq!(reader.read_scene(folder, id).unwrap().text, "Offline text.");
     let db = Db::open(&f.profile).unwrap();
     assert_eq!(rich_root(&db, folder, id), Some(part));
+    assert_eq!(reader.direct_reply(folder, id, false).unwrap(), None);
     assert_eq!(
         sender(&db, id),
         None,
@@ -200,8 +201,8 @@ fn migrated_v1_repairs_uncached_html_once_without_replacing_the_message() {
     assert!(reader.read_scene(folder, id).is_err());
     assert_passive_v2(&db);
 
-    assert_eq!(f.sync(), (0, 1, 0));
-    assert_version(&db, 4);
+    assert_eq!(f.sync_outcome(), crate::sync::Outcome::MoreAvailable { added: 0, updated: 1, removed: 0 });
+    assert_version(&db, 5);
     assert_eq!(reader.messages(folder).unwrap(), rows);
     assert_eq!(
         reader.read_scene(folder, id).unwrap().text.trim(),
@@ -293,5 +294,8 @@ INSERT INTO maildir_bodies(id,body) VALUES(17,CAST('Retained text.' AS BLOB))").
     assert_eq!(sender(&db, 17).as_deref(),
         Some(b"Help <decoy@example.invalid> <actual@example.invalid>".as_slice()));
     assert_eq!(sender(&db, 42).as_deref(), Some(b"Only a label".as_slice()));
+    for id in [17, 42] {
+        assert_eq!(reader.direct_reply(folder, id, false).unwrap(), None);
+    }
     assert_passive_v2(&db);
 }

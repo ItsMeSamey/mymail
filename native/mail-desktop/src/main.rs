@@ -25,6 +25,9 @@ mod tests;
 #[cfg(test)]
 mod app_state_tests;
 
+#[cfg(test)]
+mod maildir_reply_tests;
+
 pub struct App {
     pub profile: PathBuf,
     store: Option<store::Store>,

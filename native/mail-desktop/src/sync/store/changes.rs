@@ -57,9 +57,9 @@ fn finish(stmt: &Stmt<'_>) -> Result<(), String> {
     stmt.reset()
 }
 
-fn metadata(stmt: &Stmt<'_>, entry: &Entry) -> Result<Parsed, String> {
+fn metadata(stmt: &Stmt<'_>, entry: &Entry) -> Result<(Parsed, Option<String>), String> {
     let size = i64::try_from(entry.bytes).map_err(|_| "Maildir message is too large.")?;
-    let message = super::parsed(entry)?;
+    let (message, reply) = super::read::parsed_with_reply(entry)?;
     stmt.bind_int(1, i64::from(entry.flags))?;
     stmt.bind_int(2, entry.modified)?;
     stmt.bind_int(3, i64::from(entry.modified_nanos))?;
@@ -69,7 +69,16 @@ fn metadata(stmt: &Stmt<'_>, entry: &Entry) -> Result<Parsed, String> {
         Some(sender) => stmt.bind_text(6, sender)?,
         None => stmt.bind_null(6)?,
     }
-    Ok(message)
+    Ok((message, reply))
+}
+
+fn put_reply(stmt: &Stmt<'_>, id: i64, address: Option<&str>) -> Result<(), String> {
+    stmt.bind_int(1, id)?;
+    match address {
+        Some(address) => stmt.bind_text(2, address)?,
+        None => stmt.bind_null(2)?,
+    }
+    finish(stmt)
 }
 
 fn projected_body(message: Parsed) -> Option<(i64, String)> {
@@ -94,13 +103,17 @@ pub(super) fn synchronize(db: &Db, entries: &[Entry]) -> Result<Outcome, String>
         let put_body =
             db.prepare(c"INSERT OR REPLACE INTO maildir_bodies(id,body,html) VALUES(?,?,?)")?;
         let drop_body = db.prepare(c"DELETE FROM maildir_bodies WHERE id=?")?;
+        let route = db.prepare(c"INSERT INTO maildir_reply(id,address) VALUES(?,?)
+            ON CONFLICT(id) DO UPDATE SET address=excluded.address")?;
+        let drop_route = db.prepare(c"DELETE FROM maildir_reply WHERE id=?")?;
         for change in changes {
             match change {
                 Change::Add(entry) => {
-                    let message = metadata(&insert, entry)?;
+                    let (message, reply) = metadata(&insert, entry)?;
                     insert.bind_blob(7, &entry.key)?;
                     finish(&insert)?;
                     let id = author_store::last_inserted_id(db)?;
+                    put_reply(&route, id, reply.as_deref())?;
                     author_store::insert(db, id, &message.authors)?;
                     if let Some((html, body)) = projected_body(message) {
                         put_body.bind_int(1, id)?;
@@ -111,9 +124,10 @@ pub(super) fn synchronize(db: &Db, entries: &[Entry]) -> Result<Outcome, String>
                     added += 1;
                 }
                 Change::Replace(id, entry) => {
-                    let message = metadata(&replace, entry)?;
+                    let (message, reply) = metadata(&replace, entry)?;
                     replace.bind_int(7, id)?;
                     finish(&replace)?;
+                    put_reply(&route, id, reply.as_deref())?;
                     author_store::replace(db, id, &message.authors)?;
                     if let Some((html, body)) = projected_body(message) {
                         put_body.bind_int(1, id)?;
@@ -133,6 +147,8 @@ pub(super) fn synchronize(db: &Db, entries: &[Entry]) -> Result<Outcome, String>
                     updated += 1;
                 }
                 Change::Remove(id) => {
+                    drop_route.bind_int(1, id)?;
+                    finish(&drop_route)?;
                     author_store::remove(db, id)?;
                     drop_body.bind_int(1, id)?;
                     finish(&drop_body)?;

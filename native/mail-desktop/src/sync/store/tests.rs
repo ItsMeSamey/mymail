@@ -4,6 +4,8 @@ use crate::sync::{maildir, Outcome};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+#[path = "reply_repair_tests.rs"]
+mod reply_repair_tests;
 #[path = "repair_tests.rs"]
 mod repair_tests;
 #[path = "upgrade_tests.rs"]
@@ -158,7 +160,7 @@ fn desktop_reads_synced_mail_and_flag_renames_preserve_identity() {
 }
 
 #[test]
-fn flags_only_delta_never_writes_body_or_authors() {
+fn flags_only_delta_never_writes_body_authors_or_reply() {
     let f = Fixture::new();
     register(&f.profile, &f.maildir).unwrap();
     let new = f.message("one", "Subject", "Preserve this text.");
@@ -179,6 +181,12 @@ fn flags_only_delta_never_writes_body_or_authors() {
             BEGIN SELECT RAISE(ABORT,'unexpected author update'); END;
         CREATE TEMP TRIGGER author_drop BEFORE DELETE ON main.mail_authors
             BEGIN SELECT RAISE(ABORT,'unexpected author delete'); END;
+        CREATE TEMP TRIGGER reply_add BEFORE INSERT ON main.maildir_reply
+            BEGIN SELECT RAISE(ABORT,'unexpected reply insert'); END;
+        CREATE TEMP TRIGGER reply_edit BEFORE UPDATE ON main.maildir_reply
+            BEGIN SELECT RAISE(ABORT,'unexpected reply update'); END;
+        CREATE TEMP TRIGGER reply_drop BEFORE DELETE ON main.maildir_reply
+            BEGIN SELECT RAISE(ABORT,'unexpected reply delete'); END;
         BEGIN IMMEDIATE",
     )
     .unwrap();

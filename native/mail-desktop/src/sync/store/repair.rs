@@ -5,18 +5,20 @@ const ROW_LIMIT: usize = 16;
 const READ_LIMIT: usize = 4;
 const MAX_BYTES: i64 = 1 << 20;
 struct Candidate { id: i64, entry: Option<usize>, count_new: bool }
-pub(super) struct Plan { cursor: i64, ceiling: i64, rows: Vec<Candidate> }
+pub(super) struct Plan { slot: i64, cursor: i64, ceiling: i64, rows: Vec<Candidate> }
 
 /// Capture original fingerprints before the normal merge; changed and newly added
 /// files will be projected by the normal sync and must not be read a second time.
 pub(super) fn plan(db: &Db, entries: &[Entry]) -> Result<Option<Plan>, String> {
-    let q = db.prepare(c"SELECT cursor,ceiling FROM maildir_repair WHERE slot=1")?;
+    let q = db.prepare(c"SELECT cursor,ceiling,slot FROM maildir_repair ORDER BY slot LIMIT 1")?;
     if !q.row()? { return Ok(None); }
     let cursor = q.integer(0);
     let ceiling = q.integer(1);
-    if cursor < 0 || ceiling < cursor { return Err("Invalid Maildir repair progress.".into()); }
-    let q = db.prepare(c"SELECT m.id,m.source_key,m.modified,m.nanos,m.bytes,m.flags,b.id IS NULL
+    let slot = q.integer(2);
+    if !(1..=2).contains(&slot) || cursor < 0 || ceiling < cursor { return Err("Invalid Maildir repair progress.".into()); }
+    let q = db.prepare(c"SELECT m.id,m.source_key,m.modified,m.nanos,m.bytes,m.flags,b.id IS NULL,r.id IS NULL
         FROM maildir_messages m LEFT JOIN maildir_bodies b ON b.id=m.id
+        LEFT JOIN maildir_reply r ON r.id=m.id
         WHERE m.id>? AND m.id<=? ORDER BY m.id LIMIT ?")?;
     q.bind_int(1, cursor)?;
     q.bind_int(2, ceiling)?;
@@ -25,7 +27,9 @@ pub(super) fn plan(db: &Db, entries: &[Entry]) -> Result<Option<Plan>, String> {
     while q.row()? {
         let mut candidate = Candidate { id: q.integer(0), entry: None, count_new: false };
         let size = q.integer(4);
-        if q.integer(6) != 0 && (0..=MAX_BYTES).contains(&size) {
+        let missing_body = q.integer(6) != 0;
+        let eligible = if slot == 1 { missing_body } else { !missing_body && q.integer(7) != 0 };
+        if eligible && (0..=MAX_BYTES).contains(&size) {
             let key = q.bytes(1)?;
             if let Ok(i) = entries.binary_search_by(|e| e.key.cmp(&key)) {
                 let e = &entries[i];
@@ -41,7 +45,7 @@ pub(super) fn plan(db: &Db, entries: &[Entry]) -> Result<Option<Plan>, String> {
         }
         rows.push(candidate);
     }
-    Ok(Some(Plan { cursor, ceiling, rows }))
+    Ok(Some(Plan { slot, cursor, ceiling, rows }))
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -51,19 +55,61 @@ pub(super) struct Progress {
 }
 
 pub(super) fn pass(db: &Db, entries: &[Entry], plan: Option<Plan>) -> Result<Progress, String> {
-    pass_with(db, entries, plan, read::body)
+    let Some(plan) = plan else { return Ok(Progress::default()); };
+    let slot = plan.slot;
+    walk(db, entries, Some(plan), |id, entry| {
+        let (message, reply) = match read::historical(entry, slot == 1)? {
+            read::Historical::Verified(message, reply) => (message, reply),
+            read::Historical::BodyOnly(html, body) => {
+                // An independently readable MIME body is not envelope evidence.
+                put_body(db, id, html, &body)?;
+                return Ok(true);
+            }
+            read::Historical::Unavailable => return Ok(false),
+        };
+        let Some((html, body)) = message.text.as_ref().map(|s| (false, s))
+            .or_else(|| message.html.as_ref().map(|s| (true, s)))
+        else { return Ok(false); };
+        if slot == 1 { put_body(db, id, html, body)?; }
+        let installed = verified_reply(db, id, &message, html, body, reply.as_deref())?;
+        Ok(slot == 1 || installed)
+    })
 }
 
+#[cfg(test)]
 pub(super) fn pass_with(
     db: &Db, entries: &[Entry], plan: Option<Plan>,
     mut project: impl FnMut(&Entry) -> Result<Option<(bool, String)>, String>,
+) -> Result<Progress, String> {
+    if plan.as_ref().is_some_and(|p| p.slot != 1) {
+        return Err("Expected a body repair checkpoint.".into());
+    }
+    walk(db, entries, plan, |id, entry| {
+        if let Some((html, body)) = project(entry)? {
+            put_body(db, id, html, &body)?;
+            Ok(true)
+        } else { Ok(false) }
+    })
+}
+
+fn put_body(db: &Db, id: i64, html: bool, body: &str) -> Result<(), String> {
+    let q = db.prepare(c"INSERT INTO maildir_bodies(id,body,html) VALUES(?,?,?)")?;
+    q.bind_int(1, id)?;
+    q.bind_blob(2, body.as_bytes())?;
+    q.bind_int(3, i64::from(html))?;
+    q.row()?;
+    Ok(())
+}
+
+fn walk(
+    db: &Db, entries: &[Entry], plan: Option<Plan>,
+    mut project: impl FnMut(i64, &Entry) -> Result<bool, String>,
 ) -> Result<Progress, String> {
     let Some(plan) = plan else { return Ok(Progress::default()); };
     let mut cursor = plan.cursor;
     let mut attempts = 0;
     let mut updated = 0;
     let mut paused = false;
-    let mut put = None;
     for row in &plan.rows {
         if let Some(i) = row.entry {
             if attempts == READ_LIMIT {
@@ -71,16 +117,7 @@ pub(super) fn pass_with(
                 break; // Not attempted: do not advance over this candidate.
             }
             attempts += 1;
-            if let Some((html, body)) = project(&entries[i])? {
-                let stmt = match put {
-                    Some(ref stmt) => stmt,
-                    None => put.insert(db.prepare(c"INSERT INTO maildir_bodies(id,body,html) VALUES(?,?,?)")?),
-                };
-                stmt.bind_int(1, row.id)?;
-                stmt.bind_blob(2, body.as_bytes())?;
-                stmt.bind_int(3, i64::from(html))?;
-                stmt.row()?;
-                stmt.reset()?;
+            if project(row.id, &entries[i])? {
                 // Flags-only sync may already have counted this ID in the outcome.
                 updated += usize::from(row.count_new);
             }
@@ -102,11 +139,54 @@ pub(super) fn pass_with(
         false
     };
     if more {
-        let set = db.prepare(c"UPDATE maildir_repair SET cursor=? WHERE slot=1")?;
+        let set = db.prepare(c"UPDATE maildir_repair SET cursor=? WHERE slot=?")?;
         set.bind_int(1, cursor)?;
+        set.bind_int(2, plan.slot)?;
         set.row()?;
     } else {
-        db.exec(c"DELETE FROM maildir_repair WHERE slot=1")?;
+        let clear = db.prepare(c"DELETE FROM maildir_repair WHERE slot=?")?;
+        clear.bind_int(1, plan.slot)?;
+        clear.row()?;
+    }
+    let mut more = more;
+    if !more && plan.slot == 1 {
+        // The route checkpoint may have lost its entire range in the normal merge.
+        // Do not request a second pass merely to delete an empty checkpoint.
+        let live = {
+            let next = db.prepare(c"SELECT EXISTS(SELECT 1 FROM maildir_messages m
+                WHERE m.id>r.cursor AND m.id<=r.ceiling LIMIT 1) FROM maildir_repair r WHERE r.slot=2")?;
+            if next.row()? { Some(next.integer(0) != 0) } else { None }
+        };
+        match live {
+            Some(true) => more = true,
+            Some(false) => db.exec(c"DELETE FROM maildir_repair WHERE slot=2")?,
+            None => {}
+        }
     }
     Ok(Progress { updated, more })
+}
+
+// A key, size and timestamp alone do not identify the displayed content. Match
+// the complete visible projection before attaching a historical reply address.
+fn verified_reply(db: &Db, id: i64, message: &super::message::Parsed, html: bool,
+    body: &str, reply: Option<&str>) -> Result<bool, String> {
+    {
+        let q = db.prepare(c"SELECT b.body FROM maildir_messages m JOIN maildir_bodies b ON b.id=m.id
+            WHERE m.id=? AND typeof(m.subject)='text' AND m.subject=? COLLATE BINARY
+            AND (m.sender IS NULL OR typeof(m.sender)='text') AND m.sender IS ? COLLATE BINARY
+            AND b.html=? AND typeof(b.body)='blob' AND length(b.body)=?
+            AND NOT EXISTS(SELECT 1 FROM maildir_reply r WHERE r.id=m.id)")?;
+        q.bind_int(1, id)?;
+        q.bind_text(2, &message.subject)?;
+        if let Some(sender) = message.sender.as_deref() { q.bind_text(3, sender)?; }
+        else { q.bind_null(3)?; }
+        q.bind_int(4, i64::from(html))?;
+        q.bind_int(5, i64::try_from(body.len()).map_err(|_| "Maildir body too large.")?)?;
+        if !q.row()? || !q.key_order(0, body.as_bytes())?.is_eq() { return Ok(false); }
+    }
+    let q = db.prepare(c"INSERT INTO maildir_reply(id,address) VALUES(?,?)")?;
+    q.bind_int(1, id)?;
+    if let Some(addr) = reply { q.bind_text(2, addr)?; } else { q.bind_null(2)?; }
+    q.row()?;
+    Ok(reply.is_some())
 }

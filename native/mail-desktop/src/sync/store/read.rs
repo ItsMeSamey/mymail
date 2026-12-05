@@ -105,28 +105,62 @@ fn read(entry: &Entry) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-pub(super) fn parsed(entry: &Entry) -> Result<message::Parsed, String> {
-    let mut result = message::parse(&read(entry)?);
+pub(super) fn parsed_with_reply(entry: &Entry) -> Result<(message::Parsed, Option<String>), String> {
+    let bytes = read(entry)?;
+    let mut result = message::parse(&bytes);
     if entry.bytes > WHOLE_MESSAGE {
         result.text = None;
         result.html = None;
     }
-    Ok(result)
+    // A truncated large header could hide a later Reply-To. Only a complete
+    // root header, including its terminating blank line, may provide a route.
+    Ok((result, crate::sync::direct_reply(&bytes, true)))
 }
 
-/// A repair pass only needs the body projection. Don't open oversized entries
-/// or interpret old From labels as structured addresses.
-pub(super) fn body(entry: &Entry) -> Result<Option<(bool, String)>, String> {
-    if entry.bytes > WHOLE_MESSAGE {
-        return Ok(None);
+pub(super) enum Historical {
+    Verified(message::Parsed, Option<String>),
+    BodyOnly(bool, String),
+    Unavailable,
+}
+
+fn historical_projection(bytes: &[u8], missing_body: bool) -> Historical {
+    let message = message::parse(bytes);
+    if message.text.is_some() || message.html.is_some() {
+        return Historical::Verified(message, crate::sync::direct_reply(bytes, true));
     }
-    Ok(message::project(&read(entry)?))
+    // A malformed envelope can coexist with valid MIME. Recover its body,
+    // never a reply address, and only when a body is actually missing.
+    if missing_body {
+        if let Some((html, body)) = message::project(bytes) {
+            return Historical::BodyOnly(html, body);
+        }
+    }
+    Historical::Unavailable
+}
+
+pub(super) fn historical(entry: &Entry, missing_body: bool) -> Result<Historical, String> {
+    if entry.bytes > WHOLE_MESSAGE {
+        return Ok(Historical::Unavailable);
+    }
+    Ok(historical_projection(&read(entry)?, missing_body))
+}
+
+#[cfg(test)]
+pub(super) fn parsed(entry: &Entry) -> Result<message::Parsed, String> {
+    parsed_with_reply(entry).map(|(message, _)| message)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn malformed_subject_does_not_discard_a_repairable_body_or_supply_a_reply() {
+        let raw = b"From: author@example.invalid\r\nReply-To: reply@example.invalid\r\nSubject: invalid \xff\r\nContent-Type: text/plain\r\n\r\nReadable";
+        assert!(matches!(historical_projection(raw, true), Historical::BodyOnly(false, s) if s == "Readable"));
+        assert!(matches!(historical_projection(raw, false), Historical::Unavailable));
+    }
 
     #[test]
     fn oversized_mail_keeps_only_header_and_rejects_stale_source() {

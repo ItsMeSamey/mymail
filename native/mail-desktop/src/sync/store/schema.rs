@@ -39,11 +39,15 @@ const PARTS_V2: &CStr = c"CREATE VIEW message_parts AS SELECT id,id root,-1 pare
 const VERSION_2: &CStr = c"PRAGMA user_version=2";
 const VERSION_3: &CStr = c"PRAGMA user_version=3";
 const VERSION_4: &CStr = c"PRAGMA user_version=4";
-const REPAIR: &CStr = c"CREATE TABLE maildir_repair(slot INTEGER PRIMARY KEY CHECK(slot=1),cursor INTEGER NOT NULL CHECK(cursor>=0),ceiling INTEGER NOT NULL CHECK(ceiling>=cursor))";
+const VERSION_5: &CStr = c"PRAGMA user_version=5";
+const REPAIR_V4: &CStr = c"CREATE TABLE maildir_repair(slot INTEGER PRIMARY KEY CHECK(slot=1),cursor INTEGER NOT NULL CHECK(cursor>=0),ceiling INTEGER NOT NULL CHECK(ceiling>=cursor))";
+const REPAIR_V5: &CStr = c"CREATE TABLE maildir_repair(slot INTEGER PRIMARY KEY CHECK(slot IN (1,2)),cursor INTEGER NOT NULL CHECK(cursor>=0),ceiling INTEGER NOT NULL CHECK(ceiling>=cursor))";
+const REPLY: &CStr = c"CREATE TABLE maildir_reply(id INTEGER PRIMARY KEY,address TEXT)";
 // Names in binary collation order; selection must exhaust every application object.
 const V1: [&CStr; 7] = [FOLDERS, BODIES_V1, MAILDIR_MESSAGES, MAILDIR_MESSAGES_DATE, PARTS_V1, MESSAGES_V1, MIRROR];
 const V2: [&CStr; 7] = [FOLDERS, BODIES_V2, MAILDIR_MESSAGES_V2, MAILDIR_MESSAGES_DATE, PARTS_V2, MESSAGES_V2, MIRROR];
-const V4: [&CStr; 8] = [FOLDERS, BODIES_V2, MAILDIR_MESSAGES_V2, MAILDIR_MESSAGES_DATE, REPAIR, PARTS_V2, MESSAGES_V2, MIRROR];
+const V4: [&CStr; 8] = [FOLDERS, BODIES_V2, MAILDIR_MESSAGES_V2, MAILDIR_MESSAGES_DATE, REPAIR_V4, PARTS_V2, MESSAGES_V2, MIRROR];
+const V5: [&CStr; 9] = [FOLDERS, BODIES_V2, MAILDIR_MESSAGES_V2, MAILDIR_MESSAGES_DATE, REPAIR_V5, REPLY, PARTS_V2, MESSAGES_V2, MIRROR];
 
 fn matches_base(db: &Db, expected: &[&CStr], shared_authors: bool) -> Result<bool, String> {
     let schema = db.prepare(c"SELECT sql FROM main.sqlite_master
@@ -64,6 +68,7 @@ pub(super) fn owns_current_schema(db: &Db, version: i64) -> Result<bool, String>
     match version {
         3 => matches_base(db, &V2, true),
         4 => matches_base(db, &V4, true),
+        5 => matches_base(db, &V5, true),
         _ => Ok(false),
     }
 }
@@ -79,12 +84,13 @@ pub(super) fn initialize(db: &Db) -> Result<(), String> {
         FOLDERS,
         MESSAGES_V2,
         PARTS_V2,
-        REPAIR,
+        REPAIR_V5,
+        REPLY,
     ] {
         db.exec(sql)?;
     }
     crate::sync::author_store::initialize(db)?;
-    db.exec(VERSION_4)
+    db.exec(VERSION_5)
 }
 
 /// The caller has checked the registration, application ID and version under
@@ -118,8 +124,25 @@ pub(super) fn upgrade_v3(db: &Db) -> Result<(), String> {
     if !owns_current_schema(db, 3)? || !crate::sync::author_store::matches_table(db)? {
         return Err("Unrecognized v3 Maildir schema; the profile was not upgraded.".into());
     }
-    db.exec(REPAIR)?;
+    db.exec(REPAIR_V4)?;
     db.exec(c"INSERT INTO maildir_repair(slot,cursor,ceiling)
         SELECT 1,0,id FROM maildir_messages WHERE id>0 ORDER BY id DESC LIMIT 1")?;
     db.exec(VERSION_4)
+}
+
+/// Keep the existing body-repair checkpoint, including its original ceiling.
+/// Only the new route pass starts at zero; it cannot include post-upgrade mail.
+pub(super) fn upgrade_v4(db: &Db) -> Result<(), String> {
+    if !owns_current_schema(db, 4)? || !crate::sync::author_store::matches_table(db)? {
+        return Err("Unrecognized v4 Maildir schema; the profile was not upgraded.".into());
+    }
+    db.exec(c"ALTER TABLE maildir_repair RENAME TO maildir_repair_v4")?;
+    db.exec(REPAIR_V5)?;
+    db.exec(c"INSERT INTO maildir_repair(slot,cursor,ceiling)
+        SELECT slot,cursor,ceiling FROM maildir_repair_v4")?;
+    db.exec(c"DROP TABLE maildir_repair_v4")?;
+    db.exec(REPLY)?;
+    db.exec(c"INSERT INTO maildir_repair(slot,cursor,ceiling)
+        SELECT 2,0,id FROM maildir_messages WHERE id>0 ORDER BY id DESC LIMIT 1")?;
+    db.exec(VERSION_5)
 }

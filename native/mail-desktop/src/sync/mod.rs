@@ -9,7 +9,7 @@ mod imap_admission;
 mod imap_mirror;
 mod maildir;
 mod message;
-pub(crate) use message::direct_reply;
+pub(crate) use message::{cached_reply, direct_reply};
 mod message_date;
 #[cfg(test)]
 mod multipart_store_tests;
@@ -310,8 +310,14 @@ mod integration_tests {
     }
 }
 
-// Same live reader handle and pinned publication as the header lookup. Never
-// treat an unrelated view with familiar column names as an IMAP registration.
-pub(crate) unsafe fn owns_reply_raw(handle: *mut std::ffi::c_void) -> Result<bool, String> {
-    unsafe { sqlite::Db::with_borrowed(handle, imap_mirror::owns_reply_schema) }
+pub(crate) enum MirrorReply { OriginalImap, IngestedMaildir }
+
+// The caller owns this live connection, pinned on the selected visible row.
+// No new connection, source-file lookup, or migration is allowed on disclosure.
+pub(crate) unsafe fn mirror_reply(handle: *mut std::ffi::c_void) -> Result<Option<MirrorReply>, String> {
+    unsafe { sqlite::Db::with_borrowed(handle, |db| {
+        if store::owns_reply_schema(db)? { Ok(Some(MirrorReply::IngestedMaildir)) }
+        else if imap_mirror::owns_reply_schema(db)? { Ok(Some(MirrorReply::OriginalImap)) }
+        else { Ok(None) }
+    }) }
 }

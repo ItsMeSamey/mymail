@@ -59,9 +59,27 @@ pub(crate) fn direct_reply(header: &[u8], whole_message: bool) -> Option<String>
     direct_target(reply.as_deref(), list_post, from.as_deref()).map(str::to_owned)
 }
 
+/// A stored route is one already-selected addr-spec, not another header or
+/// presentation label. Do not widen it to a display name, list, or prefix.
+pub(crate) fn cached_reply(value: &[u8]) -> Option<String> {
+    if value.len() > MAX_FROM || value.iter().any(|b| b.is_ascii_control()) { return None; }
+    let raw = std::str::from_utf8(value).ok()?;
+    let mut items = authors(raw)?;
+    let only = (items.len() == 1).then(|| items.pop().unwrap())?;
+    (only.label.is_none() && only.address == raw).then_some(only.address)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn stored_route_must_remain_an_exact_single_addr_spec() {
+        assert_eq!(cached_reply(br#""a  b"@example.invalid"#).as_deref(), Some(r#""a  b"@example.invalid"#));
+        for text in ["Other <a@example.invalid>", "a@example.invalid, b@example.invalid",
+            " a@example.invalid", "a@example.invalid\r\nBcc: b@example.invalid", ""] {
+            assert!(cached_reply(text.as_bytes()).is_none());
+        }
+    }
     #[test]
     fn multiple_authors_require_an_explicit_unambiguous_reply_to() {
         let authors = "From: a@a.invalid, b@b.invalid\r\nSender: a@a.invalid\r\n";

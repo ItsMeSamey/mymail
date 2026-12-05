@@ -20,19 +20,30 @@ impl Store {
         // Keep this row at SQLITE_ROW: scope, authority, headers, and revision
         // must all describe the same publication even if sync runs concurrently.
         if published { self.check_page_version()?; }
-        let mirror = self.is_mirror();
-        let sql = if mirror {
-            if !unsafe { crate::sync::owns_reply_raw(self.0)? } { return Ok(None); }
-            c"SELECT substr(i.raw,1,65536) FROM main.imap_messages i JOIN main.remote r
-                ON r.active=i.epoch WHERE r.id=1 AND i.id=?1 AND i.complete=1 AND typeof(i.raw)='blob'"
-        } else {
-            c"SELECT p.header FROM main.messages m JOIN main.message_parts p ON p.id=m.message_part_id
+        use crate::sync::MirrorReply;
+        let source_kind = if self.is_mirror() {
+            // SAFETY: row still pins our own live Store at SQLITE_ROW.
+            let Some(kind) = (unsafe { crate::sync::mirror_reply(self.0)? }) else { return Ok(None); };
+            Some(kind)
+        } else { None };
+        let sql = match source_kind {
+            Some(MirrorReply::IngestedMaildir) => c"SELECT address FROM main.maildir_reply
+                WHERE id=?1 AND typeof(address)='text' AND length(CAST(address AS BLOB)) BETWEEN 1 AND 8192",
+            Some(MirrorReply::OriginalImap) => c"SELECT substr(i.raw,1,65536) FROM main.imap_messages i
+                JOIN main.remote r ON r.active=i.epoch WHERE r.id=1 AND i.id=?1 AND i.complete=1 AND typeof(i.raw)='blob'",
+            None => c"SELECT p.header FROM main.messages m JOIN main.message_parts p ON p.id=m.message_part_id
                 WHERE m.id=?1 AND p.root=p.id AND p.parent=-1 AND typeof(p.header)='blob'
-                AND length(p.header) BETWEEN 1 AND 65536"
+                AND length(p.header) BETWEEN 1 AND 65536",
         };
         let mut source = self.prepare(sql, &[id])?;
         if !source.next()? { return Ok(None); }
-        let Some(to) = crate::sync::direct_reply(source.bytes(0)?, mirror) else { return Ok(None); };
+        let bytes = source.bytes(0)?;
+        let to = match source_kind {
+            Some(MirrorReply::IngestedMaildir) => crate::sync::cached_reply(bytes),
+            Some(MirrorReply::OriginalImap) => crate::sync::direct_reply(bytes, true),
+            None => crate::sync::direct_reply(bytes, false),
+        };
+        let Some(to) = to else { return Ok(None); };
         let subject = row.string(0)?;
         if subject.chars().any(|c| c.is_control() || matches!(c,'\u{2028}'|'\u{2029}')) { return Ok(None); }
         Ok(Some((to, subject)))
