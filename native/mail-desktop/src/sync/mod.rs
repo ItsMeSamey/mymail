@@ -2,12 +2,16 @@
 //! Explicit read-only Maildir and IMAP sources are mirrored in isolated profiles.
 //! Each IMAP pass refreshes one bounded set of known UIDs and imports new mail.
 //! Foreign account databases stay untouched.
+mod author_store;
+pub(crate) use author_store::recognizes_typed_authors;
 mod imap;
 mod imap_admission;
 mod imap_mirror;
 mod maildir;
 mod message;
 mod message_date;
+#[cfg(test)]
+mod multipart_store_tests;
 mod reconcile_lock;
 pub(crate) mod sqlite;
 mod store;
@@ -24,7 +28,7 @@ pub enum Outcome {
         updated: usize,
         removed: usize,
     },
-    /// A bounded IMAP pass committed its cursor; more server UIDs remain.
+    /// A bounded sync pass committed its progress; an explicit sync can continue.
     MoreAvailable {
         added: usize,
         updated: usize,
@@ -87,7 +91,7 @@ pub fn configure_maildir(profile: &Path, source: &Path) -> Result<(), String> {
 /// Prepare existing *owned* desktop mirror views before opening the read-only
 /// reader. Never creates a missing profile or writes a foreign account.
 pub fn prepare_profile(profile: &Path) -> Result<(), String> {
-    store::source(profile).map(|_| ())
+    store::prepare_reader(profile)
 }
 
 pub fn source_path(profile: &Path) -> Result<Option<PathBuf>, String> {
@@ -121,6 +125,10 @@ pub fn run_pending(profile: &Path) -> Result<Outcome, String> {
     let Some(mailbox) = imap_mirror::registered(profile)? else {
         return Ok(Outcome::NotConfigured);
     };
+    // Only an ordinary sync pass repairs historical bodies, never profile
+    // open or reader paint. A subsequent connection failure cannot roll back
+    // local recovery, and the repair never adds a provider request.
+    let repair = imap_mirror::repair_cached(profile, &mailbox)?;
     let tls = tls::connect(
         &mailbox.host,
         mailbox.port,
@@ -129,7 +137,14 @@ pub fn run_pending(profile: &Path) -> Result<Outcome, String> {
     .map_err(|e| format!("Cannot connect to the registered IMAP server: {e}"))?;
     // Only explicitly registered sources. An unauthenticated greeting requires
     // an authorized session; do not silently import credentials from another app.
-    run_imap_pass(profile, &mailbox, tls, None)
+    let result = run_imap_pass(profile, &mailbox, tls, None)?;
+    // The same UID could receive a local body and a remote flags update.
+    // Do not double count it as two provider changes.
+    Ok(match result {
+        Outcome::Synced { added, updated, removed } if repair.more =>
+            Outcome::MoreAvailable { added, updated, removed },
+        other => other,
+    })
 }
 
 fn run_imap_pass<S: std::io::Read + std::io::Write>(

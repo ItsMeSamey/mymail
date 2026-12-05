@@ -13,6 +13,7 @@ unsafe extern "C" {
     fn gtk_list_store_insert_with_values(store: Widget, iter: Widget, position: c_int, ...);
     fn gtk_list_store_clear(store: Widget);
     fn gtk_combo_box_new_with_model(model: Widget) -> Widget;
+    fn gtk_combo_box_set_popup_fixed_width(combo: Widget, fixed: c_int);
     fn gtk_combo_box_get_model(combo: Widget) -> Widget;
     fn gtk_cell_renderer_pixbuf_new() -> Widget;
     fn gtk_cell_renderer_text_new() -> Widget;
@@ -27,6 +28,7 @@ unsafe extern "C" {
 
 #[link(name = "libgobject-2.0.so.0", kind = "dylib", modifiers = "+verbatim")]
 unsafe extern "C" {
+    fn g_object_set(object: Widget, property: *const c_char, ...);
     fn g_object_unref(object: Widget);
 }
 
@@ -39,6 +41,10 @@ pub(super) unsafe fn new() -> Widget {
         gtk_cell_layout_pack_start(combo, icon, 0);
         gtk_cell_layout_add_attribute(combo, icon, c"icon-name".as_ptr(), ICON);
         let name = gtk_cell_renderer_text_new();
+        // The closed chooser may shrink before the action buttons; the popup
+        // still measures full names against its own available width.
+        g_object_set(name, c"ellipsize".as_ptr(), 3i32, ptr::null::<c_char>());
+        gtk_combo_box_set_popup_fixed_width(combo, 0);
         gtk_cell_layout_pack_start(combo, name, 1);
         gtk_cell_layout_add_attribute(combo, name, c"text".as_ptr(), NAME);
         combo

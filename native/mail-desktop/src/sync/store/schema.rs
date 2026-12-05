@@ -1,4 +1,4 @@
-//! Schema definitions also identify the exact v1 mirror we know how to upgrade.
+//! Exact schema definitions for the Maildir mirrors this worker owns.
 use super::Db;
 use std::ffi::CStr;
 
@@ -21,6 +21,13 @@ const PARTS_V1: &CStr = c"CREATE VIEW message_parts AS SELECT id,id root,NULL pa
     FROM maildir_bodies";
 
 const ADD_SENDER: &CStr = c"ALTER TABLE maildir_messages ADD COLUMN sender TEXT";
+// SQL as stored by SQLite after ADD_SENDER on the original messages table.
+const MAILDIR_MESSAGES_V2: &CStr = c"CREATE TABLE maildir_messages(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_key BLOB NOT NULL UNIQUE,
+    flags INTEGER NOT NULL, modified INTEGER NOT NULL, nanos INTEGER NOT NULL,
+    bytes INTEGER NOT NULL, subject TEXT NOT NULL
+, sender TEXT)";
 const MESSAGES_V2: &CStr = c"CREATE VIEW messages AS SELECT id,1 folder_id,subject,(modified*1000+nanos/1000000) date,(flags & 8)!=0 deleted,
     0 empty,id message_part_id,NULL encryption_type,(flags & 4)!=0 read,(flags & 32)!=0 flagged,sender AS sender_list
     FROM maildir_messages";
@@ -30,53 +37,61 @@ const PARTS_V2: &CStr = c"CREATE VIEW message_parts AS SELECT id,id root,-1 pare
     '8bit' encoding,'utf-8' charset,1 data_location,body data,0 seq,NULL header,NULL content_id
     FROM maildir_bodies";
 const VERSION_2: &CStr = c"PRAGMA user_version=2";
+const VERSION_3: &CStr = c"PRAGMA user_version=3";
+const VERSION_4: &CStr = c"PRAGMA user_version=4";
+const REPAIR: &CStr = c"CREATE TABLE maildir_repair(slot INTEGER PRIMARY KEY CHECK(slot=1),cursor INTEGER NOT NULL CHECK(cursor>=0),ceiling INTEGER NOT NULL CHECK(ceiling>=cursor))";
+// Names in binary collation order; selection must exhaust every application object.
+const V1: [&CStr; 7] = [FOLDERS, BODIES_V1, MAILDIR_MESSAGES, MAILDIR_MESSAGES_DATE, PARTS_V1, MESSAGES_V1, MIRROR];
+const V2: [&CStr; 7] = [FOLDERS, BODIES_V2, MAILDIR_MESSAGES_V2, MAILDIR_MESSAGES_DATE, PARTS_V2, MESSAGES_V2, MIRROR];
+const V4: [&CStr; 8] = [FOLDERS, BODIES_V2, MAILDIR_MESSAGES_V2, MAILDIR_MESSAGES_DATE, REPAIR, PARTS_V2, MESSAGES_V2, MIRROR];
+
+fn matches_base(db: &Db, expected: &[&CStr], shared_authors: bool) -> Result<bool, String> {
+    let schema = db.prepare(c"SELECT sql FROM main.sqlite_master
+        WHERE name NOT GLOB 'sqlite_*' AND NOT (?1 AND type='table' AND name='mail_authors')
+        ORDER BY name COLLATE BINARY")?;
+    schema.bind_int(1, i64::from(shared_authors))?;
+    for object in expected {
+        if !schema.row()? || !schema.key_order(0, object.to_bytes())?.is_eq() {
+            return Ok(false);
+        }
+    }
+    Ok(!schema.row()?)
+}
+
+/// Verify every Maildir-owned object. The caller separately verifies the
+/// shared mail_authors table through the canonical author-store validator.
+pub(super) fn owns_current_schema(db: &Db, version: i64) -> Result<bool, String> {
+    match version {
+        3 => matches_base(db, &V2, true),
+        4 => matches_base(db, &V4, true),
+        _ => Ok(false),
+    }
+}
 
 /// The caller owns the transaction that creates and registers a fresh mirror.
 pub(super) fn initialize(db: &Db) -> Result<(), String> {
     for sql in [
         c"PRAGMA application_id=0x534d444d",
         MIRROR,
-        MAILDIR_MESSAGES,
-        ADD_SENDER,
+        MAILDIR_MESSAGES_V2,
         BODIES_V2,
         MAILDIR_MESSAGES_DATE,
         FOLDERS,
         MESSAGES_V2,
         PARTS_V2,
-        VERSION_2,
+        REPAIR,
     ] {
         db.exec(sql)?;
     }
-    Ok(())
+    crate::sync::author_store::initialize(db)?;
+    db.exec(VERSION_4)
 }
 
 /// The caller has checked the registration, application ID and version under
 /// its write transaction. This migration never needs the original Maildir.
 pub(super) fn upgrade_v1(db: &Db) -> Result<(), String> {
-    const UNKNOWN: &str = "Unrecognized v1 Maildir schema; the profile was not upgraded.";
-    {
-        // SQLite owns sqlite_sequence, automatic indexes and optional ANALYZE
-        // tables. All application tables, indexes, triggers and views must match.
-        let schema = db.prepare(
-            c"SELECT sql FROM main.sqlite_master
-            WHERE name NOT GLOB 'sqlite_*' ORDER BY name COLLATE BINARY",
-        )?;
-        for expected in [
-            FOLDERS,
-            BODIES_V1,
-            MAILDIR_MESSAGES,
-            MAILDIR_MESSAGES_DATE,
-            PARTS_V1,
-            MESSAGES_V1,
-            MIRROR,
-        ] {
-            if !schema.row()? || !schema.key_order(0, expected.to_bytes())?.is_eq() {
-                return Err(UNKNOWN.into());
-            }
-        }
-        if schema.row()? {
-            return Err(UNKNOWN.into());
-        }
+    if !matches_base(db, &V1, false)? {
+        return Err("Unrecognized v1 Maildir schema; the profile was not upgraded.".into());
     }
     db.exec(c"ALTER TABLE maildir_bodies ADD COLUMN html INTEGER NOT NULL DEFAULT 0")?;
     db.exec(ADD_SENDER)?;
@@ -84,11 +99,27 @@ pub(super) fn upgrade_v1(db: &Db) -> Result<(), String> {
     db.exec(MESSAGES_V2)?;
     db.exec(c"DROP VIEW message_parts")?;
     db.exec(PARTS_V2)?;
-    // v1 did not persist HTML. Invalidate only absent projections; the next
-    // online sync will retry them. Existing readable bodies and IDs stay intact.
-    db.exec(
-        c"UPDATE maildir_messages SET nanos=-1
-        WHERE NOT EXISTS (SELECT 1 FROM maildir_bodies b WHERE b.id=maildir_messages.id)",
-    )?;
     db.exec(VERSION_2)
+}
+
+/// The caller verified the v2 version and owner inside its write transaction.
+/// Previously synced display strings are not authoritative structured addresses.
+pub(super) fn upgrade_v2(db: &Db) -> Result<(), String> {
+    if !matches_base(db, &V2, false)? {
+        return Err("Unrecognized v2 Maildir schema; the profile was not upgraded.".into());
+    }
+    crate::sync::author_store::initialize(db)?;
+    db.exec(VERSION_3)
+}
+
+/// Record a bounded repair range using only the indexed upper endpoint. New
+/// messages already carry current projections; an empty mirror needs no repair.
+pub(super) fn upgrade_v3(db: &Db) -> Result<(), String> {
+    if !owns_current_schema(db, 3)? || !crate::sync::author_store::matches_table(db)? {
+        return Err("Unrecognized v3 Maildir schema; the profile was not upgraded.".into());
+    }
+    db.exec(REPAIR)?;
+    db.exec(c"INSERT INTO maildir_repair(slot,cursor,ceiling)
+        SELECT 1,0,id FROM maildir_messages WHERE id>0 ORDER BY id DESC LIMIT 1")?;
+    db.exec(VERSION_4)
 }

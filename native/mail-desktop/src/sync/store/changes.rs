@@ -1,5 +1,5 @@
 use crate::sync::{
-    maildir::Entry,
+    author_store, maildir::Entry, message::Parsed,
     sqlite::{Db, Stmt},
     Outcome,
 };
@@ -57,7 +57,7 @@ fn finish(stmt: &Stmt<'_>) -> Result<(), String> {
     stmt.reset()
 }
 
-fn metadata(stmt: &Stmt<'_>, entry: &Entry) -> Result<Option<(i64, String)>, String> {
+fn metadata(stmt: &Stmt<'_>, entry: &Entry) -> Result<Parsed, String> {
     let size = i64::try_from(entry.bytes).map_err(|_| "Maildir message is too large.")?;
     let message = super::parsed(entry)?;
     stmt.bind_int(1, i64::from(entry.flags))?;
@@ -69,11 +69,12 @@ fn metadata(stmt: &Stmt<'_>, entry: &Entry) -> Result<Option<(i64, String)>, Str
         Some(sender) => stmt.bind_text(6, sender)?,
         None => stmt.bind_null(6)?,
     }
+    Ok(message)
+}
+
+fn projected_body(message: Parsed) -> Option<(i64, String)> {
     // Body kind is compact on disk; MIME labels are exposed by the reader view.
-    Ok(message
-        .text
-        .map(|s| (0, s))
-        .or_else(|| message.html.map(|s| (1, s))))
+    message.text.map(|s| (0, s)).or_else(|| message.html.map(|s| (1, s)))
 }
 
 pub(super) fn synchronize(db: &Db, entries: &[Entry]) -> Result<Outcome, String> {
@@ -90,30 +91,31 @@ pub(super) fn synchronize(db: &Db, entries: &[Entry]) -> Result<Outcome, String>
         )?;
         let flags = db.prepare(c"UPDATE maildir_messages SET flags=? WHERE id=?")?;
         let delete = db.prepare(c"DELETE FROM maildir_messages WHERE id=?")?;
-        let new_body = db
-            .prepare(c"INSERT INTO maildir_bodies(id,body,html) VALUES(last_insert_rowid(),?,?)")?;
         let put_body =
             db.prepare(c"INSERT OR REPLACE INTO maildir_bodies(id,body,html) VALUES(?,?,?)")?;
         let drop_body = db.prepare(c"DELETE FROM maildir_bodies WHERE id=?")?;
         for change in changes {
             match change {
                 Change::Add(entry) => {
-                    let body = metadata(&insert, entry)?;
+                    let message = metadata(&insert, entry)?;
                     insert.bind_blob(7, &entry.key)?;
                     finish(&insert)?;
-                    if let Some((html, body)) = body {
-                        // No other insert may intervene before last_insert_rowid().
-                        new_body.bind_blob(1, body.as_bytes())?;
-                        new_body.bind_int(2, html)?;
-                        finish(&new_body)?;
+                    let id = author_store::last_inserted_id(db)?;
+                    author_store::insert(db, id, &message.authors)?;
+                    if let Some((html, body)) = projected_body(message) {
+                        put_body.bind_int(1, id)?;
+                        put_body.bind_blob(2, body.as_bytes())?;
+                        put_body.bind_int(3, html)?;
+                        finish(&put_body)?;
                     }
                     added += 1;
                 }
                 Change::Replace(id, entry) => {
-                    let body = metadata(&replace, entry)?;
+                    let message = metadata(&replace, entry)?;
                     replace.bind_int(7, id)?;
                     finish(&replace)?;
-                    if let Some((html, body)) = body {
+                    author_store::replace(db, id, &message.authors)?;
+                    if let Some((html, body)) = projected_body(message) {
                         put_body.bind_int(1, id)?;
                         put_body.bind_blob(2, body.as_bytes())?;
                         put_body.bind_int(3, html)?;
@@ -131,6 +133,7 @@ pub(super) fn synchronize(db: &Db, entries: &[Entry]) -> Result<Outcome, String>
                     updated += 1;
                 }
                 Change::Remove(id) => {
+                    author_store::remove(db, id)?;
                     drop_body.bind_int(1, id)?;
                     finish(&drop_body)?;
                     delete.bind_int(1, id)?;

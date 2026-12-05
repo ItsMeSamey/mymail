@@ -18,11 +18,11 @@ fn unfolds_subject_and_decodes_encoded_words() {
 }
 
 #[test]
-fn unfolds_and_decodes_the_top_level_from_field() {
+fn unfolds_the_top_level_from_field_without_decoding_its_source() {
     let message = parse(b"From: =?UTF-8?Q?Ren=C3=A9?=\r\n <owner@example.invalid>\r\nReply-To: Support <support@example.invalid>\r\n\r\nHello");
     assert_eq!(
         message.sender.as_deref(),
-        Some("René <owner@example.invalid>")
+        Some("=?UTF-8?Q?Ren=C3=A9?= <owner@example.invalid>")
     );
 }
 
@@ -77,6 +77,31 @@ fn leaves_unlabelled_binary_and_invalid_utf8_opaque() {
 }
 
 #[test]
+fn explicitly_declared_windows_1252_can_supply_the_preferred_body() {
+    let plain = parse(b"Content-Type: text/plain; charset=Windows-1252\r\n\r\n\x93Price: \x805\x94");
+    assert_eq!(plain.text.as_deref(), Some("“Price: €5”"));
+
+    let alt = b"Content-Type: multipart/alternative; boundary=a\r\n\r\n\
+        --a\r\nContent-Type: text/plain\r\n\r\nFallback\r\n\
+        --a\r\nContent-Type: text/html; charset=cp1252\r\n\
+        Content-Transfer-Encoding: quoted-printable\r\n\r\n<p>=93Price: =805=94</p>\r\n--a--";
+    let selected = parse(alt);
+    assert_eq!(selected.html.as_deref(), Some("<p>“Price: €5”</p>"));
+    assert!(selected.text.is_none());
+
+    for raw in [
+        &b"Content-Type: text/plain; charset=windows-1252\r\n\r\na\x81b"[..],
+        &b"Content-Type: text/plain; charset=windows-1252\r\n\r\na\0b"[..],
+        &b"Content-Type: text/plain; charset=iso-8859-1\r\n\r\n\x93not smart quotes\x94"[..],
+        &b"Content-Type: text/plain; charset=x-unknown\r\n\r\n\x80"[..],
+        &b"Content-Type: text/plain; charset=windows-1252\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n=9Z"[..],
+    ] {
+        let rejected = parse(raw);
+        assert!(rejected.text.is_none() && rejected.html.is_none());
+    }
+}
+
+#[test]
 fn returns_inline_html_separately_and_preserves_markup_and_spacing() {
     let expected = "<p>Café  </p>\r\n";
     for raw in [
@@ -93,7 +118,7 @@ fn returns_inline_html_separately_and_preserves_markup_and_spacing() {
 #[test]
 fn preserves_subject_but_omits_opaque_or_attached_bodies() {
     for raw in [
-        &b"Subject: Report\r\nContent-Type: multipart/mixed; boundary=a\r\n\r\n--a\r\nContent-Type: text/plain\r\n\r\nAttachment\r\n--a--"[..],
+        &b"Subject: Report\r\nContent-Type: multipart/mixed; boundary=a\r\n\r\n--a\r\nContent-Type: text/plain\r\nContent-Disposition: attachment\r\n\r\nAttachment\r\n--a--"[..],
         &b"Subject: Report\r\nContent-Type: text/plain\r\nContent-Disposition: attachment; filename=notes.txt\r\n\r\nPrivate attachment"[..],
         &b"Subject: Report\r\nContent-Type: application/pkcs7-mime\r\n\r\nMII"[..],
         &b"Subject: Report\r\nContent-Type: application/xhtml+xml\r\n\r\n<html/>"[..],

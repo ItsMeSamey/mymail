@@ -40,3 +40,21 @@ fn prefix_handles_empty_short_and_absent_rows() {
     assert!(db.blob_prefix(c"mail", c"raw", 3, 0).is_err());
     db.exec(c"DROP TABLE mail").unwrap();
 }
+
+#[test]
+fn inspecting_an_owned_schema_does_not_take_the_readers_handle_or_end_its_snapshot() {
+    let f = crate::sync::integration_tests::Fixture::new();
+    let src = f.0.join("mail");
+    for part in ["cur", "new", "tmp"] { std::fs::create_dir_all(src.join(part)).unwrap(); }
+    let profile = f.0.join("managed.db");
+    crate::sync::configure_maildir(&profile, &src).unwrap();
+    let db = Db::open_readonly(&profile).unwrap();
+    db.exec(c"BEGIN").unwrap();
+    // SAFETY: db remains the sole owner; the inspection is synchronous.
+    assert!(unsafe { crate::sync::recognizes_typed_authors(db.0) }.unwrap());
+    let saved = db.prepare(c"SELECT count(*) FROM mail_authors").unwrap();
+    assert!(saved.row().unwrap());
+    assert_eq!(saved.integer(0), 0);
+    drop(saved);
+    db.exec(c"ROLLBACK").unwrap();
+}

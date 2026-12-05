@@ -17,7 +17,7 @@ pub struct RowMeta {
 fn valid_mailbox(email: &[u8]) -> bool {
     use mail_backend::mailbox::{parse, Config};
     let Ok(text) = std::str::from_utf8(email) else { return false };
-    if text.contains(|c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')) { return false; }
+    if text.contains(|c: char| (c.is_control() && c != '\t') || matches!(c, '\u{2028}' | '\u{2029}')) { return false; }
     let mut short = [0u16; 128];
     let long;
     let units: &[u16] = if text.len() <= short.len() {
@@ -31,17 +31,31 @@ fn valid_mailbox(email: &[u8]) -> bool {
     parse(units, Config::RELAXED, |_, _, _| ()).is_ok()
 }
 
+fn show_name(name: &str, address: &str) -> bool {
+    !name.eq_ignore_ascii_case(address) && !name.as_bytes().windows(2).any(|w| w[1] == b'@' && w[0] != b'(')
+}
+
+pub(super) fn typed_author(email: &[u8], label: &[u8]) -> Option<crate::reader_envelope::Participant> {
+    if email.len() > 4096 || label.len() > 4096 || !email.is_ascii() || !valid_mailbox(email) { return None; }
+    let name = std::str::from_utf8(label).ok()?;
+    if name.contains(|c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')) { return None; }
+    // In particular, preserve all source whitespace inside a quoted local part.
+    let address = std::str::from_utf8(email).ok()?;
+    Some(crate::reader_envelope::Participant {
+        name: if show_name(name, address) { name.to_owned() } else { String::new() },
+        address: address.to_owned(),
+    })
+}
+
 // Address.pack records one mailbox per tuple. An embedded comma or angle pair is
 // not an address-list delimiter. Unsupported tuples remain passive source text.
 pub(super) fn packed_participant(pair: &[u8]) -> (String, String) {
     let (email, name) = pair.windows(2).position(|w| w == b";\x01")
         .map_or((pair, &[][..]), |i| (&pair[..i], &pair[i + 2..]));
-    if !valid_mailbox(email) { return (list_title(pair), String::new()); }
+    if email.contains(&b'\t') || !valid_mailbox(email) { return (list_title(pair), String::new()); }
     let address = list_title(email);
     let name = list_title(name);
-    let name = if name == address || name.as_bytes().windows(2).any(|w| w[1] == b'@' && w[0] != b'(') {
-        String::new()
-    } else { name };
+    let name = if show_name(&name, &address) { name } else { String::new() };
     (name, address)
 }
 
