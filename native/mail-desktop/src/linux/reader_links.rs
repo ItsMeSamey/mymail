@@ -137,7 +137,7 @@ impl Controls {
     }
 
     pub(super) unsafe fn connect(&self, window: *mut c_void) {
-        super::reader_popover::fit(self.scroll, self.button);
+        smallthingz_native_ui::mail::linux::reader_popover::fit(self.scroll, self.button);
         connect(self.tree, c"key-press-event", dismiss as *const (), window);
         connect(self.popover, c"map", opened as *const (), window);
         connect(self.popover, c"unmap", closed as *const (), window);

@@ -64,7 +64,6 @@ unsafe extern "C" {
     pub fn gtk_label_select_region(label: Widget, start: c_int, end: c_int);
     pub fn gtk_label_set_text(label: Widget, text: *const c_char);
     pub fn gtk_label_set_xalign(label: Widget, alignment: c_float);
-    pub fn gtk_label_set_yalign(label: Widget, alignment: c_float);
     pub fn gtk_label_set_line_wrap(label: Widget, wrap: c_int);
     pub fn gtk_label_set_line_wrap_mode(label: Widget, mode: c_int);
     pub fn gtk_label_set_selectable(label: Widget, selectable: c_int);

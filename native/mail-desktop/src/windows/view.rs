@@ -430,7 +430,7 @@ impl View {
             let row = selected.map(|index| &self.app.messages[index]);
             let subject = row.map_or("", |r| r.1.as_str());
             let sender =
-                row.map(|r| crate::reader_envelope::compact_sender(&r.2.sender, &r.2.address));
+                row.map(|r| smallthingz_native_ui::mail::desktop_details::compact_sender(&r.2.sender, &r.2.address));
             let sender = sender.as_deref().unwrap_or("");
             self.show_sender = !sender.is_empty();
             self.show_title = row.is_some() && (!self.show_sender || !subject.trim().is_empty());
