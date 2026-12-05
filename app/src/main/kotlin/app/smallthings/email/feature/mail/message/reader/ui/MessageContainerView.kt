@@ -53,16 +53,16 @@ import app.smallthings.email.legacy.view.NativeMessageBodyView
 import app.smallthings.email.legacy.view.ReaderImageDocument
 import app.smallthings.email.legacy.view.WebViewConfigProvider
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
-import app.smallthings.email.core.ui.theme.api.nativeColorScheme
 import app.smallthings.email.core.android.contact.ContactIntentHelper
 import app.smallthings.email.feature.mail.message.reader.api.ui.MessageReaderViewContract
 import app.smallthings.email.feature.mail.message.reader.api.ui.attachment.AttachmentUiItem
 import app.smallthings.email.feature.mail.message.reader.api.ui.component.organism.AttachmentCard
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import org.koin.core.qualifier.named
-import smallthingz.ui.components.NativeForeground
-import smallthingz.ui.graphics.NoiseDrawable
+import org.smallthingz.ui.NativeWindowBackdrop
 
 private val unsignedDividerStripes = intArrayOf(R.id.unsigned_divider_start, R.id.unsigned_divider_end)
 
@@ -598,14 +598,15 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     private fun bindUnsignedDividerPalette() {
         val divider = unsignedTextDivider ?: return
         if (!divider.isVisible) return
-        val colors = context.nativeColorScheme()
+        val dark = context.nativeThemeIsDark()
+        val fill = context.nativeSemanticPalette(dark).error
         for (id in unsignedDividerStripes) {
             val stripe = divider.findViewById<View>(id)
-            val retained = stripe.background as? NoiseDrawable
+            val retained = stripe.background as? NativeWindowBackdrop
             if (retained == null) {
-                stripe.background = NativeForeground.foregroundBackground(colors.pageControls, colors.error)
+                stripe.background = NativeWindowBackdrop.foreground(fill, dark)
             } else {
-                NativeForeground.bindForegroundBackground(retained, colors.pageControls, colors.error)
+                retained.bind(fill, dark)
             }
         }
     }

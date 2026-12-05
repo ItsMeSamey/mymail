@@ -90,7 +90,10 @@ import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
 import app.smallthings.email.legacy.view.NativeReaderAccountBadge
 import app.smallthings.email.legacy.view.ReaderSenderHeading
 import app.smallthings.email.legacy.view.MessageHeader
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
+import org.smallthingz.ui.NativeWindowBackdrop
+import org.smallthingz.ui.NativeSurfaceMaterial
 import app.smallthings.email.legacy.view.allowsPictures
 import app.smallthings.email.legacy.view.submission
 import app.smallthings.email.legacy.view.NativeMessageBodyView
@@ -138,11 +141,6 @@ import com.bumptech.glide.request.target.Target
 import android.graphics.drawable.Drawable
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
-import smallthingz.ui.animation.ColorTransition
-import smallthingz.ui.animation.view.ViewColorTransition
-import smallthingz.ui.components.NativeBackdropBinding
-import smallthingz.ui.graphics.NoiseDrawable
-import smallthingz.ui.graphics.NoiseTexture
 import org.junit.Test
 import org.junit.Assert.assertThrows
 import org.openintents.openpgp.util.OpenPgpIntentStarter
@@ -3451,7 +3449,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         host.addContentView(holder, FrameLayout.LayoutParams(320, 480))
         try {
             val paletteReadsByTheme = mutableListOf<List<String>>()
-            val resolvedPalettes = mutableListOf<Long>()
+            val resolvedPalettes = mutableListOf<Int>()
             var retainedInflatedBackgrounds = true
             for (theme in listOf(ThemeR.style.Theme2_Main_Light, ThemeR.style.Theme2_Main_Dark)) {
                 val paletteReads = mutableListOf<String>()
@@ -3461,13 +3459,10 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
                         if (observePalette) {
                             // The real window resolver reads isLightTheme exactly once.
                             val stack = Thread.currentThread().stackTrace
-                            val themeRead = stack.any {
+                            val resolve = stack.indexOfFirst {
                                 it.className.endsWith(".NativeThemeKt") && it.methodName == "nativeThemeIsDark"
                             }
-                            val windowResolve = stack.any {
-                                it.className.endsWith(".ReverbUiEnvironmentKt") && it.methodName == "reverbUiEnvironment"
-                            }
-                            if (themeRead && windowResolve) {
+                            if (resolve >= 0 && stack.getOrNull(resolve + 1)?.className == MessageTopView::class.java.name) {
                                 stack.firstOrNull { it.className == MessageTopView::class.java.name }?.let {
                                     paletteReads.add(it.methodName.substringBefore('$'))
                                 }
@@ -3489,8 +3484,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
                 holder.addView(frame)
                 observePalette = false
                 assertTrue(frame.isAttachedToWindow)
-                val ui = context.reverbUiEnvironment()
-                val expected = ui.appearance.backdrops.pageBackground(ui.colors).paintedTextSurface
+                val expected = NativeSurfaceMaterial.pageColor(context, context.nativeThemeIsDark())
                 resolvedPalettes.add(expected)
                 frame.measure(
                     View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
@@ -3500,11 +3494,11 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
                 val observer = frame.viewTreeObserver
                 var observedPreDraw = false
                 val checkPaint = ViewTreeObserver.OnPreDrawListener {
-                    val page = frame.background as NoiseDrawable
-                    val pending = cover.background as NoiseDrawable
+                    val page = frame.background as NativeWindowBackdrop
+                    val pending = cover.background as NativeWindowBackdrop
                     assertTrue(cover.isShown)
-                    assertEquals(expected, pending.paintedTextSurface)
-                    assertEquals(page.paintedTextSurface, pending.paintedTextSurface)
+                    assertEquals(expected, pending.fillColor())
+                    assertEquals(page.fillColor(), pending.fillColor())
                     assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, cover.importantForAccessibility)
                     assertFalse(cover.isFocusable)
                     val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
@@ -3552,10 +3546,10 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
             assertTrue(frame.isAttachedToWindow)
             frame.presentPendingBody()
             val cover = frame.findViewById<TextView>(R.id.reader_pending_body_cover)
-            val retained = cover.background as NoiseDrawable
-            val page = frame.background as NoiseDrawable
-            val light = retained.paintedTextSurface
-            assertEquals(page.paintedTextSurface, light)
+            val retained = cover.background as NativeWindowBackdrop
+            val page = frame.background as NativeWindowBackdrop
+            val light = retained.fillColor()
+            assertEquals(page.fillColor(), light)
             holder.removeView(frame)
             assertFalse(frame.isAttachedToWindow)
 
@@ -3564,43 +3558,11 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
             assertTrue(frame.isAttachedToWindow)
             assertTrue(cover.isShown)
             assertSame(retained, cover.background)
-            val ui = context.reverbUiEnvironment()
-            val dark = ui.appearance.backdrops.pageBackground(ui.colors).paintedTextSurface
+            val dark = NativeSurfaceMaterial.pageColor(context, context.nativeThemeIsDark())
             assertTrue(light != dark)
-            assertEquals("The cover can draw in Dark before the attached parent transition finishes",
-                dark, retained.paintedTextSurface)
+            assertEquals(dark, retained.fillColor())
             assertSame(page, frame.background)
-
-            // The current range already includes the new grain even when the fill is still changing.
-            val initial = page.paintedTextSurface
-            val pageBinding = ReflectionHelpers.getField<NativeBackdropBinding>(frame, "pageBackdrop")
-            val motion = ReflectionHelpers.getField<ViewColorTransition>(pageBinding, "motion")
-            val state = ReflectionHelpers.getField<ColorTransition>(motion, "state")
-            val epoch = ReflectionHelpers.getField<Long?>(state, "lastFrame")
-            if (state.running) {
-                assertTrue(initial != dark)
-                // As in the toolbar test, drive the retained callback in the System.nanoTime epoch.
-                val start = requireNotNull(epoch) { "An active native transition must have a clock" }
-                val choreographer = Choreographer.getInstance()
-                try {
-                    choreographer.removeFrameCallback(motion)
-                    motion.doFrame(start + ColorTransition.DURATION_NANOS / 2)
-                    assertTrue(motion.isInterpolating)
-                    assertTrue(page.paintedTextSurface != initial && page.paintedTextSurface != dark)
-                    assertEquals(dark, retained.paintedTextSurface)
-                    choreographer.removeFrameCallback(motion)
-                    motion.doFrame(start + 8 * ColorTransition.DURATION_NANOS)
-                } finally {
-                    choreographer.removeFrameCallback(motion)
-                }
-                println("Reattached pending cover: retained page transition interpolated")
-            } else {
-                assertEquals(dark, initial)
-                assertNull(epoch)
-                println("Reattached pending cover: retained page transition already settled")
-            }
-            assertFalse(state.running)
-            assertEquals(dark, page.paintedTextSurface)
+            assertEquals(dark, page.fillColor())
             frame.retirePendingBody()
             assertEquals(View.GONE, cover.visibility)
             frame.presentPendingBody()
@@ -4860,13 +4822,6 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
             header.populate(message, account, false, false)
             val original = awaitDrawable()
             assertTrue("Real fallback decoder must reach the photo lookup", photoLookups.get() > 0)
-            NoiseTexture.prepare()
-            val deadline = System.nanoTime() + 5_000_000_000L
-            while (NoiseTexture.shader(NoiseDrawable.SEED_BACKGROUND) == null && System.nanoTime() < deadline) {
-                Thread.sleep(10)
-            }
-            check(NoiseTexture.shader(NoiseDrawable.SEED_BACKGROUND) != null) { "Shared grain tile did not become ready" }
-
             val light = sample(original)
             assertTrue("Generated reader sender avatar must render non-flat grain", light.size > 1)
             val dark = android.view.ContextThemeWrapper(host, ThemeR.style.Theme2_Main_Dark)
@@ -4945,8 +4900,8 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         assertTrue(header.indexOfChild(header.findViewById(R.id.reader_metadata)) < header.indexOfChild(rows))
         header.visibility = View.VISIBLE
         header.context.setTheme(ThemeR.style.Theme2_Main_Dark)
-        val dark = header.context.reverbUiEnvironment()
-        assertTrue(dark.darkTheme)
+        val dark = header.context.nativeSemanticPalette()
+        assertTrue(header.context.nativeThemeIsDark())
         val firstListener = mock<MessageHeaderClickListener>()
         header.setMessageHeaderClickListener(firstListener)
         header.setAttachmentSummary("first.txt (12 B)", "View")
@@ -4961,9 +4916,9 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         assertEquals(View.VISIBLE, row.visibility)
         assertEquals("first.txt (12 B)", summary.text.toString())
         assertEquals("View", action.text.toString())
-        assertPaperclipTint(summary, dark.colors.muted)
-        assertEquals(dark.colors.pageControls.muted, summary.currentTextColor)
-        assertEquals(dark.colors.pageControls.accent, action.currentTextColor)
+        assertPaperclipTint(summary, dark.onSurfaceVariant)
+        assertEquals(dark.onSurfaceVariant, summary.currentTextColor)
+        assertEquals(dark.primary, action.currentTextColor)
         for (clickOwner in listOf(row, action)) {
             assertTrue(clickOwner.isShown)
             val actions = clickOwner.createAccessibilityNodeInfo().actionList
@@ -4977,13 +4932,13 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         checkNotNull(summary.compoundDrawablesRelative[0]).colorFilter =
             PorterDuffColorFilter(Color.MAGENTA, PorterDuff.Mode.SRC_IN)
         header.context.setTheme(ThemeR.style.Theme2_Main_Light)
-        val light = header.context.reverbUiEnvironment()
-        assertFalse(light.darkTheme)
-        assertTrue(dark.colors.muted != light.colors.muted)
+        val light = header.context.nativeSemanticPalette()
+        assertFalse(header.context.nativeThemeIsDark())
+        assertTrue(dark.onSurfaceVariant != light.onSurfaceVariant)
         header.dispatchConfigurationChanged(header.resources.configuration)
-        assertPaperclipTint(summary, light.colors.muted)
-        assertEquals(light.colors.pageControls.muted, summary.currentTextColor)
-        assertEquals(light.colors.pageControls.accent, action.currentTextColor)
+        assertPaperclipTint(summary, light.onSurfaceVariant)
+        assertEquals(light.onSurfaceVariant, summary.currentTextColor)
+        assertEquals(light.primary, action.currentTextColor)
         val nextListener = mock<MessageHeaderClickListener>()
         header.setMessageHeaderClickListener(nextListener)
         header.setAttachmentSummary("2 attachments", "View all")
@@ -6414,3 +6369,5 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         }
     }
 }
+
+private fun NativeWindowBackdrop.fillColor(): Int = ReflectionHelpers.getField<android.graphics.Paint>(this, "paper").color

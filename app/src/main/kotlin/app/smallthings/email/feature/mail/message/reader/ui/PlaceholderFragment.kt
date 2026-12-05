@@ -7,13 +7,13 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.fragment.app.Fragment
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.android.R
-import smallthingz.ui.components.NativeBackdropBinding
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
+import org.smallthingz.ui.NativeWindowBackdrop
 import org.smallthingz.ui.NativeTextInk
+import org.smallthingz.ui.NativeSurfaceMaterial
 
 class PlaceholderFragment : Fragment() {
-    private var backdrop: NativeBackdropBinding? = null
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? {
         return inflater.inflate(R.layout.empty_message_view, container, false)
@@ -30,16 +30,16 @@ class PlaceholderFragment : Fragment() {
     }
 
     private fun bindNativePalette(view: View) {
-        val ui = view.context.reverbUiEnvironment()
-        val retained = backdrop
-        if (retained == null) backdrop = ui.appearance.backdrops.attachPage(view, ui.colors)
-        else ui.appearance.backdrops.bindPage(retained, ui.colors)
+        view.bindReaderPageBackground()
         view.findViewById<NativeXmlTextView>(R.id.message_view_empty_text)
             .bindNativeTextRole(NativeTextInk.MUTED)
     }
+}
 
-    override fun onDestroyView() {
-        backdrop = null
-        super.onDestroyView()
-    }
+internal fun View.bindReaderPageBackground(
+    dark: Boolean = context.nativeThemeIsDark(),
+    fill: Int = NativeSurfaceMaterial.pageColor(context, dark),
+) {
+    val retained = background as? NativeWindowBackdrop
+    if (retained == null) background = NativeWindowBackdrop(fill, dark) else retained.bind(fill, dark)
 }

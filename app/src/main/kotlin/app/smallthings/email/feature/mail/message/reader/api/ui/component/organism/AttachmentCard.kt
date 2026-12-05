@@ -9,6 +9,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import androidx.core.content.ContextCompat
 import com.bumptech.glide.Glide
 import com.bumptech.glide.RequestManager
@@ -18,12 +19,11 @@ import com.bumptech.glide.request.RequestListener
 import com.bumptech.glide.request.target.Target
 import app.smallthings.email.android.R
 import app.smallthings.email.feature.mail.message.reader.api.ui.attachment.AttachmentUiItem
-import smallthingz.ui.components.NativeGroupLayout
-import smallthingz.ui.components.NativeSettingsRow
-import smallthingz.ui.components.NativeSettingsRowStyle
-import smallthingz.ui.components.NativeMaterialButtonView
-import smallthingz.ui.components.NativeButtonTouchTarget
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import androidx.appcompat.R as AppCompatR
+import org.smallthingz.ui.SettingsActionRow
+import org.smallthingz.ui.NativeSettingsLabel
+import org.smallthingz.ui.RaisedIconAction
+import org.smallthingz.ui.settingsGroupBackground
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.findViewTreeLifecycleOwner
@@ -36,8 +36,7 @@ fun <TPart> AttachmentCard(
     onClick: () -> Unit,
     onDownloadClick: () -> Unit,
 ): View {
-    var ui = context.reverbUiEnvironment()
-    val palette = ui.colors.settingsControls
+    val themeAttribute = AppCompatR.attr.isLightTheme
     val density = context.resources.displayMetrics.density
     fun dp(value: Int) = (density * value).roundToInt()
     val title = when {
@@ -45,10 +44,10 @@ fun <TPart> AttachmentCard(
         attachment.encrypted && !attachment.isUnavailable -> context.getString(R.string.encrypted_attachment_title)
         else -> requireNotNull(attachment.filename)
     }
-    val groupRecipe = ui.appearance.groupSurfaces.settingsGroup
-    val card = groupRecipe.create(context).apply {
-        groupRecipe.bind(this, ui.colors)
-        if (!attachment.isUnavailable) setOnClickListener { onClick() }
+    val card = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        background = settingsGroupBackground(context, themeAttribute)
+        clipToOutline = true
     }
     val owner = ReaderAttachmentOwner(context)
     owner.addView(card, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -108,50 +107,42 @@ fun <TPart> AttachmentCard(
                 requestManager = null
             }
         })
-        card.addRow(preview, NativeGroupLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(256)))
+        card.addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(256)))
     }
     val isImage = attachment is AttachmentUiItem.InlinedImage || attachment is AttachmentUiItem.RemoteImage
     val download = if (attachment.isUnavailable) {
         null
     } else {
-        val glyph = ImageView(context).apply {
-            setImageResource(if (attachment.encrypted) R.drawable.ic_lock else R.drawable.ic_download)
-        }
-        NativeMaterialButtonView(
-            context, ui.appearance.buttons.raisedIcon, ui.textDensity, ui.fontResolver, onClick = onDownloadClick,
-        ).apply {
-            contentDescription = context.getString(
-                if (attachment.encrypted) R.string.encrypted_attachment_title else R.string.reader_download_attachment,
-            )
-            setLeadingView(glyph)
-            bind("", true, ui.colors.buttonPalette)
-        }
+        RaisedIconAction(
+            context,
+            requireNotNull(ContextCompat.getDrawable(context, if (attachment.encrypted) R.drawable.ic_lock else R.drawable.ic_download)),
+            context.getString(if (attachment.encrypted) R.string.encrypted_attachment_title else R.string.reader_download_attachment),
+            themeAttribute,
+        ).apply { bindAction(true, onDownloadClick) }
     }
-    val row = NativeSettingsRow(context, palette, NativeSettingsRowStyle(containerFill = true)).apply {
+    val row = SettingsActionRow(context, themeAttribute).apply {
+        setEdges(first = imageSource == null, last = true)
+        val detail = if (attachment.isUnavailable) {
+            context.getString(R.string.reader_attachment_unavailable)
+        } else attachment.formattedSize
         bind(
-            title = title,
-            detail = if (attachment.isUnavailable) {
-                context.getString(R.string.reader_attachment_unavailable)
-            } else {
-                attachment.formattedSize
-            },
-            icon = ContextCompat.getDrawable(context, if (isImage) R.drawable.ic_image else R.drawable.ic_description),
-            value = attachment.formattedSize.takeIf { attachment.isUnavailable },
-            onClick = onClick.takeUnless { attachment.isUnavailable },
+            title, detail, ContextCompat.getDrawable(context, if (isImage) R.drawable.ic_image else R.drawable.ic_description),
+            onClick.takeUnless { attachment.isUnavailable },
         )
         if (download != null) {
-            setAccessory(NativeButtonTouchTarget(download)) { ink -> download.setLeadingImageTint(ink) }
+            setAccessory(download, FrameLayout.LayoutParams(dp(48), dp(48)))
+        } else if (attachment.formattedSize.isNotBlank()) {
+            val size = NativeSettingsLabel(context, NativeSettingsLabel.Role.ACTION_DETAIL, themeAttribute)
+            size.setLabel(attachment.formattedSize)
+            setAccessory(size, FrameLayout.LayoutParams(-2, -2))
         }
     }
     owner.repaint = {
-        ui = context.reverbUiEnvironment()
-        groupRecipe.bind(card, ui.colors)
-        row.applyPalette(ui.colors.settingsControls)
-        download?.bindTypography(ui.textDensity, ui.fontResolver)
-        download?.bind("", true, ui.colors.buttonPalette)
+        card.background = settingsGroupBackground(context, themeAttribute)
+        row.refreshMaterial()
+        download?.bindInk(context.nativeSemanticPalette().onSurface)
     }
-    if (download != null) owner.retire = download::close
-    card.addRow(row, NativeGroupLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    card.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     return owner
 }
 
@@ -159,7 +150,6 @@ fun <TPart> AttachmentCard(
 /** Rebinds paint without replacing attachment identity, image requests or accepted actions. */
 private class ReaderAttachmentOwner(context: Context) : FrameLayout(context), AutoCloseable {
     var repaint: () -> Unit = {}
-    var retire: () -> Unit = {}
     private var ownerLifecycle: Lifecycle? = null
     private var closed = false
     private val observer = LifecycleEventObserver { _, event ->
@@ -193,8 +183,6 @@ private class ReaderAttachmentOwner(context: Context) : FrameLayout(context), Au
         closed = true
         ownerLifecycle?.removeObserver(observer)
         ownerLifecycle = null
-        retire()
         repaint = {}
-        retire = {}
     }
 }

@@ -14,7 +14,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.smallthings.email.android.R
 import app.smallthings.email.compat.html.cleaner.HtmlProcessor
 import app.smallthings.email.core.common.mail.html.HtmlSettings
-import app.smallthings.email.core.ui.theme.api.nativeColorScheme
+import app.smallthings.email.core.ui.theme.api.nativeReaderPalette
 import app.smallthings.email.feature.mail.message.reader.api.css.CssClassNameProvider
 import app.smallthings.email.legacy.message.html.DisplayHtml
 import assertk.assertThat
@@ -58,7 +58,7 @@ class NativeReaderPaletteContractTest {
         assertThat(clean.getElementById("ink")!!.attr("data-email-reader-neutral")).isEqualTo("ink")
         assertThat(!clean.getElementById("brand")!!.hasAttr("data-email-reader-neutral")).isTrue()
         renderBoth(html, dark = true, frameName = "newsletter") { view, frame ->
-            val palette = view.context.nativeColorScheme()
+            val palette = view.context.nativeReaderPalette()
             fun pixels(label: String, foreground: Int, background: Int) {
                 val rect = rectFor(view, label)
                 var paper = 0

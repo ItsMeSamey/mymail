@@ -23,7 +23,7 @@ import app.smallthings.email.core.common.mail.html.HtmlSettings
 import app.smallthings.email.core.android.webkit.WebViewConfig
 import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.android.R as ThemeR
-import app.smallthings.email.core.ui.theme.api.nativeColorScheme
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import app.smallthings.email.feature.mail.message.reader.api.css.CssClassNameProvider
 import app.smallthings.email.feature.mail.message.reader.api.domain.ReplyAction
 import app.smallthings.email.feature.mail.message.reader.api.ui.MessageReaderViewContract
@@ -86,11 +86,8 @@ import org.robolectric.util.ReflectionHelpers
 import org.robolectric.shadows.ShadowChoreographer
 import java.time.Duration
 import kotlin.math.roundToInt
-import smallthingz.ui.components.NativeForeground
-import smallthingz.ui.graphics.NoiseDrawable
+import org.smallthingz.ui.NativeWindowBackdrop
 import org.robolectric.util.ReflectionHelpers.ClassParameter
-import smallthingz.ui.components.NativeMaterialButtonView
-import smallthingz.ui.components.NativeSettingsRow
 import org.smallthingz.ui.MaterialActionButton
 import org.smallthingz.ui.RaisedIconAction
 import org.smallthingz.ui.SettingsActionRow
@@ -245,11 +242,12 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
                     assertEquals(page.context.getString(R.string.unsigned_text_divider_label), warningLabel.text.toString())
                     assertEquals(!hideDivider, warningLabel.isShown)
                     if (!hideDivider) {
-                        val colors = page.context.nativeColorScheme()
-                        val expected = NativeForeground.foregroundBackground(colors.pageControls, colors.error)
+                        val colors = page.context.nativeSemanticPalette()
+                        val expected = colors.error
                         for (id in listOf(R.id.unsigned_divider_start, R.id.unsigned_divider_end)) {
                             val stripe = divider.findViewById<View>(id)
-                            assertEquals(expected.paintedTextSurface, (stripe.background as NoiseDrawable).paintedTextSurface)
+                            val paint = ReflectionHelpers.getField<android.graphics.Paint>(stripe.background as NativeWindowBackdrop, "paper")
+                            assertEquals(expected, paint.color)
                         }
                     }
                 }
@@ -264,10 +262,10 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
                 themed.setTheme(ThemeR.style.Theme2_Main_Dark)
                 assertTrue(page.context.nativeThemeIsDark())
                 if (extra != null && !hideDivider) {
-                    val wrongInk = page.context.nativeColorScheme().error xor 0x00ffffff
+                    val wrongInk = page.context.nativeSemanticPalette().error xor 0x00ffffff
                     for (id in listOf(R.id.unsigned_divider_start, R.id.unsigned_divider_end)) {
-                        val background = section.findViewById<View>(id).background as NoiseDrawable
-                        background.setBackgroundColor(wrongInk)
+                        val background = section.findViewById<View>(id).background as NativeWindowBackdrop
+                        background.bind(wrongInk, page.context.nativeThemeIsDark())
                     }
                 }
                 val night = Configuration(page.resources.configuration).apply {
@@ -994,9 +992,9 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         val original = attachment()
         bind(listOf(original))
         val card = cardAt(0)
-        assertTrue((card as ViewGroup).getChildAt(0).performClick())
+        assertTrue(descendants(card).filterIsInstance<SettingsActionRow>().single().performClick())
         verify(callback).onViewAttachment(same(original))
-        val download = descendants(card).filterIsInstance<NativeMaterialButtonView>().single()
+        val download = descendants(card).filterIsInstance<RaisedIconAction>().single()
         assertTrue(download.performClick())
         verify(callback).onSaveAttachment(same(original))
     }
@@ -1028,9 +1026,9 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
 
         listOf(first, second).forEachIndexed { index, attachment ->
             val card = cardAt(index)
-            assertUnavailableRow(descendants(card).filterIsInstance<NativeSettingsRow>().single(), attachment)
+            assertUnavailableRow(descendants(card).filterIsInstance<SettingsActionRow>().single(), attachment)
             assertFalse((card as ViewGroup).getChildAt(0).isClickable)
-            assertTrue(descendants(card).none { it is NativeMaterialButtonView })
+            assertTrue(descendants(card).none { it is RaisedIconAction })
         }
         verifyNoInteractions(callback)
     }
@@ -1204,7 +1202,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
     fun `encrypted native download action keeps original authentication callback`() {
         val original = attachment()
         bind(emptyList(), listOf(original))
-        val download = descendants(cardAt(0)).filterIsInstance<NativeMaterialButtonView>().single()
+        val download = descendants(cardAt(0)).filterIsInstance<RaisedIconAction>().single()
         assertTrue(download.performClick())
         verify(callback).onViewAttachment(same(original))
         assertFalse(original.isContentAvailable)
@@ -1426,7 +1424,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         "application/pdf", name, 1L, Uri.EMPTY, false, MimeBodyPart(), false, isUnavailable = true,
     )
 
-    private fun assertUnavailableRow(row: NativeSettingsRow, attachment: AttachmentViewInfo) {
+    private fun assertUnavailableRow(row: SettingsActionRow, attachment: AttachmentViewInfo) {
         val status = activity.getString(MessageReaderR.string.reader_attachment_unavailable)
         assertEquals(attachment.displayName, row.titleView.text.toString())
         assertEquals(status, row.detailView.text.toString())

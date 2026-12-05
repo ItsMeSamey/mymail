@@ -7,7 +7,8 @@ import android.graphics.Color
 import android.view.ContextThemeWrapper
 import androidx.test.core.app.ApplicationProvider
 import app.smallthings.email.android.R as ThemeR
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
+import org.smallthingz.ui.NativeWindowBackdrop
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -15,9 +16,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import smallthingz.ui.components.NativeForeground
-import smallthingz.ui.graphics.NoiseDrawable
-import smallthingz.ui.graphics.NoiseTexture
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29, 35])
@@ -26,15 +24,10 @@ class NativeReaderAccountBadgeRenderTest {
     @Test
     fun accountBadgePaintMatchesSharedForegroundGrainInsideRoundedBounds() {
         val context = ContextThemeWrapper(ApplicationProvider.getApplicationContext<Context>(), ThemeR.style.Theme2_Main_DayNight)
-        NoiseTexture.prepare()
-        val deadline = System.nanoTime() + 5_000_000_000L
-        while (NoiseTexture.shader(NoiseDrawable.SEED_BACKGROUND) == null && System.nanoTime() < deadline) Thread.sleep(10)
-        assertTrue(NoiseTexture.shader(NoiseDrawable.SEED_BACKGROUND) != null)
-
         val fill = Color.rgb(35, 75, 150)
         val badge = NativeReaderAccountBadge(context).apply { setAccountColor(fill); layout(0, 0, 128, 48) }
         val expected = Bitmap.createBitmap(128, 48, Bitmap.Config.ARGB_8888)
-        NativeForeground.foregroundBackground(context.reverbUiEnvironment().colors.pageControls, fill).apply {
+        val reference = NativeWindowBackdrop.foreground(fill, context.nativeThemeIsDark()).apply {
             setBounds(0, 0, 128, 48)
             draw(Canvas(expected))
         }
@@ -49,6 +42,7 @@ class NativeReaderAccountBadgeRenderTest {
         while (!matches() && System.nanoTime() < settleDeadline) {
             Thread.sleep(10)
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            reference.draw(Canvas(expected))
             actual.eraseColor(Color.TRANSPARENT)
             badge.draw(canvas)
         }

@@ -2,7 +2,9 @@ package app.smallthings.email.legacy.ui.messageview
 
 import android.content.Context
 import android.content.res.Configuration
+import android.content.res.ColorStateList
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.LayerDrawable
 import android.os.Parcel
 import android.os.Parcelable
 import android.os.SystemClock
@@ -16,6 +18,9 @@ import android.view.ViewStub
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import app.smallthings.email.compat.core.android.common.contact.ContactPermissionResolver
@@ -34,14 +39,12 @@ import app.smallthings.email.legacy.view.ThemeUtils
 import app.smallthings.email.legacy.view.ToolableViewAnimator
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
 import app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
-import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.legacy.ui.base.loader.LOADING_INDICATOR_DELAY
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
-import smallthingz.ui.components.NativeBackdropBinding
-import smallthingz.ui.components.NativeDeterminateLinearProgress
-import smallthingz.ui.components.NativeForeground
 import org.smallthingz.ui.NativeTextInk
+import org.smallthingz.ui.NativeSurfaceMaterial
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.android.account.ShowPictures
@@ -61,6 +64,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
+import kotlin.math.roundToInt
 
 class MessageTopView(
     context: Context,
@@ -78,9 +82,6 @@ class MessageTopView(
     private lateinit var viewAnimator: ToolableViewAnimator
     private lateinit var progressSlot: FrameLayout
     private var progressText: NativeXmlTextView? = null
-    private lateinit var progressEnvironment: ReverbUiEnvironment
-    private var pageBackdrop: NativeBackdropBinding? = null
-    private var pendingBackdrop: NativeBackdropBinding? = null
     private lateinit var bodyCover: TextView
     private var pendingCover: View? = null
     private var attachmentSummaryInHeader = true
@@ -107,7 +108,7 @@ class MessageTopView(
             // The surrounding scroll view and pager can still intercept a drag.
             cover.setOnTouchListener { _, _ -> true }
             // An unattached page binds both surfaces from its window palette on attachment.
-            if (isAttachedToWindow) bindPendingBackdrop(context.reverbUiEnvironment())
+            if (isAttachedToWindow) cover.bindReaderPageBackground()
         }
         val nativeFeedback = viewAnimator.displayedChild == 1 ||
             viewAnimator.displayedChild == 0 && loadingIndicator?.visibility == VISIBLE
@@ -126,7 +127,8 @@ class MessageTopView(
         viewAnimator.descendantFocusability = previousBodyFocusability
         pendingCover = null
     }
-    private var numericProgress: NativeDeterminateLinearProgress? = null
+    private var numericProgress: ProgressBar? = null
+    private var progressMotion: ObjectAnimator? = null
     private var numericFraction = 0f
 
     lateinit var messageHeaderView: MessageHeader
@@ -441,28 +443,18 @@ class MessageTopView(
     }
 
     private fun bindNativePalette() {
-        val ui = context.reverbUiEnvironment()
-        val retained = pageBackdrop
-        if (retained == null) {
-            pageBackdrop = ui.appearance.backdrops.attachPage(this, ui.colors)
-        } else {
-            ui.appearance.backdrops.bindPage(retained, ui.colors)
-        }
-        bindPendingBackdrop(ui)
-        if (!::progressSlot.isInitialized) return
-        progressEnvironment = ui
-        numericProgress?.let { NativeForeground.bindProgress(it, ui.colors.pageControls) }
-        bindNumericProgress()
+        val dark = context.nativeThemeIsDark()
+        val fill = NativeSurfaceMaterial.pageColor(context, dark)
+        bindReaderPageBackground(dark, fill)
+        pendingCover?.bindReaderPageBackground(dark, fill)
+        numericProgress?.let(::bindProgressPalette)
         progressText?.bindNativeTextRole(NativeTextInk.CONTENT)
     }
 
-    private fun bindPendingBackdrop(ui: ReverbUiEnvironment) {
-        val retained = pendingBackdrop
-        if (retained != null) {
-            ui.appearance.backdrops.bindPage(retained, ui.colors)
-        } else {
-            pendingCover?.let { pendingBackdrop = ui.appearance.backdrops.attachPage(it, ui.colors) }
-        }
+    private fun bindProgressPalette(indicator: ProgressBar) {
+        val colors = context.nativeSemanticPalette()
+        indicator.progressTintList = ColorStateList.valueOf(colors.primary)
+        indicator.progressBackgroundTintList = ColorStateList.valueOf(colors.outline)
     }
 
     fun setShowAccountIndicator(showAccountIndicator: Boolean) {
@@ -1086,17 +1078,16 @@ class MessageTopView(
 
     private fun mountNumericProgress() {
         if (numericProgress != null) return
-        if (!::progressEnvironment.isInitialized) progressEnvironment = context.reverbUiEnvironment()
-        val ui = progressEnvironment
         if (progressText == null) {
             val stub = findViewById<ViewStub>(R.id.reader_numeric_progress_label_stub)
             progressText = (stub.inflate() as NativeXmlTextView).apply { bindNativeTextRole(NativeTextInk.CONTENT) }
         }
-        val indicator = NativeDeterminateLinearProgress(
-            context, ui.colors.primary, ui.colors.outline, ui.textDensity.density,
-        )
+        val indicator = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = false
+            max = 10_000
+        }
         numericProgress = indicator
-        NativeForeground.bindProgress(indicator, ui.colors.pageControls)
+        bindProgressPalette(indicator)
         progressSlot.addView(
             indicator,
             FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL),
@@ -1106,11 +1097,24 @@ class MessageTopView(
 
     private fun bindNumericProgress(terminal: Boolean = false) {
         val indicator = numericProgress ?: return
-        val ui = progressEnvironment
-        indicator.bind(
-            numericFraction, ui.colors.primary, ui.colors.outline, ui.textDensity.density,
-            operationId = 0L, terminal = terminal,
-        )
+        val target = (numericFraction * indicator.max).roundToInt()
+        if (!terminal && target == indicator.progress) return
+        val layer = (indicator.progressDrawable as? LayerDrawable)?.findDrawableByLayerId(android.R.id.progress)
+        val previous = layer?.level
+        progressMotion?.cancel()
+        progressMotion = null
+        // Keep the framework accessibility range authoritative while only the painted fill moves.
+        indicator.setProgress(target, false)
+        if (layer != null && previous != null) {
+            val end = (numericFraction * 10_000).roundToInt()
+            if (!terminal && indicator.isShown && ValueAnimator.areAnimatorsEnabled() && previous != end) {
+                layer.level = previous
+                progressMotion = ObjectAnimator.ofInt(layer, "level", previous, end).apply {
+                    duration = 80L
+                    start()
+                }
+            } else layer.level = end
+        }
     }
 
     public override fun onSaveInstanceState(): Parcelable {
