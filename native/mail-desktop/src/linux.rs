@@ -5,6 +5,7 @@ mod async_reader;
 mod captions;
 mod drafts;
 mod gtk;
+mod handle_focus;
 mod inbox_row;
 mod pager;
 mod pane_prefs;
@@ -588,18 +589,10 @@ pub(super) fn run(app: App) -> Result<(), String> {
         state.pager.connect(data);
         connect(root, c"configure-event", reader_transition::configured as *const (), data);
         connect(state.outer, c"size-allocate", allocated as *const (), data);
-        connect(
-            state.outer,
-            c"notify::position",
-            position_changed as *const (),
-            data,
-        );
-        connect(
-            state.inner,
-            c"notify::position",
-            position_changed as *const (),
-            data,
-        );
+        for pane in [state.outer, state.inner] {
+            handle_focus::install(pane);
+            connect(pane, c"notify::position", position_changed as *const (), data);
+        }
         connect(state.folders.chooser(), c"changed", combo_changed as *const (), data);
         connect(
             state.folders.rail(),
