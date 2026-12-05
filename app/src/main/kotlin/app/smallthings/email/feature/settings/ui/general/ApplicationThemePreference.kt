@@ -158,10 +158,14 @@ internal class ApplicationThemeView(
         // A live popup is a sibling in the ancestor content frame. Closing its field,
         // detaching its anchor, or rebinding its group theme here can change that frame's
         // child count during measurement. Leave its focus target intact until traversal ends.
+        val previousFocus = oldField?.takeIf { owner.isExpanded }?.beforeOpenFocus
         val transition = Runnable {
             pendingResize = null
             if (isAttachedToWindow && dropdownOwner === owner && dropdown === oldField) {
                 setPresentation(latestWidth, retireOldField = oldField != null)
+                if (previousFocus != null && previousFocus !== oldField?.trigger && previousFocus.isAttachedToWindow &&
+                    previousFocus.isShown && !previousFocus.hasFocus()
+                ) previousFocus.requestFocusFromTouch()
                 requestLayout()
             }
         }
