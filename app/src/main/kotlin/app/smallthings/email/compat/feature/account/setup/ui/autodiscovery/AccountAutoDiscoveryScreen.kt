@@ -19,8 +19,10 @@ import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.Accou
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryContract.Event
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryContract.ViewModel
 import app.smallthings.email.core.common.provider.BrandNameProvider
-import smallthingz.ui.components.NativeGroupLayout
-import org.smallthingz.ui.MaterialActionButton
+import org.smallthingz.ui.MailFormGroup
+import androidx.appcompat.R as AppCompatR
+import org.smallthingz.ui.RaisedIconAction
+import app.smallthings.email.core.ui.theme.api.passwordGlyph
 import org.smallthingz.ui.SettingsSwitchMark
 import org.smallthingz.ui.SettingsToggleRow
 
@@ -54,7 +56,6 @@ internal fun AccountAutoDiscoveryScreen(
     ) {
         if (detailsReveal.acceptsNativeInput) viewModel.event(Event.OnEditConfigurationClicked)
     }
-    val groupRecipe = screen.appearance.groupSurfaces.settingsGroup
     val detailsContent = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         addView(configurationDetails)
@@ -64,14 +65,14 @@ internal fun AccountAutoDiscoveryScreen(
         initialState.autoDiscoverySettings?.isTrusted == false, detailsContent)
     val summaryContent = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        val inset = screen.dp(screen.appearance.detailCards.paddingDp)
+        val inset = screen.dp(16)
         setPadding(inset, inset, inset, inset)
         addView(configurationTitle)
         addView(configurationSubtitle)
         addView(detailsReveal)
     }
-    val summary = groupRecipe.create(context).apply {
-        addRow(summaryContent, NativeGroupLayout.LayoutParams(
+    val summary = MailFormGroup(context).apply {
+        addView(summaryContent, android.widget.LinearLayout.LayoutParams(
             android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
         isClickable = true
         isFocusable = true
@@ -90,11 +91,11 @@ internal fun AccountAutoDiscoveryScreen(
         context,
         screen.label(context.getString(R.string.account_setup_auto_discovery_result_approval_checkbox_label)),
         null,
-        SettingsSwitchMark(context, darkTheme = screen.environment.darkTheme),
+        SettingsSwitchMark(context, darkTheme = screen.darkTheme),
         onChanged = { viewModel.event(Event.ResultApprovalChanged(it)) },
     )
-    val approvalGroup = groupRecipe.create(context).apply {
-        addRow(approval, NativeGroupLayout.LayoutParams(
+    val approvalGroup = MailFormGroup(context).apply {
+        addView(approval, android.widget.LinearLayout.LayoutParams(
             android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
     }.also { screen.add(it) }
     val approvalError = screen.label("", 12f).also { screen.add(it) }
@@ -102,32 +103,44 @@ internal fun AccountAutoDiscoveryScreen(
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS) {
         viewModel.event(Event.EmailAddressChanged(it))
     }
-    email.view.editor.setAutofillHints(View.AUTOFILL_HINT_EMAIL_ADDRESS)
+    email.editor.setAutofillHints(View.AUTOFILL_HINT_EMAIL_ADDRESS)
     val password = screen.field(context.getString(R.string.account_setup_native_password),
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD) {
         viewModel.event(Event.PasswordChanged(it))
     }
-    password.view.editor.isSaveEnabled = false
-    password.view.editor.setAutofillHints(View.AUTOFILL_HINT_PASSWORD)
+    password.editor.isSaveEnabled = false
+    password.editor.setAutofillHints(View.AUTOFILL_HINT_PASSWORD)
     var passwordVisible = false
-    lateinit var passwordToggle: MaterialActionButton
-    passwordToggle = screen.button(context.getString(R.string.account_setup_native_show_password)) {
-        passwordVisible = !passwordVisible
-        val selection = password.view.editor.selectionStart.coerceAtLeast(0)
-        password.view.editor.transformationMethod =
-            if (passwordVisible) null else PasswordTransformationMethod.getInstance()
-        password.view.editor.setSelection(selection.coerceAtMost(password.view.editor.length()))
-        passwordToggle.bind(context.getString(if (passwordVisible) R.string.account_setup_native_hide_password
-            else R.string.account_setup_native_show_password), true, screen.environment.darkTheme)
+    val passwordToggle = RaisedIconAction(context, context.passwordGlyph(false),
+        context.getString(R.string.account_setup_native_show_password), AppCompatR.attr.isLightTheme)
+    fun revealPassword(visible: Boolean) {
+        if (passwordVisible == visible) return
+        passwordVisible = visible
+        val editor = password.editor
+        val start = editor.selectionStart
+        val end = editor.selectionEnd
+        editor.transformationMethod = if (visible) null else PasswordTransformationMethod.getInstance()
+        if (start >= 0 && end >= 0) editor.setSelection(start, end)
+        passwordToggle.setImageDrawable(context.passwordGlyph(visible))
+        passwordToggle.isSelected = visible
+        passwordToggle.contentDescription = context.getString(if (visible) R.string.account_setup_native_hide_password
+            else R.string.account_setup_native_show_password)
     }
+    passwordToggle.bindAction(true) {
+        if (passwordToggle.isShown && lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
+            revealPassword(!passwordVisible)
+    }
+    passwordToggle.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(v: View) = Unit
+        override fun onViewDetachedFromWindow(v: View) = revealPassword(false)
+    })
     password.view.setTrailingContent(passwordToggle)
     screen.onEnvironmentChanged { environment ->
-        groupRecipe.bind(summary, environment.colors)
-        groupRecipe.bind(approvalGroup, environment.colors)
-        approval.bindToggle(viewModel.state.value.configurationApproved.value == true, true, environment.darkTheme, environment.textDensity.density)
-        approvalError.setTextColor(environment.colors.error)
-        passwordToggle.bind(context.getString(if (passwordVisible) R.string.account_setup_native_hide_password
-            else R.string.account_setup_native_show_password), true, environment.darkTheme)
+        summary.bindPalette(environment.palette, environment.darkTheme)
+        approvalGroup.bindPalette(environment.palette, environment.darkTheme)
+        approval.bindToggle(viewModel.state.value.configurationApproved.value == true, true, environment.darkTheme, environment.density)
+        approvalError.setTextColor(environment.errorInk)
+        passwordToggle.imageTintList = android.content.res.ColorStateList.valueOf(environment.palette.onSurfaceVariant)
     }
     var oauth: View? = null
     screen.setupBack(lifecycleOwner) { viewModel.event(Event.OnBackClicked) }
@@ -150,6 +163,7 @@ internal fun AccountAutoDiscoveryScreen(
         email.view.visibility = if (!state.isLoading) View.VISIBLE else View.GONE
         email.bind(state.emailAddress.value, state.emailAddress.error?.toAutoDiscoveryValidationErrorString(context.resources))
         password.view.visibility = if (ready && state.configStep == ConfigStep.PASSWORD) View.VISIBLE else View.GONE
+        if (password.view.visibility != View.VISIBLE) revealPassword(false)
         password.bind(state.password.value, state.password.error?.toAutoDiscoveryValidationErrorString(context.resources))
         val settings = state.autoDiscoverySettings
         summary.visibility = if (ready && state.configStep != ConfigStep.EMAIL_ADDRESS) View.VISIBLE else View.GONE
@@ -182,8 +196,8 @@ internal fun AccountAutoDiscoveryScreen(
         detailsReveal.visible(expanded && settings != null)
         val needsApproval = ready && settings != null && !settings.isTrusted
         approvalGroup.visibility = if (needsApproval) View.VISIBLE else View.GONE
-        val environment = screen.environment
-        approval.bindToggle(state.configurationApproved.value == true, true, environment.darkTheme, environment.textDensity.density)
+        val environment = screen
+        approval.bindToggle(state.configurationApproved.value == true, true, environment.darkTheme, environment.density)
         val error = state.configurationApproved.error?.toAutoDiscoveryValidationErrorString(context.resources)
         approvalError.text = error
         approvalError.visibility = if (needsApproval && error != null) View.VISIBLE else View.GONE

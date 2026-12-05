@@ -22,13 +22,13 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
-import org.robolectric.shadows.ShadowChoreographer
-import smallthingz.ui.interaction.view.readCachedAnimatorDurationScale
+import app.smallthings.email.core.android.testing.RobolectricFrameRule
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 @LooperMode(LooperMode.Mode.PAUSED)
 class SetupSnapshotFailureTest {
+    @get:Rule val frames = RobolectricFrameRule()
     @get:Rule val visibleWindow = RobolectricVisibleWindowRule()
 
     @Test
@@ -37,16 +37,13 @@ class SetupSnapshotFailureTest {
         val resolver = app.contentResolver
         val scale = Settings.Global.getString(resolver, Settings.Global.ANIMATOR_DURATION_SCALE)
         val numericScale = Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-        val paused = ShadowChoreographer.isPaused()
         val controller = Robolectric.buildActivity(Activity::class.java)
         var host: NativeAccountStatusContent? = null
         var failDrawing = false
         try {
             Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-            assertEquals(1f, readCachedAnimatorDurationScale(app), 0f)
-            ShadowChoreographer.setPaused(false)
-            controller.setup().visible().windowFocusChanged(true)
-            ShadowChoreographer.setPaused(true)
+            assertEquals(1f, Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f), 0f)
+            frames.focusEmptyWindow { controller.setup().visible().windowFocusChanged(true) }
             val activity = controller.get()
             var captureAttempted = false
             val body = object : FrameLayout(activity) {
@@ -88,8 +85,7 @@ class SetupSnapshotFailureTest {
                 finally {
                     try { Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, numericScale) }
                     finally {
-                        try { Settings.Global.putString(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, scale) }
-                        finally { ShadowChoreographer.setPaused(paused) }
+                        Settings.Global.putString(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, scale)
                     }
                 }
             }

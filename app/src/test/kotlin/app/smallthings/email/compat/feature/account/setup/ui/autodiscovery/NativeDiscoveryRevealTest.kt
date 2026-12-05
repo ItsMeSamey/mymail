@@ -3,7 +3,7 @@ package app.smallthings.email.compat.feature.account.setup.ui.autodiscovery
 import android.view.View
 import android.widget.FrameLayout
 import androidx.fragment.app.FragmentActivity
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import org.smallthingz.ui.NativeSurfaceMaterial
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isTrue
@@ -25,13 +25,13 @@ class NativeDiscoveryRevealTest {
         val activity = controller.get()
         // Establish real window admission before native animation owners are attached.
         controller.windowFocusChanged(true)
-        val ui = activity.reverbUiEnvironment()
+        val dark = NativeSurfaceMaterial.isDark(activity, androidx.appcompat.R.attr.isLightTheme)
         var clicks = 0
         lateinit var reveal: NativeDiscoveryReveal
         val button = MaterialActionButton(activity, MaterialActionButton.Role.FILLED) {
             if (reveal.acceptsNativeInput) clicks++
         }.apply {
-            bind("Edit configuration", true, ui.darkTheme)
+            bind("Edit configuration", true, dark)
         }
         reveal = NativeDiscoveryReveal(activity, activity, true, button)
         try {

@@ -7,6 +7,10 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
+import app.smallthings.email.android.R
+import app.smallthings.email.compat.feature.account.oauth.ui.AccountOAuthContract
+import app.smallthings.email.compat.feature.account.oauth.ui.FakeAccountOAuthViewModel
+import app.smallthings.email.core.validation.input.BooleanInputField
 import android.widget.EditText
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
@@ -16,7 +20,6 @@ import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.Accou
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryContract.State
 import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
 import app.smallthings.email.core.common.provider.BrandNameProvider
-import java.time.Duration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -25,10 +28,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import app.smallthings.email.core.android.testing.RobolectricFrameRule
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
-import smallthingz.ui.components.NativeLabeledTextField
+import org.smallthingz.ui.MailFormEditor
+import org.smallthingz.ui.RaisedIconAction
 import org.smallthingz.ui.MaterialActionButton
 
 @RunWith(RobolectricTestRunner::class)
@@ -38,6 +43,13 @@ class AccountSetupLocaleControlTest {
     @get:Rule
     val visibleWindow = RobolectricVisibleWindowRule()
 
+    @get:Rule
+    val frames = RobolectricFrameRule()
+
+    private fun openActivity() = frames.focusEmptyWindow {
+        Robolectric.buildActivity(ComponentActivity::class.java).setup().visible().apply { windowFocusChanged(true) }
+    }
+
     @Test
     fun arabicSetupFieldsPasswordVisibilityAndRetry() {
         val expected = when (val arm = System.getenv("MAIL_SETUP_LOCALE_ARM") ?: "recovered") {
@@ -45,7 +57,7 @@ class AccountSetupLocaleControlTest {
             "recovered" -> listOf("عنوان البريد الإلكتروني", "كلمة المرور", "عرض كلمة المرور", "إخفاء كلمة المرور", "إعادة المحاولة")
             else -> error("Unknown test arm $arm")
         }
-        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup().visible()
+        val controller = openActivity()
         val activity = controller.get()
         val model = FakeAccountAutoDiscoveryViewModel(State(configStep = ConfigStep.PASSWORD))
         val manager = activity.getSystemService(AccessibilityManager::class.java)
@@ -60,15 +72,14 @@ class AccountSetupLocaleControlTest {
                 brandNameProvider = object : BrandNameProvider { override val brandName = "Email" },
             ) as ViewGroup
             activity.setContentView(root)
-            controller.windowFocusChanged(true)
             settle()
             layoutScreen(root)
             fun editor(hint: String): EditText = root.descendants.filterIsInstance<EditText>()
                 .single { it.isShown && hint in it.autofillHints.orEmpty() }
             val email = editor(View.AUTOFILL_HINT_EMAIL_ADDRESS)
             val password = editor(View.AUTOFILL_HINT_PASSWORD)
-            val field = root.descendants.filterIsInstance<NativeLabeledTextField>().single { it.editor === password }
-            val toggle = field.descendants.filterIsInstance<MaterialActionButton>().single { it.isShown }
+            val field = root.descendants.filterIsInstance<MailFormEditor>().single { password in it.descendants }
+            val toggle = field.descendants.filterIsInstance<RaisedIconAction>().single { it.isShown }
             assertEquals(expected[0], email.createAccessibilityNodeInfo().hintText.toString())
             assertEquals(expected[1], password.createAccessibilityNodeInfo().hintText.toString())
             assertEquals(expected[2], caption(toggle))
@@ -100,10 +111,83 @@ class AccountSetupLocaleControlTest {
         }
     }
 
-    private fun caption(button: MaterialActionButton): String {
+    @Test fun addressNextOnlyBeforeProviderChoice() {
+        openActivity().use { window ->
+            val activity = window.get()
+            val model = FakeAccountAutoDiscoveryViewModel()
+            val root = AccountAutoDiscoveryScreen(activity, activity, {}, {}, model, app.smallthings.email.compat.feature.account.setup.ui.FakeBrandNameProvider) as ViewGroup
+            activity.setContentView(root)
+            shadowOf(Looper.getMainLooper()).idle()
+            val address = root.descendants.filterIsInstance<EditText>().single { it.isShown }
+            address.setText("sender@example.invalid")
+            assertEquals(Event.EmailAddressChanged("sender@example.invalid"), model.events.last())
+            assertTrue(root.descendants.filterIsInstance<android.widget.Button>().none { it.isShown })
+            val next = root.descendants.filterIsInstance<MaterialActionButton>().single { it.isShown && it.label == activity.getString(app.smallthings.email.android.R.string.account_common_button_next) }
+            next.performClick()
+            assertEquals(Event.OnNextClicked, model.events.last())
+            model.initState(State(isLoading = true))
+            shadowOf(Looper.getMainLooper()).idle()
+            val oauth = model.oAuthViewModel as FakeAccountOAuthViewModel
+            oauth.initState(AccountOAuthContract.State(isGoogleSignIn = true))
+            model.initState(State(configStep = ConfigStep.OAUTH, configurationApproved = BooleanInputField(true)))
+            shadowOf(Looper.getMainLooper()).idle()
+            val branded = root.descendants.filterIsInstance<android.widget.Button>().single { it.isShown }
+            assertTrue(branded.compoundDrawablesRelative.first() != null)
+            assertTrue(branded.performClick())
+            assertEquals(listOf(AccountOAuthContract.Event.SignInClicked), oauth.events)
+            model.initState(State(error = AccountAutoDiscoveryContract.Error.NetworkError))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(!branded.isAttachedToWindow)
+            branded.performClick()
+            assertEquals(1, oauth.events.size)
+            root.descendants.filterIsInstance<MaterialActionButton>().single {
+                it.isShown && it.label == activity.getString(R.string.account_setup_auto_discovery_result_header_subtitle_configuration_not_found)
+            }.performClick()
+            assertEquals(Event.OnEditConfigurationClicked, model.events.last())
+        }
+    }
+
+    @Test
+    @Config(sdk = [28], qualifiers = "ar-w320dp-h426dp-night-mdpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun shortDarkAddressPageKeepsNextAndEditorVisibleAtDoubleFontScale() {
+        openActivity().use { window ->
+            val activity = window.get()
+            val configuration = android.content.res.Configuration(activity.resources.configuration).apply { fontScale = 2f }
+            val themed = android.view.ContextThemeWrapper(activity, R.style.Theme_Email_Dark).apply {
+                applyOverrideConfiguration(configuration)
+            }
+            val root = AccountAutoDiscoveryScreen(themed, activity, {}, {}, FakeAccountAutoDiscoveryViewModel(),
+                app.smallthings.email.compat.feature.account.setup.ui.FakeBrandNameProvider) as ViewGroup
+            root.layoutDirection = View.LAYOUT_DIRECTION_RTL
+            activity.setContentView(root)
+            shadowOf(Looper.getMainLooper()).idle()
+            root.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(426, View.MeasureSpec.EXACTLY))
+            root.layout(0, 0, 320, 426)
+            val field = root.descendants.filterIsInstance<EditText>().single { it.isShown }
+            assertTrue(field.getGlobalVisibleRect(Rect()))
+            val next = root.descendants.filterIsInstance<MaterialActionButton>().single {
+                it.isShown && it.label == themed.getString(R.string.account_common_button_next)
+            }
+            val bounds = Rect()
+            assertTrue(next.getGlobalVisibleRect(bounds))
+            assertEquals(next.height, bounds.height())
+            assertTrue(next.width > 0)
+            System.getenv("MAIL_SETUP_FRAME")?.let { path ->
+                val bitmap = android.graphics.Bitmap.createBitmap(root.width, root.height, android.graphics.Bitmap.Config.ARGB_8888)
+                try {
+                    root.draw(android.graphics.Canvas(bitmap))
+                    java.io.File(path).outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                } finally { bitmap.recycle() }
+            }
+        }
+    }
+
+    private fun caption(button: View): String {
         assertTrue(button.isAttachedToWindow && button.isShown && button.isEnabled)
         assertEquals("Setup controls require a visible Android window", View.VISIBLE, button.windowVisibility)
-        val painted = button.label.toString()
+        val painted = (button as? MaterialActionButton)?.label?.toString() ?: button.contentDescription.toString()
         // The labelled field and its trailing slot are accessibility-NO wrappers.
         // Android's accessible parent registers the merged button rather than its painted child.
         button.requestRectangleOnScreen(Rect(0, 0, button.width, button.height), true)
@@ -133,6 +217,6 @@ class AccountSetupLocaleControlTest {
     }
 
     private fun settle() {
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        frames.advance(500)
     }
 }

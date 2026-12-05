@@ -10,7 +10,8 @@ import android.util.SparseArray
 import android.view.View
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
-import smallthingz.ui.components.NativeBackPreview
+import androidx.activity.BackEventCompat
+import androidx.activity.OnBackPressedCallback
 import androidx.lifecycle.HasDefaultViewModelProviderFactory
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -112,15 +113,64 @@ public class NativeNavigationHost(
     private var closed = false
     private val routeMotion = NativeRouteMotion()
     private var showPrevious = false
-    private val backCallback: NativeBackPreview = NativeBackPreview(
-        false, target = { entries.lastOrNull()?.view }, owner = { entries.lastOrNull() },
-        // Restored routes can populate their content only when started. Keep the active
-        // screen readable until its destination has presented itself at least once.
-        revealBehind = { entries.getOrNull(entries.lastIndex - 1)?.hasDrawnWhileAttached == true },
-        prepare = routeMotion::finish,
-        progressChanged = { progress -> showPrevious = progress > 0f; invalidate() },
-    ) { fromGesture ->
-        if (entries.size > 1) popToSize(entries.size - 1, animate = !fromGesture && canAnimateRoute()) else onFinish()
+    private val backCallback = RouteBackCallback()
+
+    private inner class RouteBackCallback : OnBackPressedCallback(false) {
+        private var preview: Entry? = null
+        private var retired = false
+        private var initialX = 0f
+        private var lastX = 0f
+
+        override fun handleOnBackStarted(backEvent: BackEventCompat) {
+            clearPreview()
+            routeMotion.finish()
+            retired = false
+            preview = entries.lastOrNull()
+            initialX = preview?.view?.translationX ?: 0f
+            lastX = initialX
+        }
+
+        override fun handleOnBackProgressed(backEvent: BackEventCompat) {
+            val active = preview ?: return
+            if (active !== entries.lastOrNull()) {
+                retirePreview()
+                return
+            }
+            if (!android.animation.ValueAnimator.areAnimatorsEnabled()) return
+            val progress = backEvent.progress.coerceIn(0f, 1f)
+            showPrevious = progress > 0f && entries.getOrNull(entries.lastIndex - 1)?.hasDrawnWhileAttached == true
+            val direction = if (backEvent.swipeEdge == BackEventCompat.EDGE_LEFT) 1 else -1
+            lastX = initialX + direction * 32f * resources.displayMetrics.density * progress
+            active.view.translationX = lastX
+            invalidate()
+        }
+
+        fun retirePreview() {
+            if (preview != null) retired = true
+            clearPreview()
+        }
+
+        private fun clearPreview() {
+            preview?.view?.let { if (it.translationX == lastX) it.translationX = initialX }
+            preview = null
+            showPrevious = false
+            invalidate()
+        }
+
+        override fun handleOnBackCancelled() {
+            clearPreview()
+            retired = false
+        }
+
+        override fun handleOnBackPressed() {
+            val fromGesture = preview != null
+            val deliver = !retired && (!fromGesture || preview === entries.lastOrNull())
+            handleOnBackCancelled()
+            if (deliver) {
+                if (entries.size > 1) popToSize(entries.size - 1, animate = !fromGesture && canAnimateRoute())
+                else onFinish()
+            }
+        }
     }
 
     override fun dispatchDraw(canvas: Canvas) {

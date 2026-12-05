@@ -11,7 +11,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import smallthingz.ui.unit.IntSize
+import app.smallthings.email.compat.feature.account.common.ui.AccountContentSize
 
 class SetupStatusMotionTest {
     private val content = AccountStatusContentKey(false, null)
@@ -39,12 +39,12 @@ class SetupStatusMotionTest {
     fun `same key updates never create a new actor or animate an ordinary resize`() {
         val motion = AccountStatusMotion()
         motion.target(content, animate = false)
-        motion.measured(IntSize(300, 200))
+        motion.measured(AccountContentSize(300, 200))
         val retained = motion.current
         assertFalse(motion.target(content.copy(), animate = true))
-        motion.measured(IntSize(300, 260))
+        motion.measured(AccountContentSize(300, 260))
         assertSame(retained, motion.current)
-        assertEquals(IntSize(300, 260), motion.size.value)
+        assertEquals(AccountContentSize(300, 260), motion.size)
         assertFalse(motion.running)
     }
 
@@ -60,7 +60,7 @@ class SetupStatusMotionTest {
         motion.frame(2_000_000_000L, 1f)
         assertEquals(1f, motion.current!!.alpha.value, 0f)
         assertEquals(1, motion.layers.size)
-        assertEquals(IntSize(300, 340), motion.size.value)
+        assertEquals(AccountContentSize(300, 340), motion.size)
         assertFalse(motion.running)
     }
 
@@ -91,7 +91,7 @@ class SetupStatusMotionTest {
         reference.frame(0L, 1f)
         reference.frame(200_000_000L, 1f)
         assertEquals(reference.current!!.alpha.value, changing.current!!.alpha.value, 0.0001f)
-        assertEquals(reference.size.value, changing.size.value)
+        assertEquals(reference.size, changing.size)
         changing.frame(175_000_000L, 0.5f) //250ms source time
         reference.frame(250_000_000L, 1f)
         assertEquals(reference.current!!.alpha.value, changing.current!!.alpha.value, 0.0001f)
@@ -110,7 +110,7 @@ class SetupStatusMotionTest {
         assertFalse(motion.running)
         assertEquals(1, motion.layers.size)
         assertEquals(1f, motion.current!!.alpha.value, 0f)
-        assertEquals(IntSize(300, 340), motion.size.value)
+        assertEquals(AccountContentSize(300, 340), motion.size)
     }
 
     @Test
@@ -127,8 +127,8 @@ class SetupStatusMotionTest {
 
     private fun transition() = AccountStatusMotion().apply {
         target(content, animate = false)
-        measured(IntSize(300, 200))
+        measured(AccountContentSize(300, 200))
         target(loading, animate = true)
-        measured(IntSize(300, 340))
+        measured(AccountContentSize(300, 340))
     }
 }

@@ -17,7 +17,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
-import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -33,8 +32,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
-import org.robolectric.shadows.ShadowChoreographer
-import smallthingz.ui.interaction.view.readCachedAnimatorDurationScale
+import app.smallthings.email.core.android.testing.RobolectricFrameRule
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -51,14 +49,9 @@ class ValidationItemTransitionTest {
     private var originalScale: String? = null
     private var numericScale = 1f
     private var originalAnimatorScale = 1f
-    private var originalFramePause = false
-    private var originalFrameDelay = Duration.ZERO
+    @get:org.junit.Rule val frames = RobolectricFrameRule()
 
     @Before fun setUp() {
-        originalFramePause = ShadowChoreographer.isPaused()
-        originalFrameDelay = ShadowChoreographer.getFrameDelay()
-        ShadowChoreographer.setPaused(true)
-        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
         val app = RuntimeEnvironment.getApplication()
         originalScale = Settings.Global.getString(app.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE)
         numericScale = Settings.Global.getFloat(app.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
@@ -66,12 +59,7 @@ class ValidationItemTransitionTest {
         setScale(1f)
         // Focus an empty window before mounting any frame-producing control.
         controller = Robolectric.buildActivity(Activity::class.java)
-        try {
-            ShadowChoreographer.setPaused(false)
-            controller.setup().visible().windowFocusChanged(true)
-        } finally {
-            ShadowChoreographer.setPaused(true)
-        }
+        frames.focusEmptyWindow { controller.setup().visible().windowFocusChanged(true) }
         val decor = controller.get().window.decorView
         assertTrue(decor.isAttachedToWindow && decor.hasWindowFocus())
         assertEquals(View.VISIBLE, decor.windowVisibility)
@@ -100,14 +88,8 @@ class ValidationItemTransitionTest {
                     try {
                         setPlatformScale(originalAnimatorScale)
                     } finally {
-                        try {
-                            // Owners are retired before delivering only current-time observer work.
-                            resolver.notifyChange(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), null)
-                            shadowOf(Looper.getMainLooper()).idle()
-                        } finally {
-                            try { ShadowChoreographer.setFrameDelay(originalFrameDelay) }
-                            finally { ShadowChoreographer.setPaused(originalFramePause) }
-                        }
+                        resolver.notifyChange(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), null)
+                        shadowOf(Looper.getMainLooper()).idle()
                     }
                 }
             }
@@ -239,14 +221,7 @@ class ValidationItemTransitionTest {
 
     private fun ghosts() = (0 until host.childCount).map(host::getChildAt).filterIsInstance<ImageView>()
     private fun advance(milliseconds: Long) {
-        // A paused display receiver emits at most one vsync per clock tick.
-        val main = shadowOf(Looper.getMainLooper())
-        var remaining = milliseconds
-        while (remaining > 0) {
-            val step = minOf(remaining, 16L)
-            main.idleFor(Duration.ofMillis(step))
-            remaining -= step
-        }
+        frames.advance(milliseconds)
         assertEquals(200, viewport.width)
         assertEquals(100, viewport.height)
         assertEquals(400, host.height)
@@ -259,7 +234,7 @@ class ValidationItemTransitionTest {
         app.contentResolver.notifyChange(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), null)
         // Called before mounting or with settled items in the zero-scale case; do not advance frame time.
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(value, readCachedAnimatorDurationScale(app), 0f)
+        assertEquals(value, Settings.Global.getFloat(app.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f), 0f)
         assertEquals(value != 0f, ValueAnimator.areAnimatorsEnabled())
     }
 

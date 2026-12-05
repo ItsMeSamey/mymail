@@ -12,7 +12,7 @@ import app.smallthings.email.compat.feature.account.setup.ui.options.sync.SyncOp
 import app.smallthings.email.compat.feature.account.setup.ui.options.sync.SyncOptionsContract.Event
 import app.smallthings.email.compat.feature.account.setup.ui.options.sync.SyncOptionsContract.ViewModel
 import app.smallthings.email.core.common.provider.BrandNameProvider
-import smallthingz.ui.components.NativeGroupLayout
+import org.smallthingz.ui.MailFormGroup
 import org.smallthingz.ui.SettingsSwitchMark
 import org.smallthingz.ui.SettingsToggleRow
 
@@ -37,17 +37,16 @@ internal fun SyncOptionsScreen(
         context,
         screen.label(context.getString(R.string.account_setup_options_show_notifications_label)),
         null,
-        SettingsSwitchMark(context, darkTheme = screen.environment.darkTheme),
+        SettingsSwitchMark(context, darkTheme = screen.darkTheme),
         onChanged = { viewModel.event(Event.OnShowNotificationChanged(it)) },
     )
-    val groupRecipe = screen.appearance.groupSurfaces.settingsGroup
-    val notificationGroup = groupRecipe.create(context).apply {
-        addRow(notificationToggle, NativeGroupLayout.LayoutParams(
+    val notificationGroup = MailFormGroup(context).apply {
+        addView(notificationToggle, android.widget.LinearLayout.LayoutParams(
             android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
     }.also { screen.add(it) }
     screen.onEnvironmentChanged { environment ->
-        groupRecipe.bind(notificationGroup, environment.colors)
-        notificationToggle.bindToggle(viewModel.state.value.showNotification, true, environment.darkTheme, environment.textDensity.density)
+        notificationGroup.bindPalette(environment.palette, environment.darkTheme)
+        notificationToggle.bindToggle(viewModel.state.value.showNotification, true, environment.darkTheme, environment.density)
     }
     screen.setupBack(lifecycleOwner) { viewModel.event(Event.OnBackClicked) }
     screen.retireWith(lifecycleOwner)
@@ -58,8 +57,8 @@ internal fun SyncOptionsScreen(
         }
     }, render = {
         frequency.bind(it.checkFrequency)
-        val environment = screen.environment
-        notificationToggle.bindToggle(it.showNotification, true, environment.darkTheme, environment.textDensity.density)
+        val environment = screen
+        notificationToggle.bindToggle(it.showNotification, true, environment.darkTheme, environment.density)
     }, initialize = { viewModel.event(Event.LoadAccountState) })
     return screen
 }

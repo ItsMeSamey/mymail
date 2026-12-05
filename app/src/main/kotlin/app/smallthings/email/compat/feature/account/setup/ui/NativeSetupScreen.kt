@@ -3,19 +3,13 @@ package app.smallthings.email.compat.feature.account.setup.ui
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryContract
 import app.smallthings.email.compat.feature.account.setup.ui.createaccount.CreateAccountContract
 import app.smallthings.email.compat.feature.account.setup.ui.specialfolders.SpecialFoldersContract
-import app.smallthings.email.core.ui.theme.api.ImmediateToolbarBackdrop
 import app.smallthings.email.compat.feature.account.common.ui.AccountStatusContentKey
 import app.smallthings.email.compat.feature.account.common.ui.NativeAccountStatusContent
 import android.content.Context
 import android.content.res.Configuration
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
-import app.smallthings.email.core.ui.theme.api.ReverbStartTopBarLayout
-import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.mailCircularProgress
 import app.smallthings.email.core.ui.theme.api.nativeProgressInk
-import smallthingz.ui.text.NativeTypographyRole
-import smallthingz.ui.text.view.ParagraphView
 import android.content.ContextWrapper
 import android.text.InputType
 import android.view.Gravity
@@ -23,8 +17,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.Space
-import smallthingz.ui.components.NativeBackPreview
+import androidx.activity.BackEventCompat
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -38,12 +32,15 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
 import app.smallthings.email.core.ui.contract.mvi.UnidirectionalViewModel
-import smallthingz.ui.components.NativeLabeledTextField
-import smallthingz.ui.components.NativeLabeledTextFieldStyle
+import androidx.appcompat.R as AppCompatR
+import org.smallthingz.ui.NativeSemanticPalette
+import org.smallthingz.ui.NativeSurfaceMaterial
+import org.smallthingz.ui.NativeWindowBackdrop
+import org.smallthingz.ui.MailFormEditor
+import org.smallthingz.ui.NativeReaderPalette
 import org.smallthingz.ui.MaterialActionButton
 import org.smallthingz.ui.MaterialActionButton.Role
-import smallthingz.ui.components.NativeText
-import smallthingz.ui.components.NativeTextStyle
+import org.smallthingz.ui.NativeRichTextView
 import kotlin.math.roundToInt
 import app.smallthings.email.android.R as CommonR
 
@@ -55,12 +52,14 @@ internal class NativeSetupScreen(
     onNext: (() -> Unit)?,
     scrollHeader: Boolean = false,
 ) : LinearLayout(context), AutoCloseable {
-    var environment = context.reverbUiEnvironment()
+    val darkTheme get() = NativeSurfaceMaterial.isDark(context, AppCompatR.attr.isLightTheme)
+    var palette = NativeReaderPalette.resolve(context, darkTheme)
         private set
-    val appearance get() = environment.appearance
-    val palette get() = environment.colors.pageControls
-    private val backdrop = appearance.backdrops.attachPage(this, environment.colors)
-    private val paletteBindings = mutableListOf<(ReverbUiEnvironment) -> Unit>()
+    var errorInk = NativeSemanticPalette.resolve(context, darkTheme).error
+        private set
+    val density get() = resources.displayMetrics.density
+    private val backdrop = NativeWindowBackdrop(palette.background, darkTheme)
+    private val paletteBindings = mutableListOf<(NativeSetupScreen) -> Unit>()
     private val statuses = mutableListOf<SetupStatus>()
     private var closed = false
     private var stateContent: NativeAccountStatusContent? = null
@@ -71,8 +70,7 @@ internal class NativeSetupScreen(
     }
     val content = LinearLayout(context).apply {
         orientation = VERTICAL
-        val section = appearance.settingsSelectors.recordingSection
-        setPadding(dp(section.sideInsetDp), dp(section.bodyGapDp), dp(section.sideInsetDp), dp(section.bodyGapDp))
+        setPaddingRelative(dp(16), dp(8), dp(16), dp(8))
     }
     val backButton = recipeButton(context.getString(CommonR.string.account_common_button_back),
         Role.FOOTER_BACK, onBack)
@@ -81,21 +79,20 @@ internal class NativeSetupScreen(
 
     init {
         orientation = VERTICAL
-        val heading = ParagraphView(context, appearance.typography[appearance.toolbars.centeredTitleRole],
-            environment.textDensity, environment.fontResolver, appearance.toolbars.contentColor(environment.colors)).apply {
-            setText(title)
-            isAccessibilityHeading = true
+        val heading = label(title, 22f).apply { isAccessibilityHeading = true }
+        val header = LinearLayout(context).apply {
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            minimumHeight = dp(64)
+            setPaddingRelative(dp(16), 0, dp(16), 0)
+            addView(heading, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
-        val header = ReverbStartTopBarLayout(context, environment.textDensity.density,
-            Space(context), heading, Space(context), appearance.toolbars)
-        val toolbarBackdrop = ImmediateToolbarBackdrop(header)
-        onEnvironmentChanged { ui ->
-            ui.appearance.backdrops.bindPage(backdrop, ui.colors)
-            toolbarBackdrop.bind(ui)
-            header.bindStartStyle(ui.textDensity.density, ui.appearance.toolbars)
-            heading.setTypography(ui.appearance.typography[ui.appearance.toolbars.centeredTitleRole],
-                ui.textDensity, ui.fontResolver)
-            heading.setTextColor(ui.appearance.toolbars.contentColor(ui.colors))
+        val toolbarBackdrop = NativeWindowBackdrop.foreground(palette.background, darkTheme)
+        background = backdrop
+        header.background = toolbarBackdrop
+        onEnvironmentChanged {
+            backdrop.bind(palette.background, darkTheme)
+            toolbarBackdrop.bind(palette.background, darkTheme)
+            heading.setTextColor(palette.pageInk().toInt())
         }
         if (!scrollHeader) addView(header, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         val scroll = ScrollView(context).apply {
@@ -110,11 +107,10 @@ internal class NativeSetupScreen(
             addView(scrollingContent, ViewGroup.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
         addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-        val footer = appearance.onboardingFooter
         val actions = object : LinearLayout(context) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                 val visibleButtons = listOf(backButton, nextButton).filter { it.visibility != View.GONE }
-                val gap = (footer.actionGapDp * environment.textDensity.density).roundToInt()
+                val gap = dp(8)
                 val available = (View.MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight - gap)
                     .coerceAtLeast(1)
                 val buttonWidth = available / visibleButtons.size.coerceAtLeast(1)
@@ -125,8 +121,8 @@ internal class NativeSetupScreen(
             }
         }.apply {
             gravity = Gravity.CENTER_VERTICAL
-            val side = dp(appearance.settingsSelectors.recordingSection.sideInsetDp)
-            val gap = (footer.actionGapDp * environment.textDensity.density).roundToInt()
+            val side = dp(16)
+            val gap = dp(8)
             setPadding(side, gap, side, gap)
             addView(backButton, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
             addView(View(context), LayoutParams(gap, 1))
@@ -136,16 +132,17 @@ internal class NativeSetupScreen(
         addView(actions, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
 
-    fun onEnvironmentChanged(binding: (ReverbUiEnvironment) -> Unit) {
+    fun onEnvironmentChanged(binding: (NativeSetupScreen) -> Unit) {
         paletteBindings += binding
-        binding(environment)
+        binding(this)
     }
 
     private fun refreshEnvironment() {
         if (closed) return
-        environment = context.reverbUiEnvironment()
+        palette = NativeReaderPalette.resolve(context, darkTheme)
+        errorInk = NativeSemanticPalette.resolve(context, darkTheme).error
         dropdowns.bindTheme()
-        paletteBindings.forEach { it(environment) }
+        paletteBindings.forEach { it(this) }
     }
 
     override fun onAttachedToWindow() {
@@ -155,39 +152,30 @@ internal class NativeSetupScreen(
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        stateContent?.settleTransition()
         refreshEnvironment()
     }
 
     fun dp(value: Int): Int = (value * resources.displayMetrics.density).roundToInt()
 
-    fun label(value: CharSequence, size: Float = 16f): NativeText {
-        val role = when {
-            size >= 22f -> NativeTypographyRole.TITLE_LARGE
-            size >= 16f -> NativeTypographyRole.BODY_LARGE
-            size >= 14f -> NativeTypographyRole.BODY_MEDIUM
-            else -> NativeTypographyRole.BODY_SMALL
+    fun label(value: CharSequence, size: Float = 16f): NativeRichTextView {
+        val style = when {
+            size >= 22f -> CommonR.style.TextAppearance_Email_TitleLarge
+            size >= 16f -> CommonR.style.TextAppearance_Email_BodyLarge
+            size >= 14f -> CommonR.style.TextAppearance_Email_BodyMedium
+            else -> CommonR.style.TextAppearance_Email_BodySmall
         }
-        return NativeText(context, palette, textStyle(role)).apply {
+        return NativeRichTextView(context).apply {
             text = value
+            setTextAppearance(style)
             onEnvironmentChanged { ui ->
-                applyPalette(ui.colors.pageControls)
-                applyStyle(textStyle(role))
+                setTextColor(ui.palette.onSurface)
             }
         }
     }
 
-    private fun textStyle(role: NativeTypographyRole): NativeTextStyle {
-        val style = appearance.typography[role]
-        return NativeTextStyle(
-            sizeSp = style.fontSize.value,
-            lineHeightSp = style.lineHeight.value,
-            weight = style.fontWeight?.weight ?: 400,
-            lineHeightStyle = style.lineHeightStyle,
-        )
-    }
-
     fun section(value: String) {
-        add(label(value).apply { setPadding(0, dp(appearance.settingsSelectors.recordingSection.titleTopInsetDp), 0, 0) })
+        add(label(value).apply { setPadding(0, dp(16), 0, 0) })
     }
 
     private fun recipeButton(value: String, role: Role, action: () -> Unit): MaterialActionButton {
@@ -197,7 +185,7 @@ internal class NativeSetupScreen(
                 routeOwner?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true
             ) action()
         }
-        button.bind(value, true, environment.darkTheme)
+        button.bind(value, true, darkTheme)
         onEnvironmentChanged { ui -> button.bind(button.label, button.isEnabled, ui.darkTheme) }
         return button
     }
@@ -206,14 +194,14 @@ internal class NativeSetupScreen(
         recipeButton(value, if (filled) Role.FILLED else Role.NEUTRAL_TEXT, action)
 
     fun setNextEnabled(enabled: Boolean) {
-        nextButton.bind(context.getString(CommonR.string.account_common_button_next), enabled, environment.darkTheme)
+        nextButton.bind(context.getString(CommonR.string.account_common_button_next), enabled, darkTheme)
     }
 
     fun setBackEnabled(enabled: Boolean) {
-        backButton.bind(context.getString(CommonR.string.account_common_button_back), enabled, environment.darkTheme)
+        backButton.bind(context.getString(CommonR.string.account_common_button_back), enabled, darkTheme)
     }
 
-    fun add(view: View, gap: Int = appearance.settingsSelectors.recordingSection.bodyGapDp) {
+    fun add(view: View, gap: Int = 8) {
         content.addView(view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = dp(gap)
         })
@@ -282,26 +270,32 @@ internal class SetupInput(
     changed: (String) -> Unit,
 ) {
     private var binding = false
-    val view = NativeLabeledTextField(
-        screen.context, screen.environment.colors.settingsControls, label,
-        NativeLabeledTextFieldStyle(errorColor = screen.environment.colors.error),
-    )
+    val editor = object : android.widget.EditText(screen.context) {
+        override fun onInitializeAccessibilityNodeInfo(info: android.view.accessibility.AccessibilityNodeInfo) {
+            super.onInitializeAccessibilityNodeInfo(info)
+            info.hintText = label
+        }
+    }.apply {
+        id = View.generateViewId()
+        setSingleLine(!multiline)
+        this.inputType = inputType
+    }
+    val view = MailFormEditor(screen.context, label, editor,
+        CommonR.style.TextAppearance_Email_BodySmall, CommonR.style.TextAppearance_Email_BodyLarge)
     init {
         screen.onEnvironmentChanged { ui ->
-            view.applyPalette(ui.colors.settingsControls)
-            view.applyStyle(NativeLabeledTextFieldStyle(errorColor = ui.colors.error))
+            view.bindPalette(ui.palette, ui.errorInk)
         }
-        view.editor.inputType = inputType
-        view.editor.setSingleLine(!multiline)
-        view.editor.doAfterTextChanged { if (!binding) changed(it?.toString().orEmpty()) }
+        editor.doAfterTextChanged { if (!binding) changed(it?.toString().orEmpty()) }
     }
     fun bind(value: String, error: String? = null) {
         binding = true
         try {
-            if (view.editor.text.toString() != value) {
-                val selection = view.editor.selectionStart.coerceAtLeast(0)
-                view.editor.setText(value)
-                view.editor.setSelection(selection.coerceAtMost(value.length))
+            if (editor.text.toString() != value) {
+                val start = editor.selectionStart.coerceIn(0, value.length)
+                val end = editor.selectionEnd.coerceIn(0, value.length)
+                editor.setText(value)
+                editor.setSelection(start, end)
             }
             view.setError(error)
         } finally { binding = false }
@@ -330,14 +324,13 @@ internal class SetupChoice<T>(
 
 internal class SetupStatus(private val screen: NativeSetupScreen) : AutoCloseable {
     private var closed = false
-    private val style = screen.appearance.statusContent
     private val progress = screen.context.mailCircularProgress()
-    private val message = NativeText(screen.context, screen.palette, style.text)
+    private val message = screen.label("", 16f)
     private var isError = false
     val view = LinearLayout(screen.context).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
-        val padding = (style.paddingDp * screen.environment.textDensity.density).roundToInt()
+        val padding = screen.dp(16)
         setPadding(padding, padding, padding, padding)
         addView(progress, LinearLayout.LayoutParams(screen.dp(48), screen.dp(48)))
         addView(message, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -347,9 +340,7 @@ internal class SetupStatus(private val screen: NativeSetupScreen) : AutoCloseabl
     init {
         screen.onEnvironmentChanged { ui ->
             progress.setColor(screen.context.nativeProgressInk())
-            message.applyPalette(ui.colors.pageControls)
-            message.applyStyle(ui.appearance.statusContent.text)
-            message.setTextColor(if (isError) ui.colors.error else ui.colors.onSurface)
+            message.setTextColor(if (isError) ui.errorInk else ui.palette.onSurface)
         }
     }
     override fun close() {
@@ -364,7 +355,7 @@ internal class SetupStatus(private val screen: NativeSetupScreen) : AutoCloseabl
         progress.visibility = if (loading) View.VISIBLE else View.GONE
         progress.setPresentationActive(loading)
         message.text = text
-        message.setTextColor(if (error) screen.environment.colors.error else screen.palette.content)
+        message.setTextColor(if (error) screen.errorInk else screen.palette.onSurface)
     }
 }
 
@@ -420,9 +411,44 @@ internal fun View.setupBack(owner: LifecycleOwner, action: () -> Unit) {
     while (current != null && current !is OnBackPressedDispatcherOwner) {
         current = (current as? ContextWrapper)?.baseContext
     }
-    (current as? OnBackPressedDispatcherOwner)?.onBackPressedDispatcher?.addCallback(
-        owner, NativeBackPreview(true, target = { this }) { action() },
-    )
+    val dispatcher = (current as? OnBackPressedDispatcherOwner)?.onBackPressedDispatcher ?: return
+    var active = false
+    var discarded = false
+    val callback = object : OnBackPressedCallback(true) {
+        override fun handleOnBackStarted(backEvent: BackEventCompat) {
+            active = true
+            discarded = false
+        }
+        override fun handleOnBackProgressed(backEvent: BackEventCompat) {
+            if (discarded || !android.animation.ValueAnimator.areAnimatorsEnabled()) return
+            val direction = if (backEvent.swipeEdge == BackEventCompat.EDGE_LEFT) 1 else -1
+            translationX = direction * 32f * resources.displayMetrics.density * backEvent.progress.coerceIn(0f, 1f)
+        }
+        override fun handleOnBackCancelled() {
+            active = false
+            discarded = false
+            translationX = 0f
+        }
+        override fun handleOnBackPressed() {
+            val deliver = !discarded
+            handleOnBackCancelled()
+            if (deliver) action()
+        }
+    }
+    (this as? NativeSetupScreen)?.dropdowns?.beforeChoiceOpens = {
+        if (active) {
+            discarded = true
+            translationX = 0f
+        }
+    }
+    addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(v: View) = dispatcher.addCallback(owner, callback)
+        override fun onViewDetachedFromWindow(v: View) {
+            callback.handleOnBackCancelled()
+            callback.remove()
+        }
+    })
+    if (isAttachedToWindow) dispatcher.addCallback(owner, callback)
 }
 
 internal fun setupStatusContentKey(state: Any?): AccountStatusContentKey? = when (state) {

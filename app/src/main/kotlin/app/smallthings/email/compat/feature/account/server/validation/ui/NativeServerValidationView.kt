@@ -1,17 +1,20 @@
 package app.smallthings.email.compat.feature.account.server.validation.ui
 
 import android.content.Context
-import android.content.ContextWrapper
+import androidx.appcompat.R as AppCompatR
+import app.smallthings.email.compat.feature.account.setup.ui.setupBack
+import app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
+import org.smallthingz.ui.NativeRichTextView
+import org.smallthingz.ui.NativeSemanticPalette
+import org.smallthingz.ui.NativeReaderPalette
+import org.smallthingz.ui.NativeSurfaceMaterial
+import org.smallthingz.ui.NativeWindowBackdrop
 import android.content.res.Configuration
-import android.view.Choreographer
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.Space
-import smallthingz.ui.components.NativeBackPreview
-import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModel
@@ -31,23 +34,9 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import app.smallthings.email.core.ui.theme.api.ReverbStartTopBarLayout
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import org.koin.core.context.GlobalContext.get
 import org.koin.core.parameter.parametersOf
 import org.smallthingz.ui.MaterialActionButton
-import smallthingz.ui.components.NativeText
-import smallthingz.ui.components.NativeTextStyle
-import smallthingz.ui.components.NativeCircularProgress
-import smallthingz.ui.components.NativeToolbarBackground
-import smallthingz.ui.interaction.view.readCachedAnimatorDurationScale
-import smallthingz.ui.platform.AndroidUiFrameClock
-import smallthingz.ui.text.NativeTypographyRole
-import smallthingz.ui.text.view.ParagraphView
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import app.smallthings.email.android.R as CommonR
 
 internal class NativeServerValidationView(
@@ -63,13 +52,11 @@ internal class NativeServerValidationView(
     private var displayed: Any? = null
     private var itemHost: ValidationItemTransition? = null
     private var certificateStore: ViewModelStore? = null
-    private val backCallback = NativeBackPreview(false, target = { this }) { viewModel.event(Event.OnBackClicked) }
     init {
-        context.dispatcherOwner()?.onBackPressedDispatcher?.addCallback(owner, backCallback)
+        setupBack(owner) { viewModel.event(Event.OnBackClicked) }
     }
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        backCallback.isEnabled = true
         job = owner.lifecycleScope.launch(start = CoroutineStart.LAZY) {
             owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch(start = CoroutineStart.UNDISPATCHED) {
@@ -88,7 +75,6 @@ internal class NativeServerValidationView(
     }
 
     override fun onDetachedFromWindow() {
-        backCallback.isEnabled = false
         job?.cancel()
         job = null
         if (certificateStore != null) {
@@ -98,7 +84,7 @@ internal class NativeServerValidationView(
         super.onDetachedFromWindow()
     }
     private fun dp(value: Int) = (value * resources.displayMetrics.density + .5f).toInt()
-    private fun text(value: String, role: NativeTypographyRole = NativeTypographyRole.BODY_MEDIUM,
+    private fun text(value: String, role: Int = R.style.TextAppearance_Email_BodyMedium,
         error: Boolean = false) = ValidationLabel(context, value, role, error)
     private fun button(label: String, emphasized: Boolean = false, action: () -> Unit) =
         ValidationAction(context, label, emphasized, action)
@@ -172,7 +158,7 @@ internal class NativeServerValidationView(
         when {
             state.error != null -> {
                 content.addView(text(context.getString(if (viewModel.isIncomingValidation)
-                    R.string.account_server_validation_incoming_loading_error else R.string.account_server_validation_outgoing_loading_error), NativeTypographyRole.TITLE_MEDIUM))
+                    R.string.account_server_validation_incoming_loading_error else R.string.account_server_validation_outgoing_loading_error), R.style.TextAppearance_Email_TitleMedium))
                 content.addView(text(state.error.toResourceString(resources), error = true))
                 content.addView(button(context.getString(R.string.account_server_validation_retry), emphasized = true) {
                     viewModel.event(Event.OnRetryClicked)
@@ -194,7 +180,7 @@ internal class NativeServerValidationView(
                     if (viewModel.isIncomingValidation) R.string.account_server_validation_incoming_loading_message
                     else R.string.account_server_validation_outgoing_loading_message
                 }
-                content.addView(ValidationProgress(context), LinearLayout.LayoutParams(dp(40), dp(40)))
+                content.addView(NativeIndeterminateProgressView(context).apply { bindOwner(owner) }, LinearLayout.LayoutParams(dp(40), dp(40)))
                 content.addView(text(context.getString(label)))
             }
         }
@@ -208,76 +194,62 @@ internal class NativeServerValidationView(
     }
 
 }
-private fun Context.dispatcherOwner(): OnBackPressedDispatcherOwner? = when (this) {
-    is OnBackPressedDispatcherOwner -> this
-    is ContextWrapper -> baseContext.takeIf { it !== this }?.dispatcherOwner()
-    else -> null
-}
-/** Presentation owners keep the validation state/effect lifetime above unchanged. */
+private val Context.validationDark get() = NativeSurfaceMaterial.isDark(this, AppCompatR.attr.isLightTheme)
+
 private class ValidationPage(context: Context) : LinearLayout(context) {
-    private var ui = context.reverbUiEnvironment()
-    private val backdrop = ui.appearance.backdrops.attachPage(this, ui.colors)
-    init { orientation = VERTICAL }
-    override fun onAttachedToWindow() { super.onAttachedToWindow(); bind() }
-    override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); bind() }
-    private fun bind() {
-        ui = context.reverbUiEnvironment()
-        ui.appearance.backdrops.bindPage(backdrop, ui.colors)
+    private val backdrop = NativeWindowBackdrop(NativeReaderPalette.resolve(context, context.validationDark).background, context.validationDark)
+    init {
+        orientation = VERTICAL
+        background = backdrop
+    }
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val dark = context.validationDark
+        backdrop.bind(NativeReaderPalette.resolve(context, dark).background, dark)
     }
 }
 
 private class ValidationToolbar(context: Context, title: String) : FrameLayout(context) {
-    private var ui = context.reverbUiEnvironment()
-    private val heading = ParagraphView(context, ui.appearance.typography[ui.appearance.toolbars.centeredTitleRole],
-        ui.textDensity, ui.fontResolver, ui.appearance.toolbars.contentColor(ui.colors)).apply {
-        setText(title)
+    private val heading = NativeRichTextView(context).apply {
+        text = title
+        setTextAppearance(R.style.TextAppearance_Email_TitleLarge)
         isAccessibilityHeading = true
     }
-    private val bar = ReverbStartTopBarLayout(context, ui.textDensity.density,
-        Space(context), heading, Space(context), ui.appearance.toolbars)
-    private val backdrop = NativeToolbarBackground(bar, ui.appearance.toolbars,
-        ui.appearance.toolbars.backgroundColor(ui.colors))
-    init { addView(bar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)) }
-    override fun onAttachedToWindow() { super.onAttachedToWindow(); bind() }
-    override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); bind() }
-    private fun bind() {
-        ui = context.reverbUiEnvironment()
-        bar.bindStartStyle(ui.textDensity.density, ui.appearance.toolbars)
-        backdrop.bind(ui.appearance.toolbars, ui.appearance.toolbars.backgroundColor(ui.colors))
-        heading.setTypography(ui.appearance.typography[ui.appearance.toolbars.centeredTitleRole],
-            ui.textDensity, ui.fontResolver)
-        heading.animateTextColor(ui.appearance.toolbars.contentColor(ui.colors))
-    }
-}
-
-private fun validationTextStyle(context: Context, role: NativeTypographyRole): NativeTextStyle {
-    val style = context.reverbUiEnvironment().appearance.typography[role]
-    return NativeTextStyle(sizeSp = style.fontSize.value, lineHeightSp = style.lineHeight.value,
-        weight = style.fontWeight?.weight ?: 400, letterSpacingSp = style.letterSpacing.value.takeIf { it.isFinite() },
-        lineHeightStyle = style.lineHeightStyle)
-}
-
-private class ValidationLabel(
-    context: Context,
-    value: String,
-    private val role: NativeTypographyRole,
-    private val isFailure: Boolean,
-) : NativeText(context, context.reverbUiEnvironment().colors.pageControls, validationTextStyle(context, role)) {
+    private val backdrop = NativeWindowBackdrop.foreground(0, context.validationDark)
     init {
-        text = value
-        gravity = Gravity.CENTER
-        isAccessibilityHeading = role == NativeTypographyRole.TITLE_MEDIUM
-        if (isFailure) accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
+        val dp = resources.displayMetrics.density
+        minimumHeight = (64 * dp).toInt()
+        val inset = (16 * dp).toInt()
+        setPaddingRelative(inset, 0, inset, 0)
+        addView(heading, LayoutParams(-1, -2, Gravity.CENTER_VERTICAL))
+        background = backdrop
         bind()
     }
-    override fun onAttachedToWindow() { super.onAttachedToWindow(); bind() }
     override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); bind() }
     private fun bind() {
-        val ui = context.reverbUiEnvironment()
-        applyStyle(validationTextStyle(context, role))
-        applyPalette(if (isFailure) ui.colors.pageControls.copy(content = ui.colors.error) else ui.colors.pageControls)
-        val gap = (ui.appearance.modals.sheet.bodyGapDp * ui.textDensity.density).toInt()
+        val dark = context.validationDark
+        val palette = NativeReaderPalette.resolve(context, dark)
+        backdrop.bind(palette.background, dark)
+        heading.setTextColor(palette.pageInk().toInt())
+    }
+}
+
+private class ValidationLabel(context: Context, value: String, style: Int, private val isFailure: Boolean) :
+    NativeRichTextView(context) {
+    init {
+        text = value
+        setTextAppearance(style)
+        gravity = Gravity.CENTER
+        isAccessibilityHeading = style == R.style.TextAppearance_Email_TitleMedium
+        if (isFailure) accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
+        val gap = (8 * resources.displayMetrics.density).toInt()
         setPadding(0, gap, 0, gap)
+        bind()
+    }
+    override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); bind() }
+    private fun bind() {
+        val palette = NativeSemanticPalette.resolve(context, context.validationDark)
+        setTextColor(if (isFailure) palette.error else palette.onSurface)
     }
 }
 
@@ -299,7 +271,6 @@ private class ValidationAction(
         super.onDetachedFromWindow()
     }
     private fun bind() {
-        val ui = context.reverbUiEnvironment()
         val control = button ?: MaterialActionButton(context,
             if (emphasized) MaterialActionButton.Role.FILLED else MaterialActionButton.Role.NEUTRAL_TEXT, action).also {
             button = it
@@ -307,33 +278,6 @@ private class ValidationAction(
                 Gravity.CENTER))
         }
 
-        control.bind(label, true, ui.darkTheme)
-    }
-}
-
-private class ValidationProgress(context: Context) : FrameLayout(context) {
-    private var scope: CoroutineScope? = null
-    private var progress: NativeCircularProgress? = null
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        val presentation = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        scope = presentation
-        progress = NativeCircularProgress(context, context.reverbUiEnvironment().colors.primary,
-            AndroidUiFrameClock(Choreographer.getInstance()), presentation,
-            { readCachedAnimatorDurationScale(context) }).also {
-            addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        }
-    }
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        progress?.setColor(context.reverbUiEnvironment().colors.primary)
-    }
-    override fun onDetachedFromWindow() {
-        progress?.setPresentationActive(false)
-        scope?.cancel()
-        scope = null
-        progress = null
-        removeAllViews()
-        super.onDetachedFromWindow()
+        control.bind(label, true, context.validationDark)
     }
 }

@@ -5,33 +5,33 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.view.Gravity
 import android.view.View
-import android.widget.ImageView
 import android.widget.LinearLayout
+import android.content.res.ColorStateList
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
+import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.RippleDrawable
+import android.widget.Button
+import androidx.appcompat.R as AppCompatR
+import org.smallthingz.ui.NativeRichTextView
+import org.smallthingz.ui.NativeSurfaceMaterial
 import app.smallthings.email.core.ui.nativeui.MailParagraph
 import app.smallthings.email.core.ui.nativeui.MailParagraphRole
 import app.smallthings.email.core.ui.nativeui.mailParagraphColors
 import app.smallthings.email.android.R
 import app.smallthings.email.compat.feature.account.oauth.ui.AccountOAuthContract.Event
 import app.smallthings.email.compat.feature.account.oauth.ui.AccountOAuthContract.State
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import smallthingz.ui.components.NativeButtonTouchTarget
 import app.smallthings.email.core.ui.theme.api.mailCircularProgress
 import app.smallthings.email.core.ui.theme.api.nativeProgressInk
-import smallthingz.ui.components.NativeMaterialButtonStyle
 import org.smallthingz.ui.MaterialActionButton
-import smallthingz.ui.components.NativeMaterialButtonView
-import smallthingz.ui.text.NativeTypographyRole
-import smallthingz.ui.text.TextStyle
-import smallthingz.ui.text.font.FontWeight
-import smallthingz.ui.text.view.ParagraphView
-import smallthingz.ui.unit.sp
 
 /** Retained presentation only. OAuth launch/result and durable effects remain owned by AccountOAuthView. */
 internal class NativeOAuthContent(
     context: Context,
     private val onEvent: (Event) -> Unit,
 ) : LinearLayout(context) {
-    private var ui = context.reverbUiEnvironment()
+    private val dark get() = NativeSurfaceMaterial.isDark(context, AppCompatR.attr.isLightTheme)
     private var paragraphColors = context.mailParagraphColors()
     private var owner: Panels? = null
     private var state: State? = null
@@ -42,7 +42,6 @@ internal class NativeOAuthContent(
     fun render(state: State, enabled: Boolean) {
         this.state = state
         this.hostEnabled = enabled
-        ui = context.reverbUiEnvironment()
         paragraphColors = context.mailParagraphColors()
         val panels = owner ?: Panels().also { owner = it }
         panels.bind(state, enabled)
@@ -72,26 +71,33 @@ internal class NativeOAuthContent(
         private val signIn = column()
         private val progress = context.mailCircularProgress()
         private val loadingLabel = paragraph(MailParagraphRole.BODY_MEDIUM)
-        private val errorTitle = ParagraphView(context, ui.appearance.typography[NativeTypographyRole.TITLE_MEDIUM],
-            ui.textDensity, ui.fontResolver, ui.colors.onSurface).apply { isAccessibilityHeading = true }
+        private val errorTitle = NativeRichTextView(context).apply {
+            setTextAppearance(R.style.TextAppearance_Email_TitleMedium)
+            isAccessibilityHeading = true
+        }
         private val errorMessage = paragraph(MailParagraphRole.BODY_MEDIUM)
         private val description = paragraph(MailParagraphRole.BODY_SMALL)
         private val retry = action { onEvent(Event.OnRetryClicked) }
         private val generic = action { onEvent(Event.SignInClicked) }
-        // Google branding is deliberately retained; app actions use the actual Reverb recipes.
-        private val googleStyle = TextStyle(fontSize = 14.sp, lineHeight = 20.sp,
-            fontWeight = FontWeight.Medium, letterSpacing = 1.25.sp)
-        private val google = NativeMaterialButtonView(context, false, googleStyle, ui.textDensity, ui.fontResolver,
-            NativeMaterialButtonStyle(horizontalPaddingDp = 8, iconSizeDp = 36, iconGapDp = 8, radiusDp = 20f),
-            onClick = { onEvent(Event.SignInClicked) }).apply {
-                setLeadingView(ImageView(context).apply {
-                    setBackgroundColor(Color.WHITE)
-                    setPadding(dp(8), dp(8), dp(8), dp(8))
-                    setImageResource(R.drawable.account_oauth_ic_google_logo)
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                })
+        private val google = Button(context).apply {
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            isAllCaps = false
+            minimumHeight = dp(48)
+            minHeight = dp(48)
+            minWidth = 0
+            gravity = Gravity.CENTER
+            setPaddingRelative(dp(8), dp(3), dp(14), dp(3))
+            setTextAppearance(R.style.TextAppearance_Email_BodyMedium)
+            letterSpacing = 0.08f
+            compoundDrawablePadding = dp(8)
+            val logo = requireNotNull(context.getDrawable(R.drawable.account_oauth_ic_google_logo)).mutate()
+            val badge = LayerDrawable(arrayOf(ColorDrawable(Color.WHITE), InsetDrawable(logo, dp(8))))
+            badge.setBounds(0, 0, dp(36), dp(36))
+            setCompoundDrawablesRelative(badge, null, null, null)
+            setOnClickListener {
+                if (isShown && isAttachedToWindow && isEnabled && hostEnabled) onEvent(Event.SignInClicked)
             }
-        private val googleTarget = NativeButtonTouchTarget(google)
+        }
 
         init {
             loading.addView(progress, LayoutParams(dp(40), dp(40)).apply { gravity = Gravity.CENTER_HORIZONTAL })
@@ -101,7 +107,7 @@ internal class NativeOAuthContent(
             error.addRow(retry, fullWidth = false)
             signIn.addRow(description)
             signIn.addRow(generic, fullWidth = false)
-            signIn.addRow(googleTarget, fullWidth = false)
+            signIn.addRow(google, fullWidth = false)
             addView(loading, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             addView(error, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             addView(signIn, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -112,22 +118,29 @@ internal class NativeOAuthContent(
             error.visibility = if (!value.isLoading && value.error != null) VISIBLE else GONE
             signIn.visibility = if (!value.isLoading && value.error == null) VISIBLE else GONE
             generic.visibility = if (value.isGoogleSignIn) GONE else VISIBLE
-            googleTarget.visibility = if (value.isGoogleSignIn) VISIBLE else GONE
+            google.visibility = if (value.isGoogleSignIn) VISIBLE else GONE
             progress.setPresentationActive(value.isLoading)
             progress.setColor(context.nativeProgressInk())
             loadingLabel.bindText(context.getString(R.string.account_oauth_loading_message))
-            errorTitle.setTypography(ui.appearance.typography[NativeTypographyRole.TITLE_MEDIUM], ui.textDensity, ui.fontResolver)
-            errorTitle.animateTextColor(ui.colors.onSurface)
-            errorTitle.setText(context.getString(R.string.account_oauth_loading_error))
+            errorTitle.setTextColor(paragraphColors.onSurface)
+            errorTitle.text = context.getString(R.string.account_oauth_loading_error)
             errorMessage.bindText(value.error?.toResourceString(resources).orEmpty())
             description.bindText(context.getString(R.string.account_oauth_sign_in_description))
-            retry.bind(context.getString(R.string.account_oauth_retry_button), enabled, ui.darkTheme)
-            generic.bind(context.getString(R.string.account_oauth_sign_in_button), enabled, ui.darkTheme)
-            google.bindTypography(googleStyle, ui.textDensity, ui.fontResolver)
-            val fill = if (ui.darkTheme) Color.rgb(66, 133, 244) else Color.WHITE
-            val ink = if (ui.darkTheme) Color.WHITE else 0x87000000.toInt()
-            google.applyNativeOutline(if (ui.darkTheme) fill else 0x87000000.toInt())
-            google.bind(context.getString(R.string.account_oauth_sign_in_with_google_button), enabled, fill, ink)
+            retry.bind(context.getString(R.string.account_oauth_retry_button), enabled, dark)
+            generic.bind(context.getString(R.string.account_oauth_sign_in_button), enabled, dark)
+            val fill = if (dark) Color.rgb(66, 133, 244) else Color.WHITE
+            val ink = if (dark) Color.WHITE else 0xDE000000.toInt()
+            val outline = GradientDrawable().apply {
+                setColor(fill)
+                cornerRadius = dp(20).toFloat()
+                setStroke(dp(1), if (dark) fill else 0x87000000.toInt())
+            }
+            google.backgroundTintList = null
+            google.background = RippleDrawable(ColorStateList.valueOf(0x22000000), outline, null)
+            google.setTextColor(ink)
+            google.isEnabled = enabled
+            google.text = context.getString(R.string.account_oauth_sign_in_with_google_button)
+
         }
 
         override fun close() {
@@ -135,7 +148,7 @@ internal class NativeOAuthContent(
 
             retry.close()
             generic.close()
-            google.close()
+            google.setOnClickListener(null)
         }
     }
 

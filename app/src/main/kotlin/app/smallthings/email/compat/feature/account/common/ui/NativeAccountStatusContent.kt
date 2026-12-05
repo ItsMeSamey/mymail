@@ -11,9 +11,8 @@ import android.widget.FrameLayout
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
-import smallthingz.ui.animation.view.ViewFrameLoop
-import smallthingz.ui.components.NativeModalWindowRuntime
-import smallthingz.ui.unit.IntSize
+import android.provider.Settings
+import android.view.Choreographer
 import kotlin.math.roundToInt
 
 /**
@@ -31,24 +30,37 @@ internal class NativeAccountStatusContent(
         val height: Int,
     )
     private val motion = AccountStatusMotion()
-    private val runtime = NativeModalWindowRuntime(context)
     private val snapshots = mutableMapOf<AccountStatusContentKey, Snapshot>()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private var owner: LifecycleOwner? = null
     private var closed = false
     private var waitingForLayout = false
-    private val loop = ViewFrameLoop(this, runtime.scope, { !closed && motion.running }) { time, scale ->
-        motion.frame(time, scale)
+    private val durationScale get() = Settings.Global.getFloat(context.contentResolver,
+        Settings.Global.ANIMATOR_DURATION_SCALE, 1f).coerceAtLeast(0f)
+    private var scheduled = false
+    private val frame = Choreographer.FrameCallback { time ->
+        scheduled = false
+        motion.frame(time, durationScale)
         applyPresentation()
         discardFinishedSnapshots()
         requestLayout()
         invalidate()
+        requestFrame()
+    }
+    private fun requestFrame() {
+        if (scheduled || closed || !motion.running || !isAttachedToWindow ||
+            owner?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) != true) return
+        scheduled = true
+        Choreographer.getInstance().postFrameCallback(frame)
+    }
+    private fun cancelFrame() {
+        if (scheduled) Choreographer.getInstance().removeFrameCallback(frame)
+        scheduled = false
     }
     private val observer = object : DefaultLifecycleObserver {
         override fun onStart(owner: LifecycleOwner) = updateStarted()
         override fun onStop(owner: LifecycleOwner) {
-            runtime.setStarted(false)
-            loop.cancel()
+            cancelFrame()
             motion.pauseClock()
         }
         override fun onDestroy(owner: LifecycleOwner) = close()
@@ -71,7 +83,7 @@ internal class NativeAccountStatusContent(
 
     private fun canAnimateTransition() = !closed && isAttachedToWindow && isLaidOut && !waitingForLayout &&
         owner?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true &&
-        loop.durationScale > 0f
+        durationScale > 0f
 
     /** Called before the existing renderer mutates any retained controls. */
     fun begin(key: AccountStatusContentKey) {
@@ -131,8 +143,8 @@ internal class NativeAccountStatusContent(
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         // Forward the original ScrollView/weighted-column constraints to the same retained body.
         body.measure(widthMeasureSpec, heightMeasureSpec)
-        motion.measured(IntSize(body.measuredWidth, body.measuredHeight))
-        val size = motion.size.value
+        motion.measured(AccountContentSize(body.measuredWidth, body.measuredHeight))
+        val size = motion.size
         setMeasuredDimension(
             resolveSize(size.width.coerceAtLeast(0), widthMeasureSpec),
             resolveSize(size.height.coerceAtLeast(0), heightMeasureSpec),
@@ -143,7 +155,7 @@ internal class NativeAccountStatusContent(
         body.layout(0, 0, body.measuredWidth, body.measuredHeight)
         waitingForLayout = false
         applyPresentation()
-        if (owner?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true) loop.request()
+        if (owner?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true) requestFrame()
     }
 
     private fun applyPresentation() {
@@ -201,8 +213,7 @@ internal class NativeAccountStatusContent(
     private fun updateStarted() {
         val started = !closed && isAttachedToWindow &&
             owner?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true
-        runtime.setStarted(started)
-        if (started) loop.request() else loop.cancel()
+        if (started) requestFrame() else cancelFrame()
     }
 
     override fun onAttachedToWindow() {
@@ -211,14 +222,13 @@ internal class NativeAccountStatusContent(
     }
 
     override fun onDetachedFromWindow() {
-        runtime.setStarted(false)
         settleTransition()
         super.onDetachedFromWindow()
     }
 
     /** Outgoing pixels cannot rebind to a new palette, font scale or geometry. */
     fun settleTransition() {
-        loop.cancel()
+        cancelFrame()
         motion.finish()
         waitingForLayout = false
         clearSnapshots()
@@ -230,8 +240,7 @@ internal class NativeAccountStatusContent(
         closed = true
         owner?.lifecycle?.removeObserver(observer)
         owner = null
-        loop.cancel()
-        runtime.close()
+        cancelFrame()
         motion.finish()
         clearSnapshots()
         applyPresentation()

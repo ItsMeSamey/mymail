@@ -1,6 +1,9 @@
 package app.smallthings.email.compat.feature.account.server.validation.ui
 
 import android.content.Context
+import android.provider.Settings
+import android.view.Choreographer
+import app.smallthings.email.compat.feature.account.common.ui.AccountStatusMotion.Scalar
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -13,13 +16,6 @@ import android.widget.ImageView
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
-import smallthingz.ui.MotionDurationScale
-import smallthingz.ui.animation.SpringValue
-import smallthingz.ui.animation.core.AnimationVector1D
-import smallthingz.ui.animation.core.Spring
-import smallthingz.ui.animation.core.SpringSpec
-import smallthingz.ui.animation.view.AttachedFrameLoop
-import smallthingz.ui.components.NativeModalWindowRuntime
 
 /** The upstream LazyColumn has one of these stable keys, never a reordered account list. */
 internal enum class ValidationItemKey { ERROR, SUCCESS, OAUTH, LOADING }
@@ -33,21 +29,37 @@ internal class ValidationItemTransition(
     context: Context,
     private val owner: LifecycleOwner,
 ) : FrameLayout(context), AutoCloseable {
-    private val runtime = NativeModalWindowRuntime(context)
-    private val fadeSpec = SpringSpec<Float>(stiffness = Spring.StiffnessMediumLow)
+    private var playTime = 0L
+    private var lastFrame: Long? = null
+    private var scheduled = false
+    private val durationScale get() = Settings.Global.getFloat(context.contentResolver,
+        Settings.Global.ANIMATOR_DURATION_SCALE, 1f).coerceAtLeast(0f)
     private var current: View? = null
     private var currentKey: ValidationItemKey? = null
-    private var incoming = SpringValue.float(1f, fadeSpec)
+    private var incoming = Scalar(1f)
     private val outgoing = linkedMapOf<ValidationItemKey, Ghost>()
     private var closed = false
-    private val frames = AttachedFrameLoop(runtime.scope,
-        { incoming.isRunning || outgoing.values.any { it.fade.isRunning } }, ::frame)
-    private val lifecycle = object : DefaultLifecycleObserver {
-        override fun onStart(owner: LifecycleOwner) {
-            runtime.setStarted(isAttachedToWindow && !closed)
+    private val tick = Choreographer.FrameCallback { stamp ->
+        scheduled = false
+        val scale = durationScale
+        lastFrame?.let { if (scale > 0f) playTime += ((stamp - it).coerceAtLeast(0L) / scale).toLong() }
+        lastFrame = stamp
+        frame(playTime, scale)
+        requestFrame()
+    }
+    private fun requestFrame() {
+        if (scheduled || closed || !isAttachedToWindow ||
+            !owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        if (!incoming.running && outgoing.values.none { it.fade.running }) {
+            lastFrame = null
+            return
         }
+        scheduled = true
+        Choreographer.getInstance().postFrameCallback(tick)
+    }
+    private val lifecycle = object : DefaultLifecycleObserver {
+        override fun onStart(owner: LifecycleOwner) = requestFrame()
         override fun onStop(owner: LifecycleOwner) {
-            runtime.setStarted(false)
             settle()
         }
         override fun onDestroy(owner: LifecycleOwner) = close()
@@ -65,7 +77,7 @@ internal class ValidationItemTransition(
         val changedKey = oldKey != null && oldKey != key
         val animate = changedKey && isAttachedToWindow &&
             owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
-            runtime.scope.coroutineContext[MotionDurationScale]?.scaleFactor != 0f
+            durationScale > 0f
         // Capture before detach, but never retain an outgoing live control or callback tree.
         val capture = if (animate && old != null) capture(old) else null
         old?.cancelPendingInputEvents()
@@ -75,7 +87,7 @@ internal class ValidationItemTransition(
 
         if (animate && capture != null && oldKey != null) {
             outgoing.remove(oldKey)?.dispose()
-            incoming.retarget(0f)
+            incoming.target(0f, playTime)
             outgoing[oldKey] = Ghost(capture.first, capture.second, incoming).also { ghost ->
                 addView(ghost.view, LayoutParams(capture.second.width(), capture.second.height(),
                     Gravity.TOP or Gravity.LEFT).apply {
@@ -84,19 +96,19 @@ internal class ValidationItemTransition(
                 })
             }
             val returning = outgoing.remove(key)
-            incoming = returning?.fade ?: SpringValue.float(0f, fadeSpec)
+            incoming = returning?.fade ?: Scalar(0f)
             returning?.dispose()
-            incoming.retarget(1f)
+            incoming.target(1f, playTime)
         } else if (changedKey || old == null) {
             clearGhosts()
-            incoming = SpringValue.float(1f, fadeSpec)
+            incoming = Scalar(1f)
         }
 
         currentKey = key
         current = view
         addView(view, 0, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         view.alpha = incoming.value.coerceIn(0f, 1f)
-        frames.schedule()
+        requestFrame()
     }
 
     private fun capture(view: View): Pair<Bitmap, Rect>? {
@@ -132,12 +144,12 @@ internal class ValidationItemTransition(
 
     private fun frame(time: Long, scale: Float) {
         if (closed) return
-        incoming.frame(time, scale)
+        incoming.frame(time, scale == 0f)
         current?.alpha = incoming.value.coerceIn(0f, 1f)
         outgoing.entries.toList().forEach { (key, ghost) ->
-            ghost.fade.frame(time, scale)
+            ghost.fade.frame(time, scale == 0f)
             ghost.view.alpha = ghost.fade.value.coerceIn(0f, 1f)
-            if (!ghost.fade.isRunning) {
+            if (!ghost.fade.running) {
                 outgoing.remove(key)
                 ghost.dispose()
             }
@@ -145,7 +157,7 @@ internal class ValidationItemTransition(
     }
 
     private inner class Ghost(bitmap: Bitmap, val bounds: Rect,
-        val fade: SpringValue<Float, AnimationVector1D>) {
+        val fade: Scalar) {
         private var image: Bitmap? = bitmap
         val view = ImageView(context).apply {
             setImageBitmap(bitmap)
@@ -170,20 +182,20 @@ internal class ValidationItemTransition(
     }
 
     private fun settle() {
+        if (scheduled) Choreographer.getInstance().removeFrameCallback(tick)
+        scheduled = false
+        lastFrame = null
         clearGhosts()
-        incoming.snapTo(1f)
+        incoming.snap(1f)
         current?.alpha = 1f
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        runtime.setStarted(!closed && owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
-        frames.attached()
+        requestFrame()
     }
 
     override fun onDetachedFromWindow() {
-        runtime.setStarted(false)
-        frames.detached()
         settle()
         super.onDetachedFromWindow()
     }
@@ -201,8 +213,6 @@ internal class ValidationItemTransition(
     override fun close() {
         if (closed) return
         closed = true
-        frames.close()
-        runtime.close()
         owner.lifecycle.removeObserver(lifecycle)
         settle()
         removeAllViews()
