@@ -9,6 +9,7 @@ import androidx.core.view.ViewCompat
 import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceViewHolder
 import app.smallthings.email.android.R
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import kotlin.math.roundToInt
 import org.smallthingz.ui.NativeSettingsLabel
 
@@ -37,6 +38,8 @@ class ReverbPreferenceCategory @JvmOverloads constructor(
 internal class ReverbSectionTitle(context: Context, title: String, labelId: Int = View.NO_ID) : FrameLayout(context) {
     private val label = NativeSettingsLabel(context, NativeSettingsLabel.Role.SECTION_TITLE,
         androidx.appcompat.R.attr.isLightTheme).apply { id = labelId }
+    private var configuration: Configuration? = null
+    private var dark = false
     private var refreshOnAttach = false
 
     init {
@@ -70,6 +73,11 @@ internal class ReverbSectionTitle(context: Context, title: String, labelId: Int 
     }
 
     private fun bindAppearance() {
+        val next = resources.configuration
+        val nextDark = context.nativeThemeIsDark()
+        if (configuration == next && dark == nextDark) return
+        configuration = Configuration(next)
+        dark = nextDark
         label.refreshAppearance()
         val density = resources.displayMetrics.density
         val side = (16 * density).roundToInt()
