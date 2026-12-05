@@ -2,6 +2,7 @@ package app.smallthings.email.feature.account.settings.impl.ui.general.component
 
 import android.app.Activity
 import android.graphics.Color
+import android.net.Uri
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
@@ -15,6 +16,7 @@ import app.smallthings.email.feature.account.avatar.DefaultAvatarIconCatalog
 import app.smallthings.email.feature.account.settings.impl.domain.usecase.ValidateAccountName
 import app.smallthings.email.feature.account.settings.impl.domain.usecase.ValidateAvatarMonogram
 import app.smallthings.email.feature.account.settings.impl.ui.general.AvatarEditorDraft
+import app.smallthings.email.feature.account.settings.impl.ui.general.AvatarImageError
 import app.smallthings.email.feature.account.settings.impl.ui.general.GeneralSettingsContract.Event
 import app.smallthings.email.feature.account.settings.impl.ui.general.GeneralSettingsValidator
 import org.junit.Assert.*
@@ -34,7 +36,11 @@ class AccountAvatarEditorSheetTest : RobolectricTest() {
     @get:Rule val visibleWindow = RobolectricVisibleWindowRule()
     private val avatar = Avatar.Monogram(AccountIdFactory.create(), "AB")
 
-    private fun mount(draft: AvatarEditorDraft, inspect: (AccountAvatarEditorSheet, View, MutableList<Event>) -> Unit) {
+    private fun mount(
+        draft: AvatarEditorDraft,
+        onChooseImage: (AvatarEditorDraft.Image) -> Unit = {},
+        inspect: (AccountAvatarEditorSheet, View, MutableList<Event>) -> Unit,
+    ) {
         val controller = Robolectric.buildActivity(Activity::class.java)
         val activity = controller.get().apply { setTheme(R.style.Theme_Legacy_Test) }
         controller.setup().visible().windowFocusChanged(true)
@@ -42,7 +48,7 @@ class AccountAvatarEditorSheetTest : RobolectricTest() {
         activity.setContentView(anchor)
         val events = mutableListOf<Event>()
         val sheet = AccountAvatarEditorSheet(anchor, draft, listOf(Color.BLUE, Color.RED), DefaultAvatarIconCatalog(),
-            GeneralSettingsValidator(ValidateAccountName(), ValidateAvatarMonogram()), {}, events::add, {})
+            GeneralSettingsValidator(ValidateAccountName(), ValidateAvatarMonogram()), onChooseImage, events::add, {})
         try {
             sheet.show()
             shadowOf(Looper.getMainLooper()).idle()
@@ -111,6 +117,36 @@ class AccountAvatarEditorSheetTest : RobolectricTest() {
             descendants(root).filterIsInstance<MaterialActionButton>()
                 .single { it.role == MaterialActionButton.Role.FILLED }.performClick()
             assertEquals(listOf(Event.OnAvatarChange(Avatar.Icon(avatar.accountId, "star"))), events)
+        }
+    }
+
+    @Test fun imagePickerRetainsItsDraftAndMakesSelectionAvailableToSave() {
+        val draft = AvatarEditorDraft.Image(avatar, Color.BLUE)
+        var requests = 0
+        mount(draft, onChooseImage = {
+            assertSame(draft, it)
+            requests++
+            it.awaitingImage = true
+        }) { sheet, root, events ->
+            val buttons = descendants(root).filterIsInstance<MaterialActionButton>()
+            val pick = buttons.single { it.role == MaterialActionButton.Role.TONAL }
+            val save = buttons.single { it.role == MaterialActionButton.Role.FILLED }
+            assertFalse(save.isEnabled)
+            pick.performClick()
+            sheet.bindDraft()
+            assertEquals(1, requests)
+            assertFalse(pick.isEnabled)
+            draft.awaitingImage = false
+            draft.error = AvatarImageError.PICKER_UNAVAILABLE
+            sheet.bindDraft()
+            assertTrue(pick.isEnabled)
+            assertFalse(save.isEnabled)
+            draft.error = null
+            draft.selectedImage = Uri.parse("android.resource://android/" + android.R.drawable.ic_menu_gallery)
+            sheet.bindDraft()
+            assertTrue(save.isEnabled)
+            save.performClick()
+            assertEquals(listOf(draft.toEvent()), events)
         }
     }
 
