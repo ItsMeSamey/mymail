@@ -1,9 +1,9 @@
 {
   "android": {
-    "arm64-v8a": "14ad1ff184738ce0929dc19e49d7b4f63d2329e0ec581d6ed7b63c254aadb9ca",
-    "armeabi-v7a": "d88e848291f3434b4d96d032fd10ef730d76053523156cee666eb629c6fdb2ae",
-    "x86": "b98aa139228dd35071dec396c641d6fae2f008c1e5bc7f9ac5d97dc2212f9069",
-    "x86_64": "e3b2bbc435ec4df0817674a5b73bd07c0b5f52e7857fa0451302ae23042603b6"
+    "arm64-v8a": "5f1b9aeef8c72f6b5b0fb5e8bfd9724ed4c1221c355f4f0631c02dc371de77ee",
+    "armeabi-v7a": "b068e2b0b03e62dee122c08ea6412cab5e7ee6b7e81c1dca239ede58b2a1e273",
+    "x86": "3aa67129099bcdd5fece6378ea1ad7ad884ca3f33b429f7438d6c3476b5bfc00",
+    "x86_64": "dfef35bbc430bdba6cad47434fea8fd095d7a7cd2b9f6079d6c49f1dcf2135fb"
   },
   "bindings": {
     "java/org/smallthingz/ui/FolderAssignments.java": {
@@ -53,6 +53,10 @@
     "java/org/smallthingz/ui/NativeReaderHeader.java": {
       "source": "app/mail/android/NativeReaderHeader.java",
       "sha256": "da0cb0d57f9c51a9cc0e85dfb0975564b8440e0192b66871fbc87af388791c8c"
+    },
+    "java/org/smallthingz/ui/SettingsHome.java": {
+      "source": "app/mail/android/SettingsHome.java",
+      "sha256": "ff988b31344830be0eddcb859dd4c76d9b13ddedeea265a2fe4df2ba343ffae2"
     },
     "kotlin/app/smallthings/email/core/ui/dialog/InspectionActionRow.kt": {
       "source": "app/mail/android/InspectionActionRow.kt",
@@ -191,6 +195,7 @@
     "date-choice",
     "flowed-body",
     "folder-assignments",
+    "folder-download-plan",
     "folder-roles",
     "home",
     "imap",
@@ -204,10 +209,12 @@
     "mime-parameters",
     "notifications",
     "outbox-dialog",
+    "reader-css",
     "reader-header",
     "server-form",
     "server-validation",
     "settings-action",
+    "settings-home",
     "settings-label",
     "settings-slider",
     "settings-toggle",
@@ -222,28 +229,30 @@
   "inputs": {
     "native/android-runtime/Cargo.lock": "1bcbe66015883da15405437394d9bfa9cec4f2cd58c25ef10065ce15edaaa054",
     "native/android-runtime/build.py": "055f733560fcad9f55b08993a61e37bf20fe70f90bcf2d8dd331e0be4937353d",
-    "native/android-runtime/components.json": "63c471ca7eabf0629535be789be189d2579729fc5154cffbb678428175efd369",
-    "native/android-runtime/engine.json": "8bc69cf698e347e535a5c398d65578151d5a0442fc7049969ce2fa7f54e74371",
+    "native/android-runtime/components.json": "919fd309a4ba2efbdc46df32df43e7b6d9eb322cc17b4dc74e0489194db9f7f6",
+    "native/android-runtime/engine.json": "e48c17c8ff663e93ad25d05913dd1755ba12fb9f4ac1a10dfdde2f9152d6297d",
     "native/android-runtime/generate.py": "5035dd0b3b1ac15be010bbc2290cd85165bc10c56ee1c884eb9d76803bb2b5c0",
     "native/android-runtime/package.gradle": "a9d80d678c53a8cd21355cf5af257d780a9b9f32a62b7ecbdfd5a78513e57173",
     "native/android-runtime/packaged.py": "a191b8d928617d9c38fcd171650fdb1ba1974d40c5e91898ddd080a500939b93",
-    "native/android-runtime/source.json": "7a9b97d644ab8a3dfcac31638a59cc4546feac4d24188955c107ebe3b15a7420",
+    "native/android-runtime/source.json": "494cb8f8e9a69267a088e857db34017f4f7dc6aee167e3bbd4e8f8b9fbe5ebb8",
     "native/android-runtime/ui_source.py": "4de200cc556746081ebe3cbea5884ec57c8d545fd58a30f922684663cffc8ca7",
     "native/mail-backend/Cargo.toml": "a6675b8afcdcce19559b129b7eef817414be73efe1c318b86590926eb8342665",
     "native/mail-backend/android/account_setup_jni.c": "ab3bc14b3ae8315050eee34e68dca36d0797ba07d890a2c07e5a521f812b758e",
     "native/mail-backend/android/compose_quote_jni.c": "f33f08c14deebca111a003e8ce1492b86cf1497400595da72f5ea4f26b386966",
+    "native/mail-backend/android/download_plan_jni.c": "b6cc23e58939357d1a6997059f24ea8d59277195d061f6e6024acce10dda9c8b",
     "native/mail-backend/android/flowed_jni.c": "ab1bcf0f9077b34446f18fefb977b7fa6c19ac9123011aae48cd69f39dac11fb",
     "native/mail-backend/android/folder_name_jni.c": "3c758f85a50eabc18a91bf5286ea2977c04072d80dbe8ebfa9f60893b313f851",
     "native/mail-backend/android/folder_roles_jni.c": "6d4de1581785784ea44236a0e65d3af5567e5a43b955336357836ed93ef48b79",
     "native/mail-backend/android/imap_jni.c": "740b48786ca313ab609fb4f434bf24f52ef6829134d15e20084e0bb67bcd8593",
     "native/mail-backend/android/imap_plan.h": "cf2638c1d2ab995bfffc680c378d1a3b9adae676fb81ed3f5a0833c2c1d3fcce",
-    "native/mail-backend/android/inbox_selection_jni.c": "29b32283704615ae15eabda390e0d5fe0ac848fc3782033f987d34f6b0b71711",
+    "native/mail-backend/android/inbox_selection_jni.c": "3a87009a510b7c8db3cb8f952e2eff059cbc450d52e1b522b64fae55d9798dc7",
     "native/mail-backend/android/mailbox_jni.c": "594cd5d2483a60bc64159f1b64056bcf21f86fd3775fc15c6e429af1e6c76598",
     "native/mail-backend/android/mime_catalog_jni.c": "85c22333e74316e7e65e1e1ee64e52afb47d4e8f328772b423cdbd652714d903",
     "native/mail-backend/android/mime_encode_jni.c": "43d4be9e764b87f1d26a1ef4909011dbc48f942b43ab05fa28a30d42183402e6",
     "native/mail-backend/android/mime_params_jni.c": "6bf37b18d4e47f6cbc3288dffaad9087d81c386fa799b234dfb87032ab76c86f",
     "native/mail-backend/android/mime_transfer_jni.c": "a51a484133b777e5197258bd8e1bde3ceae77b56e6e72356a8e27379017860f6",
     "native/mail-backend/android/preview_jni.c": "3a238775d9781292444c521a8e4ecf6ae64901286839d43ef8d83df977023cca",
+    "native/mail-backend/android/reader_css_jni.c": "0bab28455ed90eea1190fa5d1f1125f4bc8b966a4644e7a0ec296a49156fa5bc",
     "native/mail-backend/android/server_form_jni.c": "768dc95c7fccc1370ff104890a74f9151c985a22a525da82686cb7fb2b2718c1",
     "native/mail-backend/android/smtp_jni.c": "fb6a1c0c48d8dff376a81fc121c0e224511b83ad43dfae6936caf205b3aa1dcb",
     "native/mail-backend/android/storage_jni.c": "9e0c7d28396321d9be44d1ad6832e3d829f42dda0fef4d9a4944293bfa698ca8",
@@ -251,6 +260,7 @@
     "native/mail-backend/src/account_setup.rs": "66027e3b1523726302995f20c8c35760c508329182570000a88b3fff5a236170",
     "native/mail-backend/src/catalog_build.rs": "677927ceb746a811b61d5857f67ad44bbdbe663e98fd2e2f26c9dd1530821771",
     "native/mail-backend/src/compose_quote.rs": "777d9ddfd77369636c103ded6fb42ba4325838a92c85217a183c9bde4e51b682",
+    "native/mail-backend/src/download_plan.rs": "6e1d7bafdf3434a8f690bef77354755bde27142e457385f8da3960426e6a0e29",
     "native/mail-backend/src/email_sections.rs": "dba21f30960aeb79821001ec5fc334d39d4a832bff8a94d41b32f5d6c76348e4",
     "native/mail-backend/src/ffi.rs": "031e2900a681b446d67f98d1e5357070b9c795f2262e1841d1b9f0774bce2e32",
     "native/mail-backend/src/flowed.rs": "ead89ca5d4ecf93078c35f81b861db8a2ef95f6d409b034453da859ae600a9c5",
@@ -258,8 +268,9 @@
     "native/mail-backend/src/folder_roles/mod.rs": "c8211e4c44de0638694e1f92f42a992789691d04638f47337a9386d9522147f6",
     "native/mail-backend/src/folder_roles/wire.rs": "e2c0f1dd3412f892fba1387f96ace923e116313b2524786c831def2178d1e310",
     "native/mail-backend/src/imap.rs": "67f87938fc2dbcd7b86b24b4aa31577ef8d0dcb63bfb67f790e17512130ba850",
+    "native/mail-backend/src/inbox_index.rs": "2c984ac18715507610d6b3c8b8e390e8b8e8f00453e859c44ef0012231e1e07c",
     "native/mail-backend/src/inbox_selection.rs": "0a75e3ea30bae66c8e8969b61734319cb8aadf525e96b5aef11faeb98aa96aab",
-    "native/mail-backend/src/lib.rs": "e5fe253a7dab8a4e5d01c93a895711a6788a9c1df8aec31336450ab69632b4c1",
+    "native/mail-backend/src/lib.rs": "6355b8b3b0e50a7b1b7267f92c6913a2b91c8620c8add2de4966a6bd95eab495",
     "native/mail-backend/src/mailbox.rs": "51a037da457d6c295da2cd949698b948c7b1aae6158a0849d5a623658707c013",
     "native/mail-backend/src/mailbox_ffi.rs": "d0a95f894fb16c6d9efe023e8ffb7d4ab3e0bac3fca081a81fb42e2f83afe541",
     "native/mail-backend/src/mime_catalog.rs": "2274e79ef83fa48d3ac28f5061e4ec31db7decaf16be5f168689cae98f817ede",
@@ -269,6 +280,7 @@
     "native/mail-backend/src/mime_transfer.rs": "507609f4adc8d4e25b9f75d1b47cbba909f7640820ac3771188eb452b1011252",
     "native/mail-backend/src/mime_words.rs": "3f2fb87e947f67f05a3430d34a529ae164b4cfac13979b085bd959ae71c735d8",
     "native/mail-backend/src/preview.rs": "db549bbfd82f77296ef7f18ac8e363a021e165caf0e631414704796d935804aa",
+    "native/mail-backend/src/reader_css.rs": "02add6954e0c468dda40c61074e3543e1d24ba7136e35e4dff80811da22decfd",
     "native/mail-backend/src/server_form.rs": "3f51f814f225bc6d4a70ccec1eb8419fed4297848c3e8669dcff661a1013c90a",
     "native/mail-backend/src/smtp.rs": "c60b767914ea9aac16943f65946e0286068c72ea52d3b26540822517d9bd6649",
     "native/mail-backend/src/storage.rs": "0c2285838ce7592e6b9ef078cc3532f227b100db6e1c2e21e64fad8a9f23f271",
@@ -316,7 +328,11 @@
     "-keep,allowoptimization class app.smallthings.email.compat.feature.account.setup.domain.AccountSetupPolicy { native <methods>; }",
     "-keep,allowoptimization class app.smallthings.email.legacy.ui.messagelist.InboxSelection { native <methods>; }",
     "-keep,allowoptimization class org.smallthingz.ui.FolderAssignments { native <methods>; }",
-    "-keep,allowoptimization class app.smallthings.email.legacy.mail.filter.Base64 { native <methods>; }"
+    "-keep,allowoptimization class app.smallthings.email.legacy.mail.filter.Base64 { native <methods>; }",
+    "-keep,allowoptimization class org.smallthingz.ui.SettingsHome { native <methods>; }",
+    "-keep,allowoptimization class app.smallthings.email.legacy.ui.messagelist.InboxRowIndex { native <methods>; }",
+    "-keep,allowoptimization class app.smallthings.email.legacy.backend.api.FolderDownloadPlan { native <methods>; }",
+    "-keep,allowoptimization class app.smallthings.email.legacy.view.AuthoredTextContrast { native <methods>; }"
   ],
   "legal": {
     "LICENSE": {
@@ -344,8 +360,8 @@
     },
     "LICENSES/native-ui-android-dependencies.txt": {
       "asset": "legal/native-ui-engine-dependencies.txt",
-      "sha256": "9baf4a31efc0a31070a4e52fdb4cf2fee11165c1eded6a21b957fe9e079f0713"
+      "sha256": "b2ad98d52258e1a037f7e66089368f4dfcf56561e84d373f41146f8f58540bb4"
     }
   },
-  "linuxX86_64": "488e7d7758624a520f24ec153e9b5250863bacabaeadc13a42345b8f2f53b7bc"
+  "linuxX86_64": "d1aed654a241eef820fe9b555c95d2e3526a0eadec9f7a382582ac8b7e75553f"
 }
