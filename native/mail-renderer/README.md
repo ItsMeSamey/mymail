@@ -1,6 +1,8 @@
 # Mail renderer
 
-The Cargo library takes Mail's bounded, inert DOM wire and returns the styled view wire. Its entry point is `render_dom` in `src/lib.rs`. Stylo resolves HTML and CSS. The Android JNI entry passes viewport and system font metrics to the same renderer. Under `platform/android`, jsoup reads HTML and the Android host measures, draws and interacts with the resulting document. Mail supplies image consent, attachments and link actions.
+Mail supplies sanitized, themed HTML. The Android reader passes its UTF-8 bytes and viewport to Rust through JNI. The portable `render_html` entry in `src/lib.rs` uses html5ever to build the reader's bounded tree and Stylo to resolve CSS. It returns the styled view wire and paragraph-flow hint together.
+
+When a document needs parser features beyond the compact tree, such as moving an existing subtree, Rust returns `HtmlRenderError::UseHost`. Android then parses the original HTML with jsoup and passes the inert DOM wire to the existing Rust renderer. Both paths share the CSS and view-wire implementation. Android supplies system font measurements, shapes and draws text, and handles interaction. Mail owns image consent, attachments and link actions.
 
 Mail carries the Blitz mail fork at `5e402fab620d2d151d47bd22b4482f1163c18262`, derived in part from [Blitz 80a8437](https://github.com/DioxusLabs/blitz/tree/80a843780b83862be28751bfe5c0c062440bfe92). The MIT and Apache-2.0 licenses are in this directory. `vendor/stylo.patch` applies Mail's CSS profile to the published Stylo 0.24.0 crate. The source pin and MPL-2.0 license accompany the patch. The app ships its dependency notices in `assets/legal/mail-renderer-NOTICES.txt`.
 
@@ -16,6 +18,8 @@ rustup toolchain install nightly-2026-11-25 --profile minimal --component rust-s
 ```
 
 Set `ANDROID_JAR` or `ANDROID_NDK_HOME` for nonstandard SDK locations. For offline builds, cache the Cargo dependencies, including the build-std dependencies, and set `MAIL_STYLO_CRATE` to the original Stylo crate or place it in Cargo's registry cache. Cargo reuses `CARGO_TARGET_DIR` (default `target/`), and Gradle tracks renderer inputs and output for incremental app builds.
+
+For a build that fits one Android target at a time, add `-PmailRendererSerialScratch=true` (or `--serial-scratch` for `build.py`). The producer creates its own temporary Cargo target directory beside the output AAR. It keeps the host build tools between ABIs and releases each ABI's intermediate files after saving the linked library.
 
 ## Distribution resources
 

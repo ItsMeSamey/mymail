@@ -18,6 +18,7 @@ def aar = layout.buildDirectory.file('generated/mail-renderer/blitz-android-host
 def prebuilt = providers.gradleProperty('mailRendererAar').map { new File(it) }
         .orElse(layout.projectDirectory.file('libs/blitz-android-host.aar').asFile)
 def fromSource = providers.gradleProperty('mailRendererFromSource').map { it.toBoolean() }.orElse(false)
+def serialScratch = providers.gradleProperty('mailRendererSerialScratch').map { it.toBoolean() }.orElse(false)
 def ndk = providers.environmentVariable('ANDROID_NDK_HOME').orElse(new File(sdk, 'ndk/27.3.13750724').path)
 def androidJar = providers.environmentVariable('ANDROID_JAR').orElse(new File(sdk, 'platforms/android-28/android.jar').path)
 def offline = gradle.startParameter.offline
@@ -29,6 +30,7 @@ def generate = tasks.register('generateMailRenderer', Exec) {
     }).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(prebuilt).withPathSensitivity(PathSensitivity.NONE)
     inputs.property('fromSource', fromSource)
+    inputs.property('serialScratch', serialScratch)
     inputs.property('androidJar', androidJar)
     inputs.property('ndk', ndk)
     outputs.file(aar)
@@ -36,6 +38,7 @@ def generate = tasks.register('generateMailRenderer', Exec) {
                 '--android-jar', androidJar.get(), '--ndk', ndk.get()]
     if (prebuilt.get().isFile()) argv.addAll(['--prebuilt', prebuilt.get().path])
     if (fromSource.get()) argv.add('--from-source')
+    if (serialScratch.get()) argv.add('--serial-scratch')
     if (offline) argv.add('--offline')
     commandLine(argv)
     def compilerJars = objects.newInstance(MailRendererClasspath)

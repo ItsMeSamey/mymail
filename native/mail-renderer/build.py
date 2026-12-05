@@ -31,13 +31,16 @@ def sources():
     ) for p in ROOT.glob(pattern) if p.is_file()], ROOT)
 
 
-def compile_rust(ndk, offline, crate):
+def compile_rust(ndk, offline, crate, scratch=None):
     prepare(crate, offline)
     if "Pkg.Revision = 27.3.13750724" not in (ndk / "source.properties").read_text():
         raise SystemExit("Android NDK r27d is required")
     host = {"Linux": "linux-x86_64", "Darwin": "darwin-x86_64"}[platform.system()]
     tools = ndk / "toolchains/llvm/prebuilt" / host / "bin"
-    target_dir = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
+    if scratch:
+        target_dir = scratch / "target"
+    else:
+        target_dir = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
     libraries = {}
     for abi, (target, clang) in TARGETS.items():
         key = target.replace("-", "_")
@@ -54,9 +57,13 @@ def compile_rust(ndk, offline, crate):
             "-C", "link-arg=-Wl,-z,max-page-size=16384",
             "-C", "link-arg=-Wl,--pack-dyn-relocs=android",
         ], cwd=ROOT, env=env, check=True)
-        libraries["jni/" + abi + "/libblitz_android_host.so"] = (
-            target_dir / target / "release/libblitz_android_host.so"
-        )
+        library = target_dir / target / "release/libblitz_android_host.so"
+        if scratch:
+            library = library.replace(scratch / (abi + ".so"))
+            # The AAR's temporary directory owns this tree. Keep the host tools
+            # in target/release for the next ABI.
+            shutil.rmtree(target_dir / target)
+        libraries["jni/" + abi + "/libblitz_android_host.so"] = library
     return libraries
 
 
@@ -104,7 +111,8 @@ def build(args):
             if not args.ndk or not args.jsoup or not args.android_jar:
                 raise SystemExit("Renderer source build requires Android NDK r27d, API 28 and jsoup 1.24.1")
             compiled = compile_java(work, args.android_jar, args.jsoup)
-            libraries = compile_rust(args.ndk.resolve(), args.offline, args.stylo_crate)
+            libraries = compile_rust(args.ndk.resolve(), args.offline, args.stylo_crate,
+                                     scratch=work if args.serial_scratch else None)
             entries = {name: src.read_bytes() for name, src in libraries.items()}
             for name in ("AndroidManifest.xml", "proguard.txt"):
                 entries[name] = (ANDROID / name).read_bytes()
@@ -118,6 +126,8 @@ if __name__ == "__main__":
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--prebuilt", type=Path)
     parser.add_argument("--from-source", action="store_true")
+    parser.add_argument("--serial-scratch", action="store_true",
+                        help="Use a temporary Cargo target beside the AAR and release each ABI's build files after linking")
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--ndk", type=Path, default=os.environ.get("ANDROID_NDK_HOME"))
     parser.add_argument("--android-jar", type=Path, default=os.environ.get("ANDROID_JAR"))
