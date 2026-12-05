@@ -178,7 +178,7 @@ public class OpenPgpAppSelectDialog extends BaseActivity {
         public Dialog onCreateDialog(Bundle savedInstanceState) {
             // Refresh the provider list in case an app has now been installed.
             populateAppList();
-            prompt = new AccountCryptoPrompt(requireActivity().getWindow().getDecorView(),
+            prompt = new AccountCryptoPrompt(requireActivity(),
                     getString(R.string.account_settings_crypto_app_select_title), this::dismiss);
             for (int index = 0; index < openPgpProviderList.size(); index++) {
                 OpenPgpProviderEntry entry = openPgpProviderList.get(index);
@@ -217,7 +217,7 @@ public class OpenPgpAppSelectDialog extends BaseActivity {
         @NonNull
         @Override
         public Dialog onCreateDialog(Bundle savedInstanceState) {
-            prompt = new AccountCryptoPrompt(requireActivity().getWindow().getDecorView(),
+            prompt = new AccountCryptoPrompt(requireActivity(),
                     getString(R.string.dialog_openkeychain_info_title), this::dismiss);
             prompt.addMessage(getText(R.string.dialog_openkeychain_info_text), false);
             prompt.addAction(getString(app.smallthings.email.android.R.string.cancel_action),

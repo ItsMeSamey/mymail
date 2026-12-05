@@ -1,113 +1,71 @@
 package app.smallthings.email.legacy.ui.settings.account
 
-import app.smallthings.email.core.ui.theme.api.hasReverbActionFooter
-
-import android.content.Context
-import android.content.res.Configuration
-import android.graphics.Typeface
+import android.app.Activity
+import android.app.Dialog
 import android.graphics.drawable.Drawable
 import android.text.method.LinkMovementMethod
 import android.view.View
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
-import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.RadioButton
-import app.smallthings.email.core.ui.theme.api.reverbActionSheet
-import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
-import app.smallthings.email.core.ui.theme.api.nativeColorScheme
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import androidx.appcompat.R as AppCompatR
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import app.smallthings.email.core.ui.dialog.PortableDialogWindow
+import app.smallthings.email.core.ui.dialog.SheetContentSlots
+import app.smallthings.email.core.ui.dialog.SheetDecision
+import app.smallthings.email.core.ui.theme.api.ReverbSheetWindowOwner
 import java.util.function.Consumer
 import kotlin.math.roundToInt
-import smallthingz.ui.components.NativeActionSheet
-import smallthingz.ui.components.NativeGroupLayout
-import smallthingz.ui.components.NativeMaterialButtonView
+import org.smallthingz.ui.NativeSettingsLabel
+import org.smallthingz.ui.NativeSurfaceMaterial
+import org.smallthingz.ui.SettingsActionRow
 import org.smallthingz.ui.SettingsSwitchMark
-import smallthingz.ui.components.NativeSettingsRow
-import smallthingz.ui.components.NativeSettingsRowStyle
-import smallthingz.ui.components.NativeText
-import smallthingz.ui.components.NativeTextStyle
 import org.smallthingz.ui.SettingsToggleRow
-import smallthingz.ui.geometry.Size
-import smallthingz.ui.input.NativeAndroidInteropHost
-import smallthingz.ui.input.NativeAndroidInteropRequests
-import smallthingz.ui.input.phase.NativeAndroidInteropNode
-import smallthingz.ui.text.NativeTypographyRole
-import smallthingz.ui.text.font.FontStyle
-import smallthingz.ui.text.font.FontSynthesis
-import smallthingz.ui.text.font.FontWeight
-import smallthingz.ui.text.view.ParagraphView
+import org.smallthingz.ui.settingsGroupBackground
 
-/**
- * Retained content for a Fragment-owned account prompt. The Fragment owns dialog dismissal and
- * results; [close] only retires content/input and must be called from onDestroyView.
- */
-class AccountCryptoPrompt(anchor: View, title: String, onDismiss: Runnable) : AutoCloseable {
-    private val initial = anchor.context.reverbUiEnvironment()
-    private var closed = false
-    private var built = false
-    val dialog = reverbActionSheet(
-        anchor,
-        initial.appearance.actionSheetStyle(initial.textDensity, initial.fontResolver, initial.colors),
-        title,
-        onDismiss = { if (!closed) onDismiss.run() },
-    )
-    private val body = InteropFrame(dialog.context) { bindAppearance() }
-    private val actions = InteropFrame(dialog.context) { bindAppearance() }
-    private val groupRecipe = initial.appearance.groupSurfaces.settingsGroup
-    private val group = groupRecipe.create(dialog.context)
-    private val bodyInput = NativeAndroidInteropNode(body, body.nativeInteropRequests)
-    private val actionInput = NativeAndroidInteropNode(actions, actions.nativeInteropRequests)
-    private val messages = mutableListOf<ParagraphView>()
-    private val linkedMessages = mutableListOf<LinkedMessage>()
-    private val rows = mutableListOf<NativeSettingsRow>()
-    private val toggleBindings = mutableListOf<() -> Unit>()
+/** Retains provider choices and preference drafts for the lifetime of the Fragment's dialog. */
+class AccountCryptoPrompt(private val activity: Activity, private val title: String, private val onDismiss: Runnable) : AutoCloseable {
+    private val light = AppCompatR.attr.isLightTheme
+    private val body = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+    private val choices = mutableListOf<SettingsActionRow>()
     private val toggles = mutableListOf<SettingsToggleRow>()
-    private val buttonBindings = mutableListOf<() -> Unit>()
-    private val buttons = mutableListOf<NativeMaterialButtonView>()
-
-    init {
-        body.addView(group, FrameLayout.LayoutParams(-1, -2))
+    private val bindColors = mutableListOf<() -> Unit>()
+    private data class Action(val label: String, val run: Runnable)
+    private var primary: Action? = null
+    private var secondary: Action? = null
+    private var window: PortableDialogWindow? = null
+    private val lifecycle = (activity as LifecycleOwner).lifecycle
+    private val observer = LifecycleEventObserver { _, event ->
+        window?.setOwnerResumed(event.targetState.isAtLeast(Lifecycle.State.RESUMED))
     }
+    private var closed = false
+    val dialog: Dialog get() = checkNotNull(window).dialog
+    private fun dark() = NativeSurfaceMaterial.isDark(activity, light)
+    private fun acceptsInput() = !closed && window?.acceptsContentAction() == true
 
     fun addMessage(text: CharSequence, links: Boolean) {
-        check(!built)
-        val view: View = if (links) {
-            LinkedMessage(dialog.context).apply {
-                // Keep the original URLSpans, movement and accessibility behavior.
-                this.text = text
-                movementMethod = LinkMovementMethod.getInstance()
-                linkedMessages += this
-            }
-        } else {
-            ParagraphView(
-                dialog.context,
-                initial.appearance.typography[NativeTypographyRole.BODY_LARGE],
-                initial.textDensity,
-                initial.fontResolver,
-                initial.colors.settingsControls.content,
-            ).apply {
-                setText(text.toString())
-                messages += this
-            }
+        check(window == null && !closed)
+        val message = NativeSettingsLabel(activity, NativeSettingsLabel.Role.ACTION_TITLE, light).apply {
+            setLabel(text)
+            if (links) movementMethod = LinkMovementMethod.getInstance()
+            val density = resources.displayMetrics.density
+            val horizontal = (16 * density).roundToInt()
+            val vertical = (8 * density).roundToInt()
+            setPaddingRelative(horizontal, vertical, horizontal, vertical)
         }
-        setMessagePadding(view)
-        group.addRow(view, NativeGroupLayout.LayoutParams(-1, -2))
-    }
-
-    private fun setMessagePadding(view: View) {
-        val rowStyle = NativeSettingsRowStyle()
-        val density = view.resources.displayMetrics.density
-        view.setPaddingRelative(
-            (rowStyle.horizontalPaddingDp * density).roundToInt(),
-            (rowStyle.verticalPaddingDp * density).roundToInt(),
-            (rowStyle.horizontalPaddingDp * density).roundToInt(),
-            (rowStyle.verticalPaddingDp * density).roundToInt(),
-        )
+        if (links) bindColors += {
+            message.setLinkTextColor(NativeSurfaceMaterial.color(activity, dark(), NativeSurfaceMaterial.FILLED_FILL))
+        }
+        body.addView(message, -1, -2)
     }
 
     fun addChoice(label: String, icon: Drawable?, selected: Boolean, onSelected: Runnable) {
-        check(!built)
-        val row = NativeSettingsRow(dialog.context, initial.colors.settingsControls).apply {
-            bind(title = label, icon = icon) { if (!closed && dialog.acceptsContentActions) onSelected.run() }
+        check(window == null && !closed)
+        val row = SettingsActionRow(activity, light).apply {
+            bind(label, null, icon) { if (acceptsInput()) onSelected.run() }
             isSelected = selected
             accessibilityDelegate = object : View.AccessibilityDelegate() {
                 override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
@@ -118,167 +76,67 @@ class AccountCryptoPrompt(anchor: View, title: String, onDismiss: Runnable) : Au
                 }
             }
         }
-        rows += row
-        group.addRow(row, NativeGroupLayout.LayoutParams(-1, -2).apply { dividerTop = rows.size > 1 })
+        choices += row
+        body.addView(row, -1, -2)
     }
 
     fun addToggle(label: String, checked: Boolean, onChanged: Consumer<Boolean>) {
-        check(!built)
+        check(window == null && !closed)
         var current = checked
-        val title = ParagraphView(
-            dialog.context,
-            initial.appearance.typography[NativeTypographyRole.BODY_LARGE],
-            initial.textDensity,
-            initial.fontResolver,
-            initial.colors.settingsControls.content,
-        ).apply { setText(label) }
+        val caption = NativeSettingsLabel(activity, NativeSettingsLabel.Role.ACTION_TITLE, light).apply { setLabel(label) }
         lateinit var row: SettingsToggleRow
-        fun bind() {
-            val ui = dialog.context.reverbUiEnvironment()
-            title.setTypography(ui.appearance.typography[NativeTypographyRole.BODY_LARGE], ui.textDensity, ui.fontResolver)
-            title.animateTextColor(ui.colors.settingsControls.content)
-            row.bindToggle(current, true, ui.darkTheme, ui.textDensity.density)
+        row = SettingsToggleRow(activity, caption, null, SettingsSwitchMark(activity, checked, darkTheme = dark())) { value ->
+            if (acceptsInput()) {
+                current = value
+                row.bindToggle(value, true, dark())
+                onChanged.accept(value)
+            }
         }
-        row = SettingsToggleRow(
-            dialog.context, title, null,
-            SettingsSwitchMark(dialog.context, darkTheme = initial.darkTheme),
-            onChanged = { value ->
-                if (!closed && dialog.acceptsContentActions) {
-                    current = value
-                    onChanged.accept(value)
-                    bind()
-                }
-            },
-        )
         toggles += row
-        toggleBindings += ::bind
-        group.addRow(row, NativeGroupLayout.LayoutParams(-1, -2))
+        bindColors += { row.bindToggle(current, true, dark()) }
+        body.addView(row, -1, -2)
     }
 
     fun addAction(label: String, primary: Boolean, action: Runnable) {
-        check(!built)
-        val button = NativeMaterialButtonView(
-            dialog.context,
-            if (primary) initial.appearance.buttons.filled else initial.appearance.buttons.neutralText,
-            initial.textDensity,
-            initial.fontResolver,
-            onClick = { if (!closed) action.run() },
-        )
-        buttons += button
-        buttonBindings += {
-            val ui = dialog.context.reverbUiEnvironment()
-            button.bindTypography(ui.textDensity, ui.fontResolver)
-            button.bind(label, true, ui.colors.buttonPalette)
-        }
+        check(window == null && !closed)
+        val entry = Action(label, action)
+        if (primary) this.primary = entry else secondary = entry
     }
 
-    fun build(): NativeActionSheet {
-        check(!built)
-        built = true
-        if (buttons.isNotEmpty()) actions.addView(
-            app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow(dialog.context, buttons), FrameLayout.LayoutParams(-1, -2))
-        dialog.setContent(
-            body, actions,
-            listOf(
-                dialog.contentContext.hit(body, listOf(bodyInput), minimumTouchTarget = Size.Zero),
-                dialog.contentContext.hit(actions, listOf(actionInput), minimumTouchTarget = Size.Zero),
-            ),
-            scrollable = true,
-        )
-        bindAppearance()
+    fun build(): Dialog {
+        check(window == null && !closed)
+        choices.forEachIndexed { index, row -> row.setEdges(index == 0, index == choices.lastIndex) }
+        fun bind() {
+            body.background = settingsGroupBackground(activity, light)
+            body.clipToOutline = true
+            bindColors.forEach { it() }
+        }
+        bind()
+        val slots = if (primary == null && secondary == null) SheetContentSlots(body, onEnvironmentChanged = ::bind)
+            else SheetContentSlots.withWindowActions(body, ::bind)
+        window = PortableDialogWindow(activity, activity.window, title, "", secondary?.label.orEmpty(), primary?.label, light,
+            takeover = (activity as? ReverbSheetWindowOwner)?.sheetWindowListener,
+            contentSlots = slots,
+        ) { decision ->
+            if (!closed) when (decision) {
+                SheetDecision.PRIMARY -> primary?.run?.run()
+                SheetDecision.SECONDARY -> secondary?.run?.run()
+                SheetDecision.CANCEL -> onDismiss.run()
+            }
+        }
+        lifecycle.addObserver(observer)
+        window?.setOwnerResumed(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+        if (activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0) {
+            dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
         return dialog
-    }
-
-    private fun bindAppearance() {
-        if (closed) return
-        val ui = dialog.context.reverbUiEnvironment()
-        dialog.updateStyle(ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
-        groupRecipe.bind(group, ui.colors)
-        messages.forEach {
-            it.setTypography(ui.appearance.typography[NativeTypographyRole.BODY_LARGE], ui.textDensity, ui.fontResolver)
-            it.animateTextColor(ui.colors.settingsControls.content)
-            setMessagePadding(it)
-        }
-        linkedMessages.forEach {
-            it.bindAppearance(ui)
-            setMessagePadding(it)
-        }
-        rows.forEach { it.applyPalette(ui.colors.settingsControls) }
-        toggleBindings.forEach { it() }
-        buttonBindings.forEach { it() }
     }
 
     override fun close() {
         if (closed) return
         closed = true
-        bodyInput.close()
-        actionInput.close()
+        lifecycle.removeObserver(observer)
         toggles.forEach(SettingsToggleRow::close)
-        buttons.forEach(NativeMaterialButtonView::close)
-    }
-
-    /** Android owns URLSpan input; project the actual role through NativeText's public style API. */
-    private class LinkedMessage(context: Context) : NativeText(context, context.nativeColorScheme().settingsControls) {
-        private var resolvedTypeface: Typeface? = null
-
-        fun bindAppearance(ui: ReverbUiEnvironment) {
-            val role = NativeTypographyRole.BODY_LARGE
-            val style = ui.appearance.typography[role]
-            val size = if (style.fontSize.isSp) style.fontSize.value else role.style.fontSizeSp
-            val height = when {
-                style.lineHeight.isSp -> style.lineHeight.value
-                style.lineHeight.isEm -> style.lineHeight.value * size
-                else -> role.style.lineHeightSp
-            }
-            applyStyle(NativeTextStyle(
-                sizeSp = size,
-                lineHeightSp = height,
-                weight = style.fontWeight?.weight ?: role.style.fontWeight,
-                letterSpacing = if (style.letterSpacing.isEm) style.letterSpacing.value else 0f,
-                letterSpacingSp = if (style.letterSpacing.isSp) style.letterSpacing.value else null,
-                includeFontPadding = style.platformStyle?.includeFontPadding ?: false,
-                lineHeightStyle = style.lineHeightStyle,
-                italic = style.fontStyle == FontStyle.Italic,
-            ))
-            applyPalette(ui.colors.settingsControls)
-            resolvedTypeface = ui.fontResolver.resolve(
-                style.fontFamily,
-                style.fontWeight ?: FontWeight.Normal,
-                style.fontStyle ?: FontStyle.Normal,
-                style.fontSynthesis ?: FontSynthesis.All,
-            ).value
-            typeface = resolvedTypeface
-            setLinkTextColor(ui.colors.settingsControls.accent)
-            highlightColor = ui.colors.settingsControls.selection
-        }
-
-        override fun onConfigurationChanged(newConfig: Configuration) {
-            super.onConfigurationChanged(newConfig)
-            bindAppearance(context.reverbUiEnvironment())
-        }
-
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-            // NativeText may refresh its Android metrics; retain the actual appearance resolver's family.
-            val face = resolvedTypeface
-            if (face != null && typeface !== face) {
-                typeface = face
-                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-            }
-        }
-    }
-
-    private class InteropFrame(context: Context, private val changed: () -> Unit) :
-        FrameLayout(context), smallthingz.ui.components.NativeActionFooter, NativeAndroidInteropHost {
-    override val isActionFooter: Boolean get() = hasReverbActionFooter()
-        override val nativeInteropRequests = NativeAndroidInteropRequests()
-        override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
-            nativeInteropRequests.request(disallowIntercept)
-            super.requestDisallowInterceptTouchEvent(disallowIntercept)
-        }
-        override fun onConfigurationChanged(newConfig: Configuration) {
-            super.onConfigurationChanged(newConfig)
-            changed()
-        }
+        window?.close()
     }
 }

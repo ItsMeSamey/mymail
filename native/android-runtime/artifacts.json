@@ -140,7 +140,7 @@
     },
     "kotlin/app/smallthings/email/core/ui/dialog/PortableDialogWindow.kt": {
       "source": "app/mail/android/PortableDialogWindow.kt",
-      "sha256": "456545c0e8856a15dd238bd2adbeed82ba97f9bed3dd7712975863db4cf752bd"
+      "sha256": "db1bfc83eb8721f4d5e1927ca20e18addb90dad61d111e063d1e9d13f96e9562"
     },
     "kotlin/org/smallthingz/ui/RaisedIconAction.kt": {
       "source": "app/mail/android/RaisedIconAction.kt",
@@ -184,7 +184,7 @@
     "native/android-runtime/generate.py": "c21319a7d5f5af3a019332b8462e099eb52c2de2899d388795f75255d13a5b7a",
     "native/android-runtime/package.gradle": "a9d80d678c53a8cd21355cf5af257d780a9b9f32a62b7ecbdfd5a78513e57173",
     "native/android-runtime/packaged.py": "a191b8d928617d9c38fcd171650fdb1ba1974d40c5e91898ddd080a500939b93",
-    "native/android-runtime/source.json": "a05e034f9485e286686b17af44c90f5f4fff37b3739648168b39f2d854fc63ba",
+    "native/android-runtime/source.json": "85142d45766bb3d5dbb1928022a0e4f4f5b988c7ce191dabeb4f9933e3af0f34",
     "native/android-runtime/ui_source.py": "4de200cc556746081ebe3cbea5884ec57c8d545fd58a30f922684663cffc8ca7",
     "native/mail-backend/Cargo.toml": "bb161f4d39e49b33d7189571439c47178a06f3184e81a396f20048f60902d28c",
     "native/mail-backend/android/imap_jni.c": "740b48786ca313ab609fb4f434bf24f52ef6829134d15e20084e0bb67bcd8593",

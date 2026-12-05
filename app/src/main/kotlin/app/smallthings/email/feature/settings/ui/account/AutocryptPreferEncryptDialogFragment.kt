@@ -18,7 +18,7 @@ class AutocryptPreferEncryptDialogFragment : PreferenceDialogFragmentCompat() {
         pendingPreferEncrypt = savedInstanceState?.getBoolean(STATE_PREFER_ENCRYPT)
             ?: preferEncryptPreference.isPreferEncryptEnabled
         val content = AccountCryptoPrompt(
-            requireActivity().window.decorView,
+            requireActivity(),
             getString(R.string.dialog_autocrypt_mutual_title),
             Runnable { dismiss() },
         )
