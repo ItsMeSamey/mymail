@@ -22,7 +22,6 @@ import androidx.core.view.MenuProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
-import app.smallthings.email.legacy.ui.settings.SettingsRowAppearance
 import org.smallthingz.ui.NativeStorageOverview
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -408,7 +407,6 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
         val owner = viewLifecycleOwner
         val appContext = requireContext().applicationContext
         val presentation = if (NativeStorageOverview.isAvailable()) StorageOverviewPresentation() else null
-        val rowAppearance = presentation?.let { SettingsRowAppearance(preference.context) }
         preference.presentation = presentation
         if (presentation != null) owner.lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onDestroy(owner: LifecycleOwner) {
@@ -439,12 +437,11 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
         var refreshFailed = false
         fun updateRows() {
             val overview = preference.usage
-            if (presentation != null && rowAppearance != null) {
-                rowAppearance.refresh(checkColors = true)
+            if (presentation != null) {
                 presentation.update(overview, calculating, refreshFailed) { category ->
                     dataStore.getString(category.policyKey, null)?.toIntOrNull()
                 }
-                if (presentation.sync(rowAppearance.ui)) {
+                if (presentation.sync(preference.context)) {
                     val scene = presentation.scene
                     val percent = NumberFormat.getPercentInstance(resources.configuration.locales[0])
                     fun share(bytes: Long) = percent.format(bytes.toDouble() / scene.totals[0])

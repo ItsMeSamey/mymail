@@ -6,7 +6,9 @@ import android.content.DialogInterface
 import android.os.Bundle
 import android.view.View
 import android.view.ViewTreeObserver
-import smallthingz.ui.components.NativeBackPreview
+import android.animation.ValueAnimator
+import androidx.activity.BackEventCompat
+import androidx.activity.OnBackPressedCallback
 import androidx.core.os.bundleOf
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
@@ -56,7 +58,66 @@ class StorageCategoryFragment : PreferenceFragmentCompat() {
     private var lastSelection = emptySet<String>()
     private var lastRemoving = false
     private var lastRemoval: RemovalResult? = null
-    private val back = NativeBackPreview(false, target = { view }, owner = { model.state.value.selected }) { leaveSelection() }
+    private val back = object : OnBackPressedCallback(false), ViewTreeObserver.OnWindowFocusChangeListener {
+        private var tracking = false
+        private var target: View? = null
+        private var selection: Set<String>? = null
+        private var originalX = 0f
+        private var originalAlpha = 1f
+
+        override fun handleOnBackStarted(backEvent: BackEventCompat) {
+            clearPreview()
+            tracking = true
+            val root = view?.takeIf { it.isAttachedToWindow && it.isShown && it.hasWindowFocus() } ?: return
+            target = root
+            selection = model.state.value.selected
+            originalX = root.translationX
+            originalAlpha = root.alpha
+            root.viewTreeObserver.addOnWindowFocusChangeListener(this)
+            handleOnBackProgressed(backEvent)
+        }
+
+        private fun current() = target != null && target === view && target?.isShown == true &&
+            target?.hasWindowFocus() == true && isEnabled && selection == model.state.value.selected
+
+        override fun handleOnBackProgressed(backEvent: BackEventCompat) {
+            if (!current()) {
+                clearPreview()
+                return
+            }
+            if (!ValueAnimator.areAnimatorsEnabled()) return
+            val root = target ?: return
+            val progress = backEvent.progress.coerceIn(0f, 1f)
+            val direction = if (backEvent.swipeEdge == BackEventCompat.EDGE_LEFT) 1 else -1
+            root.translationX = originalX + direction * 32f * root.resources.displayMetrics.density * progress
+            root.alpha = originalAlpha * (1f - .25f * progress)
+        }
+
+        fun clearPreview() {
+            target?.let { root ->
+                if (root.viewTreeObserver.isAlive) root.viewTreeObserver.removeOnWindowFocusChangeListener(this)
+                root.translationX = originalX
+                root.alpha = originalAlpha
+            }
+            target = null
+            selection = null
+        }
+
+        override fun onWindowFocusChanged(hasFocus: Boolean) {
+            if (!hasFocus) clearPreview()
+        }
+
+        override fun handleOnBackCancelled() {
+            clearPreview()
+            tracking = false
+        }
+
+        override fun handleOnBackPressed() {
+            val deliver = !tracking || current()
+            handleOnBackCancelled()
+            if (deliver) leaveSelection()
+        }
+    }
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         val screen = preferenceManager.createPreferenceScreen(requireContext())
@@ -373,6 +434,7 @@ class StorageCategoryFragment : PreferenceFragmentCompat() {
     }
 
     override fun onPause() {
+        back.clearPreview()
         closeSheet()
         super.onPause()
     }

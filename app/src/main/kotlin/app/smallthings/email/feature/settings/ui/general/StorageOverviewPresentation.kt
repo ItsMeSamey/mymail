@@ -1,10 +1,11 @@
 package app.smallthings.email.legacy.ui.settings.general
 
 import androidx.core.graphics.ColorUtils
-import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
+import android.content.Context
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
+import org.smallthingz.ui.NativeSurfaceMaterial
 import org.smallthingz.ui.NativeStorageOverview
-import smallthingz.ui.components.NativeColorScheme
-import smallthingz.ui.email.EmailStorageChart
 
 /** Shared by this fragment view's accessible rows and chart. */
 internal class StorageOverviewPresentation : AutoCloseable {
@@ -16,15 +17,15 @@ internal class StorageOverviewPresentation : AutoCloseable {
     private var value: StorageOverview? = null
     private var dirty = true
     private var closed = false
-    private var colors: NativeColorScheme? = null
+    private var lastBackground = 0
+    private var lastOutline = 0
+    private var lastGrain = -1
     private var density = 0f
-    private var side = 0f
-    private var gap = 0f
     private var left = 0
     private var top = 0
     private var width = 0
     private var height = 0
-    var frame: EmailStorageChart.Frame? = null
+    var frame: StorageChartView.Frame? = null
         private set
 
     fun update(reading: StorageOverview?, calculating: Boolean, refreshFailed: Boolean, limitFor: (StorageCategory) -> Int?) {
@@ -56,7 +57,7 @@ internal class StorageOverviewPresentation : AutoCloseable {
         }
     }
 
-    fun geometry(chart: EmailStorageChart) {
+    fun geometry(chart: StorageChartView) {
         val x = chart.paddingLeft
         val y = chart.paddingTop
         val w = (chart.width - x - chart.paddingRight).coerceAtLeast(0)
@@ -67,37 +68,39 @@ internal class StorageOverviewPresentation : AutoCloseable {
         }
     }
 
-    fun sync(ui: ReverbUiEnvironment): Boolean {
+    fun sync(context: Context): Boolean {
         if (closed) return false
-        val palette = ui.colors
-        val scale = ui.textDensity.density
-        val layout = ui.appearance.settingsSelectors.retentionSection
-        val nextSide = layout.sideInsetDp.toFloat()
-        val nextGap = layout.stackedGapDp.toFloat()
-        if (!dirty && colors == palette && density == scale && side == nextSide && gap == nextGap) return true
+        val dark = context.nativeThemeIsDark()
+        val palette = context.nativeSemanticPalette(dark)
+        val scale = context.resources.displayMetrics.density
+        val grainAlpha = NativeSurfaceMaterial.foregroundGrainAlpha(dark)
+        if (!dirty && lastBackground == palette.background && lastOutline == palette.outline &&
+            lastGrain == grainAlpha && density == scale) return true
         val count = scene.bind(1, amounts, flags, limits, knownLimits, left, top, width, height, scale,
-            ColorUtils.calculateLuminance(palette.background) > 0.5, palette.outline,
-            EmailStorageChart.foregroundGrainAlpha(palette), nextSide, nextGap)
+            ColorUtils.calculateLuminance(palette.background) > 0.5, palette.outline, grainAlpha, 16f, 8f)
         if (count < 0) {
             close()
             return false
         }
-        val strokes = ArrayList<EmailStorageChart.Stroke>(count)
+        val strokes = ArrayList<StorageChartView.Stroke>(count)
         var grain = 0
         for (index in 0 until count) {
             val offset = 5 * index
             val ink = scene.words[offset + 2]
             when (scene.words[offset]) {
-                NativeStorageOverview.OVAL -> strokes += EmailStorageChart.Stroke(ink, null, null)
-                NativeStorageOverview.ARC -> strokes += EmailStorageChart.Stroke(ink,
+                NativeStorageOverview.OVAL -> strokes += StorageChartView.Stroke(ink, null, null)
+                NativeStorageOverview.ARC -> strokes += StorageChartView.Stroke(ink,
                     Float.fromBits(scene.words[offset + 3]), Float.fromBits(scene.words[offset + 4]))
                 NativeStorageOverview.GRAIN -> grain = ink
             }
         }
         val ring = scene.annulus
-        frame = EmailStorageChart.Frame(ring[0], ring[1], ring[2], ring[3], strokes, grain)
+        frame = StorageChartView.Frame(ring[0], ring[1], ring[2], ring[3], strokes, grain)
         dirty = false
-        density = scale; colors = palette; side = nextSide; gap = nextGap
+        density = scale
+        lastBackground = palette.background
+        lastOutline = palette.outline
+        lastGrain = grainAlpha
         return true
     }
 

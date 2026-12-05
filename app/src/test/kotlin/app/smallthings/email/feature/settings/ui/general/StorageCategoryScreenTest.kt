@@ -25,7 +25,7 @@ import app.smallthings.email.android.R
 import app.smallthings.email.core.featureflag.FeatureFlagProvider
 import app.smallthings.email.core.featureflag.FeatureFlagResult
 import app.smallthings.email.core.ui.theme.manager.ThemeManager
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import app.smallthings.email.legacy.LegacyUiRobolectricTest
 import app.smallthings.email.legacy.ReaderTestApp
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
@@ -57,14 +57,11 @@ import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowViewRootImpl
 import org.robolectric.util.ReflectionHelpers
-import smallthingz.ui.components.NativeActionSheet
+import android.app.Dialog
 import org.smallthingz.ui.NativeChoiceField
-import smallthingz.ui.components.NativeMaterialButtonView
+import android.widget.Button
 import org.smallthingz.ui.SettingsActionRow
-import smallthingz.ui.components.NativeSettingsRow
-import smallthingz.ui.components.NativeTopBarAction
-import smallthingz.ui.mail.MailStorageChart
-import smallthingz.ui.text.view.ParagraphView
+import org.smallthingz.ui.ToolbarIconAction
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
@@ -155,9 +152,9 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
         detail.clickRow("item:first")
         val sheet = focusedSheet()
         val actions = sheet.buttons().toList()
-        assertThat(actions.map { it.label.getText().toString() })
+        assertThat(actions.map { it.text.toString() })
             .isEqualTo(listOf(activity.getString(android.R.string.cancel), expected))
-        assertThat(actions.last().label.createAccessibilityNodeInfo()?.text?.toString()).isEqualTo(expected)
+        assertThat(actions.last().createAccessibilityNodeInfo()?.text?.toString()).isEqualTo(expected)
         sheet.choose(expected)
         await { detail.pref("storage_detail_remove").isVisible }
         assertThat(owner.removed.isEmpty()).isTrue()
@@ -209,7 +206,7 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
         capture(framePrefix + "light-attachments", activity.window.decorView)
         detail.clickRow("item:original")
         val inspect = focusedSheet()
-        assertThat(inspect.buttons().any { it.label.getText() == activity.getString(R.string.storage_select_item) }).isFalse()
+        assertThat(inspect.buttons().any { it.text == activity.getString(R.string.storage_select_item) }).isFalse()
         inspect.choose(activity.getString(android.R.string.ok))
         detail.clickRow("item:first")
         focusedSheet().choose(activity.getString(R.string.storage_select_item))
@@ -295,7 +292,7 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
             assertThat(usage.summary).isEqualTo(activity.getString(R.string.email_storage_calculating))
             detail.pref("item:original").performClick()
             val inspection = focusedSheet()
-            assertThat(inspection.buttons().any { it.label.getText() == activity.getString(R.string.storage_select_item) }).isFalse()
+            assertThat(inspection.buttons().any { it.text == activity.getString(R.string.storage_select_item) }).isFalse()
             inspection.choose(activity.getString(android.R.string.ok))
 
             totals.completeExceptionally(IOException("Synthetic measurement unavailable"))
@@ -370,9 +367,9 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
             val sheet = focusedSheet()
             val expected = listOf(activity.storageSize(item.bytes), item.detail, expectedStatus).joinToString("\n\n")
             val paragraphs = (requireNotNull(sheet.window).decorView as ViewGroup).descendants
-                .filterIsInstance<smallthingz.ui.text.view.ParagraphView>().filter { it.isShown }.toList()
-            assertThat(paragraphs.any { it.getText().toString() == item.label }).isTrue()
-            val body = paragraphs.single { it.getText().toString() == expected }
+                .filterIsInstance<android.widget.TextView>().filter { it.isShown }.toList()
+            assertThat(paragraphs.any { it.text.toString() == item.label }).isTrue()
+            val body = paragraphs.single { it.text.toString() == expected }
             assertThat(body.createAccessibilityNodeInfo()?.text?.toString()).isEqualTo(expected)
             sheet.choose(activity.getString(if (item.removable) android.R.string.cancel else android.R.string.ok))
         }
@@ -532,11 +529,11 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
     @Test
     fun chartRoutesOnlyPaintedSlicesAndRowsAlsoOpenZeroByteGroups() = withScreen { activity ->
         val sizes = listOf(80L, 440L, 100L, 0L, 60L, 4L, 52L, 4L)
-        fun chart(): MailStorageChart {
+        fun chart(): StorageChartView {
             val home = activity.screen()
             await { home.findPreference<StorageUsagePreference>("storage_usage")?.usage?.breakdownMatchesTotal == true }
             home.showHeadline()
-            return (home.requireView() as ViewGroup).descendants.filterIsInstance<MailStorageChart>().single()
+            return (home.requireView() as ViewGroup).descendants.filterIsInstance<StorageChartView>().single()
         }
         chart().let { tap(it, it.width * .5f, it.height * .5f) }
         assertThat(activity.screen() is GeneralSettingsFragment).isTrue()
@@ -579,7 +576,7 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
         val positions = home.listView.adapter as PreferencePositionCallback
         val holder = home.listView.findViewHolderForAdapterPosition(positions.getPreferenceAdapterPosition("storage_usage"))
             as PreferenceViewHolder
-        val chart = (holder.itemView as ViewGroup).descendants.filterIsInstance<MailStorageChart>().single()
+        val chart = (holder.itemView as ViewGroup).descendants.filterIsInstance<StorageChartView>().single()
         val x = chart.width * .5f
         val y = chart.height * .5f - (chart.height - chart.paddingTop - chart.paddingBottom) * .405f
         val downTime = SystemClock.uptimeMillis()
@@ -594,7 +591,7 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
         assertThat(activity.screen()).isSameInstanceAs(home)
 
         home.showHeadline()
-        val rebound = (home.requireView() as ViewGroup).descendants.filterIsInstance<MailStorageChart>().single()
+        val rebound = (home.requireView() as ViewGroup).descendants.filterIsInstance<StorageChartView>().single()
         tap(rebound, x, y)
         assertThat(activity.screen() is StorageCategoryFragment).isTrue()
         assertThat(activity.title.toString()).isEqualTo(activity.getString(StorageCategory.MAIL_DATABASES.titleRes))
@@ -635,9 +632,9 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
                 assertThat(home.listView.layoutDirection).isEqualTo(View.LAYOUT_DIRECTION_RTL)
                 assertThat(activity.resources.configuration.fontScale).isEqualTo(2f)
             }
-            val colors = activity.reverbUiEnvironment().colors
-            val palette = storageSliceColors(colors)
-            val backdrops = listOf(colors.background, colors.raised).map { ColorUtils.setAlphaComponent(it, 255) }
+            val colors = activity.nativeSemanticPalette()
+            val palette = storageSliceColors(colors.background)
+            val backdrops = listOf(colors.background, colors.surfaceContainerHigh).map { ColorUtils.setAlphaComponent(it, 255) }
             assertThat(palette.distinct().size).isEqualTo(8)
             assertThat(palette.all { ink -> backdrops.all { ColorUtils.calculateContrast(ink, it) >= 3 } }).isTrue()
             val labs = palette.map { DoubleArray(3).also { lab -> ColorUtils.colorToLAB(it, lab) } }
@@ -656,7 +653,7 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
                     activity.storageSize(820 * mb), activity.storageSize(20 * mb))
                 assertThat(row.detailView.createAccessibilityNodeInfo().text.toString().startsWith("$labels\n$packageTotal")).isTrue()
             }
-            fun chart() = (home.requireView() as ViewGroup).descendants.filterIsInstance<MailStorageChart>().single()
+            fun chart() = (home.requireView() as ViewGroup).descendants.filterIsInstance<StorageChartView>().single()
 
             await { overview.usage == first }
             val native = org.smallthingz.ui.NativeStorageOverview.isAvailable()
@@ -673,7 +670,7 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
             verifyHeadline()
             val firstChart = chart()
             assertThat(firstChart.visibility).isEqualTo(View.VISIBLE)
-            assertThat(firstChart.parent is smallthingz.ui.components.NativeGroupLayout).isFalse()
+            assertThat(firstChart.parent is android.widget.LinearLayout).isTrue()
             val initialHeight = firstChart.height
             fun chartBounds() = Rect().also { bounds -> check(chart().getGlobalVisibleRect(bounds)) }
             val partialChartBounds = chartBounds()
@@ -757,38 +754,38 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
     private fun checkCategoryHeading(category: StorageCategory, direction: Int, large: Boolean) = withScreen(dark = large) { activity ->
         val home = activity.screen()
         val toolbar = activity.findViewById<NativeMailToolbar>(R.id.toolbar)
-        fun actions() = toolbar.descendants.filterIsInstance<NativeTopBarAction>().filter { it.isShown }.toList()
+        fun actions() = toolbar.descendants.filterIsInstance<ToolbarIconAction>().filter { it.isShown }.toList()
         fun bounds(view: View) = Rect().also { visible ->
             check(view.getGlobalVisibleRect(visible) && visible.width() == view.width && visible.height() == view.height)
         }
         await { actions().size == 2 && actions().all { it.width > 0 } && !toolbar.isLayoutRequested }
-        val actionSizes = actions().map { bounds(it.accessibilityAction).run { width() to height() } }
+        val actionSizes = actions().map { bounds(it).run { width() to height() } }
         val homeHeight = toolbar.height
 
         home.clickRow("storage_${category.name}")
         val detail = activity.screen()
         val title = activity.getString(category.titleRes)
-        val label = toolbar.descendants.filterIsInstance<ParagraphView>().single { it.isShown && it.getText() == title }
-        await { !toolbar.isLayoutRequested && label.currentParagraph != null && detail.listView.height > 0 }
-        val paragraph = requireNotNull(label.currentParagraph)
+        val label = toolbar.descendants.filterIsInstance<android.widget.TextView>().single { it.isShown && it.text.toString() == title }
+        await { !toolbar.isLayoutRequested && label.layout != null && detail.listView.height > 0 }
+        val paragraph = requireNotNull(label.layout)
         val labelBounds = bounds(label)
         val toolbarBounds = bounds(toolbar)
         val last = paragraph.lineCount - 1
         assertThat(label.layoutDirection).isEqualTo(direction)
         assertThat(requireNotNull(label.createAccessibilityNodeInfo()).text.toString()).isEqualTo(title)
-        assertThat((0..last).any(paragraph::isLineEllipsized)).isFalse()
-        assertThat(paragraph.getLineEnd(last, visibleEnd = true)).isEqualTo(title.length)
+        assertThat((0..last).any { paragraph.getEllipsisCount(it) > 0 }).isFalse()
+        assertThat(paragraph.getLineVisibleEnd(last)).isEqualTo(title.length)
         assertThat(paragraph.getLineBottom(last) <= label.height).isTrue()
         assertThat(toolbarBounds.contains(labelBounds)).isTrue()
         assertThat(toolbarBounds.bottom <= bounds(detail.listView).top).isTrue()
         assertThat(last > 0).isEqualTo(large)
         if (large) assertThat(toolbar.height > homeHeight).isTrue() else assertThat(toolbar.height).isEqualTo(homeHeight)
 
-        val back = toolbar.navigationAnchor as NativeTopBarAction
+        val back = toolbar.navigationAnchor as ToolbarIconAction
         val search = actions().single { it !== back }
-        val backBounds = bounds(back.accessibilityAction)
-        val searchBounds = bounds(search.accessibilityAction)
-        assertThat(actions().map { bounds(it.accessibilityAction).run { width() to height() } }).isEqualTo(actionSizes)
+        val backBounds = bounds(back)
+        val searchBounds = bounds(search)
+        assertThat(actions().map { bounds(it).run { width() to height() } }).isEqualTo(actionSizes)
         if (direction == View.LAYOUT_DIRECTION_RTL) {
             assertThat(searchBounds.right <= labelBounds.left && labelBounds.right <= backBounds.left).isTrue()
         } else {
@@ -899,7 +896,7 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
         it.titleView.text.toString() == pref(key).title.toString()
     }
 
-    private fun PreferenceFragmentCompat.showHeadline() = findRow<NativeSettingsRow>("storage_usage") { true }
+    private fun PreferenceFragmentCompat.showHeadline() = findRow<SettingsActionRow>("storage_usage") { true }
 
     private inline fun <reified T : View> PreferenceFragmentCompat.findRow(key: String, crossinline matches: (T) -> Boolean): T {
         val list = listView
@@ -920,8 +917,8 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
 
     private fun PreferenceFragmentCompat.clickRow(key: String) = assertThat(showRow(key).performClick()).isTrue()
 
-    private fun focusedSheet(): NativeActionSheet {
-        val dialog = requireNotNull(ShadowDialog.getLatestDialog()) as NativeActionSheet
+    private fun focusedSheet(): Dialog {
+        val dialog = requireNotNull(ShadowDialog.getLatestDialog())
         val decor = requireNotNull(dialog.window).decorView
         await { decor.isAttachedToWindow }
         val root = requireNotNull(ReflectionHelpers.callInstanceMethod<Any>(decor, "getViewRootImpl"))
@@ -932,15 +929,15 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
             View.MeasureSpec.makeMeasureSpec(display.heightPixels, View.MeasureSpec.AT_MOST))
         decor.layout(0, 0, decor.measuredWidth, decor.measuredHeight)
         shadowRoot.callWindowFocusChanged(true)
-        await { dialog.hasCurrentWindowFocus }
+        await { decor.hasWindowFocus() }
         return dialog
     }
 
-    private fun NativeActionSheet.buttons() =
-        (requireNotNull(window).decorView as ViewGroup).descendants.filterIsInstance<NativeMaterialButtonView>()
+    private fun Dialog.buttons() =
+        (requireNotNull(window).decorView as ViewGroup).descendants.filterIsInstance<Button>()
 
-    private fun NativeActionSheet.choose(label: String) {
-        assertThat(buttons().single { it.label.getText() == label }.performClick()).isTrue()
+    private fun Dialog.choose(label: String) {
+        assertThat(buttons().single { it.text == label }.performClick()).isTrue()
         await { !isShowing }
     }
 

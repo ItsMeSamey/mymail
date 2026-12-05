@@ -16,15 +16,9 @@ import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import androidx.preference.Preference
 import androidx.preference.PreferenceViewHolder
 import app.smallthings.email.android.R
-import app.smallthings.email.legacy.ui.settings.SettingsRowAppearance
-import smallthingz.ui.components.NativeColorScheme
-import smallthingz.ui.components.NativeText
-import smallthingz.ui.components.NativeTextStyle
-import smallthingz.ui.components.NativeTextRole
-import smallthingz.ui.components.NativeSettingsRow
-import smallthingz.ui.mail.MailStorageChart
+import org.smallthingz.ui.NativeSettingsLabel
 import org.smallthingz.ui.NativeStorageOverview
-import smallthingz.ui.email.EmailStorageChart
+import org.smallthingz.ui.SettingsActionRow
 import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -61,49 +55,35 @@ class StorageUsagePreference(context: Context, attrs: AttributeSet) : Preference
 }
 
 private class StorageUsageContent(context: Context) : LinearLayout(context) {
-    private val appearance = SettingsRowAppearance(context)
-    private val chart = MailStorageChart(context)
-    private val total = object : NativeSettingsRow(context, appearance.ui.colors.settingsControls) {
-        // The detached label uses the same native shaping and line-height rules as the shown detail.
-        private val statusMeasure = NativeText(context, appearance.ui.colors.settingsControls,
-            style.detailTextStyle ?: NativeTextStyle(style.detailSizeSp), NativeTextRole.MUTED)
-        var detailWithStatus = ""
-        private var measuredFor: String? = null
-        private var measuredWidthForStatus = 0
+    private val chart = StorageChartView(context)
+    private val total = SettingsActionRow(context, androidx.appcompat.R.attr.isLightTheme)
+    private val statusMeasure = NativeSettingsLabel(context, NativeSettingsLabel.Role.ACTION_DETAIL,
+        androidx.appcompat.R.attr.isLightTheme)
+    private var detailWithStatus = ""
 
-        override fun onConfigurationChanged(newConfig: Configuration) {
-            measuredFor = null
-            statusMeasure.dispatchConfigurationChanged(newConfig)
-            super.onConfigurationChanged(newConfig)
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        val available = total.detailView.measuredWidth
+        val reserved = if (detailWithStatus.isEmpty() || available <= 0) 0 else {
+            statusMeasure.layoutDirection = layoutDirection
+            statusMeasure.textDirection = total.detailView.textDirection
+            statusMeasure.setLabel(detailWithStatus)
+            statusMeasure.measure(MeasureSpec.makeMeasureSpec(available, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+            statusMeasure.measuredHeight
         }
-
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val available = (MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight).coerceAtLeast(1)
-            if (measuredFor != detailWithStatus || measuredWidthForStatus != available) {
-                measuredFor = detailWithStatus
-                measuredWidthForStatus = available
-                // Shape the possible status at the real width. Only the current detail
-                // is displayed and published to accessibility.
-                detailView.minHeight = if (detailWithStatus.isEmpty()) 0 else {
-                    statusMeasure.layoutDirection = layoutDirection
-                    statusMeasure.textDirection = detailView.textDirection
-                    statusMeasure.setPadding(detailView.paddingLeft, detailView.paddingTop,
-                        detailView.paddingRight, detailView.paddingBottom)
-                    statusMeasure.text = detailWithStatus
-                    statusMeasure.measure(MeasureSpec.makeMeasureSpec(available, MeasureSpec.EXACTLY),
-                        MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
-                    statusMeasure.measuredHeight
-                }
-            }
+        if (total.detailView.minHeight != reserved) {
+            total.detailView.minHeight = reserved
             super.onMeasure(widthMeasureSpec, heightMeasureSpec)
         }
     }
+
     private var owner: StorageUsagePreference? = null
     private var slices: List<Long>? = null
     private var chartRevision = 0L
     private var nativePress: StorageOverviewPresentation? = null
     private var nativeRevision = 0L
-    private var paintedFrame: EmailStorageChart.Frame? = null
+    private var paintedFrame: StorageChartView.Frame? = null
     private fun cancelNative() {
         nativePress?.scene?.event(NativeStorageOverview.CANCEL, 0L, 0f, 0f, nativeRevision)
         nativePress = null
@@ -157,7 +137,7 @@ private class StorageUsageContent(context: Context) : LinearLayout(context) {
         val height = chart.height - chart.paddingTop - chart.paddingBottom
         val dx = event.x - chart.paddingLeft - width / 2.0
         val dy = event.y - chart.paddingTop - height / 2.0
-        // EmailStorageChart measures a 128dp-high content box; its stroke occupies 19% of the diameter.
+        // The chart measures a 128dp-high content box; its stroke occupies 19% of the diameter.
         // This view uses its normal wrap-content height, so narrowing the width also shrinks the ring.
         val diameter = minOf(width, height, (128 * chart.resources.displayMetrics.density).roundToInt())
         val radius = hypot(dx, dy)
@@ -210,6 +190,7 @@ private class StorageUsageContent(context: Context) : LinearLayout(context) {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         cancelNative()
+        statusMeasure.dispatchConfigurationChanged(newConfig)
         super.onConfigurationChanged(newConfig)
         owner?.refreshPresentation?.invoke()
         owner?.let(::bind)
@@ -217,10 +198,10 @@ private class StorageUsageContent(context: Context) : LinearLayout(context) {
 
     private fun paintNative(model: StorageOverviewPresentation): Boolean {
         model.geometry(chart)
-        if (!model.sync(appearance.ui)) return false
+        if (!model.sync(context)) return false
         val frame = model.frame ?: return false
         if (paintedFrame !== frame) {
-            chart.bindFrame(frame, appearance.ui.colors)
+            chart.bindFrame(frame)
             paintedFrame = frame
         }
         return true
@@ -248,10 +229,9 @@ private class StorageUsageContent(context: Context) : LinearLayout(context) {
             flags and NativeStorageOverview.PARTIAL != 0 -> partial
             else -> null
         }
-        total.applyPalette(appearance.ui.colors.settingsControls)
-        total.detailWithStatus = if (flags and NativeStorageOverview.RESERVE_PARTIAL != 0)
+        detailWithStatus = if (flags and NativeStorageOverview.RESERVE_PARTIAL != 0)
             (parts + partial).joinToString("\n") else ""
-        total.bind(title, detail = (parts + listOfNotNull(note)).joinToString("\n"))
+        total.bind(title, (parts + listOfNotNull(note)).joinToString("\n"), null)
     }
 
     fun bind(preference: StorageUsagePreference) {
@@ -261,11 +241,8 @@ private class StorageUsageContent(context: Context) : LinearLayout(context) {
         }
         owner = preference
         val value = preference.usage
-        appearance.refresh(checkColors = true)
-        val ui = appearance.ui
-        val layout = ui.appearance.settingsSelectors.retentionSection
         val model = preference.presentation
-        if (model != null && model.sync(ui)) {
+        if (model != null && model.sync(context)) {
             val space = model.scene.spacing
             setPaddingRelative(space[0], space[1], space[0], space[1])
             chart.setPadding(0, space[1], 0, space[1])
@@ -275,8 +252,9 @@ private class StorageUsageContent(context: Context) : LinearLayout(context) {
             }
         }
         paintedFrame = null
-        val side = (layout.sideInsetDp * ui.textDensity.density).toInt()
-        val gap = (layout.stackedGapDp * ui.textDensity.density).roundToInt()
+        val palette = context.nativeSemanticPalette()
+        val side = total.sectionSideInset
+        val gap = (8 * resources.displayMetrics.density).roundToInt()
         setPaddingRelative(side, gap, side, gap)
         chart.setPadding(0, gap, 0, gap)
         val nonCache = value?.nonCacheDataBytes
@@ -287,9 +265,9 @@ private class StorageUsageContent(context: Context) : LinearLayout(context) {
         val buckets = if (nonCache != null && cache != null) listOf(nonCache, cache) else null
         if (nextSlices == null) {
             // Keep the same footprint while Android and the category scan report independently.
-            chart.bind(emptyList(), ui.colors)
+            chart.bind(emptyList(), palette)
         } else {
-            chart.bind(nextSlices, ui.colors, storageSliceColors(ui.colors).take(nextSlices.size))
+            chart.bind(nextSlices, palette)
         }
         val breakdown = buckets?.let {
             resources.getString(R.string.storage_android_data_breakdown, context.storageSize(it[0]), context.storageSize(it[1]))
@@ -304,7 +282,6 @@ private class StorageUsageContent(context: Context) : LinearLayout(context) {
             value.installVolumeTotalBytes?.let { bytes -> resources.getString(R.string.storage_android_package_total,
                 context.storageSize(bytes), context.storageSize(stats.code)) }
         }
-        total.applyPalette(ui.colors.settingsControls)
         val note = when {
             value?.estimated == true -> resources.getString(R.string.storage_android_unavailable)
             value?.breakdownMatchesTotal == false -> resources.getString(R.string.storage_partial_breakdown)
@@ -314,10 +291,10 @@ private class StorageUsageContent(context: Context) : LinearLayout(context) {
             resources.getString(R.string.storage_other_volumes_size, context.storageSize(it))
         }
         val measuredDetails = listOfNotNull(breakdown, packageTotal, otherVolumes)
-        total.detailWithStatus = if (measuredDetails.isNotEmpty() && value?.estimated == false) {
+        detailWithStatus = if (measuredDetails.isNotEmpty() && value?.estimated == false) {
             (measuredDetails + resources.getString(R.string.storage_partial_breakdown)).joinToString("\n")
         } else ""
-        total.bind(title, detail = (measuredDetails + listOfNotNull(note)).joinToString("\n"))
+        total.bind(title, (measuredDetails + listOfNotNull(note)).joinToString("\n"), null)
     }
 }
 
@@ -381,8 +358,5 @@ private val darkCategoryInks = listOf(
     0xFFB69DFC.toInt(), 0xFFC2D96D.toInt(), 0xFFF3836D.toInt(), 0xFF99A7B4.toInt(),
 )
 
-internal fun storageSliceColors(colors: NativeColorScheme): List<Int> =
-    storageSliceColors(colors.background)
-
-private fun storageSliceColors(background: Int): List<Int> =
+internal fun storageSliceColors(background: Int): List<Int> =
     if (ColorUtils.calculateLuminance(background) > 0.5) lightCategoryInks else darkCategoryInks
