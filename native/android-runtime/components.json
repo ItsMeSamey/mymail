@@ -507,12 +507,17 @@
       [
         "mail",
         "native/mail-backend/android/mime_encode_jni.c"
+      ],
+      [
+        "mail",
+        "native/mail-backend/android/mime_transfer_jni.c"
       ]
     ],
     "exports": [
       "Java_app_smallthings_email_legacy_mail_internet_MimeParameterDecoder_parse",
       "Java_app_smallthings_email_legacy_mail_internet_MimeParameterEncoder_encodeFields",
-      "Java_app_smallthings_email_legacy_mail_internet_MimeHeaderEncoder_encodeHeader"
+      "Java_app_smallthings_email_legacy_mail_internet_MimeHeaderEncoder_encodeHeader",
+      "Java_app_smallthings_email_legacy_mail_filter_Base64_encodeMimeLines"
     ]
   },
   "flowed-body": {

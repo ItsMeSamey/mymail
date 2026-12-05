@@ -17,10 +17,12 @@
 
 package app.smallthings.email.legacy.mail.filter;
 
+import app.smallthings.email.backend.MailNativeLibrary;
+
 import java.io.IOException;
 import java.io.OutputStream;
-import java.math.BigInteger;
 import java.nio.charset.Charset;
+import java.util.Arrays;
 
 /**
  * Provides Base64 encoding and decoding as defined by RFC 2045.
@@ -40,7 +42,7 @@ public class Base64 {
         if (encoded == null) {
             return null;
         }
-        byte[] decoded = new Base64().decode(encoded.getBytes());
+        byte[] decoded = decodeBase64(encoded.getBytes());
         return new String(decoded);
     }
 
@@ -48,7 +50,7 @@ public class Base64 {
         if (s == null) {
             return null;
         }
-        byte[] encoded = new Base64().encode(s.getBytes());
+        byte[] encoded = encodeBase64(s.getBytes());
         return new String(encoded);
     }
 
@@ -128,6 +130,7 @@ public class Base64 {
      * no chunking of the base64 encoded data.
      */
     private final int lineLength;
+    private final boolean mimeLines;
 
     /**
      * Line separator for encoding.  Not used when decoding.  Only used if lineLength > 0.
@@ -155,11 +158,6 @@ public class Base64 {
      * Position where next character should be written in the buffer.
      */
     private int pos;
-
-    /**
-     * Position where next character should be read from the buffer.
-     */
-    private int readPos;
 
     /**
      * Variable tracks how many characters have been written to the current line.
@@ -191,27 +189,8 @@ public class Base64 {
      * Default constructor:  lineLength is 76, and the lineSeparator is CRLF
      * when encoding, and all forms can be decoded.
      */
-    public Base64() {
+    Base64() {
         this(CHUNK_SIZE, CHUNK_SEPARATOR);
-    }
-
-    /**
-     * <p>
-     * Consumer can use this constructor to choose a different lineLength
-     * when encoding (lineSeparator is still CRLF).  All forms of data can
-     * be decoded.
-     * </p><p>
-     * Note:  lineLengths that aren't multiples of 4 will still essentially
-     * end up being multiples of 4 in the encoded data.
-     * </p>
-     *
-     * @param lineLength each line of encoded data will be at most this long
-     * (rounded up to nearest multiple of 4).
-     * If lineLength <= 0, then the output will not be divided into lines (chunks).
-     * Ignored when decoding.
-     */
-    public Base64(int lineLength) {
-        this(lineLength, CHUNK_SEPARATOR);
     }
 
     /**
@@ -232,8 +211,9 @@ public class Base64 {
      * @throws IllegalArgumentException The provided lineSeparator included
      *                                  some base64 characters.  That's not going to work!
      */
-    public Base64(int lineLength, byte[] lineSeparator) {
+    Base64(int lineLength, byte[] lineSeparator) {
         this.lineLength = lineLength;
+        mimeLines = lineLength == CHUNK_SIZE && Arrays.equals(lineSeparator, CHUNK_SEPARATOR);
         this.lineSeparator = new byte[lineSeparator.length];
         System.arraycopy(lineSeparator, 0, this.lineSeparator, 0, lineSeparator.length);
         if (lineLength > 0) {
@@ -250,41 +230,21 @@ public class Base64 {
     }
 
     /**
-     * Returns true if this Base64 object has buffered data for reading.
-     *
-     * @return true if there is Base64 object still available for reading.
-     */
-    boolean hasData() {
-        return buf != null;
-    }
-
-    /**
-     * Returns the amount of buffered data available for reading.
-     *
-     * @return The amount of buffered data available for reading.
-     */
-    int avail() {
-        return buf != null ? pos - readPos : 0;
-    }
-
-    /**
      * Drain the current output directly to a synchronous stream. Detach before calling the sink so
      * a failed write is never replayed and a reentrant write cannot overwrite the in-flight data.
      */
     void drainTo(OutputStream sink) throws IOException {
-        int available = avail();
+        int available = pos;
         if (available == 0) {
             if (eof) buf = null;
             return;
         }
 
         byte[] output = buf;
-        int offset = readPos;
         buf = null;
         pos = 0;
-        readPos = 0;
         try {
-            sink.write(output, offset, available);
+            sink.write(output, 0, available);
         } finally {
             // An ordinary 8 KiB attachment copy can produce up to 16 KiB of rounded codec storage.
             // Leave larger, one-off writes and completed streams eligible for collection.
@@ -297,7 +257,6 @@ public class Base64 {
         if (buf == null) {
             buf = new byte[8192];
             pos = 0;
-            readPos = 0;
         } else {
             byte[] b = new byte[buf.length * 2];
             System.arraycopy(buf, 0, b, 0, buf.length);
@@ -305,56 +264,38 @@ public class Base64 {
         }
     }
 
-    /**
-     * Extracts buffered data into the provided byte[] array, starting
-     * at position bPos, up to a maximum of bAvail bytes.  Returns how
-     * many bytes were actually extracted.
-     *
-     * @param b      byte[] array to extract the buffered data into.
-     * @param bPos   position in byte[] array to start extraction at.
-     * @param bAvail amount of bytes we're allowed to extract.  We may extract
-     *               fewer (if fewer are available).
-     * @return The number of bytes successfully extracted into the provided
-     *         byte[] array.
-     */
-    int readResults(byte[] b, int bPos, int bAvail) {
-        if (buf != null) {
-            int len = Math.min(avail(), bAvail);
-            if (buf != b) {
-                System.arraycopy(buf, readPos, b, bPos, len);
-                readPos += len;
-                if (readPos >= pos) {
-                    buf = null;
-                }
-            } else {
-                // Re-using the original consumer's output array is only
-                // allowed for one round.
-                buf = null;
-            }
-            return len;
-        } else {
-            return eof ? -1 : 0;
+    /** Encode full RFC 2045 lines in one native call per transfer block. */
+    void encodeStream(byte[] input, int offset, int length) {
+        if (!mimeLines || length < 1024 || eof || input == buf) {
+            encode(input, offset, length);
+            return;
         }
+
+        // Finish a line split across writes using the existing partial-quantum state.
+        if (modulus != 0 || currentLinePos != 0) {
+            int prefix = (CHUNK_SIZE - currentLinePos) / 4 * 3 - modulus;
+            encode(input, offset, prefix);
+            offset += prefix;
+            length -= prefix;
+        }
+        int lines = length / 57;
+        long required = (long) pos + lines * 78L + (length % 57 + 2) / 3 * 4 + encodeSize;
+        if (required <= Integer.MAX_VALUE) {
+            MailNativeLibrary.INSTANCE.load();
+            if (buf == null || required > buf.length) {
+                int capacity = (int) required;
+                if (required <= 16384) capacity = required <= 8192 ? 8192 : 16384;
+                buf = buf == null ? new byte[capacity] : Arrays.copyOf(buf, capacity);
+            }
+            encodeMimeLines(input, offset, lines, buf, pos);
+            pos += lines * 78;
+            offset += lines * 57;
+            length -= lines * 57;
+        }
+        encode(input, offset, length);
     }
 
-    /**
-     * Small optimization where we try to buffer directly to the consumer's
-     * output array for one round (if consumer calls this method first!) instead
-     * of starting our own buffer.
-     *
-     * @param out byte[] array to buffer directly to.
-     * @param outPos Position to start buffering into.
-     * @param outAvail Amount of bytes available for direct buffering.
-     */
-    void setInitialBuffer(byte[] out, int outPos, int outAvail) {
-        // We can re-use consumer's original output array under
-        // special circumstances, saving on some System.arraycopy().
-        if (out != null && out.length == outAvail) {
-            buf = out;
-            pos = outPos;
-            readPos = outPos;
-        }
-    }
+    private static native void encodeMimeLines(byte[] input, int offset, int lines, byte[] output, int start);
 
     /**
      * <p>
@@ -502,26 +443,8 @@ public class Base64 {
      *            The value to test
      * @return <code>true</code> if the value is defined in the base 64 alphabet, <code>false</code> otherwise.
      */
-    public static boolean isBase64(byte octet) {
+    private static boolean isBase64(byte octet) {
         return octet == PAD || (octet >= 0 && octet < base64ToInt.length && base64ToInt[octet] != -1);
-    }
-
-    /**
-     * Tests a given byte array to see if it contains only valid characters within the Base64 alphabet.
-     * Currently the method treats whitespace as valid.
-     *
-     * @param arrayOctet
-     *            byte array to test
-     * @return <code>true</code> if all bytes are valid characters in the Base64 alphabet or if the byte array is
-     *         empty; false, otherwise
-     */
-    public static boolean isArrayByteBase64(byte[] arrayOctet) {
-        for (byte anArrayOctet : arrayOctet) {
-            if (!isBase64(anArrayOctet) && !isWhiteSpace(anArrayOctet)) {
-                return false;
-            }
-        }
-        return true;
     }
 
     /*
@@ -548,265 +471,16 @@ public class Base64 {
      * @return Base64 characters
      */
     public static byte[] encodeBase64(byte[] binaryData) {
-        return encodeBase64(binaryData, false);
+        if (binaryData == null || binaryData.length == 0) return binaryData;
+        return java.util.Base64.getEncoder().encode(binaryData);
     }
 
-    /**
-     * Encodes binary data using the base64 algorithm and chunks the encoded output into 76 character blocks
-     *
-     * @param binaryData
-     *            binary data to encode
-     * @return Base64 characters chunked in 76 character blocks
-     */
-    public static byte[] encodeBase64Chunked(byte[] binaryData) {
-        return encodeBase64(binaryData, true);
-    }
-
-    /**
-     * Decodes an Object using the base64 algorithm. This method is provided in order to satisfy the requirements of the
-     * Decoder interface, and will throw a DecoderException if the supplied object is not of type byte[].
-     *
-     * @param pObject
-     *            Object to decode
-     * @return An object (of type byte[]) containing the binary data which corresponds to the byte[] supplied.
-     * @throws DecoderException
-     *             if the parameter supplied is not of type byte[]
-     */
-    public Object decode(Object pObject) throws DecoderException {
-        if (!(pObject instanceof byte[])) {
-            throw new DecoderException("Parameter supplied to Base64 decode is not a byte[]");
-        }
-        return decode((byte[]) pObject);
-    }
-
-    /**
-     * Decodes a byte[] containing containing characters in the Base64 alphabet.
-     *
-     * @param pArray
-     *            A byte array containing Base64 character data
-     * @return a byte array containing binary data
-     */
-    public byte[] decode(byte[] pArray) {
-        return decodeBase64(pArray);
-    }
-
-    /**
-     * Encodes binary data using the base64 algorithm, optionally chunking the output into 76 character blocks.
-     *
-     * @param binaryData
-     *            Array containing binary data to encode.
-     * @param isChunked
-     *            if <code>true</code> this encoder will chunk the base64 output into 76 character blocks
-     * @return Base64-encoded data.
-     * @throws IllegalArgumentException
-     *             Thrown when the input array needs an output array bigger than {@link Integer#MAX_VALUE}
-     */
-    public static byte[] encodeBase64(byte[] binaryData, boolean isChunked) {
-        if (binaryData == null || binaryData.length == 0) {
-            return binaryData;
-        }
-        Base64 b64 = isChunked ? new Base64() : new Base64(0);
-
-        long len = (binaryData.length * 4) / 3;
-        long mod = len % 4;
-        if (mod != 0) {
-            len += 4 - mod;
-        }
-        if (isChunked) {
-            len += (1 + (len / CHUNK_SIZE)) * CHUNK_SEPARATOR.length;
-        }
-
-        if (len > Integer.MAX_VALUE) {
-            throw new IllegalArgumentException(
-                "Input array too big, output array would be bigger than Integer.MAX_VALUE=" + Integer.MAX_VALUE);
-        }
-        byte[] buf = new byte[(int) len];
-        b64.setInitialBuffer(buf, 0, buf.length);
-        b64.encode(binaryData, 0, binaryData.length);
-        b64.encode(binaryData, 0, -1); // Notify encoder of EOF.
-
-        // Encoder might have resized, even though it was unnecessary.
-        if (b64.buf != buf) {
-            b64.readResults(buf, 0, buf.length);
-        }
-        return buf;
-    }
-
-    /**
-     * Decodes Base64 data into octets
-     *
-     * @param base64Data Byte array containing Base64 data
-     * @return Array containing decoded data.
-     */
+    /** Decode the legacy MIME alphabet, ignoring noise and stopping at the first pad. */
     public static byte[] decodeBase64(byte[] base64Data) {
-        if (base64Data == null || base64Data.length == 0) {
-            return base64Data;
-        }
-        Base64 b64 = new Base64();
-
-        long len = (base64Data.length * 3) / 4;
-        byte[] buf = new byte[(int) len];
-        b64.setInitialBuffer(buf, 0, buf.length);
-        b64.decode(base64Data, 0, base64Data.length);
-        b64.decode(base64Data, 0, -1); // Notify decoder of EOF.
-
-        // We have no idea what the line-length was, so we
-        // cannot know how much of our array wasn't used.
-        byte[] result = new byte[b64.pos];
-        b64.readResults(result, 0, result.length);
-        return result;
-    }
-
-    /**
-     * Check if a byte value is whitespace or not.
-     *
-     * @param byteToCheck the byte to check
-     * @return true if byte is whitespace, false otherwise
-     */
-    private static boolean isWhiteSpace(byte byteToCheck) {
-        switch (byteToCheck) {
-        case ' ' :
-        case '\n' :
-        case '\r' :
-        case '\t' :
-            return true;
-        default :
-            return false;
-        }
-    }
-
-    /**
-     * Discards any characters outside of the base64 alphabet, per the requirements on page 25 of RFC 2045 - "Any
-     * characters outside of the base64 alphabet are to be ignored in base64 encoded data."
-     *
-     * @param data
-     *            The base-64 encoded data to groom
-     * @return The data, less non-base64 characters (see RFC 2045).
-     */
-    static byte[] discardNonBase64(byte[] data) {
-        byte groomedData[] = new byte[data.length];
-        int bytesCopied = 0;
-
-        for (byte element : data) {
-            if (isBase64(element)) {
-                groomedData[bytesCopied++] = element;
-            }
-        }
-
-        byte packedData[] = new byte[bytesCopied];
-
-        System.arraycopy(groomedData, 0, packedData, 0, bytesCopied);
-
-        return packedData;
-    }
-
-    // Implementation of the Encoder Interface
-
-    /**
-     * Encodes an Object using the base64 algorithm. This method is provided in order to satisfy the requirements of the
-     * Encoder interface, and will throw an EncoderException if the supplied object is not of type byte[].
-     *
-     * @param pObject
-     *            Object to encode
-     * @return An object (of type byte[]) containing the base64 encoded data which corresponds to the byte[] supplied.
-     * @throws EncoderException
-     *             if the parameter supplied is not of type byte[]
-     */
-    public Object encode(Object pObject) throws EncoderException {
-        if (!(pObject instanceof byte[])) {
-            throw new EncoderException("Parameter supplied to Base64 encode is not a byte[]");
-        }
-        return encode((byte[]) pObject);
-    }
-
-    /**
-     * Encodes a byte[] containing binary data, into a byte[] containing characters in the Base64 alphabet.
-     *
-     * @param pArray
-     *            a byte array containing binary data
-     * @return A byte array containing only Base64 character data
-     */
-    public byte[] encode(byte[] pArray) {
-        return encodeBase64(pArray, false);
-    }
-
-    // Implementation of integer encoding used for crypto
-    /**
-     * Decode a byte64-encoded integer according to crypto
-     * standards such as W3C's XML-Signature
-     *
-     * @param pArray a byte array containing base64 character data
-     * @return A BigInteger
-     */
-    public static BigInteger decodeInteger(byte[] pArray) {
-        return new BigInteger(1, decodeBase64(pArray));
-    }
-
-    /**
-     * Encode to a byte64-encoded integer according to crypto
-     * standards such as W3C's XML-Signature
-     *
-     * @param bigInt a BigInteger
-     * @return A byte array containing base64 character data
-     * @throws NullPointerException if null is passed in
-     */
-    public static byte[] encodeInteger(BigInteger bigInt) {
-        if (bigInt == null) {
-            throw new NullPointerException("encodeInteger called with null parameter");
-        }
-
-        return encodeBase64(toIntegerBytes(bigInt), false);
-    }
-
-    /**
-     * Returns a byte-array representation of a <code>BigInteger</code>
-     * without sign bit.
-     *
-     * @param bigInt <code>BigInteger</code> to be converted
-     * @return a byte array representation of the BigInteger parameter
-     */
-    static byte[] toIntegerBytes(BigInteger bigInt) {
-        int bitlen = bigInt.bitLength();
-        // round bitlen
-        bitlen = ((bitlen + 7) >> 3) << 3;
-        byte[] bigBytes = bigInt.toByteArray();
-
-        if (((bigInt.bitLength() % 8) != 0) &&
-                (((bigInt.bitLength() / 8) + 1) == (bitlen / 8))) {
-            return bigBytes;
-        }
-
-        // set up params for copying everything but sign bit
-        int startSrc = 0;
-        int len = bigBytes.length;
-
-        // if bigInt is exactly byte-aligned, just skip signbit in copy
-        if ((bigInt.bitLength() % 8) == 0) {
-            startSrc = 1;
-            len--;
-        }
-
-        int startDst = bitlen / 8 - len; // to pad w/ nulls as per spec
-        byte[] resizedBytes = new byte[bitlen / 8];
-
-        System.arraycopy(bigBytes, startSrc, resizedBytes, startDst, len);
-
-        return resizedBytes;
-    }
-
-    static class DecoderException extends Exception {
-        private static final long serialVersionUID = -3786485780312120437L;
-
-        DecoderException(String error) {
-            super(error);
-        }
-    }
-
-    static class EncoderException extends Exception {
-        private static final long serialVersionUID = -5204809025392124652L;
-
-        EncoderException(String error) {
-            super(error);
-        }
+        if (base64Data == null || base64Data.length == 0) return base64Data;
+        Base64 codec = new Base64();
+        codec.buf = new byte[(int) (base64Data.length * 3L / 4)];
+        codec.decode(base64Data, 0, base64Data.length);
+        return Arrays.copyOf(codec.buf, codec.pos);
     }
 }

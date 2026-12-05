@@ -22,6 +22,28 @@ class Base64OutputStreamTest {
         assertThat(sink.toString("US-ASCII")).isEqualTo("YWJj\r\nZGU=\r\n!")
     }
 
+    @Test fun attachmentBlocksPreserveSplitLinesPaddingAndTheFinalSeparator() {
+        for (size in listOf(0, 57, 58, 57 * 144, 57 * 144 + 1, 65537)) {
+            val input = ByteArray(size) { (it * 31).toByte() }
+            val expected = java.util.Base64.getMimeEncoder().encodeToString(input) +
+                (if (size > 0 && size % 57 == 0) "\r\n" else "") + "\r\n"
+            for (prefix in 0..56) {
+                val sink = ByteArrayOutputStream()
+                val stream = Base64OutputStream(sink)
+                var at = minOf(prefix, size)
+                stream.write(input, 0, at)
+                stream.flush()
+                while (at < size) {
+                    val count = minOf(8192, size - at)
+                    stream.write(input, at, count)
+                    at += count
+                }
+                stream.close()
+                assertThat(sink.toString("US-ASCII")).isEqualTo(expected)
+            }
+        }
+    }
+
     @Test fun decodingIgnoresNoiseAndPreservesPartialChunks() {
         val sink = ByteArrayOutputStream()
         val stream = Base64OutputStream(sink, false)

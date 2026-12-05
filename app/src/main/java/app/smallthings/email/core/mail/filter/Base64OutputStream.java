@@ -123,7 +123,7 @@ public class Base64OutputStream extends FilterOutputStream {
             throw new IndexOutOfBoundsException();
         } else if (len > 0) {
             if (doEncode) {
-                base64.encode(b, offset, len);
+                base64.encodeStream(b, offset, len);
             } else {
                 base64.decode(b, offset, len);
             }
