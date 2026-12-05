@@ -11,6 +11,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 app_units = "0.7.5"
 euclid = "0.22"
+html5ever = "=0.40.1"
 markup5ever = "0.40.0"
 selectors = "0.43.0"
 style = { package = "stylo", path = "third_party/stylo", version = "=0.24.0" }

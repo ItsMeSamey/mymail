@@ -347,3 +347,39 @@ fn html_table_hints_reset_at_nested_tables_but_author_css_inherits() {
     check_android_decoder("nested-table-hints-360", &document(source, 360.0));
     check_android_decoder("nested-table-hints-600", &document(source, 600.0));
 }
+
+#[test]
+fn direct_html_matches_host_projection_and_preserves_paragraph_flow() {
+    let html = concat!(
+        "<!doctype html><HTML><HEAD><meta charset=utf-8><title>Skip</title>",
+        "<STYLE>tr > td:last-child {color:#123456} .card [data-kind='price'] {padding:3px}",
+        "@media(min-width:360px){.card b {color:purple}}</STYLE></HEAD>",
+        "<BODY data-email-reader-paragraph-flow=collapse><section CLASS=card DIR=rtl>",
+        "<PRE>&#10;one\n two</PRE><P>one &amp; é &#x1f642;<!-- annotation -->two <B>three</B></P>",
+        "<TABLE><TR><TD>A<TD data-kind=price rowspan='+01'>B</TABLE>",
+        "<A HREF=cid:sample TARGET=_blank>image <IMG SRC=cid:sample ONCLICK=ignored></A>",
+        "</section></BODY></HTML>"
+    );
+    let (direct, flow) = blitz_android_host::render_html(html.as_bytes(), 390., 800., 2., false).unwrap();
+    assert_eq!(flow, "collapse");
+    assert_eq!(direct, document(html, 390.));
+}
+
+#[test]
+fn direct_html_declines_compatibility_cases_before_styling() {
+    use blitz_android_host::{render_html, HtmlRenderError};
+    for html in [
+        "<svg><text>Foreign text</text></svg>",
+        "<body data-email-reader-invisible-layout><p>Reserved space</p>",
+        "<table><tr><td rowspan=0>More rows</td></tr></table>",
+        "<div><template><p>Inactive</p></template></div>",
+        "<body>text</body>\n</html>",
+        "<table>Moved text<tr><td>Cell</table>",
+        &"<style></style>".repeat(65),
+        &"<div>".repeat(65),
+        &"<!-- -->".repeat(10_000),
+        &"é".repeat(524_289),
+    ] {
+        assert_eq!(render_html(html.as_bytes(), 390., 800., 2., false), Err(HtmlRenderError::UseHost));
+    }
+}

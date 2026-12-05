@@ -1,3 +1,4 @@
+mod html;
 mod mail_dom;
 mod mail_names;
 mod node;
@@ -42,14 +43,73 @@ fn render_with_font_metrics(
     if dom.len() > MAX_DOM_BYTES {
         return Err("Expanded message DOM is too large");
     }
-    if ![width, height, density]
+    validate_viewport(width, height, density)?;
+    let tree = mail_dom::decode(dom)?;
+    render_tree(tree, width, height, density, dark, font_metrics)
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub enum HtmlRenderError {
+    /// This document needs the host's full parser and its normal policy checks.
+    UseHost,
+    Render(&'static str),
+}
+
+/// Render final, already sanitized and themed UTF-8 HTML into the existing view
+/// wire and paragraph-flow hint. This parser performs no resource loading.
+pub fn render_html(
+    html: &[u8],
+    width: f32,
+    height: f32,
+    density: f32,
+    dark: bool,
+) -> Result<(Vec<u8>, String), HtmlRenderError> {
+    render_html_with_font_metrics(
+        html,
+        width,
+        height,
+        density,
+        dark,
+        style::device::servo::MailFonts::default(),
+    )
+}
+
+fn render_html_with_font_metrics(
+    html: &[u8],
+    width: f32,
+    height: f32,
+    density: f32,
+    dark: bool,
+    font_metrics: style::device::servo::MailFonts,
+) -> Result<(Vec<u8>, String), HtmlRenderError> {
+    validate_viewport(width, height, density).map_err(HtmlRenderError::Render)?;
+    let (tree, flow) = html::parse(html).ok_or(HtmlRenderError::UseHost)?;
+    let view = render_tree(tree, width, height, density, dark, font_metrics)
+        .map_err(HtmlRenderError::Render)?;
+    Ok((view, flow))
+}
+
+fn render_tree(
+    tree: node::Tree,
+    width: f32,
+    height: f32,
+    density: f32,
+    dark: bool,
+    font_metrics: style::device::servo::MailFonts,
+) -> Result<Vec<u8>, &'static str> {
+    let (tree, in_flow_tables) =
+        styling::resolve(tree, width, height, density, dark, font_metrics)?;
+    let body = tree.body().ok_or("Missing HTML body")?;
+    Ok(view::encode(body, in_flow_tables))
+}
+
+fn validate_viewport(width: f32, height: f32, density: f32) -> Result<(), &'static str> {
+    if [width, height, density]
         .iter()
         .all(|x| x.is_finite() && *x > 0.0)
     {
-        return Err("Invalid viewport");
+        Ok(())
+    } else {
+        Err("Invalid viewport")
     }
-    let tree = mail_dom::decode(dom)?;
-    let (tree, in_flow_tables) = styling::resolve(tree, width, height, density, dark, font_metrics)?;
-    let body = tree.body().ok_or("Missing HTML body")?;
-    Ok(view::encode(body, in_flow_tables))
 }
