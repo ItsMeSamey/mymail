@@ -38,6 +38,7 @@ import android.widget.TextView;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.zip.DataFormatException;
 import java.util.zip.Deflater;
@@ -179,19 +180,41 @@ public class EmailHtmlView extends FrameLayout {
     }
 
     public static Document prepare(Context context, String html, int widthPx, int heightPx, boolean dark) {
-        Objects.requireNonNull(html, "html");
         DisplayMetrics metrics = context.getResources().getDisplayMetrics();
-        MailDom.Parsed parsed = MailDom.read(html);
-        byte[] tree = renderTree(parsed, widthPx, heightPx, metrics.density, dark);
-        return decodeTree(tree, ReaderTextContrast.readerCanvas(html), widthPx, parsed.paragraphFlow);
+        ResolvedTree resolved = renderTree(html, widthPx, heightPx, metrics.density, dark);
+        return decodeTree(resolved.tree, ReaderTextContrast.readerCanvas(html), widthPx, resolved.paragraphFlow);
     }
 
-    private static byte[] renderTree(MailDom.Parsed parsed, int widthPx, int heightPx, float density, boolean dark) {
+    // Constructed by the direct renderer and by the compatibility path from the same parsed body.
+    private static final class ResolvedTree {
+        final byte[] tree;
+        final String paragraphFlow;
+
+        private ResolvedTree(byte[] tree, String paragraphFlow) {
+            this.tree = tree;
+            this.paragraphFlow = paragraphFlow;
+        }
+    }
+
+    private static ResolvedTree renderTree(String html, int widthPx, int heightPx, float density, boolean dark) {
+        Objects.requireNonNull(html, "html");
+        if (html.length() > MailDom.MAX_INPUT) throw new UnsupportedDocumentException("HTML exceeds 1 MiB");
+        byte[] utf8 = html.getBytes(StandardCharsets.UTF_8);
+        if (utf8.length > MailDom.MAX_INPUT) throw new UnsupportedDocumentException("HTML exceeds 1 MiB");
+        float width = widthPx / density, height = heightPx / density;
         try {
             Library.ensureLoaded();
-            return nativeRender(parsed.wire, widthPx / density, heightPx / density, density, dark);
+            try {
+                ResolvedTree resolved = nativeRenderHtml(utf8, width, height, density, dark);
+                if (resolved != null) return resolved;
+            } catch (UnsatisfiedLinkError olderRenderer) {
+                // An older producer only supports the inert DOM wire.
+            }
+            MailDom.Parsed parsed = MailDom.read(html);
+            return new ResolvedTree(nativeRender(parsed.wire, width, height, density, dark), parsed.paragraphFlow);
+        } catch (UnsupportedDocumentException unsupported) {
+            throw unsupported;
         } catch (IllegalArgumentException | UnsatisfiedLinkError | NoClassDefFoundError rejected) {
-            // Only the native document bridge participates in alternate rendering.
             UnsupportedDocumentException fallback = new UnsupportedDocumentException("Native document layout unavailable");
             fallback.initCause(rejected);
             throw fallback;
@@ -225,15 +248,15 @@ public class EmailHtmlView extends FrameLayout {
         }
 
         LayoutWire(String html, int width, int height, float density, boolean dark) {
-            MailDom.Parsed parsed = MailDom.read(html);
             measuredFont.set(false);
             try {
-                tree = renderTree(parsed, width, height, density, dark);
+                ResolvedTree resolved = renderTree(html, width, height, density, dark);
+                tree = resolved.tree;
+                paragraphFlow = resolved.paragraphFlow;
                 portable = !measuredFont.get();
             } finally {
                 measuredFont.remove();
             }
-            paragraphFlow = parsed.paragraphFlow;
             canvas = ReaderTextContrast.readerCanvas(html);
             this.width = width;
             this.height = height;
@@ -437,6 +460,9 @@ public class EmailHtmlView extends FrameLayout {
         int width = getWidth() > 0 ? getWidth() : metrics.widthPixels;
         setDocument(prepare(getContext(), html, width, metrics.heightPixels), images);
     }
+
+    private static native ResolvedTree nativeRenderHtml(byte[] html, float width, float height,
+            float density, boolean dark);
 
     private static native byte[] nativeRender(byte[] dom, float width, float height,
             float density, boolean dark);
