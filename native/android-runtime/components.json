@@ -522,5 +522,35 @@
       "Java_app_smallthings_email_core_common_mail_MailboxNative_account",
       "Java_app_smallthings_email_core_common_mail_MailboxNative_recipient"
     ]
+  },
+  "message-preview": {
+    "crates": [
+      "mail-backend"
+    ],
+    "sources": [
+      [
+        "mail",
+        "native/mail-backend/android/preview_jni.c"
+      ]
+    ],
+    "exports": [
+      "Java_app_smallthings_email_legacy_message_extractors_PreviewTextBackend_clean",
+      "Java_app_smallthings_email_legacy_message_html_EmailSectionExtractor_sectionSpans"
+    ]
+  },
+  "server-validation": {
+    "crates": [
+      "mail-backend"
+    ],
+    "sources": [
+      [
+        "mail",
+        "native/mail-backend/android/server_form_jni.c"
+      ]
+    ],
+    "exports": [
+      "Java_app_smallthings_email_compat_feature_account_server_settings_domain_ServerFormNative_submitV1",
+      "Java_app_smallthings_email_compat_feature_account_server_settings_domain_ServerFormNative_defaultPortsV1"
+    ]
   }
 }

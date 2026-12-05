@@ -14,9 +14,7 @@ import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract.State
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract.Validator
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract.ViewModel
-import net.thunderbird.components.core.outcome.Outcome
 import app.smallthings.email.core.ui.contract.mvi.BaseViewModel
-import app.smallthings.email.core.validation.ValidationSuccess
 
 open class IncomingServerSettingsViewModel(
     initialState: State = State(),
@@ -136,34 +134,19 @@ open class IncomingServerSettingsViewModel(
     }
 
     private fun submitConfig() = with(state.value) {
-        val serverResult = validator.validateServer(server.value)
-        val portResult = validator.validatePort(port.value)
-        val usernameResult = validator.validateUsername(username.value)
-        val passwordResult = if (authenticationType.isPasswordRequired) {
-            validator.validatePassword(password.value)
-        } else {
-            ValidationSuccess
-        }
-        val imapPrefixResult = if (originalManualImapPrefix != null && originalManualImapPrefix == imapPrefix.value) {
-            ValidationSuccess
-        } else {
-            validator.validateImapPrefix(imapPrefix.value)
-        }
-
-        val hasError = listOf(serverResult, portResult, usernameResult, passwordResult, imapPrefixResult)
-            .any { it is Outcome.Failure }
+        val result = validator.validate(this)
 
         updateState {
             it.copy(
-                server = it.server.updateFromValidationOutcome(serverResult),
-                port = it.port.updateFromValidationOutcome(portResult),
-                username = it.username.updateFromValidationOutcome(usernameResult),
-                password = it.password.updateFromValidationOutcome(passwordResult),
-                imapPrefix = it.imapPrefix.updateFromValidationOutcome(imapPrefixResult),
+                server = it.server.updateFromValidationOutcome(result.server),
+                port = it.port.updateFromValidationOutcome(result.port),
+                username = it.username.updateFromValidationOutcome(result.username),
+                password = it.password.updateFromValidationOutcome(result.password),
+                imapPrefix = it.imapPrefix.updateFromValidationOutcome(result.imapPrefix),
             )
         }
 
-        if (!hasError) {
+        if (result.valid) {
             val settings = state.value.toServerSettings()
             val accountState = accountStateRepository.getState()
             val previous = accountState.incomingServerSettings

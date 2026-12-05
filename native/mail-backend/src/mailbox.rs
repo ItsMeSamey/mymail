@@ -281,7 +281,7 @@ pub fn valid_identity(input: &[u16]) -> bool {
     parser.local(true).is_ok_and(|local| !local.is_empty()) && parser.take(b'@') && parser.domain().is_ok()
 }
 
-fn blank(input: &[u16]) -> bool {
+pub(crate) fn blank(input: &[u16]) -> bool {
     // Kotlin Char.isWhitespace combines Character.isWhitespace and Character.isSpaceChar.
     input.iter().all(|c| matches!(c, 9..=13 | 28..=32 | 160 | 0x1680 | 0x2000..=0x200a |
         0x2028 | 0x2029 | 0x202f | 0x205f | 0x3000))
@@ -319,35 +319,41 @@ pub fn recipient(input: &[u16]) -> RecipientValidation {
     if input.iter().any(|&c| c > 127) {
         return NonAscii;
     }
+    if legal_host(host, false) { Accept } else { Skip }
+}
+
+/// HostNameUtils accepts a final root dot, bare IPv6 and DNS labels matched
+/// by the platform's Unicode case-insensitive ASCII letter range.
+pub(crate) fn legal_host(host: &[u16], java_i_fold: bool) -> bool {
     if host.len() > 255 {
-        return Skip;
+        return false;
     }
     if host.contains(&58) {
         // The legacy IPv4 component parser rejects zero in the first octet of
         // an embedded dotted IPv4 tail. IPv6 parsing itself is ASCII only.
         if let Some(tail) = host.rsplit(|&c| c == 58).next() {
             if tail.starts_with(&[48, 46]) {
-                return Skip;
+                return false;
             }
         }
         let mut bytes = [0; 255];
         for (dst, &src) in bytes.iter_mut().zip(host) {
-            *dst = src as u8;
+            *dst = ascii(src);
         }
         let ip = core::str::from_utf8(&bytes[..host.len()])
             .ok()
             .and_then(|text| text.parse::<core::net::Ipv6Addr>().ok());
-        if ip.is_some_and(|ip| !ip.is_unspecified()) {
-            return Accept;
-        }
-        return Skip;
+        return ip.is_some_and(|ip| !ip.is_unspecified());
     }
     let labels = host.strip_suffix(&[46]).unwrap_or(host);
-    let valid = labels.split(|&c| c == 46).all(|label| {
+    let alphanumeric = |c: u16| {
+        ascii(c).is_ascii_alphanumeric() || matches!(c, 0x17f | 0x212a) ||
+            (java_i_fold && matches!(c, 0x130 | 0x131))
+    };
+    labels.split(|&c| c == 46).all(|label| {
         (1..=63).contains(&label.len())
-            && ascii(label[0]).is_ascii_alphanumeric()
-            && ascii(label[label.len() - 1]).is_ascii_alphanumeric()
-            && label.iter().all(|&c| ascii(c).is_ascii_alphanumeric() || c == 45)
-    });
-    if valid { Accept } else { Skip }
+            && alphanumeric(label[0])
+            && alphanumeric(label[label.len() - 1])
+            && label.iter().all(|&c| alphanumeric(c) || c == 45)
+    })
 }

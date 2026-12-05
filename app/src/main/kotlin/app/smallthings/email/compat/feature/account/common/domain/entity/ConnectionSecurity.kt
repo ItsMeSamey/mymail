@@ -1,5 +1,6 @@
 package app.smallthings.email.compat.feature.account.common.domain.entity
 
+import app.smallthings.email.compat.feature.account.server.settings.domain.ServerProtocol
 import app.smallthings.email.compat.feature.account.common.domain.entity.ConnectionSecurity.None
 import app.smallthings.email.compat.feature.account.common.domain.entity.ConnectionSecurity.StartTLS
 import app.smallthings.email.compat.feature.account.common.domain.entity.ConnectionSecurity.TLS
@@ -32,29 +33,8 @@ fun MailConnectionSecurity.toConnectionSecurity(): ConnectionSecurity {
     }
 }
 
-@Suppress("MagicNumber")
-fun ConnectionSecurity.toSmtpDefaultPort(): Long {
-    return when (this) {
-        None -> 587
-        StartTLS -> 587
-        TLS -> 465
-    }
-}
+fun ConnectionSecurity.toSmtpDefaultPort(): Long = ServerProtocol.Smtp.defaultPort(this)
 
-@Suppress("MagicNumber")
-fun ConnectionSecurity.toImapDefaultPort(): Long {
-    return when (this) {
-        None -> 143
-        StartTLS -> 143
-        TLS -> 993
-    }
-}
+fun ConnectionSecurity.toImapDefaultPort(): Long = ServerProtocol.Imap.defaultPort(this)
 
-@Suppress("MagicNumber")
-fun ConnectionSecurity.toPop3DefaultPort(): Long {
-    return when (this) {
-        None -> 110
-        StartTLS -> 110
-        TLS -> 995
-    }
-}
+fun ConnectionSecurity.toPop3DefaultPort(): Long = ServerProtocol.Pop3.defaultPort(this)

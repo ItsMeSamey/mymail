@@ -36,7 +36,7 @@ import android.widget.TextView
 import app.smallthings.email.core.android.account.Identity
 import app.smallthings.email.core.validation.input.StringInputField
 import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
-import app.smallthings.email.compat.feature.account.server.settings.domain.usecase.ValidateServer.ValidateServerError
+import app.smallthings.email.compat.feature.account.server.settings.domain.ValidateServerError
 import app.smallthings.email.compat.feature.account.server.settings.ui.common.ServerSettingsLoadState
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.FakeIncomingServerSettingsViewModel
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract

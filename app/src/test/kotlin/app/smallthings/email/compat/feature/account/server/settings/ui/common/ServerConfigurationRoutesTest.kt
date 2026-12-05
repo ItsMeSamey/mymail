@@ -87,6 +87,52 @@ class ServerConfigurationRoutesTest {
     }
 
     @Test
+    @Config(qualifiers = "fr")
+    fun multilineUsernameFocusesTheFieldAndAllowsCorrection() {
+        Robolectric.buildActivity(FragmentActivity::class.java).setup().visible().use { controller ->
+            controller.windowFocusChanged(true)
+            val activity = controller.get()
+            val repo = InMemoryAccountStateRepository()
+            val vm = OutgoingServerSettingsViewModel(mode = InteractionMode.Create,
+                validator = OutgoingServerSettingsValidator(), accountStateRepository = repo)
+            var advanced = 0
+            val form = OutgoingServerSettingsScreen(activity, activity, { advanced++ }, {}, vm) as ViewGroup
+            activity.setContentView(form)
+            idle()
+
+            val username = form.editor(R.string.account_server_settings_username_label)
+            val server = form.editor(R.string.account_server_settings_server_label)
+            assertEquals(1, username.maxLines)
+            assertEquals(android.view.inputmethod.EditorInfo.IME_ACTION_NEXT, username.imeOptions)
+            val clipboard = activity.getSystemService(android.content.ClipboardManager::class.java)
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("fixture", "first\r\nsecond"))
+            username.requestFocus()
+            assertTrue(username.onTextContextMenuItem(android.R.id.paste))
+            assertEquals("first\r\nsecond", vm.state.value.username.value)
+            form.editor(R.string.account_server_settings_password_input_label).setText("fixture")
+            assertTrue(form.next())
+            idle()
+            assertTrue(server.isFocused)
+            server.setText("smtp.example.invalid")
+            assertTrue(form.next())
+            idle()
+            assertTrue(username.isFocused)
+            val message = activity.getString(R.string.account_server_settings_validation_error_username_line_break)
+            assertTrue(form.descendants.filterIsInstance<TextView>().any { it.isShown && it.text.toString() == message })
+            assertEquals(message, username.createAccessibilityNodeInfo().error?.toString())
+            assertNull(repo.getState().outgoingServerSettings)
+            assertEquals(0, advanced)
+
+            username.setText(" fixture ")
+            assertTrue(form.next())
+            idle()
+            assertEquals(1, advanced)
+            assertNull(vm.state.value.username.error)
+            assertEquals("fixture", repo.getState().outgoingServerSettings?.username)
+        }
+    }
+
+    @Test
     fun hiddenClientIdentityProfileStaysHiddenWhenTheRetainedSelectorRefreshes() {
         Robolectric.buildActivity(FragmentActivity::class.java).setup().visible().use { controller ->
             val activity = controller.get()

@@ -4,6 +4,7 @@
 
 extern crate alloc;
 
+mod email_sections;
 pub mod ffi;
 mod flowed;
 mod folder_name;
@@ -15,6 +16,8 @@ mod mime_catalog;
 mod mime_encode;
 mod mime_params;
 mod mime_words;
+mod preview;
+mod server_form;
 mod smtp;
 pub mod storage;
 mod thread_headers;

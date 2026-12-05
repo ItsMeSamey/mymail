@@ -1,5 +1,6 @@
 package app.smallthings.email.compat.feature.account.server.settings.ui.incoming
 
+import app.smallthings.email.compat.feature.account.server.settings.domain.ValidateImapPrefixError
 import app.smallthings.email.compat.feature.account.common.data.InMemoryAccountStateRepository
 import app.smallthings.email.compat.feature.account.common.domain.AccountDomainContract
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
@@ -15,8 +16,6 @@ import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract.State
 import assertk.assertThat
 import assertk.assertions.isEqualTo
-import app.smallthings.email.compat.feature.account.server.settings.domain.usecase.ValidateImapPrefix
-import app.smallthings.email.core.validation.ValidationOutcome
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.ServerSettings
@@ -91,7 +90,7 @@ class IncomingServerSettingsViewModelTest {
         val account = accountWithWhitespaceOnlyManualPrefix()
         val initialState = account.toIncomingServerSettingsState()
         val repository = InMemoryAccountStateRepository(account)
-        val subject = createTestSubject(initialState, RealPrefixValidator, repository)
+        val subject = createTestSubject(initialState, IncomingServerSettingsValidator(), repository)
         val turbines = turbinesWithInitialStateCheck(subject, initialState)
 
         subject.event(Event.OnNextClicked)
@@ -107,7 +106,7 @@ class IncomingServerSettingsViewModelTest {
         val account = accountWithWhitespaceOnlyManualPrefix()
         val initialState = account.toIncomingServerSettingsState()
         val repository = InMemoryAccountStateRepository(account)
-        val subject = createTestSubject(initialState, RealPrefixValidator, repository)
+        val subject = createTestSubject(initialState, IncomingServerSettingsValidator(), repository)
         val turbines = turbinesWithInitialStateCheck(subject, initialState)
 
         subject.event(Event.ImapPrefixChanged("  "))
@@ -116,22 +115,23 @@ class IncomingServerSettingsViewModelTest {
 
         assertThat(repository.getState()).isEqualTo(account)
         assertThatAndMviTurbinesConsumed(turbines.awaitStateItem().imapPrefix.error, turbines) {
-            isEqualTo(ValidateImapPrefix.ValidateImapPrefixError.BlankImapPrefix)
+            isEqualTo(ValidateImapPrefixError.BlankImapPrefix)
         }
     }
 
     private fun accountWithWhitespaceOnlyManualPrefix(): AccountState {
-        val settings = State(imapAutodetectNamespaceEnabled = false).toServerSettings()
+        val settings = State(
+            server = StringInputField("mail.example"),
+            username = StringInputField("fixture"),
+            password = StringInputField("fixture"),
+            imapAutodetectNamespaceEnabled = false,
+        ).toServerSettings()
         return AccountState(
             id = AccountIdFactory.create(),
             incomingServerSettings = settings.copy(
                 extra = settings.extra + (ImapStoreSettings.PATH_PREFIX_KEY to " "),
             ),
         )
-    }
-
-    private object RealPrefixValidator : IncomingServerSettingsContract.Validator by FakeIncomingServerSettingsValidator() {
-        override fun validateImapPrefix(imapPrefix: String): ValidationOutcome = ValidateImapPrefix().execute(imapPrefix)
     }
 
     @Test

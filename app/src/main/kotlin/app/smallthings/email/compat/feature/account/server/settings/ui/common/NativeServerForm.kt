@@ -243,7 +243,10 @@ internal class NativeServerForm(
             setOnEditorActionListener { _, action, _ ->
                 (action == EditorInfo.IME_ACTION_NEXT || action == EditorInfo.IME_ACTION_DONE) && focusFirstError()
             }
-            if ((input and InputType.TYPE_MASK_CLASS) != InputType.TYPE_CLASS_NUMBER) {
+            // Keep pasted usernames intact so validation can identify an invalid login.
+            if (role != ServerEditorRole.Username &&
+                (input and InputType.TYPE_MASK_CLASS) != InputType.TYPE_CLASS_NUMBER
+            ) {
                 filters = filters + InputFilter { source, start, end, _, _, _ ->
                     if (binding || (start until end).none { source[it] == '\r' || source[it] == '\n' }) null
                     else SpannableStringBuilder(source.subSequence(start, end)).apply {

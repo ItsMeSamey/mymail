@@ -10,9 +10,7 @@ import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.State
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.Validator
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.ViewModel
-import net.thunderbird.components.core.outcome.Outcome
 import app.smallthings.email.core.ui.contract.mvi.BaseViewModel
-import app.smallthings.email.core.validation.ValidationSuccess
 
 open class OutgoingServerSettingsViewModel(
     initialState: State = State(),
@@ -79,32 +77,18 @@ open class OutgoingServerSettingsViewModel(
     }
 
     private fun submitConfig() = with(state.value) {
-        val serverResult = validator.validateServer(server.value)
-        val portResult = validator.validatePort(port.value)
-        val usernameResult = if (authenticationType.isUsernameRequired) {
-            validator.validateUsername(username.value)
-        } else {
-            ValidationSuccess
-        }
-        val passwordResult = if (authenticationType.isPasswordRequired) {
-            validator.validatePassword(password.value)
-        } else {
-            ValidationSuccess
-        }
-
-        val hasError = listOf(serverResult, portResult, usernameResult, passwordResult)
-            .any { it is Outcome.Failure }
+        val result = validator.validate(this)
 
         updateState {
             it.copy(
-                server = it.server.updateFromValidationOutcome(serverResult),
-                port = it.port.updateFromValidationOutcome(portResult),
-                username = it.username.updateFromValidationOutcome(usernameResult),
-                password = it.password.updateFromValidationOutcome(passwordResult),
+                server = it.server.updateFromValidationOutcome(result.server),
+                port = it.port.updateFromValidationOutcome(result.port),
+                username = it.username.updateFromValidationOutcome(result.username),
+                password = it.password.updateFromValidationOutcome(result.password),
             )
         }
 
-        if (!hasError) {
+        if (result.valid) {
             accountStateRepository.setOutgoingServerSettings(state.value.toServerSettings())
             navigateNext()
         }

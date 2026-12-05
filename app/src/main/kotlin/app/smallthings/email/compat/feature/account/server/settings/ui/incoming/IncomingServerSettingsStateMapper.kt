@@ -1,5 +1,6 @@
 package app.smallthings.email.compat.feature.account.server.settings.ui.incoming
 
+import app.smallthings.email.compat.feature.account.server.settings.domain.normalizedServerUsername
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
 import app.smallthings.email.compat.feature.account.common.domain.entity.IncomingProtocolType
 import app.smallthings.email.compat.feature.account.common.domain.entity.toAuthType
@@ -68,7 +69,7 @@ internal fun State.toServerSettings(): ServerSettings {
         port = checkNotNull(port.value) { "Missing port" }.toInt(),
         connectionSecurity = security.toMailConnectionSecurity(),
         authenticationType = authenticationType.toAuthType(),
-        username = originalUsername?.takeIf { it == username.value } ?: username.value.trim(),
+        username = username.value.normalizedServerUsername(originalUsername),
         password = if (authenticationType.isPasswordRequired) password.value else null,
         clientCertificateAlias = clientCertificateAlias,
         extra = createExtras(),

@@ -1,5 +1,6 @@
 package app.smallthings.email.compat.feature.account.server.settings.ui.outgoing
 
+import app.smallthings.email.compat.feature.account.server.settings.domain.ValidateUsernameError
 import app.smallthings.email.compat.feature.account.common.data.InMemoryAccountStateRepository
 import app.smallthings.email.compat.feature.account.common.domain.AccountDomainContract
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
@@ -9,7 +10,6 @@ import app.smallthings.email.compat.feature.account.common.domain.entity.Interac
 import app.smallthings.email.compat.feature.account.common.domain.entity.MailConnectionSecurity
 import app.smallthings.email.compat.feature.account.common.domain.entity.toSmtpDefaultPort
 import app.smallthings.email.compat.feature.account.server.settings.domain.usecase.ValidatePassword
-import app.smallthings.email.compat.feature.account.server.settings.domain.usecase.ValidateUsername
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.Effect
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.Event
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.State
@@ -336,7 +336,7 @@ class OutgoingServerSettingsViewModelTest {
         val turbines = turbinesWithInitialStateCheck(subject, initialState)
 
         subject.event(Event.OnNextClicked)
-        assertThat(turbines.awaitStateItem().username.error).isEqualTo(ValidateUsername.ValidateUsernameError.EmptyUsername)
+        assertThat(turbines.awaitStateItem().username.error).isEqualTo(ValidateUsernameError.EmptyUsername)
         assertThat(repository.getState().outgoingServerSettings).isNull()
 
         subject.event(Event.AuthenticationTypeChanged(AuthenticationType.None))

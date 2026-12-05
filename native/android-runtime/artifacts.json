@@ -1,9 +1,9 @@
 {
   "android": {
-    "arm64-v8a": "da6acd39b94b74d942a650905bec742071d7adea0ea2b1388bc248a2c6e2dcc7",
-    "armeabi-v7a": "caf36003fcde77606bd12240c9e7875cbadf181c8c6f8f436a973f7c79976ced",
-    "x86": "6c5cc13980b342a187c512179c4c02cdf5b348012df5015457f07fadf7f233e9",
-    "x86_64": "a3462e465361df11f9aa3c1b5310cc415101e0cae8c86ede5071ca6dc53b736f"
+    "arm64-v8a": "c89c199319ead7a85e1325c9973b92e244c7fbf2f4c884cce24aa4da90b21632",
+    "armeabi-v7a": "408075bfeb11a5e9f2a025200dd592d5c083615303f988db77ea8fc4826c12b5",
+    "x86": "e8b975c4f1a47cd9284536f9f0c75b06d2ce701b12cb1a520e1c1afc8d41f4c5",
+    "x86_64": "81b83e778db1133fa10d54c2c652cb3a1a8d8e82a1490c9a735b8bef419fd96a"
   },
   "bindings": {
     "java/org/smallthingz/ui/NativeAccountMenu.java": {
@@ -183,12 +183,14 @@
     "inbox-row",
     "mailbox",
     "material-button",
+    "message-preview",
     "mime-catalog",
     "mime-parameters",
     "notifications",
     "outbox-dialog",
     "reader-header",
     "server-form",
+    "server-validation",
     "settings-action",
     "settings-label",
     "settings-slider",
@@ -204,7 +206,7 @@
   "inputs": {
     "native/android-runtime/Cargo.lock": "1bcbe66015883da15405437394d9bfa9cec4f2cd58c25ef10065ce15edaaa054",
     "native/android-runtime/build.py": "055f733560fcad9f55b08993a61e37bf20fe70f90bcf2d8dd331e0be4937353d",
-    "native/android-runtime/components.json": "ec6199d7d5a66ffbdf77dbdd0f876ae8d72ab5e1fa9e1f3f8c4ce12af5b0328f",
+    "native/android-runtime/components.json": "e1075d0c2cbc7e32142d765a0271d5ce1e76f50bfed291ad787978eb79c4987e",
     "native/android-runtime/engine.json": "cfd8415c3ce13d448152373b1521234241055e3c5bd0951a80e04048f769ed98",
     "native/android-runtime/generate.py": "5035dd0b3b1ac15be010bbc2290cd85165bc10c56ee1c884eb9d76803bb2b5c0",
     "native/android-runtime/package.gradle": "a9d80d678c53a8cd21355cf5af257d780a9b9f32a62b7ecbdfd5a78513e57173",
@@ -221,24 +223,29 @@
     "native/mail-backend/android/mime_catalog_jni.c": "85c22333e74316e7e65e1e1ee64e52afb47d4e8f328772b423cdbd652714d903",
     "native/mail-backend/android/mime_encode_jni.c": "43d4be9e764b87f1d26a1ef4909011dbc48f942b43ab05fa28a30d42183402e6",
     "native/mail-backend/android/mime_params_jni.c": "6bf37b18d4e47f6cbc3288dffaad9087d81c386fa799b234dfb87032ab76c86f",
+    "native/mail-backend/android/preview_jni.c": "3a238775d9781292444c521a8e4ecf6ae64901286839d43ef8d83df977023cca",
+    "native/mail-backend/android/server_form_jni.c": "768dc95c7fccc1370ff104890a74f9151c985a22a525da82686cb7fb2b2718c1",
     "native/mail-backend/android/smtp_jni.c": "fb6a1c0c48d8dff376a81fc121c0e224511b83ad43dfae6936caf205b3aa1dcb",
     "native/mail-backend/android/storage_jni.c": "9e0c7d28396321d9be44d1ad6832e3d829f42dda0fef4d9a4944293bfa698ca8",
     "native/mail-backend/android/thread_headers_jni.c": "5a1ddb24a6a5c4ed263a4a76ef8e108c3875c9b3f3088db3d457f7962ebeba1b",
     "native/mail-backend/src/catalog_build.rs": "963847098970f310b039af4ca3a4523c80a5454f9b28ba75e16a54cd60e36d9e",
+    "native/mail-backend/src/email_sections.rs": "dba21f30960aeb79821001ec5fc334d39d4a832bff8a94d41b32f5d6c76348e4",
     "native/mail-backend/src/ffi.rs": "031e2900a681b446d67f98d1e5357070b9c795f2262e1841d1b9f0774bce2e32",
     "native/mail-backend/src/flowed.rs": "ead89ca5d4ecf93078c35f81b861db8a2ef95f6d409b034453da859ae600a9c5",
     "native/mail-backend/src/folder_name.rs": "947e55a9a6b77365d34d05f43b6dd1237714e9aad6562df03644e687302d3244",
     "native/mail-backend/src/folder_roles/mod.rs": "c8211e4c44de0638694e1f92f42a992789691d04638f47337a9386d9522147f6",
     "native/mail-backend/src/folder_roles/wire.rs": "e2c0f1dd3412f892fba1387f96ace923e116313b2524786c831def2178d1e310",
     "native/mail-backend/src/imap.rs": "67f87938fc2dbcd7b86b24b4aa31577ef8d0dcb63bfb67f790e17512130ba850",
-    "native/mail-backend/src/lib.rs": "bcf20d81cccb1d0e77bed1f3e331f045b110e4a1b78af7034b987172303826bd",
-    "native/mail-backend/src/mailbox.rs": "044f3519a4033e45421c4d2f11466319cbff317ccb76b41206a4880a1f60c643",
+    "native/mail-backend/src/lib.rs": "d0fb2a7f787e1e7edeea62a95c841dabc821c396acdac840db31ec44d5e7b812",
+    "native/mail-backend/src/mailbox.rs": "51a037da457d6c295da2cd949698b948c7b1aae6158a0849d5a623658707c013",
     "native/mail-backend/src/mailbox_ffi.rs": "d0a95f894fb16c6d9efe023e8ffb7d4ab3e0bac3fca081a81fb42e2f83afe541",
     "native/mail-backend/src/mime_catalog.rs": "2274e79ef83fa48d3ac28f5061e4ec31db7decaf16be5f168689cae98f817ede",
     "native/mail-backend/src/mime_catalog.tsv": "51d0d5ecafd571002616fadfdf4e1d6b010bd3a88f1c28944cd7a619be0f4990",
     "native/mail-backend/src/mime_encode.rs": "eb47930e36e590b9fd90db138d1defb0746ea0e56c7ddc1fc74fc4da3bbc8909",
     "native/mail-backend/src/mime_params.rs": "7f87cdfe065ee2a4d5dfa58287a4c4a7e532d19c827fcc4fa3832585c84e1f6a",
     "native/mail-backend/src/mime_words.rs": "3f2fb87e947f67f05a3430d34a529ae164b4cfac13979b085bd959ae71c735d8",
+    "native/mail-backend/src/preview.rs": "db549bbfd82f77296ef7f18ac8e363a021e165caf0e631414704796d935804aa",
+    "native/mail-backend/src/server_form.rs": "3f51f814f225bc6d4a70ccec1eb8419fed4297848c3e8669dcff661a1013c90a",
     "native/mail-backend/src/smtp.rs": "c60b767914ea9aac16943f65946e0286068c72ea52d3b26540822517d9bd6649",
     "native/mail-backend/src/storage.rs": "0c2285838ce7592e6b9ef078cc3532f227b100db6e1c2e21e64fad8a9f23f271",
     "native/mail-backend/src/thread_headers.rs": "03b46d61c26e0fd869774682fe2ce275af6cafb3beb9bd05ef4b3ec3d2b20805"
@@ -275,7 +282,10 @@
     "-keep,allowoptimization class org.smallthingz.ui.NativeReaderHeader { native <methods>; int measureLabel(boolean,int); }",
     "-keep,allowoptimization class org.smallthingz.ui.MailServerFormPresentation { native <methods>; }",
     "-keep,allowoptimization class app.smallthings.email.backend.FolderRoleBackend { native <methods>; }",
-    "-keep,includedescriptorclasses,allowoptimization class app.smallthings.email.core.common.mail.MailboxNative { native <methods>; static *** parsed(...); static *** encoding(...); static void fail(java.lang.String,int,int); }"
+    "-keep,includedescriptorclasses,allowoptimization class app.smallthings.email.core.common.mail.MailboxNative { native <methods>; static *** parsed(...); static *** encoding(...); static void fail(java.lang.String,int,int); }",
+    "-keep,allowoptimization class app.smallthings.email.legacy.message.extractors.PreviewTextBackend { native <methods>; }",
+    "-keep,allowoptimization class app.smallthings.email.legacy.message.html.EmailSectionExtractor { native <methods>; }",
+    "-keep,allowoptimization class app.smallthings.email.compat.feature.account.server.settings.domain.ServerFormNative { native <methods>; }"
   ],
   "legal": {
     "LICENSE": {
@@ -306,5 +316,5 @@
       "sha256": "7cbd4e7d39d0ed2167b5e110b5a28fe0c564d2742513111aa548ebd8587c3335"
     }
   },
-  "linuxX86_64": "e330aeae564c0392390fb441634d649250507a137df1ae419d77ec99b4736d6e"
+  "linuxX86_64": "5b88d1a3ed1f0b22d26aa0073c943b20d87aa93b7fb496974adfb7127867dbc6"
 }

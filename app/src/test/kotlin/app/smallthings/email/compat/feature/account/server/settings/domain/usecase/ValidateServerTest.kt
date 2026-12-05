@@ -1,6 +1,9 @@
 package app.smallthings.email.compat.feature.account.server.settings.domain.usecase
 
-import app.smallthings.email.compat.feature.account.server.settings.domain.usecase.ValidateServer.ValidateServerError
+import app.smallthings.email.compat.feature.account.server.settings.domain.ServerFormNative
+import app.smallthings.email.compat.feature.account.server.settings.domain.ServerProtocol
+import app.smallthings.email.compat.feature.account.common.domain.entity.AuthenticationType
+import app.smallthings.email.compat.feature.account.server.settings.domain.ValidateServerError
 import assertk.Assert
 import assertk.assertThat
 import assertk.assertions.isInstanceOf
@@ -15,7 +18,10 @@ import org.junit.Test
  */
 class ValidateServerTest {
 
-    private val testSubject = ValidateServer()
+    private fun validate(value: String) = ServerFormNative.validate(
+        ServerProtocol.Imap, AuthenticationType.PasswordCleartext,
+        server = value, port = 993L, username = "fixture", password = "fixture", prefix = "",
+    ).server
 
     @Test
     fun `should fail when server is empty or blank`() {
@@ -112,10 +118,6 @@ class ValidateServerTest {
                 "append-strings-to-make-this-a-too-long-host-name.that-is-really-over-255-characters-long.invalid"
 
         assertThat(validate(domain)).isFailureInvalidDomainOrIpAddress()
-    }
-
-    private fun validate(input: String): ValidationOutcome {
-        return testSubject.execute(input)
     }
 
     private fun Assert<ValidationOutcome>.isSuccess() = isInstanceOf<Outcome.Success<Unit>>()

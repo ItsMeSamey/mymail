@@ -1,5 +1,6 @@
 package app.smallthings.email.compat.feature.account.server.settings.ui.outgoing
 
+import app.smallthings.email.compat.feature.account.server.settings.domain.normalizedServerUsername
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
 import app.smallthings.email.compat.feature.account.common.domain.entity.OutgoingProtocolType
 import app.smallthings.email.compat.feature.account.common.domain.entity.toAuthType
@@ -51,7 +52,7 @@ private fun ServerSettings.toOutgoingServerSettingsState(password: String, isPer
 }
 
 internal fun State.toServerSettings(): ServerSettings {
-    val normalizedUsername = originalUsername?.takeIf { it == username.value } ?: username.value.trim()
+    val normalizedUsername = username.value.normalizedServerUsername(originalUsername)
     return ServerSettings(
         type = "smtp",
         host = server.value.trim(),

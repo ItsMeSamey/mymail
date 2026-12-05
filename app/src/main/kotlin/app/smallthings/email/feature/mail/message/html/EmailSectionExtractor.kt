@@ -1,5 +1,7 @@
 package app.smallthings.email.legacy.message.html
 
+import app.smallthings.email.backend.MailNativeLibrary
+
 /**
  * Extract sections from a plain text email.
  *
@@ -21,106 +23,27 @@ package app.smallthings.email.legacy.message.html
  * * `Hi Alice`
  */
 class EmailSectionExtractor private constructor(val text: String) {
-    private val sections = mutableListOf<EmailSection>()
-    private var sectionBuilder = EmailSection.Builder(text, 0)
-    private var sectionStartIndex = 0
-    private var newlineIndex = -1
-    private var startOfContentIndex = 0
-    private var isStartOfLine = true
-    private var spaces = 0
-    private var quoteDepth = 0
-    private var currentQuoteDepth = 0
-
     fun extract(): List<EmailSection> {
-        text.forEachIndexed { index, character ->
-            if (isStartOfLine) {
-                detectQuoteCharacters(index, character)
-            } else if (character == '\n') {
-                addQuotedLineToSection(endIndex = index + 1)
-            }
-
-            if (character == '\n') {
-                newlineIndex = index
-                resetForStartOfLine()
-            }
+        if ('>' !in text) {
+            return listOf(EmailSection(text, 0, intArrayOf(0, 0, text.length), 0, 3))
         }
-
-        completeLastSection()
-
+        MailNativeLibrary.load()
+        val spans = sectionSpans(text)
+        val sections = mutableListOf<EmailSection>()
+        var start = 0
+        while (start < spans.size) {
+            val depth = spans[start]
+            var end = start + 3
+            while (end < spans.size && spans[end] == depth) end += 3
+            sections.add(EmailSection(text, depth, spans, start, end))
+            start = end
+        }
         return sections
-    }
-
-    private fun detectQuoteCharacters(index: Int, character: Char) {
-        when (character) {
-            ' ' -> spaces++
-            '>' -> {
-                if (quoteDepth == 0 && currentQuoteDepth == 0) {
-                    addUnquotedLineToSection(newlineIndex + 1)
-                }
-                currentQuoteDepth++
-                spaces = 0
-            }
-            '\n' -> {
-                if (quoteDepth != currentQuoteDepth) {
-                    finishSection()
-                    sectionStartIndex = index - spaces
-                }
-                if (currentQuoteDepth > 0) {
-                    sectionBuilder.addBlankSegment(startIndex = index - spaces, endIndex = index + 1)
-                }
-            }
-            else -> {
-                isStartOfLine = false
-                startOfContentIndex = index - spaces
-                if (quoteDepth != currentQuoteDepth) {
-                    finishSection()
-                    sectionStartIndex = startOfContentIndex
-                }
-            }
-        }
-    }
-
-    private fun addUnquotedLineToSection(endIndex: Int) {
-        if (sectionStartIndex != endIndex) {
-            sectionBuilder.addSegment(0, sectionStartIndex, endIndex)
-        }
-    }
-
-    private fun addQuotedLineToSection(startIndex: Int = startOfContentIndex, endIndex: Int) {
-        if (currentQuoteDepth > 0) {
-            sectionBuilder.addSegment(spaces, startIndex, endIndex)
-        }
-    }
-
-    private fun finishSection() {
-        appendSection()
-        sectionBuilder = EmailSection.Builder(text, currentQuoteDepth)
-        quoteDepth = currentQuoteDepth
-    }
-
-    private fun completeLastSection() {
-        if (quoteDepth == 0) {
-            sectionBuilder.addSegment(0, sectionStartIndex, text.length)
-        } else if (!isStartOfLine) {
-            sectionBuilder.addSegment(spaces, startOfContentIndex, text.length)
-        }
-
-        appendSection()
-    }
-
-    private fun appendSection() {
-        if (sectionBuilder.hasSegments) {
-            sections.add(sectionBuilder.build())
-        }
-    }
-
-    private fun resetForStartOfLine() {
-        isStartOfLine = true
-        currentQuoteDepth = 0
-        spaces = 0
     }
 
     companion object {
         fun extract(text: String) = EmailSectionExtractor(text).extract()
+
+        @JvmStatic private external fun sectionSpans(text: String): IntArray
     }
 }

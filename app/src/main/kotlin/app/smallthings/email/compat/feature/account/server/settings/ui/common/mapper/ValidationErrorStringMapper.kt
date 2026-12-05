@@ -2,11 +2,11 @@ package app.smallthings.email.compat.feature.account.server.settings.ui.common.m
 
 import android.content.res.Resources
 import app.smallthings.email.android.R
-import app.smallthings.email.compat.feature.account.server.settings.domain.usecase.ValidateImapPrefix.ValidateImapPrefixError
+import app.smallthings.email.compat.feature.account.server.settings.domain.ValidateImapPrefixError
 import app.smallthings.email.compat.feature.account.server.settings.domain.usecase.ValidatePassword.ValidatePasswordError
-import app.smallthings.email.compat.feature.account.server.settings.domain.usecase.ValidatePort.ValidatePortError
-import app.smallthings.email.compat.feature.account.server.settings.domain.usecase.ValidateServer.ValidateServerError
-import app.smallthings.email.compat.feature.account.server.settings.domain.usecase.ValidateUsername.ValidateUsernameError
+import app.smallthings.email.compat.feature.account.server.settings.domain.ValidatePortError
+import app.smallthings.email.compat.feature.account.server.settings.domain.ValidateServerError
+import app.smallthings.email.compat.feature.account.server.settings.domain.ValidateUsernameError
 import app.smallthings.email.core.validation.ValidationError
 
 fun ValidationError.toResourceString(resources: Resources): String {
@@ -48,6 +48,9 @@ private fun ValidateUsernameError.toUsernameErrorString(resources: Resources): S
     return when (this) {
         ValidateUsernameError.EmptyUsername -> resources.getString(
             R.string.account_server_settings_validation_error_username_required,
+        )
+        ValidateUsernameError.ContainsLineBreak -> resources.getString(
+            R.string.account_server_settings_validation_error_username_line_break,
         )
     }
 }
