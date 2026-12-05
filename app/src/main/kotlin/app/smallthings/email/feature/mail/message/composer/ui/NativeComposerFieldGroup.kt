@@ -11,22 +11,23 @@ import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.core.view.children
 import androidx.core.view.doOnPreDraw
 import androidx.core.view.isVisible
+import app.smallthings.email.android.R
 import app.smallthings.email.core.ui.nativeui.MailParagraph
 import app.smallthings.email.core.ui.nativeui.MailParagraphRole
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
+import app.smallthings.email.core.ui.theme.api.nativeReaderPalette
 import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
-import app.smallthings.email.core.ui.theme.api.nativeReaderPalette
-import org.smallthingz.ui.NativeSemanticPalette
 import app.smallthings.email.legacy.LegacyMail
-import app.smallthings.email.android.R
 import app.smallthings.email.legacy.view.RecipientSelectView
+import kotlin.math.roundToInt
+import org.smallthingz.ui.MailComposerForm
+import org.smallthingz.ui.MailComposerForm.Slot
 import org.smallthingz.ui.MailFormEditor
 import org.smallthingz.ui.MailFormGroup
-import kotlin.math.roundToInt
+import org.smallthingz.ui.NativeSemanticPalette
 
 /**
  * Reverb chrome around existing composer controls.
@@ -46,29 +47,11 @@ class NativeComposerFieldGroup @JvmOverloads constructor(
     override fun onFinishInflate() {
         super.onFinishInflate()
         if (fields != null) return
-        val originalChildren = (0 until childCount).map(::getChildAt)
-        val originalLayout = originalChildren.map { it.layoutParams }
-        // This runs before attachment: no editor/input connection or popup is retired here.
-        removeAllViews()
         val dark = context.nativeThemeIsDark()
         val label = context.getText(R.string.message_compose_subject_hint)
         val content = MailFormGroup(context).apply { showDividers = SHOW_DIVIDER_NONE }
         val errorInk = context.nativeSemanticPalette(dark).error
-        originalChildren.forEachIndexed { index, child ->
-            val params = originalLayout[index]
-            content.addView(child, params)
-            val editor = (child as? ViewGroup)?.children?.filterIsInstance<RecipientSelectView>()?.singleOrNull()
-            if (editor != null) {
-                val label = createValidationLabel(editor, errorInk)
-                content.addView(
-                    label,
-                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                        marginStart = (params as? MarginLayoutParams)?.marginStart ?: 0
-                        marginEnd = (params as? MarginLayoutParams)?.marginEnd ?: 0
-                    },
-                )
-            }
-        }
+        recipientRows = (0 until childCount).map(::getChildAt)
         val subject = EditText(context).apply {
             id = R.id.subject
             hint = label
@@ -84,11 +67,32 @@ class NativeComposerFieldGroup @JvmOverloads constructor(
             R.style.TextAppearance_Email_BodySmall, R.style.TextAppearance_Email_BodyMedium)
         val inputSize = LegacyMail.fontSizes.messageComposeInput.toFloat()
         if (inputSize > 0) subject.textSize = inputSize
-        content.addView(subjectField, LayoutParams(-1, -2).apply {
-            topMargin = (6f * resources.displayMetrics.density).roundToInt()
-        })
+        val rows = mapOf(
+            Slot.REPLY_DIVIDER to R.id.reply_to_divider,
+            Slot.REPLY_TO to R.id.reply_to_wrapper,
+            Slot.TO to R.id.to_wrapper,
+            Slot.CC to R.id.cc_wrapper,
+            Slot.AFTER_CC to R.id.cc_divider,
+            Slot.BCC to R.id.bcc_wrapper,
+            Slot.AFTER_BCC to R.id.bcc_divider,
+        ).mapValues { (_, id) -> findViewById<View>(id) }
+        val errors = mapOf(
+            Slot.REPLY_ERROR to R.id.reply_to, Slot.TO_ERROR to R.id.to,
+            Slot.CC_ERROR to R.id.cc, Slot.BCC_ERROR to R.id.bcc,
+        ).mapValues { (_, id) -> createValidationLabel(findViewById<RecipientSelectView>(id), errorInk) }
+        val sender = recipientRows.filterIsInstance<NativeComposerFromLayout>().single()
+        // The two unconditional separators have identical paint and no presenter-owned identity.
+        val separators = recipientRows.filter { it.javaClass == View::class.java && it.id == View.NO_ID }.iterator()
+        MailComposerForm.mount(MailComposerForm.Section.HEADER, content) { slot ->
+            when (slot) {
+                Slot.FROM -> sender
+                Slot.TO_DIVIDER, Slot.AFTER_TO -> separators.next()
+                Slot.SUBJECT -> subjectField
+                else -> rows[slot] ?: errors.getValue(slot)
+            }
+        }
+        check(childCount == 0) { "Unbound compose header control" }
         addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        recipientRows = originalChildren
         fields = content
         bindPalette()
     }

@@ -168,12 +168,19 @@ class PortPresentationAcceptanceTest {
                 val port = form.editor(R.string.account_server_settings_port_label)
                 assertEquals(EditorInfo.IME_ACTION_DONE, port.imeOptions and EditorInfo.IME_MASK_ACTION)
                 assertEquals(View.NO_ID, port.nextFocusForwardId)
+                assertTrue(certificate.createAccessibilityNodeInfo().isClickable)
+                assertTrue(certificate.requestFocus())
+                model.event(OutgoingServerSettingsContract.Event.PortChanged(2525L))
+            }
+            scenario.onActivity {
+                assertTrue(form.editor(R.string.account_server_settings_client_certificate_label).isFocused)
                 model.event(OutgoingServerSettingsContract.Event.SecurityChanged(ConnectionSecurity.None))
             }
             scenario.onActivity {
                 val certificate = form.editor(R.string.account_server_settings_client_certificate_label)
                 assertFalse(certificate.isShown)
                 assertEquals(View.GONE, certificate.group().visibility)
+                assertTrue(form.editor(R.string.account_server_settings_port_label).isFocused)
                 triggerValidation(form)
             }
             scenario.onActivity { assertValidation(form) }

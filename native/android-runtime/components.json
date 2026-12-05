@@ -1,4 +1,19 @@
 {
+  "adaptive-panes": {
+    "crates": ["smallthingz-native-ui"],
+    "features": {"smallthingz-native-ui": ["mail"]},
+    "sources": [["ui", "app/mail/android/adaptive_layout.cpp"]],
+    "exports": [
+      "Java_org_smallthingz_ui_MailAdaptivePanes_createNative",
+      "Java_org_smallthingz_ui_MailAdaptivePanes_closeNative",
+      "Java_org_smallthingz_ui_MailAdaptivePanes_splitNative",
+      "Java_org_smallthingz_ui_MailAdaptivePanes_layoutNative",
+      "Java_org_smallthingz_ui_MailAdaptivePanes_hitNative",
+      "Java_org_smallthingz_ui_MailAdaptivePanes_gestureNative",
+      "Java_org_smallthingz_ui_MailAdaptivePanes_restoreNative",
+      "Java_org_smallthingz_ui_MailAdaptivePanes_savedNative"
+    ]
+  },
   "account-setup": {
     "crates": [
       "mail-backend"
@@ -41,6 +56,12 @@
         "mail"
       ]
     }
+  },
+  "message-details": {
+    "crates": ["smallthingz-native-ui"],
+    "features": {"smallthingz-native-ui": ["mail"]},
+    "sources": [["ui", "app/mail/android/message_details.cpp"]],
+    "exports": ["Java_org_smallthingz_ui_MailMessageDetails_project"]
   },
   "settings-home": {
     "crates": ["smallthingz-native-ui"],
@@ -170,7 +191,9 @@
       ]
     ],
     "exports": [
-      "Java_org_smallthingz_ui_NativeComposer_projectNative"
+      "Java_org_smallthingz_ui_NativeComposer_projectNative",
+      "Java_org_smallthingz_ui_MailComposerForm_rowsNative",
+      "Java_org_smallthingz_ui_MailComposerForm_quoteNative"
     ],
     "crates": [
       "smallthingz-native-ui"
@@ -337,7 +360,8 @@
       "Java_org_smallthingz_ui_MailServerFormPresentation_incomingNative",
       "Java_org_smallthingz_ui_MailServerFormPresentation_outgoingNative",
       "Java_org_smallthingz_ui_MailServerFormPresentation_choiceNative",
-      "Java_org_smallthingz_ui_MailServerFormPresentation_groupRows"
+      "Java_org_smallthingz_ui_MailServerFormPresentation_groupRows",
+      "Java_org_smallthingz_ui_MailServerFormPresentation_keyboardOrder"
     ],
     "crates": ["smallthingz-native-ui"],
     "features": {"smallthingz-native-ui": ["mail-server-form"]}
@@ -530,6 +554,10 @@
       ],
       [
         "mail",
+        "native/mail-backend/android/mime_decode_jni.c"
+      ],
+      [
+        "mail",
         "native/mail-backend/android/mime_encode_jni.c"
       ],
       [
@@ -541,6 +569,7 @@
       "Java_app_smallthings_email_legacy_mail_internet_MimeParameterDecoder_parse",
       "Java_app_smallthings_email_legacy_mail_internet_MimeParameterEncoder_encodeFields",
       "Java_app_smallthings_email_legacy_mail_internet_MimeHeaderEncoder_encodeHeader",
+      "Java_app_smallthings_email_legacy_mail_internet_DecoderUtil_decodeWords",
       "Java_app_smallthings_email_legacy_mail_filter_Base64_encodeMimeLines"
     ]
   },

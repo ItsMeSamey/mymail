@@ -1,9 +1,13 @@
 # Native methods, font callback and result constructor cross JNI by name.
 -keep class org.smallthingz.blitz.EmailHtmlView {
+    private static native float[] nativeIntrinsicTable(int, int, byte[], float[], float, float, float, boolean);
     private static native org.smallthingz.blitz.EmailHtmlView$ResolvedTree nativeRenderHtml(byte[], float, float, float, boolean);
     private static native byte[] nativeRender(byte[], float, float, float, boolean);
     private static float[] measureFont(java.lang.String, int, boolean, float);
 }
 -keep class org.smallthingz.blitz.EmailHtmlView$ResolvedTree {
     private <init>(byte[], java.lang.String);
+}
+-keep class org.smallthingz.blitz.UnsupportedDocumentException {
+    public static org.smallthingz.blitz.UnsupportedDocumentException tableRowSpan();
 }

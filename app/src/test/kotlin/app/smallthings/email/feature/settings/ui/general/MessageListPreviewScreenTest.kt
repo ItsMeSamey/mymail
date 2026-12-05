@@ -58,35 +58,33 @@ class MessageListPreviewScreenTest : LegacyUiRobolectricTest() {
     @get:Rule val visibleWindow = RobolectricVisibleWindowRule()
 
     @Test
-    fun previewLineChoiceAndSplitViewPersistTheirOwnEntryIds() = withSettings { app ->
-        val accepted = mutableMapOf<String, String>()
-        for (key in listOf("messagelist_preview_lines", "splitview_mode")) {
-            open(app, "display_preferences") { screen ->
-                val choice = requireNotNull(screen.findPreference<PortableChoicePreference>(key))
-                val field = screen.item(key).descendants.filterIsInstance<org.smallthingz.ui.NativeChoiceField>().single()
-                val original = choice.value
-                val openingIndex = choice.findIndexOfValue(original)
-                check(openingIndex >= 0)
-                val next = if (openingIndex == 0) 1 else openingIndex - 1
-                val action = if (next > openingIndex) android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
-                    else android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
-                assertThat(field.getChildAt(0).performClick()).isTrue()
-                await { choice.isExpanded }
-                val root = screen.requireActivity().window.decorView as ViewGroup
-                val pane = root.descendants.filterIsInstance<ViewGroup>().single { it.accessibilityPaneTitle == choice.title }
-                val picker = pane.descendants.single { it.createAccessibilityNodeInfo().className == "android.widget.NumberPicker" }
-                assertThat(picker.performAccessibilityAction(action, null)).isTrue()
-                assertThat(choice.value).isEqualTo(original)
-                screen.requireActivity().onBackPressedDispatcher.onBackPressed()
-                val id = choice.entryValues[next].toString()
-                await { !choice.isExpanded && choice.value == id }
-                accepted[key] = id
-            }
+    fun previewLinesPersistOnDismissAndSplitViewIsNotConfigurable() = withSettings { app ->
+        val key = "messagelist_preview_lines"
+        lateinit var accepted: String
+        open(app, "display_preferences") { screen ->
+            val choice = requireNotNull(screen.findPreference<PortableChoicePreference>(key))
+            val field = screen.item(key).descendants.filterIsInstance<org.smallthingz.ui.NativeChoiceField>().single()
+            val original = choice.value
+            val openingIndex = choice.findIndexOfValue(original)
+            check(openingIndex >= 0)
+            val next = if (openingIndex == 0) 1 else openingIndex - 1
+            val action = if (next > openingIndex) android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                else android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+            assertThat(field.getChildAt(0).performClick()).isTrue()
+            await { choice.isExpanded }
+            val root = screen.requireActivity().window.decorView as ViewGroup
+            val pane = root.descendants.filterIsInstance<ViewGroup>().single { it.accessibilityPaneTitle == choice.title }
+            val picker = pane.descendants.single { it.createAccessibilityNodeInfo().className == "android.widget.NumberPicker" }
+            assertThat(picker.performAccessibilityAction(action, null)).isTrue()
+            assertThat(choice.value).isEqualTo(original)
+            screen.requireActivity().onBackPressedDispatcher.onBackPressed()
+            val id = choice.entryValues[next].toString()
+            await { !choice.isExpanded && choice.value == id }
+            accepted = id
         }
         open(app, "display_preferences") { screen ->
-            for ((key, id) in accepted) {
-                assertThat(requireNotNull(screen.findPreference<PortableChoicePreference>(key)).value).isEqualTo(id)
-            }
+            assertThat(screen.findPreference<Preference>("splitview_mode") == null).isTrue()
+            assertThat(requireNotNull(screen.findPreference<PortableChoicePreference>(key)).value).isEqualTo(accepted)
         }
     }
 

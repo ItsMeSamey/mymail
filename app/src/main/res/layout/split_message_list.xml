@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -65,39 +64,51 @@
                 android:visibility="invisible"
                 />
 
-            <LinearLayout
+            <app.smallthings.email.legacy.activity.AdaptiveMailPanes
                 android:id="@+id/container"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:baselineAligned="false"
-                android:orientation="horizontal"
                 >
+
+                <FrameLayout
+                    android:id="@+id/adaptive_folder_rail"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    />
+
+                <View
+                    android:id="@+id/folder_rail_divider"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:background="?attr/colorOutlineVariant"
+                    android:contentDescription="@string/resize_folder_pane"
+                    android:focusable="true"
+                    />
 
                 <androidx.fragment.app.FragmentContainerView
                     android:id="@+id/message_list_container"
-                    android:layout_width="fill_parent"
-                    android:layout_height="fill_parent"
-                    android:layout_weight="5"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
                     tools:layout="@layout/message_list_fragment"
                     />
 
                 <View
                     android:id="@+id/message_list_divider"
-                    android:layout_width="1px"
-                    android:layout_height="fill_parent"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
                     android:background="?attr/colorOutlineVariant"
-                    tools:ignore="PxUsage"
+                    android:contentDescription="@string/resize_message_list"
+                    android:focusable="true"
                     />
 
                 <androidx.fragment.app.FragmentContainerView
                     android:id="@+id/message_view_container"
-                    android:layout_width="fill_parent"
-                    android:layout_height="fill_parent"
-                    android:layout_weight="3"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
                     tools:layout="@layout/message"
                     />
 
-            </LinearLayout>
+            </app.smallthings.email.legacy.activity.AdaptiveMailPanes>
 
         </FrameLayout>
 

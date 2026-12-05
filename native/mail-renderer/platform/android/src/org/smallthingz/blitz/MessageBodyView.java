@@ -37,6 +37,7 @@ public class MessageBodyView extends EmailHtmlView {
     @FunctionalInterface
     protected interface SourceProjection {
         String layoutSource();
+        default String selectedSource() { return layoutSource(); }
     }
 
     /** A selected caller that can match its current source to a committed projection. */
@@ -192,12 +193,14 @@ public class MessageBodyView extends EmailHtmlView {
         PlainLayoutTransfer.Viewport viewport = request.transfer == null || allowRemote ? null :
                 new PlainLayoutTransfer.Viewport(getWindowToken(), width, height, metrics.density, useDark, fit,
                         getResources().getConfiguration());
-        boolean readSelectedWire = request.projection instanceof LayoutProjection && !allowRemote && useWindowedTables();
+        boolean selectedTableHost = request.projection != null && useWindowedTables();
+        boolean allowSpans = selectedTableHost && !request.preview && fit && hasExtendedTableFallback();
+        boolean readSelectedWire = selectedTableHost && request.projection instanceof LayoutProjection && !allowRemote;
         final LayoutHandoff handoff = readSelectedWire ? ((LayoutProjection) request.projection).beginHandoff() : null;
         request.handoff = handoff;
         documentWork.submit(new Runnable() {
             @Override public void run() {
-                load(request, token, width, height, useDark, allowRemote, fit, viewport, readSelectedWire, handoff);
+                load(request, token, width, height, useDark, allowRemote, fit, viewport, readSelectedWire, handoff, allowSpans);
             }
         });
     }
@@ -210,9 +213,9 @@ public class MessageBodyView extends EmailHtmlView {
     protected void onWindowedTableLost(UnsupportedDocumentException error) {}
 
     private void load(Request request, long token, int width, int height, boolean useDark, boolean allowRemote, boolean fit,
-            PlainLayoutTransfer.Viewport viewport, boolean readSelectedWire, LayoutHandoff handoff) {
+            PlainLayoutTransfer.Viewport viewport, boolean readSelectedWire, LayoutHandoff handoff, boolean allowSpans) {
         try {
-            String projected = request.layoutSource();
+            String projected = request.source(allowSpans);
             final Document document;
             LayoutWire retained = null;
             if (viewport == null && !allowRemote && !request.preview && request.projection instanceof LayoutProjection) {
@@ -225,10 +228,10 @@ public class MessageBodyView extends EmailHtmlView {
                 if (wire.retainedBytes() <= LayoutWire.MAX_RETAINED_BYTES) retained = wire;
             } else if (viewport != null && !request.preview) {
                 document = request.transfer.takeOrPrepare(projected, viewport, new java.util.function.Supplier<Document>() {
-                    @Override public Document get() { return prepare(getContext(), projected, width, height, useDark); }
+                    @Override public Document get() { return prepare(getContext(), projected, width, height, useDark, allowSpans); }
                 });
             } else {
-                document = prepare(getContext(), projected, width, height, useDark);
+                document = prepare(getContext(), projected, width, height, useDark, allowSpans);
             }
             if (Thread.currentThread().isInterrupted()) {
                 return;
@@ -236,10 +239,14 @@ public class MessageBodyView extends EmailHtmlView {
             final boolean needsWindow = request.projection != null && hasExtendedTableFallback() &&
                     document.exceedsInteractiveTableBudget();
             FirstFrame first = new FirstFrame(request, document, token, projected, viewport);
-            if (needsWindow && retained != null && handoff != null) handoff.stage(retained);
+            if ((needsWindow || document.spans != null) && retained != null && handoff != null) handoff.stage(retained);
             post(new Runnable() {
                 @Override public void run() {
                     if (generation != token) return;
+                    if (document.spans != null && (!allowSpans || !useWindowedTables())) {
+                        first.unsupported();
+                        return;
+                    }
                     if (!needsWindow) {
                         first.start(allowRemote, fit);
                         return;
@@ -314,7 +321,7 @@ public class MessageBodyView extends EmailHtmlView {
             @Override public void run() {
                 if (generation != token) return;
                 if (request.listener == null && error instanceof UnsupportedDocumentException &&
-                        ((UnsupportedDocumentException)error).isInteractiveTableBudget()) {
+                        (request.committedSpan || ((UnsupportedDocumentException)error).isInteractiveTableBudget())) {
                     request.takeWire();
                     onWindowedTableLost((UnsupportedDocumentException)error);
                 } else finish(request, error);
@@ -354,7 +361,12 @@ public class MessageBodyView extends EmailHtmlView {
 
         @Override public void ready() {
             if (generation != token || committed) return;
+            if (document.spans != null && !useWindowedTables()) {
+                unsupported();
+                return;
+            }
             committed = true;
+            request.committedSpan = document.spans != null;
             request.committingWire = request.takeWire();
             try {
                 finish(request, null);
@@ -366,7 +378,8 @@ public class MessageBodyView extends EmailHtmlView {
         @Override public void unsupported() {
             if (generation != token) return;
             request.takeWire();
-            UnsupportedDocumentException error = UnsupportedDocumentException.tableBudgetExceeded();
+            UnsupportedDocumentException error = document.spans == null ? UnsupportedDocumentException.tableBudgetExceeded()
+                    : UnsupportedDocumentException.tableRowSpan();
             if (committed || request.listener == null) onWindowedTableLost(error);
             else finish(request, error);
         }
@@ -375,11 +388,12 @@ public class MessageBodyView extends EmailHtmlView {
             if (generation != token) return;
             MailImageBatch.Picture[] images = readyImages;
             includedImages = images != null;
-            displayDocument(document, images, plan, plan == null ? null : this);
+            boolean needsGeometry = plan != null || document.spans != null;
+            displayDocument(document, images, plan, needsGeometry ? this : null);
             if (viewport != null && request.preview) {
                 request.transfer.offer(projected, viewport, document, document.images.length == 1);
             }
-            if (plan == null) ready();
+            if (!needsGeometry) ready();
         }
     }
 
@@ -454,6 +468,8 @@ public class MessageBodyView extends EmailHtmlView {
         RenderListener listener;
         PlainLayoutTransfer<Document> transfer;
         boolean preview;
+        // A resize may decline a previously mounted table when CSS media queries change.
+        boolean committedSpan;
         LayoutWire committingWire;
         LayoutHandoff handoff;
 
@@ -472,9 +488,12 @@ public class MessageBodyView extends EmailHtmlView {
             this.listener = listener;
         }
 
-        String layoutSource() {
+        String layoutSource() { return source(false); }
+
+        String source(boolean allowSpans) {
             if (html.length() > MailDom.MAX_INPUT) throw new UnsupportedDocumentException("HTML exceeds 1 MiB");
-            return projection == null ? html : projection.layoutSource();
+            if (projection == null) return html;
+            return allowSpans ? projection.selectedSource() : projection.layoutSource();
         }
     }
 

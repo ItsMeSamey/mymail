@@ -9,6 +9,7 @@ import assertk.assertions.isFalse
 import assertk.assertions.isTrue
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
+import androidx.recyclerview.widget.RecyclerView
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
@@ -45,6 +46,7 @@ import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.SQLiteMode
 import org.robolectric.shadows.ShadowToast
+import org.robolectric.util.ReflectionHelpers
 
 @Config(sdk = [28])
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
@@ -300,6 +302,29 @@ class DetachedMessageActionTest : RobolectricTest() {
         org.robolectric.util.ReflectionHelpers.setField(fragment, "folderProjections", projections)
         fragment.onFullyActive()
         verify(projections).schedule()
+    }
+
+    @Test
+    fun expandingSplitDoesNotConsumeTheRowForKeyboardBackAndTouchNeverRestoresIt() {
+        val fragment = LegacyMessageListFragment()
+        val list = mock<RecyclerView>()
+        ReflectionHelpers.setField(fragment, "recyclerView", list)
+        ReflectionHelpers.setField(fragment, "activeMessage", message)
+        fun origin() = ReflectionHelpers.getField<MessageReference?>(fragment, "keyboardReaderOrigin")
+
+        whenever(list.isInTouchMode).thenReturn(false)
+        fragment.rememberReaderRowFocus()
+        fragment.onFullyActive(restoreKeyboardFocus = false)
+        assertEquals(message, origin())
+        verify(list, never()).isShown
+
+        fragment.onFullyActive()
+        assertNull(origin())
+        verify(list).isShown
+
+        whenever(list.isInTouchMode).thenReturn(true)
+        fragment.rememberReaderRowFocus()
+        assertNull(origin())
     }
 
     @Test

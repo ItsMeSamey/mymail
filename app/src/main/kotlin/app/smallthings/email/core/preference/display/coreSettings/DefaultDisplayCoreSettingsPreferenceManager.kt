@@ -83,10 +83,6 @@ class DefaultDisplayCoreSettingsPreferenceManager(
             DisplayCoreSettingKey.MessageComposeTheme.value,
             DISPLAY_SETTINGS_DEFAULT_MESSAGE_COMPOSE_THEME,
         ),
-        splitViewMode = storage.getEnumOrDefault(
-            DisplayCoreSettingKey.SplitViewMode.value,
-            DISPLAY_SETTINGS_DEFAULT_SPLIT_VIEW_MODE,
-        ),
     ).let { FixedSettingsPolicy.normalize(it) }
 
     private fun writeConfig(config: DisplayCoreSettings) {
@@ -103,7 +99,6 @@ class DefaultDisplayCoreSettingsPreferenceManager(
             config.fixedMessageViewTheme,
         )
         storageEditor.putString(DisplayCoreSettingKey.AppLanguage.value, config.appLanguage)
-        storageEditor.putEnum(DisplayCoreSettingKey.SplitViewMode.value, config.splitViewMode)
         storageEditor.commit().also { commited ->
             logger.verbose(TAG) { "writeConfig: storageEditor.commit() resulted in: $commited" }
         }
@@ -115,7 +110,6 @@ class DefaultDisplayCoreSettingsPreferenceManager(
             val local = configState.value
             val merged = if (writePending) stored.copy(
                 appTheme = if (DisplayCoreSettingKey.Theme in keys) stored.appTheme else local.appTheme,
-                splitViewMode = if (DisplayCoreSettingKey.SplitViewMode in keys) stored.splitViewMode else local.splitViewMode,
             ) else stored
             if (merged == stored) {
                 revision++

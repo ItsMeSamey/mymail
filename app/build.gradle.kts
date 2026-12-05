@@ -636,8 +636,6 @@ dependencies {
     implementation(libs.kotlinx.collections.immutable)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.commons.io)
-    implementation(libs.fastadapter)
-    implementation(libs.fastadapter.extensions.drag)
     constraints {
         // Glide also consumes ExifInterface. Preserve its selected decoder when FileKit is debug-only.
         implementation("androidx.exifinterface:exifinterface:1.4.2")

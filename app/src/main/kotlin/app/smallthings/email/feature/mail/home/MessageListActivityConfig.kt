@@ -4,7 +4,6 @@ import app.smallthings.email.legacy.LegacyMail
 import app.smallthings.email.core.common.action.SwipeAction
 import app.smallthings.email.core.preference.AppTheme
 import app.smallthings.email.core.preference.GeneralSettingsManager
-import app.smallthings.email.core.preference.SplitViewMode
 import app.smallthings.email.core.preference.SubTheme
 import app.smallthings.email.core.preference.display.visualSettings.message.list.UiDensity
 
@@ -22,7 +21,6 @@ data class MessageListActivityConfig(
     val messageViewTheme: SubTheme,
     val messageListPreviewLines: Int,
     val messageListDensity: UiDensity,
-    val splitViewMode: SplitViewMode,
     val fontSizeMessageListSubject: Int,
     val fontSizeMessageListSender: Int,
     val fontSizeMessageListDate: Int,
@@ -58,7 +56,6 @@ data class MessageListActivityConfig(
                 messageViewTheme = settings.display.coreSettings.messageViewTheme,
                 messageListPreviewLines = messageListPreferences.previewLines,
                 messageListDensity = messageListPreferences.uiDensity,
-                splitViewMode = settings.display.coreSettings.splitViewMode,
                 fontSizeMessageListSubject = LegacyMail.fontSizes.messageListSubject,
                 fontSizeMessageListSender = LegacyMail.fontSizes.messageListSender,
                 fontSizeMessageListDate = LegacyMail.fontSizes.messageListDate,

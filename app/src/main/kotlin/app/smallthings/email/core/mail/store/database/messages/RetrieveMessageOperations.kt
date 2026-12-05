@@ -149,7 +149,7 @@ internal class RetrieveMessageOperations(
         if (messageServerIds.isEmpty()) return result
         // One SELECT owns its SQLite snapshot. Hold a transaction across pages when a request
         // exceeds the bind limit, so concurrent writes cannot split the folder plan.
-        lockableDatabase.execute(messageServerIds.size > DOWNLOAD_FLAGS_PAGE_SIZE) { db ->
+        lockableDatabase.executeReadSnapshot(messageServerIds.size > DOWNLOAD_FLAGS_PAGE_SIZE) { db ->
             val liveFlags = mutableMapOf<String?, LocalDownloadFlags>()
             val deletedFlags = mutableMapOf<String?, LocalDownloadFlags>()
             val folder = folderId.toString()

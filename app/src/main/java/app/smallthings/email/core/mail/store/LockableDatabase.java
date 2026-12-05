@@ -14,6 +14,7 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteStatement;
+import android.os.Build;
 
 import app.smallthings.email.legacy.LegacyMail;
 import app.smallthings.email.legacy.helper.FileHelper;
@@ -158,13 +159,28 @@ public class LockableDatabase {
      * @return Whatever {@link DbCallback#doDbWork(SQLiteDatabase)} returns.
      */
     public <T> T execute(final boolean transactional, final DbCallback<T> callback) throws MessagingException {
+        return execute(transactional, false, callback);
+    }
+
+    /** Keep related reads in one snapshot without taking the writer slot where SQLite supports it. */
+    public <T> T executeReadSnapshot(final boolean transactional, final DbCallback<T> callback)
+            throws MessagingException {
+        return execute(transactional, true, callback);
+    }
+
+    private <T> T execute(final boolean transactional, final boolean readOnly, final DbCallback<T> callback)
+            throws MessagingException {
         lockRead();
         final boolean doTransaction = transactional && inTransaction.get() == null;
         try {
             final boolean debug = generalSettingsManager.getConfig().getDebugging().isDebugLoggingEnabled();
             if (doTransaction) {
                 inTransaction.set(Boolean.TRUE);
-                mDb.beginTransaction();
+                if (readOnly && Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                    mDb.beginTransactionReadOnly();
+                } else {
+                    mDb.beginTransaction();
+                }
             }
             boolean successful = false;
             try {

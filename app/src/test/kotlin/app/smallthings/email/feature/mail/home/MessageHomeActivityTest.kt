@@ -7,6 +7,28 @@ import org.junit.Test
 
 class MessageHomeActivityTest {
     @Test
+    fun `restoring a compact list into a wide host shows both panes`() {
+        assertThat(MessageHomeActivity.resolveDisplayMode(
+            savedMode = DisplayMode.MESSAGE_LIST,
+            isRestoring = true,
+            hasMessageView = false,
+            hasMessageReference = false,
+            split = true,
+        )).isEqualTo(DisplayMode.SPLIT_VIEW)
+    }
+
+    @Test
+    fun `first launch of a deep link in a wide host keeps the mailbox visible`() {
+        assertThat(MessageHomeActivity.resolveDisplayMode(
+            savedMode = null,
+            isRestoring = false,
+            hasMessageView = false,
+            hasMessageReference = true,
+            split = true,
+        )).isEqualTo(DisplayMode.SPLIT_VIEW)
+    }
+
+    @Test
     fun `first launch with message reference shows message view`() {
         // Act
         val testSubject = MessageHomeActivity.resolveDisplayMode(

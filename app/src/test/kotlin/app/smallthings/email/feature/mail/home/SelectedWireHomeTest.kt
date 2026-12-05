@@ -123,6 +123,58 @@ class SelectedWireHomeTest {
     @Test fun ordinaryHomeReopenUsesThePreviousWire() = journey(background = false)
     @Test fun ordinaryHomeStopExpiresWireBeforeTheNextOpen() = journey(background = true)
 
+    @Test
+    @Config(qualifiers = "w1000dp-h1280dp-port-mdpi")
+    fun resizingTheActualHomeKeepsTheReaderUntilCompactBack() =
+        journey(background = false, resize = true)
+
+    private fun visibleRow(home: MessageHomeActivity, uid: String): NativeMessageItemView? {
+        val list = home.findViewById<RecyclerView>(R.id.message_list) ?: return null
+        return list.descendants.filterIsInstance<NativeMessageItemView>().singleOrNull {
+            it.isShown && (list.findContainingViewHolder(it) as? NativeMessageViewHolder)?.actionableItem?.messageUid == uid
+        }
+    }
+
+    private fun verifyThreadRail(home: MessageHomeActivity, accountId: AccountId, folder: Long) {
+        val manager = home.supportFragmentManager
+        val feed = home.findViewById<View>(R.id.message_list_container)
+        val reader = home.findViewById<View>(R.id.message_view_container)
+        val rail = home.findViewById<View>(R.id.adaptive_folder_rail)
+        val divider = home.findViewById<View>(R.id.folder_rail_divider)
+        val mailbox = manager.findFragmentById(feed.id) as LegacyMessageListFragment
+        val list = home.findViewById<RecyclerView>(R.id.message_list)
+        val holder = list.findContainingViewHolder(checkNotNull(visibleRow(home, otherUid))) as NativeMessageViewHolder
+        val selected = checkNotNull(holder.actionableItem)
+        check(selected.account.id == accountId && selected.threadRoot > 0)
+        home.showThread(accountId, selected.threadRoot)
+        await("nested wide thread with no navigable folder rail") {
+            manager.backStackEntryCount == 1 && !rail.isShown && !divider.isShown && feed.isShown && reader.isShown &&
+                visibleRow(home, otherUid) != null && visibleRow(home, digestUid) == null
+        }
+        home.onBackPressedDispatcher.onBackPressed()
+        await("wide thread Back restores the original account, folder, and rail") {
+            manager.backStackEntryCount == 0 && manager.findFragmentById(feed.id) === mailbox &&
+                rail.isShown && divider.isShown && visibleRow(home, digestUid) != null &&
+                visibleRow(home, otherUid) != null
+        }
+        check(mailbox.localSearch.accountIds.single() == accountId && mailbox.localSearch.folderIds.single() == folder)
+    }
+
+    private fun verifyWideSearch(intent: android.content.Intent) {
+        Robolectric.buildActivity(MessageSearchActivity::class.java, intent).setup().visible().use { controller ->
+            controller.windowFocusChanged(true)
+            val results = controller.get()
+            val feed = results.findViewById<View>(R.id.message_list_container)
+            val reader = results.findViewById<View>(R.id.message_view_container)
+            val rail = results.findViewById<View>(R.id.adaptive_folder_rail)
+            val divider = results.findViewById<View>(R.id.folder_rail_divider)
+            await("wide search results without unavailable folder navigation") {
+                visibleRow(results, otherUid) != null && feed.isShown && reader.isShown &&
+                    !rail.isShown && !divider.isShown
+            }
+        }
+    }
+
     // A paused SDK must dispatch distinct vsync times for the real Inbox row color transition after Back.
     private fun withNormalBackFrames(action: () -> Unit) {
         val paused = org.robolectric.shadows.ShadowChoreographer.isPaused()
@@ -310,6 +362,7 @@ class SelectedWireHomeTest {
         deleteUndo: Boolean = false,
         changeDisplay: Boolean = false,
         holdChooser: Boolean = false,
+        resize: Boolean = false,
     ) {
         val cache = ReaderHtmlCache.shared
         cache.clear()
@@ -349,8 +402,7 @@ class SelectedWireHomeTest {
                 var home = owner.get()
                 var root = home.window.decorView as ViewGroup
                 fun list() = home.findViewById<RecyclerView>(R.id.message_list)
-                fun row(uid: String): NativeMessageItemView? = root.descendants.filterIsInstance<NativeMessageItemView>()
-                    .singleOrNull { it.isShown && (list()?.findContainingViewHolder(it) as? NativeMessageViewHolder)?.actionableItem?.messageUid == uid }
+                fun row(uid: String) = visibleRow(home, uid)
                 fun container() = home.supportFragmentManager.findFragmentById(R.id.message_view_container) as? MessageViewContainerFragment
                 fun selectedBody(uid: String): NativeMessageBodyView? {
                     val pane = container()
@@ -403,6 +455,86 @@ class SelectedWireHomeTest {
                     return changed
                 }
                 await("visible first and second Inbox holders") { row(digestUid) != null && row(otherUid) != null }
+                if (resize) {
+                    val host = home.findViewById<View>(R.id.container)
+                    val feed = home.findViewById<View>(R.id.message_list_container)
+                    val reader = home.findViewById<View>(R.id.message_view_container)
+                    val originalList = checkNotNull(home.supportFragmentManager.findFragmentById(R.id.message_list_container))
+                    fun setWidth(width: Int) {
+                        host.layoutParams = host.layoutParams.apply { this.width = width }
+                    }
+                    setWidth(411)
+                    await("compact mailbox filling the constrained window") {
+                        host.width == 411 && feed.width == host.width && feed.isShown && !reader.isShown &&
+                            row(otherUid) != null
+                    }
+                    withNormalBackFrames {
+                        tap(root, checkNotNull(row(otherUid)))
+                        await("real selected reader after a compact tap") {
+                            reader.width == host.width && !feed.isShown && selectedBody(otherUid) != null &&
+                                home.usesFullscreenReaderToolbar()
+                        }
+                        val originalReader = checkNotNull(container())
+                        val originalPage = checkNotNull(originalReader.readerForMcpFormat())
+                        setWidth(ViewGroup.LayoutParams.MATCH_PARENT)
+                        await("same selected reader and list side by side") {
+                            host.width >= 900 && feed.width > 0 && reader.width > 0 && feed.isShown && reader.isShown &&
+                                (feed.right <= reader.left || reader.right <= feed.left) &&
+                                !home.usesFullscreenReaderToolbar() && selectedBody(otherUid) != null
+                        }
+                        check(container() === originalReader && originalReader.readerForMcpFormat() === originalPage)
+                        setWidth(411)
+                        await("same selected reader filling the narrowed host") {
+                            host.width == 411 && reader.width == host.width && !feed.isShown &&
+                                home.usesFullscreenReaderToolbar() && selectedBody(otherUid) != null
+                        }
+                        check(container() === originalReader && originalReader.readerForMcpFormat() === originalPage)
+                        home.onBackPressedDispatcher.onBackPressed()
+                        await("Back to the original compact mailbox") {
+                            container() == null && !reader.isShown && feed.width == host.width && row(otherUid) != null
+                        }
+                        setWidth(ViewGroup.LayoutParams.MATCH_PARENT)
+                        await("expanded mailbox with no reopened reader after Back") {
+                            host.width >= 900 && feed.isShown && reader.isShown && container() == null && row(otherUid) != null
+                        }
+                        check(home.supportFragmentManager.findFragmentById(R.id.message_list_container) === originalList)
+                        tap(root, checkNotNull(row(otherUid)))
+                        await("message selected again in the wide window") { selectedBody(otherUid) != null }
+                    }
+
+                    // Rebuilding the window restores the mailbox and the selected message together.
+                    val previous = home
+                    owner.recreate()
+                    home = owner.get()
+                    root = home.window.decorView as ViewGroup
+                    owner.windowFocusChanged(true)
+                    await("selected message and mailbox in the replacement activity") {
+                        home !== previous && row(otherUid) != null && !home.usesFullscreenReaderToolbar() &&
+                            selectedBody(otherUid) != null
+                    }
+                    val restoredList = checkNotNull(home.supportFragmentManager.findFragmentById(R.id.message_list_container))
+                    val list = home.findViewById<RecyclerView>(R.id.message_list)
+                    val next = list.findContainingViewHolder(checkNotNull(row(digestUid))) as NativeMessageViewHolder
+                    val nextReference = checkNotNull(next.actionableItem).messageReference
+                    // Back and reselection are intentionally in one main-thread turn.
+                    home.onBackPressedDispatcher.onBackPressed()
+                    home.openMessage(nextReference)
+                    home.supportFragmentManager.executePendingTransactions()
+                    await("the new selection survives pending reader dismissals") { selectedBody(digestUid) != null }
+                    home.onBackPressedDispatcher.onBackPressed()
+                    await("wide Back dismisses only the selected message") {
+                        !home.isFinishing && container() == null && row(otherUid) != null &&
+                            home.supportFragmentManager.findFragmentById(R.id.message_list_container) === restoredList &&
+                            home.findViewById<View>(R.id.message_view_container).isShown
+                    }
+                    verifyThreadRail(home, initial.id, folder)
+                    check(home.startSearch("Neighbor", initial.id, folder))
+                    val searchLaunch = checkNotNull(shadowOf(home).nextStartedActivity)
+                    check(searchLaunch.component?.className == MessageSearchActivity::class.java.name)
+                    owner.pause().stop()
+                    verifyWideSearch(searchLaunch)
+                    return@use
+                }
                 if (deleteUndo) {
                     val local = koin.get<LocalStoreProvider>().getInstance(initial.id)
                     val selected = checkNotNull(local.getFolder(folder).getMessage(otherUid))

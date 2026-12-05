@@ -12,8 +12,17 @@ use crate::node::Node;
 /// The projected tree is followed by the two document-local dictionaries.
 /// Node counts and dictionary indices fit u16 under MAX_ELEMENTS.
 pub(crate) fn encode(body: Node<'_>, in_flow_tables: bool) -> Vec<u8> {
+    encode_table(body, in_flow_tables, None)
+}
+
+pub(crate) fn encode_table(
+    body: Node<'_>,
+    in_flow_tables: bool,
+    table: Option<&crate::span_table::Plan>,
+) -> Vec<u8> {
     let mut writer = Writer {
-        bytes: vec![2, 0, 0, 0, 0],
+        table,
+        bytes: vec![if table.is_some() { 3 } else { 2 }, 0, 0, 0, 0],
         in_flow_tables,
         images: Vec::new(),
         fonts: Vec::new(),
@@ -29,6 +38,7 @@ pub(crate) fn encode(body: Node<'_>, in_flow_tables: bool) -> Vec<u8> {
 }
 
 struct Writer<'a> {
+    table: Option<&'a crate::span_table::Plan>,
     in_flow_tables: bool,
     bytes: Vec<u8>,
     fonts: Vec<(Atom, usize)>,
@@ -150,7 +160,9 @@ fn write_node<'a>(
         _ => Tag::Generic,
     };
     // 0 and 1 are the hidden root and a text record. The high bit identifies elements.
-    writer.bytes.push(0x80 | ((tag as u8) << 4) | kind as u8);
+    let span_table = writer.table.filter(|plan| node.id == plan.node);
+    let wire_kind = if span_table.is_some() { 10 } else { kind as u8 };
+    writer.bytes.push(0x80 | ((tag as u8) << 4) | wire_kind);
     let lang = node.attr("lang").filter(|s| !s.is_empty() && s.len() <= 80);
     let src = (tag == Tag::Image)
         .then(|| node.attr("src"))
@@ -218,6 +230,9 @@ fn write_node<'a>(
         | (u8::from(image_alignment.is_some()) << 7);
     let attrs_at = writer.bytes.len();
     writer.bytes.push(attrs);
+    if let Some(plan) = span_table {
+        plan.write(&mut writer.bytes);
+    }
     if let Some(lang) = lang {
         string(&mut writer.bytes, lang);
     }

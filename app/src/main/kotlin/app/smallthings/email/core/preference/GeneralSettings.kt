@@ -56,7 +56,7 @@ enum class BackgroundOps {
 }
 
 /**
- * Controls when to use the message list split view.
+ * Historic backup values. Layout is chosen from the current window, not from this enum.
  */
 enum class SplitViewMode {
     ALWAYS,

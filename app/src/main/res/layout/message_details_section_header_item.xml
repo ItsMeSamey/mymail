@@ -6,6 +6,8 @@
     android:layout_height="wrap_content"
     android:layout_marginTop="8dp"
     android:focusable="false"
+    android:screenReaderFocusable="true"
+    android:accessibilityHeading="true"
     android:orientation="horizontal"
     >
 

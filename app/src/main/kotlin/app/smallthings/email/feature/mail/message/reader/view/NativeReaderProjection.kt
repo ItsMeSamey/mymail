@@ -85,7 +85,8 @@ internal class NativeReaderProjection(
     @Synchronized internal fun confirmedReadOnly(owner: ReaderHtmlCache.ProjectionOwner): String {
         readOnly = true
         selectedOwner = owner
-        return compactSource()
+        // A confirmed worker can prepare the V3 wire. Only the selected view may commit its measured grid.
+        return layoutSource()
     }
 
     @Synchronized fun compactSource(): String {

@@ -9,7 +9,6 @@ enum class DisplayCoreSettingKey(val value: String) {
     MessageViewTheme("messageViewTheme"),
     MessageComposeTheme("messageComposeTheme"),
     AppLanguage("language"),
-    SplitViewMode("splitViewMode"),
     Theme("theme"),
 }
 

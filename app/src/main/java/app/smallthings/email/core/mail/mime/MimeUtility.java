@@ -25,10 +25,17 @@ public class MimeUtility {
     private static final String TAG = "MimeUtility";
 
     public static String unfold(String s) {
-        if (s == null) {
-            return null;
+        if (s == null || (s.indexOf('\r') < 0 && s.indexOf('\n') < 0)) {
+            return s;
         }
-        return s.replaceAll("\r|\n", "");
+        StringBuilder unfolded = new StringBuilder(s.length());
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c != '\r' && c != '\n') {
+                unfolded.append(c);
+            }
+        }
+        return unfolded.toString();
     }
 
     private static String decode(String s, Message message) {

@@ -74,13 +74,6 @@
         <item>6</item>
     </string-array>
 
-    <string-array name="splitview_mode_values" translatable="false">
-        <item>ALWAYS</item>
-        <item>NEVER</item>
-        <item>WHEN_IN_LANDSCAPE</item>
-        <item>WHEN_UNFOLDED</item>
-    </string-array>
-
     <string-array name="confirm_action_values" translatable="false">
         <item>delete</item>
         <item>delete_starred</item>

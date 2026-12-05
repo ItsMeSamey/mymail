@@ -63,7 +63,7 @@ impl<'a> TDocument for BlitzNode<'a> {
     }
 
     fn quirks_mode(&self) -> QuirksMode {
-        QuirksMode::NoQuirks
+        self.document_quirks()
     }
 
     fn shared_lock(&self) -> &SharedRwLock {

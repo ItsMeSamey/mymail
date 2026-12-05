@@ -24,6 +24,8 @@ import android.widget.FrameLayout
 import androidx.appcompat.view.CollapsibleActionView
 import androidx.appcompat.widget.AppCompatEditText
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import app.smallthings.email.android.R
@@ -60,7 +62,8 @@ class NativeSearchView @JvmOverloads constructor(context: Context, attrs: Attrib
     }
     private var inputReady = false
     private var clearingFocus = false
-    private var editorFocusPending = false
+    internal enum class Input { NONE, FOCUS_ONLY, WITH_IME }
+    private var pendingInput = Input.NONE
     private var queryListener: OnQueryTextListener? = null
     private var menuOwner: MenuItem? = null
     private var toolbarInk: Int? = null
@@ -108,12 +111,15 @@ class NativeSearchView @JvmOverloads constructor(context: Context, attrs: Attrib
 
     private val focusRequest = Runnable {
         val owner = presentation.findViewTreeLifecycleOwner()?.lifecycle
-        if (editorFocusPending && !isIconified && isEnabled && presentation.isAttachedToWindow && presentation.isShown &&
+        if (pendingInput != Input.NONE && !isIconified && isEnabled && presentation.isAttachedToWindow && presentation.isShown &&
             presentation.hasWindowFocus() && presentation.windowVisibility == View.VISIBLE &&
             owner?.currentState?.isAtLeast(Lifecycle.State.STARTED) != false
         ) {
-            editorFocusPending = false
-            if (editor.requestFocus()) keyboard()?.showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT)
+            val input = pendingInput
+            pendingInput = Input.NONE
+            if (editor.requestFocus() && input == Input.WITH_IME) {
+                keyboard()?.showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT)
+            }
         }
     }
 
@@ -123,20 +129,37 @@ class NativeSearchView @JvmOverloads constructor(context: Context, attrs: Attrib
         get() = editor.hint
         set(value) { editor.hint = value; bindSearchDescription() }
     val query: CharSequence get() = editor.text ?: ""
-    var isIconified: Boolean = true
-        set(value) {
-            if (field == value) return
-            field = value
-            search.cancelInput()
-            clear.cancelInput()
-            bindVisibility()
-            if (value) clearFocus()
-            else editorFocusPending = true
-            onStateChanged?.invoke()
-            postPendingEditorFocus()
-            presentation.requestLayout()
-            requestLayout()
+    private var collapsed = true
+    var isIconified: Boolean
+        get() = collapsed
+        set(value) = updateIconified(value, if (value) Input.NONE else Input.WITH_IME)
+
+    internal val draftInput: Input
+        get() = when {
+            collapsed -> Input.NONE
+            !editor.isFocused -> pendingInput
+            ViewCompat.getRootWindowInsets(editor)?.isVisible(WindowInsetsCompat.Type.ime()) == true -> Input.WITH_IME
+            else -> Input.FOCUS_ONLY
         }
+
+    /** Restoring focus for hardware typing does not imply showing the soft keyboard. */
+    internal fun restoreDraft(query: String?, iconified: Boolean, input: Input) {
+        setQuery(query, false)
+        updateIconified(iconified, input)
+    }
+
+    private fun updateIconified(value: Boolean, input: Input) {
+        if (collapsed == value) return
+        collapsed = value
+        search.cancelInput()
+        clear.cancelInput()
+        bindVisibility()
+        if (value) clearFocus() else pendingInput = input
+        onStateChanged?.invoke()
+        postPendingEditorFocus()
+        presentation.requestLayout()
+        requestLayout()
+    }
 
     init {
         inputReady = true
@@ -198,7 +221,7 @@ class NativeSearchView @JvmOverloads constructor(context: Context, attrs: Attrib
     }
 
     internal fun postPendingEditorFocus() {
-        if (!editorFocusPending) return
+        if (pendingInput == Input.NONE) return
         presentation.removeCallbacks(focusRequest)
         presentation.post(focusRequest)
     }
@@ -223,7 +246,7 @@ class NativeSearchView @JvmOverloads constructor(context: Context, attrs: Attrib
         clearingFocus = true
         try {
             if (inputReady) {
-                editorFocusPending = false
+                pendingInput = Input.NONE
                 presentation.removeCallbacks(focusRequest)
             }
             super.clearFocus()
@@ -251,7 +274,7 @@ class NativeSearchView @JvmOverloads constructor(context: Context, attrs: Attrib
     }
 
     internal fun cancelNativeInput() {
-        editorFocusPending = false
+        pendingInput = Input.NONE
         suspendNativeInput()
     }
 

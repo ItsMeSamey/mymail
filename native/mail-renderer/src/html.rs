@@ -231,8 +231,8 @@ impl Document {
                     _ => {}
                 }
             }
-            if matches!(tag, "td" | "th") && key == "rowspan" && requires_rowspan(&attr.value) {
-                return None;
+            if matches!(tag, "td" | "th") && key == "rowspan" && row_span(&attr.value) != 1 {
+                self.tree.has_rowspans = true;
             }
             if tag == "style" && key == "type" {
                 css = attr.value.is_empty() || attr.value.eq_ignore_ascii_case("text/css");
@@ -260,11 +260,16 @@ impl Document {
     }
 }
 
-fn requires_rowspan(value: &str) -> bool {
+pub(crate) fn row_span(value: &str) -> usize {
     let number = value.trim_matches(|c| c <= ' ');
     let number = number.strip_prefix('+').unwrap_or(number);
     let mut digits = number.bytes().take_while(u8::is_ascii_digit).peekable();
-    digits.peek().is_some() && digits.fold(0u8, |span, d| (span * 10 + d - b'0').min(2)) != 1
+    if digits.peek().is_none() {
+        return 1;
+    }
+    digits.fold(0usize, |span, d| {
+        (span * 10 + usize::from(d - b'0')).min(crate::span_grid::MAX_ROWS + 1)
+    })
 }
 
 fn keep_attribute(name: &str) -> bool {
@@ -294,6 +299,7 @@ struct Sink {
     seen_quirks: Cell<bool>,
     has_head: Cell<bool>,
     host_quirks: Cell<Option<bool>>,
+    document_mode: Cell<QuirksMode>,
 }
 
 impl Sink {
@@ -313,6 +319,7 @@ impl Sink {
             seen_quirks: Cell::new(false),
             has_head: Cell::new(false),
             host_quirks: Cell::new(None),
+            document_mode: Cell::new(QuirksMode::NoQuirks),
         }
     }
 
@@ -334,6 +341,16 @@ impl TreeSink for Sink {
         }
         let mut doc = self.doc.into_inner();
         doc.close_to(0);
+        // Existing compact layouts use their established cascade. The new
+        // spanning-table path replaces a browser document and uses its mode.
+        if doc.tree.has_rowspans {
+            use style::context::QuirksMode as StyleMode;
+            doc.tree.quirks = match self.document_mode.get() {
+                QuirksMode::NoQuirks => StyleMode::NoQuirks,
+                QuirksMode::LimitedQuirks => StyleMode::LimitedQuirks,
+                QuirksMode::Quirks => StyleMode::Quirks,
+            };
+        }
         Some((doc.tree, doc.paragraph_flow))
     }
 
@@ -349,6 +366,7 @@ impl TreeSink for Sink {
     }
 
     fn set_quirks_mode(&self, mode: QuirksMode) {
+        self.document_mode.set(mode);
         if self
             .host_quirks
             .get()

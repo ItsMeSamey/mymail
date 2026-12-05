@@ -232,6 +232,7 @@ open class LegacyMessageListFragment :
     private var searchView: NativeSearchView? = null
     private var initialSearchViewQuery: String? = null
     private var initialSearchViewIconified = true
+    private var initialSearchInput = NativeSearchView.Input.NONE
 
     private lateinit var accountIds: Array<AccountId>
     private var accounts: List<LegacyAccount> = emptyList()
@@ -381,6 +382,8 @@ open class LegacyMessageListFragment :
         isRemoteSearch = savedInstanceState.getBoolean(STATE_REMOTE_SEARCH_PERFORMED)
         initialSearchViewQuery = savedInstanceState.getString(STATE_SEARCH_VIEW_QUERY)
         initialSearchViewIconified = savedInstanceState.getBoolean(STATE_SEARCH_VIEW_ICONIFIED, true)
+        initialSearchInput = NativeSearchView.Input.entries.getOrNull(savedInstanceState.getInt(STATE_SEARCH_INPUT))
+            ?: NativeSearchView.Input.NONE
         val messageReferenceString = savedInstanceState.getString(STATE_ACTIVE_MESSAGE)
         activeMessage = MessageReference.parse(messageReferenceString)
     }
@@ -1049,10 +1052,10 @@ open class LegacyMessageListFragment :
 
         legacyViewModel.selectionState.save(outState, rememberedSelected ?: adapter.captureSelection())
         outState.putBoolean(STATE_REMOTE_SEARCH_PERFORMED, isRemoteSearch)
-        searchView?.let { searchView ->
-            outState.putString(STATE_SEARCH_VIEW_QUERY, searchView.query.toString())
-            outState.putBoolean(STATE_SEARCH_VIEW_ICONIFIED, searchView.isIconified)
-        }
+        // A second configuration change may arrive before the restored toolbar is attached.
+        outState.putString(STATE_SEARCH_VIEW_QUERY, searchView?.query?.toString() ?: initialSearchViewQuery)
+        outState.putBoolean(STATE_SEARCH_VIEW_ICONIFIED, searchView?.isIconified ?: initialSearchViewIconified)
+        outState.putInt(STATE_SEARCH_INPUT, (searchView?.draftInput ?: initialSearchInput).ordinal)
         outState.putStringArray(
             STATE_ACTIVE_MESSAGES,
             activeMessages?.messages?.map(MessageReference::toIdentityString)?.toTypedArray(),
@@ -1370,8 +1373,7 @@ open class LegacyMessageListFragment :
             },
         )
 
-        searchView.setQuery(initialSearchViewQuery, false)
-        searchView.isIconified = initialSearchViewIconified
+        searchView.restoreDraft(initialSearchViewQuery, initialSearchViewIconified, initialSearchInput)
 
         this.searchView = searchView
     }
@@ -2345,9 +2347,14 @@ open class LegacyMessageListFragment :
         }
     }
 
-    fun onFullyActive() {
+    internal fun rememberReaderRowFocus() {
+        keyboardReaderOrigin = activeMessage.takeIf { recyclerView?.isInTouchMode == false }
+    }
+
+    fun onFullyActive(restoreKeyboardFocus: Boolean = true) {
         folderProjections?.schedule()
         maybeShowFloatingActionButton()
+        if (!restoreKeyboardFocus) return
         val origin = keyboardReaderOrigin ?: return
         keyboardReaderOrigin = null
         val list = recyclerView ?: return
@@ -2849,5 +2856,6 @@ open class LegacyMessageListFragment :
         private const val STATE_REMOTE_SEARCH_PERFORMED = "remoteSearchPerformed"
         private const val STATE_SEARCH_VIEW_QUERY = "searchViewQuery"
         private const val STATE_SEARCH_VIEW_ICONIFIED = "searchViewIconified"
+        private const val STATE_SEARCH_INPUT = "searchInput"
     }
 }

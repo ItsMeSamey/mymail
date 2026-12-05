@@ -11,13 +11,6 @@
         <item>6</item>
     </string-array>
 
-    <string-array name="splitview_mode_entries">
-        <item>@string/global_settings_splitview_always</item>
-        <item>@string/global_settings_splitview_never</item>
-        <item>@string/global_settings_splitview_when_in_landscape</item>
-        <item>@string/global_settings_splitview_when_unfolded</item>
-    </string-array>
-
     <string-array name="confirm_action_entries">
         <item>@string/global_settings_confirm_action_delete</item>
         <item>@string/global_settings_confirm_action_delete_starred</item>

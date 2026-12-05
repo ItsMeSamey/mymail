@@ -142,16 +142,17 @@ class LegacyMcpAppSettingsTest {
     }
 
     @Test
-    fun `retired folder expansion setting is absent and rejected before commit`() {
-        val key = "drawerExpandAllFolder"
-        assertFalse(key in settings.keys(null))
-        val attempts = listOf(
-            runCatching { settings.describe(null, key) },
-            runCatching { settings.read(null, key) },
-            runCatching { settings.write(null, key, "true") { error("Unexpected commit") } },
-        )
-        for (attempt in attempts) {
-            assertEquals(Reason.UNSUPPORTED_SETTING, (attempt.exceptionOrNull() as McpSettingException).reason)
+    fun `retired layout settings are absent and rejected before commit`() {
+        for (key in listOf("drawerExpandAllFolder", "splitview_mode")) {
+            assertFalse(key in settings.keys(null))
+            val attempts = listOf(
+                runCatching { settings.describe(null, key) },
+                runCatching { settings.read(null, key) },
+                runCatching { settings.write(null, key, "true") { error("Unexpected commit") } },
+            )
+            for (attempt in attempts) {
+                assertEquals(Reason.UNSUPPORTED_SETTING, (attempt.exceptionOrNull() as McpSettingException).reason)
+            }
         }
     }
 

@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <app.smallthings.email.legacy.ui.compose.NativeComposerContentView
     xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="?android:attr/windowBackground"
@@ -20,14 +19,11 @@
 
         <include layout="@layout/message_compose_recipients" />
 
-        <!-- We have to use "wrap_content" (not "0dip") for "layout_height", otherwise the
-             EditText won't properly grow in height while the user is typing the message -->
+        <!-- Intrinsic editor height is retained when the shared form distributes spare space. -->
         <EditText
             android:id="@+id/message_content"
             android:layout_width="fill_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_marginTop="@dimen/message_compose_editor_padding"
             android:background="@null"
             android:gravity="top|start"
             android:hint="@string/message_compose_content_hint"
@@ -39,7 +35,6 @@
             android:paddingEnd="@dimen/message_compose_gutter"
             android:paddingBottom="@dimen/message_compose_editor_padding"
             android:textAppearance="?attr/textAppearanceBodyLarge"
-            tools:ignore="InefficientWeight"
             />
 
         <EditText
@@ -69,7 +64,6 @@
         <app.smallthings.email.legacy.ui.compose.NativeComposerActionView
             android:id="@+id/quoted_text_show"
             android:text="@string/message_compose_show_quoted_text_action"
-            android:layout_gravity="end"
             android:layout_height="wrap_content"
             android:layout_width="wrap_content"
             />
@@ -161,8 +155,6 @@
             android:id="@+id/attachments"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:layout_marginBottom="8dp"
             android:orientation="vertical"
             android:visibility="gone"
             />

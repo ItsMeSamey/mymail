@@ -112,8 +112,6 @@ com.github.bumptech.glide:gifdecoder:5.0.10
 com.github.bumptech.glide:glide:5.0.10
 com.google.errorprone:error_prone_annotations:2.36.0
 com.google.guava:listenablefuture:1.0
-com.mikepenz:fastadapter-extensions-drag:5.7.0
-com.mikepenz:fastadapter:5.7.0
 com.squareup.moshi:moshi:1.15.2
 com.squareup.okhttp3:okhttp-android:5.5.1
 com.squareup.okhttp3:okhttp:5.5.1

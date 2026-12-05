@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.ui.messageview
 
+import app.smallthings.email.legacy.activity.mountAdaptiveMailWindow
 import android.content.Context
 import assertk.assertThat
 import assertk.assertions.isFalse
@@ -199,6 +200,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w1200dp-h600dp-land-notnight-mdpi")
     fun splitPlaceholderRevokesHomeOwnerBeforeRemovalEvenWhenListHasFocus() = exercise(focusWindow = true) {
         val theme = app.smallthings.email.android.provider.TbThemeProvider()
         host.setTheme(theme.appThemeResourceId)
@@ -213,7 +215,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         val mailbox = mock<app.smallthings.email.legacy.ui.messagelist.MessageListViewModel>()
         whenever(mailbox.getMessageListLiveData()).thenReturn(androidx.lifecycle.MutableLiveData(
             MessageListInfo(listOf(selected), false, false, false, false)))
-        host.setContentView(R.layout.split_message_list)
+        val panes = host.mountAdaptiveMailWindow()
         // FragmentContainerView accepts fragment-owned children only.
         val listPage = androidx.fragment.app.Fragment(android.R.layout.simple_list_item_1)
         val manager = host.supportFragmentManager
@@ -226,14 +228,15 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         advance(160)
         val page = checkNotNull(pane.readerForMcpFormat())
         val oldRoot = pane.requireView()
+        assertTrue(panes.isSplit)
         // Use Home's real placeholder transactions with this mounted, resumed manager,
         // as in ReaderWarmupPaneTest. The launcher and account services are outside this fixture.
         val home = Robolectric.buildActivity(MessageHomeActivity::class.java).get()
         ReflectionHelpers.setField(home, "mFragments",
             ReflectionHelpers.getField<androidx.fragment.app.FragmentController>(host, "mFragments"))
+        ReflectionHelpers.setField(home, "adaptivePanes", panes)
         ReflectionHelpers.setField(home, "displayMode", MessageHomeActivity.DisplayMode.SPLIT_VIEW)
         ReflectionHelpers.setField(home, "messageViewContainerFragment", pane)
-        ReflectionHelpers.setField(home, "messageViewPlaceHolder", PlaceholderFragment())
         ReflectionHelpers.setField(home, "messageListFragment", mock<app.smallthings.email.legacy.ui.messagelist.MessageListFragment>())
         assertTrue(listRoot.requestFocusFromTouch())
         assertSame(listRoot, host.window.decorView.findFocus())
@@ -1266,14 +1269,15 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         val mailbox = mock<app.smallthings.email.legacy.ui.messagelist.MessageListViewModel>()
         val published = androidx.lifecycle.MutableLiveData(publication)
         whenever(mailbox.getMessageListLiveData()).thenReturn(published)
-        host.setContentView(R.layout.message_list)
-        val slot = host.findViewById<android.widget.ViewAnimator>(R.id.container)
+        val panes = host.mountAdaptiveMailWindow()
         val pane = host.findViewById<View>(R.id.message_view_container)
+        val feed = host.findViewById<View>(R.id.message_list_container)
         val parent = MessageViewContainerFragment.newInstance(origin.messageReference, true)
         val pool = (host as PressedMessageHost).readerBodyPool
         val stage = host.findViewById<FrameLayout>(R.id.reader_pressed_document_stage)
         advance(80)
         check(stage.isAttachedToWindow && stage.visibility == View.INVISIBLE)
+        check(!panes.isSplit && feed.isShown && !pane.isShown)
         val generation = app.smallthings.email.compat.html.cleaner.ReaderHtmlCache.shared.currentGeneration()
         val originDocument = checkNotNull(runBlocking { factory.neighborDocument(origin.messageReference,origin.databaseId,generation) })
         val destination = checkNotNull(runBlocking { factory.neighborDocument(target.messageReference,target.databaseId,generation) })
@@ -1304,8 +1308,9 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
             .addToBackStack(backEntry).commit()
         manager.executePendingTransactions()
         parent.isActive = true
-        slot.displayedChild = 1
+        panes.showCompactReader = true
         advance(80)
+        check(!panes.isSplit && !feed.isShown && pane.isShown)
         val checked = ReflectionHelpers.getField<Set<NativeMessageBodyView>>(pool, "checkedOut")
         fun showOrigin(): NativeMessageBodyView {
             val page = parent.childFragmentManager.fragments.filterIsInstance<MessageViewFragment>().single { it.messageReference == origin.messageReference }
@@ -3638,7 +3643,11 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         val pendingTop = slot.top
 
         val readerHost = mock<MessageHomeActivity>()
-        whenever(readerHost.usesFullscreenReaderToolbar()).thenReturn(true)
+        var fullscreen = true
+        whenever(readerHost.usesFullscreenReaderToolbar()).thenAnswer { fullscreen }
+        val toolbar = NativeMailToolbar(header.context)
+        host.addContentView(toolbar, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 120))
+        whenever(readerHost.findViewById<NativeMailToolbar>(R.id.toolbar)).thenReturn(toolbar)
         whenever(readerHost.window).thenReturn(host.window)
         whenever(readerHost.getSystemService(Context.INPUT_METHOD_SERVICE))
             .thenReturn(host.getSystemService(Context.INPUT_METHOD_SERVICE))
@@ -3662,6 +3671,23 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         measure()
         assertEquals(View.GONE, cover.visibility)
         assertEquals("The authoritative body keeps the original origin", pendingTop, slot.top)
+
+        val renderer = currentBodyRenderer()
+        page.onPanePresentationChanged()
+        val sender = header.senderHeading()
+        assertTrue(sender.isAttachedToWindow)
+        fullscreen = false
+        page.onPanePresentationChanged()
+        assertFalse(sender.isAttachedToWindow)
+        assertTrue(header.findViewById<View>(R.id.participants_container).isClickable)
+        assertTrue(header.findViewById<View>(R.id.attachment_summary_text).isShown)
+        fullscreen = true
+        page.onPanePresentationChanged()
+        assertTrue(sender.isAttachedToWindow)
+        assertFalse(header.findViewById<View>(R.id.participants_container).isClickable)
+        assertFalse(header.findViewById<View>(R.id.attachment_summary_text).isShown)
+        assertSame(renderer, currentBodyRenderer())
+        verify(renderer).display(eq("<p>Body</p>"), anyOrNull(), any(), any(), any())
     }
 
 
@@ -4225,6 +4251,13 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         }
         presentIndex("Initial index")
         fullscreen = !initialFullscreen
+        page.onPanePresentationChanged()
+        val sender = header.findViewById<TextView>(R.id.from)
+        assertEquals(if (fullscreen) View.GONE else View.VISIBLE, sender.visibility)
+        assertEquals("Initial index", header.findViewById<TextView>(R.id.subject).text.toString())
+        assertFalse(participants.isEnabled)
+        assertFalse(participants.isClickable)
+        assertFalse(participants.isFocusable)
         presentIndex("Updated index")
 
         val listener = mock<MessageHeaderClickListener>()

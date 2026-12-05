@@ -2,6 +2,7 @@ package app.smallthings.email.legacy.ui.compose;
 
 
 import android.text.TextWatcher;
+import org.smallthingz.ui.MailComposerForm;
 import android.view.View;
 import android.view.View.OnClickListener;
 import android.view.inputmethod.EditorInfo;
@@ -82,39 +83,9 @@ public class QuotedMessageMvpView {
     }
 
     public void showOrHideQuotedText(QuotedTextMode mode, SimpleMessageFormat quotedTextFormat) {
-        switch (mode) {
-            case NONE: {
-                mQuotedTextShow.setVisibility(View.GONE);
-                mQuotedTextBar.setVisibility(View.GONE);
-                mQuotedText.setVisibility(View.GONE);
-                mQuotedHTML.setVisibility(View.GONE);
-                mQuotedTextEdit.setVisibility(View.GONE);
-                break;
-            }
-            case HIDE: {
-                mQuotedTextShow.setVisibility(View.VISIBLE);
-                mQuotedTextBar.setVisibility(View.GONE);
-                mQuotedText.setVisibility(View.GONE);
-                mQuotedHTML.setVisibility(View.GONE);
-                mQuotedTextEdit.setVisibility(View.GONE);
-                break;
-            }
-            case SHOW: {
-                mQuotedTextShow.setVisibility(View.GONE);
-                mQuotedTextBar.setVisibility(View.VISIBLE);
-
-                if (quotedTextFormat == SimpleMessageFormat.HTML) {
-                    mQuotedText.setVisibility(View.GONE);
-                    mQuotedHTML.setVisibility(View.VISIBLE);
-                    mQuotedTextEdit.setVisibility(View.VISIBLE);
-                } else {
-                    mQuotedText.setVisibility(View.VISIBLE);
-                    mQuotedHTML.setVisibility(View.GONE);
-                    mQuotedTextEdit.setVisibility(View.GONE);
-                }
-                break;
-            }
-        }
+        MailComposerForm.bindQuote(MailComposerForm.QuoteMode.valueOf(mode.name()),
+                quotedTextFormat == SimpleMessageFormat.HTML,
+                mQuotedTextShow, mQuotedTextBar, mQuotedText, mQuotedHTML, mQuotedTextEdit);
     }
 
     public void setFontSizes(FontSizes mFontSizes, int fontSize) {

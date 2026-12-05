@@ -74,7 +74,13 @@ th, center { text-align: center }
 // Only immutable built-in rules are shared. Author styles belong to each message.
 static USER_AGENT_SHEET: OnceLock<DocumentStyleSheet> = OnceLock::new();
 
-fn sheet(css: &str, url: &UrlExtraData, origin: Origin, lock: &SharedRwLock) -> DocumentStyleSheet {
+fn sheet(
+    css: &str,
+    url: &UrlExtraData,
+    origin: Origin,
+    lock: &SharedRwLock,
+    quirks: QuirksMode,
+) -> DocumentStyleSheet {
     DocumentStyleSheet(Arc::new(Stylesheet::from_str(
         css,
         url.clone(),
@@ -83,7 +89,7 @@ fn sheet(css: &str, url: &UrlExtraData, origin: Origin, lock: &SharedRwLock) -> 
         lock.clone(),
         None,
         None,
-        QuirksMode::NoQuirks,
+        quirks,
         AllowImportRules::No,
     )))
 }
@@ -114,11 +120,29 @@ pub(crate) fn resolve(
         url::Url::parse("about:blank").expect("constant URL"),
     ));
     let lock = &tree.lock;
-    let quirks = QuirksMode::NoQuirks;
+    let quirks = tree.quirks;
 
     // The generated CSS already includes every legacy alignment and tag decision.
     // Keep one table declaration block on this document's lock while parsing nested tables.
     const MAX_HINT_BYTES: usize = 1024;
+    // Chromium supplies one pixel on table cells by default. Apply the HTML
+    // cellpadding hint at its proper low cascade priority only to this path.
+    let span_cell_padding = tree.has_rowspans.then(|| {
+        tree.elements
+            .iter()
+            .find(|el| el.name == markup5ever::local_name!("table"))
+            .and_then(|el| {
+                tree.attrs
+                    .get(el.attrs.start as usize..el.attrs.end as usize)
+            })
+            .and_then(|attrs| {
+                attrs
+                    .iter()
+                    .find(|a| a.name == markup5ever::local_name!("cellpadding"))
+            })
+            .and_then(|a| a.value.parse::<u8>().ok())
+            .unwrap_or(1)
+    });
     let mut table_hint = None;
     let mut legacy = String::new();
     let mut in_flow_tables = true;
@@ -131,6 +155,10 @@ pub(crate) fn resolve(
             legacy = String::new();
         } else {
             legacy.clear();
+        }
+        if let Some(padding) = span_cell_padding
+            && matches!(&*el.name, "td" | "th") {
+            let _ = write!(legacy, "padding:{padding}px;");
         }
         legacy_css(&mut legacy, el, attrs, || tree.has_only_image_elements(entry));
         let el = &mut tree.elements[index];
@@ -215,6 +243,7 @@ pub(crate) fn resolve(
             &url,
             Origin::UserAgent,
             &SharedRwLock::read_only(),
+            QuirksMode::NoQuirks,
         )
     });
     stylist.append_stylesheet(ua.clone(), &read);
@@ -239,7 +268,7 @@ pub(crate) fn resolve(
                 .filter_map(|child| child.text())
                 .collect();
             if in_flow_tables && may_position_boxes(&css) { in_flow_tables = false; }
-            stylist.append_stylesheet(sheet(&css, &url, Origin::Author, lock), &read);
+            stylist.append_stylesheet(sheet(&css, &url, Origin::Author, lock, quirks), &read);
         }
     }
 

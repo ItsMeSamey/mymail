@@ -84,6 +84,7 @@ public class EmailHtmlView extends FrameLayout {
     /** Resolved HTML for a particular CSS viewport. Safe to prepare on a worker thread. */
     public static final class Document {
         final Element body;
+        final ViewTree.Spans spans;
         private final Object identity = new Object();
         final float fixedWidthCss;
         final int widthPx;
@@ -111,6 +112,7 @@ public class EmailHtmlView extends FrameLayout {
         Document(ViewTree tree, int widthPx, String paragraphFlow) {
             this.paragraphFlow = paragraphFlow;
             this.body = tree.body;
+            this.spans = tree.spans;
             this.interactiveTableParts = tree.interactiveTableParts;
             this.fixedWidthCss = tree.fixedWidths[0];
             this.images = tree.images;
@@ -180,8 +182,15 @@ public class EmailHtmlView extends FrameLayout {
     }
 
     public static Document prepare(Context context, String html, int widthPx, int heightPx, boolean dark) {
+        return prepare(context, html, widthPx, heightPx, dark, false);
+    }
+
+    static Document prepare(Context context, String html, int widthPx, int heightPx, boolean dark, boolean allowSpans) {
         DisplayMetrics metrics = context.getResources().getDisplayMetrics();
         ResolvedTree resolved = renderTree(html, widthPx, heightPx, metrics.density, dark);
+        if (!allowSpans && resolved.tree.length != 0 && resolved.tree[0] == 3) {
+            throw UnsupportedDocumentException.tableRowSpan();
+        }
         return decodeTree(resolved.tree, ReaderTextContrast.readerCanvas(html), widthPx, resolved.paragraphFlow);
     }
 
@@ -424,6 +433,7 @@ public class EmailHtmlView extends FrameLayout {
 
     final void displayDocument(Document doc, MailImageBatch.Picture[] images,
             TablePlan plan, TableViewport.Listener listener) {
+        if (doc.spans != null && listener == null) throw UnsupportedDocumentException.tableRowSpan();
         contentTarget = null;
         activeLayout = null;
         if (doc.body == null) {
@@ -460,6 +470,20 @@ public class EmailHtmlView extends FrameLayout {
         int width = getWidth() > 0 ? getWidth() : metrics.widthPixels;
         setDocument(prepare(getContext(), html, width, metrics.heightPixels), images);
     }
+
+    // A persisted V3 record can be the first document opened in this process.
+    static float[] layoutIntrinsicTable(ViewTree.Spans spans, float[] sizes, float gapX, float gapY,
+            float available, boolean rtl) {
+        try {
+            Library.ensureLoaded();
+            return nativeIntrinsicTable(spans.rows, spans.columns, spans.places, sizes, gapX, gapY, available, rtl);
+        } catch (UnsatisfiedLinkError | NoClassDefFoundError unavailable) {
+            return null;
+        }
+    }
+
+    private static native float[] nativeIntrinsicTable(int rows, int columns, byte[] places, float[] sizes,
+            float gapX, float gapY, float available, boolean rtl);
 
     private static native ResolvedTree nativeRenderHtml(byte[] html, float width, float height,
             float density, boolean dark);
@@ -894,11 +918,13 @@ public class EmailHtmlView extends FrameLayout {
         private final int widthPx;
         private final Object documentId;
         private final String[] sources;
+        private final ViewTree.Spans spans;
         private final List<ImageSlot> pendingSlots = new ArrayList<>();
 
         AndroidLayout(Document doc) {
             this.documentId = doc.identity;
             this.sources = doc.images;
+            this.spans = doc.spans;
             float screenDensity = getResources().getDisplayMetrics().density;
             int intrinsic = Math.max(doc.widthPx, Math.min(65535, Math.round(doc.fixedWidthCss * screenDensity)));
             this.widthPx = autoFitWidth ? doc.widthPx : intrinsic;
@@ -912,6 +938,17 @@ public class EmailHtmlView extends FrameLayout {
             int kind = node.kind;
             int tag = node.tag;
             LinearLayout box;
+            if (kind == ViewTree.SPAN_TABLE) {
+                SpanTable table = new SpanTable(getContext(), spans, density, (style.format & 8) != 0, windowListener);
+                for (Element cell : spans.cells) {
+                    LinearLayout content = (LinearLayout)block(cell, null, "");
+                    content.setLayoutDirection((cell.style.format & 8) != 0 ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR);
+                    content.setGravity(Gravity.CENTER_VERTICAL);
+                    table.addCell(content);
+                }
+                decorate(table, style);
+                return table;
+            }
             if (kind == ViewTree.TABLE) {
                 final TablePlan plan = windowedTable;
                 boolean windowed = plan != null && plan.table == node;
@@ -1069,6 +1106,9 @@ public class EmailHtmlView extends FrameLayout {
                     flush(box, text, style, node, horizontal);
                     Element element = (Element) child;
                     LinearLayout.LayoutParams childParams = params(element, horizontal);
+                    if (element.kind == ViewTree.SPAN_TABLE) {
+                        childParams.gravity = (style.format & 8) != 0 ? Gravity.RIGHT : Gravity.LEFT;
+                    }
                     if (collapseParagraphs) {
                         if (firstParagraph) {
                             if (paragraphFlow.equals("quirks")) childParams.topMargin = 0;
@@ -1217,7 +1257,8 @@ public class EmailHtmlView extends FrameLayout {
 
         private LinearLayout.LayoutParams params(Element element, boolean horizontal) {
             Style style = element.style;
-            int width = dimension(style.width, horizontal ? LayoutParams.WRAP_CONTENT : LayoutParams.MATCH_PARENT);
+            int width = dimension(style.width, horizontal || element.kind == ViewTree.SPAN_TABLE
+                    ? LayoutParams.WRAP_CONTENT : LayoutParams.MATCH_PARENT);
             int height = dimension(style.height, LayoutParams.WRAP_CONTENT);
             LinearLayout.LayoutParams params = !horizontal && element.horizontalBoxAlign() != 0
                     ? new PositionedBlockParams(width, height, element.horizontalBoxAlign()) : new LinearLayout.LayoutParams(width, height);

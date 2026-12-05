@@ -30,6 +30,7 @@ private val OPTIONAL_SETTINGS = setOf(
     "messageActionsCutoff",
     "messageViewPostMarkAsUnreadAction",
     "readerReplyForwardMode",
+    "splitViewMode",
     "threadedView",
     "useBackgroundAsUnreadIndicator",
 )

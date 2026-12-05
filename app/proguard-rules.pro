@@ -118,9 +118,12 @@
 -keep,allowoptimization class org.smallthingz.ui.MailServerFormPresentation { native <methods>; }
 -keep,allowoptimization class org.smallthingz.ui.NativeSurfaceMaterial { native <methods>; }
 -keep,allowoptimization class org.smallthingz.ui.NativeComposer { native <methods>; }
+-keep,allowoptimization class org.smallthingz.ui.MailComposerForm { native <methods>; }
 -keep,allowoptimization class org.smallthingz.ui.NativeMailNotification { native <methods>; }
 -keep,allowoptimization class org.smallthingz.ui.NativeReaderHeader { native <methods>; int measureLabel(boolean,int); }
 -keep,allowoptimization class org.smallthingz.ui.NativeUi { native <methods>; }
+-keep,allowoptimization class org.smallthingz.ui.MailMessageDetails { native <methods>; }
+-keep,allowoptimization class org.smallthingz.ui.MailAdaptivePanes { native <methods>; }
 -keep,allowoptimization class org.smallthingz.ui.SettingsHome { native <methods>; }
 -keep,allowoptimization class org.smallthingz.ui.FolderAssignments { native <methods>; }
 -keep,allowoptimization class org.smallthingz.ui.NativeAccountMenu { native <methods>; }
@@ -157,6 +160,7 @@
 -keep,allowoptimization class app.smallthings.email.legacy.ui.messagelist.InboxSelection { native <methods>; }
 -keep,allowoptimization class app.smallthings.email.legacy.ui.messagelist.InboxRowIndex { native <methods>; }
 -keep,allowoptimization class app.smallthings.email.legacy.mail.filter.Base64 { native <methods>; }
+-keep,includedescriptorclasses,allowoptimization class app.smallthings.email.legacy.mail.internet.DecoderUtil { native <methods>; private static java.lang.String fixCharset(java.lang.String,app.smallthings.email.legacy.mail.Message); private static java.lang.String platformText(java.lang.String,byte[]); private static byte[] unusualQuotedWord(java.lang.String); }
 -keep,allowoptimization class app.smallthings.email.legacy.mail.internet.MimeHeaderEncoder { native <methods>; }
 -keep,allowoptimization class app.smallthings.email.legacy.mail.internet.MimeParameterEncoder { native <methods>; }
 -keep,allowoptimization class app.smallthings.email.legacy.view.AuthoredTextContrast { native <methods>; }

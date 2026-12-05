@@ -64,15 +64,6 @@
         android:title="@string/global_settings_threaded_view_label"
         />
 
-    <app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
-        android:dialogTitle="@string/global_settings_splitview_mode_label"
-        android:entries="@array/splitview_mode_entries"
-        android:entryValues="@array/splitview_mode_values"
-        android:key="splitview_mode"
-        app:useSimpleSummaryProvider="true"
-        android:title="@string/global_settings_splitview_mode_label"
-        />
-
     <PreferenceScreen
         android:layout="@layout/preference_reverb"
         android:key="font_size"

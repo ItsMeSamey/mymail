@@ -18,6 +18,7 @@ mod inbox_selection;
 pub mod mailbox;
 mod mailbox_ffi;
 mod mime_catalog;
+mod mime_decode;
 mod mime_encode;
 mod mime_params;
 mod mime_transfer;

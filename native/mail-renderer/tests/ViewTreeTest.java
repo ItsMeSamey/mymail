@@ -41,6 +41,21 @@ public final class ViewTreeTest {
         ViewTree tree = ViewTree.read(bytes);
         Element body = tree.body;
         switch (args[0]) {
+            case "span-itinerary": {
+                ViewTree.Spans plan = tree.spans;
+                check(tree.version == 3 && plan != null && plan.rows == 2 && plan.columns == 2, "span dimensions");
+                check(plan.gapX == 2 && plan.gapY == 2, "CSS spacing");
+                check(java.util.Arrays.equals(plan.places, new byte[]{0,0,2, 0,1,1, 1,1,1}), "source order");
+                String[] labels = {"Tuesday", "Morning", "Afternoon"};
+                for (int i = 0; i < labels.length; i++) {
+                    check(plan.cells[i].children.length == 1 && labels[i].equals(plan.cells[i].children[0]),
+                            "one real cell per occurrence");
+                }
+                byte[] wrongVersion = bytes.clone();
+                wrongVersion[0] = 2;
+                reject(wrongVersion);
+                break;
+            }
             case "nested-table-hints-360":
             case "nested-table-hints-600": {
                 java.util.Map<String, Integer> cells = new java.util.TreeMap<>();

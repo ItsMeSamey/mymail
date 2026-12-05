@@ -25,7 +25,6 @@ import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewTreeObserver
-import android.widget.ViewAnimator
 import android.widget.ProgressBar
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -45,8 +44,6 @@ import app.smallthings.email.legacy.ui.base.extensions.withRouteMotion
 import app.smallthings.email.compat.core.android.common.compat.BundleCompat
 import app.smallthings.email.compat.core.android.common.contact.CachingRepository
 import app.smallthings.email.compat.core.android.common.contact.ContactRepository
-import app.smallthings.email.compat.core.ui.nativeui.common.window.FoldableState
-import app.smallthings.email.compat.core.ui.nativeui.common.window.FoldableStateObserver
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherActivity
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherTarget
@@ -77,7 +74,6 @@ import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.core.preference.GeneralSettingsManager
-import app.smallthings.email.core.preference.SplitViewMode
 import app.smallthings.email.core.preference.interaction.PostMarkAsUnreadNavigation
 import app.smallthings.email.core.preference.interaction.PostRemoveNavigation
 import app.smallthings.email.feature.account.AccountIdFactory
@@ -97,7 +93,6 @@ import app.smallthings.email.legacy.logging.Log
 import org.koin.android.ext.android.inject
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
-import org.koin.core.parameter.parametersOf
 import androidx.core.net.toUri
 import java.lang.ref.WeakReference
 import app.smallthings.email.feature.account.UnifiedAccountId
@@ -141,15 +136,16 @@ open class MessageHomeActivity :
     private val logger: Logger by inject()
     private val getDefaultAccountId: GetDefaultAccountId by inject()
 
-    private val foldableStateObserver: FoldableStateObserver by inject { parametersOf(this) }
+    private lateinit var adaptivePanes: AdaptiveMailPanes
+    private var split = false
 
     private lateinit var actionBar: ActionBar
 
     private var navigationDrawer: DropDownDrawer? = null
     private var progressBar: ProgressBar? = null
-    private var messageViewPlaceHolder: PlaceholderFragment? = null
     private var messageListFragment: LegacyMessageListFragment? = null
     private var messageViewContainerFragment: MessageViewContainerFragment? = null
+    private var placeholderEnqueued = false
     private var account: LegacyAccount? = null
     private var search: LocalMessageSearch? = null
     private var singleFolderMode = false
@@ -170,7 +166,6 @@ open class MessageHomeActivity :
      */
     private var messageViewOnly = false
     private var messageListWasDisplayed = false
-    private var viewSwitcher: ViewAnimator? = null
     private val routeMotion = NativeRouteMotion()
     private enum class ReaderWarmup { PENDING, DONE, TRIMMED }
     private enum class SwipeSpareReadiness { RETIRE, WAIT_FOR_DRAW, READY }
@@ -251,11 +246,15 @@ open class MessageHomeActivity :
         super.onCreate(savedInstanceState)
         deleteUndo.failures.observe(this) { if (it > 0) deleteNotice.showFailures() }
 
-        if (useSplitView()) {
-            setLayout(R.layout.split_message_list)
-        } else {
-            setLayout(R.layout.message_list)
-            viewSwitcher = findViewById(R.id.container)
+        setLayout(R.layout.split_message_list)
+        adaptivePanes = findViewById(R.id.container)
+        adaptivePanes.folderRailEnabled = isDrawerEnabled && !isAdditionalMessageListDisplayed
+        adaptivePanes.restoreWidths(savedInstanceState?.getFloatArray(STATE_PANE_WIDTHS))
+        // The configuration predicts the first layout; measured window size decides subsequent presentations.
+        split = AdaptiveMailPanes.usesSplit(this)
+        adaptivePanes.onSplitChanged = { measuredSplit ->
+            split = measuredSplit
+            applyMeasuredPaneMode()
         }
 
         bindNativeHomeHostPalette()
@@ -276,7 +275,6 @@ open class MessageHomeActivity :
         supportFragmentManager.addOnBackStackChangedListener(this)
         initializeFragments()
         displayViews()
-        initializeFoldableObserver()
 
         val backPressedCallback = object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -285,52 +283,6 @@ open class MessageHomeActivity :
         }
         onBackPressedDispatcher.addCallback(this, backPressedCallback)
     }
-
-    private fun initializeFoldableObserver() {
-        // Register lifecycle observer
-        lifecycle.addObserver(foldableStateObserver)
-
-        // Observe foldable state changes only when using WHEN_UNFOLDED mode
-        lifecycleScope.launch {
-            foldableStateObserver.foldableState
-                .collect { foldableState ->
-                    if (generalSettingsManager.getConfig().display.coreSettings.splitViewMode ==
-                        SplitViewMode.WHEN_UNFOLDED
-                    ) {
-                        handleFoldableStateChange(foldableState)
-                    }
-                }
-        }
-    }
-
-    private fun handleFoldableStateChange(foldableState: FoldableState) {
-        logger.debug(TAG) { "Handling foldable state change: $foldableState" }
-
-        val shouldUseSplitView = foldableState == FoldableState.UNFOLDED
-        val isCurrentlySplitView = displayMode == DisplayMode.SPLIT_VIEW
-
-        if (shouldUseSplitView && !isCurrentlySplitView) {
-            // Switch to split view
-            logger.debug(TAG) { "Switching to split view due to unfold" }
-            recreateWithSplitView()
-        } else if (!shouldUseSplitView && isCurrentlySplitView) {
-            // Switch to single pane view
-            logger.debug(TAG) { "Switching to single pane view due to fold" }
-            recreateWithSinglePane()
-        }
-    }
-
-    private fun recreateWithSplitView() {
-        // Recreate activity to properly initialize split view layout
-        recreate()
-    }
-
-    private fun recreateWithSinglePane() {
-        // Recreate activity to properly initialize single pane layout
-        recreate()
-    }
-
-
 
     @Suppress("ReturnCount")
     public override fun onNewIntent(intent: Intent) {
@@ -418,11 +370,6 @@ open class MessageHomeActivity :
      * the availability of a [app.smallthings.email.legacy.ui.messageview.MessageViewFragment] instance.
      */
     private fun initializeDisplayMode(savedInstanceState: Bundle?) {
-        if (useSplitView()) {
-            displayMode = DisplayMode.SPLIT_VIEW
-            return
-        }
-
         val savedDisplayMode = savedInstanceState?.let {
             BundleCompat.getSerializable(it, STATE_DISPLAY_MODE, DisplayMode::class.java)
         }
@@ -432,51 +379,59 @@ open class MessageHomeActivity :
             isRestoring = savedInstanceState != null,
             hasMessageView = messageViewContainerFragment != null,
             hasMessageReference = messageReference != null,
+            split = split,
         )
-    }
-
-    private fun useSplitView(): Boolean {
-        val splitViewMode = generalSettingsManager.getConfig().display.coreSettings.splitViewMode
-        val orientation = resources.configuration.orientation
-        return when (splitViewMode) {
-            SplitViewMode.ALWAYS -> true
-            SplitViewMode.NEVER -> false
-            SplitViewMode.WHEN_IN_LANDSCAPE -> orientation == Configuration.ORIENTATION_LANDSCAPE
-            SplitViewMode.WHEN_UNFOLDED -> foldableStateObserver.currentState == FoldableState.UNFOLDED
-        }
     }
 
     private fun initializeLayout() {
         progressBar = findViewById(R.id.message_list_progress)
-        messageViewPlaceHolder = PlaceholderFragment()
     }
 
-    private fun displayViews() {
+    private fun applyMeasuredPaneMode() {
+        if (split == (displayMode == DisplayMode.SPLIT_VIEW) || messageListFragment == null ||
+            isFinishing || isDestroyed || supportFragmentManager.isStateSaved ||
+            !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        ) return
+        routeMotion.finish()
+        displayMode = resolveDisplayMode(
+            savedMode = null,
+            isRestoring = true,
+            hasMessageView = messageViewContainerFragment != null,
+            hasMessageReference = false,
+            split = split,
+        )
+        displayViews(presentationOnly = true)
+        messageViewContainerFragment?.onPanePresentationChanged()
+    }
+
+    private fun displayViews(presentationOnly: Boolean = false) {
         when (displayMode) {
             DisplayMode.MESSAGE_LIST -> {
-                showMessageList()
+                showMessageList(presentationOnly)
             }
 
             DisplayMode.MESSAGE_VIEW -> {
-                showMessageView()
+                showMessageView(presentationOnly)
             }
 
             DisplayMode.SPLIT_VIEW -> {
                 val messageListFragment = checkNotNull(this.messageListFragment)
 
                 messageListWasDisplayed = true
-                messageListFragment.setFullyActive()
-
-                messageViewContainerFragment.let { messageViewContainerFragment ->
-                    if (messageViewContainerFragment == null) {
-                        showMessageViewPlaceHolder()
-                    } else {
-                        messageViewContainerFragment.isActive = true
-                    }
+                val reader = messageViewContainerFragment
+                if (!presentationOnly || !messageListFragment.isActive) {
+                    messageListFragment.setFullyActive(restoreKeyboardFocus = !presentationOnly || reader == null)
+                }
+                adaptivePanes.showCompactReader = reader != null
+                if (reader == null) {
+                    showMessageViewPlaceHolder()
+                } else if (!reader.isActive) {
+                    reader.isActive = true
                 }
 
                 setDrawerLockState()
-                onMessageListDisplayed()
+                showDefaultTitleView()
+                if (presentationOnly) observeReaderWarmup() else onMessageListDisplayed()
             }
         }
     }
@@ -488,6 +443,7 @@ open class MessageHomeActivity :
             )
         ) {
             finish()
+            return false
         }
 
         val launchData = decodeExtrasToLaunchData(intent)
@@ -499,6 +455,7 @@ open class MessageHomeActivity :
             ?: search.firstAccount()
 
         if (account == null) {
+            if (isDrawerEnabled && accountManager.findAll().isEmpty()) launchAddAccountScreen()
             finish()
             return false
         }
@@ -654,11 +611,9 @@ open class MessageHomeActivity :
         return LaunchData(createSearchAccount().relatedSearch)
     }
 
-    private fun createDefaultLocalSearch(accountId: AccountId? = null): LocalMessageSearch {
-        val account = accountId?.let { accountManager.findById(it) } ?: run {
-            val defaultAccountId = getDefaultAccountId() ?: error("No default account available")
-            accountManager.findById(defaultAccountId) ?: error("Default account not found")
-        }
+    private fun createDefaultLocalSearch(): LocalMessageSearch {
+        val account = getDefaultAccountId()?.let { accountManager.findById(it) }
+            ?: return createSearchAccount().relatedSearch
         return LocalMessageSearch().apply {
             addAccountId(account.id)
             addAllowedFolder(defaultFolderProvider.getDefaultFolder(account.id))
@@ -667,12 +622,13 @@ open class MessageHomeActivity :
 
     private fun bindNativeHomeHostPalette() {
         val colors = nativeSemanticPalette()
-        findViewById<View>(R.id.message_list_divider)?.setBackgroundColor(colors.outlineVariant)
+        adaptivePanes.refreshDividerColors()
         findViewById<ProgressBar>(R.id.message_list_progress)?.bindMessageListProgress(colors)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        adaptivePanes.requestLayout()
         bindNativeHomeHostPalette()
     }
 
@@ -695,6 +651,7 @@ open class MessageHomeActivity :
 
     override fun onPostResume() {
         super.onPostResume()
+        applyMeasuredPaneMode()
         warmupResumed = true
         if (readerWarmup == ReaderWarmup.TRIMMED) readerWarmup = ReaderWarmup.PENDING
         if (readerWarmup == ReaderWarmup.PENDING) ReaderOpenQaTrace.markContext("provider-home-resumed")
@@ -955,6 +912,8 @@ open class MessageHomeActivity :
     }
 
     override fun onDestroy() {
+        adaptivePanes.onSplitChanged = null
+        adaptivePanes.release()
         navigationDrawer?.close()
         stopObservingReaderWarmup()
         super.onDestroy()
@@ -964,6 +923,7 @@ open class MessageHomeActivity :
     public override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
 
+        outState.putFloatArray(STATE_PANE_WIDTHS, adaptivePanes.savedWidths())
         outState.putSerializable(STATE_DISPLAY_MODE, displayMode)
         outState.putBoolean(STATE_MESSAGE_VIEW_ONLY, messageViewOnly)
         outState.putBoolean(STATE_MESSAGE_LIST_WAS_DISPLAYED, messageListWasDisplayed)
@@ -1108,6 +1068,15 @@ open class MessageHomeActivity :
             }
         } else if (!isSearchViewCollapsed()) {
             collapseSearchView()
+        } else if (displayMode == DisplayMode.SPLIT_VIEW && messageViewContainerFragment != null) {
+            if (messageViewOnly) {
+                finish()
+            } else {
+                val restoreFocus = messageViewContainerFragment?.view?.hasFocus() == true && !adaptivePanes.isInTouchMode
+                if (restoreFocus) messageListFragment?.rememberReaderRowFocus()
+                showMessageViewPlaceHolder()
+                if (restoreFocus) messageListFragment?.onFullyActive()
+            }
         } else if (isDrawerEnabled && currentAccount != null && supportFragmentManager.backStackEntryCount == 0) {
             if (currentSearch?.unifiedFolderRole != FolderRole.INBOX) {
                 openUnifiedFolder(FolderRole.INBOX)
@@ -1352,7 +1321,10 @@ open class MessageHomeActivity :
 
         val draftsFolderId = account.draftsFolderId
         if (draftsFolderId != null && folderId == draftsFolderId) {
-            displayMode = DisplayMode.MESSAGE_LIST
+            // Drafts open Compose instead of installing a reader. Preserve a split or an existing reader.
+            if (displayMode == DisplayMode.MESSAGE_VIEW && messageViewContainerFragment == null) {
+                displayMode = DisplayMode.MESSAGE_LIST
+            }
             MessageActions.actionEditDraft(this, messageReference)
         } else {
             val fragment = MessageViewContainerFragment.newInstance(
@@ -1369,6 +1341,9 @@ open class MessageHomeActivity :
             }
             // Supply the current mailbox before the pager installs its initial adapter.
             messageListFragment?.let { fragment.setViewModel(it.legacyViewModel) }
+            // Unlike commit(), commitNow does not drain earlier transactions. A rapid open immediately
+            // after split Back must win over the empty-reader transaction, even within the same event.
+            if (placeholderEnqueued) supportFragmentManager.executePendingTransactions()
             supportFragmentManager.commitNow {
                 replace(R.id.message_view_container, fragment, FRAGMENT_TAG_MESSAGE_VIEW_CONTAINER)
             }
@@ -1376,6 +1351,7 @@ open class MessageHomeActivity :
             messageViewContainerFragment = fragment
 
             if (displayMode == DisplayMode.SPLIT_VIEW) {
+                adaptivePanes.showCompactReader = true
                 fragment.isActive = true
                 if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                     val reader = findViewById<View>(R.id.message_view_container)
@@ -1488,7 +1464,7 @@ open class MessageHomeActivity :
     }
 
     override fun showThread(accountId: AccountId, threadRootId: Long) {
-        showMessageViewPlaceHolder()
+        if (displayMode == DisplayMode.SPLIT_VIEW) showMessageViewPlaceHolder()
 
         val tmpSearch = LocalMessageSearch().apply {
             id = search?.id ?: accountId
@@ -1508,14 +1484,17 @@ open class MessageHomeActivity :
     }
 
     private fun showMessageViewPlaceHolder() {
+        adaptivePanes.showCompactReader = false
         removeMessageViewContainerFragment()
 
         // Add placeholder fragment if necessary
         val fragmentManager = supportFragmentManager
-        if (fragmentManager.findFragmentByTag(FRAGMENT_TAG_PLACEHOLDER) == null) {
-            val fragmentTransaction = fragmentManager.beginTransaction()
-            fragmentTransaction.replace(R.id.message_view_container, messageViewPlaceHolder!!, FRAGMENT_TAG_PLACEHOLDER)
-            fragmentTransaction.commit()
+        if (!placeholderEnqueued && fragmentManager.findFragmentByTag(FRAGMENT_TAG_PLACEHOLDER) == null) {
+            placeholderEnqueued = true
+            fragmentManager.commit {
+                replace(R.id.message_view_container, PlaceholderFragment(), FRAGMENT_TAG_PLACEHOLDER)
+                runOnCommit { placeholderEnqueued = false }
+            }
         }
 
         messageListFragment!!.setActiveMessage(null)
@@ -1632,24 +1611,26 @@ open class MessageHomeActivity :
         return messageViewContainerFragment.showPreviousMessage()
     }
 
-    private fun showMessageList() {
+    private fun showMessageList(presentationOnly: Boolean = false) {
         messageViewOnly = false
         messageListWasDisplayed = true
         displayMode = DisplayMode.MESSAGE_LIST
 
         messageViewContainerFragment?.isActive = false
-        messageListFragment!!.isActive = true
-        messageListFragment!!.setActiveMessage(null)
+        val list = checkNotNull(messageListFragment)
+        val activate = !presentationOnly || !list.isActive
+        if (activate) list.isActive = true
+        list.setActiveMessage(null)
 
-        switchPane(0)
+        switchPane(reader = false, animate = !presentationOnly)
         removeMessageViewContainerFragment()
-        messageListFragment?.onFullyActive()
+        if (activate) list.onFullyActive()
 
         setDrawerLockState()
 
         showDefaultTitleView()
 
-        onMessageListDisplayed()
+        if (presentationOnly) observeReaderWarmup() else onMessageListDisplayed()
     }
 
     private fun setDrawerLockState() {
@@ -1662,18 +1643,19 @@ open class MessageHomeActivity :
         }
     }
 
-    private fun showMessageView() {
+    private fun showMessageView(presentationOnly: Boolean = false) {
         val messageViewContainerFragment = checkNotNull(this.messageViewContainerFragment)
 
         displayMode = DisplayMode.MESSAGE_VIEW
         stopObservingReaderWarmup()
-        messageListFragment?.isActive = false
-        messageViewContainerFragment.isActive = true
+        messageListFragment?.let { if (it.isActive) it.isActive = false }
+        if (!messageViewContainerFragment.isActive) messageViewContainerFragment.isActive = true
 
-        switchPane(1)
+        switchPane(reader = true, animate = !presentationOnly)
 
         if (isDrawerEnabled) {
-            lockDrawer()
+            // Compact reader locks the toolbar, not the folder destination of a future wide window.
+            lockDrawer(folderRailEligible = !isAdditionalMessageListDisplayed)
         }
 
         showMessageTitleView()
@@ -1691,16 +1673,16 @@ open class MessageHomeActivity :
         setActionBarTitle("")
     }
 
-    private fun switchPane(index: Int) {
-        val switcher = requireNotNull(viewSwitcher)
-        if (switcher.displayedChild == index) return
+    private fun switchPane(reader: Boolean, animate: Boolean) {
+        if (adaptivePanes.showCompactReader == reader) return
         routeMotion.finish()
-        switcher.displayedChild = index
-        if (messageListWasDisplayed && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-            if (index == 1) {
-                routeMotion.enterReader(switcher.currentView, switcher.layoutDirection)
+        adaptivePanes.showCompactReader = reader
+        if (animate && messageListWasDisplayed && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            val target = findViewById<View>(if (reader) R.id.message_view_container else R.id.message_list_container)
+            if (reader) {
+                routeMotion.enterReader(target, target.layoutDirection)
             } else {
-                routeMotion.enter(switcher.currentView, forward = false, layoutDirection = switcher.layoutDirection)
+                routeMotion.enter(target, forward = false, layoutDirection = target.layoutDirection)
             }
         }
     }
@@ -1730,13 +1712,25 @@ open class MessageHomeActivity :
     private val isAdditionalMessageListDisplayed: Boolean
         get() = supportFragmentManager.backStackEntryCount > 0
 
-    private fun lockDrawer() {
+    private fun bindFolderRail(eligible: Boolean) {
+        adaptivePanes.folderRailEnabled = eligible
+        val drawer = navigationDrawer ?: return
+        if (eligible && displayMode == DisplayMode.SPLIT_VIEW) {
+            drawer.attachFolderRail(findViewById(R.id.adaptive_folder_rail))
+        } else {
+            drawer.detachFolderRail()
+        }
+    }
+
+    private fun lockDrawer(folderRailEligible: Boolean = false) {
+        bindFolderRail(folderRailEligible)
         navigationDrawer!!.lock()
         actionBar.setHomeAsUpIndicator(Icons.Outlined.ArrowBack)
         actionBar.setHomeActionContentDescription(androidx.appcompat.R.string.abc_action_bar_up_description)
     }
 
     private fun unlockDrawer() {
+        bindFolderRail(true)
         navigationDrawer!!.unlock()
         actionBar.setHomeAsUpIndicator(Icons.Outlined.AccountCircle)
         actionBar.setHomeActionContentDescription(R.string.mcp_select_account)
@@ -1770,9 +1764,9 @@ open class MessageHomeActivity :
         }
     }
 
-    private fun LegacyMessageListFragment.setFullyActive() {
-        isActive = true
-        onFullyActive()
+    private fun LegacyMessageListFragment.setFullyActive(restoreKeyboardFocus: Boolean = true) {
+        if (!isActive) isActive = true
+        onFullyActive(restoreKeyboardFocus)
     }
 
     private fun configureDrawer() {
@@ -1812,7 +1806,7 @@ open class MessageHomeActivity :
 
     companion object : KoinComponent {
         /**
-         * Resolve the non-split display mode.
+         * Resolve presentation without reopening old launch intents on resize or restoration.
          *
          * The intent's message reference is only opened on first launch (see [initializeFragments]), so when
          * restoring, [DisplayMode.MESSAGE_VIEW] is only valid if a message view fragment was actually restored.
@@ -1823,7 +1817,9 @@ open class MessageHomeActivity :
             isRestoring: Boolean,
             hasMessageView: Boolean,
             hasMessageReference: Boolean,
+            split: Boolean = false,
         ): DisplayMode = when {
+            split -> DisplayMode.SPLIT_VIEW
             savedMode == DisplayMode.MESSAGE_LIST -> DisplayMode.MESSAGE_LIST
             hasMessageView -> DisplayMode.MESSAGE_VIEW
             !isRestoring && hasMessageReference -> DisplayMode.MESSAGE_VIEW
@@ -1844,6 +1840,7 @@ open class MessageHomeActivity :
         const val EXTRA_SEARCH_ACCOUNT = "app.smallthings.email.legacy.search_account"
         private const val EXTRA_SEARCH_FOLDER = "app.smallthings.email.legacy.search_folder"
 
+        private const val STATE_PANE_WIDTHS = "adaptivePaneWidths"
         private const val STATE_DISPLAY_MODE = "displayMode"
         private const val STATE_MESSAGE_VIEW_ONLY = "messageViewOnly"
         private const val STATE_MESSAGE_LIST_WAS_DISPLAYED = "messageListWasDisplayed"

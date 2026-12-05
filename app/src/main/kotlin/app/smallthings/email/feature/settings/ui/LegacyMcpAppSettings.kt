@@ -174,7 +174,6 @@ private val generalSettings = StorageLimitKey.entries.associate { key ->
     "confirm_actions" to Setting.MultiChoice(R.array.confirm_action_values),
     "message_list_date_time_format" to Setting.Choice.Resource(UiR.array.message_list_date_time_format_values),
     "theme" to Setting.Choice.Resource(R.array.theme_values),
-    "splitview_mode" to Setting.Choice.Resource(R.array.splitview_mode_values),
     "messagelist_preview_lines" to Setting.Choice.Resource(R.array.preview_lines_values),
     "swipe_action_left" to Setting.Choice.Resource(R.array.swipe_action_values),
     "swipe_action_right" to Setting.Choice.Resource(R.array.swipe_action_values),

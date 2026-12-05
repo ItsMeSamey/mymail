@@ -105,6 +105,11 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
         override val readerBodyPool by lazy { ReaderBodyPool(this) }
     }
 
+    class FeedFixture : androidx.fragment.app.Fragment() {
+        override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: android.os.Bundle?) =
+            FrameLayout(requireContext())
+    }
+
     // The real full-list admission checks run on this activity. Navigation ends at its callback.
     class Route : MessageHomeActivity() {
         override val isDrawerEnabled = false
@@ -338,8 +343,10 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
             }
             ReflectionHelpers.setField(fragment, "adapter", adapter)
             ReflectionHelpers.setField(fragment, "recyclerView", list)
-            window.setContentView(R.layout.message_list)
-            window.findViewById<FrameLayout>(R.id.content_container).addView(list)
+            val panes = window.mountAdaptiveMailWindow()
+            val feed = FeedFixture()
+            window.supportFragmentManager.beginTransaction().replace(R.id.message_list_container, feed).commitNow()
+            (feed.requireView() as FrameLayout).addView(list)
             controller.resume().visible().topActivityResumed(true)
             advanceOneFrame()
             controller.windowFocusChanged(true)
@@ -349,6 +356,8 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
             val height = View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY)
             decor.measure(width, height)
             decor.layout(0, 0, 600, 800)
+            assertFalse(panes.isSplit)
+            assertTrue(list.isShown)
             fun touch(action: Int, position: Int, down: Long, drag: Int = 0) {
                 val target = rowTouchTarget(list, decor, position)
                 val visible = Rect()
@@ -712,11 +721,8 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
         }
     }
 
-    private fun pressedStage(window: Window): FrameLayout {
-        val id = window.resources.getIdentifier("reader_pressed_document_stage", "id",
-            window.resources.getResourcePackageName(R.layout.message_list))
-        return window.findViewById(if (id == 0) android.R.id.content else id)
-    }
+    private fun pressedStage(window: Window): FrameLayout =
+        requireNotNull(window.findViewById<FrameLayout>(R.id.reader_pressed_document_stage))
 
     private fun contentViews(window: Window): List<View> {
         val content = pressedStage(window)

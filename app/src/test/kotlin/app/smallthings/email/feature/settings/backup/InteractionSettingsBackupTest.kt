@@ -321,6 +321,7 @@ class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
     private val nondefaults = mapOf(
         "renderedMessageCacheSizeMiB" to "0",
         "incognitoKeyboard" to "true",
+        "splitViewMode" to "WHEN_UNFOLDED",
         "messageActionsOrder" to "spam,archive,star,delete,mark_as_read,reply",
         "messageActionsCutoff" to "1",
         "messageViewPostMarkAsReadAction" to PostMarkAsUnreadNavigation.StayOnCurrentMessage.name,

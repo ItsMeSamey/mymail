@@ -1619,10 +1619,17 @@ class MessageViewFragment :
     private fun usesFullscreenReaderToolbar() =
         (activity as? MessageHomeActivity)?.usesFullscreenReaderToolbar() == true
 
+    internal fun onPanePresentationChanged() {
+        retireReaderActionMenu()
+        bindSenderHeading()
+    }
+
     private fun bindSenderHeading() {
         if (view == null) return
         val fullscreen = usesFullscreenReaderToolbar()
         messageTopView.messageHeaderView.setSenderInToolbar(fullscreen)
+        // Moving participant details inline must not make a loading or failed envelope actionable.
+        pendingControls.forEach { it.disable() }
         messageTopView.setAttachmentSummaryInHeader(!fullscreen)
         if (!fullscreen) retireAttachmentMenu()
         val provisional = message == null

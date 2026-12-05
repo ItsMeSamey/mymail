@@ -6,7 +6,6 @@ import app.smallthings.email.core.common.action.SwipeAction
 import app.smallthings.email.core.preference.AppTheme
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingsPreferenceManager
 import app.smallthings.email.core.preference.GeneralSettingsManager
-import app.smallthings.email.core.preference.SplitViewMode
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListDateTimeFormat
 import app.smallthings.email.core.preference.interaction.InteractionSettings
 import app.smallthings.email.core.preference.interaction.InteractionSettingKey
@@ -91,14 +90,12 @@ class GeneralSettingsDataStore(
         if (key == "theme") return appThemeToString(displayCoreSettings.getConfig().appTheme)
         val config = generalSettingsManager.getConfig()
         StorageLimitKey.fromKey(key)?.let { return config.network.storageLimits.value(it).toString() }
-        val coreSettings = config.display.coreSettings
         val visualSettings = config.display.visualSettings
         val messageListSettings = visualSettings.messageListSettings
         return when (key) {
             NetworkSettingKey.RemoteImageCacheSizeMiB.value -> config.network.remoteImageCacheSizeMiB.toString()
             "messagelist_preview_lines" -> messageListSettings.previewLines.toString()
             "message_list_date_time_format" -> messageListSettings.dateTimeFormat.toString()
-            "splitview_mode" -> coreSettings.splitViewMode.name
             "message_list_subject_font" -> LegacyMail.fontSizes.messageListSubject.toString()
             "message_list_sender_font" -> LegacyMail.fontSizes.messageListSender.toString()
             "message_list_date_font" -> LegacyMail.fontSizes.messageListDate.toString()
@@ -139,7 +136,6 @@ class GeneralSettingsDataStore(
 
             "messagelist_preview_lines" -> setMessageListPreviewLines(value.toInt())
             "message_list_date_time_format" -> updateMessageListDateTimeFormat(value)
-            "splitview_mode" -> setSplitViewModel(SplitViewMode.valueOf(value.uppercase()))
 
             "message_list_subject_font" -> LegacyMail.fontSizes.messageListSubject = value.toInt()
             "message_list_sender_font" -> LegacyMail.fontSizes.messageListSender = value.toInt()
@@ -230,19 +226,6 @@ class GeneralSettingsDataStore(
                         messageListSettings = displaySettings.visualSettings.messageListSettings.copy(
                             previewLines = previewLines,
                         ),
-                    ),
-                ),
-            )
-        }
-    }
-
-    private fun setSplitViewModel(mode: SplitViewMode) {
-        skipSaveSettings = true
-        generalSettingsManager.update { settings ->
-            settings.copy(
-                display = settings.display.copy(
-                    coreSettings = settings.display.coreSettings.copy(
-                        splitViewMode = mode,
                     ),
                 ),
             )

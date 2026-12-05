@@ -631,6 +631,15 @@ class MessageViewContainerFragment : Fragment() {
             return childFragmentManager.findFragmentByTag("f$itemId") as? MessageViewFragment
         }
 
+    internal fun onPanePresentationChanged() {
+        if (view == null) return
+        // Include retained swipe neighbors without selecting them or restarting the body pipeline.
+        for (page in childFragmentManager.fragments) {
+            if (page is MessageViewFragment) page.onPanePresentationChanged()
+        }
+        (activity as? MenuHost)?.invalidateMenu()
+    }
+
     internal fun ownsReaderAction(page: MessageViewFragment): Boolean {
         val pager = mountedPagerView ?: return false
         val child = page.view ?: return false

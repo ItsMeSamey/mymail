@@ -75,6 +75,8 @@ pub(crate) struct Tree {
     pub text_offsets: Vec<u32>,
     pub classes: Vec<style::Atom>,
     pub lock: SharedRwLock,
+    pub has_rowspans: bool,
+    pub quirks: style::context::QuirksMode,
 }
 
 impl Tree {
@@ -87,6 +89,8 @@ impl Tree {
             text_offsets: vec![0],
             classes: Vec::new(),
             lock: SharedRwLock::new(),
+            has_rowspans: false,
+            quirks: style::context::QuirksMode::NoQuirks,
         };
         tree.create(NodeData::Document, NONE);
         tree
@@ -110,6 +114,39 @@ impl Tree {
             flags: Cell::new(ElementSelectorFlags::empty()),
         });
         id
+    }
+
+    // Most extended documents have a newsletter, footer, or outer layout
+    // around the table. Establish this cheap structural exclusion before CSS.
+    pub fn has_standalone_table(&self) -> bool {
+        let mut tables = self
+            .elements
+            .iter()
+            .filter(|el| el.name == local_name!("table"));
+        if tables.next().is_none() || tables.next().is_some() {
+            return false;
+        }
+        let Some(body) = self.entries.iter().find(|e| {
+            matches!(e.data, NodeData::Element(i)
+            if self.elements[usize::from(i)].name == local_name!("body"))
+        }) else {
+            return false;
+        };
+        let children = Children {
+            entries: &self.entries,
+            next: body.id + 1,
+            end: body.end,
+        };
+        let mut found = false;
+        for child in children {
+            if let NodeData::Element(i) = child.data {
+                if self.elements[usize::from(i)].name != local_name!("table") {
+                    return false;
+                }
+                found = true;
+            }
+        }
+        found
     }
 
     // Only direct, fixed-content image boxes need HTML block alignment. Other
@@ -197,6 +234,9 @@ impl<'a> Node<'a> {
 
     pub fn with(&self, id: u16) -> Self {
         Self(&self.tree().entries[usize::from(id)])
+    }
+    pub fn document_quirks(&self) -> style::context::QuirksMode {
+        self.tree().quirks
     }
     pub fn guard(&self) -> &'a SharedRwLock {
         &self.tree().lock

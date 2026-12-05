@@ -2,10 +2,15 @@ mod html;
 mod mail_dom;
 mod mail_names;
 mod node;
+mod span_css;
+mod span_grid;
+mod span_table;
 mod styling;
 mod stylo_data;
 mod stylo_dom;
 mod view;
+
+pub use span_grid::layout as layout_intrinsic_table;
 
 #[cfg(target_os = "android")]
 mod android;
@@ -52,6 +57,8 @@ fn render_with_font_metrics(
 pub enum HtmlRenderError {
     /// This document needs the host's full parser and its normal policy checks.
     UseHost,
+    /// The bounded document has an actual multirow cell outside the intrinsic grid.
+    NeedsExtendedTable,
     Render(&'static str),
 }
 
@@ -84,8 +91,20 @@ fn render_html_with_font_metrics(
 ) -> Result<(Vec<u8>, String), HtmlRenderError> {
     validate_viewport(width, height, density).map_err(HtmlRenderError::Render)?;
     let (tree, flow) = html::parse(html).ok_or(HtmlRenderError::UseHost)?;
-    let view = render_tree(tree, width, height, density, dark, font_metrics)
-        .map_err(HtmlRenderError::Render)?;
+    let view = if tree.has_rowspans {
+        if !tree.has_standalone_table() {
+            return Err(HtmlRenderError::NeedsExtendedTable);
+        }
+        let (tree, in_flow) = styling::resolve(tree, width, height, density, dark, font_metrics)
+            .map_err(HtmlRenderError::Render)?;
+        let body = tree.body().ok_or(HtmlRenderError::NeedsExtendedTable)?;
+        let table =
+            span_table::Plan::for_body(body, in_flow).ok_or(HtmlRenderError::NeedsExtendedTable)?;
+        view::encode_table(body, in_flow, Some(&table))
+    } else {
+        render_tree(tree, width, height, density, dark, font_metrics)
+            .map_err(HtmlRenderError::Render)?
+    };
     Ok((view, flow))
 }
 

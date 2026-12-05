@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.ui.toolbar
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
@@ -8,6 +9,7 @@ import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import androidx.appcompat.app.AppCompatActivity
@@ -185,6 +187,43 @@ class NativeSearchViewTest {
         click(activity.getString(androidx.appcompat.R.string.abc_action_mode_done))
         assertTrue(search.isIconified)
         assertEquals(listOf("Subject", ""), changes)
+    }
+
+    @Test
+    fun restoringExpandedDraftAfterImeDismissalPreservesFocusWithoutShowingKeyboard() {
+        val item = addSearch(MenuItem.SHOW_AS_ACTION_ALWAYS)
+        val input = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        val keyboard = shadowOf(input)
+
+        click("Search")
+        val old = focusedEditor()
+        old.append("invoice")
+        assertTrue(keyboard.isSoftInputVisible)
+        input.hideSoftInputFromWindow(old.windowToken, 0)
+        refresh()
+        assertTrue(old.isFocused)
+        assertFalse(keyboard.isSoftInputVisible)
+        val state = search.draftInput
+        assertEquals(NativeSearchView.Input.FOCUS_ONLY, state)
+
+        val restored = NativeSearchView(activity)
+        restored.restoreDraft(search.query.toString(), search.isIconified, state)
+        item.actionView = restored
+        toolbar.bindMenu(toolbar.menu)
+        refresh()
+        assertEquals("invoice", focusedEditor().text.toString())
+        assertFalse("A restored hardware focus must not summon the IME", keyboard.isSoftInputVisible)
+    }
+
+    @Test
+    fun restoringActiveKeyboardWaitsForTheEditorToBePresented() {
+        val input = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        val keyboard = shadowOf(input)
+        search.restoreDraft("shipment", false, NativeSearchView.Input.WITH_IME)
+        assertFalse(keyboard.isSoftInputVisible)
+        addSearch(MenuItem.SHOW_AS_ACTION_ALWAYS)
+        assertEquals("shipment", focusedEditor().text.toString())
+        assertTrue(keyboard.isSoftInputVisible)
     }
 
     @Test

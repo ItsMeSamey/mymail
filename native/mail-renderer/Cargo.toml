@@ -10,6 +10,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 app_units = "0.7.5"
+cssparser = "=0.38.0"
 euclid = "0.22"
 html5ever = "=0.40.1"
 markup5ever = "0.40.0"

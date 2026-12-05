@@ -2,6 +2,8 @@ package app.smallthings.email.feature.navigation.drawer.dropdown
 
 import app.smallthings.email.core.ui.theme.api.MailChoiceDropdown
 import android.os.Bundle
+import android.widget.FrameLayout
+import app.smallthings.email.feature.navigation.drawer.dropdown.ui.HomeFolderRail
 import android.view.View
 import androidx.core.view.AccessibilityDelegateCompat
 import androidx.core.view.ViewCompat
@@ -61,6 +63,7 @@ class DropDownDrawer(
     private val folderMenu = HomeFolderMenu(toolbar.folderAnchor, viewModel, MailChoiceDropdown(toolbar.folderAnchor, onVisibilityChanged = onChooserVisibilityChanged))
     private val accountAnchor = HomeMenuAnchor(toolbar.accountAccessibilityAnchor) { accountMenu.isShowing }
     private val folderAnchor = HomeMenuAnchor(toolbar.folderAnchor) { folderMenu.isShowing }
+    private var folderRail: HomeFolderRail? = null
     private var homeActive = false
     private var presentedAccount: MailDisplayAccount? = null
     private var avatar: NativeAvatarView? = null
@@ -77,6 +80,7 @@ class DropDownDrawer(
                         if (homeActive) bindAvatar(it)
                         accountMenu.bind(it)
                         folderMenu.bind(it)
+                        if (homeActive) folderRail?.bind(it)
                     }
                 }
                 launch {
@@ -172,7 +176,24 @@ class DropDownDrawer(
         }
     }
 
+    fun attachFolderRail(host: FrameLayout) {
+        if (folderRail?.parent === host) return
+        detachFolderRail()
+        folderRail = HomeFolderRail(parent, viewModel).also { rail ->
+            host.addView(rail)
+            rail.visibility = if (homeActive) View.VISIBLE else View.GONE
+            if (homeActive) rail.bind(viewModel.state.value)
+        }
+    }
+
+    fun detachFolderRail() {
+        val rail = folderRail ?: return
+        folderRail = null
+        (rail.parent as? FrameLayout)?.removeView(rail)
+    }
+
     override fun lock() {
+        folderRail?.visibility = View.GONE
         homeActive = false
         accountAnchor.unbind()
         folderAnchor.unbind()
@@ -185,6 +206,10 @@ class DropDownDrawer(
 
     override fun unlock() {
         homeActive = true
+        folderRail?.apply {
+            visibility = View.VISIBLE
+            bind(viewModel.state.value)
+        }
         accountAnchor.bind()
         folderAnchor.bind()
         bindAvatar(viewModel.state.value)

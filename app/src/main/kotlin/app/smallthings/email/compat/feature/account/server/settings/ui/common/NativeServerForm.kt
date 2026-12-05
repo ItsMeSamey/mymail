@@ -300,6 +300,7 @@ internal class NativeServerForm(
     fun certificate(currentAlias: () -> String?, changed: (String?) -> Unit): Field {
         val field = field(ServerEditorRole.ClientCertificate) {}
         field.editor.keyListener = null
+        field.editor.isFocusableInTouchMode = true
         field.editor.showSoftInputOnFocus = false
         field.editor.setOnClickListener {
             context.activity()?.let { activity ->
@@ -432,12 +433,12 @@ internal class NativeServerForm(
         })
     }
 
-    private fun restoreEditorFocus(editors: List<Field>) {
+    private fun restoreEditorFocus() {
         if (loadState != ServerSettingsLoadState.Ready) return
         val saved = pendingEditorFocus ?: return
         pendingEditorFocus = null
         val key = saved.getString("field") ?: return
-        val field = editors.firstOrNull { it.role.stateKey == key } ?: return
+        val field = fields.firstOrNull { it.role.stateKey == key && it.container.visibility == VISIBLE && it.editor.isEnabled } ?: return
         if (!field.editor.requestFocus() || !field.editor.isSaveEnabled || !saved.containsKey("start")) return
         val length = field.editor.length()
         field.editor.setSelection(saved.getInt("start").coerceIn(0, length), saved.getInt("end").coerceIn(0, length))
@@ -449,17 +450,23 @@ internal class NativeServerForm(
         try { block() } finally {
             binding = false
             updateVisibleGroups()
-            val editors = fields.filter { it.container.visibility == VISIBLE && it.editor.isEnabled && it.editor.keyListener != null }
-            editors.forEachIndexed { index, field ->
-                val following = editors.getOrNull(index + 1)?.editor
-                field.editor.nextFocusForwardId = following?.id ?: View.NO_ID
-                field.editor.imeOptions = if (following == null) EditorInfo.IME_ACTION_DONE else EditorInfo.IME_ACTION_NEXT
+            val keyboard = IntArray(fields.size) { index ->
+                val field = fields[index]
+                if (field.container.visibility == VISIBLE && field.editor.isEnabled && field.editor.keyListener != null) 1 else 0
             }
-            if (focused != null && focused !in editors && loadState == ServerSettingsLoadState.Ready) {
-                val next = fields.drop(fields.indexOf(focused) + 1).firstOrNull { it in editors }
-                (next ?: editors.lastOrNull())?.editor?.requestFocus()
+            val lostFocus = if (focused != null && (focused.container.visibility != VISIBLE || !focused.editor.isEnabled)) {
+                fields.indexOf(focused)
+            } else -1
+            val replacement = MailServerFormPresentation.keyboardOrder(keyboard, lostFocus)
+            keyboard.forEachIndexed { index, next ->
+                if (next >= -1) {
+                    val editor = fields[index].editor
+                    editor.nextFocusForwardId = fields.getOrNull(next)?.editor?.id ?: View.NO_ID
+                    editor.imeOptions = if (next < 0) EditorInfo.IME_ACTION_DONE else EditorInfo.IME_ACTION_NEXT
+                }
             }
-            restoreEditorFocus(editors)
+            if (loadState == ServerSettingsLoadState.Ready) fields.getOrNull(replacement)?.editor?.requestFocus()
+            restoreEditorFocus()
         }
     }
     fun collect(joinIdentityRows: Boolean = false, block: suspend CoroutineScope.() -> Unit) {

@@ -3,10 +3,10 @@ package org.smallthingz.blitz;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
-/** Version 2 of the bounded native mail projection in view.rs. */
+/** Bounded native mail projection in view.rs. */
 final class ViewTree {
     static final int BLOCK = 0, INLINE = 1, CONTENTS = 2, ROW = 3, ROW_REVERSE = 4,
-            COLUMN_REVERSE = 5, TABLE = 6, TABLE_GROUP = 7, TABLE_ROW = 8, TABLE_CELL = 9;
+            COLUMN_REVERSE = 5, TABLE = 6, TABLE_GROUP = 7, TABLE_ROW = 8, TABLE_CELL = 9, SPAN_TABLE = 10;
     static final int GENERIC = 0, LINK = 1, IMAGE = 2, BREAK = 3, RULE = 4, LIST_ITEM = 5;
     static final int CENTER = 1, LEFT = 2, RIGHT = 3, JUSTIFY = 4, END = 5;
     static final int PRESERVE = 1, BREAKS = 2, SPACES = 3;
@@ -15,6 +15,8 @@ final class ViewTree {
     private static final String[] GENERIC_FONTS = {"sans-serif", "serif", "monospace", "cursive", "fantasy"};
 
     final Element body;
+    final int version;
+    Spans spans;
     // Scratch for fixed block widths, accumulated during the existing bounded decode.
     final float[] fixedWidths = new float[65];
     // Dense one-based IDs follow first display occurrence, including repeated image sources.
@@ -35,7 +37,8 @@ final class ViewTree {
     private ViewTree(byte[] bytes, int canvas) throws IOException {
         this.bytes = bytes;
         limit = bytes.length;
-        if (u8() != 2) throw invalid();
+        version = u8();
+        if (version != 2 && version != 3) throw invalid();
         int trailer = word();
         if (trailer <= pos || trailer > limit) throw invalid();
         int root = pos;
@@ -51,7 +54,14 @@ final class ViewTree {
         limit = trailer;
         int record = u8();
         body = record == 0 ? null : element(record, 0, null, null, canvas);
-        if (pos != limit || imageCount != images.length - 1) throw invalid();
+        if (pos != limit || imageCount != images.length - 1 || (version == 3 && spans == null)) throw invalid();
+        if (spans != null) {
+            boolean direct = false;
+            if (body != null) for (Object item : body.children) {
+                if (item instanceof Element && ((Element)item).kind == SPAN_TABLE) direct = true;
+            }
+            if (!direct) throw invalid();
+        }
     }
 
     private static IOException invalid() { return new IOException("Invalid native mail projection"); }
@@ -119,6 +129,73 @@ final class ViewTree {
         return new Element(this, record, depth, parent, previous, backdrop);
     }
 
+    static final class Spans {
+        final int rows, columns;
+        final byte[] places;
+        final float gapX, gapY;
+        final Element[] cells;
+
+        Spans(ViewTree tree) throws IOException {
+            rows = tree.u8();
+            columns = tree.u8();
+            int count = tree.u16();
+            gapX = Float.intBitsToFloat(tree.word());
+            gapY = Float.intBitsToFloat(tree.word());
+            if (rows < 1 || rows > 64 || columns < 1 || columns > 32 || count < 1 || count > 256
+                    || !(gapX >= 0 && gapX <= 32 && gapY >= 0 && gapY <= 32)) throw invalid();
+            places = new byte[count * 3];
+            cells = new Element[count];
+            int[] occupied = new int[rows];
+            boolean spanning = false;
+            for (int i = 0; i < places.length; i += 3) {
+                int row = tree.u8(), col = tree.u8(), height = tree.u8();
+                if (row >= rows || col >= columns || height == 0 || height > rows - row) throw invalid();
+                int mask = 1 << col;
+                for (int at = row; at < row + height; at++) {
+                    if ((occupied[at] & mask) != 0) throw invalid();
+                    occupied[at] |= mask;
+                }
+                places[i] = (byte)row;
+                places[i + 1] = (byte)col;
+                places[i + 2] = (byte)height;
+                spanning |= height > 1;
+            }
+            if (!spanning) throw invalid();
+        }
+
+        void bind(Element table) throws IOException {
+            int[] cursor = {0, 0};
+            rows(table, cursor);
+            if (cursor[0] != rows || cursor[1] != cells.length) throw invalid();
+        }
+
+        private void rows(Element parent, int[] cursor) throws IOException {
+            for (Object child : parent.children) {
+                if (child instanceof String && ((String)child).trim().isEmpty()) continue;
+                if (!(child instanceof Element)) throw invalid();
+                Element el = (Element)child;
+                if (el.kind == TABLE_GROUP && parent.kind == SPAN_TABLE) {
+                    rows(el, cursor);
+                } else if (el.kind == TABLE_ROW) {
+                    int col = -1;
+                    for (Object item : el.children) {
+                        if (item instanceof String && ((String)item).trim().isEmpty()) continue;
+                        if (!(item instanceof Element)) throw invalid();
+                        Element cell = (Element)item;
+                        int i = cursor[1]++;
+                        if (i >= cells.length || cell.kind != TABLE_CELL || cell.colspan != 1 ||
+                                places[3 * i] != cursor[0] || places[3 * i + 1] <= col) throw invalid();
+                        for (Object part : cell.children) if (!(part instanceof String)) throw invalid();
+                        col = places[3 * i + 1];
+                        cells[i] = cell;
+                    }
+                    if (col == -1) throw invalid();
+                    cursor[0]++;
+                } else throw invalid();
+            }
+        }
+    }
+
     static final class Element {
         final byte tag, kind, colspan, blockImageAlign, cellImageVertical, inlineTrackSpacing, tableBoxAlign;
         final boolean autoArtworkColumn, hasPositionedBlocks;
@@ -133,7 +210,11 @@ final class ViewTree {
             tag = (byte) ((record >> 4) & 7);
             kind = (byte) (record & 15);
             int attrs = tree.u8();
-            if (tag > LIST_ITEM || kind > TABLE_CELL) throw invalid();
+            if (tag > LIST_ITEM || kind > SPAN_TABLE) throw invalid();
+            if (kind == SPAN_TABLE) {
+                if (tree.version != 3 || tree.spans != null || tag != GENERIC) throw invalid();
+                tree.spans = new Spans(tree);
+            }
             if (kind == TABLE_ROW || kind == TABLE_CELL) tree.interactiveTableParts++;
             lang = (attrs & 1) != 0 ? tree.string() : "";
             image = (attrs & 2) != 0 ? tree.image() : 0;
@@ -184,6 +265,7 @@ final class ViewTree {
                 }
             }
             hasPositionedBlocks = positionedBlock;
+            if (kind == SPAN_TABLE) tree.spans.bind(this);
             float declared = style.width > 0 ? style.width : 0;
             float occupied = Math.max(declared, childrenWidth + style.padLeft + style.padRight + 2 * style.border);
             tree.fixedWidths[depth] = Math.min(65535, Math.max(0, occupied + style.marginLeft + style.marginRight));

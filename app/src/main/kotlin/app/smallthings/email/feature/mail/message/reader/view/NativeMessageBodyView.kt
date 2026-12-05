@@ -363,9 +363,10 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
                 override fun previousWire(w: Int, h: Int, d: Float, dark: Boolean): LayoutWire? {
                     val accept = confirmed
                     confirmed = null
-                    return previousWire() ?: accept?.invoke(w,h,d,dark,projection.compactSource())
+                    return previousWire() ?: accept?.invoke(w,h,d,dark,projection.layoutSource())
                 }
                 override fun layoutSource() = projection.compactSource()
+                override fun selectedSource() = projection.layoutSource()
                 override fun previousWire() = projection.previousWire(epoch, owner) ?: portableViewport?.let {
                     projection.portableWire(epoch,owner,it.width,it.height,it.density,it.scale)
                 }
@@ -381,7 +382,12 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
                 }
             }
         } else {
-            projection?.let { SourceProjection(it::compactSource) }
+            projection?.let {
+                object : SourceProjection {
+                    override fun layoutSource() = it.compactSource()
+                    override fun selectedSource() = it.layoutSource()
+                }
+            }
         }
         displayPlainTransfer(
             html, !allowRemoteImages,

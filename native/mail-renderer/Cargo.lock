@@ -47,6 +47,7 @@ name = "blitz-android-host"
 version = "0.1.0"
 dependencies = [
  "app_units",
+ "cssparser",
  "euclid",
  "html5ever",
  "jni",

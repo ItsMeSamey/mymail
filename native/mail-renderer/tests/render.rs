@@ -366,12 +366,11 @@ fn direct_html_matches_host_projection_and_preserves_paragraph_flow() {
 }
 
 #[test]
-fn direct_html_declines_compatibility_cases_before_styling() {
+fn direct_html_declines_compatibility_cases() {
     use blitz_android_host::{render_html, HtmlRenderError};
     for html in [
         "<svg><text>Foreign text</text></svg>",
         "<body data-email-reader-invisible-layout><p>Reserved space</p>",
-        "<table><tr><td rowspan=0>More rows</td></tr></table>",
         "<div><template><p>Inactive</p></template></div>",
         "<body>text</body>\n</html>",
         "<table>Moved text<tr><td>Cell</table>",
@@ -381,5 +380,93 @@ fn direct_html_declines_compatibility_cases_before_styling() {
         &"é".repeat(524_289),
     ] {
         assert_eq!(render_html(html.as_bytes(), 390., 800., 2., false), Err(HtmlRenderError::UseHost));
+    }
+}
+
+#[test]
+fn auto_width_itinerary_emits_bounded_grid_and_v2_stays_compatible() {
+    use blitz_android_host::render_html;
+    let html = "<html><head><style>.clear:after{display:block;content:''}body{margin:0}</style></head><body><table><tr><td rowspan=2>Tuesday</td><td>Morning</td></tr><tr><td>Afternoon</td></tr></table></body></html>";
+    let (wire, _) = render_html(html.as_bytes(), 360., 800., 2., false).unwrap();
+    assert_eq!(wire[0], 3);
+    check_android_decoder("span-itinerary", &wire);
+    let mut metadata = vec![0x8a, 0, 2, 2, 0, 3];
+    metadata.extend_from_slice(&2.0f32.to_be_bytes());
+    metadata.extend_from_slice(&2.0f32.to_be_bytes());
+    metadata.extend_from_slice(&[0, 0, 2, 0, 1, 1, 1, 1, 1]);
+    assert!(wire.windows(metadata.len()).any(|w| w == metadata));
+    let conditional = html.replace(
+        "</style>",
+        "@supports (color: color-mix(in srgb, black 50%, white)) { [data-tone=accent] { color: red } }</style>",
+    );
+    assert_eq!(
+        render_html(conditional.as_bytes(), 360., 800., 2., true)
+            .unwrap()
+            .0[0],
+        3
+    );
+    let matched = conditional.replace("rowspan=2", "rowspan=2 data-tone=accent");
+    assert_eq!(
+        render_html(matched.as_bytes(), 360., 800., 2., true),
+        Err(blitz_android_host::HtmlRenderError::NeedsExtendedTable)
+    );
+    let regular = html.replace("rowspan=2", "");
+    assert_eq!(
+        render_html(regular.as_bytes(), 360., 800., 2., false)
+            .unwrap()
+            .0[0],
+        2
+    );
+    // A browser quirks document matches HTML class selectors without ASCII
+    // case; its explicit row height must still send this document to rich layout.
+    let case = html
+        .replace("</style>", ".DAY{height:99px}</style>")
+        .replace("rowspan=2", "rowspan=2 class=day");
+    assert_eq!(
+        render_html(case.as_bytes(), 360., 800., 2., false),
+        Err(blitz_android_host::HtmlRenderError::NeedsExtendedTable)
+    );
+    assert_eq!(
+        render_html(
+            format!("<!doctype html>{case}").as_bytes(),
+            360.,
+            800.,
+            2.,
+            false
+        )
+        .unwrap()
+        .0[0],
+        3
+    );
+    for content in [
+        "<table><tr><td rowspan=0>Only row</td></tr></table>".to_owned(),
+        html.replace("rowspan=2", "rowspan=2 aria-label=Day"),
+        html.replace("rowspan=2", "rowspan=2 headers=day"),
+        html.replace("<td", "<th").replace("</td>", "</th>"),
+        html.replace("Morning", "<a href='https://example.invalid'>Morning</a>"),
+        html.replace("Tuesday", "<img src='cid:ticket' alt='Tuesday'>"),
+        html.replace("</body>", "<p>After the table</p></body>"),
+    ] {
+        assert_eq!(
+            render_html(content.as_bytes(), 360., 800., 2., false),
+            Err(blitz_android_host::HtmlRenderError::NeedsExtendedTable)
+        );
+    }
+    for extra in [
+        "table{width:150px}",
+        "td{height:80px}",
+        "tr{min-height:80px}",
+        "td{vertical-align:bottom}",
+        "td{border:1px solid black}",
+        "table{border-collapse:collapse}",
+        "td::before{content:'label'}",
+        "td{transform:scale(2)}",
+    ] {
+        let checked = html.replace("</style>", &format!("{extra}</style>"));
+        assert_eq!(
+            render_html(checked.as_bytes(), 360., 800., 2., false),
+            Err(blitz_android_host::HtmlRenderError::NeedsExtendedTable),
+            "{extra}"
+        );
     }
 }

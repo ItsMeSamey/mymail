@@ -238,6 +238,25 @@ public class DecoderUtilTest {
                 " =?ISO-2022-JP-TEST?B?GyRCJS8bKEI=?=", "日本語と日本語と日本語のチェック");
     }
 
+    @Test
+    public void decodeEncodedWords_withDistinctUtf8Aliases_keepsTheirByteRunsSeparate() {
+        assertInputDecodesToExpected("=?utf-8?Q?=C3?= =?UTF8?Q?=A9?=", "��");
+    }
+
+    @Test
+    public void decodeEncodedWords_withInvalidBase64Word_discardsOnlyThatWordsBytes() {
+        assertInputDecodesToExpected("=?utf-8?B?8A==?= =?utf-8?B?YWJj!?= =?utf-8?B?n5Kp?=", "💩");
+    }
+
+    @Test
+    public void decodeEncodedWords_withMatchingMessageSpecificJisVariant_combinesBytes() {
+        MimeMessage message = new MimeMessage();
+        message.setHeader("X-Mailer", "iPhone Mail 1");
+        String words = "=?cp932?B?gg==?=\r\n =?x-iphone-shift_jis-2007?B?oA==?=";
+
+        assertEquals("あ", DecoderUtil.decodeEncodedWords(words, message));
+    }
+
     private void assertInputDecodesToExpected(String input, String expected) {
         String decodedText = DecoderUtil.decodeEncodedWords(input, null);
         assertEquals(expected, decodedText);

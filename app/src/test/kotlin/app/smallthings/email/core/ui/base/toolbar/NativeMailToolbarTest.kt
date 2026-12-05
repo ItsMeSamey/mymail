@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.ui.toolbar
 
+import app.smallthings.email.legacy.activity.mountAdaptiveMailWindow
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
@@ -115,7 +116,7 @@ class NativeMailToolbarTest {
             ShadowChoreographer.setPaused(true)
         }
         if (homeFixture) {
-            activity.setContentView(R.layout.message_list)
+            activity.mountAdaptiveMailWindow()
             toolbar = activity.findViewById(R.id.toolbar)
         } else {
             toolbar = NativeMailToolbar(activity)

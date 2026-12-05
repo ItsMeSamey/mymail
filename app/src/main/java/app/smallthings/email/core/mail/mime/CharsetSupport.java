@@ -6,6 +6,7 @@ import app.smallthings.email.core.common.exception.MessagingException;
 import app.smallthings.email.legacy.logging.Log;
 import org.apache.commons.io.IOUtils;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.Charset;
@@ -49,11 +50,23 @@ public class CharsetSupport {
 
 
     static String readToString(InputStream in, String charset) throws IOException {
+        return readToString(in, null, charset);
+    }
+
+    static String decodeWordBytes(byte[] bytes, String charset) throws IOException {
+        return readToString(null, bytes, charset);
+    }
+
+    private static String readToString(InputStream in, byte[] bytes, String charset) throws IOException {
         boolean isIphoneString = false;
 
         // iso-2022-jp variants are supported by no versions as of Dec 2010.
         if (charset.length() > 19 && charset.startsWith("x-") &&
                 charset.endsWith("-iso-2022-jp-2007") && !Charset.isSupported(charset)) {
+            if (bytes != null) {
+                in = new ByteArrayInputStream(bytes);
+                bytes = null;
+            }
             in = new Iso2022JpToShiftJisInputStream(in);
             charset = "x-" + charset.substring(2, charset.length() - 17) + "-shift_jis-2007";
         }
@@ -102,7 +115,7 @@ public class CharsetSupport {
         /*
          * Convert and return as new String
          */
-        String str = IOUtils.toString(in, charset);
+        String str = bytes != null ? new String(bytes, charset) : IOUtils.toString(in, charset);
 
         if (isIphoneString)
             str = importStringFromIphone(str);
