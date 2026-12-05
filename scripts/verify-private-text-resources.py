@@ -113,10 +113,17 @@ def parse_package(table):
 
 
 def verify(original, optimized, manifest, app_values=None):
-    root = app_values or Path(__file__).resolve().parents[1] / "app/src/main/res/values"
+    if app_values is None:
+        app = Path(__file__).resolve().parents[1] / "app"
+        paths = [
+            *(app / "src/main/res/values").glob("*.xml"),
+            app / "build/generated/mail-native/bindings/res/values/mail_product_english.xml",
+        ]
+    else:
+        paths = app_values.glob("*.xml")
     private = {
         f"{node.tag}/{node.attrib['name']}"
-        for path in root.glob("*.xml") for node in ElementTree.parse(path).getroot()
+        for path in paths for node in ElementTree.parse(path).getroot()
         if node.tag in ("string", "plurals") and "name" in node.attrib and node.get("translatable") != "false"
     }
     before, values, names, public, overlay = parse_package(original)
