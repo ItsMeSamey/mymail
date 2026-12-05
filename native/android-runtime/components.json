@@ -57,6 +57,20 @@
       "Java_app_smallthings_email_backend_MailBackend_imapPlanV1"
     ]
   },
+  "smtp": {
+    "crates": [
+      "mail-backend"
+    ],
+    "sources": [
+      [
+        "mail",
+        "native/mail-backend/android/smtp_jni.c"
+      ]
+    ],
+    "exports": [
+      "Java_app_smallthings_email_backend_SmtpStatusBackend_parse"
+    ]
+  },
   "storage-accounting": {
     "crates": [
       "mail-backend"

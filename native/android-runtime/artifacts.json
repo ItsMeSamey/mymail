@@ -1,9 +1,9 @@
 {
   "android": {
-    "arm64-v8a": "8185103a691875e2956c5d4ec39474af2b61c27a84f80d4825354956b7b55b45",
-    "armeabi-v7a": "5e1e1d6c108507b0612e48af73df93aace80e8b4d11016f322522deedd46c36c",
-    "x86": "b9aec77cdfe6c9efb06b6e0ae2f57077b9a657963c586d56500e06716cea524f",
-    "x86_64": "a74a14a4f4c6744fb1917568a277675a2c71d2a622a4fca31daf70d2ced2d5ef"
+    "arm64-v8a": "a526dbed31f1e62b6deaa572b1bb9a8cf485dd8207188b9de975d175f1d13b5b",
+    "armeabi-v7a": "3fb15afa7b3e8982ede997ecb3fe76dd42b1814920c8134f01d798e84dac4513",
+    "x86": "d7bed28e83aed25ee8a6852bf5ac91abe4d25bd8ef5992d219f0a6583f9ea667",
+    "x86_64": "9dd7ebe14144f13e60c7bcbec8f1fc0e397d910a42dbde4b76ff06127278e6dd"
   },
   "bindings": {
     "java/org/smallthingz/ui/NativeAccountMenu.java": {
@@ -172,6 +172,7 @@
     "settings-action",
     "settings-label",
     "settings-toggle",
+    "smtp",
     "storage",
     "storage-accounting",
     "surface-material",
@@ -180,7 +181,7 @@
   ],
   "inputs": {
     "native/android-runtime/build.py": "055f733560fcad9f55b08993a61e37bf20fe70f90bcf2d8dd331e0be4937353d",
-    "native/android-runtime/components.json": "d6e586c2fcdff7cd892b500fd68ae5954f2844bbf97ecda761915b1108cc1f7e",
+    "native/android-runtime/components.json": "c3fc9cdab6f05a866845db42f890ab91b37f33400c1b5aefa80eed6aeb0abb48",
     "native/android-runtime/generate.py": "c21319a7d5f5af3a019332b8462e099eb52c2de2899d388795f75255d13a5b7a",
     "native/android-runtime/package.gradle": "a9d80d678c53a8cd21355cf5af257d780a9b9f32a62b7ecbdfd5a78513e57173",
     "native/android-runtime/packaged.py": "a191b8d928617d9c38fcd171650fdb1ba1974d40c5e91898ddd080a500939b93",
@@ -192,10 +193,12 @@
     "native/mail-backend/android/storage_jni.c": "8eee8dab85b930ee308544e669819f960a15bb09a769ba6b8f5129d0e0d035c0",
     "native/mail-backend/src/ffi.rs": "031e2900a681b446d67f98d1e5357070b9c795f2262e1841d1b9f0774bce2e32",
     "native/mail-backend/src/imap.rs": "67f87938fc2dbcd7b86b24b4aa31577ef8d0dcb63bfb67f790e17512130ba850",
-    "native/mail-backend/src/lib.rs": "e2f3955fc5fae64cc82468673c2ce79579c833402170364a3123a59a8123a847",
+    "native/mail-backend/src/lib.rs": "f10a6f49db47249cef0421fa8ba7662fae2723a450a293c5669f138da9e7686d",
     "native/mail-backend/src/storage.rs": "59036961ee40e350274f1cfd5dd2a5250c29be1667a1fa85ea1029bc0f29a3ac",
     "native/android-runtime/engine.json": "6144db27a3b63f231f1fb928e860b874276f3a661df339371d8b904e4848fbd7",
-    "native/android-runtime/Cargo.lock": "5f853603edf84cd7207c71d3223ba9fa036374eed0c89df28c80e5212be13ac1"
+    "native/android-runtime/Cargo.lock": "5f853603edf84cd7207c71d3223ba9fa036374eed0c89df28c80e5212be13ac1",
+    "native/mail-backend/android/smtp_jni.c": "fb6a1c0c48d8dff376a81fc121c0e224511b83ad43dfae6936caf205b3aa1dcb",
+    "native/mail-backend/src/smtp.rs": "c60b767914ea9aac16943f65946e0286068c72ea52d3b26540822517d9bd6649"
   },
   "keep": [
     "-keep,allowoptimization class org.smallthingz.ui.NativeUi { native <methods>; }",
@@ -248,5 +251,5 @@
       "sha256": "26c7c7dc26b0564480880d405ac56a2914ae8e3110cb7e1c19be05ee94516929"
     }
   },
-  "linuxX86_64": "2d69fe31cbb6167ec5fe2abe502ca9f74d976b0b9b966f09f06c3222bf20810b"
+  "linuxX86_64": "f88e348613e4eed0625d93c60c0818e1ac1bb6ec220dfe69f7cfaf47a34c6e06"
 }

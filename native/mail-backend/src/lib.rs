@@ -6,4 +6,5 @@ extern crate alloc;
 
 pub mod ffi;
 pub mod imap;
+mod smtp;
 pub mod storage;

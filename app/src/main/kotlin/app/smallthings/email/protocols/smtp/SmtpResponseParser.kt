@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.mail.transport.smtp
 
+import app.smallthings.email.backend.SmtpStatusBackend
 import app.smallthings.email.legacy.mail.filter.PeekableInputStream
 import okio.Buffer
 import okio.BufferedSource
@@ -9,7 +10,6 @@ private const val LF = '\n'
 private const val SPACE = ' '
 private const val DASH = '-'
 private const val HTAB = '\t'
-private const val DOT = '.'
 private const val END_OF_STREAM = -1
 
 /**
@@ -315,87 +315,43 @@ internal class SmtpResponseParser(
     }
 
     private fun BufferedSource.maybeReadEnhancedStatusCode(replyCode: Int): EnhancedStatusCode? {
-        val replyCode1 = replyCode / 100
-        if (replyCode1 != 2 && replyCode1 != 4 && replyCode1 != 5) return null
-
-        return try {
-            val peekBufferedSource = peek()
-            val statusCode = peekBufferedSource.readEnhancedStatusCode(replyCode1)
-
-            val statusCodeLength = buffer.size - peekBufferedSource.buffer.size
-            skip(statusCodeLength)
-
-            statusCode
-        } catch (e: SmtpResponseParserException) {
-            logger.log(e, "Error parsing enhanced status code")
-            null
-        }
-    }
-
-    private fun BufferedSource.readEnhancedStatusCode(replyCode1: Int): EnhancedStatusCode {
-        val statusClass = readStatusCodeClass(replyCode1)
-        expect(DOT)
-        val subject = readOneToThreeDigitNumber()
-        expect(DOT)
-        val detail = readOneToThreeDigitNumber()
-
-        expect(SPACE)
-
-        return EnhancedStatusCode(statusClass, subject, detail)
-    }
-
-    private fun BufferedSource.readStatusCodeClass(replyCode1: Int): StatusCodeClass {
-        val char = readChar()
-        val statusClass = when (char) {
-            '2' -> StatusCodeClass.SUCCESS
-            '4' -> StatusCodeClass.PERSISTENT_TRANSIENT_FAILURE
-            '5' -> StatusCodeClass.PERMANENT_FAILURE
-            else -> unexpectedCharacterError(char, logging = false)
+        val statusClass = when (replyCode / 100) {
+            2 -> StatusCodeClass.SUCCESS
+            4 -> StatusCodeClass.PERSISTENT_TRANSIENT_FAILURE
+            5 -> StatusCodeClass.PERMANENT_FAILURE
+            else -> return null
         }
 
-        if (char != replyCode1.digitToChar()) {
-            parserError("Reply code doesn't match status code class: $replyCode1 != $char", logging = false)
-        }
-
-        return statusClass
-    }
-
-    private fun BufferedSource.readOneToThreeDigitNumber(): Int {
-        var number = readDigit()
-        repeat(2) {
-            if (peek().readChar() in '0'..'9') {
-                number *= 10
-                number += readDigit()
+        val probe = peek()
+        val prefix = probe.readByteArray(minOf(buffer.size, 10L))
+        val result = SmtpStatusBackend.parse(statusClass.codeClass, prefix)
+        if (result < 0) {
+            val error = when (result) {
+                -1 -> "Unexpected end of stream"
+                -2 -> {
+                    val receivedClass = prefix[0].toInt().toChar()
+                    "Reply code doesn't match status code class: ${statusClass.codeClass} != $receivedClass"
+                }
+                else -> unexpectedCharacterMessage((-3 - result).toByte().toInt().toChar())
             }
+            logger.log(SmtpResponseParserException(error), "Error parsing enhanced status code")
+            return null
         }
 
-        return number
+        val consumed = result ushr 20
+        // Match the existing peek-buffer cursor for responses spanning Okio segments.
+        skip(buffer.size - probe.buffer.size - prefix.size + consumed)
+        return EnhancedStatusCode(statusClass, (result ushr 10) and 1023, result and 1023)
     }
 
-    private fun BufferedSource.readDigit(): Int {
-        val char = readChar()
-        if (char !in '0'..'9') unexpectedCharacterError(char, logging = false)
-
-        return char - '0'
+    private fun unexpectedCharacterMessage(char: Char) = if (char.code in 33..126) {
+        "Unexpected character: $char (${char.code})"
+    } else {
+        "Unexpected character: (${char.code})"
     }
 
-    private fun BufferedSource.readChar(): Char {
-        if (exhausted()) parserError("Unexpected end of stream", logging = false)
-
-        return readByte().toInt().toChar()
-    }
-
-    private fun BufferedSource.expect(expectedChar: Char) {
-        val char = readChar()
-        if (char != expectedChar) unexpectedCharacterError(char, logging = false)
-    }
-
-    private fun unexpectedCharacterError(char: Char, logging: Boolean = true): Nothing {
-        if (char.code in 33..126) {
-            parserError("Unexpected character: $char (${char.code})", logging)
-        } else {
-            parserError("Unexpected character: (${char.code})", logging)
-        }
+    private fun unexpectedCharacterError(char: Char): Nothing {
+        parserError(unexpectedCharacterMessage(char))
     }
 
     private fun parserError(message: String, logging: Boolean = true): Nothing {
