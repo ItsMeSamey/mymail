@@ -1,0 +1,137 @@
+use super::*;
+use std::io::{self, Read, Write};
+
+const RAW: [&[u8]; 3] = [
+    concat!(
+        "Subject: Alternative\r\nMIME-Version: 1.0\r\n",
+        "Content-Type: multipart/alternative; boundary=\"a-1\"\r\n\r\n",
+        "--a-1\r\nContent-Type: text/plain\r\n\r\nOther representation\r\n",
+        "--a-1\r\nContent-Type: text/html; charset=utf-8\r\n",
+        "Content-Transfer-Encoding: quoted-printable\r\n\r\n",
+        "<p>Read <b>caf=C3=A9</b>.</p>\r\n--a-1--\r\n"
+    )
+    .as_bytes(),
+    concat!(
+        "Subject: Plain fallback\r\nMIME-Version: 1.0\r\n",
+        "Content-Type: multipart/alternative; boundary=b\r\n\r\n",
+        "--b\r\nContent-Type: text/plain\r\n\r\nUse <plain> instead.\r\n",
+        "--b\r\nContent-Type: text/html\r\nContent-Transfer-Encoding: base64\r\n\r\n",
+        "not*base64\r\n--b--\r\n"
+    )
+    .as_bytes(),
+    concat!(
+        "Subject: Attachment only\r\nMIME-Version: 1.0\r\n",
+        "Content-Type: multipart/mixed; boundary=c\r\n\r\n",
+        "--c\r\nContent-Type: text/html\r\n",
+        "Content-Disposition: attachment; filename=\"page.html\"\r\n\r\n",
+        "<b>Never display this attachment.</b>\r\n--c--\r\n"
+    )
+    .as_bytes(),
+];
+
+fn check_reader(profile: &Path) {
+    let ui = crate::store::Store::open(profile).unwrap();
+    let folder = ui.folders().unwrap()[0].0;
+    let rows = ui.messages(folder).unwrap();
+    assert_eq!(rows.len(), RAW.len());
+    let read = |subject| {
+        let id = rows.iter().find(|(_, s)| s == subject).unwrap().0;
+        ui.read_scene(folder, id)
+    };
+    let styled = read("Alternative").unwrap();
+    assert_eq!(styled.text, "Read café.");
+    assert!(styled
+        .runs()
+        .any(|(s, flags)| s.contains("café")
+            && flags.contains(mail_reader_document::InlineStyle::BOLD)));
+    let plain = read("Plain fallback").unwrap();
+    assert_eq!(plain.text, "Use <plain> instead.");
+    assert!(read("Attachment only").is_err());
+}
+
+fn imported() -> Outcome {
+    Outcome::Synced {
+        added: RAW.len(),
+        updated: 0,
+        removed: 0,
+    }
+}
+
+#[test]
+fn maildir_multipart_projection_preserves_source_files() {
+    let root = integration_tests::Fixture::new();
+    let source = root.0.join("mail");
+    let profile = root.0.join("local.db");
+    for sub in ["cur", "new", "tmp"] {
+        fs::create_dir_all(source.join(sub)).unwrap();
+    }
+    let path = |i| source.join("new").join(format!("message-{i}"));
+    for (i, &raw) in RAW.iter().enumerate() {
+        fs::write(path(i), raw).unwrap();
+    }
+    configure_maildir(&profile, &source).unwrap();
+    assert_eq!(run_pending(&profile).unwrap(), imported());
+    check_reader(&profile);
+    for (i, &raw) in RAW.iter().enumerate() {
+        assert_eq!(fs::read(path(i)).unwrap(), raw);
+    }
+}
+
+struct Transcript<'a> {
+    replies: &'a [u8],
+    sent: Vec<u8>,
+}
+impl Read for Transcript<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.replies.read(buf)
+    }
+}
+impl Write for Transcript<'_> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.sent.write(buf)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn imap_multipart_projection_preserves_complete_literals() {
+    let root = integration_tests::Fixture::new();
+    let profile = root.0.join("remote.db");
+    configure_imap(&profile, "test.invalid", 993, "fixture", "INBOX").unwrap();
+    let mailbox = imap_mirror::registered(&profile).unwrap().unwrap();
+    let mut reply = b"* PREAUTH fixture\r\n* 3 EXISTS\r\n* OK [UIDVALIDITY 17] stable\r\n* OK [UIDNEXT 4] next\r\nM1 OK [READ-ONLY] done\r\n".to_vec();
+    for (i, &raw) in RAW.iter().enumerate() {
+        let uid = i + 1;
+        write!(
+            reply,
+            "* {uid} FETCH (UID {uid} FLAGS () BODY[]<0> {{{}}}\r\n",
+            raw.len()
+        )
+        .unwrap();
+        reply.extend_from_slice(raw);
+        reply.extend_from_slice(b")\r\n");
+    }
+    reply.extend_from_slice(b"M2 OK complete\r\n");
+    let mut wire = Transcript {
+        replies: &reply,
+        sent: Vec::new(),
+    };
+    assert_eq!(
+        run_imap_pass(&profile, &mailbox, &mut wire, None).unwrap(),
+        imported()
+    );
+    assert_eq!(wire.sent, b"M1 EXAMINE \"INBOX\"\r\nM2 UID FETCH 1:3 (UID FLAGS INTERNALDATE BODY.PEEK[]<0.1048577>)\r\n");
+    check_reader(&profile);
+    let db = sqlite::Db::open_readonly(&profile).unwrap();
+    let q = db
+        .prepare(c"SELECT uid,complete,raw FROM imap_messages ORDER BY uid")
+        .unwrap();
+    for (i, &raw) in RAW.iter().enumerate() {
+        assert!(q.row().unwrap());
+        assert_eq!((q.integer(0), q.integer(1)), ((i + 1) as i64, 1));
+        assert_eq!(q.bytes(2).unwrap(), raw);
+    }
+    assert!(!q.row().unwrap());
+}

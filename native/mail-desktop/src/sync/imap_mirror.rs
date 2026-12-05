@@ -2,6 +2,8 @@
 //! replacement downloads; the final page publishes the new epoch atomically.
 mod dates;
 mod reconcile;
+mod repair;
+pub(in crate::sync) use repair::repair_cached;
 pub use reconcile::reconcile_buffered;
 
 use super::{
@@ -101,7 +103,7 @@ fn owned(db: &Db) -> Result<bool, String> {
     if scalar(db, c"PRAGMA application_id")? != APPLICATION_ID {
         return Ok(false);
     }
-    if !matches!(scalar(db, c"PRAGMA user_version")?, 1 | 2) {
+    if !matches!(scalar(db, c"PRAGMA user_version")?, 1..=4) {
         return Err("Unsupported desktop IMAP mirror version.".into());
     }
     Ok(true)
@@ -146,6 +148,17 @@ fn read(db: &Db) -> Result<(Mailbox, Cursor), String> {
     Ok((mailbox, cursor))
 }
 
+/// Check this same open database before interpreting app-owned author rows.
+pub(super) fn owns_author_schema(db: &Db) -> Result<bool, String> {
+    if scalar(db, c"PRAGMA application_id")? != APPLICATION_ID
+        || !matches!(scalar(db, c"PRAGMA user_version")?, 3 | 4)
+    {
+        return Ok(false);
+    }
+    read(db)?;
+    reconcile::owns_author_views(db)
+}
+
 fn open_registered(profile: &Path) -> Result<Option<Db>, String> {
     match fs::symlink_metadata(profile) {
         Ok(info) if info.is_file() => (),
@@ -178,7 +191,6 @@ pub fn register(profile: &Path, mailbox: &Mailbox) -> Result<(), String> {
     }
     let published = Db::publish_new(profile, |db| {
         db.exec(SCHEMA)?;
-        reconcile::upgrade(db)?;
         let q =
             db.prepare(c"INSERT INTO remote(id,host,port,account,mailbox) VALUES(1,?,?,?,?)")?;
         q.bind_text(1, &mailbox.host)?;
@@ -186,6 +198,8 @@ pub fn register(profile: &Path, mailbox: &Mailbox) -> Result<(), String> {
         q.bind_text(3, &mailbox.account)?;
         q.bind_text(4, &mailbox.mailbox)?;
         q.row()?;
+        drop(q);
+        reconcile::upgrade(db)?;
         db.exec(c"COMMIT")
     })?;
     if published || registered(profile)?.as_ref() == Some(mailbox) {
@@ -288,7 +302,17 @@ pub fn sync_authenticated_buffered<S: Read + Write>(
             }
             q.row()?;
             q.reset()?;
+            // The UID may recur in another epoch. Bind authors to the local
+            // message id before any other INSERT can change last_insert_rowid.
+            let author_id = if body.authors.is_empty() {
+                None
+            } else {
+                Some(crate::sync::author_store::last_inserted_id(&db)?)
+            };
             dates::record_insert(&db, msg.date_ms)?;
+            if let Some(id) = author_id {
+                crate::sync::author_store::insert(&db, id, &body.authors)?;
+            }
         }
         let mut active = before.active;
         let mut removed = 0;
@@ -326,3 +350,6 @@ pub fn sync_authenticated_buffered<S: Read + Write>(
 #[cfg(test)]
 #[path = "imap_mirror_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod author_tests;

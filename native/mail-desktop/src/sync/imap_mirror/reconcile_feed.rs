@@ -3,7 +3,7 @@
 //! NULL) in the same transaction as the message.
 use super::Db;
 
-const COMMON: &std::ffi::CStr = c"CREATE TABLE imap_feed_upgrade(
+pub(super) const COMMON: &std::ffi::CStr = c"CREATE TABLE imap_feed_upgrade(
     id INTEGER PRIMARY KEY CHECK(id=1), after_id INTEGER NOT NULL, last_id INTEGER NOT NULL);
     CREATE VIEW imap_content AS SELECT m.id AS message_part_id,1 AS folder_id,m.subject,
         (coalesce(o.flags,m.flags) & 8) != 0 AS deleted,0 AS empty,NULL AS encryption_type,
@@ -41,6 +41,25 @@ pub(super) fn initialize_view(db: &Db) -> Result<(), String> {
 pub(super) fn still_migrating(db: &Db) -> Result<bool, String> {
     db.prepare(c"SELECT 1 FROM imap_feed_upgrade WHERE id=1")?
         .row()
+}
+
+// Read inside the caller's pinned folder snapshot. Require the exact local
+// message ID, visible folder and active-epoch projections used at creation.
+// All three static CREATE VIEW statements below contain no quoted semicolons.
+pub(super) fn owns_author_views(db: &Db) -> Result<bool, String> {
+    let messages = if still_migrating(db)? { MIXED } else { INDEXED };
+    let q = db.prepare(c"SELECT sql FROM main.sqlite_master WHERE type='view'
+        AND name IN ('folders','imap_content','messages') ORDER BY name COLLATE BINARY")?;
+    for (batch, start) in [
+        (super::super::SCHEMA, b"CREATE VIEW folders AS ".as_slice()),
+        (COMMON, b"CREATE VIEW imap_content AS ".as_slice()),
+        (messages, b"CREATE VIEW messages AS ".as_slice()),
+    ] {
+        let ddl = batch.to_bytes().split(|&b| b == b';').map(<[u8]>::trim_ascii)
+            .find(|sql| sql.starts_with(start)).expect("static mirror view DDL");
+        if !q.row()? || !q.key_order(0, ddl)?.is_eq() { return Ok(false); }
+    }
+    Ok(true)
 }
 
 /// Verify at most 32 ID/metadata keys, never reading bodies. Only promote

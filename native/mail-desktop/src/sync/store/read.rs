@@ -71,13 +71,12 @@ fn open(entry: &Entry) -> Result<File, String> {
         .map_err(|_| "Cannot open scanned Maildir message.".into())
 }
 
-pub(super) fn parsed(entry: &Entry) -> Result<message::Parsed, String> {
+fn read(entry: &Entry) -> Result<Vec<u8>, String> {
     let mut file = open(entry)?;
     let opened = file.metadata().map_err(|_| CHANGED)?;
     check(&opened, entry)?;
-    let whole = entry.bytes <= WHOLE_MESSAGE;
     let mut bytes = Vec::new();
-    if whole {
+    if entry.bytes <= WHOLE_MESSAGE {
         bytes.resize(entry.bytes as usize, 0);
         file.read_exact(&mut bytes).map_err(|_| CHANGED)?;
     } else {
@@ -103,12 +102,25 @@ pub(super) fn parsed(entry: &Entry) -> Result<message::Parsed, String> {
             return Err(CHANGED.into());
         }
     }
-    let mut result = message::parse(&bytes);
-    if !whole {
+    Ok(bytes)
+}
+
+pub(super) fn parsed(entry: &Entry) -> Result<message::Parsed, String> {
+    let mut result = message::parse(&read(entry)?);
+    if entry.bytes > WHOLE_MESSAGE {
         result.text = None;
         result.html = None;
     }
     Ok(result)
+}
+
+/// A repair pass only needs the body projection. Don't open oversized entries
+/// or interpret old From labels as structured addresses.
+pub(super) fn body(entry: &Entry) -> Result<Option<(bool, String)>, String> {
+    if entry.bytes > WHOLE_MESSAGE {
+        return Ok(None);
+    }
+    Ok(message::project(&read(entry)?))
 }
 
 #[cfg(test)]

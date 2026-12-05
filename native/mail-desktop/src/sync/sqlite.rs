@@ -26,6 +26,7 @@ unsafe extern "C" {
         vfs: *const c_char,
     ) -> c_int;
     fn sqlite3_close(db: Handle) -> c_int;
+    fn sqlite3_last_insert_rowid(db: Handle) -> i64;
     fn sqlite3_blob_open(
         db: Handle,
         schema: *const c_char,
@@ -127,6 +128,25 @@ fn staging(dir: &Path) -> Result<Staging> {
     }
 }
 impl Db {
+    pub(super) fn last_inserted_id(&self) -> Result<i64> {
+        let id = unsafe { sqlite3_last_insert_rowid(self.0) };
+        if id <= 0 { Err("Missing newly stored message identifier.".into()) } else { Ok(id) }
+    }
+
+    /// Inspect an existing connection without reopening, closing, or taking
+    /// ownership of it. Returned values must not borrow SQLite data.
+    ///
+    /// # Safety
+    /// `raw` must remain a valid SQLite connection, borrowed exclusively for
+    /// the synchronous callback. The caller owns its current transaction.
+    pub(super) unsafe fn with_borrowed<T>(
+        raw: *mut c_void, inspect: impl FnOnce(&Self) -> Result<T>,
+    ) -> Result<T> {
+        if raw.is_null() { return Err("Missing SQLite connection.".into()); }
+        let connection = std::mem::ManuallyDrop::new(Self(raw));
+        inspect(&connection)
+    }
+
     pub(crate) fn open(path: &Path) -> Result<Self> {
         Self::connect(path, 2)
     }

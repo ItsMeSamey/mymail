@@ -1,0 +1,134 @@
+//! Select one inline MIME representation without retaining sibling bodies.
+use super::{framing, part_headers, leaf_body, Body, Fields, MAX_TEXT};
+
+const MAX_PARTS: usize = 128;
+const MAX_DEPTH: usize = 8;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Multipart { Alternative, Mixed, Related }
+
+fn multipart(kind: &str) -> Option<Multipart> {
+    if kind.eq_ignore_ascii_case("multipart/alternative") {
+        Some(Multipart::Alternative)
+    } else if kind.eq_ignore_ascii_case("multipart/mixed") {
+        Some(Multipart::Mixed)
+    } else if kind.eq_ignore_ascii_case("multipart/related") {
+        Some(Multipart::Related)
+    } else {
+        None
+    }
+}
+
+fn is_inline(fields: &Fields) -> bool {
+    let Some(raw) = fields.disposition.as_deref() else { return true };
+    let raw = raw.trim_matches([' ', '\t']);
+    raw.eq_ignore_ascii_case("inline")
+        || framing::disposition(raw).is_some_and(|d| !d.named && d.kind.eq_ignore_ascii_case("inline"))
+}
+
+// MIME Content-ID and the related start parameter use a bracketed message-id.
+// Compare its contents exactly, not as a case-folded display name.
+fn content_id(raw: &str) -> Option<&str> {
+    let id = raw.trim_matches([' ', '\t']).strip_prefix('<')?.strip_suffix('>')?;
+    (!id.is_empty() && id.bytes().all(|b| (33..127).contains(&b) && !matches!(b, b'<' | b'>')))
+        .then_some(id)
+}
+
+struct Candidate<'a> { part: &'a [u8], html: bool, skip_empty: bool }
+struct Plan<'a> { remaining: usize, candidates: Vec<Candidate<'a>> }
+
+pub(super) fn select(fields: &Fields, data: &[u8]) -> Option<Body> {
+    if data.len() > MAX_TEXT * 2 || !is_inline(fields) { return None; }
+    let media = framing::content_type(fields.media.as_deref().unwrap_or("text/plain"))?;
+    if media.named { return None; }
+    // A standalone body does not construct a plan or parse its headers a second time.
+    let Some(root) = multipart(media.kind) else {
+        return if media.kind.eq_ignore_ascii_case("text/plain") || media.kind.eq_ignore_ascii_case("text/html") {
+            leaf_body(fields, data, &media)
+        } else { None };
+    };
+
+    let mut plan = Plan { remaining: MAX_PARTS, candidates: Vec::new() };
+    plan.container(fields, data, &media, root, 0, true, false).ok()?;
+    let competing = plan.candidates.len() > 1;
+    // Match the desktop reader: HTML is preferred over plain regardless of wire
+    // order. Within each type, try the last preferred alternative first.
+    for rich in [true, false] {
+        for candidate in plan.candidates.iter().filter(|c| c.html == rich) {
+            let (leaf, bytes) = part_headers(candidate.part, false)?;
+            let ty = framing::content_type(leaf.media.as_deref().unwrap_or("text/plain"))?;
+            if let Some(body) = leaf_body(&leaf, bytes, &ty) {
+                if candidate.skip_empty && match &body { Body::Plain(s) | Body::Html(s) => s.trim().is_empty() } {
+                    continue;
+                }
+                if let Body::Html(s) = &body {
+                    // A mirror stores only one leaf. Do not permanently discard the
+                    // plain alternative for image-only, hidden, or over-limit HTML.
+                    // Use the actual reader's bounded, inert projector during sync,
+                    // and only when there is another body we could select.
+                    if competing && mail_reader_document::ReaderDocument::from_html(s).is_err() { continue; }
+                }
+                return Some(body);
+            }
+        }
+    }
+    None
+}
+
+impl<'a> Plan<'a> {
+    // Unusable leaves do not prevent a plain fallback. Broken multipart framing
+    // or exceeded resource limits invalidate the entire plan, never publish a
+    // partial traversal. Unselected branches are checked but not decoded.
+    fn container(
+        &mut self, fields: &Fields, data: &'a [u8], media: &framing::ContentType<'_>,
+        kind: Multipart, depth: usize, wanted: bool, skip_empty: bool,
+    ) -> Result<(), ()> {
+        if fields.encoding.as_deref().is_some_and(|s|
+            !["7bit", "8bit", "binary"].iter().any(|v| s.trim().eq_ignore_ascii_case(v))
+        ) { return Ok(()); }
+        if depth >= MAX_DEPTH { return Err(()); }
+        let parts = framing::children(data, media.boundary.as_deref().ok_or(())?, self.remaining).ok_or(())?;
+        self.remaining = self.remaining.checked_sub(parts.len()).ok_or(())?;
+        let explicit = kind == Multipart::Related && media.start.is_some();
+        let start = media.start.as_deref().and_then(content_id);
+        let saved = self.candidates.len();
+        let mut matches = 0usize;
+        let mut ambiguous = false;
+        for offset in 0..parts.len() {
+            let index = if kind == Multipart::Alternative { parts.len() - 1 - offset } else { offset };
+            let part = parts[index];
+            let Some((child, bytes)) = part_headers(part, explicit) else {
+                // Cannot establish uniqueness of a named root from incomplete headers.
+                ambiguous |= explicit;
+                continue;
+            };
+            let eligible = if explicit {
+                let cid = child.content_id.as_deref().and_then(content_id);
+                let matched = start.is_some() && start == cid;
+                if matched { matches += 1; }
+                matched && matches == 1
+            } else {
+                kind == Multipart::Alternative || index == 0
+            };
+            if !is_inline(&child) { continue; }
+            let raw = child.media.as_deref().unwrap_or("text/plain");
+            let Some(ty) = framing::content_type(raw) else {
+                if multipart(raw.split(';').next().unwrap_or(raw).trim()).is_some() { return Err(()); }
+                continue;
+            };
+            if ty.named { continue; }
+            let selectable = wanted && eligible;
+            let ignore_empty = skip_empty || kind == Multipart::Alternative;
+            if let Some(nested) = multipart(ty.kind) {
+                self.container(&child, bytes, &ty, nested, depth + 1, selectable, ignore_empty)?;
+            } else if selectable {
+                let html = ty.kind.eq_ignore_ascii_case("text/html");
+                if html || ty.kind.eq_ignore_ascii_case("text/plain") {
+                    self.candidates.push(Candidate { part, html, skip_empty: ignore_empty });
+                }
+            }
+        }
+        if explicit && (ambiguous || matches != 1) { self.candidates.truncate(saved); }
+        Ok(())
+    }
+}

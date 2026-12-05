@@ -6,7 +6,7 @@ use std::{
     path::Path,
 };
 
-const ORIGINAL: &[u8] = b"Subject: Old mirror\r\n\r\nKeep these bytes.";
+const ORIGINAL: &[u8] = b"From: Real Author <author@example.invalid>\r\nSubject: Old mirror\r\n\r\nKeep these bytes.";
 const BODY: &str = "Keep these bytes.";
 
 fn seed_v1(profile: &Path) -> Mailbox {
@@ -17,8 +17,8 @@ fn seed_v1(profile: &Path) -> Mailbox {
                  VALUES(1,'example.invalid',993,'synthetic','INBOX',7,7,9)",
         )?;
         let q = db.prepare(
-            c"INSERT INTO imap_messages(id,epoch,uid,flags,subject,raw,complete,html,text_start)
-                          VALUES(41,7,9,0,'Old mirror',?,1,0,?)",
+            c"INSERT INTO imap_messages(id,epoch,uid,flags,subject,sender,raw,complete,html,text_start)
+                          VALUES(41,7,9,0,'Old mirror','Decoy Old <previous@example.invalid>',?,1,0,?)",
         )?;
         q.bind_blob(1, ORIGINAL)?;
         q.bind_int(2, (ORIGINAL.len() - BODY.len() + 1) as i64)?;
@@ -81,8 +81,8 @@ fn matched_snapshot_upgrades_v1_without_rewriting_payload_or_changing_reader_ide
     for (epoch, flags, done, should_succeed, version, overrides) in [
         (7, "\\Seen", "NO failed", false, 1, 0),
         (8, "", "", true, 1, 0),
-        (7, "\\Seen", "OK done", true, 2, 1),
-        (7, "", "OK done", true, 2, 0),
+        (7, "\\Seen", "OK done", true, 4, 1),
+        (7, "", "OK done", true, 4, 0),
     ] {
         let header=format!("* 1 EXISTS\r\n* OK [UIDVALIDITY {epoch}] epoch\r\n* OK [UIDNEXT 11] next\r\nR1 OK [READ-ONLY] done\r\n");
         let wire = if done.is_empty() {
@@ -182,4 +182,85 @@ fn incompatible_overlay_rolls_back_the_entire_v1_upgrade() {
         0
     );
     verify_reader(&profile);
+}
+
+
+#[test]
+fn owned_v2_upgrade_preserves_indexed_feed_without_guessing_structured_authors() {
+    let tmp = Fixture::new();
+    let profile = tmp.0.join("owned-v2.sqlite");
+    seed_v1(&profile);
+    {
+        let db = Db::open(&profile).unwrap();
+        db.exec(c"BEGIN IMMEDIATE").unwrap();
+        db.exec(super::V2).unwrap();
+        super::feed::initialize_view(&db).unwrap();
+        db.exec(c"INSERT INTO imap_dates(id,date_ms) VALUES(41,1700000000123);
+                  INSERT INTO imap_flag_overrides(id,flags) VALUES(41,32)").unwrap();
+        super::feed::advance_view(&db).unwrap();
+        db.exec(c"COMMIT").unwrap();
+        assert_eq!(scalar(&db, c"PRAGMA user_version").unwrap(), 2);
+        assert!(!super::super::owns_author_schema(&db).unwrap());
+        assert_eq!(scalar(&db, c"SELECT count(*) FROM imap_feed_upgrade").unwrap(), 0);
+        db.exec(c"BEGIN IMMEDIATE").unwrap();
+        super::upgrade_v3(&db).unwrap();
+        db.exec(c"COMMIT").unwrap();
+    }
+    let db = Db::open_readonly(&profile).unwrap();
+    assert_eq!(scalar(&db, c"PRAGMA user_version").unwrap(), 3);
+    assert!(super::super::owns_author_schema(&db).unwrap());
+    assert_eq!(scalar(&db, c"SELECT count(*) FROM mail_authors").unwrap(), 0);
+    assert_eq!(scalar(&db, c"SELECT count(*) FROM remote
+        WHERE id=1 AND active=7 AND epoch=7 AND through_uid=9").unwrap(), 1);
+    assert_eq!(scalar(&db, c"SELECT date FROM messages WHERE id=41
+        AND folder_id=1 AND flagged=1 AND subject='Old mirror'").unwrap(), 1_700_000_000_123);
+    assert_eq!(scalar(&db, c"SELECT count(*) FROM imap_messages WHERE id=41 AND uid=9
+        AND sender='Decoy Old <previous@example.invalid>'").unwrap(), 1);
+    verify_reader(&profile);
+}
+
+#[test]
+fn author_schema_verifier_rejects_foreign_or_broken_registrations_without_writes() {
+    let tmp = Fixture::new();
+    let profile = tmp.0.join("bad-registry.sqlite");
+    seed_v1(&profile);
+    let db = Db::open(&profile).unwrap();
+    db.exec(c"BEGIN IMMEDIATE").unwrap();
+    super::upgrade_v3(&db).unwrap();
+    db.exec(c"COMMIT; PRAGMA application_id=12345").unwrap();
+    let readonly = Db::open_readonly(&profile).unwrap();
+    assert!(!super::super::owns_author_schema(&readonly).unwrap());
+    db.exec(c"PRAGMA application_id=0x4D494D50; DELETE FROM remote").unwrap();
+    assert!(super::super::owns_author_schema(&readonly).is_err());
+    assert_eq!(scalar(&readonly, c"SELECT count(*) FROM remote").unwrap(), 0);
+}
+
+#[test]
+fn changed_imap_id_projection_falls_back_to_passive_sender_without_losing_mail() {
+    let tmp = Fixture::new();
+    let profile = tmp.0.join("changed-view.sqlite");
+    seed_v1(&profile);
+    let db = Db::open(&profile).unwrap();
+    db.exec(c"BEGIN IMMEDIATE").unwrap();
+    super::upgrade_v3(&db).unwrap();
+    db.exec(c"COMMIT").unwrap();
+    assert!(super::feed::still_migrating(&db).unwrap());
+    assert!(super::super::owns_author_schema(&db).unwrap());
+    db.exec(c"DROP VIEW messages; CREATE VIEW messages AS SELECT v.message_part_id + 1 AS id,
+        d.date_ms AS date,v.* FROM imap_content v LEFT JOIN imap_dates d ON d.id=v.message_part_id;
+        INSERT INTO mail_authors VALUES(42,0,'other@example.invalid','Someone else')").unwrap();
+    assert!(!super::super::owns_author_schema(&db).unwrap());
+    let store = Store::open(&profile).unwrap();
+    let page = store.message_page(1, crate::store::PageRequest::Newest).unwrap();
+    assert_eq!(page.rows.len(), 1);
+    assert_eq!(page.rows[0].0, 42);
+    assert_eq!(page.rows[0].2.sender, "Decoy Old <previous@example.invalid>");
+    assert!(page.rows[0].2.address.is_empty());
+    let envelope = store.reader_envelope(1, 42).unwrap();
+    assert_eq!(envelope.groups[0].len(), 1);
+    assert_eq!(envelope.groups[0][0].name, page.rows[0].2.sender);
+    assert!(envelope.groups[0][0].address.is_empty());
+    let q = db.prepare(c"SELECT raw FROM imap_messages WHERE id=41").unwrap();
+    assert!(q.row().unwrap());
+    assert_eq!(q.bytes(0).unwrap(), ORIGINAL);
 }

@@ -18,11 +18,11 @@ fn unfolds_subject_and_decodes_encoded_words() {
 }
 
 #[test]
-fn unfolds_and_decodes_the_top_level_from_field() {
+fn unfolds_the_top_level_from_field_without_decoding_its_source() {
     let message = parse(b"From: =?UTF-8?Q?Ren=C3=A9?=\r\n <owner@example.invalid>\r\nReply-To: Support <support@example.invalid>\r\n\r\nHello");
     assert_eq!(
         message.sender.as_deref(),
-        Some("René <owner@example.invalid>")
+        Some("=?UTF-8?Q?Ren=C3=A9?= <owner@example.invalid>")
     );
 }
 
@@ -93,7 +93,7 @@ fn returns_inline_html_separately_and_preserves_markup_and_spacing() {
 #[test]
 fn preserves_subject_but_omits_opaque_or_attached_bodies() {
     for raw in [
-        &b"Subject: Report\r\nContent-Type: multipart/mixed; boundary=a\r\n\r\n--a\r\nContent-Type: text/plain\r\n\r\nAttachment\r\n--a--"[..],
+        &b"Subject: Report\r\nContent-Type: multipart/mixed; boundary=a\r\n\r\n--a\r\nContent-Type: text/plain\r\nContent-Disposition: attachment\r\n\r\nAttachment\r\n--a--"[..],
         &b"Subject: Report\r\nContent-Type: text/plain\r\nContent-Disposition: attachment; filename=notes.txt\r\n\r\nPrivate attachment"[..],
         &b"Subject: Report\r\nContent-Type: application/pkcs7-mime\r\n\r\nMII"[..],
         &b"Subject: Report\r\nContent-Type: application/xhtml+xml\r\n\r\n<html/>"[..],

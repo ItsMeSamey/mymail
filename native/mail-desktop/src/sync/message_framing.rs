@@ -1,0 +1,251 @@
+//! MIME framing is byte-oriented: neither body selection nor delimiter matching
+//! requires decoding/allocating an attachment, or assuming it contains UTF-8.
+use std::borrow::Cow;
+
+pub(super) struct ContentType<'a> {
+    pub(super) kind: &'a str,
+    pub(super) boundary: Option<Cow<'a, str>>,
+    pub(super) start: Option<Cow<'a, str>>,
+    pub(super) charset: Option<Cow<'a, str>>,
+    pub(super) named: bool,
+}
+
+pub(super) struct Disposition<'a> {
+    pub(super) kind: &'a str,
+    pub(super) named: bool,
+}
+
+fn token(b: u8) -> bool {
+    b.is_ascii_graphic() && !b"()<>@,;:\\\"/[]?=".contains(&b)
+}
+
+fn hws(s: &str) -> &str {
+    s.trim_start_matches([' ', '\t'])
+}
+
+fn take_token(s: &str) -> Option<(&str, &str)> {
+    let n = s.bytes().take_while(|&b| token(b)).count();
+    (n != 0).then(|| s.split_at(n))
+}
+
+// Borrow the ordinary case; allocate only if a quoted-pair changes the value.
+fn value(s: &str) -> Option<(Cow<'_, str>, &str)> {
+    let Some(s) = s.strip_prefix('"') else {
+        let (v, rest) = take_token(s)?;
+        return Some((Cow::Borrowed(v), rest));
+    };
+    fn quoted_byte(b: u8) -> bool {
+        matches!(b, b'\t' | b' '..=b'~')
+    }
+    let bytes = s.as_bytes();
+    let mut out: Option<String> = None;
+    let (mut start, mut i) = (0, 0);
+    while i < bytes.len() {
+        match bytes[i] {
+            b'"' => {
+                let v = match out {
+                    Some(mut buf) => {
+                        buf.push_str(&s[start..i]);
+                        Cow::Owned(buf)
+                    }
+                    None => Cow::Borrowed(&s[..i]),
+                };
+                return Some((v, &s[i + 1..]));
+            }
+            b'\\' => {
+                let &next = bytes.get(i + 1)?;
+                if !quoted_byte(next) {
+                    return None;
+                }
+                let buf = out.get_or_insert_with(String::new);
+                buf.push_str(&s[start..i]);
+                buf.push(char::from(next));
+                i += 2;
+                start = i;
+            }
+            b if quoted_byte(b) => i += 1,
+            _ => return None,
+        }
+    }
+    None
+}
+
+fn parse(raw: &str, media: bool) -> Option<ContentType<'_>> {
+    if raw.len() > super::MAX_HEADERS {
+        return None;
+    }
+    let raw = hws(raw);
+    let (_, mut rest) = take_token(raw)?;
+    if media {
+        (_, rest) = take_token(rest.strip_prefix('/')?)?;
+    }
+    let mut result = ContentType {
+        kind: &raw[..raw.len() - rest.len()],
+        boundary: None,
+        start: None,
+        charset: None,
+        named: false,
+    };
+    for _ in 0..128 {
+        rest = hws(rest);
+        if rest.is_empty() {
+            return Some(result);
+        }
+        let (attr, tail) = take_token(hws(rest.strip_prefix(';')?))?;
+        let (v, tail) = value(hws(hws(tail).strip_prefix('=')?))?;
+        rest = tail;
+        // Extended filenames and continuations are still attachment markers.
+        // Do not fall back to the default related root or charset for an
+        // extended structural parameter we do not interpret.
+        let (base, extended) = attr.split_once('*').map_or((attr, false), |(s, _)| (s, true));
+        if base.eq_ignore_ascii_case("name") || base.eq_ignore_ascii_case("filename") {
+            if result.named {
+                return None;
+            }
+            result.named = true;
+            continue;
+        }
+        let slot = if base.eq_ignore_ascii_case("boundary") {
+            if !valid_boundary(&v) {
+                return None;
+            }
+            &mut result.boundary
+        } else if base.eq_ignore_ascii_case("charset") {
+            &mut result.charset
+        } else if base.eq_ignore_ascii_case("start") {
+            &mut result.start
+        } else {
+            continue;
+        };
+        if extended || v.is_empty() || slot.replace(v).is_some() {
+            return None;
+        }
+    }
+    hws(rest).is_empty().then_some(result)
+}
+
+pub(super) fn content_type(raw: &str) -> Option<ContentType<'_>> {
+    parse(raw, true)
+}
+
+pub(super) fn disposition(raw: &str) -> Option<Disposition<'_>> {
+    let m = parse(raw, false)?;
+    Some(Disposition { kind: m.kind, named: m.named })
+}
+
+fn valid_boundary(s: &str) -> bool {
+    (1..=70).contains(&s.len())
+        && !s.ends_with(' ')
+        && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"'()+_,-./:=? ".contains(&b))
+}
+
+pub(super) fn children<'a>(
+    data: &'a [u8],
+    boundary: &str,
+    limit: usize,
+) -> Option<Vec<&'a [u8]>> {
+    if limit == 0 || !valid_boundary(boundary) {
+        return None;
+    }
+    let limit = limit.min(128);
+    let mut parts = Vec::new();
+    let mut start = None;
+    let mut offset = 0;
+    for raw_line in data.split_inclusive(|&b| b == b'\n') {
+        let at = offset;
+        offset += raw_line.len();
+        let line = match raw_line.strip_suffix(b"\n") {
+            Some(s) => s.strip_suffix(b"\r").unwrap_or(s),
+            None => raw_line,
+        };
+        let Some(suffix) = line.strip_prefix(b"--").and_then(|s| s.strip_prefix(boundary.as_bytes()))
+        else {
+            continue;
+        };
+        let (closing, padding) = suffix.strip_prefix(b"--").map_or((false, suffix), |s| (true, s));
+        if !padding.iter().all(|&b| matches!(b, b' ' | b'\t')) {
+            continue;
+        }
+        if let Some(first) = start {
+            let part = &data[first..at];
+            // The one line ending immediately before the separator belongs
+            // to the delimiter, not to the message body (RFC 2046 §5.1.1).
+            parts.push(part.strip_suffix(b"\r\n").or_else(|| part.strip_suffix(b"\n")).unwrap_or(part));
+        }
+        if closing {
+            return (!parts.is_empty()).then_some(parts);
+        }
+        if parts.len() >= limit {
+            return None;
+        }
+        start = Some(offset);
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn structural_fields_preserve_case_and_quoted_pairs() {
+        let ct = content_type(r#" Multipart/Related ; TITLE=";boundary=impostor" ; boundary="Ar-9" ; start="<a\"b;c>" "#).unwrap();
+        assert_eq!(ct.kind, "Multipart/Related");
+        assert!(matches!(ct.boundary, Some(Cow::Borrowed("Ar-9"))));
+        assert_eq!(ct.start.as_deref(), Some("<a\"b;c>"));
+        let ct = content_type("TEXT/plain; Charset=ISO-8859-1").unwrap();
+        assert_eq!(ct.charset.as_deref(), Some("ISO-8859-1"));
+        assert!(!ct.named);
+    }
+
+    #[test]
+    fn filename_family_never_masquerades_as_an_inline_body() {
+        for attr in ["name=\"\"", "FILENAME=report", "filename*=utf-8''report", "name*0*=ASCII''report"] {
+            assert!(content_type(&format!("text/plain;{attr}")).unwrap().named);
+            assert!(disposition(&format!("inline;{attr}")).unwrap().named);
+        }
+        let d = disposition("attachment;size=12").unwrap();
+        assert_eq!(d.kind, "attachment");
+        assert!(!d.named);
+        assert!(disposition("inline;filename=a;filename*=utf-8''b").is_none());
+    }
+
+    #[test]
+    fn malformed_or_ambiguous_parameters_do_not_fall_back() {
+        for field in [
+            "text", "text/plain extra", "text/plain;", "text/plain; charset=",
+            "text/plain; charset*=utf-8''ascii", "text/plain; start*0=x",
+            "text/plain; boundary=a;BOUNDARY=a", "text/plain; start=\"\"",
+            "text/plain; start=\"<a>\";start=\"<b>\"", "text/plain; charset=a;charset=b",
+            "text/plain;charset=\"a", "text/plain;charset=\"a\"b", "text/plain;a=\"a\rb\"",
+            "text/plain;boundary=\"c;d\"", "text/plain;boundary=\"xy \"",
+        ] {
+            assert!(content_type(field).is_none(), "{field:?}");
+        }
+        let bounded = format!("text/plain{}", ";a=b".repeat(128));
+        assert!(content_type(&bounded).is_some());
+        assert!(content_type(&(bounded + ";b=c")).is_none());
+    }
+
+    #[test]
+    fn split_preserves_bytes_and_matches_whole_delimiter_lines() {
+        let wire = b"preamble --a\n--a \t\r\nH: a\r\n\r\nraw\xff\r\n--ab\r\n--a---\n--a x\n\r\n--a\n\nlast\n--a--\t\nepilogue\n--a\n";
+        let parts = children(wire, "a", 2).unwrap();
+        assert_eq!(parts, [&b"H: a\r\n\r\nraw\xff\r\n--ab\r\n--a---\n--a x\n"[..], &b"\nlast"[..]]);
+        assert!(children(wire, "a", 1).is_none());
+        assert_eq!(children(b"--xyz\n\nbody\n--xyz--", "xyz", 1).unwrap(), [&b"\nbody"[..]]);
+    }
+
+    #[test]
+    fn incomplete_or_overbudget_multiparts_are_not_partial_results() {
+        for wire in [&b"--m\r\nremaining"[..], b"--m--\n", b"--m\nx\n--m--\r", b"--m\nx--m--"] {
+            assert!(children(wire, "m", 3).is_none());
+        }
+        let mut wire = b"--m\n\nbody\n".repeat(128);
+        wire.extend_from_slice(b"--m--");
+        assert_eq!(children(&wire, "m", usize::MAX).unwrap().len(), 128);
+        wire.splice(0..0, b"--m\n\nother\n".iter().copied());
+        assert!(children(&wire, "m", usize::MAX).is_none());
+        assert!(children(b"--abc\na\n--abc--", "abc", 0).is_none());
+    }
+}
