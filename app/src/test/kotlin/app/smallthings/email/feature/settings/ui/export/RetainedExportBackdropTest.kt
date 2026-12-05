@@ -8,7 +8,9 @@ import android.graphics.drawable.Drawable
 import android.view.ContextThemeWrapper
 import androidx.appcompat.R as AppCompatR
 import androidx.test.core.app.ApplicationProvider
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativePageBackground
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
+import app.smallthings.email.legacy.contacts.prepareAvatarGrain
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,8 +21,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import smallthingz.ui.graphics.NoiseDrawable
-import smallthingz.ui.graphics.NoiseTexture
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -28,12 +28,7 @@ import smallthingz.ui.graphics.NoiseTexture
 class RetainedExportBackdropTest {
     @Test
     fun retainedExportBackdropMatchesSharedGrainAcrossLightDarkLight() {
-        NoiseTexture.prepare()
-        val deadline = System.nanoTime() + 5_000_000_000L
-        while (NoiseTexture.shader(NoiseDrawable.SEED_BACKGROUND) == null) {
-            check(System.nanoTime() < deadline) { "Background grain did not become ready" }
-            Thread.sleep(10)
-        }
+        prepareAvatarGrain()
         val base: Context = ApplicationProvider.getApplicationContext()
         val light = ContextThemeWrapper(base, AppCompatR.style.Theme_AppCompat_Light)
         val dark = ContextThemeWrapper(base, AppCompatR.style.Theme_AppCompat)
@@ -57,9 +52,8 @@ class RetainedExportBackdropTest {
     }
 
     private fun freshPagePixels(context: Context, darkTheme: Boolean): IntArray {
-        val ui = context.reverbUiEnvironment()
-        assertEquals(darkTheme, ui.darkTheme)
-        val sample = pixels(ui.appearance.backdrops.pageBackground(ui.colors))
+        assertEquals(darkTheme, context.nativeThemeIsDark())
+        val sample = pixels(context.nativePageBackground(darkTheme))
         assertTrue("Shared page is opaque", sample.all { Color.alpha(it) == 255 })
         assertTrue("Shared page has visible grain", sample.any { it != sample.first() })
         return sample

@@ -11,13 +11,15 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
+import app.smallthings.email.core.ui.theme.api.nativePageBackground
+import org.smallthingz.ui.NativeSurfaceMaterial
+import org.smallthingz.ui.NativeWindowBackdrop
+import org.smallthingz.ui.settingsGroupBackground
+import androidx.appcompat.R as AppCompatR
 import app.smallthings.email.android.R
 import app.smallthings.email.core.ui.theme.api.mailCircularProgress
 import app.smallthings.email.core.ui.theme.api.nativeProgressInk
-import smallthingz.ui.components.NativeFeedbackTone
-import smallthingz.ui.components.NativeGroupEdges
-import smallthingz.ui.components.NativeGroupLayout
 import org.smallthingz.ui.MaterialActionButton
 import org.smallthingz.ui.SettingsSwitchMark
 import org.smallthingz.ui.SettingsToggleRow
@@ -30,10 +32,9 @@ internal class NativeSettingsExportView(
     context: Context,
     private val dispatch: (SettingsExportContract.Event) -> Unit,
 ) : LinearLayout(context), AutoCloseable {
-    private var ui = context.reverbUiEnvironment()
+    private var dark = context.nativeThemeIsDark()
     private var paragraphColors = context.mailParagraphColors()
-    private val appearance = ui.appearance
-    private val backdrop = appearance.backdrops.attachPage(this, ui.colors)
+    private val backdrop = context.nativePageBackground(dark)
     private var closed = false
     private var state = SettingsExportContract.State()
     private val holders = mutableListOf<ExportHolder>()
@@ -48,10 +49,11 @@ internal class NativeSettingsExportView(
     private val status = paragraph(MailParagraphRole.BODY_MEDIUM).apply {
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
-    private val feedbackRecipe = appearance.groupSurfaces.feedback
-    private val feedback = feedbackRecipe.create(context).apply {
+    private val feedbackBackdrop = NativeWindowBackdrop.foreground(0, dark)
+    private val feedback = LinearLayout(context).apply {
+        background = feedbackBackdrop
         setPaddingRelative(dp(16), dp(12), dp(16), dp(12))
-        addRow(status, NativeGroupLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(status, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
     private val progress = context.mailCircularProgress()
     private val export = button(R.string.settings_export_button) { dispatch(SettingsExportContract.Event.OnExportClick) }
@@ -59,6 +61,7 @@ internal class NativeSettingsExportView(
 
     init {
         orientation = VERTICAL
+        background = backdrop
         addView(list, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         addView(feedback, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
             marginStart = dp(16)
@@ -101,15 +104,16 @@ internal class NativeSettingsExportView(
     /** Rebind retained controls; theme changes do not reset selection, scroll or pending exports. */
     fun bindAppearance() {
         if (closed) return
-        ui = context.reverbUiEnvironment()
+        dark = context.nativeThemeIsDark()
         paragraphColors = context.mailParagraphColors()
-        ui.appearance.backdrops.bindPage(backdrop, ui.colors)
-        val tone = when (state.statusText) {
-            StatusText.EXPORT_SUCCESS -> NativeFeedbackTone.SUCCESS
-            StatusText.EXPORT_FAILURE -> NativeFeedbackTone.ERROR
-            else -> NativeFeedbackTone.INFO
+        backdrop.bind(NativeSurfaceMaterial.pageColor(context, dark), dark)
+        val (fill, ink) = when (state.statusText) {
+            StatusText.EXPORT_SUCCESS -> paragraphColors.primaryContainer to paragraphColors.onPrimaryContainer
+            StatusText.EXPORT_FAILURE -> paragraphColors.errorContainer to paragraphColors.onErrorContainer
+            else -> paragraphColors.surfaceContainer to paragraphColors.onSurface
         }
-        status.animateTextColor(feedbackRecipe.bind(feedback, ui.colors, tone))
+        feedbackBackdrop.bind(fill, dark)
+        status.animateTextColor(ink)
         progress.setColor(context.nativeProgressInk())
         bindActions()
         holders.forEach { it.bindAppearance() }
@@ -118,8 +122,8 @@ internal class NativeSettingsExportView(
     private fun bindActions() {
         export.bind(context.getString(R.string.settings_export_button),
             state.exportButtonState == ButtonState.ENABLED && state.settingsList.any { it.selected },
-            ui.darkTheme)
-        share.bind(context.getString(R.string.settings_export_share_button), true, ui.darkTheme)
+            dark)
+        share.bind(context.getString(R.string.settings_export_share_button), true, dark)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -133,7 +137,7 @@ internal class NativeSettingsExportView(
 
     private fun button(label: Int, action: () -> Unit) = MaterialActionButton(
         context, MaterialActionButton.Role.FILLED, action,
-    ).apply { bind(context.getString(label), true, ui.darkTheme) }
+    ).apply { bind(context.getString(label), true, dark) }
 
     override fun close() {
         if (closed) return
@@ -166,22 +170,20 @@ internal class NativeSettingsExportView(
         private val title = paragraph(MailParagraphRole.BODY_LARGE)
         private val detail = if (account) paragraph(MailParagraphRole.BODY_MEDIUM) else null
         private val row = SettingsToggleRow(
-            context, title, detail, SettingsSwitchMark(context, darkTheme = ui.darkTheme),
+            context, title, detail, SettingsSwitchMark(context, darkTheme = dark),
             onChanged = { checked ->
                 bound?.takeIf { state.isSettingsListEnabled }?.let {
                     dispatch(SettingsExportContract.Event.OnSettingsItemSelectionChange(it.stableId, checked))
                 }
             },
         )
-        private val recipe = appearance.groupSurfaces.settingsGroup
-        private val group = recipe.create(context).apply {
-            addRow(row, NativeGroupLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        }
+        private var first = true
+        private var last = true
 
         init {
             (itemView as FrameLayout).apply {
                 layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                addView(group, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                addView(row, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             }
         }
 
@@ -195,16 +197,17 @@ internal class NativeSettingsExportView(
             detail?.setPlainText((setting as? SettingsListItem.Account)?.email.orEmpty())
             row.contentDescription = listOfNotNull(title.getText(), detail?.getText())
                 .filter { it.isNotBlank() }.joinToString("\n")
-            group.setJoinedEdges(NativeGroupEdges(first, last))
+            this.first = first
+            this.last = last
             bindAppearance()
         }
 
         fun bindAppearance() {
-            recipe.bind(group, ui.colors)
+            itemView.background = settingsGroupBackground(itemView.context, AppCompatR.attr.isLightTheme, first, last)
             title.animateTextColor(paragraphColors.onSurface)
             detail?.animateTextColor(paragraphColors.onSurfaceVariant)
             bound?.let {
-                row.bindToggle(it.selected, state.isSettingsListEnabled, ui.darkTheme, ui.textDensity.density)
+                row.bindToggle(it.selected, state.isSettingsListEnabled, dark, resources.displayMetrics.density)
             }
         }
 
