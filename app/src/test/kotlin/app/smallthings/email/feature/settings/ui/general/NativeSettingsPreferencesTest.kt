@@ -62,7 +62,7 @@ import smallthingz.ui.components.NativeSegmentedChoice
 import smallthingz.ui.components.NativeSegmentedControl
 import org.smallthingz.ui.SettingsActionRow
 import smallthingz.ui.components.NativeSettingsRow
-import smallthingz.ui.components.NativeTextField
+import android.widget.EditText
 import smallthingz.ui.components.NativeThemeSelector
 import org.smallthingz.ui.SettingsToggleRow
 import org.smallthingz.ui.NativeSettingsLabel
@@ -115,8 +115,8 @@ class NativeSettingsPreferencesTest {
     fun `native time editor preserves invalid raw draft and selection without confirmation`() {
         val drafts = mutableListOf<ReverbTimeValue>()
         val editor = NativeSettingsTimeEditor(context(), ReverbTimeValue(21, 30), true, null, { drafts += it })
-        val hour = editor.findViewById<NativeTextField>(R.id.settings_time_hour_input)
-        val minute = editor.findViewById<NativeTextField>(R.id.settings_time_minute_input)
+        val hour = editor.findViewById<EditText>(R.id.settings_time_hour_input)
+        val minute = editor.findViewById<EditText>(R.id.settings_time_minute_input)
         hour.setText("2")
         minute.setText("")
         hour.setSelection(1)
@@ -125,9 +125,9 @@ class NativeSettingsPreferencesTest {
         editor.close()
         drafts.clear()
         val restored = NativeSettingsTimeEditor(context(), ReverbTimeValue(21, 30), true, state, { drafts += it })
-        assertEquals("2", restored.findViewById<NativeTextField>(R.id.settings_time_hour_input).text.toString())
-        assertEquals("", restored.findViewById<NativeTextField>(R.id.settings_time_minute_input).text.toString())
-        assertEquals(1, restored.findViewById<NativeTextField>(R.id.settings_time_hour_input).selectionStart)
+        assertEquals("2", restored.findViewById<EditText>(R.id.settings_time_hour_input).text.toString())
+        assertEquals("", restored.findViewById<EditText>(R.id.settings_time_minute_input).text.toString())
+        assertEquals(1, restored.findViewById<EditText>(R.id.settings_time_hour_input).selectionStart)
         assertNull(restored.validate())
         assertTrue(drafts.isEmpty())
         restored.close()

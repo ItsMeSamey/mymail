@@ -177,8 +177,8 @@ private class FolderAssignmentReveal(
         private var admitted = false
         override fun admitsSurfaceInput(descendant: View) = admitted
         override val view: View get() = this
-        private val selector = ReverbPreferenceContent(context, this, null)
-        private val destination = ReverbPreferenceContent(context, this, null)
+        private val selector = ReverbPreferenceContent(context, this)
+        private val destination = ReverbPreferenceContent(context, this)
         private var selectorBinding: FieldBinding? = null
         private var destinationBinding: FieldBinding? = null
 

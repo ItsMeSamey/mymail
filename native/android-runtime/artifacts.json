@@ -36,7 +36,7 @@
     },
     "kotlin/org/smallthingz/ui/ChoiceStyle.kt": {
       "source": "platform/android/ChoiceStyle.kt",
-      "sha256": "a27f5dd5d916c047a0539d75eaf2cb98fb5a08508d4a1a5d78156f6a6cbc11aa"
+      "sha256": "c93d5e9b46946f64c95607d0a8dce398cac202968f875438d02b2034f8003f9b"
     },
     "kotlin/org/smallthingz/ui/ChoiceWindow.kt": {
       "source": "platform/android/ChoiceWindow.kt",

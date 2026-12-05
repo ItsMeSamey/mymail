@@ -7,7 +7,6 @@ import android.view.View
 import android.widget.FrameLayout
 import androidx.preference.PreferenceViewHolder
 import androidx.preference.SeekBarPreference
-import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.settings.SettingsRowAppearance
 import smallthingz.ui.components.NativeGroupEdges
@@ -15,10 +14,6 @@ import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.components.NativeSettingsRow
 import smallthingz.ui.components.NativeSlider
 import smallthingz.ui.components.NativeSliderKeyboardPolicy
-
-internal interface ReverbPanelContent {
-    fun bindEdges(first: Boolean, last: Boolean)
-}
 
 /** AndroidX retains min/max, increment, cancellation and commit timing; NativeSlider supplies the control. */
 class ReverbSeekBarPreference @JvmOverloads constructor(
@@ -29,7 +24,7 @@ class ReverbSeekBarPreference @JvmOverloads constructor(
     override fun onBindViewHolder(holder: PreferenceViewHolder) {
         val container = holder.findViewById(R.id.reverb_preference_content) as FrameLayout
         val content = (container.getChildAt(0) as? ReverbSliderPreferenceView) ?:
-            ReverbSliderPreferenceView(container.context, holder.initialRowAppearance(container.context)).also {
+            ReverbSliderPreferenceView(container.context).also {
                 container.removeAllViews()
                 container.addView(it, FrameLayout.LayoutParams(-1, -2))
             }
@@ -42,9 +37,9 @@ class ReverbSeekBarPreference @JvmOverloads constructor(
     }
 }
 
-private class ReverbSliderPreferenceView(context: Context, initialUi: ReverbUiEnvironment?) :
+private class ReverbSliderPreferenceView(context: Context) :
     FrameLayout(context), ReverbPanelContent {
-    private val appearance = SettingsRowAppearance(context, initialUi)
+    private val appearance = SettingsRowAppearance(context)
     private val initial = appearance.ui
     private val group = initial.appearance.groupSurfaces.settingsGroup.create(context)
     private val row = NativeSettingsRow(context, initial.colors.settingsControls)

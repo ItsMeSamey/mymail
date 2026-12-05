@@ -34,8 +34,8 @@ import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowViewRootImpl
 import org.robolectric.util.ReflectionHelpers
-import smallthingz.ui.components.NativeActionSheet
-import smallthingz.ui.components.NativeMaterialButtonView
+import android.app.Dialog
+import android.widget.Button
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class)
@@ -136,14 +136,14 @@ class AccountNameDialogFragmentTest {
         assertEquals(initial, target.name.text)
     }
 
-    private fun openDialog(): NativeActionSheet {
+    private fun openDialog(): Dialog {
         @Suppress("DEPRECATION")
         val fragment = AccountNameDialogFragment().apply {
             arguments = Bundle().apply { putString("key", NAME) }
             setTargetFragment(target, 0)
         }
         fragment.showNow(fragments, DIALOG)
-        val dialog = fragment.requireDialog() as NativeActionSheet
+        val dialog = fragment.requireDialog()
         val decor = requireNotNull(dialog.window).decorView
         awaitWindowState("Native dialog must attach through window traversal") { decor.isAttachedToWindow }
         val root = requireNotNull(ReflectionHelpers.callInstanceMethod<Any>(decor, "getViewRootImpl"))
@@ -153,14 +153,14 @@ class AccountNameDialogFragmentTest {
             View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.AT_MOST))
         decor.layout(0, 0, decor.measuredWidth, decor.measuredHeight)
         shadowRoot.callWindowFocusChanged(true)
-        awaitWindowState("Native dialog must receive window focus") { dialog.hasCurrentWindowFocus }
+        awaitWindowState("Native dialog must receive window focus") { decor.hasWindowFocus() }
         return dialog
     }
 
-    private fun button(dialog: NativeActionSheet, stock: Int, shared: Int): NativeMaterialButtonView {
+    private fun button(dialog: Dialog, stock: Int, shared: Int): Button {
         val labels = setOf(activity.getString(stock), activity.getString(shared))
         return (requireNotNull(dialog.window).decorView as ViewGroup).descendants
-            .filterIsInstance<NativeMaterialButtonView>().single { it.label.getText() in labels }
+            .filterIsInstance<Button>().single { it.text in labels }
     }
 
     private fun awaitDialogResult() {

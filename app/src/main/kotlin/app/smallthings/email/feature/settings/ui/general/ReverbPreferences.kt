@@ -7,19 +7,21 @@ import android.view.View
 import android.widget.FrameLayout
 import androidx.preference.*
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
-import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
-import app.smallthings.email.legacy.ui.settings.SettingsRowAppearance
 import app.smallthings.email.android.R
+import org.smallthingz.ui.settingsGroupBackground
 import org.smallthingz.ui.SettingsActionRow
 import androidx.appcompat.R as AppCompatR
 import app.smallthings.email.core.ui.theme.api.ReverbChoiceContent
 import app.smallthings.email.core.ui.theme.api.ReverbChoiceField
-import smallthingz.ui.components.*
 import android.widget.TextView
 import android.widget.ImageView
 import org.smallthingz.ui.NativeSurfaceMaterial
 import org.smallthingz.ui.SettingsSwitchMark
 import org.smallthingz.ui.SettingsToggleRow
+
+internal interface ReverbPanelContent {
+    fun bindEdges(first: Boolean, last: Boolean)
+}
 
 /** Preference continues to own persisted values, dependencies, validation and search identity. */
 open class ReverbListPreference @JvmOverloads constructor(
@@ -98,8 +100,6 @@ internal fun bindNative(holder: PreferenceViewHolder, preference: Preference, fo
     val container = holder.findViewById(R.id.reverb_preference_content) as FrameLayout
     val content = (container.getChildAt(0) as? ReverbPreferenceContent) ?: ReverbPreferenceContent(
         container.context, holder.itemView,
-        if (!forceAction && (preference is ListPreference || preference is TwoStatePreference))
-            holder.initialRowAppearance(container.context) else null,
     ).also {
         container.removeAllViews()
         container.addView(it, FrameLayout.LayoutParams(-1, -2))
@@ -110,18 +110,7 @@ internal fun bindNative(holder: PreferenceViewHolder, preference: Preference, fo
 /** Adapter-owned. Hold just the current row context until its adapter and view are retired. */
 internal class PreferenceRowBindings {
     var dropdowns: ReverbDropdownOwner? = null
-    private var context: Context? = null
-    private var appearance: SettingsRowAppearance? = null
 
-    fun current(context: Context): ReverbUiEnvironment {
-        val cached = appearance
-        if (cached != null && this.context === context) {
-            cached.refresh(checkColors = true)
-            return cached.ui
-        }
-        this.context = context
-        return SettingsRowAppearance(context).also { appearance = it }.ui
-    }
 }
 
 private fun PreferenceViewHolder.rowBindings(): PreferenceRowBindings? =
@@ -129,9 +118,6 @@ private fun PreferenceViewHolder.rowBindings(): PreferenceRowBindings? =
 
 internal fun PreferenceViewHolder.reverbDropdownOwner(): ReverbDropdownOwner? =
     rowBindings()?.dropdowns
-
-internal fun PreferenceViewHolder.initialRowAppearance(context: Context): ReverbUiEnvironment? =
-    rowBindings()?.current(context)
 
 /** Bind a standalone preference holder to its screen-owned dropdown group. */
 fun bindReverbDropdownOwner(holder: PreferenceViewHolder, owner: ReverbDropdownOwner) {
@@ -176,10 +162,10 @@ internal fun bindDisclosureHeaderEdges(holder: PreferenceViewHolder, first: Bool
 internal class ReverbPreferenceContent(
     context: Context,
     private val preferenceView: View,
-    initial: ReverbUiEnvironment?,
 ) : FrameLayout(context), ReverbPanelContent {
-    private val appearance by lazy(LazyThreadSafetyMode.NONE) { SettingsRowAppearance(context, initial) }
-    private val ui get() = appearance.ui
+    private val dark get() = NativeSurfaceMaterial.isDark(context, AppCompatR.attr.isLightTheme)
+    private var lastDark = dark
+    private var lastConfiguration = Configuration(resources.configuration)
     private var retainForNextDetach = false
     private var returning = false
     private var preference: Preference? = null
@@ -189,7 +175,7 @@ internal class ReverbPreferenceContent(
     private var lastEdge = true
     private var appendGap = true
     private var gapOwner: View? = null
-    private var group: NativeGroupLayout? = null
+    private var group: FrameLayout? = null
     private var action: SettingsActionRow? = null
     private var toggle: SettingsToggleRow? = null
     private var toggleTitle: TextView? = null
@@ -220,8 +206,11 @@ internal class ReverbPreferenceContent(
         }
         val mounted = group != null || action != null
         val rebuild = changedOwner || currentKind != kind || !mounted
-        val portable = kind == "action" || kind == "read_only"
-        val changedAppearance = !portable && (forceAppearance || mounted) && appearance.refresh(checkColors = true)
+        val changedAppearance = forceAppearance || lastDark != dark || lastConfiguration != resources.configuration
+        if (changedAppearance) {
+            lastDark = dark
+            lastConfiguration = Configuration(resources.configuration)
+        }
         if (changedAppearance) nextOwner?.bindTheme()
         if (rebuild) {
             if (mounted) retire()
@@ -229,7 +218,7 @@ internal class ReverbPreferenceContent(
             create(kind)
         }
         // A newly created dropdown is bound by the field constructor.
-        paint(appearanceChanged = rebuild || changedAppearance || (portable && forceAppearance), rebindDropdown = !rebuild)
+        paint(appearanceChanged = rebuild || changedAppearance, rebindDropdown = !rebuild)
     }
 
     fun isBoundTo(field: Preference) = preference === field
@@ -259,13 +248,13 @@ internal class ReverbPreferenceContent(
             addView(row, LayoutParams(-1, -2))
             return
         }
-        val container = ui.appearance.groupSurfaces.settingsGroup.create(context)
+        val container = FrameLayout(context).apply { clipToOutline = true }
         group = container
         val control: View = when (kind) {
             "toggle" -> {
                 val title = toggleLabel(16f, 24f, .5f).also { toggleTitle = it }
                 val summary = toggleLabel(12f, 16f, .4f).also { toggleSummary = it }
-                SettingsToggleRow(context, title, summary, SettingsSwitchMark(context, darkTheme = ui.darkTheme)) {
+                SettingsToggleRow(context, title, summary, SettingsSwitchMark(context, darkTheme = dark)) {
                     dispatchPreferenceClick()
                     paint()
                 }.also { toggle = it }
@@ -277,7 +266,7 @@ internal class ReverbPreferenceContent(
             else -> error("Unexpected preference kind $kind")
         }
         control.filterTouchesWhenObscured = true
-        container.addRow(control, NativeGroupLayout.LayoutParams(-1, -2))
+        container.addView(control, LayoutParams(-1, -2))
         addView(container, LayoutParams(-1, -2))
     }
 
@@ -305,12 +294,12 @@ internal class ReverbPreferenceContent(
         val row = toggle ?: return
         toggleTitle?.apply {
             text = selected.title
-            setTextColor(NativeSurfaceMaterial.color(context, ui.darkTheme, NativeSurfaceMaterial.NEUTRAL_INK))
+            setTextColor(NativeSurfaceMaterial.color(context, dark, NativeSurfaceMaterial.NEUTRAL_INK))
         }
         toggleSummary?.apply {
             text = selected.summary
             visibility = if (text.isNullOrEmpty()) View.GONE else View.VISIBLE
-            setTextColor(NativeSurfaceMaterial.color(context, ui.darkTheme, NativeSurfaceMaterial.MUTED_INK))
+            setTextColor(NativeSurfaceMaterial.color(context, dark, NativeSurfaceMaterial.MUTED_INK))
         }
         val drawable = selected.icon
         if (drawable == null) {
@@ -320,28 +309,24 @@ internal class ReverbPreferenceContent(
             val icon = toggleIcon ?: ImageView(context).also { toggleIcon = it; row.setLeadingView(it) }
             icon.setImageDrawable(drawable)
         }
-        row.bindToggle(selected.isChecked, selected.isEnabled && selected.isSelectable, ui.darkTheme, ui.textDensity.density)
+        row.bindToggle(selected.isChecked, selected.isEnabled && selected.isSelectable, dark, resources.displayMetrics.density)
     }
 
     private fun bindPanel() {
         val row = action
         if (row == null && group == null) return
-        val side = row?.sectionSideInset ?: (ui.appearance.settingsSelectors.retentionSection.sideInsetDp * ui.textDensity.density).toInt()
-        val gap = if (!appendGap) 0 else row?.sectionGap ?: (ui.appearance.settingsSelectors.retentionSection.stackedGapDp * ui.textDensity.density).toInt()
+        val side = row?.sectionSideInset ?: (16 * resources.displayMetrics.density).toInt()
+        val gap = if (!appendGap) 0 else row?.sectionGap ?: (8 * resources.displayMetrics.density).toInt()
         val outside = gapOwner
         setPaddingRelative(side, 0, side, if (outside == null) gap else 0)
         outside?.setPaddingRelative(outside.paddingStart, outside.paddingTop, outside.paddingEnd, gap)
         row?.setEdges(firstEdge, lastEdge)
-        group?.let {
-            it.setJoinedEdges(NativeGroupEdges(firstEdge, lastEdge))
-            it.setJoinedSeparatorColor(ui.colors.border)
-        }
+        group?.background = settingsGroupBackground(context, AppCompatR.attr.isLightTheme, firstEdge, lastEdge)
     }
 
     private fun paint(appearanceChanged: Boolean = false, rebindDropdown: Boolean = true) {
         val selected = preference ?: return
         if (appearanceChanged) {
-            group?.let { ui.appearance.groupSurfaces.settingsGroup.bind(it, ui.colors) }
             bindPanel()
             action?.refreshMaterial()
         }

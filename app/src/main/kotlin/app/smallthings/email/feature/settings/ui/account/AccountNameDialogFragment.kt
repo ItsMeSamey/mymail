@@ -1,36 +1,32 @@
 package app.smallthings.email.legacy.ui.settings.account
 
-import app.smallthings.email.core.ui.theme.api.hasReverbActionFooter
-
 import android.app.Dialog
-import android.content.Context
 import android.content.DialogInterface
-import android.content.res.Configuration
 import android.os.Bundle
 import android.view.ViewTreeObserver
+import android.view.WindowManager
 import android.widget.EditText
-import android.widget.FrameLayout
+import androidx.appcompat.R as AppCompatR
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.doOnAttach
 import androidx.core.widget.doAfterTextChanged
 import androidx.preference.PreferenceDialogFragmentCompat
-import app.smallthings.email.core.ui.theme.api.reverbActionSheet
-import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.android.R as BaseR
-import smallthingz.ui.components.NativeActionSheet
-import smallthingz.ui.components.NativeMaterialButtonView
-import smallthingz.ui.geometry.Size
-import smallthingz.ui.input.NativeAndroidInteropHost
-import smallthingz.ui.input.NativeAndroidInteropRequests
-import smallthingz.ui.input.phase.NativeAndroidInteropNode
+import app.smallthings.email.core.ui.dialog.PortableDialogWindow
+import app.smallthings.email.core.ui.dialog.SheetContentSlots
+import app.smallthings.email.core.ui.dialog.SheetDecision
+import app.smallthings.email.core.ui.theme.api.ReverbSheetWindowOwner
+import app.smallthings.email.core.ui.theme.api.nativeErrorColor
+import app.smallthings.email.core.ui.theme.api.nativeReaderPalette
+import org.smallthingz.ui.MailFormEditor
 
 /** AccountSettingsDataStore remains the only persistence path for accepted names. */
 class AccountNameDialogFragment : PreferenceDialogFragmentCompat() {
     private val accountName: AccountNamePreference get() = preference as AccountNamePreference
     private var editor: EditText? = null
     private var acceptedName: String? = null
+    private var owner: PortableDialogWindow? = null
     private var disposeContent: (() -> Unit)? = null
 
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
@@ -38,26 +34,12 @@ class AccountNameDialogFragment : PreferenceDialogFragmentCompat() {
         val title = (preference.dialogTitle ?: preference.title).toString()
         val acceptLabel = preference.positiveButtonText?.toString() ?: getString(BaseR.string.okay_action)
         val cancelLabel = preference.negativeButtonText?.toString() ?: getString(BaseR.string.cancel_action)
-        val anchor = requireActivity().window.decorView
-        var ui = anchor.context.reverbUiEnvironment()
-        var ownedDialog: NativeActionSheet? = null
-        fun closeOwnedDialog() {
-            val current = ownedDialog ?: return
-            if (current === this.dialog && current.isShowing) current.dismiss()
-        }
-        val dialog = reverbActionSheet(
-            anchor, ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
-            title, onDismiss = ::closeOwnedDialog,
-        ).also { ownedDialog = it }
-        val context = dialog.context
-        val recipe = ui.appearance.joinedFields
-        val field = recipe.createField(context, ui.colors, title)
-        val group = recipe.createGroup(context, ui.colors, field)
+        val activity = requireActivity()
         val draft = savedInstanceState?.getString(STATE_DRAFT) ?: preference.text.orEmpty()
-        val input = field.editor.apply {
+        val input = EditText(activity).apply {
             id = android.R.id.edit
-            setText(draft)
             preference.configureEditor(this)
+            setText(draft)
             setSelection(
                 (savedInstanceState?.getInt(STATE_SELECTION_START) ?: draft.length).coerceIn(0, length()),
                 (savedInstanceState?.getInt(STATE_SELECTION_END) ?: draft.length).coerceIn(0, length()),
@@ -65,62 +47,37 @@ class AccountNameDialogFragment : PreferenceDialogFragmentCompat() {
         }
         editor = input
         acceptedName = null
-        onClick(dialog, DialogInterface.BUTTON_NEGATIVE)
-
-        val cancel = NativeMaterialButtonView(context, ui.appearance.buttons.neutralText, ui.textDensity, ui.fontResolver,
-            onClick = dialog::requestAnimatedDismiss)
-        val accept = NativeMaterialButtonView(context, ui.appearance.buttons.filled, ui.textDensity, ui.fontResolver,
-            onClick = {
-                val name = input.text.toString()
-                if (dialog === this.dialog && dialog.isShowing && dialog.hasCurrentWindowFocus &&
-                    input === editor && acceptedName == null && preference.isEnabled &&
-                    preference.validationError(name) == null
-                ) {
-                    acceptedName = name
-                    onClick(dialog, DialogInterface.BUTTON_POSITIVE)
-                    closeOwnedDialog()
-                }
-            })
-        fun bindValidation() {
+        val field = MailFormEditor(activity, title, input, android.R.style.TextAppearance_Material_Caption,
+            android.R.style.TextAppearance_Material_Body1)
+        fun valid(): Boolean {
             val error = preference.validationError(input.text)
             field.setError(error)
-            accept.bind(acceptLabel, preference.isEnabled && error == null, ui.colors.buttonPalette)
+            return input === editor && preference.isEnabled && error == null
         }
         fun bindAppearance() {
-            ui = anchor.context.reverbUiEnvironment()
-            dialog.updateStyle(ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
-            group.bindPalette(ui.colors)
-            cancel.bindTypography(ui.textDensity, ui.fontResolver)
-            accept.bindTypography(ui.textDensity, ui.fontResolver)
-            cancel.bind(cancelLabel, true, ui.colors.buttonPalette)
-            bindValidation()
+            field.bindPalette(activity.nativeReaderPalette(), activity.nativeErrorColor())
+            owner?.setPrimaryEnabled(valid())
         }
-        val watcher = input.doAfterTextChanged { bindValidation() }
-        val body = NameSheetFrame(context, ::bindAppearance).apply {
-            addView(group.view, FrameLayout.LayoutParams(-1, -2))
+        val window = PortableDialogWindow(activity, activity.window, title, "", cancelLabel, acceptLabel, AppCompatR.attr.isLightTheme,
+            takeover = (activity as? ReverbSheetWindowOwner)?.sheetWindowListener,
+            contentSlots = SheetContentSlots.withWindowActions(field, ::bindAppearance, ::valid),
+        ) { decision ->
+            val current = dialog
+            if (current != null && current === owner?.dialog && decision == SheetDecision.PRIMARY && valid() && acceptedName == null) {
+                acceptedName = input.text.toString()
+                onClick(current, DialogInterface.BUTTON_POSITIVE)
+            }
         }
-        val actions = NameSheetFrame(context).apply {
-            addView(ReverbSheetActionRow(context, listOf(cancel, accept)), FrameLayout.LayoutParams(-1, -2))
+        owner = window
+        window.useEditorBackPriority()
+        window.setOwnerResumed(isResumed)
+        val dialog = window.dialog
+        if (activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0) {
+            dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
-        val bodyInput = NativeAndroidInteropNode(body, body.nativeInteropRequests)
-        val actionInput = NativeAndroidInteropNode(actions, actions.nativeInteropRequests)
-        val content = dialog.contentContext
-        dialog.setContent(body, actions, listOf(
-            content.hit(body, listOf(bodyInput), minimumTouchTarget = Size.Zero),
-            content.hit(actions, listOf(actionInput), minimumTouchTarget = Size.Zero),
-        ), scrollable = true)
-        val semantics = content.accessibility
-        val actionAccessibility = listOf(cancel, accept).map { button ->
-            button.mergedRowAccessibility.bindSourceGeometry(semantics.geometry, { view ->
-                semantics.sourceNode(view, if (view === button) {
-                    button.minimumTouchTargetDp * ui.textDensity.density
-                } else {
-                    0f
-                })
-            }) { input === editor && semantics.sourceNode(button).present }
-        }
+        onClick(dialog, DialogInterface.BUTTON_NEGATIVE)
+        val watcher = input.doAfterTextChanged { window.setPrimaryEnabled(valid()) }
         bindAppearance()
-
         var focusObserver: ViewTreeObserver? = null
         val showKeyboard = object : ViewTreeObserver.OnWindowFocusChangeListener {
             override fun onWindowFocusChanged(focused: Boolean) {
@@ -138,11 +95,8 @@ class AccountNameDialogFragment : PreferenceDialogFragmentCompat() {
         disposeContent = {
             focusObserver?.takeIf { it.isAlive }?.removeOnWindowFocusChangeListener(showKeyboard)
             input.removeTextChangedListener(watcher)
-            actionAccessibility.forEach(AutoCloseable::close)
-            cancel.close()
-            accept.close()
-            bodyInput.close()
-            actionInput.close()
+            window.close()
+            owner = null
         }
         return dialog
     }
@@ -169,20 +123,14 @@ class AccountNameDialogFragment : PreferenceDialogFragmentCompat() {
         super.onDestroyView()
     }
 
-    private class NameSheetFrame(context: Context, private val onAppearanceChanged: () -> Unit = {}) :
-        FrameLayout(context), smallthingz.ui.components.NativeActionFooter, NativeAndroidInteropHost {
-    override val isActionFooter: Boolean get() = hasReverbActionFooter()
-        override val nativeInteropRequests = NativeAndroidInteropRequests()
+    override fun onResume() {
+        super.onResume()
+        owner?.setOwnerResumed(true)
+    }
 
-        override fun onConfigurationChanged(newConfig: Configuration) {
-            super.onConfigurationChanged(newConfig)
-            onAppearanceChanged()
-        }
-
-        override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
-            nativeInteropRequests.request(disallowIntercept)
-            super.requestDisallowInterceptTouchEvent(disallowIntercept)
-        }
+    override fun onPause() {
+        owner?.setOwnerResumed(false)
+        super.onPause()
     }
 
     private companion object {

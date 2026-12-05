@@ -1,27 +1,27 @@
 package app.smallthings.email.legacy.ui.settings.general
 
-import app.smallthings.email.core.ui.theme.api.hasReverbActionFooter
-
-import android.content.Context
-import android.content.res.Configuration
 import android.view.View
-import android.widget.FrameLayout
-import app.smallthings.email.android.R
+import android.view.WindowManager
+import android.widget.LinearLayout
+import androidx.appcompat.R as AppCompatR
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.preference.DialogPreference
 import androidx.preference.MultiSelectListPreference
 import androidx.preference.Preference
-import app.smallthings.email.core.ui.theme.api.reverbActionSheet
-import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import smallthingz.ui.components.NativeGroupLayout
-import smallthingz.ui.components.NativeMaterialButtonView
+import app.smallthings.email.android.R
+import app.smallthings.email.compat.core.android.common.activity.findActivity
+import app.smallthings.email.core.ui.dialog.NativeSheetEdge
+import app.smallthings.email.core.ui.dialog.PortableDialogWindow
+import app.smallthings.email.core.ui.dialog.SheetContentSlots
+import app.smallthings.email.core.ui.dialog.SheetDecision
+import app.smallthings.email.core.ui.theme.api.ReverbSheetWindowOwner
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
+import org.smallthingz.ui.NativeSettingsLabel
 import org.smallthingz.ui.SettingsSwitchMark
-import smallthingz.ui.components.NativeText
 import org.smallthingz.ui.SettingsToggleRow
-import smallthingz.ui.geometry.Size
-import smallthingz.ui.input.NativeAndroidInteropHost
-import smallthingz.ui.input.NativeAndroidInteropRequests
-import smallthingz.ui.input.phase.NativeAndroidInteropNode
+import org.smallthingz.ui.settingsGroupBackground
 
 /** A retained editor for compound choices and time values with explicit confirmation. */
 internal class ReverbPreferenceSheet(
@@ -34,7 +34,9 @@ internal class ReverbPreferenceSheet(
     private val onDraftChanged: (Set<String>) -> Unit,
     private val onClosed: () -> Unit,
 ) : AutoCloseable {
-    private val initial = anchor.context.reverbUiEnvironment()
+    private val activity = requireNotNull(anchor.context.findActivity())
+    private val lifecycle = (activity as LifecycleOwner).lifecycle
+    private val light = AppCompatR.attr.isLightTheme
     private val values: List<String> = when (preference) {
         is MultiSelectListPreference -> preference.entryValues.map(CharSequence::toString)
         is ReverbTimePreference -> emptyList()
@@ -52,88 +54,80 @@ internal class ReverbPreferenceSheet(
     private var closed = false
     private var multiChanged = restoredMultiChanged
     private var timePicker: NativeSettingsTimeEditor? = null
-    private val sheet = reverbActionSheet(
-        anchor,
-        initial.appearance.actionSheetStyle(initial.textDensity, initial.fontResolver, initial.colors),
-        preference.dialogTitleText(),
-        onDismiss = { close() },
-    )
-    private val body = InteropFrame(sheet.context) { bindAppearance() }
-    private val actions = InteropFrame(sheet.context) { bindAppearance() }
-    private val group = initial.appearance.groupSurfaces.settingsGroup.create(sheet.context)
-    private val toggleRows = mutableListOf<Pair<String, SettingsToggleRow>>()
-    private val buttons = mutableListOf<NativeMaterialButtonView>()
-    private val primaryButtons = mutableSetOf<NativeMaterialButtonView>()
-    private val toggleLabels = mutableListOf<NativeText>()
-    private val bodyInput = NativeAndroidInteropNode(body, body.nativeInteropRequests)
-    private val actionsInput = NativeAndroidInteropNode(actions, actions.nativeInteropRequests)
+    private val group = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; clipToOutline = true }
+    private val toggles = mutableListOf<Pair<String, SettingsToggleRow>>()
+    private lateinit var window: PortableDialogWindow
+    private val observer = LifecycleEventObserver { _, event ->
+        window.setOwnerResumed(event.targetState.isAtLeast(Lifecycle.State.RESUMED))
+    }
 
     init {
         require(labels.size == values.size)
-        body.addView(group, FrameLayout.LayoutParams(-1, -2))
         if (preference is ReverbTimePreference) {
-            createTimePicker(preference)
+            val value = ReverbTimeValue.parse(pending.firstOrNull()) ?: preference.initialTime()
+            val state = restoredPickerState?.get(R.id.settings_time_editor_state) as? android.os.Bundle
+            timePicker = NativeSettingsTimeEditor(activity, value, preference.use24HourClock, state) { next ->
+                pending.clear()
+                pending.add(next.encode())
+                onDraftChanged(pending.toSet())
+            }
         }
         values.forEachIndexed { index, id ->
-            val label = NativeText(sheet.context, initial.colors.settingsControls).apply {
-                text = labels[index]
-            }.also { toggleLabels += it }
-            val row = SettingsToggleRow(
-                sheet.context,
-                label,
-                null,
-                SettingsSwitchMark(sheet.context, darkTheme = initial.darkTheme),
-                onChanged = { checked ->
-                    if (!closed && sheet.acceptsContentActions && preference.isEnabled) {
-                        val changed = if (checked) pending.add(id) else pending.remove(id)
-                        if (changed) {
-                            multiChanged = true
-                            onMultiChanged()
-                        }
-                        onDraftChanged(pending.toSet())
-                        bindAppearance()
+            val label = NativeSettingsLabel(activity, NativeSettingsLabel.Role.ACTION_TITLE, light).apply { setLabel(labels[index]) }
+            val row = SettingsToggleRow(activity, label, null, SettingsSwitchMark(activity, id in pending, darkTheme = activity.nativeThemeIsDark())) { checked ->
+                if (!closed && window.acceptsContentAction() && preference.isEnabled) {
+                    val changed = if (checked) pending.add(id) else pending.remove(id)
+                    if (changed) {
+                        multiChanged = true
+                        onMultiChanged()
                     }
-                },
-            ).also { toggleRows += id to it }
+                    onDraftChanged(pending.toSet())
+                    refresh()
+                }
+            }
             row.filterTouchesWhenObscured = true
-            group.addRow(row, NativeGroupLayout.LayoutParams(-1, -2).apply { dividerTop = index > 0 })
+            toggles += id to row
+            group.addView(row)
         }
-        addButton(sheet.context.getString(android.R.string.cancel), primary = false) { sheet.requestAnimatedDismiss() }
-        if (preference is ReverbTimePreference) {
-            addButton(sheet.context.getString(android.R.string.ok), primary = true) {
-                val picker = requireNotNull(timePicker)
-                val time = picker.validate() ?: return@addButton
-                if (preference.isEnabled) {
-                    if (preference.callChangeListener(time)) preference.setTime(time)
-                    close()
+        val slots = SheetContentSlots.withWindowActions(timePicker ?: group, ::refresh) {
+            preference.isEnabled && (timePicker == null || timePicker?.validate() != null)
+        }
+        window = PortableDialogWindow(activity, activity.window, preference.dialogTitleText(), "",
+            activity.getString(android.R.string.cancel), activity.getString(android.R.string.ok), light,
+            edge = NativeSheetEdge.fromTrigger(anchor),
+            takeover = (activity as? ReverbSheetWindowOwner)?.sheetWindowListener,
+            contentSlots = slots,
+        ) { decision ->
+            if (!closed && decision == SheetDecision.PRIMARY && preference.isEnabled) {
+                when (preference) {
+                    is ReverbTimePreference -> timePicker?.validate()?.let { if (preference.callChangeListener(it)) preference.setTime(it) }
+                    is MultiSelectListPreference -> {
+                        val next = pending.toSet()
+                        if (multiChanged && preference.callChangeListener(next)) preference.values = next
+                    }
                 }
             }
         }
-        if (preference is MultiSelectListPreference) {
-            addButton(sheet.context.getString(android.R.string.ok), primary = true) {
-                val next = pending.toSet()
-                if (preference.isEnabled) {
-                    if (multiChanged && preference.callChangeListener(next)) preference.values = next
-                    close()
-                }
-            }
+        if (timePicker != null) window.useEditorBackPriority()
+        if (activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0) {
+            window.dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
-        actions.addView(ReverbSheetActionRow(sheet.context, buttons), FrameLayout.LayoutParams(-1, -2))
-        sheet.setOnDismissListener { dispose() }
-        sheet.setContent(
-            body, actions,
-            listOf(
-                sheet.contentContext.hit(body, listOf(bodyInput), minimumTouchTarget = Size.Zero),
-                sheet.contentContext.hit(actions, listOf(actionsInput), minimumTouchTarget = Size.Zero),
-            ),
-            scrollable = true,
-        )
-        bindAppearance()
+        window.dialog.setOnDismissListener { dispose() }
+        lifecycle.addObserver(observer)
+        window.setOwnerResumed(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+        refresh()
     }
 
-    fun show() = sheet.show()
+    fun show() = window.dialog.show()
 
-    fun refresh() = bindAppearance()
+    fun refresh() {
+        if (closed) return
+        val dark = activity.nativeThemeIsDark()
+        group.background = settingsGroupBackground(activity, light)
+        timePicker?.apply { bindEnabled(preference.isEnabled); bindAppearance() }
+        toggles.forEach { (id, row) -> row.bindToggle(id in pending, preference.isEnabled, dark) }
+        if (::window.isInitialized) window.setPrimaryEnabled(preference.isEnabled)
+    }
 
     /** Raw native editor drafts, selection, errors and period stay transient. */
     fun savePickerState(): android.util.SparseArray<android.os.Parcelable>? = timePicker?.let { picker ->
@@ -142,74 +136,20 @@ internal class ReverbPreferenceSheet(
         }
     }
 
-    private fun createTimePicker(preference: ReverbTimePreference) {
-        val value = ReverbTimeValue.parse(pending.firstOrNull()) ?: preference.initialTime()
-        val state = restoredPickerState?.get(R.id.settings_time_editor_state) as? android.os.Bundle
-        val editor = NativeSettingsTimeEditor(sheet.context, value, preference.use24HourClock, state) { next ->
-            pending.clear()
-            pending.add(next.encode())
-            onDraftChanged(pending.toSet())
-        }
-        timePicker = editor
-        body.removeView(group)
-        body.addView(editor, FrameLayout.LayoutParams(-1, -2))
-    }
-
-    private fun addButton(label: String, primary: Boolean, action: () -> Unit) {
-        val recipe = if (primary) initial.appearance.buttons.filled else initial.appearance.buttons.neutralText
-        val button = NativeMaterialButtonView(
-            sheet.context, recipe, initial.textDensity, initial.fontResolver, onClick = action,
-        ).apply { filterTouchesWhenObscured = true; bind(label, true, initial.colors.buttonPalette) }
-        buttons += button
-        if (primary) primaryButtons += button
-    }
-
-    private fun bindAppearance() {
-        if (closed) return
-        val ui = sheet.context.reverbUiEnvironment()
-        sheet.updateStyle(ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
-        ui.appearance.groupSurfaces.settingsGroup.bind(group, ui.colors)
-        timePicker?.apply { bindEnabled(preference.isEnabled); bindAppearance() }
-        toggleLabels.forEach { it.setTextColor(ui.colors.ink) }
-        toggleRows.forEach { (id, row) ->
-            row.bindToggle(id in pending, preference.isEnabled, ui.darkTheme, ui.textDensity.density)
-        }
-        buttons.forEach {
-            it.bindTypography(ui.textDensity, ui.fontResolver)
-            it.bind(it.label.getText(), it !in primaryButtons || preference.isEnabled, ui.colors.buttonPalette)
-        }
-    }
-
     override fun close() {
         if (closed) return
-        sheet.dismiss()
+        window.dialog.dismiss()
         dispose()
     }
 
     private fun dispose() {
         if (closed) return
         closed = true
+        lifecycle.removeObserver(observer)
         timePicker?.close()
-        bodyInput.close()
-        actionsInput.close()
-        toggleRows.forEach { it.second.close() }
-        buttons.forEach(NativeMaterialButtonView::close)
+        toggles.forEach { it.second.close() }
+        window.close()
         onClosed()
-    }
-
-    private class InteropFrame(context: Context, private val changed: () -> Unit) :
-        FrameLayout(context), smallthingz.ui.components.NativeActionFooter, NativeAndroidInteropHost {
-    override val isActionFooter: Boolean get() = hasReverbActionFooter()
-        override val nativeInteropRequests = NativeAndroidInteropRequests()
-        init { filterTouchesWhenObscured = true }
-        override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
-            nativeInteropRequests.request(disallowIntercept)
-            super.requestDisallowInterceptTouchEvent(disallowIntercept)
-        }
-        override fun onConfigurationChanged(newConfig: Configuration) {
-            super.onConfigurationChanged(newConfig)
-            changed()
-        }
     }
 }
 

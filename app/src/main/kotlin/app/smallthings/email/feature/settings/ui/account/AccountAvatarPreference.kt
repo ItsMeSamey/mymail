@@ -16,7 +16,6 @@ import androidx.preference.Preference
 import androidx.preference.PreferenceViewHolder
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.core.ui.theme.api.ReverbSegmentedTouchTarget
-import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.feature.account.avatar.Avatar
 import app.smallthings.email.feature.account.avatar.ui.AvatarColors
 import app.smallthings.email.feature.account.avatar.ui.AvatarSize
@@ -25,7 +24,6 @@ import app.smallthings.email.feature.account.avatar.ui.accountAvatarIconTint
 import app.smallthings.email.feature.account.settings.api.AvatarEditorTarget
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.settings.SettingsRowAppearance
-import app.smallthings.email.legacy.ui.settings.general.initialRowAppearance
 import app.smallthings.email.legacy.ui.settings.general.reverbDropdownOwner
 import app.smallthings.email.core.ui.theme.api.ReverbChoiceContent
 import app.smallthings.email.core.ui.theme.api.ReverbChoiceField
@@ -67,7 +65,7 @@ class AccountAvatarPreference @JvmOverloads constructor(
 
         val container = holder.findViewById(R.id.reverb_preference_content) as FrameLayout
         val binding = (container.getChildAt(0) as? AccountAvatarHeader) ?: AccountAvatarHeader(
-            container.context, holder.initialRowAppearance(container.context),
+            container.context,
         ).also {
             container.removeAllViews()
             container.addView(
@@ -83,9 +81,9 @@ class AccountAvatarPreference @JvmOverloads constructor(
     }
 }
 
-private class AccountAvatarHeader(context: Context, initialUi: ReverbUiEnvironment?) :
+private class AccountAvatarHeader(context: Context) :
     LinearLayout(context), DefaultLifecycleObserver {
-    private val appearance = SettingsRowAppearance(context, initialUi)
+    private val appearance = SettingsRowAppearance(context)
     private val ui get() = appearance.ui
     private var hasBound = false
     private val editLabel = context.getString(R.string.account_settings_avatar)
