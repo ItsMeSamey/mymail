@@ -7,14 +7,16 @@ import android.util.AttributeSet
 import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.FrameLayout
+import androidx.core.graphics.ColorUtils
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.findViewTreeLifecycleOwner
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import android.graphics.drawable.GradientDrawable
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
+import org.smallthingz.ui.ToolbarIconAction
 import app.smallthings.email.android.R
 import app.smallthings.email.android.R as DesignSystemR
-import smallthingz.ui.components.NativeMaterialButtonView
 import kotlin.math.roundToInt
 
 /** The familiar 56dp compose action, rendered and operated by the native button library. */
@@ -22,7 +24,6 @@ class NativeComposeButton @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
 ) : FrameLayout(context, attrs), AutoCloseable {
-    private var ui = context.reverbUiEnvironment()
     private var lifecycle: Lifecycle? = null
     private var closed = false
     private var initialized = false
@@ -31,24 +32,9 @@ class NativeComposeButton @JvmOverloads constructor(
         if (event == Lifecycle.Event.ON_STOP) cancelInput()
         if (event == Lifecycle.Event.ON_DESTROY) close()
     }
-    private val recipe = ui.appearance.buttons.filled.let { filled ->
-        filled.copy(
-            surface = filled.surface.copy(
-                horizontalPaddingDp = 0,
-                verticalPaddingDp = 0,
-                minimumWidthDp = 56,
-                minimumHeightDp = 56,
-                iconSizeDp = 24,
-                iconGapDp = 0,
-                radiusDp = 16f,
-                assignedSize = true,
-                showLabel = false,
-            ),
-        )
-    }
-    private val button = NativeMaterialButtonView(
-        context, recipe, ui.textDensity, ui.fontResolver,
-    ) { if (!closed && isEnabled && isShown) performClick() }
+    private val surface = GradientDrawable()
+    private val button = ToolbarIconAction(context, null, "", androidx.appcompat.R.attr.isLightTheme)
+    private val edit = requireNotNull(ContextCompat.getDrawable(context, DesignSystemR.drawable.ic_edit))
 
     init {
         // The native leaf supplies one button accessibility node and owns keyboard/pointer input.
@@ -56,29 +42,28 @@ class NativeComposeButton @JvmOverloads constructor(
         isFocusable = false
         clipChildren = false
         clipToPadding = false
-        button.setLeadingIcon(ContextCompat.getDrawable(context, DesignSystemR.drawable.ic_edit)?.mutate())
+        button.bindGlyph(edit, 24f)
+        button.background = surface
+        button.clipToOutline = true
         addView(button, LayoutParams(sizePx(), sizePx()))
         initialized = true
         bindAppearance()
     }
 
-    private fun sizePx(): Int = (56f * ui.textDensity.density).roundToInt()
+    private fun sizePx(): Int = (56f * resources.displayMetrics.density).roundToInt()
 
     private fun bindAppearance() {
         if (closed) return
-        ui = context.reverbUiEnvironment()
-        // Keep the floating host above the later-declared scrolling sibling. The native leaf paints its shadow.
-        elevation = 6f * ui.textDensity.density
-        button.bindTypography(ui.textDensity, ui.fontResolver)
+        val density = resources.displayMetrics.density
+        val palette = context.nativeSemanticPalette()
+        elevation = 6f * density
+        surface.cornerRadius = 16f * density
+        surface.setColor(if (isEnabled) palette.primaryContainer else ColorUtils.setAlphaComponent(palette.onSurface, 31))
+        button.bindInk(if (isEnabled) palette.onPrimaryContainer else palette.onSurface)
         button.contentDescription = contentDescription ?: context.getString(R.string.compose_action)
-        button.bind(
-            text = "",
-            enabled = isEnabled,
-            palette = ui.colors.buttonPalette.copy(
-                accent = ui.colors.primaryContainer,
-                onAccent = ui.colors.onPrimaryContainer,
-            ),
-        )
+        button.bindAction(isEnabled) {
+            if (!closed && isEnabled && isShown && hasWindowFocus()) performClick()
+        }
         button.layoutParams = LayoutParams(sizePx(), sizePx())
     }
 
@@ -163,7 +148,8 @@ class NativeComposeButton @JvmOverloads constructor(
         lifecycle?.removeObserver(observer)
         lifecycle = null
         animate().cancel()
-        button.close()
+        button.cancelInput()
+        button.bindAction(false) {}
         setOnClickListener(null)
     }
 }

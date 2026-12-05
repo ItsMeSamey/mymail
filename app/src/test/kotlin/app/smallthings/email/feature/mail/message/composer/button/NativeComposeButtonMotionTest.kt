@@ -11,6 +11,7 @@ import androidx.test.core.app.ApplicationProvider
 import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -55,6 +56,25 @@ class NativeComposeButtonMotionTest {
             try { Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, numericScale) }
             finally { Settings.Global.putString(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, originalScale) }
         }
+    }
+
+    @Test fun editGlyphAndAccessibleCaptionActivateTheAttachedActionOnlyOnce() {
+        val action = button.getChildAt(0) as org.smallthingz.ui.ToolbarIconAction
+        val density = button.resources.displayMetrics.density
+        assertEquals(Math.round(56f * density), action.measuredWidth)
+        assertEquals(Math.round(24f * density), action.width - action.paddingLeft - action.paddingRight)
+        assertTrue(action.drawable != null)
+        button.contentDescription = "Compose fixture"
+        assertEquals("Compose fixture", action.createAccessibilityNodeInfo().contentDescription)
+        var calls = 0
+        button.setOnClickListener { calls++ }
+        assertTrue(action.performClick())
+        button.isEnabled = false
+        assertFalse(action.performClick())
+        button.isEnabled = true
+        button.close()
+        assertFalse(action.performClick())
+        assertEquals(1, calls)
     }
 
     @Test fun focusLossSettlesTheRequestedHiddenPosition() {
