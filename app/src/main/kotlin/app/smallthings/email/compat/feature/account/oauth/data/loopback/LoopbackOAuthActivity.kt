@@ -11,7 +11,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import kotlin.math.roundToInt
+import androidx.appcompat.R as AppCompatR
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.lifecycle.Lifecycle
@@ -24,9 +24,12 @@ import net.openid.appauth.AuthorizationRequest
 import net.openid.appauth.browser.AnyBrowserMatcher
 import net.openid.appauth.browser.BrowserSelector
 import app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativeProgressInk
 import org.smallthingz.ui.MaterialActionButton
-import smallthingz.ui.components.NativeText
+import org.smallthingz.ui.NativeRichTextView
+import org.smallthingz.ui.NativeReaderPalette
+import org.smallthingz.ui.NativeSurfaceMaterial
+import org.smallthingz.ui.NativeWindowBackdrop
 
 /** Internal activity returning the same response Intent as AppAuth's authorization activity. */
 class LoopbackOAuthActivity : ComponentActivity() {
@@ -85,10 +88,10 @@ class LoopbackOAuthActivity : ComponentActivity() {
     }
 
     private fun showProgress() {
-        val ui = reverbUiEnvironment()
-        val style = ui.appearance.statusContent
-        val inset = (style.paddingDp * ui.textDensity.density).roundToInt()
-        val gap = (ui.appearance.onboardingFooter.actionGapDp * ui.textDensity.density).roundToInt()
+        val dark = NativeSurfaceMaterial.isDark(this, AppCompatR.attr.isLightTheme)
+        val palette = NativeReaderPalette.resolve(this, dark)
+        val inset = dp(16)
+        val gap = dp(8)
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -96,24 +99,26 @@ class LoopbackOAuthActivity : ComponentActivity() {
         }
         val progress = NativeIndeterminateProgressView(this).apply {
             bindOwner(this@LoopbackOAuthActivity)
-            setProgressColor(ui.colors.primary)
+            setProgressColor(nativeProgressInk())
         }
         content.addView(progress, LinearLayout.LayoutParams(dp(48), dp(48)))
-        val label = NativeText(this, ui.colors.pageControls, style.text).apply {
+        val label = NativeRichTextView(this).apply {
+            setTextAppearance(R.style.TextAppearance_Email_BodyMedium)
+            setTextColor(palette.onSurface)
             text = getString(R.string.account_oauth_browser_sign_in)
             gravity = Gravity.CENTER
         }
         content.addView(label, LinearLayout.LayoutParams(-1, -2).apply { topMargin = gap })
         val cancel = MaterialActionButton(
             this, MaterialActionButton.Role.NEUTRAL_TEXT, { session?.cancel() },
-        ).apply { bind(getString(android.R.string.cancel), true, ui.darkTheme) }
+        ).apply { bind(getString(android.R.string.cancel), true, dark) }
         cancelButton = cancel
         content.addView(cancel, LinearLayout.LayoutParams(-2, -2).apply { topMargin = gap })
         val page = ScrollView(this).apply {
             isFillViewport = true
             addView(content)
         }
-        ui.appearance.backdrops.attachPage(page, ui.colors)
+        page.background = NativeWindowBackdrop(palette.background, dark)
         ViewCompat.setOnApplyWindowInsetsListener(page) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
