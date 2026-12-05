@@ -605,6 +605,7 @@ dependencies {
     implementation(libs.androidx.activity)
     implementation(libs.androidx.annotation)
     implementation(libs.androidx.appcompat)
+    implementation("androidx.emoji2:emoji2:1.4.0")
     implementation(libs.androidx.biometric)
     implementation(libs.androidx.constraintlayout)
     implementation(libs.androidx.coordinatorlayout)
@@ -639,8 +640,6 @@ dependencies {
     constraints {
         // Glide also consumes ExifInterface. Preserve its selected decoder when FileKit is debug-only.
         implementation("androidx.exifinterface:exifinterface:1.4.2")
-        // Preserve AppCompat's Emoji2 runtime version across the Kotlin UI removal.
-        implementation("androidx.emoji2:emoji2:1.4.0")
     }
     debugImplementation(libs.filekit.core)
     implementation(libs.glide)
