@@ -2,13 +2,13 @@ package app.smallthings.email.legacy.activity.compose
 
 import android.app.Dialog
 import android.content.DialogInterface
-import app.smallthings.email.legacy.ui.compose.NativeComposerPromptSheet
+import app.smallthings.email.legacy.ui.compose.ComposerCryptoSheet
 import app.smallthings.email.legacy.ui.compose.NativeCryptoPrompt
 import app.smallthings.email.legacy.view.HighlightDialogFragment
 
 /** Keeps the original showcase/keyboard lifecycle while the sheet owns only presentation. */
 abstract class NativeCryptoDialogFragment : HighlightDialogFragment() {
-    private var nativePrompt: NativeComposerPromptSheet? = null
+    private var nativePrompt: ComposerCryptoSheet? = null
 
     protected fun createNativeCryptoDialog(
         prompt: NativeCryptoPrompt,
@@ -17,7 +17,7 @@ abstract class NativeCryptoDialogFragment : HighlightDialogFragment() {
         negativeLabel: Int,
         negative: DialogInterface.OnClickListener?,
     ): Dialog {
-        val owner = NativeComposerPromptSheet.crypto(
+        val owner = ComposerCryptoSheet.crypto(
             requireActivity().window.decorView, prompt, positiveLabel, positive, negativeLabel, negative,
             canCancel = { isCancelable },
             onCancel = { dialog ->
