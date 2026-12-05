@@ -6,7 +6,8 @@ import android.text.SpannableString
 import androidx.appcompat.app.AppCompatActivity
 import app.smallthings.email.core.android.testing.shadows.WeightAwareTypefaceShadow
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
+import androidx.core.graphics.ColorUtils
 import app.smallthings.email.android.R
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -25,7 +26,6 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import org.robolectric.annotation.SQLiteMode
 import org.robolectric.util.ReflectionHelpers
-import smallthingz.ui.controls.ControlStyle
 
 @RunWith(RobolectricTestRunner::class)
 @LooperMode(LooperMode.Mode.PAUSED)
@@ -76,14 +76,14 @@ class NativeMailFooterPaletteTest {
         assertSame(text, label.text)
         assertTrue(footer.isPressed)
         assertTrue(footer.isSelected)
-        val style = ControlStyle(activity, activity.reverbUiEnvironment().colors.pageControls)
-        val expected = rippleColors(style.background(radius = 0))
-        val actual = rippleColors(feedback)
-        assertEquals(expected.defaultColor, actual.defaultColor)
-        assertEquals(expected.getColorForState(footer.drawableState, expected.defaultColor),
-            actual.getColorForState(footer.drawableState, actual.defaultColor))
-        val ink = style.foregroundStates()
-        assertEquals(ink.getColorForState(footer.drawableState, ink.defaultColor), label.currentTextColor)
+        val colors = activity.nativeSemanticPalette()
+        val ripple = rippleColors(feedback)
+        assertEquals((colors.primary and 0x00ffffff) or (40 shl 24), ripple.defaultColor)
+        val selectedRipple = ripple.getColorForState(footer.drawableState, ripple.defaultColor)
+        val ink = label.currentTextColor
+        val selection = colors.pageSelection
+        assertTrue(ColorUtils.calculateContrast(ink, selection) >= 4.5)
+        assertTrue(ColorUtils.calculateContrast(ink, ColorUtils.compositeColors(selectedRipple, selection)) >= 4.5)
         footer.performClick()
         assertEquals(1, clicks)
     }
@@ -97,6 +97,7 @@ class NativeMailFooterPaletteTest {
         assertSame(feedback, footer.background)
         assertNull(footer.foreground)
         assertTrue(!footer.isEnabled)
+        assertEquals(activity.nativeSemanticPalette().pageDisabledContent, label.currentTextColor)
         assertEquals(listOf(3, 5, 7, 11),
             listOf(footer.paddingLeft, footer.paddingTop, footer.paddingRight, footer.paddingBottom))
         assertEquals("Load more", label.text.toString())

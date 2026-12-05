@@ -18,11 +18,12 @@ import android.content.Context
 import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import android.content.res.Configuration
 import android.content.res.ColorStateList
+import android.widget.LinearLayout
 import android.widget.ImageView
-import app.smallthings.email.core.ui.nativeui.NativeXmlButton
+import org.smallthingz.ui.MaterialActionButton
+import app.smallthings.email.feature.mail.message.list.internal.ui.component.listDp
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import smallthingz.ui.components.NativeBackdropBinding
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import org.smallthingz.ui.NativeTextInk
 import android.content.Intent
 import android.os.Bundle
@@ -460,7 +461,7 @@ open class LegacyMessageListFragment :
         }
     }
 
-    private var nativeHomeBackdrop: NativeBackdropBinding? = null
+    private var nativeHomeBackdrop: MessageListBackdrop? = null
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? {
         return if (error == null) {
@@ -520,29 +521,26 @@ open class LegacyMessageListFragment :
     }
 
     private fun bindNativeHomePalette(view: View) {
-        val ui = view.context.reverbUiEnvironment()
-        if (::adapter.isInitialized) adapter.bindWindowPalette(view.context, view.context.nativeSemanticPalette())
-        val retained = nativeHomeBackdrop
-        if (retained == null) {
-            nativeHomeBackdrop = ui.appearance.backdrops.attachPage(view, ui.colors)
-        } else {
-            ui.appearance.backdrops.bindPage(retained, ui.colors)
-        }
+        val dark = view.context.nativeThemeIsDark()
+        val colors = view.context.nativeSemanticPalette(dark)
+        if (::adapter.isInitialized) adapter.bindWindowPalette(view.context, colors, dark)
+        val backdrop = nativeHomeBackdrop ?: MessageListBackdrop(view, colors.background, dark).also { nativeHomeBackdrop = it }
+        backdrop.bind(colors.background, dark)
         view.findViewById<NativeXmlTextView>(R.id.message_list_empty_message)
             ?.bindNativeTextRole(NativeTextInk.CONTENT)
         view.findViewById<NativeXmlTextView>(R.id.message_list_empty_hint)
             ?.bindNativeTextRole(NativeTextInk.MUTED)
         view.findViewById<NativeXmlTextView>(R.id.message_list_load_error)
             ?.bindNativeTextRole(NativeTextInk.CONTENT)
-        view.findViewById<NativeXmlButton>(R.id.message_list_retry)?.rebindAppearance()
+        view.findViewById<MaterialActionButton>(R.id.message_list_retry)?.let { retry ->
+            retry.bind(getString(R.string.message_list_retry), retry.isEnabled, dark)
+        }
         view.findViewById<NativeXmlTextView>(R.id.message_list_error_message)
             ?.bindNativeTextRole(NativeTextInk.CONTENT)
         view.findViewById<ImageView>(R.id.message_list_error_icon)
-            ?.imageTintList = ColorStateList.valueOf(ui.colors.error)
+            ?.imageTintList = ColorStateList.valueOf(colors.error)
         view.findViewById<SwipeRefreshLayout>(R.id.swiperefresh)?.let { refresh ->
-            val recipe = ui.appearance.listDecorations.refresh
-            refresh.setColorSchemeColors(recipe.tint(ui.colors))
-            refresh.setProgressBackgroundColorSchemeColor(recipe.fill(ui.colors))
+            refresh.bindMessageListIndicator(colors)
         }
     }
 
@@ -561,10 +559,17 @@ open class LegacyMessageListFragment :
         initializeFloatingActionButton(view)
         initializeRecyclerView(view)
         emptyView = view.findViewById(R.id.message_list_empty)
-        view.findViewById<NativeXmlButton>(R.id.message_list_retry).setOnClickListener { retry ->
-            retry.isEnabled = false
-            legacyViewModel.retryMessageList()
+        val panel = view.findViewById<LinearLayout>(R.id.message_list_load_error_panel)
+        val retry = MaterialActionButton(panel.context, MaterialActionButton.Role.TONAL) {}.apply {
+            id = R.id.message_list_retry
+            bind(getString(R.string.message_list_retry), true, context.nativeThemeIsDark()) {
+                isEnabled = false
+                legacyViewModel.retryMessageList()
+            }
         }
+        panel.addView(retry, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            marginStart = panel.context.listDp(8)
+        })
 
         // This needs to be done before loading the message list below
         initializeSortSettings()
@@ -1021,6 +1026,7 @@ open class LegacyMessageListFragment :
         listUpdate?.cancel()
         listUpdate = null
         if (::adapter.isInitialized) adapter.clearWindowPalette()
+        nativeHomeBackdrop?.retire()
         nativeHomeBackdrop = null
         coordinatorLayout = null
         recyclerView = null

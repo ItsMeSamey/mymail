@@ -8,6 +8,7 @@ import android.widget.FrameLayout
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import org.smallthingz.ui.NativeSemanticPalette
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -58,12 +59,23 @@ class MessageListAdapter internal constructor(
     private var paletteContext: Context? = null
     private var palette: NativeSemanticPalette? = null
 
-    internal fun bindWindowPalette(context: Context, colors: NativeSemanticPalette) {
+    private var darkPalette = false
+
+    internal fun bindWindowPalette(context: Context, colors: NativeSemanticPalette, dark: Boolean = context.nativeThemeIsDark()) {
         val previous = palette
+        if (context === paletteContext && darkPalette == dark && previous != null && previous.sameRowColors(colors)) return
         paletteContext = context
         palette = colors
-        if (previous != null && previous != colors) notifyItemRangeChanged(0, rows.size)
+        darkPalette = dark
+        if (previous != null) notifyItemRangeChanged(0, rows.size)
     }
+
+    // A resumed window can resolve an equal palette into a new SDK snapshot. Keep visible holders untouched.
+    private fun NativeSemanticPalette.sameRowColors(other: NativeSemanticPalette) =
+        primary == other.primary && primaryContainer == other.primaryContainer && onPrimaryContainer == other.onPrimaryContainer &&
+            secondaryContainer == other.secondaryContainer && onSecondaryContainer == other.onSecondaryContainer &&
+            surfaceVariant == other.surfaceVariant && surfaceContainerHigh == other.surfaceContainerHigh &&
+            onSurface == other.onSurface && onSurfaceVariant == other.onSurfaceVariant
 
     internal fun clearWindowPalette() {
         paletteContext = null

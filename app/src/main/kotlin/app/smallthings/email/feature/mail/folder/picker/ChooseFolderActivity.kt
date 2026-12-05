@@ -20,22 +20,22 @@ import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.compat.legacy.ui.folder.DisplayFolder
 import app.smallthings.email.compat.legacy.ui.folder.FolderIconProvider
 import app.smallthings.email.compat.legacy.ui.folder.FolderNameFormatter
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.nativeui.MailParagraph
+import app.smallthings.email.core.ui.nativeui.MailParagraphRole
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
+import app.smallthings.email.feature.mail.message.list.internal.ui.component.listDp
 import app.smallthings.email.legacy.controller.MessagingController
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.base.BaseActivity
 import app.smallthings.email.legacy.ui.managefolders.FolderListAdapter
 import app.smallthings.email.legacy.ui.managefolders.FolderListItem
 import app.smallthings.email.legacy.ui.managefolders.submitFilteredFolders
-import app.smallthings.email.legacy.ui.settings.addNativeSettingsEmptyState
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.mail.folder.FolderType
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import org.koin.core.parameter.parametersOf
-import smallthingz.ui.text.view.ParagraphView
-import kotlin.math.roundToInt
 
 @Suppress("TooManyFunctions")
 class ChooseFolderActivity : BaseActivity() {
@@ -45,7 +45,7 @@ class ChooseFolderActivity : BaseActivity() {
     private val folderIconProvider: FolderIconProvider by inject { parametersOf(theme) }
 
     private lateinit var recyclerView: RecyclerView
-    private lateinit var emptyState: ParagraphView
+    private lateinit var emptyState: MailParagraph
     private val folderAdapter = FolderListAdapter { folder -> returnResult(folder.folderId, folder.displayName) }
     private var folders: List<FolderListItem>? = null
     private var query = ""
@@ -120,10 +120,15 @@ class ChooseFolderActivity : BaseActivity() {
 
     private fun initializeFolderList() {
         recyclerView = findViewById(R.id.folderList)
-        emptyState = findViewById<ViewGroup>(R.id.content_container).addNativeSettingsEmptyState()
-        val ui = reverbUiEnvironment()
-        val gap = (ui.appearance.settingsSelectors.retentionSection.stackedGapDp * ui.textDensity.density)
-            .roundToInt()
+        val gap = listDp(8)
+        val side = listDp(16)
+        emptyState = MailParagraph(this, MailParagraphRole.BODY_MEDIUM, nativeSemanticPalette().onSurfaceVariant).apply {
+            setPaddingRelative(side, gap, side, gap)
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            visibility = View.GONE
+        }
+        findViewById<ViewGroup>(R.id.content_container).addView(emptyState,
+            ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         recyclerView.updatePadding(top = gap)
         recyclerView.adapter = folderAdapter
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ValueAnimator.areAnimatorsEnabled()) {

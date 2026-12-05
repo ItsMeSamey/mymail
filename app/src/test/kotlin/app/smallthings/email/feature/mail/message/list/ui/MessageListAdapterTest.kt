@@ -1785,6 +1785,22 @@ class MessageListAdapterTest : RobolectricTest() {
     }
 
     @Test
+    fun resolvingTheSameWindowPaletteLeavesCommittedRowsAlone() {
+        val adapter = createAdapter()
+        adapter.replaceRows(MessageListViewItem.Message(createMessageListItem()))
+        val dark = context.nativeThemeIsDark()
+        adapter.bindWindowPalette(context, context.nativeSemanticPalette(dark), dark)
+        var changedRows = 0
+        adapter.registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {
+            override fun onItemRangeChanged(positionStart: Int, itemCount: Int) { changedRows += itemCount }
+        })
+        adapter.bindWindowPalette(context, context.nativeSemanticPalette(dark), dark)
+        assertThat(changedRows).isEqualTo(0)
+        adapter.bindWindowPalette(context, context.nativeSemanticPalette(!dark), !dark)
+        assertThat(changedRows).isEqualTo(1)
+    }
+
+    @Test
     fun changingOnlyTheStarRetainsTheStyledTitleAndPreviewBuffers() {
         val adapter = createAdapter(showContactPicture = false, senderAboveSubject = true, previewLines = 2)
         val sender = SpannableString("Ada").apply {

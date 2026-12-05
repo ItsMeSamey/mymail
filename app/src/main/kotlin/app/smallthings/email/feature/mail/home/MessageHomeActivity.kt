@@ -13,9 +13,9 @@ import android.content.Context
 import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.content.res.Configuration
-import android.content.res.ColorStateList
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
+import app.smallthings.email.legacy.ui.messagelist.bindMessageListProgress
 import android.os.Bundle
 import android.os.Looper
 import android.os.MessageQueue
@@ -666,15 +666,9 @@ open class MessageHomeActivity :
     }
 
     private fun bindNativeHomeHostPalette() {
-        val ui = reverbUiEnvironment()
-        findViewById<View>(R.id.message_list_divider)?.setBackgroundColor(ui.colors.outlineVariant)
-        findViewById<ProgressBar>(R.id.message_list_progress)?.let { progress ->
-            val recipe = ui.appearance.listDecorations.pendingSave
-            val ink = ColorStateList.valueOf(recipe.spinnerColor(ui.colors))
-            progress.progressTintList = ink
-            progress.indeterminateTintList = ink
-            progress.progressBackgroundTintList = ColorStateList.valueOf(recipe.overlayColor(ui.colors))
-        }
+        val colors = nativeSemanticPalette()
+        findViewById<View>(R.id.message_list_divider)?.setBackgroundColor(colors.outlineVariant)
+        findViewById<ProgressBar>(R.id.message_list_progress)?.bindMessageListProgress(colors)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

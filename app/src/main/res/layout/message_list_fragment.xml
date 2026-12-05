@@ -43,12 +43,6 @@
                 android:text="@string/message_list_load_error"
                 android:textAppearance="?attr/textAppearanceBodyLarge" />
 
-            <app.smallthings.email.core.ui.nativeui.NativeXmlButton
-                android:id="@+id/message_list_retry"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:text="@string/message_list_retry" />
         </LinearLayout>
 
         <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
