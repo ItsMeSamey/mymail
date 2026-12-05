@@ -4,34 +4,38 @@ import android.content.Context
 import android.content.res.Configuration
 import android.view.View
 import android.view.ViewGroup
-import kotlinx.coroutines.CoroutineScope
-import smallthingz.ui.animation.AnimatedValue
-import smallthingz.ui.animation.TransitionValue
-import smallthingz.ui.animation.core.AnimationVector1D
-import smallthingz.ui.animation.core.AnimationVector2D
-import smallthingz.ui.animation.core.SpringSpec
-import smallthingz.ui.animation.core.TweenSpec
-import smallthingz.ui.animation.core.VectorConverter
-import smallthingz.ui.animation.view.ViewFrameLoop
-import smallthingz.ui.unit.IntSize
+import app.smallthings.email.compat.feature.account.common.ui.AccountContentSize
+import app.smallthings.email.compat.feature.account.common.ui.AccountFrameClock
+import app.smallthings.email.compat.feature.account.common.ui.AccountFrames
+import app.smallthings.email.compat.feature.account.common.ui.AccountStatusMotion.Scalar
 import kotlin.math.max
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
-// Verified against the reference BOM's cached animation Android 1.12.1 classes.
-// See this change's SOURCE.md for artifact hashes and default-argument bytecode evidence.
-private val certificateEnter = TweenSpec<Float>(durationMillis = 220, delay = 90)
-private val certificateExit = TweenSpec<Float>(durationMillis = 90)
-private val certificateCrossfade = TweenSpec<Float>()
-private val certificateSize = SpringSpec(dampingRatio = 1f, stiffness = 400f, visibilityThreshold = IntSize(1, 1))
+private val emptySize = AccountContentSize(0, 0)
 
-private fun transitionFloat(initial: Float) = TransitionValue(
-    initial, Float.VectorConverter, SpringSpec(visibilityThreshold = .01f), { AnimationVector1D(0f) },
-)
+private class CertificateSize {
+    private val width = Scalar(0f)
+    private val height = Scalar(0f)
+    val value get() = AccountContentSize(width.value.roundToInt(), height.value.roundToInt())
+    val running get() = width.running || height.running
+    fun target(size: AccountContentSize, time: Long) {
+        width.target(size.width.toFloat(), time)
+        height.target(size.height.toFloat(), time)
+    }
+    fun snap(size: AccountContentSize) {
+        width.snap(size.width.toFloat())
+        height.snap(size.height.toFloat())
+    }
+    fun frame(time: Long) {
+        width.frame(time, false)
+        height.frame(time, false)
+    }
+}
 
-/** The real sheet supplies the paused window clock and duration scale; no second animation engine. */
 internal abstract class CertificateMotionLayout(
     context: Context,
-    scope: CoroutineScope,
+    clock: AccountFrameClock,
 ) : ViewGroup(context), AutoCloseable {
     private var ready = false
     private var closed = false
@@ -42,7 +46,7 @@ internal abstract class CertificateMotionLayout(
     protected abstract val running: Boolean
     protected abstract fun sample(frameTime: Long, playTime: Long, durationScale: Float)
     protected abstract fun snapPresentation()
-    private val frames = ViewFrameLoop(this, scope, { !closed && present && running }) { time, scale ->
+    private val frames = AccountFrames(clock, { !closed && present && running }) { time, scale ->
         if (scale <= 0f || !present) {
             settle()
         } else {
@@ -121,20 +125,17 @@ internal abstract class CertificateMotionLayout(
 /** AnimatedContent(false -> empty, true -> retained details), with its default SizeTransform. */
 internal class CertificateDetailsMotion(
     context: Context,
-    scope: CoroutineScope,
+    clock: AccountFrameClock,
     private val content: View,
-) : CertificateMotionLayout(context, scope) {
+) : CertificateMotionLayout(context, clock) {
     var targetVisible = false
         private set
-    private val opacity = transitionFloat(0f)
-    private val scale = transitionFloat(.92f)
-    private val size = TransitionValue(
-        IntSize.Zero, IntSize.VectorConverter, SpringSpec(visibilityThreshold = IntSize(1, 1)),
-        { AnimationVector2D(0f, 0f) },
-    )
+    private val opacity = Scalar(0f)
+    private val scale = Scalar(.92f)
+    private val size = CertificateSize()
     private val contentImportance = content.importantForAccessibility
     private var transitioning = false
-    private var natural = IntSize.Zero
+    private var natural = emptySize
     override val running get() = opacity.running || scale.running || size.running
 
     init {
@@ -158,8 +159,8 @@ internal class CertificateDetailsMotion(
             opacity.snap(0f)
             scale.snap(.92f)
         }
-        opacity.target(if (visible) 1f else 0f, if (visible) certificateEnter else certificateExit, playTime)
-        scale.target(1f, if (visible) certificateEnter else SpringSpec(stiffness = 400f), playTime)
+        opacity.target(if (visible) 1f else 0f, playTime, duration = if (visible) 220 else 90, delay = if (visible) 90 else 0)
+        scale.target(1f, playTime, duration = if (visible) 220 else 0, delay = if (visible) 90 else 0)
         transitioning = true
         publish()
         requestLayout()
@@ -168,13 +169,13 @@ internal class CertificateDetailsMotion(
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         content.measure(childWidth(widthMeasureSpec), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
-        natural = IntSize(content.measuredWidth, content.measuredHeight)
-        val target = if (targetVisible) natural else IntSize.Zero
+        natural = AccountContentSize(content.measuredWidth, content.measuredHeight)
+        val target = if (targetVisible) natural else emptySize
         if (snapNextMeasure || !present || durationScale == 0f) {
             size.snap(target)
             snapNextMeasure = false
         } else if (transitioning) {
-            size.target(target, certificateSize, playTime)
+            size.target(target, playTime)
         } else {
             size.snap(target)
         }
@@ -194,7 +195,7 @@ internal class CertificateDetailsMotion(
     override fun sample(frameTime: Long, playTime: Long, durationScale: Float) {
         opacity.frame(playTime, false)
         scale.frame(playTime, false)
-        size.frame(playTime, false)
+        size.frame(playTime)
         finishIfIdle()
         publish()
     }
@@ -215,7 +216,7 @@ internal class CertificateDetailsMotion(
     override fun snapPresentation() {
         opacity.snap(if (targetVisible) 1f else 0f)
         scale.snap(if (targetVisible) 1f else .92f)
-        size.snap(if (targetVisible) natural else IntSize.Zero)
+        size.snap(if (targetVisible) natural else emptySize)
         transitioning = false
         content.visibility = if (targetVisible) VISIBLE else GONE
         content.importantForAccessibility = if (targetVisible) contentImportance
@@ -227,20 +228,19 @@ internal class CertificateDetailsMotion(
 /** Crossfade occupies the maximum retained action size; the enclosing column animates its size. */
 internal class CertificateActionsMotion(
     context: Context,
-    scope: CoroutineScope,
+    clock: AccountFrameClock,
     private val back: View,
     private val advanced: View,
     private val accept: View,
-) : CertificateMotionLayout(context, scope) {
+) : CertificateMotionLayout(context, clock) {
     var accepting = false
         private set
     private val advancedImportance = advanced.importantForAccessibility
     private val acceptImportance = accept.importantForAccessibility
-    private val advancedOpacity = transitionFloat(1f)
-    private val acceptOpacity = transitionFloat(0f)
-    private val size = AnimatedValue(IntSize.Zero, IntSize.VectorConverter, certificateSize,
-        { AnimationVector2D(0f, 0f) })
-    private var natural = IntSize.Zero
+    private val advancedOpacity = Scalar(1f)
+    private val acceptOpacity = Scalar(0f)
+    private val size = CertificateSize()
+    private var natural = emptySize
     override val running get() = advancedOpacity.running || acceptOpacity.running || size.running
 
     init {
@@ -265,8 +265,8 @@ internal class CertificateActionsMotion(
         advanced.visibility = VISIBLE
         accept.visibility = VISIBLE
         bringChildToFront(if (accepting) accept else advanced)
-        advancedOpacity.target(if (accepting) 0f else 1f, certificateCrossfade, playTime)
-        acceptOpacity.target(if (accepting) 1f else 0f, certificateCrossfade, playTime)
+        advancedOpacity.target(if (accepting) 0f else 1f, playTime, duration = 300)
+        acceptOpacity.target(if (accepting) 1f else 0f, playTime, duration = 300)
         publish()
         requestLayout()
         requestFrames()
@@ -279,15 +279,15 @@ internal class CertificateActionsMotion(
         back.measure(w, h)
         if (advanced.visibility != GONE) advanced.measure(w, h)
         if (accept.visibility != GONE) accept.measure(w, h)
-        val advancedSize = if (advanced.visibility != GONE) IntSize(advanced.measuredWidth, advanced.measuredHeight) else IntSize.Zero
-        val acceptSize = if (accept.visibility != GONE) IntSize(accept.measuredWidth, accept.measuredHeight) else IntSize.Zero
-        natural = IntSize(max(back.measuredWidth, max(advancedSize.width, acceptSize.width)),
+        val advancedSize = if (advanced.visibility != GONE) AccountContentSize(advanced.measuredWidth, advanced.measuredHeight) else emptySize
+        val acceptSize = if (accept.visibility != GONE) AccountContentSize(accept.measuredWidth, accept.measuredHeight) else emptySize
+        natural = AccountContentSize(max(back.measuredWidth, max(advancedSize.width, acceptSize.width)),
             back.measuredHeight + max(advancedSize.height, acceptSize.height))
         if (snapNextMeasure || !present || durationScale == 0f) {
             size.snap(natural)
             snapNextMeasure = false
         } else {
-            size.target(natural, durationScale)
+            size.target(natural, playTime)
         }
         setMeasuredDimension(resolveSize(size.value.width.coerceAtLeast(0), widthMeasureSpec),
             resolveSize(size.value.height.coerceAtLeast(0), heightMeasureSpec))
@@ -304,7 +304,7 @@ internal class CertificateActionsMotion(
     override fun sample(frameTime: Long, playTime: Long, durationScale: Float) {
         advancedOpacity.frame(playTime, false)
         acceptOpacity.frame(playTime, false)
-        size.frame(frameTime, durationScale)
+        size.frame(playTime)
         if (!advancedOpacity.running && !acceptOpacity.running) {
             advanced.visibility = if (accepting) GONE else VISIBLE
             accept.visibility = if (accepting) VISIBLE else GONE

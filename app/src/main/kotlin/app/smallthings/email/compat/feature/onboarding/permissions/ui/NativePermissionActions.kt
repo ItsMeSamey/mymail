@@ -11,15 +11,9 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.findViewTreeLifecycleOwner
-import smallthingz.ui.animation.TransitionValue
-import smallthingz.ui.animation.core.AnimationVector1D
-import smallthingz.ui.animation.core.FastOutSlowInEasing
-import smallthingz.ui.animation.core.SpringSpec
-import smallthingz.ui.animation.core.TweenSpec
-import smallthingz.ui.animation.core.VectorConverter
-import smallthingz.ui.animation.view.ViewFrameLoop
-import smallthingz.ui.components.NativeModalWindowRuntime
-import smallthingz.ui.interaction.view.isNativeClickActivationKey
+import app.smallthings.email.compat.feature.account.common.ui.AccountFrames
+import app.smallthings.email.compat.feature.account.common.ui.AndroidAccountFrameClock
+import app.smallthings.email.compat.feature.account.common.ui.AccountStatusMotion.Scalar
 import kotlin.math.roundToLong
 
 /** Retains both native footer controls; only the current action owns input during a crossfade. */
@@ -28,8 +22,7 @@ internal class NativePermissionActions(context: Context, next: View, skip: View)
     private val nextGate = ActionGate(context, next)
     private val skipGate = ActionGate(context, skip)
     private val motion = PermissionActionMotion()
-    private val runtime = NativeModalWindowRuntime(context)
-    private val frames = ViewFrameLoop(this, runtime.scope, { motion.running }) { time, scale ->
+    private val frames = AccountFrames(AndroidAccountFrameClock(context), { motion.running && canAnimateTransition() }) { time, scale ->
         if (canAnimateTransition()) {
             motion.frame(time, scale)
             publish()
@@ -83,7 +76,6 @@ internal class NativePermissionActions(context: Context, next: View, skip: View)
         if (!ready) return
         val active = canAnimateTransition()
         if (!active && (nextGate.hasFocus() || skipGate.hasFocus())) restoreActionFocus = true
-        runtime.setStarted(active)
         nextGate.admit(active && motion.target == true)
         skipGate.admit(active && motion.target == false)
         activeGate()?.bringToFront()
@@ -125,7 +117,6 @@ internal class NativePermissionActions(context: Context, next: View, skip: View)
         attached = false
         owner?.lifecycle?.removeObserver(observer)
         owner = null
-        runtime.setStarted(false)
         nextGate.admit(false)
         skipGate.admit(false)
         settle()
@@ -148,14 +139,13 @@ internal class NativePermissionActions(context: Context, next: View, skip: View)
         owner?.lifecycle?.removeObserver(observer)
         owner = null
         updateAdmission()
-        runtime.close()
     }
 }
 
 /** Default Crossfade tween; the pinned native transition retains raw velocity on reversal. */
 internal class PermissionActionMotion {
-    private val next = value(0f)
-    private val skip = value(0f)
+    private val next = Scalar(0f)
+    private val skip = Scalar(0f)
     private var lastFrame: Long? = null
     private var playTime = 0L
     var target: Boolean? = null
@@ -172,8 +162,8 @@ internal class PermissionActionMotion {
             settle()
             return
         }
-        next.target(if (value) 1f else 0f, SPEC, playTime)
-        skip.target(if (value) 0f else 1f, SPEC, playTime)
+        next.target(if (value) 1f else 0f, playTime, duration = 300)
+        skip.target(if (value) 0f else 1f, playTime, duration = 300)
     }
 
     fun frame(time: Long, scale: Float) {
@@ -195,14 +185,7 @@ internal class PermissionActionMotion {
         playTime = 0L
     }
 
-    private fun value(initial: Float) = TransitionValue(
-        initial, Float.VectorConverter, SpringSpec<Float>(visibilityThreshold = .01f),
-        { AnimationVector1D(0f) },
-    )
 
-    private companion object {
-        val SPEC = TweenSpec<Float>(300, 0, FastOutSlowInEasing)
-    }
 }
 
 /** Ends input sequences at authority changes, without dimming the outgoing native control. */
@@ -250,7 +233,8 @@ private class ActionGate(context: Context, private val action: View) : FrameLayo
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (!admitted) return false
-        if (!isNativeClickActivationKey(event.keyCode)) return super.dispatchKeyEvent(event)
+        if (event.keyCode != KeyEvent.KEYCODE_ENTER && event.keyCode != KeyEvent.KEYCODE_DPAD_CENTER &&
+            event.keyCode != KeyEvent.KEYCODE_NUMPAD_ENTER && event.keyCode != KeyEvent.KEYCODE_SPACE) return super.dispatchKeyEvent(event)
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) key = event.keyCode
         if (event.action == KeyEvent.ACTION_UP && key != event.keyCode) return true
         val handled = super.dispatchKeyEvent(event)

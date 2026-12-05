@@ -4,12 +4,6 @@ import android.app.Activity
 import android.view.View
 import android.widget.FrameLayout
 import java.time.Duration
-import kotlin.coroutines.resume
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.suspendCancellableCoroutine
 import org.junit.Assert.*
 import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
 import org.junit.Rule
@@ -20,8 +14,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowChoreographer
-import smallthingz.ui.MotionDurationScale
-import smallthingz.ui.runtime.MonotonicFrameClock
+import app.smallthings.email.compat.feature.account.common.ui.AccountFrameClock
+import android.view.Choreographer
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], manifest = Config.NONE)
@@ -31,12 +25,12 @@ class NativeCertificateMotionTest {
 
     @Test fun initialDetailsAndZeroScaleSnapWithoutWaitingForFrames() = withHost { host ->
         val content = FixedView(host.activity, 120)
-        val motion = CertificateDetailsMotion(host.activity, host.scope, content)
+        val motion = CertificateDetailsMotion(host.activity, host.clock, content)
         motion.bind(true)
         host.attach(motion)
         assertEquals(120, motion.height)
         assertEquals(1f, content.alpha, 0f)
-        host.scale.scaleFactor = 0f
+        host.clock.durationScale = 0f
         motion.bind(false)
         host.layout()
         assertEquals(0, motion.height)
@@ -47,7 +41,7 @@ class NativeCertificateMotionTest {
 
     @Test fun detailsRetainSourceEnterDelayAndEventuallyReleaseExitContent() = withHost { host ->
         val content = FixedView(host.activity, 120)
-        val motion = CertificateDetailsMotion(host.activity, host.scope, content)
+        val motion = CertificateDetailsMotion(host.activity, host.clock, content)
         host.attach(motion)
         motion.bind(true)
         host.layout()
@@ -74,7 +68,7 @@ class NativeCertificateMotionTest {
     @Test fun crossfadeRetiresSemanticsImmediatelyAndReversalKeepsSampledPaint() = withHost { host ->
         val advanced = FixedView(host.activity, 48).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
         val accept = FixedView(host.activity, 64).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
-        val motion = CertificateActionsMotion(host.activity, host.scope, FixedView(host.activity, 48), advanced, accept)
+        val motion = CertificateActionsMotion(host.activity, host.clock, FixedView(host.activity, 48), advanced, accept)
         host.attach(motion)
         assertTrue(motion.bind(true))
         host.layout()
@@ -98,7 +92,7 @@ class NativeCertificateMotionTest {
 
     @Test fun durationScaleUsesSourceTransitionAbsolutePlayTimeExactlyOnce() = withHost { host ->
         val accept = FixedView(host.activity, 48)
-        val motion = CertificateActionsMotion(host.activity, host.scope, FixedView(host.activity, 48),
+        val motion = CertificateActionsMotion(host.activity, host.clock, FixedView(host.activity, 48),
             FixedView(host.activity, 48), accept)
         host.attach(motion)
         motion.bind(true)
@@ -106,7 +100,7 @@ class NativeCertificateMotionTest {
         host.frame(0)
         host.frame(150)
         val at150 = accept.alpha
-        host.scale.scaleFactor = 2f
+        host.clock.durationScale = 2f
         host.frame(300)
         // The cached source Transition computes (raw - start) / currentScale, not integrated deltas.
         assertEquals(at150, accept.alpha, .0001f)
@@ -117,7 +111,7 @@ class NativeCertificateMotionTest {
 
     @Test fun detachedCapturedFrameCannotReanimateSettledContent() = withHost { host ->
         val content = FixedView(host.activity, 120)
-        val motion = CertificateDetailsMotion(host.activity, host.scope, content)
+        val motion = CertificateDetailsMotion(host.activity, host.clock, content)
         host.attach(motion)
         motion.bind(true)
         host.layout()
@@ -150,7 +144,7 @@ class NativeCertificateMotionTest {
                 assertTrue(decor.isAttachedToWindow && decor.isShown && decor.hasWindowFocus())
                 assertEquals(View.VISIBLE, decor.windowVisibility)
                 val host = Host(controller.get())
-                try { block(host) } finally { host.scope.cancel(); host.root.removeAllViews() }
+                try { block(host) } finally { host.root.removeAllViews() }
             }
         } finally {
             ShadowChoreographer.setFrameDelay(delay)
@@ -160,8 +154,6 @@ class NativeCertificateMotionTest {
 
     private class Host(val activity: Activity) {
         val clock = ManualClock()
-        val scale = TestScale()
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined + clock + scale)
         val root = FrameLayout(activity)
         private var motion: View? = null
         init { activity.setContentView(root) }
@@ -185,22 +177,18 @@ class NativeCertificateMotionTest {
         }
     }
 
-    private class TestScale : MotionDurationScale { override var scaleFactor = 1f }
-
-    private class ManualClock : MonotonicFrameClock {
-        private val pending = mutableListOf<(Long) -> Unit>()
+    private class ManualClock : AccountFrameClock {
+        override var durationScale = 1f
+        private val pending = mutableListOf<Choreographer.FrameCallback>()
         val hasPending get() = pending.isNotEmpty()
-        override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R =
-            suspendCancellableCoroutine { continuation ->
-                pending += { time ->
-                    val value = onFrame(time)
-                    if (continuation.isActive) continuation.resume(value)
-                }
-            }
+        override fun post(frame: Choreographer.FrameCallback) { pending += frame }
+        override fun remove(frame: Choreographer.FrameCallback) {
+            // Deliver even cancelled frames to exercise the layout's stale-frame guard.
+        }
         fun frame(time: Long) {
             val captured = pending.toList()
             pending.clear()
-            captured.forEach { it(time) }
+            captured.forEach { it.doFrame(time) }
         }
     }
 }

@@ -13,21 +13,22 @@ import app.smallthings.email.compat.feature.account.server.certificate.ui.Server
 import app.smallthings.email.compat.feature.account.server.certificate.ui.ServerCertificateErrorContract.Event
 import app.smallthings.email.compat.feature.account.server.certificate.ui.ServerCertificateErrorContract.State
 import app.smallthings.email.compat.feature.account.server.certificate.ui.ServerCertificateErrorContract.ViewModel
-import app.smallthings.email.core.ui.theme.api.reverbActionSheet
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import android.widget.ScrollView
+import androidx.appcompat.R as AppCompatR
+import androidx.lifecycle.LifecycleEventObserver
+import app.smallthings.email.compat.core.android.common.activity.findActivity
+import app.smallthings.email.compat.feature.account.common.ui.AndroidAccountFrameClock
+import app.smallthings.email.core.ui.dialog.PortableDialogWindow
+import app.smallthings.email.core.ui.dialog.SheetContentSlots
+import app.smallthings.email.core.ui.theme.api.ReverbSheetWindowOwner
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import smallthingz.ui.components.NativeButtonInputPolicy
-import smallthingz.ui.components.NativeButtonRecipe
-import smallthingz.ui.components.NativeButtonTouchTarget
-import smallthingz.ui.components.NativeMaterialButtonView
-import smallthingz.ui.input.phase.NativeClickPhaseNode
-import smallthingz.ui.scroll.NativeVerticalViewport
-import smallthingz.ui.text.view.NativeSourceAccessibilityNode
-import smallthingz.ui.text.view.NativeTextSemanticsClip
-import smallthingz.ui.geometry.Rect
-import smallthingz.ui.geometry.Size
+import org.smallthingz.ui.MaterialActionButton
+import org.smallthingz.ui.NativeReaderPalette
+import org.smallthingz.ui.NativeSemanticPalette
+import org.smallthingz.ui.NativeSurfaceMaterial
+import org.smallthingz.ui.NativeWindowBackdrop
 
 /** Certificate trust changes only after Advanced and explicit acceptance. */
 fun ServerCertificateErrorScreen(
@@ -45,7 +46,9 @@ private class CertificateScreen(
     private val accepted: () -> Unit,
     private val back: () -> Unit,
 ) : FrameLayout(context) {
-    private val backdrop = context.reverbUiEnvironment().let { it.appearance.backdrops.attachPage(this, it.colors) }
+    private val dark get() = NativeSurfaceMaterial.isDark(context, AppCompatR.attr.isLightTheme)
+    private val backdrop = NativeWindowBackdrop(NativeReaderPalette.resolve(context, dark).background, dark)
+    init { background = backdrop }
     private var job: Job? = null
     private var session: SheetSession? = null
     private var savedScrollPosition = 0
@@ -101,129 +104,90 @@ private class CertificateScreen(
     }
 
     private inner class SheetSession(restoredScrollPosition: Int) : AutoCloseable {
-        private var ui = context.reverbUiEnvironment()
-        private val densityDpi = resources.configuration.densityDpi
-        private val fontScale = resources.configuration.fontScale
+        private val configuration = Configuration(resources.configuration)
         private var closed = false
-        private val leases = mutableListOf<AutoCloseable>()
-        private val dismiss = { if (!closed) viewModel.event(Event.OnBackClicked) }
-        val dialog = reverbActionSheet(this@CertificateScreen,
-            ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
-            context.getString(R.string.account_server_certificate_warning_title), dismiss,
-        )
-        private val window = dialog.contentContext
-        private val inheritedClip = window.accessibility.extraClip
-        private val body = CertificateContent(context, window)
-        private val returnButton = button(ui.appearance.buttons.filled) {
-            if (!closed) dialog.requestAnimatedDismiss()
+        private var displayed: State? = null
+        private val clock = AndroidAccountFrameClock(context)
+        private val body = CertificateContent(context, clock)
+        private val scroll = ScrollView(context).apply { addView(body) }
+        private val returnButton = MaterialActionButton(context, MaterialActionButton.Role.FILLED) {
+            if (canActivate()) window.requestDismissal()
         }
-        private val advancedButton = button(ui.appearance.buttons.neutralText) {
-            if (!closed && !viewModel.state.value.isShowServerCertificate && viewModel.state.value.certificateError != null) {
-                viewModel.event(Event.OnShowAdvancedClicked)
-            }
+        private val advancedButton = MaterialActionButton(context, MaterialActionButton.Role.NEUTRAL_TEXT) {
+            val current = viewModel.state.value
+            if (canActivate() && displayed?.certificateError == current.certificateError &&
+                current.certificateError != null && !current.isShowServerCertificate) viewModel.event(Event.OnShowAdvancedClicked)
         }
-        private val acceptButton = button(ui.appearance.buttons.destructive) {
-            // Guard admission against a queued click if authoritative state has changed.
-            val state = viewModel.state.value
-            if (!closed && !state.isSavingCertificate && state.isShowServerCertificate && state.certificateError != null) {
+        private val acceptButton = MaterialActionButton(context, MaterialActionButton.Role.STATUS_TEXT) {
+            val current = viewModel.state.value
+            if (canActivate() && current.canAcceptDisplayedCertificate(displayed)) {
                 viewModel.event(Event.OnCertificateAcceptedClicked)
             }
         }
-        private val returnTarget = NativeButtonTouchTarget(returnButton)
-        private val advancedTarget = NativeButtonTouchTarget(advancedButton)
-        private val acceptTarget = NativeButtonTouchTarget(acceptButton)
-        private val actions = CertificateActionsMotion(context, window.runtime.scope, returnTarget, advancedTarget, acceptTarget)
+        private val actions = CertificateActionsMotion(context, clock, returnButton, advancedButton, acceptButton)
+        private val activity = requireNotNull(context.findActivity())
+        private val window: PortableDialogWindow = PortableDialogWindow(context, activity.window,
+            context.getString(R.string.account_server_certificate_warning_title), "", "", null,
+            AppCompatR.attr.isLightTheme, takeover = (activity as? ReverbSheetWindowOwner)?.sheetWindowListener,
+            contentSlots = SheetContentSlots.withScrollingBody(scroll, scroll, actions),
+        ) { if (!closed) viewModel.event(Event.OnBackClicked) }
+        val dialog get() = window.dialog
+        private val observer = LifecycleEventObserver { _, _ ->
+            window.setOwnerResumed(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+        }
 
         init {
-            window.accessibility.extraClip = { view ->
-                if (view is CertificateMotionLayout) NativeTextSemanticsClip.Rectangle(
-                    Rect(0f, 0f, view.width.toFloat(), view.height.toFloat())) else inheritedClip(view)
-            }
             advancedButton.tag = ServerCertificateTestTags.TEST_TAG_BTN_ADVANCED
             acceptButton.tag = ServerCertificateTestTags.TEST_TAG_BTN_ACCEPT_RISK_AND_CONTINUE
-            val buttons = listOf(returnButton, advancedButton, acceptButton)
-            val buttonHits = buttons.map { button ->
-                button to window.hit(button, listOf(NativeClickPhaseNode(button, button.nativeClickEndpoint, window.interestedParent)),
-                    clip = { actionIsCurrent(button) })
-            }
-            val hits = listOf(window.hit(actions, emptyList(), children = { buttonHits.filter { actionIsCurrent(it.first) }.map { it.second } },
-                minimumTouchTarget = Size.Zero,
-                clip = { it.x >= 0f && it.x < actions.width && it.y >= 0f && it.y < actions.height }))
-            buttons.forEach { button ->
-                leases += button.mergedRowAccessibility.bindSourceGeometry(window.accessibility.geometry,
-                    { view -> if (actionIsCurrent(button)) window.accessibility.sourceNode(view,
-                        if (view === button) button.minimumTouchTargetDp * ui.textDensity.density else 0f)
-                        else NativeSourceAccessibilityNode.absent() }) {
-                    actionIsCurrent(button) && window.accessibility.sourceNode(button).present
+            owner.lifecycle.addObserver(observer)
+            window.setOwnerResumed(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+            if (restoredScrollPosition > 0) scroll.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+                override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
+                    scroll.removeOnLayoutChangeListener(this)
+                    scroll.scrollTo(0, restoredScrollPosition)
                 }
-                button.mergedRowAccessibility.sourceOrderedChildren().filterIsInstance<smallthingz.ui.text.view.ParagraphView>().forEach { label ->
-                    leases += label.bindPlainTextAccessibility(window.accessibility.cursor, window.accessibility.geometry,
-                        sourceNode = { if (actionIsCurrent(button)) window.accessibility.sourceNode(label)
-                            else NativeSourceAccessibilityNode.absent() }) {
-                        actionIsCurrent(button) && window.accessibility.sourceNode(label).present
-                    }
-                }
-            }
-            dialog.setContent(body, actions, hits, scrollable = true)
-            // Restore the source integer before first measurement; native layout clamps the new range.
-            viewport()?.state?.scrollBy(restoredScrollPosition.coerceAtLeast(0).toFloat())
+            })
         }
 
-        private fun actionIsCurrent(button: NativeMaterialButtonView): Boolean =
-            button === returnButton || if (actions.accepting) button === acceptButton else button === advancedButton
-
-        private fun viewport(): NativeVerticalViewport? {
-            var ancestor: View? = body
-            while (ancestor != null) {
-                if (ancestor is NativeVerticalViewport) return ancestor
-                ancestor = ancestor.parent as? View
-            }
-            return null
-        }
-
-        fun scrollPosition(): Int = viewport()?.saveScrollPosition() ?: 0
-
-        fun configurationChanged() = densityDpi != resources.configuration.densityDpi ||
-            fontScale != resources.configuration.fontScale
+        private fun canActivate() = !closed && window.acceptsContentAction()
+        fun scrollPosition() = scroll.scrollY
+        fun configurationChanged() = configuration.densityDpi != resources.configuration.densityDpi ||
+            configuration.fontScale != resources.configuration.fontScale
 
         fun bind(state: State) {
             if (closed) return
-            ui = context.reverbUiEnvironment()
-            ui.appearance.backdrops.bindPage(backdrop, ui.colors)
-            dialog.updateStyle(ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
-            dialog.bind(context.getString(R.string.account_server_certificate_warning_title), dismiss)
+            if (displayed?.certificateError != state.certificateError || displayed?.isShowServerCertificate != state.isShowServerCertificate) {
+                advancedButton.cancelPendingInputEvents()
+                acceptButton.cancelPendingInputEvents()
+            }
+            displayed = state
+            backdrop.bind(NativeReaderPalette.resolve(context, dark).background, dark)
+            window.rebindEnvironment()
             body.bind(state)
-            for (button in listOf(returnButton, advancedButton, acceptButton)) {
-                button.bindTypography(ui.textDensity, ui.fontResolver)
-            }
-            returnButton.bind(context.getString(R.string.account_server_certificate_button_back), true, ui.colors.buttonPalette)
+            returnButton.bind(context.getString(R.string.account_server_certificate_button_back), true, dark)
             advancedButton.bind(context.getString(R.string.account_server_certificate_button_advanced),
-                state.certificateError != null, ui.colors.buttonPalette)
-            acceptButton.bind(context.getString(R.string.account_server_certificate_button_continue),
-                state.certificateError != null && !state.isSavingCertificate, ui.colors.buttonPalette)
-            if (actions.bind(state.isShowServerCertificate)) {
-                advancedButton.cancelInput()
-                acceptButton.cancelInput()
-            }
+                !state.isShowServerCertificate && state.certificateError != null, dark)
+            acceptButton.bindStatus(context.getString(R.string.account_server_certificate_button_continue), dark,
+                NativeSemanticPalette.resolve(context, dark).error)
+            acceptButton.isEnabled = state.isShowServerCertificate && state.certificateError != null && !state.isSavingCertificate
+            actions.bind(state.isShowServerCertificate)
         }
 
-        private fun button(recipe: NativeButtonRecipe, action: () -> Unit) = NativeMaterialButtonView(
-            context, recipe, ui.textDensity, ui.fontResolver,
-            NativeButtonInputPolicy(inputRoot = { window.inputRoot }, delayPressForParent = true),
-            onClick = action)
-
         override fun close() {
-            if (closed) return
             closed = true
-            actions.close()
+            owner.lifecycle.removeObserver(observer)
             dialog.dismiss()
+            window.close()
+            actions.close()
             body.close()
-            window.accessibility.extraClip = inheritedClip
-            leases.forEach { it.close() }
-            leases.clear()
             returnButton.close()
             advancedButton.close()
             acceptButton.close()
         }
     }
 }
+
+
+internal fun State.canAcceptDisplayedCertificate(displayed: State?): Boolean =
+    certificateError != null && certificateError == displayed?.certificateError &&
+        displayed.isShowServerCertificate && isShowServerCertificate && !isSavingCertificate

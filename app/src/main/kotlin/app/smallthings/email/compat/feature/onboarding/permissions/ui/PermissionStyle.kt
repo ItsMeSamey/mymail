@@ -2,23 +2,27 @@ package app.smallthings.email.compat.feature.onboarding.permissions.ui
 
 import android.content.Context
 import org.smallthingz.ui.MaterialActionButton
-import smallthingz.ui.components.NativeText
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import androidx.appcompat.R as AppCompatR
+import app.smallthings.email.android.R
+import org.smallthingz.ui.NativeReaderPalette
+import org.smallthingz.ui.NativeRichTextView
+import org.smallthingz.ui.NativeSemanticPalette
+import org.smallthingz.ui.NativeSurfaceMaterial
 import kotlin.math.roundToInt
 
 /** One appearance per retained page; colors can be rebound without replacing controls. */
 internal class PermissionStyle(private val context: Context) : AutoCloseable {
-    var environment = context.reverbUiEnvironment()
-        private set
-    val appearance get() = environment.appearance
-    val colors get() = environment.colors
-    private val labels = mutableListOf<NativeText>()
+    val dark get() = NativeSurfaceMaterial.isDark(context, AppCompatR.attr.isLightTheme)
+    val palette get() = NativeReaderPalette.resolve(context, dark)
+    val colors get() = NativeSemanticPalette.resolve(context, dark)
+    private val labels = mutableListOf<NativeRichTextView>()
     private val buttons = mutableListOf<Pair<MaterialActionButton, String>>()
     private var closed = false
 
     fun dp(value: Number) = (value.toFloat() * context.resources.displayMetrics.density).roundToInt()
 
-    fun heading(value: String) = NativeText(context, colors.pageControls, appearance.statusContent.text).apply {
+    fun heading(value: String) = NativeRichTextView(context).apply {
+        setTextAppearance(R.style.TextAppearance_Email_TitleMedium)
         text = value
         isAccessibilityHeading = true
         labels += this
@@ -29,17 +33,16 @@ internal class PermissionStyle(private val context: Context) : AutoCloseable {
         role = if (filled) MaterialActionButton.Role.FOOTER_CONTINUE else MaterialActionButton.Role.FOOTER_BACK,
         onActivate = action,
     ).apply {
-        bind(label, true, environment.darkTheme)
+        bind(label, true, dark)
         buttons += this to label
     }
 
     fun refresh() {
         if (closed) return
-        environment = context.reverbUiEnvironment()
-        labels.forEach { it.applyPalette(colors.pageControls) }
+        labels.forEach { it.setTextColor(colors.onSurface) }
         buttons.forEach { (button, label) ->
 
-            button.bind(label, true, environment.darkTheme)
+            button.bind(label, true, dark)
         }
     }
 

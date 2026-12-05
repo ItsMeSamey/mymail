@@ -8,6 +8,8 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Space
+import org.smallthingz.ui.NativeWindowBackdrop
+import app.smallthings.email.core.ui.theme.api.nativeProgressInk
 import app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
 import app.smallthings.email.android.R
 import app.smallthings.email.compat.feature.onboarding.permissions.ui.PermissionsContract.Event
@@ -49,11 +51,10 @@ internal class PermissionsContent(context: Context, brandName: String, onEvent: 
         isFillViewport = true
         accessibilityPaneTitle = "${brandName}: ${context.getString(R.string.onboarding_permissions_screen_title)}"
     }
-    private val backdrop = style.appearance.backdrops.attachPage(view, style.colors)
+    private val backdrop = NativeWindowBackdrop(style.palette.background, style.dark).also { view.background = it }
 
     init {
-        val inset = style.dp(style.appearance.statusContent.paddingDp)
-        val footerRecipe = style.appearance.onboardingFooter
+        val inset = style.dp(32)
         val body = object : LinearLayout(context) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                 val available = (View.MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight).coerceAtLeast(1)
@@ -66,19 +67,19 @@ internal class PermissionsContent(context: Context, brandName: String, onEvent: 
             setPaddingRelative(inset, inset, inset, inset)
         }
         body.addView(style.heading(context.getString(R.string.onboarding_permissions_screen_title)),
-            LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = style.dp(style.appearance.detailCards.gapDp) })
+            LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = style.dp(14) })
         boxes.addView(contacts.view, LinearLayout.LayoutParams(-1, -2))
         boxes.addView(notifications.view, LinearLayout.LayoutParams(-1, -2).apply {
-            topMargin = style.dp(style.appearance.detailCards.gapDp)
+            topMargin = style.dp(14)
         })
         val content = FrameLayout(context).apply {
             addView(boxes, FrameLayout.LayoutParams(-1, -2))
-            val size = style.dp(footerRecipe.minimumPageSpaceDp)
+            val size = style.dp(48)
             addView(progress, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
         }
         body.addView(content, LinearLayout.LayoutParams(-1, -2))
-        body.addView(Space(context), LinearLayout.LayoutParams(1, style.dp(footerRecipe.minimumPageSpaceDp), 1f))
-        body.addView(actions, LinearLayout.LayoutParams(-1, -2).apply { topMargin = style.dp(footerRecipe.actionsTopGapDp) })
+        body.addView(Space(context), LinearLayout.LayoutParams(1, style.dp(48), 1f))
+        body.addView(actions, LinearLayout.LayoutParams(-1, -2).apply { topMargin = style.dp(14) })
         (view as ScrollView).addView(body, FrameLayout.LayoutParams(-1, -1))
         refreshAppearance()
     }
@@ -86,8 +87,8 @@ internal class PermissionsContent(context: Context, brandName: String, onEvent: 
     fun refreshAppearance() {
         if (closed) return
         style.refresh()
-        style.appearance.backdrops.bindPage(backdrop, style.colors)
-        progress.setProgressColor(style.colors.primary)
+        backdrop.bind(style.palette.background, style.dark)
+        progress.setProgressColor(view.context.nativeProgressInk())
         currentState?.let(::bind)
         view.requestLayout()
     }
