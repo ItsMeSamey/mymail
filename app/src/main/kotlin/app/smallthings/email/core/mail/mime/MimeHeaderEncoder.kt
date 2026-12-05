@@ -1,34 +1,25 @@
 package app.smallthings.email.legacy.mail.internet
 
-import org.apache.james.mime4j.util.MimeUtil
+import app.smallthings.email.backend.MailNativeLibrary
 
 object MimeHeaderEncoder {
     @JvmStatic
     fun encode(name: String, value: String): String {
-        // TODO: Fold long text that provides enough opportunities for folding and doesn't contain any characters that
-        //  need to be encoded.
-
-        // Number of characters already used up on the first line (header field name + colon + space)
-        val usedCharacters = name.length + COLON_PLUS_SPACE_LENGTH
-
-        return if (hasToBeEncoded(value, usedCharacters)) {
-            MimeUtil.fold(EncoderUtil.encodeEncodedWord(value), usedCharacters)
-        } else {
-            value
-        }
+        MailNativeLibrary.load()
+        return encodeHeader(name.length + 2, value)
     }
 
-    private fun hasToBeEncoded(value: String, usedCharacters: Int): Boolean {
-        return exceedsRecommendedLineLength(value, usedCharacters) || charactersNeedEncoding(value)
+    @JvmStatic
+    internal fun encodedWord(value: String): String {
+        MailNativeLibrary.load()
+        return encodeHeader(-1, value)
     }
 
-    private fun exceedsRecommendedLineLength(value: String, usedCharacters: Int): Boolean {
-        return usedCharacters + value.length > RECOMMENDED_MAX_LINE_LENGTH
-    }
+    @JvmStatic private external fun encodeHeader(used: Int, value: String): String
+}
 
-    private fun charactersNeedEncoding(text: String): Boolean {
-        return text.any { !it.isVChar() && !it.isWspOrCrlf() }
-    }
-
-    private const val COLON_PLUS_SPACE_LENGTH = 2
+/** Apache James mime4j encoded-word compatibility entry point. */
+internal object EncoderUtil {
+    @JvmStatic
+    fun encodeEncodedWord(text: String?): String = MimeHeaderEncoder.encodedWord(requireNotNull(text))
 }

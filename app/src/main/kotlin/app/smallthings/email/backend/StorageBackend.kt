@@ -3,6 +3,7 @@ package app.smallthings.email.backend
 import app.smallthings.email.legacy.ui.settings.general.PackageBytes
 import app.smallthings.email.legacy.ui.settings.general.StorageCategory
 import app.smallthings.email.legacy.ui.settings.general.StorageOverview
+import app.smallthings.email.legacy.ui.settings.general.PartUsage
 import java.io.IOException
 
 /** Android adapter for Mail's fixed-size storage ABI. A negative wire value denotes an unavailable measurement. */
@@ -35,6 +36,41 @@ internal object StorageBackend {
         private fun flush() {
             total = native { addFileSizes(total, allocatedBlocks, values, count) }
             if (total < 0) throw ArithmeticException("File allocation unavailable")
+            count = 0
+        }
+    }
+
+    private external fun accumulateParts(state: LongArray, rows: LongArray, count: Int): Boolean
+
+    /** Two words per part. The six state words carry both category totals, both eligible totals,
+     * inline bytes and the mask of categories with shared files across batches. */
+    class PartCounter {
+        private val state = LongArray(6)
+        private val rows = LongArray(256)
+        private var count = 0
+
+        fun add(bytes: Long, category: StorageCategory, exclusive: Boolean, inline: Boolean, eligible: Boolean) {
+            val kind = when (category) {
+                StorageCategory.ATTACHMENTS -> 0L
+                StorageCategory.OFFLINE_MESSAGES -> 1L
+                else -> error("Unexpected mail part category")
+            }
+            rows[count * 2] = bytes
+            rows[count * 2 + 1] = kind or (if (exclusive) 0L else 2L) or
+                (if (inline) 4L else 0L) or (if (eligible) 8L else 0L)
+            count++
+            if (count == rows.size / 2) flush()
+        }
+
+        fun finish(): PartUsage {
+            if (count > 0) flush()
+            return PartUsage(state[0].takeIf { state[5] and 1L == 0L },
+                state[1].takeIf { state[5] and 2L == 0L }, state[4],
+                mapOf(StorageCategory.ATTACHMENTS to state[2], StorageCategory.OFFLINE_MESSAGES to state[3]))
+        }
+
+        private fun flush() {
+            if (!native { accumulateParts(state, rows, count) }) throw ArithmeticException("Mail part size overflow")
             count = 0
         }
     }

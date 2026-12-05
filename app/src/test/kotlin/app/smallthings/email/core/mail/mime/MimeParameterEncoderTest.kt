@@ -156,6 +156,16 @@ class MimeParameterEncoderTest {
         )
     }
 
+    @Test
+    fun continuationsPreserveFirstSupplementaryCodePoint() {
+        val value = "\uD800\uDC00".repeat(10)
+        val encoded = MimeParameterEncoder.encode("attachment", mapOf("filename" to value))
+        val payload = encoded.split(";\r\n ").drop(1).joinToString("") {
+            it.substringAfter("*=").removePrefix("UTF-8''")
+        }
+        assertThat(payload).isEqualTo("%F0%90%80%80".repeat(10))
+    }
+
     @Test(expected = UnsupportedOperationException::class)
     fun overlyLongParameterName_shouldThrow() {
         MimeParameterEncoder.encode(

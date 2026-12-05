@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.ui.settings.general
 
+import app.smallthings.email.backend.StorageBackend
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.feature.account.AccountId
@@ -63,19 +64,12 @@ internal class MailPartStorage(
     }
 
     suspend fun usage(readOnlyAccounts: Set<String>? = null): PartUsage = withContext(Dispatchers.IO) {
-        val totals = categories.associateWith { 0L }.toMutableMap()
-        val eligible = totals.toMutableMap()
-        val unknown = mutableSetOf<StorageCategory>()
-        var inline = 0L
+        val counter = StorageBackend.PartCounter()
         walk(readOnlyAccounts) { account, store, row ->
             val bytes = row.bytes ?: throw IOException("Mail payload size unavailable")
-            if (!row.exclusiveFile) unknown += row.category
-            totals[row.category] = Math.addExact(totals.getValue(row.category), bytes)
-            if (row.location == 1) inline = Math.addExact(inline, bytes)
-            if (store.eligible(row, account)) eligible[row.category] = Math.addExact(eligible.getValue(row.category), bytes)
+            counter.add(bytes, row.category, row.exclusiveFile, row.location == 1, store.eligible(row, account))
         }
-        PartUsage(totals[StorageCategory.ATTACHMENTS].takeUnless { StorageCategory.ATTACHMENTS in unknown },
-            totals[StorageCategory.OFFLINE_MESSAGES].takeUnless { StorageCategory.OFFLINE_MESSAGES in unknown }, inline, eligible)
+        counter.finish()
     }
 
     private data class Candidate(val account: AccountId, val store: ManagedMailParts, val row: ManagedPart)

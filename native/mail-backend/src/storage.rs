@@ -227,3 +227,42 @@ mod file_sum_tests {
         assert_eq!(add(0,0,&[1;129]),UNKNOWN);
     }
 }
+
+/// Accumulate a batch without publishing partial totals on overflow. The low flag bit
+/// selects attachment/body. Remaining bits indicate shared storage, inline and eligible.
+fn accumulate_parts(mut state: [i64; 6], rows: &[[i64; 2]]) -> Option<[i64; 6]> {
+    for &[bytes, flags] in rows {
+        if !(0..16).contains(&flags) { return None; }
+        let category = (flags & 1) as usize;
+        state[category] = state[category].checked_add(bytes)?;
+        if flags & 2 != 0 { state[5] |= 1 << category; }
+        if flags & 4 != 0 { state[4] = state[4].checked_add(bytes)?; }
+        if flags & 8 != 0 { state[2 + category] = state[2 + category].checked_add(bytes)?; }
+    }
+    Some(state)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn mail_storage_accumulate_parts_v1(
+    state: *mut [i64; 6], rows: *const [i64; 2], count: usize,
+) -> i32 {
+    if state.is_null() || rows.is_null() || count > 128 { return 0; }
+    // JNI passes six initialized state words and count complete rows for this call.
+    let current = unsafe { state.read() };
+    let batch = unsafe { slice::from_raw_parts(rows, count) };
+    let Some(next) = accumulate_parts(current, batch) else { return 0 };
+    unsafe { state.write(next) };
+    1
+}
+
+#[test]
+fn part_categories_preserve_eligibility_inline_and_shared_flags_across_batches() {
+    let first = accumulate_parts([0; 6], &[[9, 8], [4, 7]]).unwrap();
+    assert_eq!(accumulate_parts(first, &[[7, 14], [5, 9]]), Some([16, 9, 16, 5, 11, 3]));
+    assert_eq!(accumulate_parts([0; 6], &[]), Some([0; 6]));
+    for (prior, flags) in [(0, 0), (1, 1), (2, 8), (3, 9), (4, 4)] {
+        let mut state = [0; 6];
+        state[prior] = i64::MAX;
+        assert!(accumulate_parts(state, &[[1, flags]]).is_none());
+    }
+}

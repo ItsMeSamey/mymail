@@ -141,3 +141,7 @@
 -keep,allowoptimization class app.smallthings.email.legacy.mail.internet.MimeParameterDecoder { native <methods>; static boolean supportsCharset(java.lang.String); static void fail(java.lang.String, int); }
 -keep,allowoptimization class app.smallthings.email.legacy.mail.internet.FlowedMessageUtils { native <methods>; }
 -keep,allowoptimization class app.smallthings.email.backend.ThreadHeaderBackend { native <methods>; }
+-keep,allowoptimization class app.smallthings.email.backend.MimeCatalogBackend { native <methods>; }
+-keep,allowoptimization class app.smallthings.email.backend.StorageBackend { native <methods>; }
+-keep,allowoptimization class app.smallthings.email.legacy.mail.internet.MimeHeaderEncoder { native <methods>; }
+-keep,allowoptimization class app.smallthings.email.legacy.mail.internet.MimeParameterEncoder { native <methods>; }

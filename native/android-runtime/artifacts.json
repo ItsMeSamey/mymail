@@ -1,9 +1,9 @@
 {
   "android": {
-    "arm64-v8a": "1fcb36960ba2b416baa6437fa3f677caae7f2c2918004c12b9f057a1ab9027f7",
-    "armeabi-v7a": "12a28773a82d1fb80b13c8b95b0f40148a0a7347e82f176b5267fa81739d445b",
-    "x86": "826c91c0321bc3f9470fdd3a3e730f8795f15821f3392ea94e217273f62b6352",
-    "x86_64": "cc7e9b0a886fec575eda2c79ec2b5d2c5cf1bc8d9cdcfd0b56d2fce819be254b"
+    "arm64-v8a": "e19ce078080ec6bcda894b672ce16f51edf6e8d16d335afcc1786e32a1730a2f",
+    "armeabi-v7a": "0ae328120208e1d3ad3bda4b6de5b8a381b3c464a008801888e3fe8c98b080a2",
+    "x86": "96f2cfc915f95f1a678035b43e47994aa9d2a8588e038d58a5b4ba2513da8714",
+    "x86_64": "63d152e657d7fbe1deb9b1f9a4447f00f0317a580a965b7f778cc7482f28e2a4"
   },
   "bindings": {
     "java/org/smallthingz/ui/NativeAccountMenu.java": {
@@ -173,6 +173,7 @@
     "imap-folder-name",
     "inbox-row",
     "material-button",
+    "mime-catalog",
     "mime-parameters",
     "notifications",
     "outbox-dialog",
@@ -191,30 +192,37 @@
   "inputs": {
     "native/android-runtime/Cargo.lock": "1bcbe66015883da15405437394d9bfa9cec4f2cd58c25ef10065ce15edaaa054",
     "native/android-runtime/build.py": "055f733560fcad9f55b08993a61e37bf20fe70f90bcf2d8dd331e0be4937353d",
-    "native/android-runtime/components.json": "b39a815008c666b54da32dfbc8f923a8ad10c01d858facc9d2e684842456b5bd",
+    "native/android-runtime/components.json": "e3b72c88eb516d62a474ef59853efc6ef7dfb5c943bae9da4e40f9b98651a31e",
     "native/android-runtime/engine.json": "cfd8415c3ce13d448152373b1521234241055e3c5bd0951a80e04048f769ed98",
     "native/android-runtime/generate.py": "5035dd0b3b1ac15be010bbc2290cd85165bc10c56ee1c884eb9d76803bb2b5c0",
     "native/android-runtime/package.gradle": "a9d80d678c53a8cd21355cf5af257d780a9b9f32a62b7ecbdfd5a78513e57173",
     "native/android-runtime/packaged.py": "a191b8d928617d9c38fcd171650fdb1ba1974d40c5e91898ddd080a500939b93",
     "native/android-runtime/source.json": "50969aeefafae4cdcab2cefb5b6bb08aef6227dc92f3b12ea1804ba58ff8b54a",
     "native/android-runtime/ui_source.py": "4de200cc556746081ebe3cbea5884ec57c8d545fd58a30f922684663cffc8ca7",
-    "native/mail-backend/Cargo.toml": "bb161f4d39e49b33d7189571439c47178a06f3184e81a396f20048f60902d28c",
+    "native/mail-backend/Cargo.toml": "a6675b8afcdcce19559b129b7eef817414be73efe1c318b86590926eb8342665",
     "native/mail-backend/android/flowed_jni.c": "ab1bcf0f9077b34446f18fefb977b7fa6c19ac9123011aae48cd69f39dac11fb",
     "native/mail-backend/android/folder_name_jni.c": "3c758f85a50eabc18a91bf5286ea2977c04072d80dbe8ebfa9f60893b313f851",
     "native/mail-backend/android/imap_jni.c": "740b48786ca313ab609fb4f434bf24f52ef6829134d15e20084e0bb67bcd8593",
     "native/mail-backend/android/imap_plan.h": "cf2638c1d2ab995bfffc680c378d1a3b9adae676fb81ed3f5a0833c2c1d3fcce",
+    "native/mail-backend/android/mime_catalog_jni.c": "85c22333e74316e7e65e1e1ee64e52afb47d4e8f328772b423cdbd652714d903",
+    "native/mail-backend/android/mime_encode_jni.c": "43d4be9e764b87f1d26a1ef4909011dbc48f942b43ab05fa28a30d42183402e6",
     "native/mail-backend/android/mime_params_jni.c": "6bf37b18d4e47f6cbc3288dffaad9087d81c386fa799b234dfb87032ab76c86f",
     "native/mail-backend/android/smtp_jni.c": "fb6a1c0c48d8dff376a81fc121c0e224511b83ad43dfae6936caf205b3aa1dcb",
-    "native/mail-backend/android/storage_jni.c": "8eee8dab85b930ee308544e669819f960a15bb09a769ba6b8f5129d0e0d035c0",
+    "native/mail-backend/android/storage_jni.c": "9e0c7d28396321d9be44d1ad6832e3d829f42dda0fef4d9a4944293bfa698ca8",
     "native/mail-backend/android/thread_headers_jni.c": "5a1ddb24a6a5c4ed263a4a76ef8e108c3875c9b3f3088db3d457f7962ebeba1b",
+    "native/mail-backend/src/catalog_build.rs": "963847098970f310b039af4ca3a4523c80a5454f9b28ba75e16a54cd60e36d9e",
     "native/mail-backend/src/ffi.rs": "031e2900a681b446d67f98d1e5357070b9c795f2262e1841d1b9f0774bce2e32",
     "native/mail-backend/src/flowed.rs": "ead89ca5d4ecf93078c35f81b861db8a2ef95f6d409b034453da859ae600a9c5",
     "native/mail-backend/src/folder_name.rs": "947e55a9a6b77365d34d05f43b6dd1237714e9aad6562df03644e687302d3244",
     "native/mail-backend/src/imap.rs": "67f87938fc2dbcd7b86b24b4aa31577ef8d0dcb63bfb67f790e17512130ba850",
-    "native/mail-backend/src/lib.rs": "c8cb67b148a9dc80e077b3eb02d83f6704476fdc777499f66fe418b930cbd024",
-    "native/mail-backend/src/mime_params.rs": "d415e48733f2654dd40440e2e876c94e5685f8e363397ea0579082b04d8878fa",
+    "native/mail-backend/src/lib.rs": "dcdcc3696636d068ba8153af4fec5e96cd815a66620856a326cf07bec5267206",
+    "native/mail-backend/src/mime_catalog.rs": "2274e79ef83fa48d3ac28f5061e4ec31db7decaf16be5f168689cae98f817ede",
+    "native/mail-backend/src/mime_catalog.tsv": "51d0d5ecafd571002616fadfdf4e1d6b010bd3a88f1c28944cd7a619be0f4990",
+    "native/mail-backend/src/mime_encode.rs": "eb47930e36e590b9fd90db138d1defb0746ea0e56c7ddc1fc74fc4da3bbc8909",
+    "native/mail-backend/src/mime_params.rs": "7f87cdfe065ee2a4d5dfa58287a4c4a7e532d19c827fcc4fa3832585c84e1f6a",
+    "native/mail-backend/src/mime_words.rs": "3f2fb87e947f67f05a3430d34a529ae164b4cfac13979b085bd959ae71c735d8",
     "native/mail-backend/src/smtp.rs": "c60b767914ea9aac16943f65946e0286068c72ea52d3b26540822517d9bd6649",
-    "native/mail-backend/src/storage.rs": "59036961ee40e350274f1cfd5dd2a5250c29be1667a1fa85ea1029bc0f29a3ac",
+    "native/mail-backend/src/storage.rs": "0c2285838ce7592e6b9ef078cc3532f227b100db6e1c2e21e64fad8a9f23f271",
     "native/mail-backend/src/thread_headers.rs": "03b46d61c26e0fd869774682fe2ce275af6cafb3beb9bd05ef4b3ec3d2b20805"
   },
   "keep": [
@@ -241,7 +249,11 @@
     "-keep,allowoptimization class org.smallthingz.ui.SettingsIntegerSlider { native <methods>; }",
     "-keep,allowoptimization class app.smallthings.email.legacy.mail.internet.MimeParameterDecoder { native <methods>; static boolean supportsCharset(java.lang.String); static void fail(java.lang.String, int); }",
     "-keep,allowoptimization class app.smallthings.email.legacy.mail.internet.FlowedMessageUtils { native <methods>; }",
-    "-keep,allowoptimization class app.smallthings.email.backend.ThreadHeaderBackend { native <methods>; }"
+    "-keep,allowoptimization class app.smallthings.email.backend.ThreadHeaderBackend { native <methods>; }",
+    "-keep,allowoptimization class app.smallthings.email.backend.MimeCatalogBackend { native <methods>; }",
+    "-keep,allowoptimization class app.smallthings.email.backend.StorageBackend { native <methods>; }",
+    "-keep,allowoptimization class app.smallthings.email.legacy.mail.internet.MimeHeaderEncoder { native <methods>; }",
+    "-keep,allowoptimization class app.smallthings.email.legacy.mail.internet.MimeParameterEncoder { native <methods>; }"
   ],
   "legal": {
     "LICENSE": {
@@ -272,5 +284,5 @@
       "sha256": "7cbd4e7d39d0ed2167b5e110b5a28fe0c564d2742513111aa548ebd8587c3335"
     }
   },
-  "linuxX86_64": "79c16cdfb21b09559a4d583e3a76e1aa558436a5ff278707a9723bb71d31595f"
+  "linuxX86_64": "f5de1b829a9a8aa6092f3e10b11df3c926d38795ae51a812739cc30b52697716"
 }

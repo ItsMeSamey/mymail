@@ -9,7 +9,7 @@ type Text = Vec<u16>;
 
 fn ascii(c: u16) -> Option<u8> { u8::try_from(c).ok().filter(u8::is_ascii) }
 fn wsp(c: u16) -> bool { matches!(ascii(c), Some(b' ' | b'\t' | b'\r' | b'\n')) }
-fn token(c: u16) -> bool {
+pub(super) fn token(c: u16) -> bool {
     matches!(ascii(c), Some(c) if c.is_ascii_graphic() && !b"()<>@,;:\\\"/[]?=".contains(&c))
 }
 

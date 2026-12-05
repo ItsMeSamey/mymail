@@ -89,7 +89,8 @@
     "exports": [
       "Java_app_smallthings_email_backend_StorageBackend_reconcile",
       "Java_app_smallthings_email_backend_StorageBackend_sumVolumes",
-      "Java_app_smallthings_email_backend_StorageBackend_addFileSizes"
+      "Java_app_smallthings_email_backend_StorageBackend_addFileSizes",
+      "Java_app_smallthings_email_backend_StorageBackend_accumulateParts"
     ]
   },
   "composer": {
@@ -417,6 +418,20 @@
       "Java_app_smallthings_email_backend_ImapFolderNameBackend_convert"
     ]
   },
+  "mime-catalog": {
+    "crates": [
+      "mail-backend"
+    ],
+    "sources": [
+      [
+        "mail",
+        "native/mail-backend/android/mime_catalog_jni.c"
+      ]
+    ],
+    "exports": [
+      "Java_app_smallthings_email_backend_MimeCatalogBackend_lookup"
+    ]
+  },
   "mime-parameters": {
     "crates": [
       "mail-backend"
@@ -425,10 +440,16 @@
       [
         "mail",
         "native/mail-backend/android/mime_params_jni.c"
+      ],
+      [
+        "mail",
+        "native/mail-backend/android/mime_encode_jni.c"
       ]
     ],
     "exports": [
-      "Java_app_smallthings_email_legacy_mail_internet_MimeParameterDecoder_parse"
+      "Java_app_smallthings_email_legacy_mail_internet_MimeParameterDecoder_parse",
+      "Java_app_smallthings_email_legacy_mail_internet_MimeParameterEncoder_encodeFields",
+      "Java_app_smallthings_email_legacy_mail_internet_MimeHeaderEncoder_encodeHeader"
     ]
   },
   "flowed-body": {

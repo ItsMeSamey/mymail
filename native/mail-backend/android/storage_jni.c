@@ -52,3 +52,20 @@ JNIEXPORT jlong JNICALL Java_app_smallthings_email_backend_StorageBackend_addFil
     if ((*env)->ExceptionCheck(env)) return -1;
     return mail_storage_add_file_sizes_v1(previous, blocks == JNI_TRUE, (const int64_t *)fields, (size_t)count);
 }
+
+extern int32_t mail_storage_accumulate_parts_v1(int64_t state[6], const int64_t rows[][2], size_t count);
+
+JNIEXPORT jboolean JNICALL Java_app_smallthings_email_backend_StorageBackend_accumulateParts(
+        JNIEnv *env, jobject owner, jlongArray state, jlongArray request, jint count) {
+    (void)owner;
+    if (!state || !request || count < 0 || count > 128 || (*env)->GetArrayLength(env, state) != 6 ||
+        (*env)->GetArrayLength(env, request) < 2 * count) return JNI_FALSE;
+    jlong totals[6], rows[128][2];
+    (*env)->GetLongArrayRegion(env, state, 0, 6, totals);
+    if ((*env)->ExceptionCheck(env)) return JNI_FALSE;
+    (*env)->GetLongArrayRegion(env, request, 0, 2 * count, (jlong *)rows);
+    if ((*env)->ExceptionCheck(env) ||
+        !mail_storage_accumulate_parts_v1((int64_t *)totals, (const int64_t (*)[2])rows, count)) return JNI_FALSE;
+    (*env)->SetLongArrayRegion(env, state, 0, 6, totals);
+    return JNI_TRUE;
+}

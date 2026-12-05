@@ -40,11 +40,6 @@ internal fun Char.isVChar() = code in 33..126
 // RFC 5234: WSP =  SP / HTAB
 internal fun Char.isWsp() = this == SPACE || this == HTAB
 
-internal fun Char.isWspOrCrlf() = this == SPACE || this == HTAB || this == CR || this == LF
-
-// RFC 2231: attribute-char := <any (US-ASCII) CHAR except SPACE, CTLs, "*", "'", "%", or tspecials>
-internal fun Char.isAttributeChar() = isVChar() && this != '*' && this != '\'' && this != '%' && !isTSpecial()
-
 // RFC 5322: ctext = %d33-39 / %d42-91 / %d93-126
 internal fun Char.isCText() = code.let { it in 33..39 || it in 42..91 || it in 93..126 }
 
