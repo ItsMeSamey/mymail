@@ -326,6 +326,7 @@ require(!optimizeDebug || !testCoverageEnabled) {
 }
 
 android {
+    lint.checkGeneratedSources = true
     if (deliveryArm64) {
         splits.abi {
             isEnable = true
