@@ -11,7 +11,7 @@ import app.smallthings.email.core.android.account.Identity
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.ui.nativeui.NativeNotice
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativePageBackground
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.identity.IdentityFormatter
@@ -44,14 +44,12 @@ open class ChooseIdentity : BaseListActivity() {
         }
         account = loaded
 
-        val ui = reverbUiEnvironment()
-        val topGap = (ui.appearance.settingsSelectors.retentionSection.stackedGapDp * ui.textDensity.density)
-            .roundToInt()
+        val topGap = (8 * resources.displayMetrics.density).roundToInt()
         getListView().apply {
             setTextFilterEnabled(true)
             setItemsCanFocus(true)
             setPaddingRelative(0, topGap, 0, 0)
-            background = ui.appearance.backdrops.pageBackground(ui.colors)
+            background = context.nativePageBackground()
         }
         setListAdapter(rowAdapter)
     }
