@@ -23,26 +23,25 @@ import app.smallthings.email.backend.MailNativeLibrary
  * * `Hi Alice`
  */
 class EmailSectionExtractor private constructor(val text: String) {
-    fun extract(): List<EmailSection> {
-        if ('>' !in text) {
-            return listOf(EmailSection(text, 0, intArrayOf(0, 0, text.length), 0, 3))
-        }
-        MailNativeLibrary.load()
-        val spans = sectionSpans(text)
-        val sections = mutableListOf<EmailSection>()
-        var start = 0
-        while (start < spans.size) {
-            val depth = spans[start]
-            var end = start + 3
-            while (end < spans.size && spans[end] == depth) end += 3
-            sections.add(EmailSection(text, depth, spans, start, end))
-            start = end
-        }
-        return sections
-    }
+    fun extract(): List<EmailSection> = extract(text)
 
     companion object {
-        fun extract(text: String) = EmailSectionExtractor(text).extract()
+        fun extract(text: String): List<EmailSection> {
+            if ('>' !in text) return listOf(EmailSection(text, 0))
+
+            MailNativeLibrary.load()
+            val spans = sectionSpans(text)
+            val sections = mutableListOf<EmailSection>()
+            var start = 0
+            while (start < spans.size) {
+                val depth = spans[start]
+                var end = start + 3
+                while (end < spans.size && spans[end] == depth) end += 3
+                sections.add(EmailSection.fromSpans(text, depth, spans, start, end))
+                start = end
+            }
+            return sections
+        }
 
         @JvmStatic private external fun sectionSpans(text: String): IntArray
     }

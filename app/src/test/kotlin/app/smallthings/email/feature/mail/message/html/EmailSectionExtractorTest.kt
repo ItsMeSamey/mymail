@@ -6,6 +6,27 @@ import org.junit.Test
 
 class EmailSectionExtractorTest {
     @Test
+    fun longQuotedRunRetainsEachTrimmedUtf16Unit() {
+        val lines = listOf("alpha", "  beta 😄", "", "gamma\r")
+        val message = buildString {
+            repeat(4096) { append(">  ").append(lines[it % lines.size]).append('\n') }
+            append(">  end")
+        }
+        val expected = buildString {
+            repeat(4096) { append(lines[it % lines.size]).append('\n') }
+            append("end")
+        }
+        val section = EmailSectionExtractor.extract(message).single()
+        assertThat(section.quoteDepth).isEqualTo(1)
+        assertThat(section.toString()).isEqualTo(expected)
+        assertThat(StringBuilder(section.length).apply {
+            for (i in section.indices.reversed()) append(section[i])
+        }.toString()).isEqualTo(buildString {
+            for (i in expected.indices.reversed()) append(expected[i])
+        })
+    }
+
+    @Test
     fun simpleMessageWithoutQuotes() {
         val message =
             """
