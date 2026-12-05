@@ -23,6 +23,7 @@ extern "system" {
     ) -> u32;
     fn GetWindowRect(window: Hwnd, bounds: *mut Rect) -> i32;
     fn PeekMessageW(message: *mut Msg, window: Hwnd, first: u32, last: u32, remove: u32) -> i32;
+    fn PostMessageW(window: Hwnd, msg: u32, wp: usize, lp: isize) -> i32;
 }
 
 const RAIL: i32 = 100;
@@ -37,10 +38,19 @@ const NOTICE: i32 = 108;
 const FOLDER_DIVIDER: i32 = 0x7300;
 const FEED_DIVIDER: i32 = 0x7301;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DetailsKey {
+    Off,
+    Tab,
+    Escape,
+    SentEscape,
+}
+
 // Observe only a details dialog attached to our own synthetic window. The
 // callback must not assert or retain a borrow across nested SendMessage calls.
 thread_local! {
     static OBSERVE_DETAILS: Cell<Hwnd> = const { Cell::new(0) };
+    static DETAILS_KEY: Cell<DetailsKey> = const { Cell::new(DetailsKey::Off) };
     static OBSERVE_REPLY: Cell<Hwnd> = const { Cell::new(0) };
     static REPLY_FIELDS: RefCell<Option<[Option<String>; 5]>> = const { RefCell::new(None) };
     static OBSERVED: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
@@ -74,6 +84,33 @@ unsafe extern "system" fn fixture_proc(h: Hwnd, m: u32, w: usize, l: isize) -> i
     if m == 0x0121 && w == 0 && l != 0 && OBSERVE_DETAILS.get() == h // WM_ENTERIDLE, MSGF_DIALOGBOX
         && GetPropW(h, wide("SmallThingz.Mail.MessageDetails.Dialog").as_ptr()) == l
     {
+        // Post keys to the focused child so the real dialog manager handles them.
+        // Check focus on its next idle turn, not while Tab is being dispatched.
+        let step = DETAILS_KEY.get();
+        if matches!(step, DetailsKey::Tab | DetailsKey::Escape) {
+            let (id, key, next) = if step == DetailsKey::Tab {
+                (10, 9, DetailsKey::Escape)
+            } else {
+                (1, 0x1b, DetailsKey::SentEscape)
+            };
+            let child = GetDlgItem(l, id);
+            if child != 0 && GetFocus() == child
+                && (id != 10 || GetWindowLongPtrW(child, -16) as u32 & ES_READONLY != 0)
+            {
+                DETAILS_KEY.set(next);
+                if next == DetailsKey::SentEscape {
+                    OBSERVE_DETAILS.set(0);
+                }
+                if PostMessageW(child, WM_KEYDOWN, key, 1) != 0 {
+                    return 0;
+                }
+            }
+            // Report a failure outside the callback instead of leaving it modal.
+            DETAILS_KEY.set(DetailsKey::Off);
+            OBSERVE_DETAILS.set(0);
+            SendMessageW(l, WM_CLOSE, 0, 0);
+            return 0;
+        }
         OBSERVE_DETAILS.set(0);
         OBSERVED.replace(control_text(l).zip(control_text(GetDlgItem(l, 10))));
         // Simulate a source selection change in the owning window. The product
@@ -533,6 +570,19 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
         let edit = drafts.resume(rows[0].key.id).unwrap();
         assert_eq!(edit.fields().body, "\n\n> Fixture body.");
         assert!(edit.fields().bcc.is_empty() && edit.fields().cc.is_empty());
+        DETAILS_KEY.set(DetailsKey::Tab);
+        OBSERVE_DETAILS.set(window.hwnd);
+        SendMessageW(window.item(SENDER), 0x00f5, 0, 0);
+        assert_eq!(
+            DETAILS_KEY.replace(DetailsKey::Off),
+            DetailsKey::SentEscape,
+            "details must focus the read-only headers, tab to the close button, and dismiss on Escape"
+        );
+        assert_eq!(
+            GetPropW(window.hwnd, wide("SmallThingz.Mail.MessageDetails.Dialog").as_ptr()),
+            0
+        );
+        assert!(window.visible(SENDER), "keyboard dismissal changed the message");
         OBSERVE_DETAILS.set(window.hwnd);
         SendMessageW(window.item(SENDER), 0x00f5, 0, 0); // native BM_CLICK
         let (title, body) = OBSERVED

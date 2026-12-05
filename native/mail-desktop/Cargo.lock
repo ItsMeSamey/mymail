@@ -478,7 +478,7 @@ checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
 [[package]]
 name = "smallthingz-native-ui"
 version = "0.1.0"
-source = "git+https://github.com/SmallThingz/native-ui-components.git?rev=2cc1085934dc13c70ccb9b501627f7c0c4a5b87f#2cc1085934dc13c70ccb9b501627f7c0c4a5b87f"
+source = "git+https://github.com/SmallThingz/native-ui-components.git?rev=4ec5041b540215a86ad4115c12b69df3870d4e23#4ec5041b540215a86ad4115c12b69df3870d4e23"
 
 [[package]]
 name = "smallvec"

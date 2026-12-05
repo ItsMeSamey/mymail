@@ -1,6 +1,5 @@
-//! Owned Windows dialog for reading and copying headers. Addresses are plain text.
-#[path = "dialog/name.rs"]
-mod name;
+//! Host the shared reader-details controls in a modal bound to this Mail window.
+use smallthingz_native_ui::mail::windows::reader_details::{self, Controls};
 use super::super::{
     api::*,
     fonts::MessageFont,
@@ -10,13 +9,11 @@ use super::super::{
     SetDCBrushColor,
 };
 use std::{
-    cell::{Cell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     ptr,
 };
 
 const INIT: u32 = 0x0110;
-const DETAILS: i32 = 10;
-const CLOSE: i32 = 1; // IDOK; Escape sends IDCANCEL.
 
 #[link(name = "user32")]
 unsafe extern "system" {
@@ -31,18 +28,6 @@ unsafe extern "system" {
     fn SetPropW(window: Hwnd, name: *const u16, value: Hwnd) -> i32;
     fn RemovePropW(window: Hwnd, name: *const u16) -> Hwnd;
     fn EndDialog(dialog: Hwnd, result: isize) -> i32;
-    fn GetDlgItem(dialog: Hwnd, id: i32) -> Hwnd;
-    fn MonitorFromWindow(window: Hwnd, flags: u32) -> isize;
-    fn GetMonitorInfoW(monitor: isize, info: *mut MonitorInfo) -> i32;
-    fn GetWindowRect(window: Hwnd, rect: *mut Rect) -> i32;
-}
-
-#[repr(C)]
-struct MonitorInfo {
-    size: u32,
-    bounds: Rect,
-    work: Rect,
-    flags: u32,
 }
 
 // A standard DWORD-aligned DLGTEMPLATE, followed by empty menu, class and
@@ -58,26 +43,9 @@ struct Dialog<'a> {
     body: &'a str,
     surfaces: &'a RefCell<Surfaces>,
     colors: Cell<Theme>,
-    metrics: Cell<Metrics>,
+    controls: OnceCell<Controls>,
     font: RefCell<MessageFont>,
-    accessible: Cell<Option<name::Name>>,
     failure: RefCell<Option<String>>,
-}
-
-// The stock multiline EDIT expects CRLF. Do not reparse the envelope or
-// double existing CRLF pairs. Display NUL safely instead of truncating the rest.
-fn text(value: &str) -> Vec<u16> {
-    let mut out = Vec::with_capacity(value.len().saturating_add(1));
-    let mut prev = 0;
-    for ch in value.encode_utf16() {
-        if ch == 10 && prev != 13 {
-            out.push(13);
-        }
-        out.push(if ch == 0 { 0xfffd } else { ch });
-        prev = ch;
-    }
-    out.push(0);
-    out
 }
 
 /// Called after releasing the main view borrow. The native dialog manager
@@ -96,9 +64,8 @@ pub(super) fn show(
         body,
         surfaces,
         colors: Cell::new(Theme::read()),
-        metrics: Cell::default(),
+        controls: OnceCell::new(),
         font: RefCell::default(),
-        accessible: Cell::default(),
         failure: RefCell::default(),
     };
     let result = unsafe {
@@ -131,92 +98,22 @@ pub(super) fn close_if_showing(owner: Hwnd) {
     }
 }
 
-fn px(dips: i32, dpi: u32) -> i32 {
-    (i64::from(dips) * i64::from(dpi) / 96) as i32
-}
-
-unsafe fn position(w: Hwnd, owner: Hwnd) {
-    let mut info = MonitorInfo {
-        size: size_of::<MonitorInfo>() as u32,
-        bounds: Rect::default(),
-        work: Rect::default(),
-        flags: 0,
-    };
-    if GetMonitorInfoW(MonitorFromWindow(owner, 2), &mut info) == 0 {
-        return;
-    }
-    let mut anchor = Rect::default();
-    if GetWindowRect(owner, &mut anchor) == 0 {
-        anchor = info.work;
-    }
-    let dpi = GetDpiForWindow(owner).max(96);
-    let r = info.work;
-    let width = px(460, dpi).min(r.right - r.left);
-    let height = px(320, dpi).min(r.bottom - r.top);
-    if width <= 0 || height <= 0 {
-        return;
-    }
-    let x = (anchor.left + (anchor.right - anchor.left - width) / 2).clamp(r.left, r.right - width);
-    let y =
-        (anchor.top + (anchor.bottom - anchor.top - height) / 2).clamp(r.top, r.bottom - height);
-    SetWindowPos(w, 0, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
-}
-
-unsafe fn controls(w: Hwnd) -> [Hwnd; 2] {
-    [GetDlgItem(w, DETAILS), GetDlgItem(w, CLOSE)]
-}
-
-#[derive(Clone, Copy, Default)]
-struct Metrics {
-    pad: i32,
-    button_w: i32,
-    button_h: i32,
-    rtl: bool,
-}
-
-unsafe fn layout(w: Hwnd, s: &Dialog<'_>) {
-    let mut r = Rect::default();
-    if GetClientRect(w, &mut r) == 0 {
-        return;
-    }
-    let [edit, button] = controls(w);
-    if edit == 0 || button == 0 {
-        return;
-    }
-    let m = s.metrics.get();
-    let pad = m.pad.min(r.right / 4).min(r.bottom / 4);
-    let width = r.right - 2 * pad;
-    let bw = m.button_w.min(width);
-    let bh = m.button_h.min(r.bottom - 2 * pad);
-    let side = if m.rtl { pad } else { r.right - pad - bw };
-    MoveWindow(edit, pad, pad, width, (r.bottom - 3 * pad - bh).max(0), 1);
-    MoveWindow(button, side, r.bottom - pad - bh, bw, bh, 1);
-}
-
 unsafe fn style(w: Hwnd, s: &Dialog<'_>) {
-    let children = controls(w);
-    if children.iter().all(|h| *h != 0) {
-        if let Ok(mut font) = s.font.try_borrow_mut() {
-            font.refresh(GetDpiForWindow(w).max(96), &children);
-        }
+    if let Some(controls) = s.controls.get() {
         let dpi = GetDpiForWindow(w).max(96);
-        let pad = px(10, dpi);
-        let mut ideal = Point::default();
-        SendMessageW(children[1], 0x1601, 0, &mut ideal as *mut Point as isize); // BCM_GETIDEALSIZE
-        s.metrics.set(Metrics {
-            pad,
-            button_w: ideal.x.saturating_add(pad).max(px(80, dpi)),
-            button_h: ideal
-                .y
-                .max(px((28.0 * prefs::text_scale()).ceil() as i32, dpi)),
-            rtl: prefs::rtl(),
-        });
-        for h in children {
-            InvalidateRect(h, ptr::null(), 1);
+        let children = controls.hwnds();
+        if children[0] != 0 {
+            if let Ok(mut font) = s.font.try_borrow_mut() {
+                font.refresh(dpi, &children);
+            }
+            controls.refresh_metrics(dpi, prefs::text_scale(), prefs::rtl());
+            controls.layout();
+            for child in controls.hwnds().into_iter().filter(|&child| child != 0) {
+                InvalidateRect(child, ptr::null(), 1);
+            }
         }
     }
     s.colors.get().apply_title_bar(w);
-    layout(w, s);
     InvalidateRect(w, ptr::null(), 1);
 }
 
@@ -235,28 +132,34 @@ unsafe extern "system" fn dialog_proc(w: Hwnd, msg: u32, wp: usize, lp: isize) -
                 EndDialog(w, 0);
                 return 1;
             }
-            SetWindowTextW(w, wide(s.title).as_ptr());
-            let module = GetModuleHandleW(ptr::null());
-            let edit = CreateWindowExW(if prefs::rtl() {0x2000 /* WS_EX_RTLREADING */} else {0},
-                wide("EDIT").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY,
-                0, 0, 1, 1, w, DETAILS as isize, module, ptr::null_mut());
-            let button = CreateWindowExW(0, wide("BUTTON").as_ptr(), wide(s.close).as_ptr(),
-                WS_CHILD | WS_VISIBLE | WS_TABSTOP | 1, // BS_DEFPUSHBUTTON
-                0, 0, 1, 1, w, CLOSE as isize, module, ptr::null_mut());
-            if edit == 0 || button == 0 || SetWindowTextW(edit, text(s.body).as_ptr()) == 0 {
-                *s.failure.borrow_mut() = Some(last_error("Populate message details"));
+            let mounted = match reader_details::mount(w, s.title, s.close, s.body, prefs::rtl()) {
+                Ok(controls) => controls,
+                Err(error) => {
+                    *s.failure.borrow_mut() = Some(error);
+                    EndDialog(w, 0);
+                    return 1;
+                }
+            };
+            // WM_INITDIALOG runs once. The children belong to the dialog manager.
+            if let Err(duplicate) = s.controls.set(mounted) {
+                duplicate.retire();
                 EndDialog(w, 0);
                 return 1;
             }
-            s.accessible.set(name::Name::attach(edit, &wide(s.title)));
-            position(w, s.owner);
+            reader_details::position(w, s.owner);
             style(w, s);
-            SetFocus(edit);
-            SendMessageW(edit, 0x00b1, 0, 0); // EM_SETSEL: caret at start.
-            0 // Return FALSE because focus was set explicitly.
+            if let Some(controls) = s.controls.get() { controls.focus_body(); }
+            0 // We assigned focus explicitly.
         }
-        WM_DESTROY => { s.accessible.take(); 0 }
-        WM_SIZE => { layout(w, s); 1 }
+        WM_DESTROY => {
+            // Unpublish accessibility while the child HWNDs are still valid.
+            if let Some(controls) = s.controls.get() { controls.retire(); }
+            0
+        }
+        WM_SIZE => {
+            if let Some(controls) = s.controls.get() { controls.layout(); }
+            1
+        }
         WM_DPICHANGED => {
             if let Some(r) = (lp as *const Rect).as_ref() {
                 SetWindowPos(w, 0, r.left, r.top, r.right-r.left, r.bottom-r.top, SWP_NOZORDER | SWP_NOACTIVATE);
@@ -271,6 +174,10 @@ unsafe extern "system" fn dialog_proc(w: Hwnd, msg: u32, wp: usize, lp: isize) -
             style(w, s); 0
         }
         WM_CTLCOLOREDIT | WM_CTLCOLORSTATIC | 0x0136 /* WM_CTLCOLORDLG */ => {
+            // Leave the native button and any OS-owned child to their default theme.
+            if msg != 0x0136 && !s.controls.get().is_some_and(|c| c.hwnds()[0] == lp) {
+                return 0;
+            }
             let colors = s.colors.get();
             let dc = wp as isize;
             SetTextColor(dc, colors.text);
@@ -292,19 +199,5 @@ unsafe extern "system" fn dialog_proc(w: Hwnd, msg: u32, wp: usize, lp: isize) -
             0
         }
         _ => 0
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::text;
-    #[test]
-    fn edit_keeps_headers_selectable_without_extra_cr_or_early_termination() {
-        let result = text("From: A\r\nTo: 東京\0Z\nCc: B");
-        assert_eq!(
-            String::from_utf16(&result[..result.len() - 1]).unwrap(),
-            "From: A\r\nTo: 東京�Z\r\nCc: B"
-        );
-        assert_eq!(result.last(), Some(&0));
     }
 }

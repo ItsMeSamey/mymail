@@ -12,7 +12,6 @@ mod reader_details;
 mod reply_button;
 mod reader_link_hit;
 mod reader_links;
-mod reader_popover;
 mod reader_text;
 mod reader_transition;
 mod refresh_focus;
