@@ -1,5 +1,15 @@
 # Current verification increment
 
+<a id="combined-release-094e0864"></a>
+
+## Reader, folder assignments and attachment streaming, December 5, 2026
+
+Mail `094e0864` combines three native paths. The reader parses eligible projected HTML directly in Rust on layout misses and retains the Java compatibility path and existing Stylo cascade. The shared SDK supplies the folder editor’s role, field visibility, catalog status, retry projection and destination options. Android binds the views and persists account changes. The portable mail backend encodes complete RFC 2045 attachment lines in Rust. The output stream owns partial groups, flushing and sink errors. Mail `39f4f5eb9` pins the reader AAR and `a5a1ddb32` qualifies SDK `983e4cbd` and engine `cd4f20f8` on four ABIs. [Reader producers and host measurements](#direct-rust-reader-december-5) · [Runtime manifest](../../native/android-runtime/artifacts.json)
+
+Resources, R8, release lint and ordinary APK packaging passed with identical runtime classpath inventories. Both APKs have the same 631 non-native entries and 16 KiB-aligned native payloads. The optimized DEX passed 19 checks with all 96 registered runtime methods. The reader’s direct result returns before Jsoup, and a null result enters the previous MailDom path. A cached layout matching width, height, density and theme reaches decode directly. Each mismatch reaches preparation. The package retains the JNI result constructor, font callback, both folder editor calls and MIME line encoding through both stored and temporary attachment bodies. `rollup-route-qa-dec05/094e0864df4dd4975bb9ad38c37d52d008582cff/dex-routes.json`
+
+Against `e1523ecc`, the unsigned ARM64 APK grew by 594,292 bytes and universal by 2,177,728 bytes. CM independently read back the staged ARM64 APK and matched its complete size and digest. Signing, in-place installation, physical reader timing and handset qualification remain open. [APK files and hashes](#cloud-apks-december-5) · `android-rollup-release-dec05/094e0864df4dd4975bb9ad38c37d52d008582cff/{verified,cm-arm64-stage}.json`
+
 <a id="direct-rust-reader-december-5"></a>
 
 ## Direct Rust reader front end, December 5, 2026
@@ -24,7 +34,7 @@ For Exa, Java allocated 204,768 → 46,072 B, Rust requested 389,705 → 444,976
 
 In fresh JVMs, with the library already mapped and Jsoup primed on a separate document, first-layout median worker CPU was 11.04 → 11.57 ms for short HTML, 25.41 → 12.18 ms for Exa and 25.68 → 10.69 ms for Vercel (five runs per arm). With Jsoup uninitialized the Exa value was 107.35 → 23.60 ms. Upstream projection may already have initialized Jsoup. Retained wire decode and serialized record import plus decode invoked neither parser. Exa used 25,856 and 62,248 JVM bytes respectively in both arms. Disk lookup, upstream sanitation/projection, Android fonts, actual widget geometry, first-pixel latency, image display, print and accessibility-service behavior are outside these measurements. `direct-reader-parity-dec05/measurement/{summary.json,additional.json,crlf-pairs.json}`
 
-Mail `39f4f5eb9` pins the four-ABI Android renderer AAR, SHA-256 `b1b7819b59696a378db8d7ff9beddb4569ad7fe9e8abf95902c4429b755fb02e`. The AAR grew by 710,975 bytes to 3,973,960 bytes. Its ARM64 ELF grew by 587,376 bytes to 2,454,984 bytes. ARM64, ARMv7, x86 and x86_64 each exported the direct-HTML and compatibility methods and had 16 KiB-aligned load segments. Production APK verification, Android first-frame timing and physical rendering remain open for this increment. [Renderer producer pin](../../native/mail-renderer/qualified.json) · `direct-reader-host-build-dec05/records/sealed-android.json` · `direct-reader-distribution-dec05/candidate-artifacts.json`
+Mail `39f4f5eb9` pins the four-ABI Android renderer AAR, SHA-256 `b1b7819b59696a378db8d7ff9beddb4569ad7fe9e8abf95902c4429b755fb02e`. The AAR grew by 710,975 bytes to 3,973,960 bytes. Its ARM64 ELF grew by 587,376 bytes to 2,454,984 bytes. ARM64, ARMv7, x86 and x86_64 each exported the direct-HTML and compatibility methods and had 16 KiB-aligned load segments. The combined release verified both production APKs. Android first-frame timing and physical rendering remain open. [Renderer producer pin](../../native/mail-renderer/qualified.json) · `direct-reader-host-build-dec05/records/sealed-android.json` · `direct-reader-distribution-dec05/candidate-artifacts.json`
 
 <a id="portable-mail-cohort-e1523ecc"></a>
 
@@ -75,6 +85,8 @@ The frozen native producer `2298fa28` matched SDK `0dc19b3a`, engine `a2b423e59`
 
 | Mail source | Cloud APK | Bytes | SHA-256 | Private custody file |
 | --- | --- | ---: | --- | --- |
+| `094e0864` | Unsigned delivery ARM64 | 9,725,818 | `6a72e8566ce05dee337e34c6580a94a8303d2961f8ee882fb40d383c178f5152` | [APK](../../../custody/android-rollup-release-dec05/094e0864df4dd4975bb9ad38c37d52d008582cff/mail-094e0864d-arm64-v8a-foss-delivery-unsigned.apk) |
+| `094e0864` | Unsigned delivery universal | 18,502,256 | `930516af234b3d232edc8d720f1d79aa5bcbf8d6f84537e784641ca1644c1d98` | [APK](../../../custody/android-rollup-release-dec05/094e0864df4dd4975bb9ad38c37d52d008582cff/mail-094e0864d-universal-foss-delivery-unsigned.apk) |
 | `e1523ecc` | Unsigned delivery ARM64 | 9,131,526 | `54342a65e522ce8a6631bf330ca323d0756935eef90afd9c299a1bd2eb015dcb` | [APK](../../../custody/android-cohort-release/e1523ecce668d5b1eaef84c43a3520d2d6dac81b/mail-e1523ecce-arm64-v8a-foss-delivery-unsigned.apk) |
 | `e1523ecc` | Unsigned delivery universal | 16,324,528 | `62453f6f80d72d6dca9fb695b706389bfc0db737aeaa99f2047668dc3f88da59` | [APK](../../../custody/android-cohort-release/e1523ecce668d5b1eaef84c43a3520d2d6dac81b/mail-e1523ecce-universal-foss-delivery-unsigned.apk) |
 | `75344064` | Isolated `.nativeqa` app | 57,335,162 | `7ec2357d74fadc869c034d2578e9b838af6a6192beb3b4d61901f66a457f02c5` | [APK](../../../custody/cohort-nativeqa-build/e1523ecce668d5b1eaef84c43a3520d2d6dac81b/app-foss-debug.apk) |
