@@ -1,6 +1,6 @@
 //! A direct reply is a new, unsent, profile-local draft. No identity is
 //! inferred from the IMAP login, account label, or the incoming recipient list.
-use crate::{draft::{self, DraftSession, Field}, reader_load::ReadRequest, App};
+use crate::{draft::{self, DraftFields, DraftSession}, reader_load::ReadRequest, App};
 use mail_backend::compose_quote::{prefix_quote, LineRules};
 
 #[derive(PartialEq, Eq)]
@@ -33,12 +33,11 @@ impl App {
     pub(crate) fn reply_draft(&self, drawn: &Offer) -> Option<DraftSession> {
         let now = self.reply_offer(drawn.key)?;
         if now != *drawn { return None; }
-        let mut session = DraftSession::new();
-        session.set(Field::To, now.recipient);
         let subject = now.subject.trim();
-        session.set(Field::Subject, if subject.get(..3).is_some_and(|p| p.eq_ignore_ascii_case("re:")) {
+        let subject = if subject.get(..3).is_some_and(|p| p.eq_ignore_ascii_case("re:")) {
             subject.to_owned()
-        } else if subject.is_empty() { "Re:".into() } else { format!("Re: {subject}") });
+        } else if subject.is_empty() { "Re:".into() } else { format!("Re: {subject}") };
+        let mut fields = DraftFields { to: now.recipient, subject, ..DraftFields::default() };
         // Quote only already displayed text from the current, unencrypted reader.
         // Never insert the MIME envelope, private header fields, or raw HTML.
         let text = self.body_text();
@@ -48,9 +47,9 @@ impl App {
             let mut quoted = prefix_quote(&[], &text, &[62,32], LineRules { prefix_empty: false, vertical_breaks: true }).ok()?;
             // The shared prefix formatter emits CRLF between attribution and body.
             quoted[0] = 10; // Two blank lines above the quote; cursor begins at zero.
-            session.set(Field::Body, String::from_utf16(&quoted).ok()?);
+            fields.body = String::from_utf16(&quoted).ok()?;
         }
-        (draft::still_at(self.source_file.as_ref()?, &self.profile).ok()?).then_some(session)
+        (draft::still_at(self.source_file.as_ref()?, &self.profile).ok()?).then(|| DraftSession::unsaved(fields))
     }
 }
 
@@ -73,7 +72,7 @@ mod tests {
         let reply = app.reply_draft(&drawn).unwrap();
         let fields = reply.fields();
         assert_eq!(fields.to, "replies@example.invalid");
-        assert!(fields.cc.is_empty() && fields.bcc.is_empty() && reply.key().is_none() && reply.is_dirty());
+        assert!(fields.cc.is_empty() && fields.bcc.is_empty() && reply.key().is_none() && !reply.is_dirty());
         assert_eq!(fields.subject, "Re: Fixture subject");
         assert_eq!(fields.body, "\n\n> Fixture body.");
         app.select_folder(2);

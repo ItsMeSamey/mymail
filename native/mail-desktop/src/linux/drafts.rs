@@ -463,7 +463,7 @@ impl Editor {
         let ready = session.is_some();
         let fresh = session
             .as_ref()
-            .is_some_and(|s| !s.is_dirty() && s.key().is_none())
+            .is_some_and(|s| !s.is_dirty() && s.key().is_none() && s.fields().is_empty())
             && self.edits.get() == 0;
         gtk_widget_set_sensitive(self.form, i32::from(!self.closing.get()));
         gtk_widget_set_sensitive(self.save, i32::from(ready && !fresh));
@@ -543,7 +543,7 @@ impl Editor {
         self.capture(&mut session);
         if session.key().is_none()
             && session.is_dirty()
-            && FIELDS.iter().all(|f| session.fields().get(*f).is_empty())
+            && session.fields().is_empty()
         {
             session = DraftSession::new();
         }
@@ -789,7 +789,7 @@ unsafe extern "C" fn clicked(w: Widget, data: Widget) {
             && e.session
                 .borrow()
                 .as_ref()
-                .is_some_and(|s| !s.is_dirty() && s.key().is_none())
+                .is_some_and(|s| !s.is_dirty() && s.key().is_none() && s.fields().is_empty())
         {
             e.request(Op::List);
         }

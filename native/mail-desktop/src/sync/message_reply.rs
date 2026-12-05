@@ -45,14 +45,22 @@ pub(crate) fn direct_reply(header: &[u8], whole_message: bool) -> Option<String>
         let mut people = authors(raw)?;
         (people.len() == 1).then(|| people.pop().unwrap().address)
     };
-    let from = single(fields[0].as_deref()?)?;
+    let mut from = authors(fields[0].as_deref()?)?;
     let reply = match &fields[1] { Some(v) => Some(single(v)?), None => None };
-    direct_target(reply.as_deref(), list_post, Some(&from)).map(str::to_owned)
+    // A verified Reply-To is unambiguous even for multiple authors.
+    let from = (from.len() == 1).then(|| from.pop().unwrap().address);
+    direct_target(reply.as_deref(), list_post, from.as_deref()).map(str::to_owned)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn multiple_authors_require_an_explicit_unambiguous_reply_to() {
+        let authors = "From: a@a.invalid, b@b.invalid\r\nSender: a@a.invalid\r\n";
+        assert!(direct_reply(format!("{authors}\r\n").as_bytes(), true).is_none());
+        assert_eq!(direct_reply(format!("{authors}Reply-To: team@a.invalid\r\n\r\n").as_bytes(), true).as_deref(), Some("team@a.invalid"));
+    }
     #[test]
     fn never_falls_back_from_malformed_or_unresolved_routing() {
         for tail in ["Reply-To: two@a.invalid, two@b.invalid\r\n","Reply-To: bad\r\n",

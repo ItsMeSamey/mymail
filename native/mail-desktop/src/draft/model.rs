@@ -32,6 +32,10 @@ impl std::fmt::Debug for DraftFields {
 }
 
 impl DraftFields {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.to.is_empty() && self.cc.is_empty() && self.bcc.is_empty() && self.subject.is_empty() && self.body.is_empty()
+    }
+
     pub fn get(&self, field: Field) -> &str {
         match field {
             Field::To => &self.to,
@@ -74,7 +78,9 @@ pub struct DraftSession {
 }
 
 impl DraftSession {
-    pub fn new() -> Self { Self::open(None, DraftFields::default()) }
+    pub fn new() -> Self { Self::unsaved(DraftFields::default()) }
+    /// Initial contents are not a user edit or a previous storage revision.
+    pub(crate) fn unsaved(fields: DraftFields) -> Self { Self::open(None, fields) }
     pub fn resume(key: DraftKey, fields: DraftFields) -> Self {
         Self::open(Some(key), fields)
     }

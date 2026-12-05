@@ -94,12 +94,9 @@ impl Drafts {
         Ok(session)
     }
     pub(crate) fn persist(&self, session: &mut DraftSession, kind: SaveKind) -> Result<(), String> {
-        if !session.is_dirty() && (kind == SaveKind::Automatic || !session.was_autosaved()) {
-            return Ok(());
-        }
         let fields = session.fields();
-        if session.key().is_none()
-            && [&fields.to, &fields.cc, &fields.bcc, &fields.subject, &fields.body].iter().all(|s| s.is_empty()) {
+        if (session.key().is_none() && fields.is_empty()) || (!session.is_dirty() &&
+            (kind == SaveKind::Automatic || (session.key().is_some() && !session.was_autosaved()))) {
             return Ok(());
         }
         let key = self.store.save(&self.profile, session.key(), fields, kind == SaveKind::Automatic)?;
@@ -220,7 +217,14 @@ fn opening_reply_does_not_retarget_blank_compose_or_save_without_an_edit_checkpo
     let mut blank = DraftSession::new();
     assert_eq!(blank.fields(), &DraftFields::default());
     drafts.persist(&mut blank, SaveKind::Explicit).unwrap();
-    assert!(drafts.list().unwrap().is_empty());
+    // Focus loss or closing the editor may request an automatic checkpoint.
+    drafts.persist(&mut seeded, SaveKind::Automatic).unwrap();
+    assert!(!seeded.is_dirty() && seeded.key().is_none() && drafts.list().unwrap().is_empty());
+    let mut edited = app.reply_draft(app.drawn_reply().unwrap()).unwrap();
+    edited.set(Field::Body, "Typed response".into());
+    drafts.persist(&mut edited, SaveKind::Automatic).unwrap();
+    assert_eq!(drafts.resume(edited.key().unwrap().id).unwrap().fields().body, "Typed response");
+    drafts.discard(&mut edited, true).unwrap();
     drafts.persist(&mut seeded, SaveKind::Explicit).unwrap();
     let rows = drafts.list().unwrap();
     assert_eq!(rows.len(), 1);
