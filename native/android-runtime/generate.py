@@ -13,7 +13,7 @@ from ui_source import resolve
 
 
 def generate_shared_labels(ui, out):
-    keys = {"in_progress", "native_theme_title", "native_dropdown_previous_option"}
+    keys = {"in_progress", "native_theme_title", "native_theme_system", "native_theme_light", "native_theme_dark", "native_dropdown_previous_option"}
     catalogs = ui / "translations"
     if not (catalogs / "en/strings.xml").is_file():
         raise ValueError("Missing default shared catalog")
