@@ -23,14 +23,12 @@ import android.widget.LinearLayout
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.findViewTreeLifecycleOwner
-import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import smallthingz.ui.components.NativeButtonInputPolicy
-import smallthingz.ui.components.NativeMaterialButtonView
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
+import org.smallthingz.ui.MaterialActionButton
 
 /** One actual native window and its input/text leases. No operation authority lives here. */
 internal class McpNativeSheet(private val anchor: View, title: String, onDismiss: () -> Unit) : AutoCloseable {
-    private var environment = anchor.context.reverbUiEnvironment()
+    private var dark = anchor.context.nativeThemeIsDark()
     private var closed = false
     private var shown = false
     private var priorWindowCallback: Window.Callback? = null
@@ -44,7 +42,7 @@ internal class McpNativeSheet(private val anchor: View, title: String, onDismiss
     }
     private val buttons = mutableListOf<Button>()
     private val paragraphs = mutableListOf<MailParagraph>()
-    private val actionRows = linkedMapOf<LinearLayout, MutableList<NativeMaterialButtonView>>()
+    private val actionRows = linkedMapOf<LinearLayout, MutableList<MaterialActionButton>>()
     val context: Context get() = anchor.context
     val body = column()
     val actions = row()
@@ -97,7 +95,7 @@ internal class McpNativeSheet(private val anchor: View, title: String, onDismiss
         value.isScreenReaderFocusable = true
         paragraphs += value
         parent.addView(value, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            val gap = (environment.appearance.modals.sheet.bodyGapDp * environment.textDensity.density).toInt()
+            val gap = (12 * context.resources.displayMetrics.density).toInt()
             if (role == MailParagraphRole.TITLE_SMALL) topMargin = gap
             bottomMargin = gap / 2
         })
@@ -111,26 +109,24 @@ internal class McpNativeSheet(private val anchor: View, title: String, onDismiss
         return value
     }
     inner class Button internal constructor(private var label: String, filled: Boolean, private val action: () -> Unit) {
-        private val recipe = if (filled) environment.appearance.buttons.filled else environment.appearance.buttons.neutralText
         private var enabled = true
-        val view = NativeMaterialButtonView(context, recipe, environment.textDensity, environment.fontResolver,
-            NativeButtonInputPolicy(delayPressForParent = true)) {
+        val view = MaterialActionButton(context,
+            if (filled) MaterialActionButton.Role.FILLED else MaterialActionButton.Role.NEUTRAL_TEXT) {
             if (enabled && acceptsUserAction()) action()
         }.apply { filterTouchesWhenObscured = true }
         init { bind() }
         fun bind(enabled: Boolean = this.enabled, label: String = this.label) {
             this.enabled = enabled
             this.label = label
-            view.bind(label, enabled && !closed, environment.colors.buttonPalette)
+            view.bind(label, enabled && !closed, dark)
         }
         internal fun rebind() {
-            view.bindTypography(recipe.labelStyle, environment.textDensity, environment.fontResolver)
             bind()
         }
     }
     fun rebindAppearance() {
         if (closed) return
-        environment = context.reverbUiEnvironment()
+        dark = context.nativeThemeIsDark()
         windowOwner.rebindEnvironment()
         val ink = context.mailParagraphColors().onSurface
         paragraphs.forEach { it.animateTextColor(ink) }
@@ -182,7 +178,7 @@ internal class McpNativeSheet(private val anchor: View, title: String, onDismiss
         shown = true
         try {
             actionRows.forEach { (parent, controls) ->
-                parent.addView(ReverbSheetActionRow(context, controls),
+                parent.addView(McpActionRow(context, controls),
                     LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             }
             actionRows.clear()
@@ -190,7 +186,7 @@ internal class McpNativeSheet(private val anchor: View, title: String, onDismiss
             dialog.show()
             windowOwner.setOwnerResumed(lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true)
             fun bindTree(view: View) {
-                if (view is TextView || view is NativeMaterialButtonView) inspection.bind(view)
+                if (view is TextView || view is MaterialActionButton) inspection.bind(view)
                 if (view is ViewGroup) for (i in 0 until view.childCount) bindTree(view.getChildAt(i))
             }
             bindTree(requireNotNull(dialog.window).decorView)
@@ -226,5 +222,33 @@ internal class McpNativeSheet(private val anchor: View, title: String, onDismiss
         actionRows.clear()
         paragraphs.clear()
         failure?.let { throw it }
+    }
+}
+
+/** Measures the translated labels before choosing an inline or stacked action layout. */
+private class McpActionRow(context: Context, private val buttons: List<MaterialActionButton>) : LinearLayout(context) {
+    private val gap = (4 * resources.displayMetrics.density).toInt()
+
+    init {
+        gravity = android.view.Gravity.END
+        buttons.forEach { addView(it, LayoutParams(-2, -2)) }
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val available = MeasureSpec.getSize(widthMeasureSpec)
+        val unbounded = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+        val preferred = buttons.sumOf { button ->
+            button.measure(unbounded, unbounded)
+            button.measuredWidth
+        } + gap * (buttons.size - 1)
+        val stacked = MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED && preferred > available
+        orientation = if (stacked) VERTICAL else HORIZONTAL
+        buttons.forEachIndexed { index, button ->
+            val params = button.layoutParams as LayoutParams
+            params.width = if (stacked || buttons.size == 1) LayoutParams.MATCH_PARENT else LayoutParams.WRAP_CONTENT
+            params.marginStart = if (!stacked && index > 0) gap else 0
+            params.topMargin = if (stacked && index > 0) gap else 0
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 }

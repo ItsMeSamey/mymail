@@ -9,9 +9,9 @@ import android.view.MotionEvent
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.Space
-import smallthingz.ui.components.NativeBackPreview
-import androidx.core.content.ContextCompat
+import android.view.Gravity
+import androidx.activity.BackEventCompat
+import androidx.activity.OnBackPressedCallback
 import androidx.core.view.ViewCompat
 import androidx.core.view.doOnNextLayout
 import androidx.core.view.WindowCompat
@@ -22,9 +22,9 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import app.smallthings.email.core.ui.nativeui.MailParagraph
 import app.smallthings.email.core.ui.navigation.NativeRouteMotion
-import app.smallthings.email.core.ui.theme.api.ReverbStartTopBarLayout
-import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativePageBackground
+import app.smallthings.email.core.ui.nativeui.MailParagraphRole
+import org.smallthingz.ui.ToolbarIconAction
 import app.smallthings.email.feature.mcp.api.McpSettingsNavigation
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.base.BaseActivity
@@ -33,8 +33,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
-import smallthingz.ui.components.NativeTopBarAction
-import smallthingz.ui.text.view.ParagraphView
 import kotlin.math.roundToInt
 
 internal class DefaultMcpSettingsNavigation : McpSettingsNavigation {
@@ -62,12 +60,47 @@ internal class McpSettingsActivity : BaseActivity() {
     private lateinit var retry: McpButton
     private lateinit var style: McpNativeStyle
     private var listScrollY = 0
-    private lateinit var environment: ReverbUiEnvironment
+    private lateinit var environment: McpAppearance
     private var page: View? = null
     private val pageMotion = NativeRouteMotion()
-    private val pageBack = NativeBackPreview(
-        false, target = { page }, owner = { pageKey }, prepare = pageMotion::finish,
-    ) { vm.home() }
+    private val pageBack = object : OnBackPressedCallback(false) {
+        private var preview: View? = null
+        private var originalX = 0f
+        private var retired = false
+
+        override fun handleOnBackStarted(backEvent: BackEventCompat) {
+            handleOnBackCancelled()
+            pageMotion.finish()
+            preview = page
+            originalX = preview?.translationX ?: 0f
+        }
+
+        override fun handleOnBackProgressed(backEvent: BackEventCompat) {
+            val view = preview ?: return
+            if (!android.animation.ValueAnimator.areAnimatorsEnabled()) return
+            val direction = if (backEvent.swipeEdge == BackEventCompat.EDGE_LEFT) 1 else -1
+            view.translationX = originalX + direction * 32 * environment.density * backEvent.progress.coerceIn(0f, 1f)
+        }
+
+        override fun handleOnBackCancelled() {
+            preview?.translationX = originalX
+            preview = null
+            retired = false
+        }
+
+        fun retirePreview() {
+            if (preview != null) {
+                handleOnBackCancelled()
+                retired = true
+            }
+        }
+
+        override fun handleOnBackPressed() {
+            val deliver = !retired
+            handleOnBackCancelled()
+            if (deliver) vm.home()
+        }
+    }
     private var pageKey: Pair<String, Boolean>? = null
     private var review: McpOperationReviewSheet? = null
     private var reviewKey: Triple<String, Long, String>? = null
@@ -80,7 +113,7 @@ internal class McpSettingsActivity : BaseActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         vm = ViewModelProvider(this, McpUiViewModel.Factory(controller))[McpUiViewModel::class.java]
-        environment = reverbUiEnvironment()
+        environment = McpAppearance(this)
         restoredId = savedInstanceState?.getString(ROUTE_ID)
         restoredRequest = savedInstanceState?.getBoolean(ROUTE_REQUEST) ?: false
         root = McpSettingsRoot(this).apply {
@@ -93,12 +126,12 @@ internal class McpSettingsActivity : BaseActivity() {
         root.addView(topBar.view, LinearLayout.LayoutParams(-1, -2))
         body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            val inset = (16 * env.textDensity.density).roundToInt()
+            val inset = (16 * env.density).roundToInt()
             setPadding(inset, inset, inset, inset)
         }
         notice = style.body("", secondary = true)
         body.addView(notice, LinearLayout.LayoutParams(-1, -2).apply {
-            bottomMargin = (12 * env.textDensity.density).roundToInt()
+            bottomMargin = (12 * env.density).roundToInt()
         })
         notice.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         retry = style.button(getString(R.string.mcp_reload), false) { vm.refresh() }
@@ -140,8 +173,8 @@ internal class McpSettingsActivity : BaseActivity() {
         super.onResume()
         if (!::root.isInitialized) return
         setTheme(themeManager.appThemeResourceId)
-        environment = reverbUiEnvironment()
-        root.background = environment.appearance.backdrops.pageBackground(environment.colors)
+        environment = McpAppearance(this)
+        root.background = nativePageBackground(environment.darkTheme)
         WindowCompat.getInsetsController(window, root).apply {
             isAppearanceLightStatusBars = !environment.darkTheme
             isAppearanceLightNavigationBars = !environment.darkTheme
@@ -301,29 +334,30 @@ internal class McpSettingsActivity : BaseActivity() {
     }
 }
 
-internal class McpSettingsToolbar(context: Context, env: ReverbUiEnvironment, private val onBack: () -> Unit) {
-    private val title = ParagraphView(context, env.appearance.typography[env.appearance.toolbars.centeredTitleRole],
-        env.textDensity, env.fontResolver, env.colors.onSurface).also { ViewCompat.setAccessibilityHeading(it, true) }
-    private val back = NativeTopBarAction(context, env.textDensity.density, inputRoot = { null },
-        description = context.getString(R.string.mcp_back), selectionWrapper = true, sharedSurface = true,
-        rolePresent = true, initialTint = env.colors.onSurface, actionStyle = env.appearance.toolbars.action).apply {
-        val glyph = requireNotNull(ContextCompat.getDrawable(context, R.drawable.mcp_arrow_back)).mutate()
-        glyph.setTint(env.colors.onSurface)
-        setGlyph(glyph, env.colors.onSurface)
+internal class McpSettingsToolbar(context: Context, env: McpAppearance, private val onBack: () -> Unit) {
+    private val title = MailParagraph(context, MailParagraphRole.TITLE_LARGE, env.colors.onSurface).apply {
+        ViewCompat.setAccessibilityHeading(this, true)
+        maxLines = 2
+        ellipsize = android.text.TextUtils.TruncateAt.END
+    }
+    private val back = ToolbarIconAction(context, requireNotNull(context.getDrawable(R.drawable.mcp_arrow_back)),
+        context.getString(R.string.mcp_back), androidx.appcompat.R.attr.isLightTheme).apply {
         filterTouchesWhenObscured = true
     }
-    // The shared bar measures both slots with AT_MOST. An empty Space has zero intrinsic width.
-    val view = ReverbStartTopBarLayout(context, env.textDensity.density, back, title, Space(context))
+    val view = LinearLayout(context).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        fun dp(value: Int) = (value * env.density).roundToInt()
+        minimumHeight = dp(64)
+        setPaddingRelative(dp(4), 0, dp(16), 0)
+        addView(back, LinearLayout.LayoutParams(dp(48), dp(48)))
+        addView(title, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
+    }
 
-    fun bind(env: ReverbUiEnvironment, label: String, backEnabled: Boolean) {
-        val recipe = env.appearance.toolbars
-        val ink = recipe.contentColor(env.colors)
-        view.bindStartStyle(env.textDensity.density, recipe)
-        title.setTypography(env.appearance.typography[recipe.centeredTitleRole], env.textDensity, env.fontResolver)
-        title.animateTextColor(ink)
-        title.setText(label)
-        back.bindStyle(recipe.action)
-        back.bindAction(env.textDensity.density, backEnabled, ink, ink, onBack)
+    fun bind(env: McpAppearance, label: String, backEnabled: Boolean) {
+        title.animateTextColor(env.colors.onSurface)
+        title.setPlainText(label)
+        back.bindInk(env.colors.onSurface)
+        back.bindAction(backEnabled, onBack)
     }
 
     fun cancelInput() = back.cancelInput()

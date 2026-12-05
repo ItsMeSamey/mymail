@@ -13,7 +13,13 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.ImageView
+import android.widget.LinearLayout
+import app.smallthings.email.core.ui.nativeui.MailParagraphRole
+import kotlin.math.roundToInt
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.base.BaseActivity
 import app.smallthings.email.legacy.ui.base.ThemeType
@@ -27,17 +33,13 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.inject
-import smallthingz.ui.common.ControlTheme
-import smallthingz.ui.components.NativeDialogEdge
-import smallthingz.ui.components.NativePermissionAppIdentity
-import smallthingz.ui.components.NativePermissionDialog
-import smallthingz.ui.components.createNativeAppAccessPermissionDialog
 
 /** Private target of the provider's immutable one-shot consent PendingIntent. */
 internal class McpConsentActivity : BaseActivity(ThemeType.DIALOG) {
     private val controller: McpUiController by inject()
     private lateinit var model: McpBrokerConsentViewModel
-    private var dialog: NativePermissionDialog? = null
+    private var dialog: ConsentWindow? = null
+    private lateinit var anchor: FrameLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -47,7 +49,7 @@ internal class McpConsentActivity : BaseActivity(ThemeType.DIALOG) {
         val handle = selector ?: nonce
         if ((selector != null && nonce != null) || handle.isNullOrBlank() || handle.length > 512) { finish(); return }
         model = ViewModelProvider(this, McpBrokerConsentViewModel.Factory(controller, handle, selector != null))[McpBrokerConsentViewModel::class.java]
-        val anchor = FrameLayout(this)
+        anchor = FrameLayout(this)
         setContentView(anchor)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() { model.dismiss() }
@@ -71,7 +73,7 @@ internal class McpConsentActivity : BaseActivity(ThemeType.DIALOG) {
 
     override fun onDestroy() {
         // The shared dialog's programmatic dismissal is silent across window recreation.
-        dialog?.dismiss()
+        dialog?.sheet?.close()
         dialog = null
         super.onDestroy()
     }
@@ -80,47 +82,85 @@ internal class McpConsentActivity : BaseActivity(ThemeType.DIALOG) {
         val current = dialog ?: createConsentDialog(state.consent).also {
             dialog = it
             renderConsent(it, state)
-            it.showAtEdge(NativeDialogEdge.BOTTOM)
+            it.sheet.show()
             return
         }
         renderConsent(current, state)
     }
 
-    private fun renderConsent(dialog: NativePermissionDialog, state: McpBrokerConsentState) {
-        dialog.setAllowEnabled(state.consent != null && !state.expired && state.notice == null)
-        dialog.setBusy(state.busy)
-        dialog.setProgress(if (state.busy) getText(R.string.mcp_loading) else null)
-        dialog.setError(state.notice?.let(::getText))
+    private fun renderConsent(dialog: ConsentWindow, state: McpBrokerConsentState) {
+        dialog.allow.bind(state.consent != null && !state.expired && state.notice == null && !state.busy)
+        dialog.deny.bind(!state.busy)
+        val message = if (state.busy) getString(R.string.mcp_loading) else state.notice?.let(::getString)
+        dialog.status.setPlainText(message.orEmpty())
+        dialog.status.visibility = if (message.isNullOrEmpty()) View.GONE else View.VISIBLE
+        dialog.sheet.refreshDismissalAdmission()
     }
 
-    private fun createConsentDialog(consent: McpUiBrokerConsent?): NativePermissionDialog {
-        val environment = reverbUiEnvironment()
-        val theme = ControlTheme.resolve(this, environment.darkTheme, environment.appearance)
-            .withColorScheme(environment.colors)
-            .withTypography(environment.textDensity, environment.fontResolver)
-        if (consent == null) {
-            return NativePermissionDialog(
-                this, theme, icon = null, appName = "", summary = getText(R.string.mcp_review_request),
-                denyLabel = getText(R.string.mcp_close), allowLabel = getText(R.string.mcp_connect),
-                onDeny = model::dismiss, onAllow = {}, onCancel = model::dismiss,
-            )
+    private inner class ConsentWindow(val consent: McpUiBrokerConsent?) {
+        val sheet = McpNativeSheet(anchor, "", model::dismiss)
+        private val identity = consent?.broker
+        private val email = packageManager.getApplicationLabel(applicationInfo).toString()
+        private val bidi = BidiFormatter.getInstance()
+
+        init {
+            sheet.dialog.setCanceledOnTouchOutside(false)
+            val secure = WindowManager.LayoutParams.FLAG_SECURE
+            sheet.dialog.window?.setFlags(window.attributes.flags and secure, secure)
+            sheet.setDismissalAdmission { !model.state.value.busy }
+            if (identity != null) {
+                val pair = sheet.row()
+                sheet.body.addView(pair)
+                val requester = identityView(pair, identity.label, identity.packageName)
+                val arrow = sheet.paragraph(pair, MailParagraphRole.TITLE_LARGE)
+                val rtl = resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
+                arrow.setPlainText(if (rtl) "←" else "→")
+                arrow.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                arrow.layoutParams = LinearLayout.LayoutParams(-2, -2)
+                identityView(pair, email, packageName).accessibilityTraversalAfter = requester.id
+            }
+            val question = sheet.paragraph(sheet.body, MailParagraphRole.TITLE_SMALL)
+            question.gravity = Gravity.CENTER
+            question.setPlainText(if (identity == null) getString(R.string.mcp_review_request)
+                else getString(R.string.mcp_connect_broker, bidi.unicodeWrap(identity.label), bidi.unicodeWrap(email)))
         }
-        val broker = consent.broker
-        val email = packageManager.getApplicationLabel(applicationInfo).toString()
-        val bidi = BidiFormatter.getInstance()
-        return createNativeAppAccessPermissionDialog(
-            activity = this,
-            theme = theme,
-            requester = NativePermissionAppIdentity(applicationIcon(broker.packageName), broker.label, broker.packageName),
-            recipient = NativePermissionAppIdentity(applicationIcon(packageName), email, packageName),
-            summary = getString(R.string.mcp_connect_broker, bidi.unicodeWrap(broker.label), bidi.unicodeWrap(email)),
-            denyLabel = getText(R.string.mcp_deny),
-            allowLabel = getText(R.string.mcp_connect),
-            onDeny = model::deny,
-            onAllow = { model.approve(consent) },
-            onCancel = model::dismiss,
-        )
+
+        val status = sheet.paragraph(sheet.body).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+        private val decisions = sheet.column().also { sheet.actions.addView(it, LinearLayout.LayoutParams(-1, -2)) }
+        private fun actionRow() = sheet.row().also(decisions::addView)
+        val deny = sheet.button(actionRow(), getString(if (consent == null) R.string.mcp_close else R.string.mcp_deny)) {
+            if (consent == null) model.dismiss() else model.deny()
+        }
+        val allow = sheet.button(actionRow(), getString(R.string.mcp_connect), filled = true) {
+            consent?.let(model::approve)
+        }
+
+        private fun identityView(parent: LinearLayout, name: String, pkg: String): LinearLayout {
+            val column = sheet.column().apply {
+                id = View.generateViewId()
+                gravity = Gravity.CENTER_HORIZONTAL
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                isScreenReaderFocusable = true
+                contentDescription = "$name, $pkg"
+            }
+            parent.addView(column, LinearLayout.LayoutParams(0, -2, 1f))
+            val size = (40 * resources.displayMetrics.density).roundToInt()
+            column.addView(ImageView(this@McpConsentActivity).apply {
+                setImageDrawable(applicationIcon(pkg))
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, LinearLayout.LayoutParams(size, size))
+            sheet.paragraph(column, MailParagraphRole.BODY_SMALL).apply {
+                setPlainText(pkg)
+                textDirection = View.TEXT_DIRECTION_LTR
+                gravity = Gravity.CENTER
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            return column
+        }
     }
+
+    private fun createConsentDialog(consent: McpUiBrokerConsent?) = ConsentWindow(consent)
 
     private fun applicationIcon(packageName: String): Drawable? =
         try {

@@ -8,12 +8,13 @@ import android.view.View
 import androidx.core.view.ViewCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.findViewTreeLifecycleOwner
-import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
-import app.smallthings.email.core.ui.theme.api.ReverbSegmentedTouchTarget
-import smallthingz.ui.components.NativeGroupLayout
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
+import app.smallthings.email.core.ui.theme.api.nativeReaderPalette
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
+import org.smallthingz.ui.MailFormGroup
+import org.smallthingz.ui.SettingsActionRow
 import org.smallthingz.ui.MaterialActionButton
 import org.smallthingz.ui.SettingsSwitchMark
-import smallthingz.ui.components.NativeSettingsRow
 import org.smallthingz.ui.SettingsToggleRow
 import android.widget.TextView
 import app.smallthings.email.core.ui.nativeui.MailParagraph
@@ -23,19 +24,26 @@ import org.smallthingz.ui.NativeSettingsLabel
 import kotlin.math.roundToInt
 import java.util.IdentityHashMap
 
+internal class McpAppearance(context: Context) {
+    val darkTheme = context.nativeThemeIsDark()
+    val density = context.resources.displayMetrics.density
+    val colors = context.nativeSemanticPalette(darkTheme)
+    val reader = context.nativeReaderPalette()
+}
+
 /** Retained controls for one actual window; rebinding changes palette, never ownership or drafts. */
 internal class McpNativeStyle(
     val context: Context,
-    environment: ReverbUiEnvironment,
+    environment: McpAppearance,
 ) : AutoCloseable {
     var environment = environment
         private set
     private var paragraphColors = context.mailParagraphColors()
-    private val bindings = IdentityHashMap<android.view.View, (ReverbUiEnvironment) -> Unit>()
+    private val bindings = IdentityHashMap<android.view.View, (McpAppearance) -> Unit>()
     private val controls = mutableListOf<AutoCloseable>()
     private var closed = false
 
-    fun dp(value: Int) = (value * environment.textDensity.density).roundToInt()
+    fun dp(value: Int) = (value * environment.density).roundToInt()
 
     fun text(value: String, secondary: Boolean = false, heading: Boolean = false): TextView {
         if (heading) {
@@ -57,17 +65,19 @@ internal class McpNativeStyle(
         }
     }
 
-    fun group(): NativeGroupLayout =
-        environment.appearance.groupSurfaces.settingsGroup.create(context).also { group ->
-            bindings[group] = { env -> env.appearance.groupSurfaces.settingsGroup.bind(group, env.colors) }
-            environment.appearance.groupSurfaces.settingsGroup.bind(group, environment.colors)
-        }
+    fun group() = MailFormGroup(context).also { group ->
+        group.bindPalette(environment.reader, environment.darkTheme)
+        bindings[group] = { group.bindPalette(it.reader, it.darkTheme) }
+    }
 
-    fun row(title: String, detail: String? = null): NativeSettingsRow =
-        NativeSettingsRow(context, environment.colors.settingsControls).also { row ->
-            row.filterTouchesWhenObscured = true
-            row.bind(title, detail = detail)
-            bindings[row] = { row.applyPalette(it.colors.settingsControls) }
+    fun row(title: String, detail: String? = null) =
+        SettingsActionRow(context, androidx.appcompat.R.attr.isLightTheme).also { row ->
+            val value = NativeSettingsLabel(context, NativeSettingsLabel.Role.ACTION_DETAIL, androidx.appcompat.R.attr.isLightTheme)
+            value.visibility = View.GONE
+            row.setAccessory(value, android.widget.FrameLayout.LayoutParams(-2, -2))
+            row.tag = value
+            row.bind(title, detail, null)
+            bindings[row] = { row.refreshMaterial(); value.refreshAppearance() }
         }
 
     fun toggle(title: String, detail: String?, onChange: (Boolean) -> Unit): McpToggle {
@@ -81,7 +91,7 @@ internal class McpNativeStyle(
         row.filterTouchesWhenObscured = true
         val toggle = McpToggle(row, titleView, detailView)
         bindings[row] = { env ->
-            row.bindToggle(toggle.checked, toggle.enabled, env.darkTheme, env.textDensity.density)
+            row.bindToggle(toggle.checked, toggle.enabled, env.darkTheme, env.density)
         }
         controls += row
         return toggle
@@ -105,7 +115,7 @@ internal class McpNativeStyle(
 
     fun own(control: AutoCloseable) { controls += control }
 
-    fun bind(next: ReverbUiEnvironment) {
+    fun bind(next: McpAppearance) {
         if (closed || environment === next) return
         environment = next
         paragraphColors = context.mailParagraphColors()
@@ -116,7 +126,7 @@ internal class McpNativeStyle(
         toggle.checked = checked
         toggle.enabled = enabled
         val env = environment
-        toggle.view.bindToggle(checked, enabled, env.darkTheme, env.textDensity.density)
+        toggle.view.bindToggle(checked, enabled, env.darkTheme, env.density)
     }
 
     fun bind(button: McpButton, enabled: Boolean, label: String = button.label) {
@@ -128,7 +138,7 @@ internal class McpNativeStyle(
     fun forget(view: android.view.View) {
         if (view is ViewGroup) for (index in 0 until view.childCount) forget(view.getChildAt(index))
         bindings.remove(view)
-        if (view is NativeSettingsRow) view.bind("", onClick = null)
+        if (view is SettingsActionRow) view.bind("", null, null)
         if (view is AutoCloseable && controls.remove(view)) view.close()
     }
 
@@ -137,7 +147,6 @@ internal class McpNativeStyle(
         if (closed) return
         controls.forEach { control ->
             if (control is MaterialActionButton) control.cancelInput()
-            if (control is ReverbSegmentedTouchTarget) control.cancelInput()
             if (control is android.view.View) {
                 control.cancelPendingInputEvents()
                 val now = SystemClock.uptimeMillis()
@@ -178,14 +187,14 @@ internal class McpButton(
     var enabled: Boolean = true,
 )
 
-internal fun NativeGroupLayout.addMcpRow(view: android.view.View, divider: Boolean = pointerContent.childCount > 0) {
-    addRow(view, NativeGroupLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-        dividerTop = divider
-    })
-}
-
-internal fun NativeSettingsRow.bindMcpAction(title: String, detail: String?, value: String? = null, onClick: () -> Unit) {
-    bind(title, detail = detail, value = value, onClick = { if (mcpInputAllowed()) onClick() })
+internal fun SettingsActionRow.bindMcpAction(title: String, detail: String?, value: String? = null, onClick: () -> Unit) {
+    val accessory = tag as NativeSettingsLabel
+    accessory.setLabel(value.orEmpty())
+    accessory.visibility = if (value.isNullOrEmpty()) View.GONE else View.VISIBLE
+    bind(title, detail, null) {
+        if (mcpInputAllowed()) onClick()
+    }
+    contentDescription = listOfNotNull(title, detail, value).filter(String::isNotBlank).joinToString(", ")
 }
 
 private fun View.mcpInputAllowed(): Boolean = isAttachedToWindow && isShown && isEnabled && hasWindowFocus() &&

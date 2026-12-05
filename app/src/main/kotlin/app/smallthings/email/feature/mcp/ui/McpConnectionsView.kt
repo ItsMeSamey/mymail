@@ -4,14 +4,13 @@ import android.content.Context
 import android.view.View
 import android.text.format.DateUtils
 import android.widget.LinearLayout
-import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.android.R
-import smallthingz.ui.components.NativeGroupLayout
-import smallthingz.ui.components.NativeSettingsRow
+import org.smallthingz.ui.MailFormGroup
+import org.smallthingz.ui.SettingsActionRow
 
 internal class McpConnectionsView(
     context: Context,
-    environment: ReverbUiEnvironment,
+    environment: McpAppearance,
     private val vm: McpUiViewModel,
     private val onAvailableBroker: (McpUiAvailableBroker) -> Unit = {},
     private val onBrokerConsent: (McpUiBrokerConsent) -> Unit,
@@ -20,19 +19,19 @@ internal class McpConnectionsView(
     private var snapshot = McpUiSnapshot()
     private val availableTitle = style.text(context.getString(R.string.mcp_available_apps), heading = true)
     private val availableGroup = style.group()
-    private val availableRows = linkedMapOf<String, NativeSettingsRow>()
+    private val availableRows = linkedMapOf<String, SettingsActionRow>()
     private val savedTitle = style.text(context.getString(R.string.mcp_saved_pairings), heading = true)
     private val savedGroup = style.group()
-    private val savedRows = linkedMapOf<String, NativeSettingsRow>()
+    private val savedRows = linkedMapOf<String, SettingsActionRow>()
     private val requestTitle = style.text(context.getString(R.string.mcp_requests), heading = true)
     private val requestGroup = style.group()
     private val recoveryTitle = style.text(context.getString(R.string.mcp_uncertain_results), heading = true)
     private val recoveryGroup = style.group()
-    private val recoveryRows = linkedMapOf<String, NativeSettingsRow>()
+    private val recoveryRows = linkedMapOf<String, SettingsActionRow>()
     private val connectionGroup = style.group()
-    private val connectionRows = linkedMapOf<String, NativeSettingsRow>()
+    private val connectionRows = linkedMapOf<String, SettingsActionRow>()
     private val empty = style.row(context.getString(R.string.mcp_no_connections), context.getString(R.string.mcp_start_connection))
-    private val requestRows = linkedMapOf<String, NativeSettingsRow>()
+    private val requestRows = linkedMapOf<String, SettingsActionRow>()
     private val brokerRows = linkedMapOf<String, McpToggle>()
 
     init {
@@ -42,7 +41,7 @@ internal class McpConnectionsView(
         addSection(requestTitle, requestGroup)
         addSection(recoveryTitle, recoveryGroup)
         addView(connectionGroup, LayoutParams(-1, -2).apply { topMargin = style.dp(16) })
-        connectionGroup.addMcpRow(empty, divider = false)
+        connectionGroup.addView(empty)
     }
 
     private fun addSection(title: View, group: View) {
@@ -53,7 +52,7 @@ internal class McpConnectionsView(
         addView(group, LayoutParams(-1, -2))
     }
 
-    fun bind(next: McpUiSnapshot, state: McpUiViewState, environment: ReverbUiEnvironment) {
+    fun bind(next: McpUiSnapshot, state: McpUiViewState, environment: McpAppearance) {
         snapshot = next
         style.bind(environment)
         val now = System.currentTimeMillis()
@@ -150,16 +149,14 @@ internal class McpConnectionsView(
 
         brokerRows.keys.filter { it !in brokersById }.forEach { id ->
             val old = brokerRows.remove(id)!!
-            connectionGroup.removeRow(old.view)
+            connectionGroup.removeView(old.view)
             style.forget(old.view)
         }
         val sessions = connected.groupBy { it.brokerGrantId }
-        var index = 0
         fun place(view: View, nested: Boolean = false) {
-            val params = view.layoutParams as NativeGroupLayout.LayoutParams
-            params.dividerTop = index++ > 0
+            val params = view.layoutParams as LinearLayout.LayoutParams
             params.marginStart = if (nested) style.dp(16) else 0
-            connectionGroup.pointerContent.bringChildToFront(view)
+            connectionGroup.bringChildToFront(view)
         }
         next.brokers.forEach { broker ->
             val row = brokerRows.getOrPut(broker.id) {
@@ -170,7 +167,7 @@ internal class McpConnectionsView(
                         val displayed = snapshot.brokers.firstOrNull { it.id == broker.id }
                         if (displayed != null && displayed in current.brokers) vm.revokeBroker(displayed)
                     }
-                }.also { connectionGroup.addMcpRow(it.view) }
+                }.also { connectionGroup.addView(it.view) }
             }
             row.title.setPlainText(broker.broker.label)
             row.detail?.setPlainText(broker.broker.packageName)
@@ -181,7 +178,7 @@ internal class McpConnectionsView(
         for (connection in connected) {
             if (connection.brokerGrantId !in brokersById) place(connectionRows.getValue(connection.id))
         }
-        connectionGroup.requestLayout()
+        updateEdges(connectionGroup)
     }
 
     private fun bindSavedPairings(next: McpUiSnapshot, state: McpUiViewState, now: Long) {
@@ -217,43 +214,50 @@ internal class McpConnectionsView(
     }
 
     private fun syncRows(
-        group: NativeGroupLayout,
-        rows: MutableMap<String, NativeSettingsRow>,
+        group: MailFormGroup,
+        rows: MutableMap<String, SettingsActionRow>,
         keys: List<String>,
     ) {
         ensureRows(group, rows, keys)
-        keys.forEachIndexed { index, key ->
+        keys.forEach { key ->
             val row = rows.getValue(key)
-            (row.layoutParams as NativeGroupLayout.LayoutParams).dividerTop = index > 0
-            group.pointerContent.bringChildToFront(row)
+            group.bringChildToFront(row)
+        }
+        updateEdges(group)
+    }
+
+    private fun updateEdges(group: MailFormGroup) {
+        val visible = (0 until group.childCount).map(group::getChildAt).filter { it.visibility == VISIBLE }
+        visible.forEachIndexed { index, view ->
+            (view as? SettingsActionRow)?.setEdges(index == 0, index == visible.lastIndex)
         }
         group.requestLayout()
     }
 
     private fun ensureRows(
-        group: NativeGroupLayout,
-        rows: MutableMap<String, NativeSettingsRow>,
+        group: MailFormGroup,
+        rows: MutableMap<String, SettingsActionRow>,
         keys: List<String>,
     ) {
         val keep = keys.toSet()
         rows.keys.filter { it !in keep }.forEach { key ->
             val old = rows.remove(key)!!
-            group.removeRow(old)
+            group.removeView(old)
             style.forget(old)
         }
         keys.forEach { key ->
-            rows.getOrPut(key) { style.row("").also { group.addMcpRow(it) } }
+            rows.getOrPut(key) { style.row("").also { group.addView(it) } }
         }
     }
 
     fun cancelInput() = style.cancelInput()
 
     override fun close() {
-        savedRows.values.forEach { it.bind("", onClick = null) }
-        availableRows.values.forEach { it.bind("", onClick = null) }
-        requestRows.values.forEach { it.bind("", onClick = null) }
-        recoveryRows.values.forEach { it.bind("", onClick = null) }
-        connectionRows.values.forEach { it.bind("", onClick = null) }
+        savedRows.values.forEach { it.bind("", null, null) }
+        availableRows.values.forEach { it.bind("", null, null) }
+        requestRows.values.forEach { it.bind("", null, null) }
+        recoveryRows.values.forEach { it.bind("", null, null) }
+        connectionRows.values.forEach { it.bind("", null, null) }
         style.close()
         savedRows.clear()
         availableRows.clear()

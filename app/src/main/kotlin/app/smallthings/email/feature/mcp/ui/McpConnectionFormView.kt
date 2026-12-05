@@ -6,12 +6,15 @@ import android.text.InputFilter
 import android.text.TextWatcher
 import android.view.inputmethod.EditorInfo
 import android.widget.LinearLayout
-import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
+import android.view.View
+import android.widget.EditText
+import org.smallthingz.ui.MailFormEditor
+import org.smallthingz.ui.MailFormGroup
 import app.smallthings.email.android.R
 
 internal class McpConnectionFormView(
     context: Context,
-    environment: ReverbUiEnvironment,
+    environment: McpAppearance,
     initial: McpUiForm,
     private val vm: McpUiViewModel,
 ) : LinearLayout(context), AutoCloseable {
@@ -21,8 +24,10 @@ internal class McpConnectionFormView(
     private var binding = false
     private var closed = false
     private val broker = style.text(initial.broker.label + "\n" + initial.broker.packageName, secondary = true)
-    private val name = environment.appearance.joinedFields.createField(context, environment.colors, context.getString(R.string.mcp_name))
-    private val fields = environment.appearance.joinedFields.createGroup(context, environment.colors, name)
+    private val editor = EditText(context).apply { id = View.generateViewId() }
+    private val name = MailFormEditor(context, context.getString(R.string.mcp_name), editor,
+        R.style.TextAppearance_Email_BodySmall, R.style.TextAppearance_Email_BodyLarge)
+    private val fields = MailFormGroup(context).apply { addView(name) }
     private val changed = style.text(context.getString(R.string.mcp_connection_changed), secondary = true)
     private val reload = style.button(context.getString(R.string.mcp_reload), false) { vm.reloadForm() }
     private val save = style.button(context.getString(if (initial.request) R.string.mcp_connect else R.string.mcp_save), true) {
@@ -44,22 +49,23 @@ internal class McpConnectionFormView(
     init {
         orientation = VERTICAL
         addView(broker, LayoutParams(-1, -2).apply { bottomMargin = style.dp(16) })
-        name.editor.filters = arrayOf(InputFilter.LengthFilter(80))
-        name.editor.setSingleLine(true)
-        name.editor.imeOptions = EditorInfo.IME_ACTION_DONE
-        name.editor.addTextChangedListener(watcher)
-        addView(fields.view, LayoutParams(-1, -2))
+        editor.filters = arrayOf(InputFilter.LengthFilter(80))
+        editor.setSingleLine(true)
+        editor.imeOptions = EditorInfo.IME_ACTION_DONE
+        editor.addTextChangedListener(watcher)
+        addView(fields, LayoutParams(-1, -2))
         addView(changed, LayoutParams(-1, -2).apply { topMargin = style.dp(16) })
         addView(reload.view, LayoutParams(-2, -2))
         addView(save.view, LayoutParams(-1, -2).apply { topMargin = style.dp(16) })
         addView(revoke.view, LayoutParams(-1, -2).apply { topMargin = style.dp(4) })
     }
 
-    fun bind(form: McpUiForm, snapshot: McpUiSnapshot, state: McpUiViewState, environment: ReverbUiEnvironment) {
+    fun bind(form: McpUiForm, snapshot: McpUiSnapshot, state: McpUiViewState, environment: McpAppearance) {
         if (closed || form.id != rendered.id || form.request != rendered.request) return
         rendered = form
         style.bind(environment)
-        fields.bindPalette(environment.colors)
+        fields.bindPalette(environment.reader, environment.darkTheme)
+        name.bindPalette(environment.reader, environment.colors.error)
         val reference = snapshot.connections.firstOrNull { !form.request && it.id == form.id }
             ?.let { context.connectionLabels(it, snapshot.connections).reference }
         val brokerLabel = listOfNotNull(form.broker.label, form.broker.packageName, reference).joinToString("\n")
@@ -73,9 +79,9 @@ internal class McpConnectionFormView(
         name.setError(if (editable && form.name.isBlank()) context.getString(R.string.mcp_enter_name) else null)
         binding = true
         try {
-            if (name.editor.text.toString() != form.name) {
-                name.editor.setText(form.name)
-                name.editor.setSelection(name.editor.text.length)
+            if (editor.text.toString() != form.name) {
+                editor.setText(form.name)
+                editor.setSelection(editor.text.length)
             }
         } finally { binding = false }
         changed.visibility = if (snapshot.available && !live) VISIBLE else GONE
@@ -93,8 +99,8 @@ internal class McpConnectionFormView(
         if (closed) return
         closed = true
         editable = false
-        name.editor.removeTextChangedListener(watcher)
-        name.editor.clearFocus()
+        editor.removeTextChangedListener(watcher)
+        editor.clearFocus()
         style.close()
     }
 }

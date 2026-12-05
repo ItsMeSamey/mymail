@@ -8,7 +8,6 @@ import androidx.activity.ComponentActivity
 import androidx.core.view.descendants
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.android.R
 import java.time.Duration
 import kotlinx.coroutines.Dispatchers
@@ -36,7 +35,7 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowChoreographer
 import org.smallthingz.ui.MaterialActionButton
-import smallthingz.ui.components.NativeSettingsRow
+import org.smallthingz.ui.SettingsActionRow
 import org.smallthingz.ui.SettingsToggleRow
 import app.smallthings.email.core.ui.nativeui.MailParagraph
 import org.smallthingz.ui.NativeSettingsLabel
@@ -111,7 +110,7 @@ class McpConnectionsViewTest {
         val configuration = android.content.res.Configuration(host.resources.configuration).apply { fontScale = 2f }
         for ((theme, dark) in listOf(R.style.Theme_Email_Light to false, R.style.Theme_Email_Dark to true)) {
             val context = android.view.ContextThemeWrapper(host.createConfigurationContext(configuration), theme)
-            val ui = context.reverbUiEnvironment()
+            val ui = McpAppearance(context)
             assertEquals(dark, ui.darkTheme)
             McpConnectionsView(context, ui, vm) { error("No pending consent") }.use { view ->
                 mount(view)
@@ -119,7 +118,7 @@ class McpConnectionsViewTest {
                 view.bind(snapshots.value, vm.state.value, ui)
                 idle()
                 captureConnectedApps(if (dark) "dark-large" else "light-large", view)
-                val row = view.descendants.filterIsInstance<NativeSettingsRow>().single {
+                val row = view.descendants.filterIsInstance<SettingsActionRow>().single {
                     it.isShown && it.titleView.text.toString() == session.name
                 }
                 assertEquals(2f, row.resources.configuration.fontScale, 0.01f)
@@ -320,10 +319,10 @@ class McpConnectionsViewTest {
         assertEquals(1, list.descendants.filterIsInstance<SettingsToggleRow>().count { it.isShown })
     }
 
-    private fun NativeSettingsRow.hasAccessibilityClick(): Boolean =
+    private fun SettingsActionRow.hasAccessibilityClick(): Boolean =
         createAccessibilityNodeInfo()?.actionList?.any { it.id == AccessibilityNodeInfo.ACTION_CLICK } == true
 
-    private fun NativeSettingsRow.accessibleLabel() =
+    private fun SettingsActionRow.accessibleLabel() =
         checkNotNull(createAccessibilityNodeInfo()?.contentDescription).toString()
 
     private fun exercise(test: Fixture.() -> Unit) {
@@ -348,7 +347,7 @@ class McpConnectionsViewTest {
         private val broker = McpUiBroker("Test broker", "example.test.broker")
         val snapshots = MutableStateFlow(McpUiSnapshot(brokers = listOf(McpUiBrokerGrant("grant", 1, broker))))
         val controller = mock<McpUiController> { on { snapshots } doReturn this@Fixture.snapshots }
-        val environment = host.reverbUiEnvironment()
+        val environment = McpAppearance(host)
         val vm = ViewModelProvider(host, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
@@ -384,12 +383,12 @@ class McpConnectionsViewTest {
 
         fun idle() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
 
-        fun rows(name: String): List<NativeSettingsRow> =
-            list.descendants.filterIsInstance<NativeSettingsRow>().filter {
+        fun rows(name: String): List<SettingsActionRow> =
+            list.descendants.filterIsInstance<SettingsActionRow>().filter {
                 it.isShown && it.titleView.text.toString() == name
             }.toList()
 
-        fun activate(row: NativeSettingsRow) {
+        fun activate(row: SettingsActionRow) {
             assertTrue(row.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null))
             idle()
         }

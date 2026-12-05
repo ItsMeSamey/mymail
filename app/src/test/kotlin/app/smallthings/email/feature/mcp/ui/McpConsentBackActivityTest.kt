@@ -32,7 +32,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowChoreographer
-import smallthingz.ui.components.NativeSettingsRow
+import org.smallthingz.ui.SettingsActionRow
 import org.smallthingz.ui.SettingsToggleRow
 
 @Config(sdk = [28], qualifiers = "w360dp-h640dp")
@@ -80,7 +80,7 @@ class McpConsentBackActivityTest : LegacyUiRobolectricTest() {
                 awaitUi { notice(R.string.mcp_unavailable) && retry()?.isEnabled == true }
                 captureConnectedApps("unavailable", host.findViewById(android.R.id.content))
                 assertTrue(checkNotNull(retry()).performClick())
-                awaitUi { root.descendants.filterIsInstance<NativeSettingsRow>()
+                awaitUi { root.descendants.filterIsInstance<SettingsActionRow>()
                     .any { it.isShown && it.titleView.text.toString() == host.getString(R.string.mcp_no_connections) } }
                 assertNull(retry())
                 assertFalse(notice(R.string.mcp_unavailable))
@@ -140,7 +140,7 @@ class McpConsentBackActivityTest : LegacyUiRobolectricTest() {
                 ShadowChoreographer.setPaused(true)
                 val host = settings.get()
                 val root = host.window.decorView as ViewGroup
-                fun savedRow() = root.descendants.filterIsInstance<NativeSettingsRow>()
+                fun savedRow() = root.descendants.filterIsInstance<SettingsActionRow>()
                     .singleOrNull { it.isShown && it.titleView.text.toString() == broker.label }
                 awaitUi { savedRow()?.isEnabled == true }
                 assertTrue(checkNotNull(savedRow()).performClick())
@@ -217,8 +217,7 @@ class McpConsentBackActivityTest : LegacyUiRobolectricTest() {
                 val window = checkNotNull(ShadowDialog.getLatestDialog().window)
                 assertEquals(Gravity.BOTTOM, window.attributes.gravity and Gravity.VERTICAL_GRAVITY_MASK)
                 assertTrue(window.attributes.y >= 0)
-                assertEquals("NativePermissionEnterFromBottom",
-                    host.get().resources.getResourceEntryName(window.attributes.windowAnimations))
+                assertTrue((window.decorView as ViewGroup).descendants.any { it is org.smallthingz.ui.NativeBoundedDialog })
                 val decor = window.decorView as ViewGroup
                 if (dark) assertEquals(2f, decor.resources.configuration.fontScale, .01f)
                 val action = decor.descendants.first { it.isShown && it.isEnabled && it.isClickable && it.isFocusable }
