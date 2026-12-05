@@ -243,7 +243,7 @@
     "native/android-runtime/generate.py": "5035dd0b3b1ac15be010bbc2290cd85165bc10c56ee1c884eb9d76803bb2b5c0",
     "native/android-runtime/package.gradle": "a9d80d678c53a8cd21355cf5af257d780a9b9f32a62b7ecbdfd5a78513e57173",
     "native/android-runtime/packaged.py": "a191b8d928617d9c38fcd171650fdb1ba1974d40c5e91898ddd080a500939b93",
-    "native/android-runtime/source.json": "ef417dc96048bceace04016f53f2d001658aedccdc6df50d7fdf5afdac5613ea",
+    "native/android-runtime/source.json": "94f786cd2b0a6a91accffe2f6147cb4e018c59a4015336347bad657a2d5e7154",
     "native/android-runtime/ui_source.py": "4de200cc556746081ebe3cbea5884ec57c8d545fd58a30f922684663cffc8ca7",
     "native/mail-backend/Cargo.toml": "a6675b8afcdcce19559b129b7eef817414be73efe1c318b86590926eb8342665",
     "native/mail-backend/android/account_setup_jni.c": "ab3bc14b3ae8315050eee34e68dca36d0797ba07d890a2c07e5a521f812b758e",
