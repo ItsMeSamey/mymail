@@ -22,12 +22,30 @@ import kotlin.math.ceil
 /** Mail's authored paragraph styles, using the shared native-ui SP curves on every API level. */
 internal enum class MailParagraphRole(val appearance: Int, val weight: Int = 400, val trackingSp: Float = 0f) {
     TITLE_LARGE(R.style.TextAppearance_Email_TitleLarge),
+    SUBJECT(R.style.TextAppearance_Email_TitleLarge, 700),
+    TITLE_MEDIUM(R.style.TextAppearance_Email_TitleMedium, 500),
     TITLE_SMALL(R.style.TextAppearance_Email_TitleSmall, 500, 0.1f),
     LABEL_LARGE(R.style.TextAppearance_Email_LabelLarge, 600, 0.1f),
     BODY_SMALL(R.style.TextAppearance_Email_BodySmall),
     BODY_MEDIUM(R.style.TextAppearance_Email_BodyMedium),
     BANNER_BODY(R.style.TextAppearance_Email_BodyMedium, trackingSp = 0.25f),
     BODY_LARGE(R.style.TextAppearance_Email_BodyLarge),
+}
+
+internal fun MailParagraphRole.metrics(context: Context, customSp: Int = 0): NativeSurfaceMaterial.TextMetrics {
+    val attrs = context.obtainStyledAttributes(appearance,
+        intArrayOf(android.R.attr.textSize, android.R.attr.lineHeight))
+    val sizeSp: Float
+    val heightSp: Float
+    try {
+        sizeSp = TypedValue.complexToFloat(attrs.peekValue(0).data)
+        heightSp = TypedValue.complexToFloat(attrs.peekValue(1).data)
+    } finally {
+        attrs.recycle()
+    }
+    val size = if (customSp > 0) customSp.toFloat() else sizeSp
+    val height = if (customSp > 0) heightSp * size / sizeSp else heightSp
+    return NativeSurfaceMaterial.textMetrics(context, size, height)
 }
 
 internal fun Context.mailParagraphColors(): NativeSemanticPalette =
@@ -133,20 +151,10 @@ internal open class MailParagraph(
     }
 
     private fun applyRole() {
-        val attrs = context.obtainStyledAttributes(role.appearance,
-            intArrayOf(android.R.attr.textSize, android.R.attr.lineHeight))
-        val sizeSp: Float
-        val heightSp: Float
-        try {
-            sizeSp = TypedValue.complexToFloat(attrs.peekValue(0).data)
-            heightSp = TypedValue.complexToFloat(attrs.peekValue(1).data)
-        } finally {
-            attrs.recycle()
-        }
         val adjustment = if (Build.VERSION.SDK_INT >= 31) resources.configuration.fontWeightAdjustment
             .takeUnless { it == Configuration.FONT_WEIGHT_ADJUSTMENT_UNDEFINED } ?: 0 else 0
         typeface = Typeface.create(Typeface.DEFAULT, (role.weight + adjustment).coerceIn(1, 1000), false)
-        val metrics = NativeSurfaceMaterial.textMetrics(context, sizeSp, heightSp)
+        val metrics = role.metrics(context)
         setTextSize(TypedValue.COMPLEX_UNIT_PX, metrics.sizePx)
         letterSpacing = if (role.trackingSp == 0f) 0f else
             NativeSurfaceMaterial.textMetrics(context, role.trackingSp, role.trackingSp).sizePx / metrics.sizePx

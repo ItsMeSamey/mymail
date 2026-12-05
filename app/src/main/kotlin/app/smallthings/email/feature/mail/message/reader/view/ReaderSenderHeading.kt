@@ -7,17 +7,14 @@ import android.view.Gravity
 import android.view.View.OnClickListener
 import android.widget.LinearLayout
 import androidx.core.view.ViewCompat
-import app.smallthings.email.core.ui.theme.api.nativePalette
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.android.R
+import app.smallthings.email.core.ui.nativeui.MailParagraphRole
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import app.smallthings.email.legacy.ui.NativeContactAvatarView
 import app.smallthings.email.legacy.ui.base.toolbar.ToolbarHeadingInk
 import app.smallthings.email.legacy.ui.base.toolbar.ToolbarHeadingSpace
-import app.smallthings.email.android.R
-import smallthingz.ui.components.NativeText
-import smallthingz.ui.components.NativeTextStyle
-import smallthingz.ui.controls.ControlStyle
-import smallthingz.ui.text.NativeTypographyRole
 import kotlin.math.roundToInt
+import org.smallthingz.ui.NativeRichTextView
 
 /** Sender presentation for the selected full-screen reader's existing navigation toolbar. */
 internal class ReaderSenderHeading(context: Context, onDetails: OnClickListener) : LinearLayout(context), ToolbarHeadingInk, ToolbarHeadingSpace {
@@ -28,14 +25,18 @@ internal class ReaderSenderHeading(context: Context, onDetails: OnClickListener)
     val avatar = NativeContactAvatarView(context).apply {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
     }
-    val sender = NativeText(context, context.nativePalette()).apply {
+    val sender = NativeRichTextView(context).apply {
+        includeFontPadding = false
+        setTextColor(context.nativeSemanticPalette().onSurface)
         textAlignment = TEXT_ALIGNMENT_VIEW_START
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
-    val address = NativeText(context, context.nativePalette()).apply {
+    val address = NativeRichTextView(context).apply {
+        includeFontPadding = false
+        setTextColor(context.nativeSemanticPalette().onSurface)
         textAlignment = TEXT_ALIGNMENT_VIEW_START
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.MIDDLE
@@ -104,20 +105,9 @@ internal class ReaderSenderHeading(context: Context, onDetails: OnClickListener)
     }
 
     private fun bindAppearance() {
-        val ui = context.reverbUiEnvironment()
-        val style = ui.appearance.typography[NativeTypographyRole.TITLE_MEDIUM]
-        sender.applyStyle(NativeTextStyle(
-            sizeSp = style.fontSize.value,
-            lineHeightSp = style.lineHeight.value,
-            weight = style.fontWeight?.weight ?: 500,
-        ))
-        val caption = ui.appearance.typography[NativeTypographyRole.BODY_SMALL]
-        address.applyStyle(NativeTextStyle(
-            sizeSp = caption.fontSize.value,
-            lineHeightSp = caption.lineHeight.value,
-            weight = caption.fontWeight?.weight ?: 400,
-        ))
-        foreground = ControlStyle(context, ui.colors.pageControls).background()
+        sender.bindHeaderTypography(MailParagraphRole.TITLE_MEDIUM)
+        address.bindHeaderTypography(MailParagraphRole.BODY_SMALL)
+        foreground = context.readerActionBackground(context.nativeSemanticPalette().primary)
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()

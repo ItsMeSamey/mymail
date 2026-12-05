@@ -2,11 +2,7 @@ package app.smallthings.email.legacy.ui.messagedetails
 
 import android.app.Activity
 import android.content.res.ColorStateList
-import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
-import android.graphics.drawable.StateListDrawable
 import android.os.Build
 import android.util.TypedValue
 import android.view.LayoutInflater
@@ -16,7 +12,6 @@ import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.appcompat.R as AppCompatR
-import androidx.core.graphics.ColorUtils
 import androidx.core.widget.TextViewCompat
 import androidx.recyclerview.widget.RecyclerView
 import app.smallthings.email.android.R
@@ -25,10 +20,10 @@ import app.smallthings.email.core.ui.dialog.PortableDialogWindow
 import app.smallthings.email.core.ui.dialog.SheetContentSlots
 import app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
 import app.smallthings.email.core.ui.theme.api.ReverbSheetWindowOwner
+import app.smallthings.email.legacy.view.readerActionBackground
 import org.smallthingz.ui.NativeSurfaceMaterial
 import org.smallthingz.ui.NativeWindowBackdrop
 import org.smallthingz.ui.settingsGroupBackground
-import kotlin.math.roundToInt
 
 /** The retained RecyclerView owns recycling and scrolling inside the bounded native window. */
 internal class MessageDetailsSheet(
@@ -108,7 +103,7 @@ internal class MessageDetailsSheet(
                     val end = view.paddingEnd
                     val top = view.paddingTop
                     val bottom = view.paddingBottom
-                    view.background = participantActionBackground()
+                    view.background = activity.readerActionBackground(color(NativeSurfaceMaterial.FILLED_FILL))
                     view.setPaddingRelative(start, top, end, bottom)
                 }
                 R.id.folder_icon -> view.imageTintList = ColorStateList.valueOf(color(NativeSurfaceMaterial.NEUTRAL_INK))
@@ -120,21 +115,6 @@ internal class MessageDetailsSheet(
                 if (retained == null) view.background = NativeWindowBackdrop.foreground(fill, dark) else retained.bind(fill, dark)
             }
         }
-    }
-
-    private fun participantActionBackground(): RippleDrawable {
-        val density = activity.resources.displayMetrics.density
-        val accent = color(NativeSurfaceMaterial.FILLED_FILL)
-        fun shape(fill: Int, focused: Boolean = false) = GradientDrawable().apply {
-            setColor(fill)
-            cornerRadius = (12 * density).roundToInt().toFloat()
-            if (focused) setStroke((2 * density).roundToInt().coerceAtLeast(1), accent)
-        }
-        val states = StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_enabled, android.R.attr.state_focused), shape(Color.TRANSPARENT, true))
-            addState(intArrayOf(), shape(Color.TRANSPARENT))
-        }
-        return RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(accent, 40)), states, shape(Color.WHITE))
     }
 
     override fun close() {

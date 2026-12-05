@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<ImageButton xmlns:android="http://schemas.android.com/apk/res/android"
-        android:id="@+id/show_pictures"
-        style="@style/ReaderHeaderIcon"
-        android:contentDescription="@string/message_view_show_remote_images_action"
-        android:src="@drawable/ic_image" />

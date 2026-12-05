@@ -2,16 +2,16 @@ package app.smallthings.email.legacy.ui.messageview
 
 import android.content.Context
 import android.util.AttributeSet
-import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
-import android.widget.ImageButton
+import androidx.appcompat.R as AppCompatR
 import androidx.appcompat.widget.TooltipCompat
 import app.smallthings.email.android.R
-import app.smallthings.email.core.ui.theme.api.nativePalette
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import app.smallthings.email.feature.mail.message.reader.api.domain.ReplyAction
-import smallthingz.ui.controls.ControlStyle
+import kotlin.math.roundToInt
+import org.smallthingz.ui.ToolbarIconAction
 
 /** Keeps the subject actions together in reading order, wrapping whole controls in narrow panes. */
 class ReaderHeaderActions(context: Context, attrs: AttributeSet?) : ViewGroup(context, attrs) {
@@ -28,16 +28,15 @@ class ReaderHeaderActions(context: Context, attrs: AttributeSet?) : ViewGroup(co
     ) {
         val focusedId = findFocus()?.id
         for (id in messageActionIds) findViewById<View>(id)?.let(::retire)
-        LayoutInflater.from(context).inflate(R.layout.reader_header_message_actions, this, true)
+        val ink = context.nativeSemanticPalette().primary
+        val reply = addAction(R.id.reader_header_reply, R.drawable.ic_reply, R.string.reply_action,
+            active && replies.isNotEmpty(), ink, activate)
+        val forward = addAction(R.id.reader_header_forward, R.drawable.ic_forward, R.string.forward_action,
+            active, ink, activate)
         findViewById<View>(R.id.show_pictures)?.let(::bringChildToFront)
-        val palette = context.nativePalette()
-        val controls = ControlStyle(context, palette)
-        for (id in messageActionIds) {
-            val button = findViewById<ImageButton>(id)
-            val enabled = active && (id != R.id.reader_header_reply || replies.isNotEmpty())
-            button.bindIcon(controls, palette.accent)
-            button.enableAction(enabled, activate)
-            if (enabled && focusedId == button.id) button.requestFocus()
+        when (focusedId) {
+            reply.id -> if (reply.isEnabled) reply.requestFocus()
+            forward.id -> if (forward.isEnabled) forward.requestFocus()
         }
     }
 
@@ -52,42 +51,35 @@ class ReaderHeaderActions(context: Context, attrs: AttributeSet?) : ViewGroup(co
         val wasFocused = old?.hasFocus() == true
         val restoreAccessibilityFocus = sameBody && old?.isAccessibilityFocused == true
         if (old != null) retire(old)
-        val button = LayoutInflater.from(context).inflate(R.layout.reader_header_images, this, false) as ImageButton
-        if (showing) {
-            button.setImageResource(R.drawable.ic_reader_hide_images)
-            button.contentDescription = context.getString(R.string.message_view_hide_remote_images_action)
-        }
-        addView(button)
-        val palette = context.nativePalette()
-        val controls = ControlStyle(context, palette)
-        button.bindIcon(controls, palette.accent)
+        val button = addAction(R.id.show_pictures, if (showing) R.drawable.ic_reader_hide_images else R.drawable.ic_image,
+            if (showing) R.string.message_view_hide_remote_images_action else R.string.message_view_show_remote_images_action,
+            enabled, context.nativeSemanticPalette().primary, activate)
         button.visibility = if (show) VISIBLE else GONE
-        button.enableAction(enabled, activate)
         if (enabled && wasFocused) button.requestFocus()
         if (show && enabled && restoreAccessibilityFocus) {
             button.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
         }
     }
 
-    private fun ImageButton.bindIcon(controls: ControlStyle, tint: Int) {
-        backgroundTintList = null
-        background = controls.background()
-        imageTintList = controls.foregroundStates(normal = tint, selected = tint)
-        TooltipCompat.setTooltipText(this, contentDescription)
-    }
-
-    private fun View.enableAction(enabled: Boolean, activate: (View) -> Unit) {
-        if (enabled) setOnClickListener { activate(it) }
-        isEnabled = enabled
-        isClickable = enabled
-        isFocusable = enabled
-        importantForAccessibility = if (enabled) IMPORTANT_FOR_ACCESSIBILITY_YES else IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+    private fun addAction(id: Int, icon: Int, label: Int, enabled: Boolean, ink: Int, activate: (View) -> Unit): ToolbarIconAction {
+        val description = context.getString(label)
+        val button = ToolbarIconAction(context, null, description, AppCompatR.attr.isLightTheme).apply {
+            this.id = id
+            bindGlyph(context.getDrawable(icon), 24f)
+            bindInk(ink)
+            bindAction(enabled) { activate(this) }
+            importantForAccessibility = if (enabled) IMPORTANT_FOR_ACCESSIBILITY_YES else IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            TooltipCompat.setTooltipText(this, description)
+        }
+        val size = (48 * resources.displayMetrics.density).roundToInt()
+        addView(button, LayoutParams(size, size))
+        return button
     }
 
     private fun retire(button: View) {
-        button.cancelPendingInputEvents()
+        (button as ToolbarIconAction).cancelInput()
+        button.bindAction(false) {}
         button.setOnClickListener(null)
-        button.enableAction(false) { }
         removeView(button)
     }
 
