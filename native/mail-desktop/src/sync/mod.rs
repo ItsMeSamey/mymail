@@ -15,6 +15,8 @@ mod multipart_store_tests;
 mod reconcile_lock;
 pub(crate) mod sqlite;
 mod store;
+#[cfg(target_os = "linux")]
+pub(crate) use store::apply_current as sync_watched_maildir;
 mod tls;
 
 use std::fs;

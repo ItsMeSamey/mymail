@@ -155,6 +155,7 @@ name = "mail-desktop"
 version = "0.1.0"
 dependencies = [
  "encoding_rs",
+ "libc",
  "mail-backend",
  "mail-reader-document",
  "native-tls",

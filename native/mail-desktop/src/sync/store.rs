@@ -157,7 +157,7 @@ fn writer(profile: &Path, src: &Path) -> Result<Db, String> {
     // together. Dropping this handle rolls back an offline/failed first pass.
     Ok(db)
 }
-pub(super) fn apply_current(profile: &Path, src: &Path) -> Result<Outcome, String> {
+pub(crate) fn apply_current(profile: &Path, src: &Path) -> Result<Outcome, String> {
     // Serialize the scan as well as publication. Concurrent readers see the prior committed snapshot.
     let db = writer(profile, src)?;
     let entries =

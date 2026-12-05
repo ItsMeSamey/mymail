@@ -1,4 +1,5 @@
-//! Per-user Mail refresh requests. The worker blocks between explicit requests.
+//! Per-profile Mail refresh requests and event-driven local delivery.
+use super::maildir_watch::{self, Wake, Watch};
 use crate::{profile_path::profile_key, sync::Outcome};
 use std::env;
 use std::fs::{self, DirBuilder, File, OpenOptions};
@@ -72,19 +73,45 @@ fn handle(mut stream: UnixStream, profile: &Path, run: &mut impl FnMut() -> Resu
     }
     stream.write_all(&reply)
 }
+fn observe(source: Option<&Path>) -> Option<Watch> {
+    source.and_then(|source| match Watch::arm(source) {
+        Ok(watch) => Some(watch),
+        Err(_) => { eprintln!("Email: Maildir observation unavailable"); None }
+    })
+}
+
 pub fn serve(profile: &Path, mut run: impl FnMut() -> Result<Outcome, String>) -> Result<(), String> {
     let profile = profile_key(profile).map_err(|e| e.to_string())?;
     let dir = runtime_dir().map_err(|e| e.to_string())?;
     let server = Server::bind(&dir, &profile).map_err(|e| e.to_string())?;
+    let mut source = crate::sync::source_path(&profile).ok().flatten();
+    let mut watch = observe(source.as_deref());
     if run().is_err() { eprintln!("Email: initial background refresh failed"); }
-    for conn in server.listener.incoming() {
-        match conn {
-            Ok(stream) => { let _ = handle(stream, &profile, &mut run); }
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(e.to_string()),
+    loop {
+        match maildir_watch::wait(&server.listener, watch.as_mut()).map_err(|e| e.to_string())? {
+            Wake::Request(stream) => {
+                let _ = handle(stream, &profile, &mut || {
+                    // Re-arm only after accepting this profile's request. A rejected
+                    // request cannot discard pending notifications.
+                    if let Ok(current) = crate::sync::source_path(&profile) { source = current; }
+                    watch = observe(source.as_deref());
+                    run()
+                });
+            }
+            Wake::Maildir => {
+                // A full snapshot subsumes queued rename pairs and bursts. Arm a
+                // fresh queue *before* the snapshot so changes during it aren't lost.
+                watch = observe(source.as_deref());
+                if let Some(source) = &source {
+                    // The existing writer revalidates the registered source before scanning.
+                    // Directory input must never trigger remote sync on a replaced profile.
+                    if crate::sync::sync_watched_maildir(&profile, source).is_err() {
+                        eprintln!("Email: background Maildir refresh failed");
+                    }
+                }
+            }
         }
     }
-    Ok(())
 }
 fn request_at(dir: &Path, profile: &Path) -> io::Result<Option<Outcome>> {
     let data = profile.as_os_str().as_bytes();
