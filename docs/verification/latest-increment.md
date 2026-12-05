@@ -1,5 +1,31 @@
 # Current verification increment
 
+<a id="direct-rust-reader-december-5"></a>
+
+## Direct Rust reader front end, December 5, 2026
+
+Mail `17c9050f3` builds the compact renderer tree directly from final, sanitized, themed UTF-8 HTML with html5ever 0.40.1. Android `2fa53d1c2` calls it on a layout miss. Previously every miss parsed the projected string with Jsoup, encoded the MailDom wire, copied it through JNI and decoded it into a Rust tree. Both paths use the same Stylo cascade, view encoder and Android view decoder. Unsupported direct input returns to the established Java path. The first host build failed on two ambiguous atom conversions. An explicit `&str` for attribute names and the interned `head` atom comparison fixed compilation. One Rust unit test and 21 integration tests passed. [Renderer](../../native/mail-renderer/README.md) · `direct-reader-host-build-dec05/records/{host-build.log,host-build-v1.log,host-tests-v1.log,fresh-baseline.json}`
+
+Against `acd420f48`, all 52 host comparisons matched the complete view bytes and paragraph-flow hint or the same rich-renderer exception. The 26 sources ran at 360 × 800 light and 600 × 800 dark, density 1. Rust completed 42 directly, including all eight actual app projections of synthetic generated plaintext and authored HTML across theme and Original Colors. Exa- and Vercel-shaped newsletters, colored tables, RTL, nested styles, entities, links and image alternatives matched. Generated plaintext kept proportional styling and 16 CSS px on either side. A flush HTML body kept zero. Changing an authored table background or crossing a responsive breakpoint changed the output. Four ordinary formatted inputs used Java compatibility and six rich cases preserved their gradient, invisible-layout or rowspan rejection. All eight app projections also passed the shipping JNI boundary with host font metrics. `direct-reader-parity-dec05/{fixtures.json,comparison/result.json}` · `direct-reader-android-dec05/shipping.log`
+
+The host A/B starts at the projected Java string and ends after `LayoutWire.prepare` and `decode`. It includes UTF-8 conversion, parsing, JNI input copy, cascade, wire encoding and Java view decoding. Warm figures are medians of 64 fresh layouts per arm across two reversed JVM/fixture orders. Allocation was profiled separately. The byte total sums Java thread allocations, Rust allocator requests including reallocations, and JNI input scratch requests.
+
+| Projected input | Warm worker CPU, stock → direct (ms) | Requested bytes, stock → direct |
+| --- | ---: | ---: |
+| Short HTML | 0.123 → 0.045 | 17,957 → 14,369 |
+| App-generated plain | 0.260 → 0.185 | 52,549 → 51,490 |
+| App-projected authored | 0.253 → 0.173 | 52,222 → 42,575 |
+| Flybuys-shaped table | 0.210 → 0.124 | 39,940 → 33,478 |
+| Vercel invitation | 1.023 → 0.893 | 280,423 → 238,706 |
+| Exa-shaped digest | 1.660 → 1.298 | 608,600 → 506,025 |
+| Ordinary CRLF, delegated | 0.169 → 0.254 | 19,991 → 20,189 |
+
+For Exa, Java allocated 204,768 → 46,072 B, Rust requested 389,705 → 444,976 B and the JNI input copy requested 14,127 → 14,977 B. CRLF pays for a declined native call and second input copy. In six longer, alternating process-order pairs, four favored the candidate. Median per-process CPU was 0.097 → 0.080 ms. Warm rich rejection took 0.101 → 0.131 ms for rowspan and 0.106 → 0.113 ms for gradient, ending at the exception.
+
+In fresh JVMs, with the library already mapped and Jsoup primed on a separate document, first-layout median worker CPU was 11.04 → 11.57 ms for short HTML, 25.41 → 12.18 ms for Exa and 25.68 → 10.69 ms for Vercel (five runs per arm). With Jsoup uninitialized the Exa value was 107.35 → 23.60 ms. Upstream projection may already have initialized Jsoup. Retained wire decode and serialized record import plus decode invoked neither parser. Exa used 25,856 and 62,248 JVM bytes respectively in both arms. Disk lookup, upstream sanitation/projection, Android fonts, actual widget geometry, first-pixel latency, image display, print and accessibility-service behavior are outside these measurements. `direct-reader-parity-dec05/measurement/{summary.json,additional.json,crlf-pairs.json}`
+
+Mail `39f4f5eb9` pins the four-ABI Android renderer AAR, SHA-256 `b1b7819b59696a378db8d7ff9beddb4569ad7fe9e8abf95902c4429b755fb02e`. The AAR grew by 710,975 bytes to 3,973,960 bytes. Its ARM64 ELF grew by 587,376 bytes to 2,454,984 bytes. ARM64, ARMv7, x86 and x86_64 each exported the direct-HTML and compatibility methods and had 16 KiB-aligned load segments. Production APK verification, Android first-frame timing and physical rendering remain open for this increment. [Renderer producer pin](../../native/mail-renderer/qualified.json) · `direct-reader-host-build-dec05/records/sealed-android.json` · `direct-reader-distribution-dec05/candidate-artifacts.json`
+
 <a id="portable-mail-cohort-e1523ecc"></a>
 
 ## Account setup, Inbox selection, compose quoting and anchored choices e1523ecc, December 5, 2026
