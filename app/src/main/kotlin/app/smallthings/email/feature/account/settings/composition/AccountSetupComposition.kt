@@ -1,7 +1,13 @@
 package app.smallthings.email.legacy.activity.setup
 
-import app.smallthings.email.core.ui.theme.api.ImmediateToolbarBackdrop
 import android.app.Activity
+import android.view.MenuItem
+import app.smallthings.email.compat.feature.account.setup.ui.setupBack
+import app.smallthings.email.core.ui.theme.api.nativeBackIcon
+import app.smallthings.email.core.ui.theme.api.nativePageBackground
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
+import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
+import org.smallthingz.ui.NativeSurfaceMaterial
 import android.content.Intent
 import android.os.Bundle
 import android.text.InputType
@@ -9,14 +15,12 @@ import android.content.res.Configuration
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import smallthingz.ui.components.NativeBackPreview
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import app.smallthings.email.core.ui.theme.api.ReverbStartTopBarLayout
 import app.smallthings.email.legacy.activity.setup.AccountSetupCompositionContract.Effect
 import app.smallthings.email.legacy.activity.setup.AccountSetupCompositionContract.Event
 import app.smallthings.email.legacy.activity.setup.signature.SignatureContent
@@ -27,11 +31,6 @@ import org.koin.androidx.viewmodel.ext.android.viewModel
 import org.koin.core.parameter.parametersOf
 import app.smallthings.email.feature.account.settings.impl.ui.AccountProfileField
 import app.smallthings.email.feature.account.settings.impl.ui.AccountProfileFields
-import app.smallthings.email.core.ui.theme.api.NativeToolbarBackAction
-import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import org.smallthingz.ui.MaterialActionButton
-import smallthingz.ui.text.view.ParagraphView
 
 class AccountSetupComposition : BaseActivity() {
     private val viewModel: AccountSetupCompositionViewModel by viewModel {
@@ -42,32 +41,30 @@ class AccountSetupComposition : BaseActivity() {
     private lateinit var senderName: AccountProfileField
     private lateinit var senderEmail: AccountProfileField
     private lateinit var bccEmail: AccountProfileField
-    private lateinit var saveButton: MaterialActionButton
-    private lateinit var ui: ReverbUiEnvironment
+    private lateinit var saveAction: MenuItem
+    private lateinit var toolbar: NativeMailToolbar
     private var bindAppearance: (() -> Unit)? = null
     private var binding = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        ui = reverbUiEnvironment()
-        val appearance = ui.appearance
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val backdrop = appearance.backdrops.attachPage(root, ui.colors)
-        val backButton = NativeToolbarBackAction(this, getString(androidx.appcompat.R.string.abc_action_bar_up_description))
-        saveButton = MaterialActionButton(this, MaterialActionButton.Role.NEUTRAL_TEXT, { viewModel.event(Event.SavePressed) })
-        val title = ParagraphView(this, appearance.typography[appearance.toolbars.centeredTitleRole],
-            ui.textDensity, ui.fontResolver, appearance.toolbars.contentColor(ui.colors)).apply {
-            setText(getString(R.string.account_settings_composition_label))
-            isAccessibilityHeading = true
+        val backdrop = nativePageBackground()
+        root.background = backdrop
+        toolbar = NativeMailToolbar(this).apply {
+            title = getString(R.string.account_settings_composition_label)
+            navigationIcon = nativeBackIcon()
+            navigationContentDescription = getString(androidx.appcompat.R.string.abc_action_bar_up_description)
+            setNavigationOnClickListener { viewModel.event(Event.BackPressed) }
+            saveAction = menu.add(0, R.string.edit_identity_save, 0, R.string.edit_identity_save).apply {
+                setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+                setOnMenuItemClickListener { viewModel.event(Event.SavePressed); true }
+            }
         }
-        val toolbar = ReverbStartTopBarLayout(this, ui.textDensity.density, backButton, title,
-            saveButton, appearance.toolbars)
-        val toolbarBackdrop = ImmediateToolbarBackdrop(toolbar)
         root.addView(toolbar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        val section = appearance.settingsSelectors.recordingSection
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPaddingRelative(dp(section.sideInsetDp), dp(section.bodyGapDp), dp(section.sideInsetDp), dp(section.sideInsetDp))
+            setPaddingRelative(dp(16), dp(8), dp(16), dp(16))
         }
         fun addField(label: Int, type: Int, event: (String) -> Event): AccountProfileField =
             AccountProfileField(this, getString(label)).also { field ->
@@ -87,18 +84,14 @@ class AccountSetupComposition : BaseActivity() {
         senderEmail.editor.setOnFocusChangeListener { _, _ -> bindSenderError(viewModel.state.value) }
         bccEmail = addField(R.string.account_settings_always_bcc_label, emailType, { Event.BccEmailChange(it) })
         val addresses = AccountProfileFields(this, senderName, senderEmail, bccEmail)
-        content.addView(addresses.view, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(section.bodyGapDp) })
+        content.addView(addresses.view, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         signature = SignatureContent(this, viewModel::event)
         content.addView(signature)
         bindAppearance = {
-            ui = reverbUiEnvironment()
-            ui.appearance.backdrops.bindPage(backdrop, ui.colors)
+            val dark = nativeThemeIsDark()
+            backdrop.bind(NativeSurfaceMaterial.pageColor(this, dark), dark)
             addresses.bindAppearance()
-            toolbar.bindStartStyle(ui.textDensity.density, appearance.toolbars)
-            toolbarBackdrop.bind(ui)
-            title.setTypography(appearance.typography[appearance.toolbars.centeredTitleRole], ui.textDensity, ui.fontResolver)
-            title.setTextColor(appearance.toolbars.contentColor(ui.colors))
-            backButton.bind() { viewModel.event(Event.BackPressed) }
+            toolbar.rebindEnvironment()
             bindSaveAction(viewModel.state.value.isSenderEmailValid)
             signature.bindAppearance()
         }
@@ -116,7 +109,7 @@ class AccountSetupComposition : BaseActivity() {
         }
         setContentView(root)
         ViewCompat.requestApplyInsets(root)
-        onBackPressedDispatcher.addCallback(this, NativeBackPreview(true, target = { root }) { viewModel.event(Event.BackPressed) })
+        root.setupBack(this) { viewModel.event(Event.BackPressed) }
         render(viewModel.state.value)
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -170,7 +163,7 @@ class AccountSetupComposition : BaseActivity() {
     }
 
     private fun bindSaveAction(enabled: Boolean) {
-        saveButton.bind(getString(R.string.edit_identity_save), enabled, ui.darkTheme)
+        saveAction.isEnabled = enabled
     }
 
     private fun bindSenderError(state: AccountSetupCompositionContract.State) {
@@ -183,7 +176,7 @@ class AccountSetupComposition : BaseActivity() {
 
     override fun onDestroy() {
         bindAppearance = null
-        if (::saveButton.isInitialized) saveButton.close()
+        if (::toolbar.isInitialized) toolbar.close()
         if (::signature.isInitialized) signature.close()
         super.onDestroy()
     }
