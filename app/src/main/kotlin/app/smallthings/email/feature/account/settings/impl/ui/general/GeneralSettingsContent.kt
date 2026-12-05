@@ -3,6 +3,8 @@ package app.smallthings.email.feature.account.settings.impl.ui.general
 import android.content.Context
 import android.view.View
 import kotlinx.collections.immutable.toImmutableList
+import app.smallthings.email.core.ui.setting.SettingDecoration
+import app.smallthings.email.core.ui.setting.dialog.SettingsSegments
 import app.smallthings.email.core.ui.setting.SettingValue
 import app.smallthings.email.core.ui.setting.SettingViewProvider
 import app.smallthings.email.feature.account.AccountId
@@ -27,7 +29,7 @@ internal fun GeneralSettingsContent(
     val settings = builder.build(accountId = accountId, state = state, onEvent = onEvent).map { setting ->
         when {
             setting.id == GeneralSettingId.AVATAR_OPTIONS && setting is SettingValue.SegmentedButton<*> ->
-                orderedAvatarOptions(setting)
+                avatarOptions(setting, onOpenAvatarEditor)
             setting.id == GeneralSettingId.AVATAR_MONOGRAM && setting is SettingValue.Text ->
                 SettingValue.ActionText(
                     id = setting.id,
@@ -53,9 +55,7 @@ internal fun GeneralSettingsContent(
         subtitle = state.subtitle,
         settings = settings,
         onSettingValueChange = { setting ->
-            if (setting is SettingValue.SegmentedButton<*> && setting.id == GeneralSettingId.AVATAR_OPTIONS) {
-                avatarTarget(setting.value.value)?.let(onOpenAvatarEditor)
-            } else if (setting is SettingValue.Color && setting.id == GeneralSettingId.COLOR) {
+            if (setting is SettingValue.Color && setting.id == GeneralSettingId.COLOR) {
                 onEvent(Event.OnColorChange(setting.value))
             }
         },
@@ -63,9 +63,23 @@ internal fun GeneralSettingsContent(
     )
 }
 
-private fun <T> orderedAvatarOptions(setting: SettingValue.SegmentedButton<T>) = setting.copy(
-    options = setting.options.sortedBy { avatarTarget(it.value)?.ordinal }.toImmutableList(),
-)
+private fun avatarOptions(
+    setting: SettingValue.SegmentedButton<*>,
+    onOpen: (AvatarEditorTarget) -> Unit,
+): SettingDecoration.Custom {
+    fun bind(segments: SettingsSegments) {
+        val options = setting.options.sortedBy { avatarTarget(it.value)?.ordinal }
+        segments.bind(options.map { it.id to it.title() }, setting.value.id, true) { id ->
+            options.find { it.id == id }?.let { avatarTarget(it.value) }?.let(onOpen)
+        }
+    }
+    return SettingDecoration.Custom(setting.id, bindUi = { view, context ->
+        if (view is SettingsSegments && view.context === context) {
+            bind(view)
+            true
+        } else false
+    }) { context -> SettingsSegments(context).also(::bind) }
+}
 
 private fun avatarTarget(value: Any?): AvatarEditorTarget? = when (value) {
     is Avatar.Monogram -> AvatarEditorTarget.MONOGRAM

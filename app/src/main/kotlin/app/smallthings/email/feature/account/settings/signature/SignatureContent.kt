@@ -8,6 +8,12 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
+import android.widget.EditText
+import android.content.res.ColorStateList
+import app.smallthings.email.core.ui.setting.dialog.SettingsSegments
+import app.smallthings.email.core.ui.theme.api.nativeReaderPalette
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
+import org.smallthingz.ui.MailFormGroup
 import androidx.core.widget.doAfterTextChanged
 import app.smallthings.email.legacy.activity.account.identity.LegacyIdentitySignatureWebViewConfigurator
 import app.smallthings.email.legacy.activity.setup.AccountSetupCompositionContract
@@ -15,10 +21,6 @@ import app.smallthings.email.legacy.activity.setup.AccountSetupCompositionContra
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.view.NativeMessageBodyView
 import app.smallthings.email.core.android.webkit.WebViewConfig
-import app.smallthings.email.core.ui.theme.api.ReverbSegmentedTouchTarget
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import smallthingz.ui.components.NativeChoice
-import smallthingz.ui.components.NativeGroupLayout
 import org.smallthingz.ui.MaterialActionButton
 import org.smallthingz.ui.SettingsSwitchMark
 import org.smallthingz.ui.SettingsToggleRow
@@ -31,9 +33,7 @@ internal class SignatureContent(
     context: Context,
     private val onEvent: (Event) -> Unit,
 ) : LinearLayout(context), AutoCloseable {
-    private var ui = context.reverbUiEnvironment()
     private var paragraphColors = context.mailParagraphColors()
-    private val appearance = ui.appearance
     private val labels = mutableListOf<Pair<MailParagraph, MailParagraphRole>>()
     private var currentState: AccountSetupCompositionContract.State? = null
     private val handler = Handler(Looper.getMainLooper())
@@ -52,17 +52,28 @@ internal class SignatureContent(
     private val html = toggle(R.string.account_settings_signature_is_html_label, R.string.account_settings_signature_is_html_summary) {
         if (settingsVisibility.admitsInput) onEvent(Event.OnFormatSignatureAsHtmlCheck(it))
     }
-    private val editor = appearance.joinedFields.createField(context, ui.colors,
-        context.getString(R.string.account_settings_signature_label)).apply {
-        this.editor.apply {
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
-                InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            setSingleLine(false)
-            gravity = Gravity.TOP or Gravity.START
-            doAfterTextChanged { if (!binding && !closed && settingsVisibility.admitsInput) onEvent(Event.SignatureChange(it?.toString().orEmpty())) }
+    private val editor = EditText(context).apply {
+        id = View.generateViewId()
+        setTextAppearance(R.style.TextAppearance_Email_BodyLarge)
+        typeface = android.graphics.Typeface.DEFAULT
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        setSingleLine(false)
+        gravity = Gravity.TOP or Gravity.START
+        doAfterTextChanged {
+            if (!binding && !closed && settingsVisibility.admitsInput) onEvent(Event.SignatureChange(it?.toString().orEmpty()))
         }
     }
-    private val fieldGroup = appearance.joinedFields.createGroup(context, ui.colors, editor)
+    private val editorLabel = label(R.string.account_settings_signature_label, MailParagraphRole.BODY_SMALL).apply {
+        labelFor = editor.id
+    }
+    private val fieldGroup = MailFormGroup(context).apply {
+        addView(LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPaddingRelative(dp(16), dp(8), dp(16), dp(8))
+            addView(editorLabel, fullWidth())
+            addView(editor, fullWidth())
+        })
+    }
     private val clear: MaterialActionButton = MaterialActionButton(
         context, MaterialActionButton.Role.NEUTRAL_TEXT, {
             if (!closed && settingsVisibility.admitsInput && clearVisibility.admitsInput) onEvent(Event.SignatureChange(""))
@@ -73,9 +84,7 @@ internal class SignatureContent(
     }
     private val previewContainer = LinearLayout(context).apply { orientation = VERTICAL }
     private val previewVisibility = SignatureVisibility(context, slides = true).apply { addView(previewContainer, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) }
-    private val locations = appearance.settingsSelectors.createSegmentedControl(context, ui.colors.settingsControls,
-        ui.textDensity.density, inputAllowed = { !closed && settingsVisibility.admitsInput })
-    private val locationTarget = ReverbSegmentedTouchTarget(context, locations) { !closed && settingsVisibility.admitsInput }
+    private val locations = SettingsSegments(context)
     private val signatureGroup = group(useSignature)
     private val htmlGroup = group(html)
 
@@ -84,19 +93,12 @@ internal class SignatureContent(
         addView(signatureGroup, spaced())
         addView(settingsVisibility, fullWidth())
         settings.addView(htmlGroup, spaced())
-        settings.addView(fieldGroup.view, spaced())
+        settings.addView(fieldGroup, spaced())
         settings.addView(clearVisibility, spaced())
         previewContainer.addView(label(R.string.account_settings_signature_preview).apply { isAccessibilityHeading = true }, fullWidth())
         settings.addView(previewVisibility, spaced())
         settings.addView(label(R.string.account_settings_signature__location_label).apply { isAccessibilityHeading = true }, fullWidth())
-        settings.addView(locationTarget, spaced())
-        locations.onSelectionRequest = { id ->
-            val option = currentState?.signatureLocations?.firstOrNull { it.first.toString() == id }
-            if (option != null && !binding && !closed && settingsVisibility.admitsInput) {
-                onEvent(Event.SignatureLocationChange(option))
-                true
-            } else false
-        }
+        settings.addView(locations, spaced())
         bindAppearance()
     }
 
@@ -107,17 +109,17 @@ internal class SignatureContent(
         try {
             bindControls(state)
             settingsVisibility.show(state.useSignature)
-            editor.setLabel(
+            editorLabel.setPlainText(
                 context.getString(
                     if (state.saveSignatureAsHtml) R.string.account_settings_signature_html_label
                     else R.string.account_settings_signature_label,
                 ),
             )
-            if (editor.editor.text.toString() != state.signature) {
-                val selection = editor.editor.selectionStart.coerceAtLeast(0)
-                val end = editor.editor.selectionEnd.coerceAtLeast(0)
-                editor.editor.setText(state.signature)
-                editor.editor.setSelection(selection.coerceAtMost(state.signature.length), end.coerceAtMost(state.signature.length))
+            if (editor.text.toString() != state.signature) {
+                val selection = editor.selectionStart.coerceAtLeast(0)
+                val end = editor.selectionEnd.coerceAtLeast(0)
+                editor.setText(state.signature)
+                editor.setSelection(selection.coerceAtMost(state.signature.length), end.coerceAtMost(state.signature.length))
             }
             clearVisibility.show(state.signature.isNotBlank())
             bindPreview(state)
@@ -166,34 +168,41 @@ internal class SignatureContent(
 
     private fun toggle(title: Int, detail: Int? = null, changed: (Boolean) -> Unit) =
         SettingsToggleRow(context, label(title), detail?.let { label(it, MailParagraphRole.BODY_MEDIUM) },
-            SettingsSwitchMark(context, darkTheme = ui.darkTheme), onChanged = {
+            SettingsSwitchMark(context, darkTheme = context.nativeThemeIsDark()), onChanged = {
                 if (!binding && !closed) changed(it)
             })
 
-    private fun group(row: SettingsToggleRow) = appearance.groupSurfaces.settingsGroup.create(context).apply {
-        addRow(row, NativeGroupLayout.LayoutParams(-1, -2))
+    private fun group(row: SettingsToggleRow) = MailFormGroup(context).apply {
+        addView(row, LayoutParams(-1, -2))
     }
 
     fun bindAppearance() {
         if (closed) return
-        ui = context.reverbUiEnvironment()
         paragraphColors = context.mailParagraphColors()
         for ((text, role) in labels) {
             text.setTextColor(if (role == MailParagraphRole.BODY_MEDIUM) paragraphColors.onSurfaceVariant else paragraphColors.onSurface)
         }
-        appearance.groupSurfaces.settingsGroup.bind(signatureGroup, ui.colors)
-        appearance.groupSurfaces.settingsGroup.bind(htmlGroup, ui.colors)
-        fieldGroup.bindPalette(ui.colors)
+        val reader = context.nativeReaderPalette()
+        val dark = context.nativeThemeIsDark()
+        listOf(signatureGroup, htmlGroup, fieldGroup).forEach { it.bindPalette(reader, dark) }
+        editorLabel.setTextColor(reader.onSurfaceVariant)
+        editor.setTextColor(reader.onSurface)
+        editor.backgroundTintList = ColorStateList.valueOf(reader.primary)
 
-        clear.bind(context.getString(R.string.account_settings_signature_clear_label), true, ui.darkTheme)
+        clear.bind(context.getString(R.string.account_settings_signature_clear_label), true, context.nativeThemeIsDark())
         currentState?.let(::bindControls)
     }
 
     private fun bindControls(state: AccountSetupCompositionContract.State) {
-        useSignature.bindToggle(state.useSignature, true, ui.darkTheme, ui.textDensity.density)
-        html.bindToggle(state.saveSignatureAsHtml, state.useSignature, ui.darkTheme, ui.textDensity.density)
-        locations.bind(state.signatureLocations.map { NativeChoice(it.first.toString(), it.second, enabled = state.useSignature) },
-            state.selectedSignatureLocations.first.toString(), ui.colors.settingsControls, ui.textDensity.density)
+        useSignature.bindToggle(state.useSignature, true, context.nativeThemeIsDark(), resources.displayMetrics.density)
+        html.bindToggle(state.saveSignatureAsHtml, state.useSignature, context.nativeThemeIsDark(), resources.displayMetrics.density)
+        locations.bind(state.signatureLocations.map { it.first.toString() to it.second },
+            state.selectedSignatureLocations.first.toString(), state.useSignature) { id ->
+            val option = currentState?.signatureLocations?.firstOrNull { it.first.toString() == id }
+            if (option != null && !binding && !closed && settingsVisibility.admitsInput) {
+                onEvent(Event.SignatureLocationChange(option))
+            }
+        }
     }
 
     override fun close() {
@@ -202,7 +211,7 @@ internal class SignatureContent(
         useSignature.close()
         html.close()
         clear.close()
-        locationTarget.close()
+        locations.close()
         settingsVisibility.close()
         clearVisibility.close()
         previewVisibility.close()
@@ -216,6 +225,6 @@ internal class SignatureContent(
     }
 
     private fun fullWidth() = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-    private fun spaced() = fullWidth().apply { bottomMargin = dp(appearance.settingsSelectors.recordingSection.bodyGapDp) }
+    private fun spaced() = fullWidth().apply { bottomMargin = dp(8) }
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density + .5f).toInt()
 }

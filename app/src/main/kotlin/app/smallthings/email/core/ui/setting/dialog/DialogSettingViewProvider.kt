@@ -5,8 +5,6 @@ import app.smallthings.email.android.R
 
 import android.content.Context
 import android.widget.EditText
-import android.view.accessibility.AccessibilityNodeInfo
-import android.widget.RadioButton
 import android.view.WindowManager
 import org.smallthingz.ui.ToolbarIconAction
 import androidx.appcompat.R as AppCompatR
@@ -26,7 +24,6 @@ import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import org.smallthingz.ui.MailFormEditor
 import org.smallthingz.ui.SettingsActionRow
 import org.smallthingz.ui.NativeSettingsLabel
-import org.smallthingz.ui.MaterialActionButton
 import org.smallthingz.ui.settingsGroupBackground
 import android.os.Bundle
 import android.os.Parcelable
@@ -94,15 +91,6 @@ private class NativeSettingScreen(
     private var onBack: () -> Unit,
     val owner: DialogSettingViewProvider,
 ) : LinearLayout(context) {
-    private val radioSemantics = object : View.AccessibilityDelegate() {
-        override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
-            super.onInitializeAccessibilityNodeInfo(host, info)
-            info.className = RadioButton::class.java.name
-            info.isCheckable = true
-            info.isChecked = host.isSelected
-        }
-    }
-
     private val light = AppCompatR.attr.isLightTheme
     private var palette = context.nativeReaderPalette()
     private val backButton = NativeToolbarBackAction(context, context.getString(R.string.core_ui_setting_dialog_navigate_back))
@@ -495,7 +483,7 @@ private class NativeSettingScreen(
             current.icons.forEach { option ->
                 val button = buttons.getOrPut(option.id) {
                     ToolbarIconAction(context, null, option.id, light).also {
-                        it.accessibilityDelegate = radioSemantics
+                        it.accessibilityDelegate = settingRadioSemantics
                         choices.addView(it)
                     }
                 }
@@ -537,8 +525,7 @@ private class NativeSettingScreen(
 
     private inner class SegmentRow : LinearLayout(context) {
         private val heading = row()
-        private val options = LinearLayout(context)
-        private val buttons = linkedMapOf<String, MaterialActionButton>()
+        private val options = SettingsSegments(context)
         init {
             orientation = VERTICAL
             addView(heading)
@@ -549,28 +536,8 @@ private class NativeSettingScreen(
         fun bind(setting: SettingValue.SegmentedButton<*>) {
             val current = setting as SettingValue.SegmentedButton<Any?>
             heading.bind(current.title(), current.description(), null)
-            val ids = current.options.map { it.id }
-            buttons.keys.filter { it !in ids }.forEach { key ->
-                buttons.remove(key)?.let { button -> button.close(); options.removeView(button) }
-            }
-            current.options.forEach { option ->
-                val selected = option.id == current.value.id
-                val role = if (selected) MaterialActionButton.Role.FILLED else MaterialActionButton.Role.TONAL
-                var button = buttons[option.id]
-                if (button == null || button.role != role) {
-                    val hadFocus = button?.hasFocus() == true
-                    val hadAccessibilityFocus = button?.isAccessibilityFocused == true
-                    button?.let { it.close(); options.removeView(it) }
-                    button = MaterialActionButton(context, role) {}
-                    button.accessibilityDelegate = radioSemantics
-                    buttons[option.id] = button
-                    options.addView(button, LayoutParams(0, -2, 1f))
-                    if (hadFocus) button.requestFocus()
-                    if (hadAccessibilityFocus) button.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
-                }
-                button.isSelected = selected
-                button.bind(option.title(), true, context.nativeThemeIsDark()) { onChange(current.copy(value = option)) }
-                options.bringChildToFront(button)
+            options.bind(current.options.map { it.id to it.title() }, current.value.id, true) { id ->
+                current.options.find { it.id == id }?.let { onChange(current.copy(value = it)) }
             }
         }
     }
@@ -694,7 +661,7 @@ private class NativeSettingScreen(
             val colors = current().colors
             rows.keys.filter { it !in colors }.forEach { choices.removeView(rows.remove(it)) }
             colors.forEachIndexed { index, color ->
-                val row = rows.getOrPut(color) { row().also { it.accessibilityDelegate = radioSemantics; choices.addView(it) } }
+                val row = rows.getOrPut(color) { row().also { it.accessibilityDelegate = settingRadioSemantics; choices.addView(it) } }
                 val name = String.format("#%08X", color)
                 val swatch = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
                 row.isSelected = selection == color
@@ -782,27 +749,3 @@ private class NativeSettingScreen(
 }
 
 /** Intrinsic-height wrapping grid, avoiding nested scroll containers for option palettes. */
-private class ChoiceFlow(context: Context, private val cellDp: Int, private val gapDp: Int) : ViewGroup(context) {
-    private val cell get() = context.settingDp(cellDp)
-    private val gap get() = context.settingDp(gapDp)
-    private var columns = 1
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val width = MeasureSpec.getSize(widthMeasureSpec)
-        columns = ((width + gap) / (cell + gap)).coerceAtLeast(1)
-        for (index in 0 until childCount) getChildAt(index).measure(
-            MeasureSpec.makeMeasureSpec(cell, MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec(cell, MeasureSpec.EXACTLY),
-        )
-        val rows = (childCount + columns - 1) / columns
-        val height = if (rows == 0) 0 else rows * cell + (rows - 1) * gap
-        setMeasuredDimension(resolveSize(width, widthMeasureSpec), resolveSize(height, heightMeasureSpec))
-    }
-    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-        for (index in 0 until childCount) {
-            val logical = (index % columns) * (cell + gap)
-            val x = if (layoutDirection == LAYOUT_DIRECTION_RTL) width - logical - cell else logical
-            val y = (index / columns) * (cell + gap)
-            getChildAt(index).layout(x, y, x + cell, y + cell)
-        }
-    }
-}

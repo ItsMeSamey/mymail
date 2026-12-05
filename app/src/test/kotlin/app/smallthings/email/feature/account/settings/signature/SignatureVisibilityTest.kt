@@ -28,8 +28,7 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowChoreographer
-import smallthingz.ui.components.NativeLabeledTextField
-import smallthingz.ui.components.NativeChip
+import android.widget.EditText
 import org.smallthingz.ui.MaterialActionButton
 import org.smallthingz.ui.SettingsToggleRow
 import java.time.Duration
@@ -249,7 +248,7 @@ class SignatureVisibilityTest : RobolectricTest() {
         content.bind(state)
         root.addView(content, FrameLayout.LayoutParams(-1, -2))
         layout()
-        val editor = descendants(content).filterIsInstance<NativeLabeledTextField>().single().editor
+        val editor = descendants(content).filterIsInstance<EditText>().single()
         editor.setSelection(2)
         assertTrue(editor.requestFocus())
         content.bind(state)
@@ -257,7 +256,7 @@ class SignatureVisibilityTest : RobolectricTest() {
         val clear = descendants(content).filterIsInstance<MaterialActionButton>()
             .single { it.label.toString() == controller.get().getString(R.string.account_settings_signature_clear_label) }
         val html = descendants(content).filterIsInstance<SettingsToggleRow>().last()
-        val below = descendants(content).filterIsInstance<NativeChip>().last()
+        val below = descendants(content).filterIsInstance<MaterialActionButton>().single { it.label == "Below" }
         html.performClick()
         assertTrue(events.contains(AccountSetupCompositionContract.Event.OnFormatSignatureAsHtmlCheck(true)))
         below.performClick()
@@ -268,7 +267,7 @@ class SignatureVisibilityTest : RobolectricTest() {
         html.performClick()
         assertTrue(events.isEmpty())
         content.bind(state)
-        assertSame(editor, descendants(content).filterIsInstance<NativeLabeledTextField>().single().editor)
+        assertSame(editor, descendants(content).filterIsInstance<EditText>().single())
         assertEquals("kept", editor.text.toString())
         assertEquals(2, editor.selectionStart)
         content.bind(state.copy(useSignature = false))
