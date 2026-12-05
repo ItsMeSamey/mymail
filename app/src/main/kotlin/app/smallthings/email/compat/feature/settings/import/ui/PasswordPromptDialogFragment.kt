@@ -3,21 +3,16 @@ package app.smallthings.email.compat.feature.settings.import.ui
 import app.smallthings.email.core.ui.nativeui.MailParagraph
 import app.smallthings.email.core.ui.nativeui.MailParagraphRole
 import app.smallthings.email.core.ui.nativeui.mailParagraphColors
-import app.smallthings.email.core.ui.theme.api.hasReverbActionFooter
 
 import android.app.Activity
 import android.app.Dialog
-import android.content.Context
 import android.os.Bundle
 import android.text.InputType
 import android.text.method.HideReturnsTransformationMethod
 import android.text.method.PasswordTransformationMethod
 import android.view.View
-import app.smallthings.email.core.ui.theme.api.bindPasswordGlyph
 import android.view.ViewGroup
 import android.widget.EditText
-import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
 import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.DialogFragment
@@ -25,19 +20,19 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import app.smallthings.email.android.R
-import app.smallthings.email.core.ui.theme.api.reverbActionSheet
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
-import smallthingz.ui.components.NativeActionSheet
-import smallthingz.ui.components.NativeButtonTouchTarget
-import smallthingz.ui.components.NativeLabeledTextField
-import smallthingz.ui.components.NativeMaterialButtonView
+import androidx.appcompat.R as AppCompatR
+import app.smallthings.email.core.ui.dialog.PortableDialogWindow
+import app.smallthings.email.core.ui.dialog.SheetContentSlots
+import app.smallthings.email.core.ui.theme.api.ReverbSheetWindowOwner
+import app.smallthings.email.core.ui.theme.api.passwordGlyph
+import org.smallthingz.ui.MailFormEditor
+import org.smallthingz.ui.MailFormGroup
+import org.smallthingz.ui.MaterialActionButton
+import org.smallthingz.ui.NativeReaderPalette
+import org.smallthingz.ui.NativeSemanticPalette
+import org.smallthingz.ui.RaisedIconAction
 import org.smallthingz.ui.SettingsSwitchMark
 import org.smallthingz.ui.SettingsToggleRow
-import smallthingz.ui.geometry.Size
-import smallthingz.ui.input.NativeAndroidInteropHost
-import smallthingz.ui.input.NativeAndroidInteropRequests
-import smallthingz.ui.input.phase.NativeAndroidInteropNode
 import app.smallthings.email.android.R as BaseR
 
 /** The sheet owns its Window; the Fragment owns draft lifetime and the original positive-only result. */
@@ -45,12 +40,12 @@ class PasswordPromptDialogFragment : DialogFragment() {
     private lateinit var accountUuid: String
     private var inputOutgoingServerPassword = false
     private var inputIncomingServerPassword = false
-    private var sheet: NativeActionSheet? = null
+    private var sheet: PortableDialogWindow? = null
     private var logicalSheetOwner: Any? = null
     private var disposeContent: (() -> Unit)? = null
     private var rebindContent: (() -> Unit)? = null
-    private var incoming: NativeLabeledTextField? = null
-    private var outgoing: NativeLabeledTextField? = null
+    private var incoming: EditText? = null
+    private var outgoing: EditText? = null
     private var delivered = false
     private val draft get() = ViewModelProvider(this)[PasswordPromptDraft::class.java]
 
@@ -69,36 +64,24 @@ class PasswordPromptDialogFragment : DialogFragment() {
             state.incomingVisible = savedInstanceState?.getBoolean(STATE_INCOMING_VISIBLE) ?: false
             state.outgoingVisible = savedInstanceState?.getBoolean(STATE_OUTGOING_VISIBLE) ?: false
         }
-        var ui = requireContext().reverbUiEnvironment()
-        val appearance = ui.appearance
-        val anchor = requireActivity().window.decorView
-        // User Back/scrim/close and Cancel intentionally produce no result, matching the old prompt.
+        val context = requireContext()
         val owner = Any()
         logicalSheetOwner = owner
-        lateinit var dialog: NativeActionSheet
-        fun dismissOwnedSheet() {
-            if (logicalSheetOwner !== owner || !dialog.isShowing) return
-            logicalSheetOwner = null
-            dismiss()
-        }
-        dialog = reverbActionSheet(anchor,
-            appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
-            accountName, onDismiss = ::dismissOwnedSheet,
-        )
-        sheet = dialog
-        val context = dialog.context
-        val fields = appearance.joinedFields
-        val incomingField = fields.createField(context, ui.colors, getString(R.string.settings_import_incoming_server_password_hint))
-        val outgoingField = fields.createField(context, ui.colors, getString(R.string.settings_import_outgoing_server_password_hint))
-        incoming = incomingField
-        outgoing = outgoingField
-        incomingField.editor.configureImportPasswordInput(R.id.settings_import_incoming_server_password)
-        outgoingField.editor.configureImportPasswordInput(R.id.settings_import_outgoing_server_password)
-        incomingField.editor.setText(state.incoming)
-        outgoingField.editor.setText(state.outgoing)
-        incomingField.editor.setSelection(state.incomingStart.coerceIn(0, state.incoming.length),
+        lateinit var window: PortableDialogWindow
+        fun ownsInput() = logicalSheetOwner === owner && window.acceptsContentAction()
+        val incomingEditor = EditText(context).apply { configureImportPasswordInput(R.id.settings_import_incoming_server_password) }
+        val outgoingEditor = EditText(context).apply { configureImportPasswordInput(R.id.settings_import_outgoing_server_password) }
+        incoming = incomingEditor
+        outgoing = outgoingEditor
+        fun field(title: Int, editor: EditText) = MailFormEditor(context, getString(title), editor,
+            R.style.TextAppearance_Email_LabelLarge, R.style.TextAppearance_Email_BodyLarge)
+        val incomingField = field(R.string.settings_import_incoming_server_password_hint, incomingEditor)
+        val outgoingField = field(R.string.settings_import_outgoing_server_password_hint, outgoingEditor)
+        incomingEditor.setText(state.incoming)
+        outgoingEditor.setText(state.outgoing)
+        incomingEditor.setSelection(state.incomingStart.coerceIn(0, state.incoming.length),
             state.incomingEnd.coerceIn(0, state.incoming.length))
-        outgoingField.editor.setSelection(state.outgoingStart.coerceIn(0, state.outgoing.length),
+        outgoingEditor.setSelection(state.outgoingStart.coerceIn(0, state.outgoing.length),
             state.outgoingEnd.coerceIn(0, state.outgoing.length))
         incomingField.setSupportingText(args.getString(ARG_INCOMING_SERVER_NAME)?.let {
             getString(R.string.settings_import_server_name_format, it)
@@ -106,53 +89,38 @@ class PasswordPromptDialogFragment : DialogFragment() {
         outgoingField.setSupportingText(args.getString(ARG_OUTGOING_SERVER_NAME)?.let {
             getString(R.string.settings_import_server_name_format, it)
         })
-        val incomingWatcher = incomingField.editor.doAfterTextChanged { state.incoming = it.toString() }
-        val outgoingWatcher = outgoingField.editor.doAfterTextChanged { state.outgoing = it.toString() }
-        val visibilityButtons = mutableListOf<NativeMaterialButtonView>()
-        val bindVisibilityActions = mutableListOf<() -> Unit>()
-        fun bindVisibility(field: NativeLabeledTextField, visible: Boolean) {
-            val editor = field.editor
-            val start = editor.selectionStart.coerceAtLeast(0)
-            val end = editor.selectionEnd.coerceAtLeast(0)
-            editor.transformationMethod = if (visible) HideReturnsTransformationMethod.getInstance()
-                else PasswordTransformationMethod.getInstance()
-            editor.setSelection(start.coerceAtMost(editor.length()), end.coerceAtMost(editor.length()))
-        }
-        fun visibilityAction(field: NativeLabeledTextField, isIncoming: Boolean): NativeMaterialButtonView {
-            val eye = ImageView(context)
-            lateinit var action: NativeMaterialButtonView
-            fun bindAction() {
+        val incomingWatcher = incomingEditor.doAfterTextChanged { state.incoming = it.toString() }
+        val outgoingWatcher = outgoingEditor.doAfterTextChanged { state.outgoing = it.toString() }
+        val visibilityButtons = mutableListOf<() -> Unit>()
+        fun visibilityAction(field: MailFormEditor, editor: EditText, isIncoming: Boolean) {
+            val eye = RaisedIconAction(context, context.passwordGlyph(false), "", AppCompatR.attr.isLightTheme)
+            fun bind() {
                 val visible = if (isIncoming) state.incomingVisible else state.outgoingVisible
-                action.contentDescription = getString(if (visible) R.string.settings_import_hide_password
-                    else R.string.settings_import_show_password)
-                action.isSelected = visible
-                eye.bindPasswordGlyph(visible = visible)
-                action.bindTypography(ui.textDensity, ui.fontResolver)
-                action.bind("", true, ui.colors.buttonPalette)
-                action.setLeadingImageTint(ui.colors.ink)
+                val start = editor.selectionStart
+                val end = editor.selectionEnd
+                editor.transformationMethod = if (visible) HideReturnsTransformationMethod.getInstance()
+                    else PasswordTransformationMethod.getInstance()
+                editor.setSelection(start.coerceIn(0, editor.length()), end.coerceIn(0, editor.length()))
+                eye.setImageDrawable(context.passwordGlyph(visible))
+                eye.contentDescription = getString(if (visible) R.string.settings_import_hide_password else R.string.settings_import_show_password)
+                eye.isSelected = visible
             }
-            action = NativeMaterialButtonView(context, appearance.buttons.raisedIcon,
-                ui.textDensity, ui.fontResolver, onClick = {
-                    if (isIncoming) state.incomingVisible = !state.incomingVisible
-                    else state.outgoingVisible = !state.outgoingVisible
-                    bindVisibility(field, if (isIncoming) state.incomingVisible else state.outgoingVisible)
-                    bindAction()
-                }).apply { setLeadingView(eye) }
-            bindVisibilityActions += ::bindAction
-            visibilityButtons += action
-            bindAction()
-            field.setTrailingContent(NativeButtonTouchTarget(action))
-            return action
+            eye.bindAction(true) {
+                if (ownsInput()) {
+                    if (isIncoming) state.incomingVisible = !state.incomingVisible else state.outgoingVisible = !state.outgoingVisible
+                    bind()
+                }
+            }
+            field.setTrailingContent(eye)
+            visibilityButtons += eye::cancelInput
+            bind()
         }
-        visibilityAction(incomingField, true)
-        visibilityAction(outgoingField, false)
-        bindVisibility(incomingField, state.incomingVisible)
-        bindVisibility(outgoingField, state.outgoingVisible)
-        val requiredFields = listOfNotNull(
-            incomingField.takeIf { inputIncomingServerPassword },
-            outgoingField.takeIf { inputOutgoingServerPassword },
-        )
-        val joined = fields.createGroup(context, ui.colors, *requiredFields.toTypedArray())
+        visibilityAction(incomingField, incomingEditor, true)
+        visibilityAction(outgoingField, outgoingEditor, false)
+        val joined = MailFormGroup(context).apply {
+            if (inputIncomingServerPassword) addView(incomingField)
+            if (inputOutgoingServerPassword) addView(outgoingField)
+        }
         val sameTitle = MailParagraph(
             context, MailParagraphRole.BODY_LARGE, context.mailParagraphColors().onSurface,
         ).apply {
@@ -160,86 +128,86 @@ class PasswordPromptDialogFragment : DialogFragment() {
         }
         lateinit var same: SettingsToggleRow
         fun bindSamePassword() {
-            same.bindToggle(state.samePassword, true, ui.darkTheme, ui.textDensity.density)
+            same.bindToggle(state.samePassword, true, context.importDark, resources.displayMetrics.density)
             outgoingField.visibility = if (inputOutgoingServerPassword &&
                 !(inputIncomingServerPassword && state.samePassword)) View.VISIBLE else View.GONE
         }
-        same = SettingsToggleRow(context, sameTitle, null, SettingsSwitchMark(context, darkTheme = ui.darkTheme),
-            onChanged = { checked -> state.samePassword = checked; bindSamePassword() }).apply {
+        same = SettingsToggleRow(context, sameTitle, null, SettingsSwitchMark(context, darkTheme = context.importDark),
+            onChanged = { checked -> if (ownsInput()) { state.samePassword = checked; bindSamePassword() } }).apply {
             id = R.id.settings_import_use_same_password_checkbox
             visibility = if (inputIncomingServerPassword && inputOutgoingServerPassword) View.VISIBLE else View.GONE
         }
-        val toggleGroup = appearance.groupSurfaces.settingsGroup.create(context).apply {
-            addRow(same, smallthingz.ui.components.NativeGroupLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            visibility = same.visibility
+        val body = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(same)
+            addView(joined, LinearLayout.LayoutParams(-1, -2).apply { topMargin = (8 * resources.displayMetrics.density).toInt() })
         }
-        val body = PasswordInteropFrame(context).apply {
-            addView(LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(toggleGroup, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-                addView(joined.view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = (appearance.modals.sheet.bodyGapDp * ui.textDensity.density).toInt()
-                })
-            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val accept = MaterialActionButton(context, MaterialActionButton.Role.FILLED) {
+            if (ownsInput() && !delivered) {
+                delivered = true
+                logicalSheetOwner = null
+                deliverPasswordPromptResult()
+                dismiss()
+            }
         }
-        val accept = NativeMaterialButtonView(context, appearance.buttons.filled,
-            ui.textDensity, ui.fontResolver, onClick = {
-                if (logicalSheetOwner === owner && dialog.isShowing && !delivered) {
-                    delivered = true
-                    logicalSheetOwner = null
-                    deliverPasswordPromptResult()
-                    dismiss()
-                }
-            })
-        val cancel = NativeMaterialButtonView(context, appearance.buttons.neutralText,
-            ui.textDensity, ui.fontResolver, onClick = dialog::requestAnimatedDismiss)
-        val actions = PasswordInteropFrame(context).apply {
-            addView(ReverbSheetActionRow(context, listOf(cancel, accept)),
-                FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val cancel = MaterialActionButton(context, MaterialActionButton.Role.NEUTRAL_TEXT) {
+            if (ownsInput()) window.requestDismissal()
         }
-        val bodyInput = NativeAndroidInteropNode(body, body.nativeInteropRequests)
-        val actionInput = NativeAndroidInteropNode(actions, actions.nativeInteropRequests)
-        val content = dialog.contentContext
-        dialog.setContent(body, actions, listOf(
-            content.hit(body, listOf(bodyInput), minimumTouchTarget = Size.Zero),
-            content.hit(actions, listOf(actionInput), minimumTouchTarget = Size.Zero),
-        ), scrollable = true)
+        val actions = LinearLayout(context).apply {
+            gravity = android.view.Gravity.END or android.view.Gravity.CENTER_VERTICAL
+            addView(cancel)
+            addView(accept)
+        }
+        val activity = requireActivity()
+        window = PortableDialogWindow(context, activity.window, accountName, "", "", null,
+            AppCompatR.attr.isLightTheme, takeover = (activity as? ReverbSheetWindowOwner)?.sheetWindowListener,
+            contentSlots = SheetContentSlots(body, actions),
+        ) {
+            if (logicalSheetOwner === owner) {
+                logicalSheetOwner = null
+                dismiss()
+            }
+        }
+        window.useEditorBackPriority()
+        sheet = window
         fun bindContent() {
-            // Repaint the same sheet and editor objects; the Editable and selection remain owned here.
-            ui = requireContext().reverbUiEnvironment()
-            dialog.updateStyle(ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
-            joined.bindPalette(ui.colors)
-            appearance.groupSurfaces.settingsGroup.bind(toggleGroup, ui.colors)
-            sameTitle.animateTextColor(context.mailParagraphColors().onSurface)
+            val dark = context.importDark
+            val palette = NativeReaderPalette.resolve(context, dark)
+            val error = NativeSemanticPalette.resolve(context, dark).error
+            joined.bindPalette(palette, dark)
+            incomingField.bindPalette(palette, error)
+            outgoingField.bindPalette(palette, error)
+            sameTitle.animateTextColor(palette.onSurface)
             bindSamePassword()
-            bindVisibilityActions.forEach { it() }
-            accept.bindTypography(ui.textDensity, ui.fontResolver)
-            cancel.bindTypography(ui.textDensity, ui.fontResolver)
-            accept.bind(getString(BaseR.string.okay_action), true, ui.colors.buttonPalette)
-            cancel.bind(getString(BaseR.string.cancel_action), true, ui.colors.buttonPalette)
+            accept.bind(getString(BaseR.string.okay_action), true, dark)
+            cancel.bind(getString(BaseR.string.cancel_action), true, dark)
         }
         disposeContent = {
-            incomingField.editor.removeTextChangedListener(incomingWatcher)
-            outgoingField.editor.removeTextChangedListener(outgoingWatcher)
+            incomingEditor.removeTextChangedListener(incomingWatcher)
+            outgoingEditor.removeTextChangedListener(outgoingWatcher)
             same.close()
-            visibilityButtons.forEach { it.close() }
+            visibilityButtons.forEach { it() }
             accept.close()
             cancel.close()
-            bodyInput.close()
-            actionInput.close()
+            window.close()
         }
-        rebindContent = rebind@{
-            if (logicalSheetOwner !== owner || sheet !== dialog || !dialog.isShowing) return@rebind
+        rebindContent = { if (logicalSheetOwner === owner && window.dialog.isShowing) {
+            window.rebindEnvironment()
             bindContent()
-        }
+        } }
         bindContent()
-        return dialog
+        return window.dialog
     }
 
     override fun onResume() {
         super.onResume()
+        sheet?.setOwnerResumed(true)
         rebindContent?.invoke()
+    }
+
+    override fun onPause() {
+        sheet?.setOwnerResumed(false)
+        super.onPause()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -265,12 +233,12 @@ class PasswordPromptDialogFragment : DialogFragment() {
 
     private fun captureDraft() {
         val state = draft
-        incoming?.editor?.let {
+        incoming?.let {
             state.incoming = it.text.toString()
             state.incomingStart = it.selectionStart.coerceAtLeast(0)
             state.incomingEnd = it.selectionEnd.coerceAtLeast(0)
         }
-        outgoing?.editor?.let {
+        outgoing?.let {
             state.outgoing = it.text.toString()
             state.outgoingStart = it.selectionStart.coerceAtLeast(0)
             state.outgoingEnd = it.selectionEnd.coerceAtLeast(0)
@@ -340,13 +308,4 @@ internal class PasswordPromptDraft : ViewModel() {
     var samePassword = false
     var incomingVisible = false
     var outgoingVisible = false
-}
-
-private class PasswordInteropFrame(context: Context) : FrameLayout(context), smallthingz.ui.components.NativeActionFooter, NativeAndroidInteropHost {
-    override val isActionFooter: Boolean get() = hasReverbActionFooter()
-    override val nativeInteropRequests = NativeAndroidInteropRequests()
-    override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
-        nativeInteropRequests.request(disallowIntercept)
-        super.requestDisallowInterceptTouchEvent(disallowIntercept)
-    }
 }

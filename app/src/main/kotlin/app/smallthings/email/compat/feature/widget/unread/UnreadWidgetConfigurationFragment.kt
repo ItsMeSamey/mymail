@@ -22,19 +22,20 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.ui.nativeui.NativeNotice
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.account.UnifiedAccountId
 import app.smallthings.email.legacy.ui.choosefolder.ChooseFolderActivity
 import app.smallthings.email.legacy.ui.choosefolder.ChooseFolderResultContract
 import org.koin.android.ext.android.inject
-import smallthingz.ui.components.NativeGroupEdges
-import smallthingz.ui.components.NativeGroupLayout
+import androidx.appcompat.R as AppCompatR
+import org.smallthingz.ui.MailFormGroup
+import org.smallthingz.ui.NativeReaderPalette
+import org.smallthingz.ui.NativeRichTextView
+import org.smallthingz.ui.NativeSurfaceMaterial
+import org.smallthingz.ui.NativeWindowBackdrop
+import org.smallthingz.ui.SettingsActionRow
 import org.smallthingz.ui.SettingsSwitchMark
-import smallthingz.ui.components.NativeSettingsRow
-import smallthingz.ui.components.NativeText
-import smallthingz.ui.components.NativeTextRole
 import org.smallthingz.ui.SettingsToggleRow
 
 @Suppress("TooManyFunctions")
@@ -237,21 +238,21 @@ class UnreadWidgetConfigurationFragment : Fragment() {
 }
 
 /** One retained set of controls; palette updates never replace the draft selection or row callbacks. */
-private class WidgetConfigurationView(
+internal class WidgetConfigurationView(
     context: Context,
     private var onAccountRequest: (() -> Unit)?,
     private var onFolderCountRequest: ((Boolean) -> Unit)?,
     private var onFolderRequest: (() -> Unit)?,
 ) : ScrollView(context), AutoCloseable {
-    private val initial = context.reverbUiEnvironment()
-    private val appearance = initial.appearance
-    private val group = appearance.groupSurfaces.settingsGroup.create(context)
-    private val account = NativeSettingsRow(context, initial.colors.settingsControls)
-    private val folder = NativeSettingsRow(context, initial.colors.settingsControls)
-    private val toggleTitle = NativeText(context, initial.colors.settingsControls)
-    private val toggleDetail = NativeText(context, initial.colors.settingsControls, role = NativeTextRole.MUTED)
+    private val dark get() = NativeSurfaceMaterial.isDark(context, AppCompatR.attr.isLightTheme)
+    private val backdrop = NativeWindowBackdrop(0, dark)
+    private val group = MailFormGroup(context)
+    private val account = SettingsActionRow(context, AppCompatR.attr.isLightTheme)
+    private val folder = SettingsActionRow(context, AppCompatR.attr.isLightTheme)
+    private val toggleTitle = NativeRichTextView(context).apply { setTextAppearance(R.style.TextAppearance_Email_BodyLarge) }
+    private val toggleDetail = NativeRichTextView(context).apply { setTextAppearance(R.style.TextAppearance_Email_BodyMedium) }
     private val toggle = SettingsToggleRow(
-        context, toggleTitle, toggleDetail, SettingsSwitchMark(context, darkTheme = initial.darkTheme),
+        context, toggleTitle, toggleDetail, SettingsSwitchMark(context, darkTheme = dark),
         onChanged = { value -> if (!closed && canChooseFolder) onFolderCountRequest?.invoke(value) },
     )
     private var closed = false
@@ -263,11 +264,12 @@ private class WidgetConfigurationView(
     init {
         clipToPadding = false
         isSaveEnabled = false
-        listOf(account, toggle, folder).forEachIndexed { index, row ->
+        background = backdrop
+        account.setEdges(true, false)
+        folder.setEdges(false, true)
+        listOf(account, toggle, folder).forEach { row ->
             row.filterTouchesWhenObscured = true
-            group.addRow(row, NativeGroupLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                dividerTop = index > 0
-            })
+            group.addView(row, android.widget.LinearLayout.LayoutParams(-1, -2))
         }
         addView(group, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
@@ -288,26 +290,21 @@ private class WidgetConfigurationView(
 
     private fun bindAppearance() {
         if (closed) return
-        val ui = context.reverbUiEnvironment()
-        val layout = appearance.settingsSelectors.retentionSection
-        val side = (layout.sideInsetDp * ui.textDensity.density).toInt()
-        val space = (layout.stackedGapDp * ui.textDensity.density).toInt()
-        setPaddingRelative(side, space, side, space)
-        background = ui.appearance.backdrops.pageBackground(ui.colors)
-        appearance.groupSurfaces.settingsGroup.bind(group, ui.colors)
-        group.setJoinedEdges(NativeGroupEdges(first = true, last = true))
-        group.setJoinedSeparatorColor(ui.colors.border)
-        account.applyPalette(ui.colors.settingsControls)
-        account.bind(context.getString(R.string.unread_widget_account_title), detail = accountSummary) {
+        val palette = NativeReaderPalette.resolve(context, dark)
+        val side = account.sectionSideInset
+        val gap = account.sectionGap
+        setPaddingRelative(side, gap, side, gap)
+        backdrop.bind(palette.background, dark)
+        group.bindPalette(palette, dark)
+        account.bind(context.getString(R.string.unread_widget_account_title), accountSummary, null) {
             if (!closed) onAccountRequest?.invoke()
         }
         toggleTitle.text = context.getString(R.string.unread_widget_folder_enabled_title)
         toggleDetail.text = context.getString(R.string.unread_widget_folder_enabled_summary)
-        toggleTitle.setTextColor(ui.colors.ink)
-        toggleDetail.setTextColor(ui.colors.muted)
-        toggle.bindToggle(folderCountEnabled, canChooseFolder, ui.darkTheme, ui.textDensity.density)
-        folder.applyPalette(ui.colors.settingsControls)
-        folder.bind(context.getString(R.string.unread_widget_folder_title), detail = folderSummary) {
+        toggleTitle.setTextColor(palette.onSurface)
+        toggleDetail.setTextColor(palette.onSurfaceVariant)
+        toggle.bindToggle(folderCountEnabled, canChooseFolder, dark, resources.displayMetrics.density)
+        folder.bind(context.getString(R.string.unread_widget_folder_title), folderSummary, null) {
             if (!closed && canChooseFolder && folderCountEnabled) onFolderRequest?.invoke()
         }
         folder.isEnabled = canChooseFolder && folderCountEnabled

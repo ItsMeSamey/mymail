@@ -1,20 +1,16 @@
 package app.smallthings.email.compat.feature.settings.import.ui
 
-import app.smallthings.email.core.ui.theme.api.ImmediateToolbarBackdrop
 import android.view.View
+import org.smallthingz.ui.NativeReaderPalette
+import org.smallthingz.ui.NativeWindowBackdrop
 import android.view.ViewGroup
 import android.widget.LinearLayout
-import android.widget.Space
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentContainerView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.lifecycle.LifecycleEventObserver
 import app.smallthings.email.android.R
-import app.smallthings.email.core.ui.theme.api.NativeToolbarBackAction
-import app.smallthings.email.core.ui.theme.api.ReverbStartTopBarLayout
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import smallthingz.ui.text.view.ParagraphView
 
 /** Native host for the compatible import workflow, including password and OAuth activation. */
 fun SettingsImportScreen(
@@ -28,19 +24,8 @@ private class ImportScreenView(
     onImportSuccess: () -> Unit,
     private val onBack: () -> Unit,
 ) : LinearLayout(activity), AutoCloseable {
-    private var ui = activity.reverbUiEnvironment()
-    private val appearance = ui.appearance
-    private val title = ParagraphView(activity, appearance.typography[appearance.toolbars.centeredTitleRole],
-        ui.textDensity, ui.fontResolver, appearance.toolbars.contentColor(ui.colors)).apply {
-        setText(activity.getString(R.string.settings_import_title))
-        isAccessibilityHeading = true
-    }
-    private val back = NativeToolbarBackAction(activity,
-        activity.getString(androidx.appcompat.R.string.abc_action_bar_up_description))
-    private val toolbar = ReverbStartTopBarLayout(activity, ui.textDensity.density,
-        back, title, Space(activity), appearance.toolbars)
-    private val toolbarBackdrop = ImmediateToolbarBackdrop(toolbar)
-    private val backdrop = appearance.backdrops.attachPage(this, ui.colors)
+    private val toolbar = ImportToolbar(activity, activity.getString(R.string.settings_import_title), onBack)
+    private val backdrop = NativeWindowBackdrop(0, activity.importDark)
     private var closed = false
     private var observedLifecycle: Lifecycle? = null
     private val lifecycleObserver = LifecycleEventObserver { _, event ->
@@ -53,7 +38,8 @@ private class ImportScreenView(
 
     init {
         orientation = VERTICAL
-        toolbarBackdrop.bind(ui)
+        background = backdrop
+        bindAppearance()
         addView(toolbar, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val host = FragmentContainerView(activity).apply { id = R.id.settings_import_content_host }
         addView(host, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -78,13 +64,10 @@ private class ImportScreenView(
 
     private fun bindAppearance() {
         if (closed) return
-        ui = activity.reverbUiEnvironment()
-        ui.appearance.backdrops.bindPage(backdrop, ui.colors)
-        toolbar.bindStartStyle(ui.textDensity.density, appearance.toolbars)
-        toolbarBackdrop.bind(ui)
-        title.setTypography(appearance.typography[appearance.toolbars.centeredTitleRole], ui.textDensity, ui.fontResolver)
-        title.setTextColor(appearance.toolbars.contentColor(ui.colors))
-        back.bind(onBack = onBack)
+        val dark = activity.importDark
+        val palette = NativeReaderPalette.resolve(activity, dark)
+        backdrop.bind(palette.background, dark)
+        toolbar.bind(palette, dark)
     }
 
     override fun close() {
@@ -92,7 +75,7 @@ private class ImportScreenView(
         closed = true
         observedLifecycle?.removeObserver(lifecycleObserver)
         observedLifecycle = null
-        back.cancelInput()
+        toolbar.cancelInput()
     }
 }
 

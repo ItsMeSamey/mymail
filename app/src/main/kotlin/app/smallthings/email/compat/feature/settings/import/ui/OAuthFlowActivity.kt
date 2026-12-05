@@ -3,17 +3,17 @@ package app.smallthings.email.compat.feature.settings.import.ui
 import app.smallthings.email.core.ui.nativeui.MailParagraph
 import app.smallthings.email.core.ui.nativeui.MailParagraphRole
 import app.smallthings.email.core.ui.nativeui.mailParagraphColors
-import app.smallthings.email.core.ui.theme.api.ImmediateToolbarBackdrop
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import org.smallthingz.ui.NativeReaderPalette
+import org.smallthingz.ui.NativeWindowBackdrop
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.Space
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
@@ -23,9 +23,6 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import app.smallthings.email.android.R
 import app.smallthings.email.core.android.account.LegacyAccountManager
-import app.smallthings.email.core.ui.theme.api.NativeToolbarBackAction
-import app.smallthings.email.core.ui.theme.api.ReverbStartTopBarLayout
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.legacy.ui.base.BaseActivity
 import kotlinx.coroutines.flow.Flow
@@ -36,8 +33,6 @@ import org.koin.androidx.viewmodel.ext.android.viewModel
 import app.smallthings.email.core.ui.theme.api.mailCircularProgress
 import app.smallthings.email.core.ui.theme.api.nativeProgressInk
 import org.smallthingz.ui.MaterialActionButton
-import smallthingz.ui.text.NativeTypographyRole
-import smallthingz.ui.text.view.ParagraphView
 
 @Deprecated("Remove once import used the new oauth flow")
 class OAuthFlowActivity : BaseActivity() {
@@ -157,16 +152,10 @@ private class NativeOAuthContent(
     onSignIn: () -> Unit,
     private val onBack: () -> Unit,
 ) : LinearLayout(context), AutoCloseable {
-    private var ui = context.reverbUiEnvironment()
     private var paragraphColors = context.mailParagraphColors()
-    private val appearance = ui.appearance
-    private val backdrop = appearance.backdrops.attachPage(this, ui.colors)
+    private val backdrop = NativeWindowBackdrop(0, context.importDark)
     private val signInLabel = if (usingGoogle) R.string.settings_import_oauth_sign_in_with_google
         else R.string.settings_import_oauth_sign_in
-    private val title = paragraph(appearance.toolbars.centeredTitleRole).apply {
-        setText(context.getString(R.string.settings_import_oauth_sign_in))
-        isAccessibilityHeading = true
-    }
     private val description = MailParagraph(
         context, MailParagraphRole.BODY_LARGE, paragraphColors.onSurface,
     ).apply {
@@ -177,24 +166,20 @@ private class NativeOAuthContent(
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         visibility = GONE
     }
-    private val back = NativeToolbarBackAction(context,
-        context.getString(androidx.appcompat.R.string.abc_action_bar_up_description))
     private val signIn = MaterialActionButton(context, MaterialActionButton.Role.FILLED, onSignIn).apply {
         id = if (usingGoogle) R.id.settings_import_google_sign_in_button else R.id.settings_import_oauth_sign_in_button
-        bind(context.getString(signInLabel), true, ui.darkTheme)
+        bind(context.getString(signInLabel), true, context.importDark)
     }
     private val progress = context.mailCircularProgress().apply {
         id = R.id.settings_import_sign_in_progress
         visibility = GONE
     }
-    private val toolbar = ReverbStartTopBarLayout(context, ui.textDensity.density,
-        back, title, Space(context), appearance.toolbars)
-    private val toolbarBackdrop = ImmediateToolbarBackdrop(toolbar)
+    private val toolbar = ImportToolbar(context, context.getString(R.string.settings_import_oauth_sign_in), onBack)
     private var closed = false
 
     init {
         orientation = VERTICAL
-        toolbarBackdrop.bind(ui)
+        background = backdrop
         addView(toolbar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addView(ScrollView(context).apply {
             isFillViewport = true
@@ -229,18 +214,15 @@ private class NativeOAuthContent(
 
     fun rebindAppearance() {
         if (closed) return
-        ui = context.reverbUiEnvironment()
         paragraphColors = context.mailParagraphColors()
-        ui.appearance.backdrops.bindPage(backdrop, ui.colors)
-        toolbar.bindStartStyle(ui.textDensity.density, appearance.toolbars)
-        toolbarBackdrop.bind(ui)
-        title.setTypography(appearance.typography[appearance.toolbars.centeredTitleRole], ui.textDensity, ui.fontResolver)
-        title.setTextColor(appearance.toolbars.contentColor(ui.colors))
+        val dark = context.importDark
+        val palette = NativeReaderPalette.resolve(context, dark)
+        backdrop.bind(palette.background, dark)
+        toolbar.bind(palette, dark)
         description.animateTextColor(paragraphColors.onSurface)
         error.animateTextColor(paragraphColors.error)
         progress.setColor(context.nativeProgressInk())
-        back.bind(onBack = onBack)
-        signIn.bind(context.getString(signInLabel), true, ui.darkTheme)
+        signIn.bind(context.getString(signInLabel), true, context.importDark)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -251,15 +233,12 @@ private class NativeOAuthContent(
     override fun close() {
         if (closed) return
         closed = true
-        back.cancelInput()
+        toolbar.cancelInput()
         signIn.close()
         progress.setPresentationActive(false)
     }
 
-    private fun paragraph(role: NativeTypographyRole) = ParagraphView(context,
-        appearance.typography[role], ui.textDensity, ui.fontResolver, ui.colors.onSurface)
-
-    private fun dp(value: Int) = (value * ui.textDensity.density + 0.5f).toInt()
+    private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
 }
 
 private fun <T> Flow<T>.observe(lifecycleOwner: LifecycleOwner, collector: FlowCollector<T>) {
