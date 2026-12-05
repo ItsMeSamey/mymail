@@ -32,3 +32,11 @@ Drafts composed here are unsent and stored separately from the viewed mailbox.
 ## Linux application menu
 
 Install the `email` executable on the graphical session's `PATH`. From this directory run `python3 install-linux-menu.py` as your normal user. It installs the **Email** launcher and its hicolor icons under `$XDG_DATA_HOME` (default `~/.local/share`). The launcher opens the default profile.
+
+Alternatively, install a built Linux executable and its launcher together, or rerun the same command to update them:
+
+```sh
+python3 install-linux-menu.py --binary /path/to/built/email --prefix "$HOME/.local"
+```
+
+This writes `bin/email` and the launcher/icons under `share/` within that prefix. For a custom prefix, include its `share` directory in the graphical session’s `XDG_DATA_DIRS` for menu discovery. The launcher points to the installed executable without needing its directory on `PATH`; rerun the installer after moving the prefix. Installation does not open a profile or enable a service.
