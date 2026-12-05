@@ -34,8 +34,8 @@ import android.view.View
 import android.view.ViewGroup
 import kotlin.math.roundToInt
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import smallthingz.ui.components.NativeTopBarAction
-import smallthingz.ui.components.NativeCenteredTopBarLayout
+import org.smallthingz.ui.ToolbarIconAction
+import app.smallthings.email.legacy.ui.compose.ComposerTopBarLayout
 import org.robolectric.RuntimeEnvironment
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.EditorInfo
@@ -345,18 +345,18 @@ class MessageComposeIncompleteDraftTest : LegacyUiRobolectricTest() {
                 toolbar.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
                 toolbar.layout(0, 0, width, toolbar.measuredHeight)
-                val header = toolbar.getChildAt(0) as NativeCenteredTopBarLayout
+                val header = toolbar.getChildAt(0) as ComposerTopBarLayout
                 val gap = (ui.appearance.toolbars.centeredPaddingDp * ui.textDensity.density).roundToInt()
                 val inset = (ui.appearance.toolbars.centeredTitleStartDp * ui.textDensity.density).roundToInt()
                 assertEquals(maxOf(inset, header.navigationView.right + gap), header.titleView.left)
                 assertTrue(header.titleView.right <= header.actionView.left - gap)
                 for (id in listOf(R.id.add_attachment, R.id.send)) {
                     val item = toolbar.menu.findItem(id)
-                    val action = toolbar.findViewById<NativeTopBarAction>(id)
+                    val action = toolbar.findViewById<ToolbarIconAction>(id)
                     assertNotNull(item.icon)
-                    assertNotNull(ReflectionHelpers.getField<android.graphics.drawable.Drawable?>(action, "glyph"))
-                    assertTrue(action.descendants.any { child -> child.contentDescription == item.title })
-                    assertTrue(action.isShown && action.accessibilityAction.isEnabled)
+                    assertNotNull(action.drawable)
+                    assertEquals(item.title, action.contentDescription)
+                    assertTrue(action.isShown && action.isEnabled)
                 }
                 assertTrue(body(activity).hasFocus())
                 assertEquals(fullText, body(activity).text.toString())

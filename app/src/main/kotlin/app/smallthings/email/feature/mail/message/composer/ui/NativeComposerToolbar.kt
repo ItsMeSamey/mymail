@@ -1,11 +1,19 @@
 package app.smallthings.email.legacy.ui.compose
 
 import android.annotation.SuppressLint
+import android.text.Layout
+import android.text.TextUtils
+import android.util.TypedValue
+import app.smallthings.email.legacy.ui.base.toolbar.MailToolbarBackdrop
+import org.smallthingz.ui.NativeRichTextView
+import org.smallthingz.ui.NativeSurfaceMaterial
+import org.smallthingz.ui.ToolbarIconAction
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.drawable.Drawable
 import android.util.AttributeSet
 import android.view.Menu
+import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
@@ -17,21 +25,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
-import app.smallthings.email.core.ui.theme.api.ReverbStartTopBarLayout
-import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailMenu
-import smallthingz.ui.components.NativeTopBarAction
-import smallthingz.ui.components.NativeToolbarActionTone
-import smallthingz.ui.components.NativeToolbarBackground
-import smallthingz.ui.controls.textSurfaceForeground
-import smallthingz.ui.controls.textSurfaceRange
-import smallthingz.ui.graphics.NoiseDrawable
-import smallthingz.ui.text.NativeTypographyRole
-import smallthingz.ui.text.style.TextOverflow
-import smallthingz.ui.text.view.ParagraphView
-import java.util.function.LongSupplier
 import kotlin.math.roundToInt
 
 /**
@@ -42,19 +37,19 @@ class NativeComposerToolbar @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
 ) : Toolbar(context, attrs), AutoCloseable {
-    private var nativeContent: ReverbStartTopBarLayout? = null
+    private var nativeContent: ComposerTopBarLayout? = null
     private var navigationListener: OnClickListener? = null
     private var currentMenu: Menu? = null
+    private val boundItems = mutableMapOf<Int, MenuItem?>()
     private var popup: NativeMailMenu? = null
     private var lifecycle: Lifecycle? = null
     private var closed = false
-    private var ui = context.reverbUiEnvironment()
     private val observer = LifecycleEventObserver { _, event ->
         if (event == Lifecycle.Event.ON_STOP) cancelPendingNativeInput()
         if (event == Lifecycle.Event.ON_DESTROY) close()
     }
-    private val titleLabel = label(ui.appearance.toolbars.centeredTitleRole)
-    private val subtitleLabel = label(NativeTypographyRole.BODY_SMALL)
+    private val titleLabel = label(R.style.TextAppearance_Email_TitleLarge)
+    private val subtitleLabel = label(R.style.TextAppearance_Email_BodySmall)
     private val heading = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         addView(titleLabel)
@@ -70,20 +65,18 @@ class NativeComposerToolbar @JvmOverloads constructor(
         addView(send)
         addView(overflow)
     }
-    private val backdrop = NativeToolbarBackground(
-        this, ui.appearance.toolbars, ui.appearance.toolbars.backgroundColor(ui.colors),
-    ) {
-        titleLabel.invalidate()
-        subtitleLabel.invalidate()
+    private val backdrop = MailToolbarBackdrop(this) { ink, muted ->
+        titleLabel.setTextColor(ink)
+        subtitleLabel.setTextColor(muted)
+        listOf(back, attach, send, overflow).forEach { it.bindInk(ink) }
     }
 
     init {
         setContentInsetsAbsolute(0, 0)
         setContentInsetsRelative(0, 0)
         setTitleMargin(0, 0, 0, 0)
-        val content = NarrowComposerTopBarLayout(
+        val content = ComposerTopBarLayout(
             context, back, heading, actions,
-            environment = { ui },
             hasHeading = { !title.isNullOrEmpty() || !subtitle.isNullOrEmpty() },
         )
         nativeContent = content
@@ -91,8 +84,6 @@ class NativeComposerToolbar @JvmOverloads constructor(
         // ActionMenuView's duplicate item ID retained for AppCompat's model bridge.
         super.addView(content, 0, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         hideFrameworkRenderers()
-        titleLabel.paintedTextSurface = LongSupplier { (background as? NoiseDrawable)?.paintedTextSurface ?: 0L }
-        subtitleLabel.paintedTextSurface = titleLabel.paintedTextSurface
         rebindEnvironment()
     }
 
@@ -100,6 +91,8 @@ class NativeComposerToolbar @JvmOverloads constructor(
     fun bindMenu(menu: Menu) {
         if (closed) return
         if (currentMenu !== menu) {
+            cancelActionInput()
+            boundItems.clear()
             popup?.close()
             popup = null
         }
@@ -110,18 +103,28 @@ class NativeComposerToolbar @JvmOverloads constructor(
         requestLayout()
     }
 
-    private fun label(role: NativeTypographyRole) = ParagraphView(
-        context, ui.appearance.typography[role], ui.textDensity, ui.fontResolver, ui.colors.ink,
-    ).apply { setTextLayout(softWrap = true, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+    private fun label(appearance: Int) = NativeRichTextView(context).apply {
+        setTextAppearance(appearance)
+        includeFontPadding = false
+        textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+        maxLines = 2
+        ellipsize = TextUtils.TruncateAt.END
+    }
 
-    private fun action() = NativeTopBarAction(
-        context, ui.textDensity.density, { this@NativeComposerToolbar }, "",
-        selectionWrapper = true, sharedSurface = true, rolePresent = true, initialTint = ui.colors.ink,
-        foreground = { _, tint ->
-            textSurfaceForeground(textSurfaceRange(ui.appearance.toolbars.backgroundColor(ui.colors)), tint)
-        },
-        actionStyle = ui.appearance.toolbars.action,
-    )
+    private fun bindMetrics(label: NativeRichTextView, appearance: Int) {
+        val values = context.obtainStyledAttributes(appearance, intArrayOf(android.R.attr.textSize, android.R.attr.lineHeight))
+        try {
+            val size = TypedValue.complexToFloat(requireNotNull(values.peekValue(0)).data)
+            val height = TypedValue.complexToFloat(requireNotNull(values.peekValue(1)).data)
+            val metrics = NativeSurfaceMaterial.textMetrics(context, size, height)
+            label.setTextSize(TypedValue.COMPLEX_UNIT_PX, metrics.sizePx)
+            label.setLineHeight(metrics.lineHeightPx)
+        } finally {
+            values.recycle()
+        }
+    }
+
+    private fun action() = ToolbarIconAction(context, null, "", androidx.appcompat.R.attr.isLightTheme)
 
     private fun admitted(): Boolean = !closed && isAttachedToWindow && isShown &&
         windowVisibility == View.VISIBLE && hasWindowFocus() &&
@@ -129,36 +132,25 @@ class NativeComposerToolbar @JvmOverloads constructor(
 
     private fun bindActions() {
         if (nativeContent == null || closed) return
-        val style = ui.appearance.toolbars
-        val tint = style.actionTint(ui.colors, NativeToolbarActionTone.NEUTRAL)
-        listOf(back, attach, send, overflow).forEach { it.bindStyle(style.action) }
         back.visibility = if (navigationIcon == null) View.GONE else View.VISIBLE
-        navigationIcon?.let { drawable ->
-            val glyph = drawable.constantState?.newDrawable()?.mutate() ?: drawable.mutate()
-            glyph.setTint(tint)
-            back.setGlyph(glyph, tint)
-        }
+        back.bindGlyph(navigationIcon)
         val backDescription = navigationContentDescription?.toString().orEmpty()
-        back.setDescription(backDescription)
-        TooltipCompat.setTooltipText(back.accessibilityAction, backDescription)
-        back.bindAction(ui.textDensity.density, navigationIcon != null && navigationListener != null,
-            tint, tint) { if (admitted() && navigationIcon != null) navigationListener?.onClick(back) }
+        back.contentDescription = backDescription
+        TooltipCompat.setTooltipText(back, backDescription)
+        back.bindAction(navigationIcon != null && navigationListener != null) { if (admitted() && navigationIcon != null) navigationListener?.onClick(back) }
 
-        fun bindItem(id: Int, action: NativeTopBarAction) {
+        fun bindItem(id: Int, action: ToolbarIconAction) {
             val item = currentMenu?.findItem(id)
+            if (boundItems.put(id, item) !== item) action.cancelInput()
             val visible = item?.isVisible == true
             action.visibility = if (visible) View.VISIBLE else View.GONE
             val description = item?.let { MenuItemCompat.getContentDescription(it)?.toString() }
                 ?: item?.title?.toString().orEmpty()
-            action.setDescription(description)
-            TooltipCompat.setTooltipText(action.accessibilityAction, description)
-            item?.icon?.let { drawable ->
-                val glyph = drawable.constantState?.newDrawable()?.mutate() ?: drawable.mutate()
-                glyph.setTint(tint)
-                action.setGlyph(glyph, tint)
-            }
-            action.accessibilityAction.isSelected = item?.isChecked == true
-            action.bindAction(ui.textDensity.density, visible && item?.isEnabled == true, tint, tint) {
+            action.contentDescription = description
+            TooltipCompat.setTooltipText(action, description)
+            action.bindGlyph(item?.icon)
+            action.isSelected = item?.isChecked == true
+            action.bindAction(visible && item?.isEnabled == true) {
                 val authoritative = currentMenu?.findItem(id)
                 if (admitted() && authoritative === item && authoritative?.isVisible == true && authoritative.isEnabled) {
                     currentMenu?.performIdentifierAction(id, 0)
@@ -175,13 +167,10 @@ class NativeComposerToolbar @JvmOverloads constructor(
         } == true
         overflow.visibility = if (overflowVisible) View.VISIBLE else View.GONE
         val description = context.getString(androidx.appcompat.R.string.abc_action_menu_overflow_description)
-        overflow.setDescription(description)
-        TooltipCompat.setTooltipText(overflow.accessibilityAction, description)
-        ContextCompat.getDrawable(context, Icons.Outlined.MoreVert)?.mutate()?.let { glyph ->
-            glyph.setTint(tint)
-            overflow.setGlyph(glyph, tint)
-        }
-        overflow.bindAction(ui.textDensity.density, overflowVisible, tint, tint) { showOverflowMenu() }
+        overflow.contentDescription = description
+        TooltipCompat.setTooltipText(overflow, description)
+        overflow.bindGlyph(ContextCompat.getDrawable(context, Icons.Outlined.MoreVert))
+        overflow.bindAction(overflowVisible) { showOverflowMenu() }
     }
 
     private fun bindHeading() {
@@ -193,13 +182,9 @@ class NativeComposerToolbar @JvmOverloads constructor(
 
     fun rebindEnvironment() {
         if (closed) return
-        ui = context.reverbUiEnvironment()
-        nativeContent?.bindStartStyle(ui.textDensity.density, ui.appearance.toolbars)
-        backdrop.bind(ui.appearance.toolbars, ui.appearance.toolbars.backgroundColor(ui.colors))
-        titleLabel.setTypography(ui.appearance.typography[ui.appearance.toolbars.centeredTitleRole], ui.textDensity, ui.fontResolver)
-        subtitleLabel.setTypography(ui.appearance.typography[NativeTypographyRole.BODY_SMALL], ui.textDensity, ui.fontResolver)
-        titleLabel.animateTextColor(ui.colors.ink)
-        subtitleLabel.animateTextColor(ui.colors.muted)
+        backdrop.bind()
+        bindMetrics(titleLabel, R.style.TextAppearance_Email_TitleLarge)
+        bindMetrics(subtitleLabel, R.style.TextAppearance_Email_BodySmall)
         bindHeading()
         bindActions()
         popup?.rebind()
@@ -213,6 +198,7 @@ class NativeComposerToolbar @JvmOverloads constructor(
         bindActions()
     }
     override fun setNavigationOnClickListener(listener: OnClickListener?) {
+        if (nativeContent != null && navigationListener !== listener) back.cancelInput()
         navigationListener = listener
         super.setNavigationOnClickListener(listener)
         bindActions()
@@ -321,6 +307,7 @@ class NativeComposerToolbar @JvmOverloads constructor(
         cancelPendingNativeInput()
         lifecycle?.removeObserver(observer)
         lifecycle = null
+        backdrop.settle()
         super.onDetachedFromWindow()
     }
     override fun close() {
@@ -330,65 +317,65 @@ class NativeComposerToolbar @JvmOverloads constructor(
         lifecycle?.removeObserver(observer)
         lifecycle = null
         navigationListener = null
+        boundItems.clear()
         currentMenu = null
         listOf(back, attach, send, overflow).forEach {
-            it.bindAction(ui.textDensity.density, false, ui.colors.ink, ui.colors.ink) {}
+            it.bindAction(false) {}
         }
     }
 }
 
 /** Keep the native toolbar slots and give the title its own line when the actions fill the window. */
-private class NarrowComposerTopBarLayout(
+internal class ComposerTopBarLayout(
     context: Context,
-    navigation: View,
-    private val heading: LinearLayout,
-    actions: View,
-    private val environment: () -> ReverbUiEnvironment,
+    val navigationView: View,
+    val titleView: LinearLayout,
+    val actionView: View,
     private val hasHeading: () -> Boolean,
-) : ReverbStartTopBarLayout(
-    context, environment().textDensity.density, navigation, heading, actions, environment().appearance.toolbars,
-) {
-    private var wrapsHeading = false
-    private var actionRowHeight = 0
-    private var actionInset = 0
-    private var headingInset = 0
+) : ViewGroup(context) {
+    private var stacked = false
+    private var rowHeight = 0
+    private var edge = 0
+    private var titleInset = 0
+
+    init {
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        addView(navigationView)
+        addView(titleView)
+        addView(actionView)
+    }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-        val ui = environment()
-        val style = ui.appearance.toolbars
-        fun dp(value: Float) = (value * ui.textDensity.density).roundToInt()
-
-        actionInset = dp(style.centeredPaddingDp)
-        headingInset = dp(style.centeredTitleStartDp)
-        val inlineWidth = (measuredWidth - navigationView.measuredWidth - actionView.measuredWidth - 4 * actionInset)
-            .coerceAtLeast(0)
-        val fullHeadingWidth = (measuredWidth - 2 * headingInset).coerceAtLeast(0)
-        wrapsHeading = hasHeading() && (0 until heading.childCount).any { index ->
-            val label = heading.getChildAt(index) as ParagraphView
-            label.visibility != GONE &&
-                label.maxIntrinsicTextWidth().coerceAtMost(fullHeadingWidth) > inlineWidth
+        val width = MeasureSpec.getSize(widthMeasureSpec)
+        fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
+        fun atMost(width: Int) = MeasureSpec.makeMeasureSpec(width.coerceAtLeast(0), MeasureSpec.AT_MOST)
+        edge = dp(4)
+        titleInset = dp(12)
+        val childHeight = getChildMeasureSpec(heightMeasureSpec, 0, LayoutParams.WRAP_CONTENT)
+        navigationView.measure(atMost(width - edge), childHeight)
+        actionView.measure(atMost(width - edge), childHeight)
+        val navWidth = if (navigationView.visibility == GONE) 0 else navigationView.measuredWidth
+        val inline = (width - navWidth - actionView.measuredWidth - 4 * edge).coerceAtLeast(0)
+        val full = (width - 2 * titleInset).coerceAtLeast(0)
+        stacked = hasHeading() && (0 until titleView.childCount).any { index ->
+            val label = titleView.getChildAt(index) as NativeRichTextView
+            label.visibility != GONE && Layout.getDesiredWidth(label.text, label.paint).coerceAtMost(full.toFloat()) > inline
         }
-        if (!wrapsHeading) return
-
-        actionRowHeight = maxOf(dp(style.centeredHeightDp), navigationView.measuredHeight, actionView.measuredHeight)
-        titleView.measure(
-            MeasureSpec.makeMeasureSpec(fullHeadingWidth, MeasureSpec.AT_MOST),
-            getChildMeasureSpec(heightMeasureSpec, actionRowHeight + actionInset, LayoutParams.WRAP_CONTENT),
-        )
-        setMeasuredDimension(measuredWidth,
-            resolveSize(actionRowHeight + titleView.measuredHeight + actionInset, heightMeasureSpec))
+        rowHeight = maxOf(dp(64), actionView.measuredHeight, navigationView.measuredHeight)
+        val titleHeight = if (stacked) getChildMeasureSpec(heightMeasureSpec, rowHeight + edge, LayoutParams.WRAP_CONTENT) else childHeight
+        titleView.measure(atMost(if (stacked) full else inline), titleHeight)
+        val height = if (stacked) rowHeight + titleView.measuredHeight + edge else maxOf(rowHeight, titleView.measuredHeight)
+        setMeasuredDimension(width, resolveSize(height, heightMeasureSpec))
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-        if (!wrapsHeading) {
-            super.onLayout(changed, left, top, right, bottom)
-            return
-        }
         val rtl = layoutDirection == LAYOUT_DIRECTION_RTL
-        place(navigationView, actionInset, (actionRowHeight - navigationView.measuredHeight) / 2, rtl)
-        place(actionView, actionInset, (actionRowHeight - actionView.measuredHeight) / 2, !rtl)
-        place(titleView, headingInset, actionRowHeight, rtl)
+        val lane = if (stacked) rowHeight else height
+        place(navigationView, edge, (lane - navigationView.measuredHeight) / 2, rtl)
+        place(actionView, edge, (lane - actionView.measuredHeight) / 2, !rtl)
+        val start = if (navigationView.visibility == GONE) titleInset else maxOf(titleInset, navigationView.measuredWidth + 2 * edge)
+        val room = (width - actionView.measuredWidth - 2 * edge - titleView.measuredWidth).coerceAtLeast(0)
+        place(titleView, if (stacked) titleInset else start.coerceAtMost(room), if (stacked) rowHeight else (lane - titleView.measuredHeight) / 2, rtl)
     }
 
     private fun place(view: View, inset: Int, top: Int, alignRight: Boolean) {

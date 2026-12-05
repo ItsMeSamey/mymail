@@ -44,8 +44,7 @@ import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowViewRootImpl
 import org.robolectric.util.ReflectionHelpers
 import org.smallthingz.ui.NativeRichTextView
-import smallthingz.ui.components.NativeCenteredTopBarLayout
-import smallthingz.ui.text.view.ParagraphView
+import app.smallthings.email.legacy.ui.compose.ComposerTopBarLayout
 import kotlin.math.roundToInt
 
 @RunWith(RobolectricTestRunner::class)
@@ -286,9 +285,9 @@ class NativeMenuApiContractTest {
         menu.add(Menu.NONE, R.id.send, Menu.NONE, "Send")
         menu.add(Menu.NONE, 903, Menu.NONE, "More")
         toolbar.bindMenu(menu)
-        val content = toolbar.getChildAt(0) as NativeCenteredTopBarLayout
+        val content = toolbar.getChildAt(0) as ComposerTopBarLayout
         val heading = content.titleView
-        val title = (heading as LinearLayout).getChildAt(0) as ParagraphView
+        val title = (heading as LinearLayout).getChildAt(0) as android.widget.TextView
         val actions = content.actionView
         val attachment = toolbar.findViewById<View>(R.id.add_attachment)
         val send = toolbar.findViewById<View>(R.id.send)
@@ -300,11 +299,12 @@ class NativeMenuApiContractTest {
 
         layout(toolbar, dp(224))
         assertTrue(
-            "The native title (preferred width=${title.maxIntrinsicTextWidth()}) needs a row below " +
+            "The native title (preferred width=${android.text.Layout.getDesiredWidth(title.text, title.paint)}) needs a row below " +
                 "the actions (width=${actions.width}, bottom=${actions.bottom}) at ${toolbar.width}px",
             heading.top >= actions.bottom,
         )
-        assertTrue(!checkNotNull(title.currentParagraph).didExceedMaxLines)
+        val layout = requireNotNull(title.layout)
+        assertTrue((0 until layout.lineCount).all { layout.getEllipsisCount(it) == 0 })
         assertTrue(toolbar.height > regularHeight && heading.bottom <= toolbar.height)
         assertTrue(heading.width >= dp(72))
         assertTrue(content.navigationView.right <= actions.left)
@@ -331,7 +331,7 @@ class NativeMenuApiContractTest {
         toolbar.menu.add(Menu.NONE, R.id.send, Menu.NONE, "Send")
         toolbar.menu.add(Menu.NONE, 903, Menu.NONE, "More")
         toolbar.bindMenu(toolbar.menu)
-        val content = toolbar.getChildAt(0) as NativeCenteredTopBarLayout
+        val content = toolbar.getChildAt(0) as ComposerTopBarLayout
         val ui = activity.reverbUiEnvironment()
         val gap = (ui.appearance.toolbars.centeredPaddingDp * ui.textDensity.density).roundToInt()
         val inset = (ui.appearance.toolbars.centeredTitleStartDp * ui.textDensity.density).roundToInt()
