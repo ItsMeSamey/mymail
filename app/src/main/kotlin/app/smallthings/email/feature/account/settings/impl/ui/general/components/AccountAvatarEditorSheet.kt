@@ -5,6 +5,8 @@ import app.smallthings.email.core.ui.nativeui.MailParagraphRole
 import app.smallthings.email.core.ui.nativeui.mailParagraphColors
 import app.smallthings.email.core.ui.theme.api.hasReverbActionFooter
 
+import app.smallthings.email.feature.account.settings.impl.ui.AccountProfileField
+import app.smallthings.email.feature.account.settings.impl.ui.AccountProfileFields
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
@@ -204,11 +206,8 @@ internal class AccountAvatarEditorSheet(
     }
 
     private fun createMonogramEditor(draft: AvatarEditorDraft.Monogram) {
-        val recipe = ui.appearance.joinedFields
-        val field = recipe.createField(
-            context, ui.colors, context.getString(R.string.account_settings_general_avatar_monogram_title),
-        )
-        val group = recipe.createGroup(context, ui.colors, field)
+        val field = AccountProfileField(context, context.getString(R.string.account_settings_general_avatar_monogram_title))
+        val group = AccountProfileFields(context, field)
         val editor = field.editor.apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
             imeOptions = EditorInfo.IME_ACTION_DONE
@@ -227,9 +226,9 @@ internal class AccountAvatarEditorSheet(
         editor.addTextChangedListener(watcher)
         addEditor(group.view, LinearLayout.LayoutParams.MATCH_PARENT)
         bindEditor = {
-            group.bindPalette(ui.colors)
+            group.bindAppearance()
             editor.isEnabled = !draft.saving
-            field.setError(monogramError(draft))
+            field.view.setError(monogramError(draft))
         }
         disposeEditor = {
             draft.selectionStart = editor.selectionStart

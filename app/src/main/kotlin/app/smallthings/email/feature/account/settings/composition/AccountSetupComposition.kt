@@ -25,7 +25,8 @@ import app.smallthings.email.legacy.ui.base.BaseActivity
 import kotlinx.coroutines.launch
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import org.koin.core.parameter.parametersOf
-import smallthingz.ui.components.NativeLabeledTextField
+import app.smallthings.email.feature.account.settings.impl.ui.AccountProfileField
+import app.smallthings.email.feature.account.settings.impl.ui.AccountProfileFields
 import app.smallthings.email.core.ui.theme.api.NativeToolbarBackAction
 import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
 import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
@@ -38,9 +39,9 @@ class AccountSetupComposition : BaseActivity() {
     }
 
     private lateinit var signature: SignatureContent
-    private lateinit var senderName: NativeLabeledTextField
-    private lateinit var senderEmail: NativeLabeledTextField
-    private lateinit var bccEmail: NativeLabeledTextField
+    private lateinit var senderName: AccountProfileField
+    private lateinit var senderEmail: AccountProfileField
+    private lateinit var bccEmail: AccountProfileField
     private lateinit var saveButton: MaterialActionButton
     private lateinit var ui: ReverbUiEnvironment
     private var bindAppearance: (() -> Unit)? = null
@@ -68,8 +69,8 @@ class AccountSetupComposition : BaseActivity() {
             orientation = LinearLayout.VERTICAL
             setPaddingRelative(dp(section.sideInsetDp), dp(section.bodyGapDp), dp(section.sideInsetDp), dp(section.sideInsetDp))
         }
-        fun addField(label: Int, type: Int, event: (String) -> Event): NativeLabeledTextField =
-            appearance.joinedFields.createField(this, ui.colors, getString(label)).also { field ->
+        fun addField(label: Int, type: Int, event: (String) -> Event): AccountProfileField =
+            AccountProfileField(this, getString(label)).also { field ->
                 field.editor.apply {
                     inputType = type
                     setSingleLine(true)
@@ -85,14 +86,14 @@ class AccountSetupComposition : BaseActivity() {
         senderEmail = addField(R.string.account_settings_email_label, emailType, { Event.SenderEmailChange(it) })
         senderEmail.editor.setOnFocusChangeListener { _, _ -> bindSenderError(viewModel.state.value) }
         bccEmail = addField(R.string.account_settings_always_bcc_label, emailType, { Event.BccEmailChange(it) })
-        val addresses = appearance.joinedFields.createGroup(this, ui.colors, senderName, senderEmail, bccEmail)
+        val addresses = AccountProfileFields(this, senderName, senderEmail, bccEmail)
         content.addView(addresses.view, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(section.bodyGapDp) })
         signature = SignatureContent(this, viewModel::event)
         content.addView(signature)
         bindAppearance = {
             ui = reverbUiEnvironment()
             ui.appearance.backdrops.bindPage(backdrop, ui.colors)
-            addresses.bindPalette(ui.colors)
+            addresses.bindAppearance()
             toolbar.bindStartStyle(ui.textDensity.density, appearance.toolbars)
             toolbarBackdrop.bind(ui)
             title.setTypography(appearance.typography[appearance.toolbars.centeredTitleRole], ui.textDensity, ui.fontResolver)
@@ -159,7 +160,7 @@ class AccountSetupComposition : BaseActivity() {
         }
     }
 
-    private fun updateText(field: NativeLabeledTextField, value: String) {
+    private fun updateText(field: AccountProfileField, value: String) {
         if (field.editor.text.toString() != value) {
             val selection = field.editor.selectionStart.coerceAtLeast(0)
             val end = field.editor.selectionEnd.coerceAtLeast(0)
@@ -173,7 +174,7 @@ class AccountSetupComposition : BaseActivity() {
     }
 
     private fun bindSenderError(state: AccountSetupCompositionContract.State) {
-        senderEmail.setError(when {
+        senderEmail.view.setError(when {
             state.isSenderEmailValid || senderEmail.editor.hasFocus() -> null
             state.senderEmail.isBlank() -> getString(R.string.identity_email_required)
             else -> getString(R.string.identity_email_invalid)
