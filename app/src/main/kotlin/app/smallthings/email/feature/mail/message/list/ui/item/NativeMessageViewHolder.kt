@@ -13,6 +13,7 @@ import app.smallthings.email.feature.mail.message.list.ui.component.organism.Nat
 import app.smallthings.email.legacy.contacts.ContactPictureLoader
 import app.smallthings.email.legacy.ui.messagelist.MessageListAppearance
 import app.smallthings.email.legacy.ui.messagelist.MessageListItem
+import app.smallthings.email.legacy.ui.messagelist.sameActionIdentity
 import app.smallthings.email.core.ui.theme.api.FeatureThemeProvider
 
 /** RecyclerView bridge for the native message row. */
@@ -63,9 +64,9 @@ class NativeMessageViewHolder(
     fun bind(item: MessageListItem, isActive: Boolean, isSelected: Boolean) {
         val previous = boundItem
         val generation = groupingGeneration()
+        val settings = appearance()
         val identityChanged = boundGeneration != generation || previous == null || previous.uniqueId != item.uniqueId ||
-            previous.account.id != item.account.id || previous.folderId != item.folderId ||
-            previous.messageUid != item.messageUid
+            !previous.sameActionIdentity(item, settings.showingThreadedList)
         if (identityChanged) {
             retirePress()
             boundItem = null
@@ -79,7 +80,7 @@ class NativeMessageViewHolder(
             context = container.context, item = item, isActive = isActive, isSelected = isSelected,
             contactsPictureLoader = contactsPictureLoader,
             onClick = click, onLongClick = longClick, onAvatarClick = avatarClick,
-            onFavouriteClick = favouriteClick, appearance = appearance(), recycledView = retained,
+            onFavouriteClick = favouriteClick, appearance = settings, recycledView = retained,
             resolveColors = resolveColors, projection = rowProjection,
         )
         row = updated

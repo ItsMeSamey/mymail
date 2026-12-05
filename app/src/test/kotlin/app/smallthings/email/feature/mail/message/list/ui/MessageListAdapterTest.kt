@@ -1411,6 +1411,45 @@ class MessageListAdapterTest : RobolectricTest() {
 
     @Test
     @LooperMode(LooperMode.Mode.PAUSED)
+    fun heldActivationFollowsMailboxIdentityNotJustTheStableId() {
+        // Keep both holders on the same real window; per-mode closures return the correct committed grouping.
+        val first = createMessageListItem(uniqueId = 37, databaseId = 21, messageUid = "unchanged",
+            threadRoot = 15, displayAddress = null).copy(uidValidity = 7)
+        val window = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        val cases = listOf(false, true).map { grouped ->
+            val adapter = createAdapter(showContactPicture = false, stars = false, showingThreadedList = grouped)
+            val root = adapter.createAndBindView(first) as ViewGroup
+            window.addView(root)
+            Triple(grouped, root, root.tag as NativeMessageViewHolder)
+        }
+        withAttachedRow(window) {
+            for ((grouped, root, holder) in cases) {
+                val row = root.getChildAt(0)
+                root.measureRow(320, View.LAYOUT_DIRECTION_LTR)
+                assertTrue(row.requestFocus())
+                fun held(next: MessageListItem, survives: Boolean) {
+                    org.mockito.kotlin.clearInvocations(listItemListener)
+                    holder.bind(first, false, false)
+                    val down = SystemClock.uptimeMillis()
+                    fun key(action: Int) = KeyEvent(down, SystemClock.uptimeMillis(), action, KeyEvent.KEYCODE_DPAD_CENTER, 0)
+                    assertTrue(root.dispatchKeyEvent(key(KeyEvent.ACTION_DOWN)))
+                    assertTrue(row.isPressed)
+                    holder.bind(next, false, false)
+                    assertThat(row.isPressed).isEqualTo(survives)
+                    assertTrue(root.dispatchKeyEvent(key(KeyEvent.ACTION_UP)))
+                    shadowOf(Looper.getMainLooper()).idleFor(32, TimeUnit.MILLISECONDS)
+                    if (survives) verify(listItemListener).onMessageClicked(next) else verifyNoInteractions(listItemListener)
+                }
+                held(first.copy(uidValidity = 8), false)
+                held(first.copy(databaseId = 22), false)
+                held(first.copy(threadRoot = 16), !grouped)
+                held(first.copy(subject = "Updated"), true)
+            }
+        }
+    }
+
+    @Test
+    @LooperMode(LooperMode.Mode.PAUSED)
     fun folderRebindDuringKeyWithSameUidAndStableId_shouldRequireFreshActivation() {
         val adapter = createAdapter(showContactPicture = false, stars = false)
         val first = createMessageListItem(uniqueId = 1, messageUid = "first")

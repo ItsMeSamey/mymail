@@ -35,3 +35,9 @@ data class MessageListItem(
     val messageReference: MessageReference
         get() = MessageReference(account.id, folderId, messageUid)
 }
+
+/** Stable row IDs are presentation keys, not mailbox identities. A held action
+ * also needs the same local message, UID epoch and (only in grouped mode) root. */
+internal fun MessageListItem.sameActionIdentity(other: MessageListItem, grouped: Boolean): Boolean =
+    account.id == other.account.id && folderId == other.folderId && databaseId == other.databaseId &&
+        messageUid == other.messageUid && uidValidity == other.uidValidity && (!grouped || threadRoot == other.threadRoot)

@@ -262,9 +262,7 @@ class MessageListAdapter internal constructor(
     }
 
     private fun sameIdentity(current: MessageListItem, item: MessageListItem): Boolean =
-        current.account.id == item.account.id && current.folderId == item.folderId &&
-            current.databaseId == item.databaseId && current.messageUid == item.messageUid &&
-            current.uidValidity == item.uidValidity && (committedThreading != true || current.threadRoot == item.threadRoot)
+        current.sameActionIdentity(item, committedThreading == true)
 
     internal fun getPosition(messageReference: MessageReference?): Int? {
         if (messageReference == null) return null
