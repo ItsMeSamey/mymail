@@ -170,6 +170,12 @@ internal class ReverbPreferenceContent(
     private var returning = false
     private var preference: Preference? = null
     private var currentKind: String? = null
+    internal var choiceInputAllowed = true
+        set(value) {
+            if (field == value) return
+            field = value
+            dropdown?.enabled = value && preference?.isEnabled == true && preference?.isSelectable == true
+        }
     private var actionOnly = false
     private var firstEdge = true
     private var lastEdge = true
@@ -348,7 +354,7 @@ internal class ReverbPreferenceContent(
         if (selected is ListPreference && !actionOnly) {
             dropdown?.apply {
                 if (rebindDropdown) bind(checkNotNull(dropdownContent))
-                enabled = selected.isEnabled && selected.isSelectable
+                enabled = choiceInputAllowed && selected.isEnabled && selected.isSelectable
             }
         }
     }
@@ -356,7 +362,7 @@ internal class ReverbPreferenceContent(
     private fun selectChoice(choice: PreferenceChoice) {
         val selected = preference as? ListPreference ?: return
         val id = choice.id ?: return
-        if (!isAttachedToWindow || !isShown || !selected.isEnabled || !selected.isSelectable ||
+        if (!choiceInputAllowed || !isAttachedToWindow || !isShown || !selected.isEnabled || !selected.isSelectable ||
             selected.entryValues.none { it.toString() == id }
         ) return
         val onBoundChoice = (selected as? ReverbDropdownPreference)?.onBoundChoice

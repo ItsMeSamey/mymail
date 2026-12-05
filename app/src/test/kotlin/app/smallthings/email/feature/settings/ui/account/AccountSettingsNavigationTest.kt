@@ -140,7 +140,6 @@ import org.robolectric.annotation.LooperMode
 import org.smallthingz.ui.NativeChoiceField
 import app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
 import smallthingz.ui.components.NativeGroupLayout
-import smallthingz.ui.components.NativeExpansionView
 import org.smallthingz.ui.SettingsActionRow
 import smallthingz.ui.components.NativeMaterialButtonView
 
@@ -418,9 +417,9 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         layout.scrollToPositionWithOffset(index(), list.height / 3)
         if (preference.parent is FolderAssignmentsPreference) {
             await {
-                val expansion = (holder()?.itemView as? ViewGroup)?.descendants?.filterIsInstance<NativeExpansionView>()?.singleOrNull()
-                trigger()?.height?.let { it > 0 } == true && expansion?.content?.view?.height == expansion?.height &&
-                    expansion?.content?.view?.alpha == 1f && !list.isLayoutRequested
+                val expansion = (holder()?.itemView as? ViewGroup)?.descendants?.filterIsInstance<FolderAssignmentReveal>()?.singleOrNull()
+                trigger()?.height?.let { it > 0 } == true && expansion?.content?.height == expansion?.height &&
+                    expansion?.content?.alpha == 1f && !list.isLayoutRequested
             }
             val nested = requireNotNull(trigger())
             nested.requestRectangleOnScreen(Rect(0, 0, nested.width, nested.height), true)
@@ -1675,7 +1674,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
             platform.invoke(null, 0f)
             resolver.notifyChange(android.provider.Settings.Global.getUriFor(key), null)
             shadowOf(Looper.getMainLooper()).idle()
-            assertEquals(0f, smallthingz.ui.interaction.view.readCachedAnimatorDurationScale(activity), 0f)
+            assertFalse(ValueAnimator.areAnimatorsEnabled())
             val folders = openPopulatedTrashFolder(listOf(RemoteFolder(21, "deleted", "Deleted Items", FolderType.TRASH)))
             exerciseFolderReveal(folders, reduced = true)
         } finally {
@@ -1925,7 +1924,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         val action = folderActionRow(folders, "folder_assignments")
         assertTrue(action.requestFocusFromTouch())
         val holder = requireNotNull(list.findViewHolderForAdapterPosition(folderPosition(folders, "folder_assignments")))
-        val reveal = (holder.itemView as ViewGroup).descendants.filterIsInstance<NativeExpansionView>().single()
+        val reveal = (holder.itemView as ViewGroup).descendants.filterIsInstance<FolderAssignmentReveal>().single()
         val conflicts = mutableListOf<String>()
         val initialCount = prefs.itemCount
         val heights = mutableListOf<Int>()
@@ -1934,7 +1933,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
             heights.clear()
             repeat(count) { i ->
                 advancePausedFrames(16)
-                val body = reveal.content?.view
+                val body = reveal.content
                 val physical = list.findViewHolderForAdapterPosition(prefs.itemCount)?.itemView
                 val occupied = reveal.height
                 if (body is ViewGroup && occupied in 1 until body.height) {
@@ -1963,7 +1962,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
 
         pressFolderDisclosureEnter(action)
         sample("open", frames)
-        val body = requireNotNull(reveal.content?.view)
+        val body = requireNotNull(reveal.content)
         assertEquals(body.height, reveal.height)
         assertEquals(1f, body.alpha, 0f)
         val controls = (body as ViewGroup).descendants.filterIsInstance<NativeChoiceField>().map { it.inputTarget }.toList()
@@ -1978,7 +1977,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
             sample("reverse", frames)
             assertEquals(body.height, reveal.height)
             assertEquals(1f, body.alpha, 0f)
-            assertSame(body, reveal.content?.view)
+            assertSame(body, reveal.content)
         } else {
             sample("close", frames)
             assertEquals(0, reveal.height)
@@ -1987,7 +1986,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
             if (reopen) {
                 pressFolderDisclosureEnter(action)
                 sample("reopen", frames)
-                assertEquals(requireNotNull(reveal.content).view.height, reveal.height)
+                assertEquals(requireNotNull(reveal.content).height, reveal.height)
             }
         }
     }
@@ -2004,8 +2003,8 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         val intersections = mutableListOf<String>()
         fun sample(phase: String) {
             val host = list.findViewHolderForAdapterPosition(folderPosition(folders, "folder_assignments"))
-            val reveal = (host?.itemView as? ViewGroup)?.descendants?.filterIsInstance<NativeExpansionView>()?.singleOrNull()
-            val body = reveal?.content?.view
+            val reveal = (host?.itemView as? ViewGroup)?.descendants?.filterIsInstance<FolderAssignmentReveal>()?.singleOrNull()
+            val body = reveal?.content
             val folder = list.findViewHolderForAdapterPosition(prefs.itemCount)?.itemView
             if (body != null && reveal != null && folder != null) {
                 val boundary = reveal.screenBounds()

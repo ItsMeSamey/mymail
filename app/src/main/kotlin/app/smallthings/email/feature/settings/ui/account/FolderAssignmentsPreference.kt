@@ -1,6 +1,11 @@
 package app.smallthings.email.legacy.ui.settings.account
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.content.Context
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import android.util.AttributeSet
 import android.view.View
 import android.widget.FrameLayout
@@ -18,10 +23,6 @@ import app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceContent
 import app.smallthings.email.legacy.ui.settings.general.bindDisclosureHeaderEdges
 import app.smallthings.email.legacy.ui.settings.general.bindNative
 import app.smallthings.email.legacy.ui.settings.general.reverbDropdownOwner
-import smallthingz.ui.common.NativeSurfaceInputAdmission
-import smallthingz.ui.components.NativeExpansionContent
-import smallthingz.ui.components.NativeExpansionView
-import smallthingz.ui.components.NativeModalWindowRuntime
 
 /**
  * The adapter owns one stable row. Its nested preferences retain their AndroidX identities while the
@@ -80,36 +81,88 @@ class FolderAssignmentsPreference(context: Context, attrs: AttributeSet) : Prefe
     }
 }
 
-private data class FolderAssignmentFields(val selector: ReverbDropdownPreference, val destination: FolderListPreference)
+internal data class FolderAssignmentFields(val selector: ReverbDropdownPreference, val destination: FolderListPreference)
 
-private class FolderAssignmentReveal(
+internal class FolderAssignmentReveal(
     context: Context,
     val dropdowns: ReverbDropdownOwner,
     initial: FolderAssignmentFields?,
-    contentRetired: () -> Unit,
+    private val contentRetired: () -> Unit,
 ) : FrameLayout(context), DefaultLifecycleObserver, AutoCloseable {
     private var target = initial
-    private val runtime = NativeModalWindowRuntime(context)
     private var lifecycle: Lifecycle? = null
     private var closed = false
-    private val expansion = NativeExpansionView(context, initial != null, runtime.scope) {
-        Fields(context, dropdowns, contentRetired).also { it.bind(requireNotNull(target)) }
-    }
-
-    val hasContent get() = expansion.content != null
+    private var progress = if (initial == null) 0f else 1f
+    private var animator: ValueAnimator? = null
+    private var fields: Fields? = null
+    val content: View? get() = fields
+    val hasContent get() = fields != null
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        addView(expansion, LayoutParams(-1, -2))
+        initial?.let(::mount)
     }
 
-    fun present(fields: FolderAssignmentFields?) {
+    private fun mount(model: FolderAssignmentFields) {
+        val body = fields ?: Fields(context, dropdowns, contentRetired).also {
+            fields = it
+            addView(it, LayoutParams(-1, -2))
+        }
+        body.bind(model)
+        body.alpha = progress
+    }
+
+    fun present(model: FolderAssignmentFields?) {
         if (closed) return
         val wasOpen = target != null
-        target = fields
-        val controls = expansion.content as? Fields
-        if (fields != null) controls?.bind(fields) else if (wasOpen) controls?.retireInput()
-        if (wasOpen != (fields != null)) expansion.visible(fields != null)
+        target = model
+        if (model != null) mount(model) else if (wasOpen) fields?.retireInput()
+        if (wasOpen == (model != null)) return
+        cancelAnimation()
+        val end = if (model != null) 1f else 0f
+        if (!isLaidOut || lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) != true ||
+            !ValueAnimator.areAnimatorsEnabled() || progress == end) {
+            settle()
+            return
+        }
+        val next = ValueAnimator.ofFloat(progress, end)
+        animator = next
+        next.duration = (220 * abs(end - progress)).roundToInt().toLong()
+        next.addUpdateListener { applyProgress(it.animatedValue as Float) }
+        next.addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) {
+                if (animator === animation) settle()
+            }
+        })
+        next.start()
+    }
+
+    private fun cancelAnimation() {
+        val previous = animator
+        animator = null
+        previous?.cancel()
+    }
+
+    private fun applyProgress(value: Float) {
+        progress = value
+        fields?.alpha = value
+        requestLayout()
+    }
+
+    private fun settle() {
+        cancelAnimation()
+        applyProgress(if (target == null) 0f else 1f)
+        if (target == null) fields?.let { body ->
+            fields = null
+            removeView(body)
+            body.close()
+        }
+        updateAdmission()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        setMeasuredDimension(measuredWidth, (measuredHeight * progress).roundToInt())
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
@@ -118,9 +171,9 @@ private class FolderAssignmentReveal(
     }
 
     private fun updateAdmission() {
-        val body = expansion.content as? Fields ?: return
+        val body = fields ?: return
         body.admit(target != null && isAttachedToWindow && lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true &&
-            expansion.height > 0 && expansion.height == body.height && body.alpha > 0f)
+            height > 0 && height == body.height && progress == 1f)
     }
 
     override fun onAttachedToWindow() {
@@ -128,17 +181,16 @@ private class FolderAssignmentReveal(
         if (closed) return
         lifecycle = findViewTreeLifecycleOwner()?.lifecycle
         lifecycle?.addObserver(this)
-        runtime.setStarted(lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true)
+        updateAdmission()
     }
 
     override fun onStart(owner: LifecycleOwner) {
-        runtime.setStarted(true)
         updateAdmission()
     }
 
     override fun onStop(owner: LifecycleOwner) {
-        runtime.setStarted(false)
-        (expansion.content as? Fields)?.admit(false)
+        settle()
+        fields?.admit(false)
     }
 
     override fun onDestroy(owner: LifecycleOwner) = close()
@@ -146,8 +198,8 @@ private class FolderAssignmentReveal(
     override fun onDetachedFromWindow() {
         lifecycle?.removeObserver(this)
         lifecycle = null
-        runtime.setStarted(false)
-        (expansion.content as? Fields)?.admit(false)
+        settle()
+        fields?.admit(false)
         super.onDetachedFromWindow()
     }
 
@@ -157,8 +209,7 @@ private class FolderAssignmentReveal(
         lifecycle?.removeObserver(this)
         lifecycle = null
         target = null
-        expansion.close()
-        runtime.close()
+        settle()
     }
 
     private data class FieldBinding(
@@ -173,10 +224,7 @@ private class FolderAssignmentReveal(
         context: Context,
         private val owner: ReverbDropdownOwner,
         private val contentRetired: () -> Unit,
-    ) : LinearLayout(context), NativeExpansionContent, NativeSurfaceInputAdmission {
-        private var admitted = false
-        override fun admitsSurfaceInput(descendant: View) = admitted
-        override val view: View get() = this
+    ) : LinearLayout(context), AutoCloseable {
         private val selector = ReverbPreferenceContent(context, this)
         private val destination = ReverbPreferenceContent(context, this)
         private var selectorBinding: FieldBinding? = null
@@ -192,7 +240,8 @@ private class FolderAssignmentReveal(
         }
 
         fun admit(value: Boolean) {
-            admitted = value
+            selector.choiceInputAllowed = value
+            destination.choiceInputAllowed = value
             importantForAccessibility = if (value) IMPORTANT_FOR_ACCESSIBILITY_NO else IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             descendantFocusability = if (value) FOCUS_AFTER_DESCENDANTS else FOCUS_BLOCK_DESCENDANTS
         }
