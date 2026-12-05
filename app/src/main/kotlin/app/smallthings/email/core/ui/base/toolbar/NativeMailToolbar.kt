@@ -30,13 +30,12 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import app.smallthings.email.android.R
 import app.smallthings.email.core.ui.theme.api.NativeToolbarBackAction
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import org.smallthingz.ui.NativeRichTextView
 import org.smallthingz.ui.NativeSurfaceMaterial
 import org.smallthingz.ui.ToolbarIconAction
-import smallthingz.ui.components.NativeButtonTouchTarget
-import smallthingz.ui.components.NativeMaterialButtonView
+import org.smallthingz.ui.MaterialActionButton
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -87,8 +86,7 @@ class NativeMailToolbar @JvmOverloads constructor(
     private var expandedBackOwner: MenuItem? = null
     private var overflowCommand = View.NO_ID
     private val buttons = linkedMapOf<Int, MenuAction>()
-    private val textButtons = linkedMapOf<Int, NativeMaterialButtonView>()
-    private val textTargets = linkedMapOf<Int, NativeButtonTouchTarget>()
+    private val textButtons = linkedMapOf<Int, MaterialActionButton>()
     private val actionViews = linkedMapOf<Int, View>()
     private var collapsedHeadingAction = View.NO_ID
     private var presentedIds = emptySet<Int>()
@@ -414,7 +412,6 @@ class NativeMailToolbar @JvmOverloads constructor(
         }
         textButtons.keys.filter { it !in ids }.toList().forEach {
             textButtons.remove(it)?.close()
-            textTargets.remove(it)
         }
         actionViews.keys.filter { it !in ids }.toList().forEach {
             (actionViews.remove(it) as? NativeSearchView)?.let { search ->
@@ -425,7 +422,7 @@ class NativeMailToolbar @JvmOverloads constructor(
             }
         }
         val desired = mutableListOf<View>()
-        val textUi by lazy(LazyThreadSafetyMode.NONE) { context.reverbUiEnvironment() }
+        val darkTheme by lazy(LazyThreadSafetyMode.NONE) { context.nativeThemeIsDark() }
         for (item in allocated) {
             val actionView = item.actionView
             if (actionView is NativeSearchView && !item.isActionViewExpanded) {
@@ -442,20 +439,17 @@ class NativeMailToolbar @JvmOverloads constructor(
                     }
                 } else desired += surface
             } else if (!item.isActionViewExpanded && actionView == null && item.icon == null) {
-                val ui = textUi
                 val button = textButtons.getOrPut(item.itemId) {
-                    NativeMaterialButtonView(context, ui.appearance.buttons.neutralText,
-                        ui.textDensity, ui.fontResolver, onClick = {})
+                    MaterialActionButton(context, MaterialActionButton.Role.NEUTRAL_TEXT) {}
                 }
                 button.id = item.itemId
-                button.bindTypography(ui.textDensity, ui.fontResolver)
-                button.bind(item.title?.toString().orEmpty(), item.isEnabled, ui.colors.buttonPalette) {
+                button.bind(item.title?.toString().orEmpty(), item.isEnabled, darkTheme) {
                     if (admitted() && menuModel?.findItem(item.itemId) === item && item.isVisible && item.isEnabled) {
                         if (item.hasSubMenu()) showSubMenu(button, item)
                         else menuModel?.performIdentifierAction(item.itemId, 0)
                     }
                 }
-                desired += textTargets.getOrPut(item.itemId) { NativeButtonTouchTarget(button) }
+                desired += button
             } else if (!item.isActionViewExpanded && actionView == null) {
                 val button = buttons.getOrPut(item.itemId) { MenuAction() }
                 button.id = item.itemId

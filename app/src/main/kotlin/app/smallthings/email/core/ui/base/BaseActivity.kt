@@ -23,11 +23,10 @@ import androidx.core.view.children
 import androidx.core.view.updatePadding
 import app.smallthings.email.legacy.controller.push.PushController
 import kotlin.math.max
-import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.core.ui.theme.manager.ThemeManager
 import org.koin.android.ext.android.inject
-import smallthingz.ui.components.NativeUiAppearance
-import smallthingz.ui.graphics.NoiseDrawable
+import org.smallthingz.ui.NativeSurfaceMaterial
+import org.smallthingz.ui.NativeWindowBackdrop
 
 abstract class BaseActivity(
     private val themeType: ThemeType,
@@ -37,7 +36,7 @@ abstract class BaseActivity(
     private val pushController: PushController by inject()
     protected val themeManager: ThemeManager by inject()
 
-    private var windowBackdrop: NoiseDrawable? = null
+    private var windowBackdrop: NativeWindowBackdrop? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         initializeTheme()
@@ -61,20 +60,19 @@ abstract class BaseActivity(
     }
 
     private fun bindNativeWindowAppearance() {
-        val darkTheme = nativeThemeIsDark()
-        val colors = NativeUiAppearance.Default.resolveColorScheme(this, darkTheme)
+        val darkTheme = NativeSurfaceMaterial.isDark(this, androidx.appcompat.R.attr.isLightTheme)
+        val page = NativeSurfaceMaterial.pageColor(this, darkTheme)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { darkTheme },
-            navigationBarStyle = SystemBarStyle.auto(colors.surface, colors.surface) { darkTheme },
+            navigationBarStyle = SystemBarStyle.auto(page, page) { darkTheme },
         )
         // Translucent dialog Activities keep their transparent window and owned modal surfaces.
         if (themeType == ThemeType.DEFAULT) {
-            val backdrops = NativeUiAppearance.Default.backdrops
             val current = windowBackdrop
             if (current == null) {
-                windowBackdrop = backdrops.windowBackground(colors).also(window::setBackgroundDrawable)
+                windowBackdrop = NativeWindowBackdrop(page, darkTheme).also(window::setBackgroundDrawable)
             } else {
-                backdrops.bindWindowBackground(current, colors)
+                current.bind(page, darkTheme)
             }
         }
         WindowCompat.getInsetsController(window, window.decorView).apply {

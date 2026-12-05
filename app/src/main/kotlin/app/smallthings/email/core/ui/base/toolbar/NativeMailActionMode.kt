@@ -15,7 +15,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import smallthingz.ui.animation.core.FastOutSlowInEasing
+import android.view.animation.PathInterpolator
 
 /**
  * Keeps the existing selection callbacks and Menu as the command authority while rendering
@@ -254,7 +254,7 @@ private class ToolbarFade(private val activity: ComponentActivity) {
         view.addOnAttachStateChangeListener(attachment)
         activity.lifecycle.addObserver(ownerEvents)
         fade.duration = 160L // NativeFloatingVisibilityMotion's incoming fade.
-        fade.interpolator = android.animation.TimeInterpolator { FastOutSlowInEasing.transform(it) }
+        fade.interpolator = PathInterpolator(0.4f, 0f, 0.2f, 1f)
         fade.addUpdateListener {
             if (animator === fade) view.alpha = it.animatedValue as Float
         }

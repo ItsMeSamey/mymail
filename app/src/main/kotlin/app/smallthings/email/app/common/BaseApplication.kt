@@ -2,10 +2,12 @@ package app.smallthings.email.app.common
 
 import android.app.Application
 import android.appwidget.AppWidgetManager
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Process
+import org.smallthingz.ui.NativeWindowBackdrop
 import androidx.lifecycle.ProcessLifecycleOwner
 import app.smallthings.email.compat.html.cleaner.RenderedMessageCache
 import app.smallthings.email.core.android.account.LegacyAccountManager
@@ -93,6 +95,9 @@ abstract class BaseApplication : Application(), WorkManagerConfiguration.Provide
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            NativeWindowBackdrop.releaseHiddenGrain()
+        }
         ReaderHtmlCache.shared.clear()
     }
 
