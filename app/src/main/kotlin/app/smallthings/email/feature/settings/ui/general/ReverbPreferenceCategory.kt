@@ -9,7 +9,7 @@ import androidx.core.view.ViewCompat
 import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceViewHolder
 import app.smallthings.email.android.R
-import app.smallthings.email.legacy.ui.settings.SettingsRowAppearance
+import kotlin.math.roundToInt
 import org.smallthingz.ui.NativeSettingsLabel
 
 class ReverbPreferenceCategory @JvmOverloads constructor(
@@ -34,10 +34,9 @@ class ReverbPreferenceCategory @JvmOverloads constructor(
     }
 }
 
-internal class ReverbSectionTitle(context: Context, title: String) : FrameLayout(context) {
-    private val appearance = SettingsRowAppearance(context)
+internal class ReverbSectionTitle(context: Context, title: String, labelId: Int = View.NO_ID) : FrameLayout(context) {
     private val label = NativeSettingsLabel(context, NativeSettingsLabel.Role.SECTION_TITLE,
-        androidx.appcompat.R.attr.isLightTheme)
+        androidx.appcompat.R.attr.isLightTheme).apply { id = labelId }
     private var refreshOnAttach = false
 
     init {
@@ -49,14 +48,14 @@ internal class ReverbSectionTitle(context: Context, title: String) : FrameLayout
 
     fun bind(value: String) {
         label.setLabel(value)
-        refreshAppearance()
+        bindAppearance()
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         if (refreshOnAttach) {
             refreshOnAttach = false
-            refreshAppearance()
+            bindAppearance()
         }
     }
 
@@ -67,19 +66,13 @@ internal class ReverbSectionTitle(context: Context, title: String) : FrameLayout
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        refreshAppearance()
-    }
-
-    private fun refreshAppearance() {
-        if (appearance.refresh(checkColors = true)) bindAppearance()
+        bindAppearance()
     }
 
     private fun bindAppearance() {
-        val ui = appearance.ui
-        val layout = ui.appearance.settingsSelectors
         label.refreshAppearance()
-        val side = (layout.recordingSection.sideInsetDp * ui.textDensity.density).toInt()
-        setPaddingRelative(side, (layout.recordingSection.titleTopInsetDp * ui.textDensity.density).toInt(),
-            side, (layout.retentionSection.stackedGapDp * ui.textDensity.density).toInt())
+        val density = resources.displayMetrics.density
+        val side = (16 * density).roundToInt()
+        setPaddingRelative(side, side, side, (8 * density).roundToInt())
     }
 }

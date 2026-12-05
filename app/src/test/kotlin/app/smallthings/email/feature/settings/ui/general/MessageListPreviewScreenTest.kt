@@ -48,8 +48,7 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowChoreographer
 import org.smallthingz.ui.SettingsToggleRow
-import smallthingz.ui.unit.Density
-import smallthingz.ui.unit.sp
+import android.util.TypedValue
 import kotlin.math.roundToInt
 
 @Config(application = ReaderTestApp::class, sdk = [28], qualifiers = "w360dp-h800dp")
@@ -168,7 +167,7 @@ class MessageListPreviewScreenTest : LegacyUiRobolectricTest() {
             val senderFirst = (screen.preferenceManager.preferenceDataStore as GeneralSettingsDataStore)
                 .getBoolean("messagelist_sender_above_subject", false)
             val firstKey = if (senderFirst) "message_list_sender_font" else "message_list_subject_font"
-            fun pixels(size: Int) = with(Density(screen.requireContext())) { size.sp.toPx() }
+            fun pixels(size: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, size.toFloat(), screen.resources.displayMetrics)
             fun size() = screen.preview().findViewById<TextView>(R.id.message_list_first_line).textSize
             val choice = requireNotNull(screen.findPreference<ListPreference>(firstKey))
             choice.value = "10"

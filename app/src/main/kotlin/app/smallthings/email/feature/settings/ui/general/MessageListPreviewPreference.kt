@@ -23,7 +23,7 @@ import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.ui.helper.RelativeDateTimeFormatter
 import app.smallthings.email.legacy.ui.messagelist.MessageListRowSettings
 import app.smallthings.email.legacy.ui.messagelist.item.rowPreferences
-import app.smallthings.email.legacy.ui.settings.SettingsRowAppearance
+import kotlin.math.roundToInt
 import java.util.Calendar
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
@@ -86,7 +86,6 @@ class MessageListPreviewPreference(context: Context, attrs: AttributeSet) : Pref
 private data class MessageListSample(val options: MessageListPreferences, val sender: ComposedAddressUi, val date: String)
 
 private class MessageListSampleView(context: Context) : LinearLayout(context) {
-    private val appearance = SettingsRowAppearance(context)
     private var row: NativeMessageItemView? = null
     private val subject = context.getString(R.string.settings_sample_subject)
     private val excerpt = context.getString(R.string.settings_sample_excerpt)
@@ -106,10 +105,7 @@ private class MessageListSampleView(context: Context) : LinearLayout(context) {
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean = true
 
     fun bind(sample: MessageListSample) {
-        appearance.refresh(checkColors = true)
-        val ui = appearance.ui
-        val layout = ui.appearance.settingsSelectors.retentionSection
-        setPaddingRelative(0, 0, 0, (layout.stackedGapDp * ui.textDensity.density).toInt())
+        setPaddingRelative(0, 0, 0, (8 * resources.displayMetrics.density).roundToInt())
         val options = sample.options
         val threadCount = if (options.groupConversations) 3 else 0
         val state = MessageItemUi(
