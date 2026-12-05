@@ -117,6 +117,8 @@ internal class UpdateFetchingMailSettings(
             pendingPollFrequencies.value -= savedAccount.id
             Outcome.success(Unit)
         } catch (e: CancellationException) {
+            // The setting is already committed even when the scheduler cancels.
+            pendingPollFrequencies.value += savedAccount.id to savedAccount.automaticCheckIntervalMinutes
             throw e
         } catch (_: Exception) {
             pendingPollFrequencies.value += savedAccount.id to savedAccount.automaticCheckIntervalMinutes

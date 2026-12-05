@@ -7,6 +7,8 @@ import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.ConnectionSecurity
 import app.smallthings.email.legacy.mail.ServerSettings
 import kotlin.test.Test
+import kotlin.test.assertFailsWith
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.firstOrNull
@@ -317,6 +319,43 @@ internal class UpdateFetchingMailSettingsTest {
         assertThat(useCase.retry(account.id)).isEqualTo(Outcome.success(60))
         assertThat(useCase.observePendingFrequency(account.id).firstOrNull()).isEqualTo(null)
         assertThat(attempts).isEqualTo(2)
+    }
+
+    @Test
+    fun `cancelled scheduling preserves only committed work and retry reads the latest interval`() = runTest {
+        var saved = createAccount()
+        var cancelWrite = true
+        var writes = 0
+        val repo = object : LegacyAccountRepository {
+            override fun observeById(accountId: AccountId) = flowOf(saved)
+            override suspend fun update(accountId: AccountId, transform: (LegacyAccount) -> LegacyAccount): LegacyAccount {
+                if (cancelWrite) throw CancellationException("write")
+                writes++
+                return transform(saved).also { saved = it }
+            }
+        }
+        val attempts = mutableListOf<Int>()
+        val useCase = UpdateFetchingMailSettings(repo, AccountMailSyncScheduler {
+            attempts += it.automaticCheckIntervalMinutes
+            if (attempts.size == 1) throw CancellationException("schedule")
+        })
+        val command = AccountSettingsDomainContract.UpdateFetchingMailSettingsCommand.UpdateFolderPollFrequency(30)
+        val pending = useCase.observePendingFrequency(saved.id)
+        assertFailsWith<CancellationException> { useCase(saved.id, command) }
+        assertThat(pending.firstOrNull()).isEqualTo(null)
+        assertThat(attempts.size).isEqualTo(0)
+
+        cancelWrite = false
+        assertFailsWith<CancellationException> { useCase(saved.id, command) }
+        assertThat(saved.automaticCheckIntervalMinutes).isEqualTo(30)
+        assertThat(pending.firstOrNull()).isEqualTo(30)
+        assertThat(useCase.observePendingFrequency(AccountIdFactory.create()).firstOrNull()).isEqualTo(null)
+
+        saved = saved.copy(automaticCheckIntervalMinutes = 60)
+        assertThat(useCase.retry(saved.id)).isEqualTo(Outcome.success(60))
+        assertThat(pending.firstOrNull()).isEqualTo(null)
+        assertThat(attempts).isEqualTo(listOf(30, 60))
+        assertThat(writes).isEqualTo(1)
     }
 
     @Test
