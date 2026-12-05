@@ -34,7 +34,7 @@ internal class ReverbChoiceField<T>(
     private var model = content
     var enabled = true
         set(value) {
-            if (field == value) return
+            if (field == value && (value || !trigger.isEnabled)) return
             field = value
             bind(model)
         }
@@ -51,7 +51,7 @@ internal class ReverbChoiceField<T>(
 
     init {
         view.useParentSpacing()
-        view.ownerAllowsInput = { !closed && !inputSuspended && allowsInput() }
+        view.ownerAllowsInput = { enabled && !closed && !inputSuspended && allowsInput() }
         bind(content)
     }
 

@@ -61,7 +61,11 @@ class FolderAssignmentsPreference(context: Context, attrs: AttributeSet) : Prefe
         val container = holder.findViewById(R.id.folder_assignment_expansion) as FrameLayout
         val owner = holder.reverbDropdownOwner() ?: return release(holder)
         val old = mounted
-        if (old != null && old.parent === container && old.dropdowns === owner) return
+        if (old != null && old.parent === container && old.dropdowns === owner) {
+            // Preference.onBindViewHolder reapplies its enabled state to all descendants.
+            old.updateAdmission()
+            return
+        }
         release()
         header = holder
         FolderAssignmentReveal(context, owner, target, ::updateHeaderEdges).also {
@@ -170,7 +174,7 @@ internal class FolderAssignmentReveal(
         updateAdmission()
     }
 
-    private fun updateAdmission() {
+    fun updateAdmission() {
         val body = fields ?: return
         body.admit(target != null && isAttachedToWindow && lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true &&
             height > 0 && height == body.height && progress == 1f)

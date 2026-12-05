@@ -172,7 +172,6 @@ internal class ReverbPreferenceContent(
     private var currentKind: String? = null
     internal var choiceInputAllowed = true
         set(value) {
-            if (field == value) return
             field = value
             dropdown?.enabled = value && preference?.isEnabled == true && preference?.isSelectable == true
         }
