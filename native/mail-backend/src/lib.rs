@@ -12,6 +12,7 @@ mod flowed;
 mod folder_name;
 pub mod folder_roles;
 pub mod imap;
+mod inbox_index;
 mod inbox_selection;
 pub mod mailbox;
 mod mailbox_ffi;

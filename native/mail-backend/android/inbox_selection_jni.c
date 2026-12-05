@@ -40,3 +40,32 @@ JNIEXPORT jint JNICALL Java_app_smallthings_email_legacy_ui_messagelist_InboxSel
     (*env)->ReleaseLongArrayElements(env, request, rows, JNI_ABORT);
     return result;
 }
+
+extern int32_t mail_inbox_index_v1(const int64_t *, size_t, const int32_t *, size_t,
+        const int64_t *, size_t, int32_t *, size_t, int32_t *);
+
+JNIEXPORT jint JNICALL Java_app_smallthings_email_legacy_ui_messagelist_InboxRowIndex_build(
+        JNIEnv *env, jobject owner, jlongArray old_ids, jintArray old_slots,
+        jlongArray ids, jintArray slots, jintArray previous) {
+    (void)owner;
+    if (!old_ids || !old_slots || !ids || !slots || !previous) return -1;
+    jsize old_len = (*env)->GetArrayLength(env, old_ids);
+    jsize old_cap = (*env)->GetArrayLength(env, old_slots);
+    jsize len = (*env)->GetArrayLength(env, ids);
+    jsize cap = (*env)->GetArrayLength(env, slots);
+    if ((*env)->GetArrayLength(env, previous) != len) return -1;
+    jlong empty_id = 0;
+    jlong *before = old_len ? (*env)->GetLongArrayElements(env, old_ids, NULL) : &empty_id;
+    jint *index_before = before ? (*env)->GetIntArrayElements(env, old_slots, NULL) : NULL;
+    jlong *after = index_before ? (*env)->GetLongArrayElements(env, ids, NULL) : NULL;
+    jint *index_after = after ? (*env)->GetIntArrayElements(env, slots, NULL) : NULL;
+    jint *matches = index_after ? (*env)->GetIntArrayElements(env, previous, NULL) : NULL;
+    jint result = matches ? mail_inbox_index_v1((int64_t *)before, old_len, (int32_t *)index_before,
+            old_cap, (int64_t *)after, len, (int32_t *)index_after, cap, (int32_t *)matches) : -1;
+    if (matches) (*env)->ReleaseIntArrayElements(env, previous, matches, 0);
+    if (index_after) (*env)->ReleaseIntArrayElements(env, slots, index_after, 0);
+    if (after) (*env)->ReleaseLongArrayElements(env, ids, after, JNI_ABORT);
+    if (index_before) (*env)->ReleaseIntArrayElements(env, old_slots, index_before, JNI_ABORT);
+    if (old_len && before) (*env)->ReleaseLongArrayElements(env, old_ids, before, JNI_ABORT);
+    return result;
+}

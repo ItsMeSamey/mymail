@@ -50,7 +50,7 @@ class MessageListAdapter internal constructor(
 
     private var rows: List<MessageListViewItem> = emptyList()
     private var footer: MessageListViewItem.Footer? = null
-    private var messagePositions = emptyMap<Long, Int>()
+    private var messagePositions = InboxRowIndex.EMPTY
     private var submission = 0L
     internal var committedThreading: Boolean? = null
         private set
@@ -110,23 +110,40 @@ class MessageListAdapter internal constructor(
     }
 
     private fun plan(next: List<MessageListViewItem>): MessageListChange {
-        val positions = HashMap<Long, Int>(next.size)
         val previous = IntArray(next.size)
         val same = BooleanArray(next.size)
-        val oldBanner = rows.indexOf(MessageListViewItem.InAppNotificationBannerList)
         var sameOrder = rows.size == next.size
-        for ((index, row) in next.withIndex()) {
-            val oldIndex = when (row) {
-                is MessageListViewItem.Message -> {
-                    positions[row.item.uniqueId] = index
-                    getPosition(row.item) ?: -1
+        if (sameOrder && messagePositions.unambiguous) {
+            // Most publications update flags or text in place. Prove row order while
+            // comparing content, and retain the already built index on that path.
+            var aligned = true
+            val oldRows = rows.iterator()
+            for ((index, row) in next.withIndex()) {
+                val before = oldRows.next()
+                same[index] = before == row
+                if (!same[index] && (before.viewType != row.viewType || before.viewId != row.viewId)) {
+                    aligned = false
+                    break
                 }
-                MessageListViewItem.InAppNotificationBannerList -> oldBanner
-                is MessageListViewItem.Footer -> rows.indexOfFirst { it is MessageListViewItem.Footer }
+                previous[index] = index
+                if (!same[index] && row is MessageListViewItem.Message &&
+                    !sameIdentity((before as MessageListViewItem.Message).item, row.item)) {
+                    previous[index] = -1
+                    sameOrder = false
+                }
             }
-            previous[index] = oldIndex
+            if (aligned) return MessageListChange(rows.size, previous, same, messagePositions, sameOrder)
+        }
+        val positions = messagePositions.next(next, previous)
+        sameOrder = rows.size == next.size
+        for ((index, row) in next.withIndex()) {
+            val oldIndex = previous[index]
             same[index] = oldIndex >= 0 && rows[oldIndex] == row
-            if (oldIndex != index) sameOrder = false
+            if (!same[index] && oldIndex >= 0 && row is MessageListViewItem.Message &&
+                !sameIdentity(getItem(oldIndex), row.item)) {
+                previous[index] = -1
+            }
+            if (previous[index] != index) sameOrder = false
         }
         return MessageListChange(rows.size, previous, same, positions, sameOrder)
     }
@@ -141,7 +158,10 @@ class MessageListAdapter internal constructor(
             // DiffUtil has already matched the complete live identity, including UIDVALIDITY and grouped root.
             membership = InboxSelection.membership(
                 InboxSelection.Change.Keep, committedThreading == true, previousGrouping, selected, selected,
-            ) { id -> change.positions[id]?.takeIf(change::hasPrevious)?.let(::getItem) }
+            ) { id ->
+                val position = change.positions.position(id)
+                if (position >= 0 && change.hasPrevious(position)) getItem(position) else null
+            }
         }
         when {
             change.sameOrder -> change.dispatchChangedRows(this)
@@ -190,8 +210,13 @@ class MessageListAdapter internal constructor(
     private fun publishSelection(next: InboxSelection.Membership) {
         val previous = selected
         membership = next
-        for (id in previous) if (id !in selected) messagePositions[id]?.let { notifyItemChanged(it) }
-        for (id in selected) if (id !in previous) messagePositions[id]?.let { notifyItemChanged(it) }
+        for (id in previous) if (id !in selected) notifySelectionChanged(id)
+        for (id in selected) if (id !in previous) notifySelectionChanged(id)
+    }
+
+    private fun notifySelectionChanged(id: Long) {
+        val position = messagePositions.position(id)
+        if (position >= 0) notifyItemChanged(position)
     }
 
     private val footerClickListener = OnClickListener {
@@ -223,7 +248,8 @@ class MessageListAdapter internal constructor(
     private fun getItem(position: Int): MessageListItem = (rowAt(position) as MessageListViewItem.Message).item
 
     fun getItemById(uniqueId: Long): MessageListItem? {
-        return messagePositions[uniqueId]?.let(::getItem)
+        val position = messagePositions.position(uniqueId)
+        return if (position >= 0) getItem(position) else null
     }
 
     fun getItem(messageReference: MessageReference): MessageListItem? {
@@ -231,15 +257,14 @@ class MessageListAdapter internal constructor(
     }
 
     fun getPosition(messageListItem: MessageListItem): Int? {
-        return messagePositions[messageListItem.uniqueId]?.takeIf { position ->
-            val current = getItem(position)
-            current.account.id == messageListItem.account.id &&
-                current.folderId == messageListItem.folderId &&
-                current.databaseId == messageListItem.databaseId && current.messageUid == messageListItem.messageUid &&
-                current.uidValidity == messageListItem.uidValidity &&
-                (committedThreading != true || current.threadRoot == messageListItem.threadRoot)
-        }
+        val position = messagePositions.position(messageListItem.uniqueId)
+        return if (position >= 0 && sameIdentity(getItem(position), messageListItem)) position else null
     }
+
+    private fun sameIdentity(current: MessageListItem, item: MessageListItem): Boolean =
+        current.account.id == item.account.id && current.folderId == item.folderId &&
+            current.databaseId == item.databaseId && current.messageUid == item.messageUid &&
+            current.uidValidity == item.uidValidity && (committedThreading != true || current.threadRoot == item.threadRoot)
 
     internal fun getPosition(messageReference: MessageReference?): Int? {
         if (messageReference == null) return null
@@ -356,7 +381,7 @@ class MessageListAdapter internal constructor(
     fun selectAll() {
         val grouped = committedThreading == true
         publishSelection(InboxSelection.membership(
-            InboxSelection.Change.All, grouped, grouped, messagePositions.keys, selected, find = ::getItemById,
+            InboxSelection.Change.All, grouped, grouped, messagePositions.idsForSelection(rows), selected, find = ::getItemById,
         ))
     }
 
@@ -385,7 +410,7 @@ private class MessageListChange(
     private val oldSize: Int,
     private val previous: IntArray,
     private val same: BooleanArray,
-    val positions: Map<Long, Int>,
+    val positions: InboxRowIndex,
     val sameOrder: Boolean,
 ) {
     val needsDiff: Boolean get() = !sameOrder && oldSize != 0 && previous.isNotEmpty()

@@ -88,7 +88,8 @@
     "sources": [["mail", "native/mail-backend/android/inbox_selection_jni.c"]],
     "exports": [
       "Java_app_smallthings_email_legacy_ui_messagelist_InboxSelection_reduce",
-      "Java_app_smallthings_email_legacy_ui_messagelist_InboxSelection_toolbar"
+      "Java_app_smallthings_email_legacy_ui_messagelist_InboxSelection_toolbar",
+      "Java_app_smallthings_email_legacy_ui_messagelist_InboxRowIndex_build"
     ]
   },
   "imap": {
