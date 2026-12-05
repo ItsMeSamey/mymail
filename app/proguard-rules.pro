@@ -155,6 +155,7 @@
 -keep,allowoptimization class app.smallthings.email.backend.MimeCatalogBackend { native <methods>; }
 -keep,allowoptimization class app.smallthings.email.backend.StorageBackend { native <methods>; }
 -keep,allowoptimization class app.smallthings.email.legacy.ui.messagelist.InboxSelection { native <methods>; }
+-keep,allowoptimization class app.smallthings.email.legacy.ui.messagelist.InboxRowIndex { native <methods>; }
 -keep,allowoptimization class app.smallthings.email.legacy.mail.filter.Base64 { native <methods>; }
 -keep,allowoptimization class app.smallthings.email.legacy.mail.internet.MimeHeaderEncoder { native <methods>; }
 -keep,allowoptimization class app.smallthings.email.legacy.mail.internet.MimeParameterEncoder { native <methods>; }
