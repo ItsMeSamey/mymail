@@ -1,0 +1,24 @@
+#!/bin/sh
+# Stand in for the user manager; the GUI receives no other tools on PATH.
+set -eu
+cd "${MAIL_TEST_MANAGER:?}"
+[ "$1 $2 $3" = "--user --no-pager --no-ask-password" ]
+shift 3
+printf '%s\n' "$*" >> commands
+case "$*" in
+    "show --property=LoadState,UnitFileState,ActiveState app.smallthings.email.service")
+        enabled=disabled; active=inactive
+        if [ -f enabled ]; then enabled=enabled; fi
+        if [ -f running ]; then active=active; fi
+        printf 'LoadState=loaded\nUnitFileState=%s\nActiveState=%s\n' "$enabled" "$active";;
+    daemon-reload) ;;
+    "enable app.smallthings.email.service") : > enabled;;
+    "start app.smallthings.email.service")
+        # A partial startup can change activity before reporting failure.
+        : > running
+        if [ -f fail-start ]; then /bin/rm fail-start; exit 1; fi;;
+    "stop app.smallthings.email.service") /bin/rm -f running;;
+    "disable app.smallthings.email.service") /bin/rm -f enabled;;
+    "disable --now app.smallthings.email.service") /bin/rm -f enabled running;;
+    *) exit 2;;
+esac
