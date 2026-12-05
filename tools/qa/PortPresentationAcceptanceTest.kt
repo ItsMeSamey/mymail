@@ -1,11 +1,15 @@
 package app.smallthings.email.android
 
 import android.content.res.Configuration
+import android.os.SystemClock
 import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.core.view.ancestors
 import androidx.core.view.descendants
@@ -22,8 +26,14 @@ import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsScreen
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsValidator
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsViewModel
+import app.smallthings.email.compat.feature.account.setup.navigation.NESTED_NAVIGATION_AUTO_CONFIG
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherActivity
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherTarget
+import app.smallthings.email.compat.feature.onboarding.welcome.ui.OnboardingWelcomeTestTags.TEST_TAG_BTN_WELCOME_GET_STARTED
+import app.smallthings.email.core.ui.navigation.NativeNavigationHost
+import app.smallthings.email.core.ui.theme.api.MailChoiceDropdown
+import app.smallthings.email.core.ui.theme.api.MailChoiceRows
+import app.smallthings.email.core.ui.theme.api.MailChoiceValues
 import app.smallthings.email.legacy.ui.messageview.DisplayRecipients
 import app.smallthings.email.legacy.ui.messageview.ReaderHeaderNames
 import app.smallthings.email.legacy.view.MessageHeader
@@ -37,6 +47,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.smallthingz.ui.ChoiceAction
 import org.smallthingz.ui.MailFormEditor
 import org.smallthingz.ui.MailFormGroup
 import org.smallthingz.ui.MaterialActionButton
@@ -154,6 +165,117 @@ class PortPresentationAcceptanceTest {
             }
             scenario.onActivity { assertValidation(form) }
         }
+    }
+
+    @Test
+    fun anchoredMenuShowsCurrentFirstAndDeliversOneSelectionOrFooterAction() {
+        val north = "North"
+        val south = "South"
+        val footer = "Add a choice"
+        val values = listOf(north, south)
+        val selections = mutableListOf<String>()
+        var commands = 0
+        accountSetupScenario().use { scenario ->
+            lateinit var anchor: Button
+            lateinit var menu: MailChoiceDropdown
+            scenario.onActivity { activity ->
+                anchor = Button(activity).apply { text = "Choose" }
+                val host = FrameLayout(activity)
+                host.addView(anchor, FrameLayout.LayoutParams(-2, -2))
+                activity.setContentView(host)
+                menu = MailChoiceDropdown(anchor)
+                anchor.setOnClickListener {
+                    menu.show(
+                        MailChoiceValues("Choices", selections.lastOrNull() ?: south, values) { it },
+                        MailChoiceRows(180, { _, _ -> null }, ChoiceAction(footer, { null }) { commands++ }),
+                        onSelected = { selections.add(it) },
+                    )
+                }
+            }
+            scenario.await("laid-out anchor in the focused activity") { anchor.isLaidOut && menu.admitsInput() }
+            scenario.onActivity { assertTrue(anchor.performClick()) }
+
+            fun rows(activity: FeatureLauncherActivity) = activity.findViewById<ViewGroup>(android.R.id.content)
+                .descendants.filter { it.contentDescription?.toString() in values + footer }.toList()
+
+            scenario.await("open dropdown with an accessible footer") { activity ->
+                rows(activity).any { it.contentDescription == footer && it.isFocusable && it.isLaidOut }
+            }
+            scenario.onActivity { activity ->
+                val options = rows(activity)
+                assertEquals(listOf(south, north, footer), options.map { it.contentDescription.toString() })
+                assertTrue(options.first().createAccessibilityNodeInfo().isSelected)
+                val next = options[1]
+                if (!next.isFocusable) {
+                    assertTrue((next.parent as View).performAccessibilityAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, null))
+                }
+            }
+            scenario.await("alternative exposed") { activity ->
+                rows(activity).any { it.contentDescription == north && it.isShown && it.isFocusable }
+            }
+            scenario.onActivity { activity ->
+                assertTrue(rows(activity).single { it.contentDescription == north }.performClick())
+            }
+            scenario.await("selection dismissed the menu") { !menu.isShowing }
+            scenario.onActivity { activity ->
+                assertEquals(listOf(north), selections)
+                assertEquals(0, commands)
+                assertTrue(rows(activity).isEmpty())
+                assertTrue(anchor.performClick())
+            }
+            scenario.await("footer enabled on reopening") { activity ->
+                rows(activity).any { it.contentDescription == footer && it.isEnabled && it.isFocusable }
+            }
+            scenario.onActivity { activity ->
+                val options = rows(activity)
+                assertEquals(listOf(north, south, footer), options.map { it.contentDescription.toString() })
+                assertTrue(options.last().performClick())
+                assertFalse(menu.isShowing)
+                assertEquals(1, commands)
+                assertEquals(listOf(north), selections)
+            }
+        }
+    }
+
+    @Test
+    fun onboardingRestoresLocalSetupInputAndBackReturnsToWelcome() {
+        val intent = FeatureLauncherActivity.getIntent(instrumentation.targetContext, FeatureLauncherTarget.Onboarding)
+        val address = "sample@example.invalid"
+        ActivityScenario.launch<FeatureLauncherActivity>(intent).use { scenario ->
+            fun welcome(activity: FeatureLauncherActivity) =
+                activity.window.decorView.findViewWithTag<View>(TEST_TAG_BTN_WELCOME_GET_STARTED)
+
+            fun setupEditor(activity: FeatureLauncherActivity): EditText? {
+                val root = activity.window.decorView as ViewGroup
+                val host = root.descendants.filterIsInstance<NativeNavigationHost>().firstOrNull {
+                    it.currentRoute == NESTED_NAVIGATION_AUTO_CONFIG && it.isShown
+                } ?: return null
+                return host.descendants.filterIsInstance<EditText>().firstOrNull { it.isShown }
+            }
+
+            scenario.await("welcome screen") { welcome(it)?.isShown == true }
+            scenario.onActivity { assertTrue(welcome(it).performClick()) }
+            scenario.await("account setup email editor") { setupEditor(it) != null }
+            scenario.onActivity { checkNotNull(setupEditor(it)).setText(address) }
+            scenario.recreate()
+            scenario.await("restored setup email editor") { setupEditor(it)?.text.toString() == address }
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            scenario.await("Back returned to welcome") { !it.isFinishing && welcome(it)?.isShown == true }
+        }
+    }
+
+    private fun ActivityScenario<FeatureLauncherActivity>.await(
+        description: String,
+        ready: (FeatureLauncherActivity) -> Boolean,
+    ) {
+        val deadline = SystemClock.uptimeMillis() + 10_000
+        do {
+            var found = false
+            onActivity { found = ready(it) }
+            if (found) return
+            SystemClock.sleep(16)
+        } while (SystemClock.uptimeMillis() < deadline)
+        throw AssertionError("Timed out waiting for $description")
     }
 
     private fun accountSetupScenario(): ActivityScenario<FeatureLauncherActivity> {

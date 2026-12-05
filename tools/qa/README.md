@@ -12,11 +12,13 @@ The detached worktree uses the current commit and its checked-in Android tests. 
 
 For physical testing follow the [device instructions](../../AGENTS.md). The instrumentation component in this checkout is `app.smallthings.email.nativeqa.test/androidx.test.runner.AndroidJUnitRunner`.
 
-Use these `class` selectors for the reader header and server form port. Both open the isolated app's activity and need an admitted foreground window. The reader binds synthetic recipients to the shipping header layout. The server forms use in-memory account state and stop at local validation.
+These `class` selectors use the isolated app's activity and require a focused foreground window. The reader binds synthetic recipients to the shipping header layout. The server forms use in-memory account state and stop at local validation. The anchored menu checks current-first order, selection, dismissal and its separate footer command. Onboarding enters local setup, retains a synthetic email address across activity recreation and returns to welcome through Back.
 
 ```text
 app.smallthings.email.android.PortPresentationAcceptanceTest#readerHeaderStacksDateAndExposesRecipientsAcrossWidths
 app.smallthings.email.android.PortPresentationAcceptanceTest#serverFormsGroupRowsAndFocusTheAccessibleValidationError
+app.smallthings.email.android.PortPresentationAcceptanceTest#anchoredMenuShowsCurrentFirstAndDeliversOneSelectionOrFooterAction
+app.smallthings.email.android.PortPresentationAcceptanceTest#onboardingRestoresLocalSetupInputAndBackReturnsToWelcome
 ```
 
 ## Earlier synthetic captures and reader benchmarks
