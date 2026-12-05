@@ -24,6 +24,10 @@ def main():
         # The detached checkout owns the opt-in. The ordinary Mail build has no QA variant.
         with (destination / "app/build.gradle.kts").open("ab") as build:
             build.write(b"\n" + (recipe / "native.gradle.kts").read_bytes())
+        acceptance = "PortPresentationAcceptanceTest.kt"
+        test_directory = destination / "app/src/androidTest/kotlin/app/smallthings/email/android"
+        with (test_directory / acceptance).open("xb") as output:
+            output.write((recipe / acceptance).read_bytes())
         # Variant manifests merge above the product and test manifests.
         for source, source_set in [
             ("target-manifest.xml", "fossDebug"),

@@ -12,6 +12,13 @@ The detached worktree uses the current commit and its checked-in Android tests. 
 
 For physical testing follow the [device instructions](../../AGENTS.md). The instrumentation component in this checkout is `app.smallthings.email.nativeqa.test/androidx.test.runner.AndroidJUnitRunner`.
 
+Use these `class` selectors for the reader header and server form port. Both open the isolated app's activity and need an admitted foreground window. The reader binds synthetic recipients to the shipping header layout. The server forms use in-memory account state and stop at local validation.
+
+```text
+app.smallthings.email.android.PortPresentationAcceptanceTest#readerHeaderStacksDateAndExposesRecipientsAcrossWidths
+app.smallthings.email.android.PortPresentationAcceptanceTest#serverFormsGroupRowsAndFocusTheAccessibleValidationError
+```
+
 ## Earlier synthetic captures and reader benchmarks
 
 The visual capture suite, 17-message reader launcher and optimized reader benchmark target the earlier reader implementation. To reproduce their setup, start from the revision that shipped the fixture recipe:
