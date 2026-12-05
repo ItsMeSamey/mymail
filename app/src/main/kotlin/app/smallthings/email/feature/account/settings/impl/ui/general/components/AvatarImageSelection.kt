@@ -4,10 +4,9 @@ import android.content.Context
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.android.R
-import smallthingz.ui.components.NativeButtonTouchTarget
-import smallthingz.ui.components.NativeMaterialButtonView
+import org.smallthingz.ui.MaterialActionButton
 
 internal fun AvatarImageSelection(context: Context, onSelectImageClick: () -> Unit): View =
     NativeAvatarImageSelection(context).apply { bind(onSelectImageClick) }
@@ -25,27 +24,17 @@ internal fun bindAvatarImageSelection(
 
 /** Owns the action until logical retirement; rebinding keeps focus, input and current callbacks. */
 private class NativeAvatarImageSelection(context: Context) : FrameLayout(context), AutoCloseable {
-    private val initial = context.reverbUiEnvironment()
-    private val selectButton = NativeMaterialButtonView(
-        context,
-        initial.appearance.buttons.tonal,
-        initial.textDensity,
-        initial.fontResolver,
-        onClick = {},
-    )
-    private val selectTarget = NativeButtonTouchTarget(selectButton)
+    private val selectButton = MaterialActionButton(context, MaterialActionButton.Role.TONAL, {})
 
     init {
-        addView(selectTarget, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        addView(selectButton, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
     }
 
     fun bind(onSelectImageClick: () -> Unit) {
-        val ui = context.reverbUiEnvironment()
-        selectButton.bindTypography(ui.textDensity, ui.fontResolver)
         selectButton.bind(
-            text = context.getString(R.string.account_settings_general_avatar_image_title),
+            value = context.getString(R.string.account_settings_general_avatar_image_title),
             enabled = true,
-            palette = ui.colors.buttonPalette,
+            darkTheme = context.nativeThemeIsDark(),
             onClick = onSelectImageClick,
         )
     }

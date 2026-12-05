@@ -7,7 +7,7 @@ import androidx.activity.ComponentActivity
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import kotlin.test.Test
-import smallthingz.ui.components.NativeMaterialButtonView
+import org.smallthingz.ui.MaterialActionButton
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
@@ -44,8 +44,8 @@ internal class AvatarImageSelectionTest {
         }
     }
 
-    private fun findButton(root: View): NativeMaterialButtonView? {
-        if (root is NativeMaterialButtonView) return root
+    private fun findButton(root: View): MaterialActionButton? {
+        if (root is MaterialActionButton) return root
         if (root is ViewGroup) {
             for (index in 0 until root.childCount) {
                 findButton(root.getChildAt(index))?.let { return it }
