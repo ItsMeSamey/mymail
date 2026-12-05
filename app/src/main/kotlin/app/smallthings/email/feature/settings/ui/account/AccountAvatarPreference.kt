@@ -4,10 +4,16 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.drawable.GradientDrawable
 import android.util.AttributeSet
+import app.smallthings.email.core.ui.setting.dialog.SettingsSegments
+import androidx.core.view.children
+import androidx.appcompat.R as AppCompatR
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
+import org.smallthingz.ui.MaterialActionButton
+import org.smallthingz.ui.ToolbarIconAction
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -15,7 +21,6 @@ import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.preference.Preference
 import androidx.preference.PreferenceViewHolder
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
-import app.smallthings.email.core.ui.theme.api.ReverbSegmentedTouchTarget
 import app.smallthings.email.feature.account.avatar.Avatar
 import app.smallthings.email.feature.account.avatar.ui.AvatarColors
 import app.smallthings.email.feature.account.avatar.ui.AvatarSize
@@ -23,13 +28,9 @@ import app.smallthings.email.feature.account.avatar.ui.NativeAvatarView
 import app.smallthings.email.feature.account.avatar.ui.accountAvatarIconTint
 import app.smallthings.email.feature.account.settings.api.AvatarEditorTarget
 import app.smallthings.email.android.R
-import app.smallthings.email.legacy.ui.settings.SettingsRowAppearance
 import app.smallthings.email.legacy.ui.settings.general.reverbDropdownOwner
 import app.smallthings.email.core.ui.theme.api.ReverbChoiceContent
 import app.smallthings.email.core.ui.theme.api.ReverbChoiceField
-import smallthingz.ui.components.NativeChoice
-import smallthingz.ui.components.NativeStandardIconButtonView
-import smallthingz.ui.text.view.NativeActionDescriptionView
 import kotlin.math.roundToInt
 import app.smallthings.email.android.R as DesignR
 
@@ -83,16 +84,13 @@ class AccountAvatarPreference @JvmOverloads constructor(
 
 private class AccountAvatarHeader(context: Context) :
     LinearLayout(context), DefaultLifecycleObserver {
-    private val appearance = SettingsRowAppearance(context)
-    private val ui get() = appearance.ui
+    private var dark = context.nativeThemeIsDark()
     private var hasBound = false
     private val editLabel = context.getString(R.string.account_settings_avatar)
     private val colorLabel = context.getString(R.string.account_settings_notification_light_account_color)
     private val colorSwatch = GradientDrawable().apply { shape = GradientDrawable.OVAL }
-    private val colorGlyph = View(context).apply { background = colorSwatch }
-    private val editGlyph = ImageView(context).apply { setImageResource(DesignR.drawable.ic_edit) }
-    private val colorAction = iconAction(colorGlyph, colorLabel)
-    private val editAction = iconAction(editGlyph, editLabel)
+    private val colorAction = ToolbarIconAction(context, colorSwatch, colorLabel, AppCompatR.attr.isLightTheme)
+    private val editAction = ToolbarIconAction(context, context.getDrawable(DesignR.drawable.ic_edit), editLabel, AppCompatR.attr.isLightTheme)
     private val preview = NativeAvatarView(context).apply {
         contentDescription = context.getString(R.string.account_settings_avatar_preview)
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
@@ -102,11 +100,7 @@ private class AccountAvatarHeader(context: Context) :
         AvatarEditorTarget.ICON to R.string.account_settings_avatar_mode_icon,
         AvatarEditorTarget.IMAGE to R.string.account_settings_avatar_mode_image,
     )
-    private val selector = ui.appearance.settingsSelectors.createSegmentedControl(
-        context,
-        ui.colors.settingsControls,
-    )
-    private val selectorTarget = ReverbSegmentedTouchTarget(context, selector)
+    private val selector = SettingsSegments(context)
     private var selectorWidth: Int? = null
     private var dropdownOwner: ReverbDropdownOwner? = null
     private var dropdown: ReverbChoiceField<AvatarEditorTarget>? = null
@@ -135,12 +129,10 @@ private class AccountAvatarHeader(context: Context) :
             addView(editAction, LayoutParams(dp(48), dp(48)).apply { marginStart = dp(16) })
         }
         addView(hero, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
-        addView(selectorTarget, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+        addView(selector, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(12)
         })
-        selector.onSelectionRequest = { id ->
-            types.keys.firstOrNull { it.name == id }?.let(onEdit) == true
-        }
+
     }
 
     fun bind(
@@ -150,12 +142,12 @@ private class AccountAvatarHeader(context: Context) :
         onEdit: (AvatarEditorTarget) -> Boolean,
     ) {
         this.onEdit = onEdit
-        val appearanceChanged = hasBound && appearance.refresh(checkColors = true)
+        val appearanceChanged = dark != context.nativeThemeIsDark()
         if (hasBound && !appearanceChanged && this.dropdownOwner === dropdownOwner &&
             this.avatar == avatar && this.color == color
         ) return
 
-        selectorTarget.cancelInput()
+        selector.children.filterIsInstance<MaterialActionButton>().forEach { it.cancelInput() }
         retireDropdown()
         this.dropdownOwner = dropdownOwner
         hasBound = true
@@ -165,6 +157,8 @@ private class AccountAvatarHeader(context: Context) :
     }
 
     private fun bindAppearance() {
+        dark = context.nativeThemeIsDark()
+        val palette = context.nativeSemanticPalette(dark)
         selectorWidth = null
         dropdownOwner?.bindTheme()
         dropdown?.let {
@@ -172,31 +166,26 @@ private class AccountAvatarHeader(context: Context) :
             it.enabled = avatar != null
         }
         colorSwatch.setColor(color)
-        colorSwatch.setStroke(dp(1), ui.colors.border)
-        editGlyph.setColorFilter(ui.colors.ink)
-        colorAction.bindAction(ui.textDensity.density, colorLabel, avatar != null, ui.colors.ink) {
-            onEdit(AvatarEditorTarget.COLOR)
-        }
-        editAction.bindAction(ui.textDensity.density, editLabel, avatar != null, ui.colors.ink) {
-            onEdit(AvatarEditorTarget.CURRENT)
-        }
+        colorSwatch.setStroke(dp(1), palette.outline)
+        colorAction.bindGlyph(colorSwatch, 24f)
+        colorAction.bindInk(color)
+        colorAction.bindAction(avatar != null) { onEdit(AvatarEditorTarget.COLOR) }
+        editAction.bindInk(palette.onSurface)
+        editAction.bindAction(avatar != null) { onEdit(AvatarEditorTarget.CURRENT) }
         avatar?.let {
             preview.bind(
                 it, color, AvatarSize.LARGE,
                 colors = AvatarColors(
-                    monogramSurface = ui.colors.surface,
-                    iconTint = accountAvatarIconTint(color, ui.colors.surface, ui.colors.ink),
+                    monogramSurface = palette.surface,
+                    iconTint = accountAvatarIconTint(color, palette.surface, palette.onSurface),
                 ),
             )
         }
-        selector.bind(
-            options = types.map { (target, label) ->
-                NativeChoice(target.name, context.getString(label), enabled = avatar != null)
-            },
-            selectedId = selectedMode.name,
-            palette = ui.colors.settingsControls,
-            density = ui.textDensity.density,
-        )
+        selector.bind(types.map { (target, label) -> target.name to context.getString(label) },
+            selectedMode.name, avatar != null) { id ->
+            val target = AvatarEditorTarget.valueOf(id)
+            if (target != selectedMode && selector.isShown && hasWindowFocus()) onEdit(target)
+        }
         requestLayout()
     }
 
@@ -224,10 +213,17 @@ private class AccountAvatarHeader(context: Context) :
 
     private fun deferResize(fieldOwner: ReverbDropdownOwner, field: ReverbChoiceField<AvatarEditorTarget>) {
         // Closing the field can remove a sibling from the ancestor currently measuring this row.
+        val priorFocus = field.beforeOpenFocus
         val transition = Runnable {
             pendingResize = null
             if (isAttachedToWindow && dropdownOwner === fieldOwner && dropdown === field) {
                 updatePresentation(inLayout = false, replaceField = true)
+                val restore = if (priorFocus === field.trigger) {
+                    selector.children.firstOrNull { it.isSelected }
+                } else priorFocus
+                if (restore != null && restore.isShown && restore.isAttachedToWindow && !restore.hasFocus()) {
+                    restore.requestFocusFromTouch()
+                }
                 requestLayout()
             }
         }
@@ -237,12 +233,12 @@ private class AccountAvatarHeader(context: Context) :
     }
 
     private fun updatePresentation(inLayout: Boolean, replaceField: Boolean = false) {
-        val hadFocus = selectorTarget.hasFocus() || dropdown?.view?.hasFocus() == true
+        val hadFocus = selector.hasFocus() || dropdown?.view?.hasFocus() == true
         val focusReturnedToField = (replaceField || !needsDropdown) && retireDropdown(inLayout)
         if (needsDropdown) {
-            if (selectorTarget.visibility != GONE) {
-                selectorTarget.cancelInput()
-                selectorTarget.visibility = GONE
+            if (selector.visibility != GONE) {
+                selector.children.filterIsInstance<MaterialActionButton>().forEach { it.cancelInput() }
+                selector.visibility = GONE
             }
             if (dropdown == null) {
                 val fieldOwner = checkNotNull(dropdownOwner)
@@ -258,11 +254,11 @@ private class AccountAvatarHeader(context: Context) :
                 if (inLayout) addViewInLayout(field.view, -1, params, true) else addView(field.view, params)
             }
         } else {
-            selectorTarget.visibility = VISIBLE
+            selector.visibility = VISIBLE
         }
         if ((hadFocus || focusReturnedToField) && isShown && hasWindowFocus()) {
             // Removing the previous target can give another action in this header default focus.
-            val destination = if (needsDropdown) dropdown?.trigger else selectorTarget
+            val destination = if (needsDropdown) dropdown?.trigger else selector.children.firstOrNull { it.isSelected }
             if (destination != null && !destination.hasFocus()) destination.requestFocus(View.FOCUS_FORWARD)
         }
     }
@@ -271,8 +267,11 @@ private class AccountAvatarHeader(context: Context) :
         selectorWidth?.let { return it }
         // Measure the actual equal-width cells with their localized labels and native typography.
         val unlimited = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
-        selector.measure(unlimited, unlimited)
-        return selector.measuredWidth.also { selectorWidth = it }
+        val widest = selector.children.maxOfOrNull { button ->
+            button.measure(unlimited, unlimited)
+            button.measuredWidth
+        }
+        return (maxOf(dp(72), widest ?: 0) * selector.childCount).also { selectorWidth = it }
     }
 
     private fun retireDropdown(inLayout: Boolean = false): Boolean {
@@ -314,12 +313,12 @@ private class AccountAvatarHeader(context: Context) :
     }
 
     override fun onResume(owner: LifecycleOwner) {
-        if (appearance.refresh(checkColors = true)) bindAppearance()
+        if (dark != context.nativeThemeIsDark()) bindAppearance()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (appearance.refresh(checkColors = true)) bindAppearance()
+        bindAppearance()
     }
 
     override fun onDestroy(owner: LifecycleOwner) {
@@ -328,24 +327,7 @@ private class AccountAvatarHeader(context: Context) :
         onEdit = { false }
         retireDropdown()
         dropdownOwner = null
-        selectorTarget.close()
-    }
-
-    private fun iconAction(glyph: View, label: String): NativeStandardIconButtonView {
-        val description = NativeActionDescriptionView(context, label)
-        val content = FrameLayout(context).apply {
-            addView(glyph, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-            addView(description, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        }
-        return NativeStandardIconButtonView(
-            context,
-            ui.textDensity.density,
-            ui.colors.ink,
-            content,
-            { cursor, node -> description.bindAccessibility(cursor) { node(content) } },
-            inputRoot = { null },
-            actionSizeDp = 48f,
-        ).apply { visual.filterTouchesWhenObscured = true }
+        selector.close()
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).roundToInt()

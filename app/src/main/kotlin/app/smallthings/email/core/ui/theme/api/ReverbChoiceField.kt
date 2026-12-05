@@ -21,7 +21,10 @@ internal class ReverbChoiceField<T>(
     private val onSelected: (T) -> Unit,
     private val release: (ReverbChoiceField<T>) -> Unit,
 ) : AutoCloseable {
-    val view = NativeChoiceField(context, { count, selected ->
+    private var priorFocus: java.lang.ref.WeakReference<View>? = null
+    val beforeOpenFocus: View? get() = priorFocus?.get()
+    val view: NativeChoiceField = NativeChoiceField(context, { count, selected ->
+        priorFocus = trigger.rootView.findFocus()?.let { java.lang.ref.WeakReference(it) }
         beforeOpen()
         NativeMailChoice.open(count, selected)
     }, AppCompatR.attr.isLightTheme)
@@ -75,6 +78,7 @@ internal class ReverbChoiceField<T>(
         // Closing the popup may restore focus to this trigger before a compact row replaces it.
         inputSuspended = false
         view.close()
+        priorFocus = null
         closed = true
         view.ownerAllowsInput = { false }
         view.bind(Unit, "", "", emptyList(), -1, false) {}

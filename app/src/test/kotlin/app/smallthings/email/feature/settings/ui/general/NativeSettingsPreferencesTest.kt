@@ -633,15 +633,15 @@ class NativeSettingsPreferencesTest {
         val row = menu.holder.itemView
         // Let the attached window traverse both the resized preference and its live sibling overlay.
         resizePreferenceRow(row, 360)
-        val choices = descendants(row).filterIsInstance<NativeSegmentedChoice>().single()
+        val choices = descendants(row).filterIsInstance<app.smallthings.email.core.ui.setting.dialog.SettingsSegments>().single()
         awaitDropdown { choices.isShown && choices.width > 0 && !checkNotNull(dropdownOwner).isExpanded }
         assertTrue(choices.hasFocus())
         assertFalse(menu.iconOption.isAttachedToWindow)
         menu.iconOption.performClick()
         assertTrue(menu.edits.isEmpty())
-        assertEquals(AvatarEditorTarget.MONOGRAM.name, choices.selectedId)
+        assertTrue(choices.getChildAt(0).isSelected)
         val iconLabel = row.context.getString(R.string.account_settings_avatar_mode_icon)
-        val icon = descendants(choices).filterIsInstance<android.widget.TextView>().single { it.text == iconLabel }
+        val icon = descendants(choices).filterIsInstance<org.smallthingz.ui.MaterialActionButton>().single { it.label == iconLabel }
         assertTrue(icon.performClick())
         assertEquals(listOf(AvatarEditorTarget.ICON), menu.edits)
     }
