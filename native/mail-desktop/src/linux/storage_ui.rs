@@ -1,6 +1,6 @@
-//! GTK adapter for the shared storage chart. Only the selected path crosses to GIO's worker.
+//! GTK adapter for the shared storage chart. Only the selected profile and its dialog's cancellation flag cross to GIO's worker.
 use super::{captions::catalogs, gtk::*};
-use crate::storage::{measure_view, Presentation, Row, Snapshot};
+use crate::storage::{measure_view_while, Presentation, Row, Snapshot};
 use smallthingz_native_ui::mail::storage_labels::StorageLabel;
 use smallthingz_native_ui::{footer::Rect, ring::RingPaint};
 use std::{
@@ -9,6 +9,10 @@ use std::{
     path::{Path, PathBuf},
     ptr,
     rc::{Rc, Weak},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
 };
 
 type Destroy = Option<unsafe extern "C" fn(Widget)>;
@@ -85,14 +89,27 @@ struct Action {
     parent: Widget,
     profile: PathBuf,
 }
-struct Ui {
+// One per dialog, shared only with that dialog's worker. Reopening the same
+// profile never revives work belonging to a destroyed dialog.
+struct Scan {
     path: PathBuf,
+    closed: AtomicBool,
+}
+impl Scan {
+    fn closed(&self) -> bool {
+        self.closed.load(Ordering::Acquire)
+    }
+}
+unsafe extern "C" fn release_scan(data: Widget) {
+    drop(Arc::from_raw(data.cast::<Scan>()));
+}
+struct Ui {
+    scan: Arc<Scan>,
     area: Widget,
     summary: Widget,
     legend: Widget,
     retry: Widget,
     busy: Cell<bool>,
-    alive: Cell<bool>,
     view: RefCell<Presentation>,
     usage: Cell<Option<Snapshot>>,
     light: Cell<bool>,
@@ -246,7 +263,7 @@ unsafe fn show(ui: &Ui, usage: Option<&Snapshot>) {
     accessible_description(ui.area, &cstring(&view.summary));
     clear(ui.legend);
     if usage.is_some() {
-        let details = gtk_expander_new(cstring(StorageLabel::Files.label(catalogs())).as_ptr());
+        let details = gtk_expander_new(cstring(StorageLabel::Categories.label(catalogs())).as_ptr());
         let list = gtk_box_new(1, 6);
         for row in &view.files {
             pack_row(list, row);
@@ -265,35 +282,37 @@ unsafe fn show(ui: &Ui, usage: Option<&Snapshot>) {
 }
 unsafe extern "C" fn style(w: Widget, data: Widget) {
     let ui = &*data.cast::<Rc<Ui>>();
-    if ui.alive.get() && ui.light.get() != light(w) {
+    if !ui.scan.closed() && ui.light.get() != light(w) {
         show(ui, ui.usage.get().as_ref());
     }
 }
 unsafe extern "C" fn work(task: Widget, _: Widget, data: Widget, _: Widget) {
     let default = crate::default_profile().ok();
-    let usage = measure_view(
-        Some((&*data.cast::<PathBuf>()).as_path()),
+    let scan = &*data.cast::<Scan>();
+    let usage = measure_view_while(
+        Some(scan.path.as_path()),
         default.as_deref().and_then(Path::parent),
+        || scan.closed(),
     );
-    g_task_return_pointer(task, boxed(usage), Some(free::<Snapshot>));
+    g_task_return_pointer(task, boxed(usage), Some(free::<Option<Snapshot>>));
 }
 unsafe extern "C" fn finished(_: Widget, task: Widget, data: Widget) {
     let owner = Box::from_raw(data.cast::<Weak<Ui>>());
-    let result = g_task_propagate_pointer(task, ptr::null_mut()).cast::<Snapshot>();
+    let result = g_task_propagate_pointer(task, ptr::null_mut()).cast::<Option<Snapshot>>();
     let usage = if result.is_null() {
-        Snapshot::failed()
+        Some(Snapshot::failed())
     } else {
         *Box::from_raw(result)
     };
-    if let Some(ui) = owner.upgrade() {
-        if ui.alive.get() {
+    if let (Some(ui), Some(usage)) = (owner.upgrade(), usage) {
+        if !ui.scan.closed() {
             ui.busy.set(false);
             show(&ui, Some(&usage));
         }
     }
 }
 unsafe fn read(ui: &Rc<Ui>) {
-    if !ui.alive.get() || ui.busy.replace(true) {
+    if ui.scan.closed() || ui.busy.replace(true) {
         return;
     }
     show(ui, None);
@@ -303,7 +322,7 @@ unsafe fn read(ui: &Rc<Ui>) {
         finished,
         boxed(Rc::downgrade(ui)),
     );
-    g_task_set_task_data(task, boxed(ui.path.clone()), Some(free::<PathBuf>));
+    g_task_set_task_data(task, Arc::into_raw(Arc::clone(&ui.scan)).cast_mut().cast(), Some(release_scan));
     g_task_run_in_thread(task, work);
     g_object_unref(task);
 }
@@ -315,7 +334,7 @@ unsafe extern "C" fn response(dialog: Widget, id: i32, data: Widget) {
     }
 }
 unsafe extern "C" fn destroyed(_: Widget, data: Widget) {
-    (&*data.cast::<Rc<Ui>>()).alive.set(false);
+    (&*data.cast::<Rc<Ui>>()).scan.closed.store(true, Ordering::Release);
 }
 unsafe extern "C" fn open(button: Widget, data: Widget) {
     let a = &*data.cast::<Action>();
@@ -364,13 +383,15 @@ unsafe extern "C" fn open(button: Widget, data: Widget) {
         -7,
     );
     let state = boxed(Rc::new(Ui {
-        path: a.profile.clone(),
+        scan: Arc::new(Scan {
+            path: a.profile.clone(),
+            closed: AtomicBool::new(false),
+        }),
         area,
         legend,
         summary,
         retry,
         busy: Cell::new(false),
-        alive: Cell::new(true),
         usage: Cell::new(None),
         light: Cell::new(light(area)),
         view: RefCell::new(Presentation::new(None, light(area), catalogs())),

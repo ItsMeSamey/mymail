@@ -1,6 +1,6 @@
 //! Serialize metadata I/O across dialog lifetimes, including slow network-backed files.
 use super::super::job::Ticket;
-use crate::storage::{measure_view, Snapshot};
+use crate::storage::{measure_view_while, Snapshot};
 use std::{
     path::{Path, PathBuf},
     sync::Mutex,
@@ -9,6 +9,18 @@ use std::{
 struct Request {
     profile: PathBuf,
     ticket: Ticket<Snapshot>,
+}
+
+impl Request {
+    fn measure(&self, default_profile: impl FnOnce() -> Option<PathBuf>) -> Option<Snapshot> {
+        if self.ticket.cancelled() { return None; }
+        let home = default_profile();
+        measure_view_while(
+            Some(&self.profile),
+            home.as_deref().and_then(Path::parent),
+            || self.ticket.cancelled(),
+        )
+    }
 }
 
 // A busy file share must not cause each reopened dialog to create another thread.
@@ -65,16 +77,13 @@ pub(super) fn start(profile: PathBuf, ticket: Ticket<Snapshot>) -> Result<(), St
                     // Take the result or publish a failure to the owning generation.
                     // Neither the queue mutex nor a window borrow covers the I/O.
                     let result = std::panic::catch_unwind(|| {
-                        let home = crate::default_profile().ok();
-                        measure_view(
-                            Some(&request.profile),
-                            home.as_deref().and_then(Path::parent),
-                        )
-                    })
-                    .unwrap_or_else(|_| Snapshot::failed());
-                    request.ticket.complete(result, |target, id| unsafe {
-                        super::PostMessageW(target, super::DONE, id, 0);
-                    });
+                        request.measure(|| crate::default_profile().ok())
+                    }).unwrap_or_else(|_| Some(Snapshot::failed()));
+                    if let Some(result) = result {
+                        request.ticket.complete(result, |target, id| unsafe {
+                            super::PostMessageW(target, super::DONE, id, 0);
+                        });
+                    }
                     let Some(next) = WORK.lock().unwrap().next() else {
                         break;
                     };
@@ -88,6 +97,28 @@ pub(super) fn start(profile: PathBuf, ticket: Ticket<Snapshot>) -> Result<(), St
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cancelled_waiter_skips_profile_io_and_releases_the_queue() {
+        use super::super::super::job::Job;
+        let mut q: Queue<Request> = Queue::Active(None);
+        let job = Job::<Snapshot>::new(42);
+        let old = job.begin().unwrap().unwrap();
+        let token = old.token;
+        q.submit(Request { profile: PathBuf::new(), ticket: old }, |_| panic!("extra worker")).unwrap();
+        job.cancel(token);
+        let current = job.begin().unwrap().unwrap();
+        // The HWND still exists and has a new live request, but the old
+        // generation must not touch any profile, much less publish a result.
+        let retired = q.next().unwrap();
+        assert!(retired.measure(|| panic!("retired request resolved the profile")).is_none());
+        q.submit(Request { profile: PathBuf::new(), ticket: current }, |_| panic!("extra worker")).unwrap();
+        let successor = q.next().unwrap();
+        assert!(!successor.ticket.cancelled());
+        drop(job);
+        assert!(successor.ticket.cancelled());
+        assert!(q.next().is_none());
+    }
+
     #[test]
     fn active_and_one_waiter_only() {
         let mut q = Queue::Idle;

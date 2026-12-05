@@ -1,8 +1,12 @@
 use super::*;
+use super::super::theme::luminance;
+fn dib_pixel(color: u32) -> u32 { color.swap_bytes() >> 8 }
+fn contrast(a: f64, b: f64) -> f64 { (a.max(b) + 0.05) / (a.min(b) + 0.05) }
 
 #[test]
 fn dib_encodes_the_shared_tile_top_down_in_bgr_bytes() {
     let mut grain = [0; SIDE * SIDE];
+    use smallthingz_native_ui::surface::{fill_grain, GRAIN_SEED};
     fill_grain(&mut grain, GRAIN_SEED);
     let tile = Tile::new(0xaaccdd, 0); // COLORREF: red DD, green CC, blue AA
     let h = tile.header;

@@ -49,11 +49,12 @@ fn normalized_id(id: &str) -> &str {
 fn classify(
     mime: &str,
     header: &[u8],
-    mut charset: String,
+    charset: String,
     encoding: String,
     location: i64,
 ) -> Option<Body> {
     let mut start = String::new();
+    let mut declared_charset: Option<String> = None;
     let mut lines = header.split(|&b| b == b'\n').peekable();
     while let Some(line) = lines.next() {
         let line = line.strip_suffix(b"\r").unwrap_or(line);
@@ -119,7 +120,13 @@ fn classify(
                 if base != key || val.is_empty() || val.len() > 128 {
                     return None;
                 }
-                charset = val.to_owned();
+                declared_charset = Some(if let Some(previous) = declared_charset.take() {
+                    let previous = previous.to_lowercase();
+                    if previous != val.to_lowercase() { return None; }
+                    previous
+                } else {
+                    val.to_owned()
+                });
             } else if base.eq_ignore_ascii_case("start") {
                 if base != key || val.is_empty() || val.len() > 1024 {
                     return None;
@@ -138,7 +145,7 @@ fn classify(
             } else {
                 ReaderKind::Plain
             },
-            charset,
+            declared_charset.unwrap_or(charset),
             encoding,
             location,
         ),

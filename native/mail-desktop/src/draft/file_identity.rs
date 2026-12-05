@@ -1,4 +1,14 @@
-use std::{io, path::Path};
+use std::{fs::Metadata, io, path::Path};
+
+#[cfg_attr(windows, repr(C))] // Win32 FILE_ID_INFO
+#[derive(Clone, Copy, Default, Eq, Hash, PartialEq)]
+pub(crate) struct StorageFileId {
+    volume: u64,
+    #[cfg(unix)]
+    id: u64,
+    #[cfg(windows)]
+    id: [u8; 16],
+}
 
 fn if_present<T>(result: io::Result<T>) -> io::Result<Option<T>> {
     match result {
@@ -9,50 +19,100 @@ fn if_present<T>(result: io::Result<T>) -> io::Result<Option<T>> {
 }
 
 #[cfg(unix)]
+pub(crate) fn file_id_for_storage(_: &Path, meta: &Metadata) -> io::Result<StorageFileId> {
+    use std::os::unix::fs::MetadataExt;
+    Ok(StorageFileId { volume: meta.dev(), id: meta.ino() })
+}
+
+#[cfg(unix)]
 pub(crate) fn is_same_file(store: &Path, source: &Path) -> io::Result<bool> {
-    use std::{fs::metadata, os::unix::fs::MetadataExt};
+    use std::fs::metadata;
     match (if_present(metadata(store))?, if_present(metadata(source))?) {
-        (Some(a), Some(b)) => Ok(a.dev() == b.dev() && a.ino() == b.ino()),
+        (Some(a), Some(b)) => Ok(file_id_for_storage(store, &a)? == file_id_for_storage(source, &b)?),
         _ => Ok(false),
     }
 }
 
 #[cfg(windows)]
+fn open_for_id(path: &Path, flags: u32) -> io::Result<std::fs::File> {
+    use std::{fs::OpenOptions, os::windows::fs::OpenOptionsExt};
+    const FILE_READ_ATTRIBUTES: u32 = 0x80;
+    OpenOptions::new().access_mode(FILE_READ_ATTRIBUTES).custom_flags(flags).open(path)
+}
+
+#[cfg(windows)]
+fn storage_handle(path: &Path, meta: &Metadata) -> io::Result<(std::fs::File, u32)> {
+    use std::os::windows::io::{AsRawHandle, RawHandle};
+    // BY_HANDLE_FILE_INFORMATION supplies attributes and link count together. Do not
+    // use its 64-bit file index for identity: ReFS requires FILE_ID_INFO below.
+    #[repr(C)]
+    #[derive(Default)]
+    struct HandleInfo {
+        attributes: u32,
+        _filetimes: [[u32; 2]; 3],
+        _volume: u32,
+        size_high: u32,
+        size_low: u32,
+        links: u32,
+        _index: [u32; 2],
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetFileInformationByHandle(handle: RawHandle, info: *mut HandleInfo) -> i32;
+    }
+    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    const NON_REGULAR: u32 = 0x10 | 0x40 | 0x400; // directory, device or reparse point
+    let file = open_for_id(path, FILE_FLAG_OPEN_REPARSE_POINT)?;
+    let mut info = HandleInfo::default();
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let size = (u64::from(info.size_high) << 32) | u64::from(info.size_low);
+    if info.attributes & NON_REGULAR != 0 || info.links == 0 || size != meta.len() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok((file, info.links))
+}
+
+#[cfg(windows)]
+pub(crate) fn file_id_for_storage(path: &Path, meta: &Metadata) -> io::Result<StorageFileId> {
+    let (file, _) = storage_handle(path, meta)?;
+    file_id(&file)
+}
+
+#[cfg(windows)]
+pub(crate) fn part_id_if_linked(path: &Path, meta: &Metadata) -> io::Result<Option<StorageFileId>> {
+    let (file, links) = storage_handle(path, meta)?;
+    if links == 1 { Ok(None) } else { file_id(&file).map(Some) }
+}
+
+#[cfg(windows)]
 pub(crate) fn is_same_file(store: &Path, source: &Path) -> io::Result<bool> {
-    use std::fs::File;
-    match (if_present(File::open(store))?, if_present(File::open(source))?) {
+    // Hold both handles through the comparison so IDs cannot be recycled between opens.
+    match (if_present(open_for_id(store, 0))?, if_present(open_for_id(source, 0))?) {
         (Some(a), Some(b)) => Ok(file_id(&a)? == file_id(&b)?),
         _ => Ok(false),
     }
 }
 
 #[cfg(windows)]
-#[repr(C)]
-#[derive(Default, PartialEq)]
-struct FileIdInfo {
-    volume_serial: u64,
-    file_id: [u8; 16],
-}
-
-#[cfg(windows)]
-fn file_id(file: &std::fs::File) -> io::Result<FileIdInfo> {
+fn file_id(file: &std::fs::File) -> io::Result<StorageFileId> {
     use std::os::windows::io::{AsRawHandle, RawHandle};
     #[link(name = "kernel32")]
     unsafe extern "system" {
-        fn GetFileInformationByHandleEx(handle: RawHandle, class: i32, info: *mut FileIdInfo, size: u32) -> i32;
+        fn GetFileInformationByHandleEx(handle: RawHandle, class: i32, info: *mut StorageFileId, size: u32) -> i32;
     }
     const FILE_ID_INFO: i32 = 18; // FILE_INFO_BY_HANDLE_CLASS::FileIdInfo
-    let mut id = FileIdInfo::default();
-    // Both files stay open during comparison. The writable buffer matches Win32 FILE_ID_INFO.
+    let mut id = StorageFileId::default();
     let ok = unsafe {
-        GetFileInformationByHandleEx(file.as_raw_handle(), FILE_ID_INFO, &mut id, std::mem::size_of::<FileIdInfo>() as u32)
+        GetFileInformationByHandleEx(file.as_raw_handle(), FILE_ID_INFO, &mut id, std::mem::size_of::<StorageFileId>() as u32)
     };
     if ok == 0 { Err(io::Error::last_os_error()) } else { Ok(id) }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::is_same_file;
+    use super::{file_id_for_storage, is_same_file};
     use crate::tests::Fixture;
     use std::fs;
 
@@ -62,12 +122,22 @@ mod tests {
         let store = fixture.path();
         let source = store.with_file_name("source.db");
         fs::write(&store, b"fixture").unwrap();
+        let identity = |path: &std::path::Path| file_id_for_storage(path, &fs::metadata(path).unwrap()).unwrap();
+        let store_id = identity(&store);
+        #[cfg(windows)]
+        let linked_id = || super::part_id_if_linked(&store, &fs::metadata(&store).unwrap()).unwrap();
+        #[cfg(windows)]
+        assert!(linked_id().is_none());
         assert!(!is_same_file(&store, &source).unwrap());
         assert!(!is_same_file(&source, &store).unwrap());
         fs::hard_link(&store, &source).unwrap();
         assert!(is_same_file(&store, &source).unwrap());
+        assert!(store_id == identity(&source));
+        #[cfg(windows)]
+        assert!(linked_id() == Some(store_id));
         fs::remove_file(&source).unwrap();
         fs::write(&source, b"fixture").unwrap();
+        assert!(store_id != identity(&source));
         assert!(!is_same_file(&store, &source).unwrap());
     }
 }

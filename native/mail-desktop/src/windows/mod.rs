@@ -7,7 +7,7 @@ mod job;
 mod locale;
 mod participants;
 mod prefs;
-mod rail;
+use smallthingz_native_ui::mail::windows::folder_rail as rail;
 mod reader;
 mod rows;
 mod service;
@@ -15,7 +15,7 @@ mod source;
 mod splitters;
 mod storage;
 mod surface;
-mod theme;
+use smallthingz_native_ui::desktop_appearance::windows as theme;
 #[cfg(test)]
 mod ui_tests;
 mod view;
@@ -204,7 +204,12 @@ unsafe extern "system" fn window_proc(w: Hwnd, m: u32, wp: usize, lp: isize) -> 
             if let Ok(surfaces) = slot.surfaces.try_borrow() {
                 match m {
                     0x2b if participants::activation::draw_item(lp, view::SENDER, &theme, &surfaces, slot.rtl.get()) => return 1,
-                    0x2b if rail::draw_item(lp, view::RAIL, &theme, &surfaces) => return 1,
+                    0x2b if rail::draw_item(lp, view::RAIL,
+                        |dc, [left, top, right, bottom], active| surfaces.fill(
+                            dc, &Rect { left, top, right, bottom },
+                            if active { surface::Role::Selected } else { surface::Role::Base }),
+                        |active, width| surfaces.folder_stroke(active, width,
+                            if active { theme.accent_text } else { theme.text })) => return 1,
                     0x2b if slot.rows.try_borrow().is_ok_and(|rows|
                         rows.draw_item(lp, view::FEED, &theme, slot.rtl.get(), &surfaces)) => return 1,
                     WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX | WM_CTLCOLORSTATIC => {

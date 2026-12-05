@@ -249,6 +249,50 @@ impl Window {
 }
 
 #[test]
+fn folder_rail_and_compact_chooser_share_labels_but_activate_by_position() {
+    let fixture = Fixture::new();
+    fixture.populate();
+    fixture.exec(c"INSERT INTO folders VALUES(3,'بحث & 📨','first',1,'regular'),
+        (4,'بحث & 📨','second',1,'regular');
+        INSERT INTO messages VALUES(30,3,'First duplicate',0,0,1700000000,NULL,NULL),
+        (40,4,'Second duplicate',0,0,1700000000,NULL,NULL);");
+    let app = App::open(&fixture.path());
+    let first = app.folders.iter().position(|r| r.0 == 3).unwrap();
+    let second = app.folders.iter().position(|r| r.0 == 4).unwrap();
+    unsafe {
+        let window = Window::new(app);
+        let rail = window.item(RAIL);
+        let chooser = window.item(FOLDERS);
+        let expected = wide("بحث & 📨");
+        for index in [first, second] {
+            for (hwnd, length, text) in [(rail, 0x18a, 0x189), (chooser, 0x149, 0x148)] {
+                let n = SendMessageW(hwnd, length, index, 0);
+                assert_eq!(n, expected.len() as isize - 1);
+                let mut copied = vec![0u16; n as usize + 1];
+                assert_eq!(SendMessageW(hwnd, text, index, copied.as_mut_ptr() as isize), n);
+                assert_eq!(copied, expected);
+            }
+        }
+        for (index, from, id, set, notify, subject) in [
+            (second, chooser, FOLDERS, 0x14e, 9, "Second duplicate"),
+            (first, rail, RAIL, LB_SETCURSEL, LBN_SELCHANGE, "First duplicate"),
+        ] {
+            SendMessageW(from, set, index, 0);
+            SendMessageW(window.hwnd, WM_COMMAND, id as usize | (usize::from(notify) << 16), from);
+            assert_eq!(SendMessageW(rail, LB_GETCURSEL, 0, 0), index as isize);
+            assert_eq!(SendMessageW(chooser, 0x147, 0, 0), index as isize);
+            let feed = window.item(FEED);
+            assert_eq!(SendMessageW(feed, 0x18b, 0, 0), 1);
+            let n = SendMessageW(feed, 0x18a, 0, 0);
+            assert!((1..512).contains(&n));
+            let mut name = vec![0u16; n as usize + 1];
+            assert_eq!(SendMessageW(feed, 0x189, 0, name.as_mut_ptr() as isize), n);
+            assert!(String::from_utf16(&name[..n as usize]).unwrap().contains(subject));
+        }
+    }
+}
+
+#[test]
 fn compact_list_activation_and_reopening_the_same_message() {
     let fixture = Fixture::new();
     fixture.populate();

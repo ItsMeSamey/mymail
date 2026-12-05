@@ -133,8 +133,11 @@ mod native {
             let list=GetDlgItem(root,FILES);
             let row=if list!=0{SendMessageW(list,0x1a1,0,0)}else{0}; // LB_GETITEMHEIGHT
             let row=if (1..=4096).contains(&row){row as i32}else{line+gap};
-            // Allow for the native list border in addition to all four rows.
-            let legend_rows_height=4*row+(4*dpi+95)/96;
+            // Reserve every populated category, including external message files;
+            // a narrow window must give the accessible list priority over the ring.
+            let count=if list!=0{SendMessageW(list,0x18b,0,0)}else{0}; // LB_GETCOUNT
+            let count=i32::try_from(count).unwrap_or(0).max(0);
+            let legend_rows_height=count.saturating_mul(row).saturating_add((4*dpi+95)/96);
             Metrics{legend_rows_height,margin:(line*2/3).max(3),gap,line,button:height,widths,chart:(128*dpi/96).max(1)}
         }
     }
@@ -198,7 +201,7 @@ mod tests {
         visible(a)&&visible(b)&&a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h
     }
     fn metrics(line:i32)->Metrics{
-        Metrics{margin:line*2/3,gap:line/3,line,button:line*3/2,widths:[130,110],chart:128,legend_rows_height:4*(line+6)+4}
+        Metrics{margin:line*2/3,gap:line/3,line,button:line*3/2,widths:[130,110],chart:128,legend_rows_height:5*(line+6)+4}
     }
     #[test]
     fn all_controls_fit_without_overlap_at_compact_wide_and_large_text_sizes(){

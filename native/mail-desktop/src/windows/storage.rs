@@ -113,7 +113,7 @@ impl Dialog<'_> {
     unsafe fn captions(&self, w: Hwnd) {
         SetWindowTextW(w, wide(self.label(StorageLabel::Title)).as_ptr());
         for (id, k) in [
-            (layout::FILE_LABEL, StorageLabel::Files),
+            (layout::FILE_LABEL, StorageLabel::Categories),
             (2, StorageLabel::Close),
         ] {
             SetWindowTextW(GetDlgItem(w, id), wide(self.label(k)).as_ptr());

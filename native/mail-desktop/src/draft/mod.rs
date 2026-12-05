@@ -3,7 +3,9 @@ mod file_identity;
 mod model;
 mod store;
 mod usage;
-pub(crate) use file_identity::is_same_file as same_file_for_storage;
+#[cfg(windows)]
+pub(crate) use file_identity::part_id_if_linked;
+pub(crate) use file_identity::{file_id_for_storage, StorageFileId};
 pub(crate) use usage::registered_for_storage;
 pub(crate) use model::{DraftFields, DraftId, DraftKey, DraftSession, Field, Revision};
 pub(crate) use store::DraftSummary;

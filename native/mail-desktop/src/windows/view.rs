@@ -6,7 +6,7 @@ use crate::App;
 use smallthingz_native_ui::mail::adaptive_layout::{
     Divider, Layout, PaneState, Platform, Rect as Area, SinglePane, Viewport,
 };
-use smallthingz_native_ui::mail::pane_labels::PaneLabel;
+use smallthingz_native_ui::mail::{folder_rail::FolderItem, pane_labels::PaneLabel};
 use std::ptr;
 
 pub(super) const RAIL: u16 = 100;
@@ -45,9 +45,7 @@ pub(super) enum Modal {
     Compose(std::path::PathBuf),
     Drafts(std::path::PathBuf),
 }
-const CB_ADDSTRING: u32 = 0x143;
 const CB_GETCURSEL: u32 = 0x147;
-const CB_SETCURSEL: u32 = 0x14e;
 const POPUP: u32 = 0x10;
 const DISABLED: u32 = 3;
 const WM_INITMENUPOPUP: u32 = 0x117;
@@ -57,8 +55,7 @@ pub(super) struct View {
     rows: std::rc::Rc<std::cell::RefCell<rows::Rows>>,
     bodies: body::Bodies,
     loading: bool,
-    rail: rail::Rail,
-    folders: Hwnd,
+    folders: rail::FolderNavigation,
     feed: Hwnd,
     reader: ReaderControl,
     back_btn: Hwnd,
@@ -266,14 +263,7 @@ impl View {
     ) -> Result<Self, String> {
         let labels = Catalogs::current();
         set_row_labels(&mut rows.borrow_mut(), &labels);
-        let rail = rail::Rail::new(root, RAIL, labels.pane(PaneLabel::Folders))?;
-        let folders = control(
-            root,
-            "COMBOBOX",
-            labels.pane(PaneLabel::Folders),
-            FOLDERS,
-            WS_TABSTOP | WS_VSCROLL | 3,
-        )?;
+        let folders = rail::FolderNavigation::new(root, RAIL, FOLDERS, labels.pane(PaneLabel::Folders))?;
         let feed = control(
             root,
             "LISTBOX",
@@ -310,7 +300,6 @@ impl View {
             bodies: body::Bodies::new(root, app.profile.clone()),
             loading: false,
             app,
-            rail,
             folders,
             feed,
             reader,
@@ -349,7 +338,7 @@ impl View {
     unsafe fn refresh_font(&mut self) {
         let dpi = GetDpiForWindow(self.root).max(96);
         let mut targets = [
-            self.folders,
+            self.folders.chooser(),
             self.feed,
             self.back_btn,
             self.subject,
@@ -381,13 +370,8 @@ impl View {
         let label = |key| self.labels.pane(key);
         use PaneLabel::*;
         SetWindowTextW(self.back_btn, wide(label(BackToList)).as_ptr());
-        SetWindowTextW(self.rail.hwnd(), wide(label(Folders)).as_ptr());
+        self.folders.set_label(label(Folders));
         SetWindowTextW(self.feed, wide(label(Messages)).as_ptr());
-        let folder = SendMessageW(self.folders, CB_GETCURSEL, 0, 0);
-        SetWindowTextW(self.folders, wide(label(Folders)).as_ptr());
-        if folder >= 0 {
-            SendMessageW(self.folders, CB_SETCURSEL, folder as usize, 0);
-        }
         self.handles
             .set_labels(label(ResizeFolders), label(ResizeMessages));
         relabel_menus(self.root, self.mail, self.menu, &self.labels);
@@ -413,18 +397,8 @@ impl View {
         }
     }
     unsafe fn refresh_folders(&mut self) -> Result<(), String> {
-        self.rail
-            .set_folders(&self.app.folders, self.app.folder_id)?;
-        SendMessageW(self.folders, 0x14b, 0, 0);
-        for (i, (id, name)) in self.app.folders.iter().enumerate() {
-            if SendMessageW(self.folders, CB_ADDSTRING, 0, wide(name).as_ptr() as isize) < 0 {
-                return Err("Unable to show folders".into());
-            }
-            if Some(*id) == self.app.folder_id {
-                SendMessageW(self.folders, CB_SETCURSEL, i, 0);
-            }
-        }
-        Ok(())
+        self.folders.set_rows(self.app.folders.iter().map(|(id, name)|
+            FolderItem::named(name, Some(*id) == self.app.folder_id)))
     }
     unsafe fn refresh_feed(&mut self) -> Result<(), String> {
         self.painted_header = None;
@@ -570,13 +544,13 @@ impl View {
             height: viewport.height - bar,
         };
         let in_feed = self.single == SinglePane::Feed;
-        self.rail.place(if split { folders } else { zero });
+        self.folders.place_rail(if split { folders } else { zero });
         self.handles.place(
             if split { folder_divider } else { zero },
             if split { feed_divider } else { zero },
         );
         place(
-            self.folders,
+            self.folders.chooser(),
             if !split && in_feed { top } else { zero },
             true,
         );
@@ -639,9 +613,9 @@ impl View {
         place(self.reader.hwnd(), parts.body, false);
         if was_split != split && previous_focus != 0 {
             let hidden = if split {
-                previous_focus == self.back_btn || previous_focus == self.folders
+                previous_focus == self.back_btn || previous_focus == self.folders.chooser()
             } else {
-                previous_focus == self.rail.hwnd()
+                previous_focus == self.folders.rail()
                     || self.handles.contains(previous_focus)
                     || (!in_feed && previous_focus == self.feed)
                     || (in_feed && previous_focus == self.reader.hwnd())
@@ -657,16 +631,16 @@ impl View {
         } else if !self.app.messages.is_empty() {
             self.feed
         } else if self.split {
-            self.rail.hwnd()
+            self.folders.rail()
         } else {
-            self.folders
+            self.folders.chooser()
         };
         SetFocus(h);
     }
     pub(super) unsafe fn back(&mut self) -> bool {
         if self.split
             || self.single != SinglePane::Reader
-            || SendMessageW(self.folders, 0x157, 0, 0) != 0
+            || SendMessageW(self.folders.chooser(), 0x157, 0, 0) != 0
         {
             return false;
         }
@@ -683,8 +657,7 @@ impl View {
         self.loading = false;
         self.app.select_folder(id);
         self.single = SinglePane::Feed;
-        SendMessageW(self.rail.hwnd(), LB_SETCURSEL, index, 0);
-        SendMessageW(self.folders, CB_SETCURSEL, index, 0);
+        self.folders.select(index);
         if let Err(e) = self.refresh_feed() {
             self.app.status = e;
             self.refresh_reader();
@@ -848,10 +821,10 @@ impl View {
             self.layout();
             for child in [
                 self.root,
-                self.rail.hwnd(),
+                self.folders.rail(),
                 self.feed,
                 self.reader.hwnd(),
-                self.folders,
+                self.folders.chooser(),
                 self.subject,
                 self.sender,
                 self.date.hwnd(),
@@ -901,12 +874,12 @@ impl View {
                                 .map(Modal::Participants);
                     }
                 }
-                (RAIL, LBN_SELCHANGE, h) if h == self.rail.hwnd() => {
-                    if let Some(idx) = self.rail.selected() {
+                (RAIL, LBN_SELCHANGE, h) if h == self.folders.rail() => {
+                    if let Some(idx) = self.folders.selected() {
                         self.select_folder(idx);
                     }
                 }
-                (FOLDERS, 9, h) if h == self.folders => {
+                (FOLDERS, 9, h) if h == self.folders.chooser() => {
                     self.select_folder(SendMessageW(h, CB_GETCURSEL, 0, 0) as usize)
                 }
                 (FEED, LBN_SELCHANGE, h) if h == self.feed && self.split => self.select_message(),

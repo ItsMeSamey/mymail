@@ -50,6 +50,13 @@ impl<T> Job<T> {
 }
 impl<T> Drop for Job<T> { fn drop(&mut self) { self.retire(); } }
 impl<T> Ticket<T> {
+    /// This exact window generation can stop long reads before their next I/O.
+    pub(super) fn cancelled(&self) -> bool {
+        let Some(owner) = self.owner.upgrade() else { return true };
+        let state = owner.lock().unwrap();
+        state.window == 0 || state.token != self.token
+    }
+
     pub(super) fn complete(self, value: T, post: impl FnOnce(isize, usize)) {
         if let Some(owner) = self.owner.upgrade() {
             let mut state = owner.lock().unwrap();

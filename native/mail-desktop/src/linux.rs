@@ -1,10 +1,9 @@
 //! Thin GTK host for the portable Mail model and adaptive pane policy.
 mod account;
-mod appearance;
+use smallthingz_native_ui::mail::gtk_appearance as appearance;
 mod async_reader;
 mod captions;
 mod drafts;
-mod folder_choice;
 mod gtk;
 mod inbox_row;
 mod pager;
@@ -25,7 +24,9 @@ use gtk::*;
 use smallthingz_native_ui::mail::adaptive_layout::{
     Divider, PaneState, Platform, SinglePane, Viewport,
 };
-use smallthingz_native_ui::mail::pane_labels::PaneLabel;
+use smallthingz_native_ui::mail::{
+    folder_rail::FolderItem, linux::folder_rail::FolderNavigation, pane_labels::PaneLabel,
+};
 use std::{
     cell::{Cell, RefCell},
     ffi::{c_void, CStr},
@@ -52,8 +53,7 @@ struct Window {
     compact_spacing: Cell<bool>,
     folder_title: Widget,
     back: Widget,
-    chooser: Widget,
-    rail: Widget,
+    folders: FolderNavigation,
     rail_scroll: Widget,
     feed: Widget,
     open_index: Cell<i32>,
@@ -64,20 +64,6 @@ struct Window {
     outer: Widget,
     inner: Widget,
     status: Widget,
-}
-
-fn folder_icon(name: &str) -> &'static CStr {
-    use smallthingz_native_ui::mail::folder_glyph::MailFolderGlyph::*;
-    match smallthingz_native_ui::mail::folder_glyph::MailFolderGlyph::from_display_name(name) {
-        Folder => c"folder-symbolic",
-        Inbox => c"mail-unread-symbolic",
-        Outbox | Sent => c"mail-send-symbolic",
-        Drafts => c"document-edit-symbolic",
-        Archive => c"folder-documents-symbolic",
-        Trash => c"user-trash-symbolic",
-        Spam => c"mail-mark-junk-symbolic",
-        Star => c"starred-symbolic",
-    }
 }
 
 unsafe fn margins(w: Widget, h: i32, v: i32) {
@@ -96,15 +82,6 @@ unsafe fn scroll(child: Widget) -> Widget {
         sc
     }
 }
-unsafe fn add_row(list: Widget, child: Widget, name: &CStr) -> Widget {
-    unsafe {
-        let row = gtk_list_box_row_new();
-        gtk_container_add(row, child);
-        accessible_name(row, name);
-        gtk_list_box_insert(list, row, -1);
-        row
-    }
-}
 impl Window {
     unsafe fn new(app: App, root: Widget, async_reader: async_reader::AsyncReader) -> Self {
         unsafe {
@@ -117,9 +94,8 @@ impl Window {
             accessible_name(back, caption(PaneLabel::BackToList));
             gtk_widget_set_tooltip_text(back, caption(PaneLabel::BackToList).as_ptr());
             gtk_box_pack_start(bar, back, 0, 0, 0);
-            let chooser = folder_choice::new();
-            accessible_name(chooser, caption(PaneLabel::Folders));
-            gtk_box_pack_start(bar, chooser, 0, 0, 0);
+            let folders = FolderNavigation::new(caption(PaneLabel::Folders));
+            gtk_box_pack_start(bar, folders.chooser(), 0, 0, 0);
             let folder_title = gtk_label_new(ptr::null());
             heading(folder_title);
             gtk_widget_set_name(folder_title, c"mail-folder-title".as_ptr());
@@ -143,18 +119,11 @@ impl Window {
                 gtk_paned_set_wide_handle(pane, 1);
                 accessible_name(pane, name);
             }
-            let rail = gtk_list_box_new();
             let feed = gtk_list_box_new();
-            gtk_widget_set_name(rail, c"mail-folder-rail".as_ptr());
             gtk_widget_set_name(feed, c"mail-feed".as_ptr());
-            for (list, name) in [
-                (rail, caption(PaneLabel::Folders)),
-                (feed, caption(PaneLabel::Messages)),
-            ] {
-                accessible_name(list, name);
-                gtk_list_box_set_selection_mode(list, 1);
-                gtk_list_box_set_activate_on_single_click(list, 1);
-            }
+            accessible_name(feed, caption(PaneLabel::Messages));
+            gtk_list_box_set_selection_mode(feed, 1);
+            gtk_list_box_set_activate_on_single_click(feed, 1);
             let reader = reader_text::new();
             accessible_name(reader, c"Message body");
             gtk_widget_set_name(reader, c"mail-reader-text".as_ptr());
@@ -181,7 +150,7 @@ impl Window {
             let details = reader_details::Controls::new();
             gtk_box_pack_start(article, details.root, 0, 1, 0);
             gtk_box_pack_start(article, scroll(reader), 1, 1, 0);
-            let rail_scroll = scroll(rail);
+            let rail_scroll = scroll(folders.rail());
             let pager = pager::Controls::new(scroll(feed));
             let reader_scroll = article;
             gtk_paned_pack1(outer, rail_scroll, 0, 1);
@@ -216,8 +185,7 @@ impl Window {
                 compact_spacing: Cell::new(true),
                 folder_title,
                 back,
-                chooser,
-                rail,
+                folders,
                 rail_scroll,
                 feed,
                 open_index: Cell::new(-1),
@@ -258,21 +226,12 @@ impl Window {
     unsafe fn publish(&self) {
         unsafe {
             self.publishing.set(true);
-            clear(self.rail);
-            folder_choice::clear(self.chooser);
             {
                 let a = self.app.borrow();
-                for (_, name) in &a.folders {
-                    let text = cstring(name);
-                    folder_choice::append(self.chooser, &text, folder_icon(name));
-                    let img = gtk_image_new_from_icon_name(folder_icon(name).as_ptr(), 3);
-                    margins(img, 6, 9);
-                    let row = add_row(self.rail, img, &text);
-                    gtk_widget_set_tooltip_text(row, text.as_ptr());
-                }
+                let current = self.folders.set_rows(a.folders.iter().map(|(id, name)|
+                    FolderItem::named(name, Some(*id) == a.folder_id)));
+                self.bind_folder(current);
             }
-            gtk_widget_show_all(self.rail);
-            self.select_current_folder();
             self.publishing.set(false);
             self.publish_messages();
         }
@@ -280,23 +239,16 @@ impl Window {
     unsafe fn select_current_folder(&self) {
         unsafe {
             let a = self.app.borrow();
-            let idx = a
-                .folders
-                .iter()
-                .position(|row| Some(row.0) == a.folder_id)
-                .map_or(-1, |n| n as i32);
-            let title = idx
-                .try_into()
-                .ok()
-                .and_then(|i: usize| a.folders.get(i))
-                .map_or("", |row| row.1.as_str());
+            self.bind_folder(a.folders.iter().enumerate().find_map(|(i, (id, name))|
+                (Some(*id) == a.folder_id).then(|| (i as i32, name.as_str()))));
+        }
+    }
+    unsafe fn bind_folder(&self, current: Option<(i32, &str)>) {
+        unsafe {
+            let (idx, title) = current.unwrap_or((-1, ""));
             let title = cstring(title);
             gtk_label_set_text(self.folder_title, title.as_ptr());
-            gtk_widget_set_tooltip_text(self.chooser, title.as_ptr());
-            gtk_combo_box_set_active(self.chooser, idx);
-            if idx >= 0 {
-                gtk_list_box_select_row(self.rail, gtk_list_box_get_row_at_index(self.rail, idx));
-            }
+            self.folders.select(idx, &title);
         }
     }
     // The native selection follows keyboard navigation; this marker follows activation only.
@@ -432,7 +384,7 @@ impl Window {
                 (self.reader_scroll, geo.split || pane == SinglePane::Reader),
                 (self.back, !geo.split && pane == SinglePane::Reader),
                 (
-                    self.chooser,
+                    self.folders.chooser(),
                     !geo.split && !self.app.borrow().folders.is_empty(),
                 ),
                 (self.folder_title, geo.split),
@@ -647,9 +599,9 @@ pub(super) fn run(app: App) -> Result<(), String> {
             position_changed as *const (),
             data,
         );
-        connect(state.chooser, c"changed", combo_changed as *const (), data);
+        connect(state.folders.chooser(), c"changed", combo_changed as *const (), data);
         connect(
-            state.rail,
+            state.folders.rail(),
             c"row-activated",
             folder_chosen as *const (),
             data,

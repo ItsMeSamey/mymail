@@ -1,10 +1,8 @@
 //! Static GDI materials for Mail chrome, never a document overlay.
-use super::{api::Rect, theme::{luminance, Theme}};
-use smallthingz_native_ui::surface::{fill_grain, GRAIN_SEED};
+use super::{api::Rect, theme::{fill_material_dib, Theme}};
+use smallthingz_native_ui::desktop_appearance::TILE_SIDE as SIDE;
 use std::cell::Cell;
 
-const SIDE: usize = 64;
-const PAINT_ALPHA: u32 = 61; // same effective opacity (1..=4) as the GTK material
 const DC_BRUSH: i32 = 18;
 
 #[derive(Clone, Copy)]
@@ -29,16 +27,6 @@ unsafe extern "system" {
 #[cfg_attr(windows, link(name = "user32"))]
 unsafe extern "system" { fn FillRect(dc: isize, rect: *const Rect, brush: isize) -> i32; }
 
-// Win32 colors use 0x00BBGGRR. The 32bpp DIB uses 0x00RRGGBB.
-fn dib_pixel(color: u32) -> u32 { color.swap_bytes() >> 8 }
-fn blend(base: u32, tone: u32, alpha: u32) -> u32 {
-    let channel = |shift: u32| {
-        let c = (base >> shift) & 255;
-        (c * (255 - alpha) + tone * alpha + 127) / 255
-    };
-    channel(0) | channel(8) << 8 | channel(16) << 16
-}
-fn contrast(a: f64, b: f64) -> f64 { (a.max(b) + 0.05) / (a.min(b) + 0.05) }
 impl Tile {
     fn new(base: u32, ink: u32) -> Self {
         let mut tile = Self {
@@ -49,36 +37,9 @@ impl Tile {
             },
             pixels: [0; SIDE * SIDE],
         };
-        // Both grain polarities have effective 0..4 alpha. Precompose each
-        // permissible shade once. Don't push borderline accent text below AA,
-        // or worsen a user-specified base that already fails AA.
-        let ink_luma = luminance(ink);
-        let floor = contrast(luminance(base), ink_luma).min(4.5);
-        let mut colors = [dib_pixel(base); 9];
-        for alpha in 1..=4 {
-            for (index, tone) in [(4-alpha, 0), (4+alpha, 255)] {
-                let mixed = blend(base, tone, alpha);
-                if contrast(luminance(mixed), ink_luma) >= floor {
-                    colors[index as usize] = dib_pixel(mixed);
-                }
-            }
-        }
-        fill_grain(&mut tile.pixels, GRAIN_SEED);
-        for p in &mut tile.pixels {
-            let a = (((*p >> 24) * PAINT_ALPHA + 127) / 255).min(4);
-            *p = colors[(if *p & 255 == 0 { 4-a } else { 4+a }) as usize];
-        }
+        fill_material_dib(&mut tile.pixels, base, ink);
         tile
     }
-}
-
-fn unread_background(t: &Theme) -> u32 {
-    let mix = |s: u32| (((t.background >> s & 255) * 15 + (t.accent >> s & 255) + 8) >> 4) as u8;
-    let m = [mix(0), mix(8), mix(16)];
-    if !t.high_contrast && ((t.text == 0 && m.iter().all(|&c| c >= 118))
-        || (t.text == 0xffffff && m.iter().all(|&c| c <= 118))) {
-        u32::from_le_bytes([m[0],m[1],m[2],0])
-    } else { t.background }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -97,7 +58,7 @@ pub(super) struct Surfaces {
 }
 impl Surfaces {
     pub(super) fn new(t: &Theme) -> Self {
-        let colors = [t.background, t.accent, unread_background(t)];
+        let colors = [t.background, t.accent, t.subtle_accent_surface()];
         let inks = [t.text, t.accent_text, t.text];
         let mut handles = [0; 3];
         let mut alias = [0; 3];

@@ -1,5 +1,4 @@
 //! Linux integration for the Mail desktop window.
-pub mod portal;
 pub mod service;
 mod maildir_watch;
 pub mod worker;

@@ -106,3 +106,16 @@ fn folder_identity_visibility_and_encryption_are_checked_before_reading_parts() 
     f.exec(c"UPDATE folders SET visible=1 WHERE id=2; UPDATE messages SET encryption_type='pgp' WHERE id=10");
     assert!(store.read_body(2, 10, Ok).is_err());
 }
+
+#[test]
+fn stored_reader_does_not_decode_under_a_conflicting_last_charset() {
+    let f = Fixture::new();
+    f.populate();
+    let store = Store::open(&f.path()).unwrap();
+    f.exec(c"UPDATE message_parts SET header='Content-Type: text/plain; charset=UTF-8;
+        charset=\"utf-8\"',charset='iso-8859-1' WHERE id=20");
+    assert_eq!(store.read_body(1, 10, |p| Ok(p.charset)).unwrap(), "utf-8");
+    f.exec(c"UPDATE message_parts SET header='Content-Type: text/plain; charset=UTF-8;
+        charset=windows-1252' WHERE id=20");
+    assert!(store.read_body::<()>(1, 10, |_| panic!("must not render conflicting text")).is_err());
+}

@@ -1,9 +1,7 @@
 // All portal traffic uses a private D-Bus daemon with service activation disabled.
 #![cfg(target_os = "linux")]
-#[path = "../src/platform/linux/portal.rs"]
-mod portal;
 
-use portal::{Appearance, Watcher};
+use smallthingz_native_ui::desktop_appearance::portal::{Appearance, Watcher};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
