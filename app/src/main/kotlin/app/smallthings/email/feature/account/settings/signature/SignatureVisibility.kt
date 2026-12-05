@@ -10,30 +10,34 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.findViewTreeLifecycleOwner
-import smallthingz.ui.animation.SpringValue
-import smallthingz.ui.animation.core.Spring
-import smallthingz.ui.animation.core.SpringSpec
-import smallthingz.ui.animation.view.ViewSpringDriver
+import app.smallthings.email.compat.feature.account.common.ui.AccountFrameClock
+import app.smallthings.email.compat.feature.account.common.ui.AccountFrames
+import app.smallthings.email.compat.feature.account.common.ui.AccountStatusMotion
+import app.smallthings.email.compat.feature.account.common.ui.AndroidAccountFrameClock
 import kotlin.math.roundToInt
 
 /**
  * Retains signature editors while source fade/slide visibility transitions finish.
- * Native spring drivers own sampling and the system duration scale, once per channel.
+ * Both channels sample the same scaled frame clock so reversing a transition retains its pose.
  */
 internal class SignatureVisibility(
     context: Context,
     private val slides: Boolean = false,
-    private val durationScale: () -> Float = { smallthingz.ui.interaction.view.readCachedAnimatorDurationScale(context) },
+    durationScale: (() -> Float)? = null,
 ) : FrameLayout(context), AutoCloseable {
-    private val opacity = SpringValue.float(0f, SpringSpec(stiffness = Spring.StiffnessMediumLow))
-    private val offset = SpringValue.float(0f, SpringSpec(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = 1f))
-    private var fadeDriver: ViewSpringDriver<Float, smallthingz.ui.animation.core.AnimationVector1D>? = null
-    private var slideDriver: ViewSpringDriver<Float, smallthingz.ui.animation.core.AnimationVector1D>? = null
+    private val opacity = AccountStatusMotion.Scalar(0f)
+    private val offset = AccountStatusMotion.Scalar(0f)
+    private var previousFrame: Long? = null
+    private var playTime = 0.0
+    private val clock = AndroidAccountFrameClock(context)
+    private val frames = AccountFrames(object : AccountFrameClock by clock {
+        override val durationScale get() = durationScale?.invoke() ?: clock.durationScale
+    }, { opacity.running || offset.running }, ::sample)
+
     private var owner: LifecycleOwner? = null
     private var initialized = false
     private var targetVisible = false
     private var closed = false
-    private var changing = false
     private var awaitingLayout = false
     private var activeKey: KeyEvent? = null
     private val lifecycleObserver = LifecycleEventObserver { _, event ->
@@ -71,7 +75,7 @@ internal class SignatureVisibility(
         val active = isAttachedToWindow && windowVisibility == VISIBLE &&
             (parent as? View)?.isShown != false &&
             owner?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) != false
-        if (first || !active || durationScale() == 0f) {
+        if (first || !active || frames.durationScale == 0f) {
             settle()
             return
         }
@@ -79,7 +83,7 @@ internal class SignatureVisibility(
         if (next) visibility = VISIBLE
         if (enteringFromGone) {
             awaitingLayout = true
-            opacity.snapTo(0f)
+            opacity.snap(0f)
             alpha = 0f
             requestLayout()
             return
@@ -89,25 +93,29 @@ internal class SignatureVisibility(
 
     private fun animateTarget() {
         awaitingLayout = false
-        if (fadeDriver == null) fadeDriver = ViewSpringDriver(this, opacity, { publish() }, durationScale)
-        if (slides && slideDriver == null) slideDriver = ViewSpringDriver(this, offset, { publish() }, durationScale)
-        changing = true
-        try {
-            fadeDriver?.retarget(if (targetVisible) 1f else 0f)
-            slideDriver?.retarget(if (targetVisible || !slides) 0f else hiddenOffset())
-        } finally {
-            changing = false
+        opacity.target(if (targetVisible) 1f else 0f, playTime.toLong())
+        if (slides) offset.target(if (targetVisible) 0f else hiddenOffset(), playTime.toLong())
+        publish()
+        frames.request()
+    }
+
+    private fun sample(time: Long, scale: Float) {
+        previousFrame?.let { previous ->
+            if (scale > 0f) playTime += (time - previous).coerceAtLeast(0L).toDouble() / scale
         }
+        opacity.frame(playTime.toLong(), scale == 0f)
+        offset.frame(playTime.toLong(), scale == 0f)
+        previousFrame = if (opacity.running || offset.running) time else null
         publish()
     }
 
     private fun hiddenOffset() = -(height / 2).toFloat()
 
     private fun publish() {
-        if (changing || closed) return
+        if (closed) return
         alpha = opacity.value.coerceIn(0f, 1f)
         getChildAt(0)?.translationY = if (slides) offset.value.roundToInt().toFloat() else 0f
-        if (!targetVisible && !opacity.isRunning && !offset.isRunning) {
+        if (!targetVisible && !opacity.running && !offset.running) {
             visibility = GONE
             alpha = 1f
             getChildAt(0)?.translationY = 0f
@@ -116,12 +124,10 @@ internal class SignatureVisibility(
 
     private fun settle() {
         awaitingLayout = false
-        fadeDriver?.close()
-        slideDriver?.close()
-        fadeDriver = null
-        slideDriver = null
-        opacity.snapTo(if (targetVisible) 1f else 0f)
-        offset.snapTo(if (targetVisible || !slides) 0f else hiddenOffset())
+        frames.cancel()
+        previousFrame = null
+        opacity.snap(if (targetVisible) 1f else 0f)
+        offset.snap(if (targetVisible || !slides) 0f else hiddenOffset())
         visibility = if (targetVisible && !closed) VISIBLE else GONE
         alpha = 1f
         getChildAt(0)?.translationY = 0f
@@ -130,15 +136,15 @@ internal class SignatureVisibility(
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (slides && !targetVisible) {
-            if (opacity.isRunning || offset.isRunning) slideDriver?.retarget(hiddenOffset())
-            else offset.snapTo(hiddenOffset())
+            if (opacity.running || offset.running) offset.target(hiddenOffset(), playTime.toLong())
+            else offset.snap(hiddenOffset())
         }
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
         if (awaitingLayout && targetVisible) {
-            offset.snapTo(hiddenOffset())
+            offset.snap(hiddenOffset())
             animateTarget()
         }
     }
