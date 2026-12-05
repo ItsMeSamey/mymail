@@ -1,7 +1,14 @@
 //! Select a direct recipient from the original bounded root headers, never
 //! from display text. Keep routing fields distinct from encoded display words.
 use super::{message_sender::authors, MAX_FROM, MAX_HEADERS};
-use mail_backend::reply_recipients::direct_target;
+
+fn direct_target<'a>(reply_to: Option<&'a str>, list_post: bool, from: Option<&'a str>) -> Option<&'a str> {
+    match reply_to {
+        Some(address) => Some(address),
+        None if list_post => None, // A list target is not an author.
+        None => from,
+    }
+}
 
 pub(crate) fn direct_reply(header: &[u8], whole_message: bool) -> Option<String> {
     let mut fields: [Option<String>; 2] = [None, None]; // From, Reply-To
