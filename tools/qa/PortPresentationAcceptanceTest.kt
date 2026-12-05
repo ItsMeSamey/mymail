@@ -5,6 +5,7 @@ import android.os.SystemClock
 import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.View
+import android.view.inputmethod.EditorInfo
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
@@ -18,6 +19,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.smallthings.email.compat.feature.account.common.data.InMemoryAccountStateRepository
 import app.smallthings.email.compat.feature.account.common.domain.entity.AuthenticationType
+import app.smallthings.email.compat.feature.account.common.domain.entity.ConnectionSecurity
 import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsScreen
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsValidator
@@ -160,7 +162,18 @@ class PortPresentationAcceptanceTest {
                 val password = form.editor(R.string.account_server_settings_password_input_label)
                 assertFalse(username.isShown)
                 assertFalse(password.isShown)
-                assertEquals(View.GONE, username.group().visibility)
+                val certificate = form.editor(R.string.account_server_settings_client_certificate_label)
+                assertSame(username.group(), certificate.group())
+                assertTrue(certificate.isShown)
+                val port = form.editor(R.string.account_server_settings_port_label)
+                assertEquals(EditorInfo.IME_ACTION_DONE, port.imeOptions and EditorInfo.IME_MASK_ACTION)
+                assertEquals(View.NO_ID, port.nextFocusForwardId)
+                model.event(OutgoingServerSettingsContract.Event.SecurityChanged(ConnectionSecurity.None))
+            }
+            scenario.onActivity {
+                val certificate = form.editor(R.string.account_server_settings_client_certificate_label)
+                assertFalse(certificate.isShown)
+                assertEquals(View.GONE, certificate.group().visibility)
                 triggerValidation(form)
             }
             scenario.onActivity { assertValidation(form) }
