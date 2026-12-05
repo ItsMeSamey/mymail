@@ -118,7 +118,12 @@ internal class DefaultAccountAvatarEditor(
                     }
                 }
                 present()
+                sheet?.setOwnerResumed(true)
                 sheet?.bindAppearance()
+            }
+
+            override fun onPause(owner: LifecycleOwner) {
+                sheet?.setOwnerResumed(false)
             }
 
             override fun onDestroy(owner: LifecycleOwner) {

@@ -1,16 +1,8 @@
 package app.smallthings.email.feature.account.settings.impl.ui.general.components
 
-import app.smallthings.email.core.ui.nativeui.MailParagraph
-import app.smallthings.email.core.ui.nativeui.MailParagraphRole
-import app.smallthings.email.core.ui.nativeui.mailParagraphColors
-import app.smallthings.email.core.ui.theme.api.hasReverbActionFooter
-
-import app.smallthings.email.feature.account.settings.impl.ui.AccountProfileField
-import app.smallthings.email.feature.account.settings.impl.ui.AccountProfileFields
-import android.content.Context
-import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
@@ -18,10 +10,19 @@ import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.LinearLayout
-import net.thunderbird.components.core.outcome.fold
-import app.smallthings.email.core.ui.theme.api.reverbActionSheet
-import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import android.widget.LinearLayout.LayoutParams
+import androidx.appcompat.R as AppCompatR
+import androidx.lifecycle.findViewTreeLifecycleOwner
+import app.smallthings.email.android.R
+import app.smallthings.email.core.ui.dialog.PortableDialogWindow
+import app.smallthings.email.core.ui.dialog.SheetContentSlots
+import app.smallthings.email.core.ui.nativeui.MailParagraph
+import app.smallthings.email.core.ui.nativeui.MailParagraphRole
+import app.smallthings.email.core.ui.nativeui.mailParagraphColors
+import app.smallthings.email.core.ui.setting.dialog.ChoiceFlow
+import app.smallthings.email.core.ui.setting.dialog.settingRadioSemantics
+import app.smallthings.email.core.ui.theme.api.ReverbSheetWindowOwner
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.feature.account.avatar.Avatar
 import app.smallthings.email.feature.account.avatar.AvatarIcon
 import app.smallthings.email.feature.account.avatar.AvatarIconCatalog
@@ -29,26 +30,18 @@ import app.smallthings.email.feature.account.avatar.ui.AvatarColors
 import app.smallthings.email.feature.account.avatar.ui.AvatarSize
 import app.smallthings.email.feature.account.avatar.ui.NativeAvatarView
 import app.smallthings.email.feature.account.avatar.ui.accountAvatarIconTint
-import app.smallthings.email.android.R
 import app.smallthings.email.feature.account.settings.impl.domain.AccountSettingsDomainContract.ValidateMonogramError
-import app.smallthings.email.feature.account.settings.impl.ui.general.AvatarImageError
+import app.smallthings.email.feature.account.settings.impl.ui.AccountProfileField
+import app.smallthings.email.feature.account.settings.impl.ui.AccountProfileFields
 import app.smallthings.email.feature.account.settings.impl.ui.general.AvatarEditorDraft
+import app.smallthings.email.feature.account.settings.impl.ui.general.AvatarImageError
 import app.smallthings.email.feature.account.settings.impl.ui.general.GeneralSettingsContract
+import app.smallthings.email.feature.account.settings.impl.ui.nativeAccountActivity
 import app.smallthings.email.feature.account.storage.profile.AvatarDto
-import smallthingz.ui.components.ChoiceArrangement
-import smallthingz.ui.components.NativeButtonTouchTarget
-import smallthingz.ui.components.NativeChoice
-import smallthingz.ui.components.NativeChoiceStyle
-import smallthingz.ui.components.NativeMaterialButtonView
-import smallthingz.ui.components.NativeSegmentedChoice
-import smallthingz.ui.components.NativeSwatchChoice
-import smallthingz.ui.components.NativeSwatchGrid
-import smallthingz.ui.geometry.Size
-import smallthingz.ui.input.NativeAndroidInteropHost
-import smallthingz.ui.input.NativeAndroidInteropRequests
-import smallthingz.ui.input.phase.NativeAndroidInteropNode
 import kotlin.math.roundToInt
-import app.smallthings.email.android.R as LegacyR
+import net.thunderbird.components.core.outcome.fold
+import org.smallthingz.ui.MaterialActionButton
+import org.smallthingz.ui.ToolbarIconAction
 
 internal class AccountAvatarEditorSheet(
     anchor: View,
@@ -60,46 +53,52 @@ internal class AccountAvatarEditorSheet(
     private val onSave: (GeneralSettingsContract.Event) -> Unit,
     onCancel: () -> Unit,
 ) : AutoCloseable {
-    private var ui = anchor.context.reverbUiEnvironment()
-    private val dialog = reverbActionSheet(
-        anchor,
-        ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
-        anchor.context.getString(
-            if (draft is AvatarEditorDraft.Color) R.string.account_settings_general_color_title
-            else LegacyR.string.account_settings_avatar,
-        ),
-        { if (!draft.saving) onCancel() },
-    )
-    private val context get() = dialog.context
-    private var errorInk = context.mailParagraphColors().error
-    private val body = EditorColumn(context, ::bindAppearance).apply {
+    private val context = anchor.context
+    private val activity = context.nativeAccountActivity()
+    private val light = AppCompatR.attr.isLightTheme
+    private var colors = context.mailParagraphColors()
+    private val body = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER_HORIZONTAL
         isFocusableInTouchMode = true
     }
     private val preview = NativeAvatarView(context).apply {
-        contentDescription = context.getString(LegacyR.string.account_settings_avatar_preview)
+        contentDescription = context.getString(R.string.account_settings_avatar_preview)
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
     }
-    private val actions = EditorColumn(context).apply { gravity = Gravity.END }
-    private val cancel = NativeMaterialButtonView(
-        context, ui.appearance.buttons.neutralText, ui.textDensity, ui.fontResolver,
-        onClick = dialog::requestAnimatedDismiss,
-    )
-    private val save = NativeMaterialButtonView(
-        context, ui.appearance.buttons.filled, ui.textDensity, ui.fontResolver,
-        onClick = { if (canSave()) draft.toEvent()?.let(onSave) },
-    )
-    private val bodyInput = NativeAndroidInteropNode(body, body.nativeInteropRequests)
-    private val actionsInput = NativeAndroidInteropNode(actions, actions.nativeInteropRequests)
+    private val cancel = MaterialActionButton(context, MaterialActionButton.Role.NEUTRAL_TEXT, ::requestCancel)
+    private val save = MaterialActionButton(context, MaterialActionButton.Role.FILLED, ::requestSave)
+    private val actions = object : LinearLayout(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            cancel.measure(MeasureSpec.UNSPECIFIED, MeasureSpec.UNSPECIFIED)
+            save.measure(MeasureSpec.UNSPECIFIED, MeasureSpec.UNSPECIFIED)
+            orientation = if (cancel.measuredWidth + save.measuredWidth > MeasureSpec.getSize(widthMeasureSpec)) VERTICAL else HORIZONTAL
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        }
+    }.apply {
+        gravity = Gravity.END
+        listOf(cancel, save).forEach {
+            it.filterTouchesWhenObscured = true
+            addView(it, LayoutParams(-2, -2))
+        }
+    }
     private val saveError = if (draft is AvatarEditorDraft.Image) null else MailParagraph(
-        context, MailParagraphRole.BODY_SMALL, errorInk,
+        context, MailParagraphRole.BODY_SMALL, colors.error,
     ).apply {
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
     private var bindEditor = {}
     private var disposeEditor = {}
     private var closed = false
+    private var ready = false
+    private val window = PortableDialogWindow(
+        context, activity.window, context.getString(if (draft is AvatarEditorDraft.Color)
+            R.string.account_settings_general_color_title else R.string.account_settings_avatar),
+        "", "", null, light,
+        takeover = ((anchor.rootView.findViewTreeLifecycleOwner() as? ReverbSheetWindowOwner)
+            ?: activity as? ReverbSheetWindowOwner)?.sheetWindowListener,
+        contentSlots = SheetContentSlots(body, actions, ::refreshColors),
+    ) { if (!closed && !draft.saving) onCancel() }
 
     init {
         body.addView(preview, LinearLayout.LayoutParams(dp(64), dp(64)))
@@ -110,35 +109,23 @@ internal class AccountAvatarEditorSheet(
             is AvatarEditorDraft.Image -> createImageEditor(draft) { onChooseImage(draft) }
         }
         saveError?.let { addEditor(it, LinearLayout.LayoutParams.MATCH_PARENT) }
-        val footerButtons = listOf(cancel, save)
-        footerButtons.forEach { it.filterTouchesWhenObscured = true }
-        actions.addView(ReverbSheetActionRow(context, footerButtons), LinearLayout.LayoutParams(-1, -2))
-        val content = dialog.contentContext
-        dialog.setDismissalAdmission { !draft.saving }
-        dialog.setContent(
-            body,
-            actions,
-            listOf(
-                content.hit(body, listOf(bodyInput), minimumTouchTarget = Size.Zero),
-                content.hit(actions, listOf(actionsInput), minimumTouchTarget = Size.Zero),
-            ),
-            scrollable = true,
-        )
+        window.setDismissalAdmission { !draft.saving }
+        window.useEditorBackPriority()
+        ready = true
         bindAppearance()
     }
 
     fun show() {
         body.requestFocus()
-        dialog.show()
+        window.setOwnerResumed(true)
+        window.dialog.show()
     }
 
-    fun bindAppearance() {
-        if (closed) return
-        ui = context.reverbUiEnvironment()
-        errorInk = context.mailParagraphColors().error
-        dialog.updateStyle(ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
-        cancel.bindTypography(ui.textDensity, ui.fontResolver)
-        save.bindTypography(ui.textDensity, ui.fontResolver)
+    fun bindAppearance() = window.rebindEnvironment()
+
+    private fun refreshColors() {
+        if (!ready || closed) return
+        colors = context.mailParagraphColors()
         bindDraft()
     }
 
@@ -153,56 +140,71 @@ internal class AccountAvatarEditorSheet(
                 ?: Avatar.Image(draft.avatar.accountId, AvatarDto.PLACEHOLDER_IMAGE_URI)
         }
         val color = (draft as? AvatarEditorDraft.Color)?.selected ?: draft.color
-        val surface = dialog.style.palette.surfaceContainerLow
+        val surface = colors.surfaceContainerLow
         preview.bind(
             avatar, color, AvatarSize.LARGE,
-            colors = AvatarColors(monogramSurface = surface, iconTint = accountAvatarIconTint(color, surface, ui.colors.ink)),
+            colors = AvatarColors(monogramSurface = surface, iconTint = accountAvatarIconTint(color, surface, colors.onSurface)),
         )
         bindEditor()
         saveError?.apply {
-            animateTextColor(errorInk)
+            animateTextColor(colors.error)
             setPlainText(context.getString(R.string.account_settings_general_avatar_save_error))
             visibility = if (draft.saveFailed) View.VISIBLE else View.GONE
         }
-        cancel.bind(context.getString(R.string.account_settings_cancel_action), !draft.saving, ui.colors.buttonPalette)
-        save.bind(context.getString(LegacyR.string.edit_identity_save), canSave(), ui.colors.buttonPalette)
-        dialog.refreshDismissalAdmission()
+        cancel.bind(context.getString(R.string.account_settings_cancel_action), !draft.saving, context.nativeThemeIsDark())
+        save.bind(context.getString(R.string.edit_identity_save), canSave(), context.nativeThemeIsDark())
+        window.refreshDismissalAdmission()
+    }
+
+    fun setOwnerResumed(resumed: Boolean) = window.setOwnerResumed(resumed)
+
+    private fun requestCancel() {
+        if (!draft.saving && window.acceptsContentAction()) window.requestDismissal()
+    }
+
+    private fun requestSave() {
+        if (window.acceptsContentAction() && canSave()) draft.toEvent()?.let(onSave)
     }
 
     override fun close() {
         if (closed) return
         closed = true
         disposeEditor()
-        bodyInput.close()
-        actionsInput.close()
         cancel.close()
         save.close()
-        dialog.dismiss()
+        window.dialog.dismiss()
+        window.close()
     }
 
     private fun createColorEditor(draft: AvatarEditorDraft.Color, accountColors: List<Int>) {
-        val swatches = (accountColors + draft.color).distinct().map { color ->
-            NativeSwatchChoice(color.toString(), "", background = color, foreground = Color.TRANSPARENT)
-        }
-        val grid = NativeSwatchGrid(context, ui.colors.pageControls, swatchSizeDp = 36f, maxColumns = 6)
-        grid.activateOnFocusNavigation = false
-        grid.onSelectionRequest = { id ->
-            val selection = swatches.find { dialog.acceptsContentActions && !draft.saving && it.id == id }
-            if (selection != null) {
-                draft.selected = selection.background
-                bindDraft()
+        val grid = ChoiceFlow(context, 48, 0, maxColumns = 6)
+        val buttons = (accountColors + draft.color).distinct().associateWith { color ->
+            ToolbarIconAction(context, null, String.format("#%06X", color and 0xFFFFFF), light).apply {
+                accessibilityDelegate = settingRadioSemantics
+                bindGlyph(GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.WHITE) }, 36f)
+                bindInk(color)
+                grid.addView(this)
             }
-            selection != null
         }
-        addEditor(grid, LinearLayout.LayoutParams.WRAP_CONTENT)
+        addEditor(grid, LayoutParams.WRAP_CONTENT)
         bindEditor = {
-            grid.applyPalette(ui.colors.pageControls)
-            grid.bindSwatches(swatches, draft.selected.toString())
-            swatches.forEach { swatch ->
-                grid.choiceView(swatch.id)?.contentDescription = String.format("#%06X", swatch.background and 0xFFFFFF)
+            buttons.forEach { (color, button) ->
+                button.isSelected = draft.selected == color
+                button.background = if (button.isSelected) selectedOutline() else null
+                button.bindAction(!draft.saving) {
+                    if (window.acceptsContentAction() && !draft.saving) {
+                        draft.selected = color
+                        bindDraft()
+                    }
+                }
             }
         }
-        disposeEditor = grid::close
+    }
+
+    private fun selectedOutline() = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(Color.TRANSPARENT)
+        setStroke(dp(2), this@AccountAvatarEditorSheet.colors.onSurface)
     }
 
     private fun createMonogramEditor(draft: AvatarEditorDraft.Monogram) {
@@ -238,54 +240,47 @@ internal class AccountAvatarEditorSheet(
     }
 
     private fun createIconEditor(draft: AvatarEditorDraft.Icon, catalog: AvatarIconCatalog<AvatarIcon<Drawable>>) {
-        val icons = catalog.all().map { icon ->
-            NativeChoice(
-                id = icon.id,
-                label = "",
-                icon = icon.icon,
-                contentDescription = icon.id.replaceFirstChar { it.titlecase() },
-            )
+        val grid = ChoiceFlow(context, 48, 8, maxColumns = 6)
+        val buttons = catalog.all().associate { icon ->
+            val button = ToolbarIconAction(context, null, icon.id.replaceFirstChar { it.titlecase() }, light).apply {
+                accessibilityDelegate = settingRadioSemantics
+                bindGlyph(icon.icon, 24f)
+                grid.addView(this)
+            }
+            icon.id to button
         }
-        val grid = NativeSegmentedChoice(
-            context, ui.colors.pageControls,
-            NativeChoiceStyle(horizontalPaddingDp = 12f, iconSizeDp = 24f, iconGapDp = 0f, outlined = false),
-            gapDp = 8f,
-            arrangement = ChoiceArrangement.Wrap,
-            maxColumns = 6,
-            activateOnFocusNavigation = false,
-        )
-        grid.onSelectionRequest = { id ->
-            if (dialog.acceptsContentActions && !draft.saving) {
-                draft.selection = id
-                bindDraft()
-                true
-            } else false
-        }
-        addEditor(grid, LinearLayout.LayoutParams.WRAP_CONTENT)
+        addEditor(grid, LayoutParams.WRAP_CONTENT)
         bindEditor = {
-            grid.applyPalette(ui.colors.pageControls)
-            grid.bind(icons, draft.selection)
+            buttons.forEach { (id, button) ->
+                button.isSelected = draft.selection == id
+                button.bindInk(colors.onSurface)
+                button.background = if (button.isSelected) selectedOutline() else null
+                button.bindAction(!draft.saving) {
+                    if (window.acceptsContentAction() && !draft.saving) {
+                        draft.selection = id
+                        bindDraft()
+                    }
+                }
+            }
         }
-        disposeEditor = grid::close
     }
 
     private fun createImageEditor(draft: AvatarEditorDraft.Image, onChooseImage: () -> Unit) {
-        val button = NativeMaterialButtonView(
-            context, ui.appearance.buttons.tonal, ui.textDensity, ui.fontResolver, onClick = onChooseImage,
-        ).apply { filterTouchesWhenObscured = true }
-        addEditor(NativeButtonTouchTarget(button), LinearLayout.LayoutParams.WRAP_CONTENT)
-        val error = MailParagraph(context, MailParagraphRole.BODY_SMALL, errorInk).apply {
+        val button = MaterialActionButton(context, MaterialActionButton.Role.TONAL) {
+            if (window.acceptsContentAction() && !draft.saving && !draft.awaitingImage) onChooseImage()
+        }.apply { filterTouchesWhenObscured = true }
+        addEditor(button, LayoutParams.WRAP_CONTENT)
+        val error = MailParagraph(context, MailParagraphRole.BODY_SMALL, colors.error).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         addEditor(error, LinearLayout.LayoutParams.MATCH_PARENT)
         bindEditor = {
-            button.bindTypography(ui.textDensity, ui.fontResolver)
             button.bind(
                 context.getString(R.string.account_settings_general_avatar_image_select),
                 !draft.awaitingImage && !draft.saving,
-                ui.colors.buttonPalette,
+                context.nativeThemeIsDark(),
             )
-            error.animateTextColor(errorInk)
+            error.animateTextColor(colors.error)
             val errorMessage = when (draft.error) {
                 AvatarImageError.PICKER_UNAVAILABLE -> R.string.account_settings_general_avatar_image_picker_unavailable
                 AvatarImageError.SAVE_FAILED -> R.string.account_settings_general_avatar_image_error
@@ -321,26 +316,10 @@ internal class AccountAvatarEditorSheet(
         body.addView(
             view,
             LinearLayout.LayoutParams(width, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(ui.appearance.modals.sheet.bodyGapDp.toInt())
+                topMargin = dp(12)
             },
         )
     }
 
-    private fun dp(value: Int) = (value * ui.textDensity.density).roundToInt()
-
-    private class EditorColumn(context: Context, private val onAppearanceChanged: () -> Unit = {}) :
-        LinearLayout(context), smallthingz.ui.components.NativeActionFooter, NativeAndroidInteropHost {
-    override val isActionFooter: Boolean get() = hasReverbActionFooter()
-        override val nativeInteropRequests = NativeAndroidInteropRequests()
-
-        override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
-            nativeInteropRequests.request(disallowIntercept)
-            super.requestDisallowInterceptTouchEvent(disallowIntercept)
-        }
-
-        override fun onConfigurationChanged(newConfig: Configuration) {
-            super.onConfigurationChanged(newConfig)
-            onAppearanceChanged()
-        }
-    }
+    private fun dp(value: Int) = (value * context.resources.displayMetrics.density).roundToInt()
 }
