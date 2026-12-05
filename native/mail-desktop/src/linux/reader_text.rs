@@ -40,7 +40,7 @@ unsafe extern "C" {
     fn g_object_unref(object: Widget);
 }
 
-const TAGS: [&CStr; 4] = [c"strong", c"emphasis", c"fixed", c"underline"];
+const TAGS: [&CStr; 5] = [c"strong", c"emphasis", c"fixed", c"underline", c"strike"];
 
 pub(super) unsafe fn start_cursor(buffer: Widget) {
     let mut iter = MaybeUninit::<Iter>::uninit();
@@ -54,18 +54,20 @@ pub(super) unsafe fn new() -> Widget {
     gtk_text_view_set_wrap_mode(view, 3); // GTK_WRAP_WORD_CHAR
     gtk_text_view_set_left_margin(view, 16);
     gtk_text_view_set_right_margin(view, 16);
-    let buf = gtk_text_view_get_buffer(view);
+    register_tags(gtk_text_view_get_buffer(view));
+    view
+}
+
+unsafe fn register_tags(buf: Widget) {
     let nil = ptr::null::<c_char>();
     gtk_text_buffer_create_tag(buf, TAGS[0].as_ptr(), c"weight".as_ptr(), 700i32, nil);
     gtk_text_buffer_create_tag(buf, TAGS[1].as_ptr(), c"style".as_ptr(), 2i32, nil);
     gtk_text_buffer_create_tag(buf, TAGS[2].as_ptr(), c"family".as_ptr(), c"monospace".as_ptr(), nil);
     gtk_text_buffer_create_tag(buf, TAGS[3].as_ptr(), c"underline".as_ptr(), 1i32, nil);
-    view
+    gtk_text_buffer_create_tag(buf, TAGS[4].as_ptr(), c"strikethrough".as_ptr(), 1i32, nil);
 }
 
-pub(super) unsafe fn set(view: Widget, doc: &ReaderDocument) {
-    let table = gtk_text_buffer_get_tag_table(gtk_text_view_get_buffer(view));
-    // Populate off-view: one swap avoids per-run layout and AT notifications.
+unsafe fn styled_buffer(table: Widget, doc: &ReaderDocument) -> Widget {
     let buffer = gtk_text_buffer_new(table);
     let mut limit = doc.text.len().min((c_int::MAX - 1) as usize);
     while !doc.text.is_char_boundary(limit) {
@@ -99,6 +101,7 @@ pub(super) unsafe fn set(view: Widget, doc: &ReaderDocument) {
                 style.contains(InlineStyle::ITALIC) || style.contains(InlineStyle::QUOTE),
                 style.contains(InlineStyle::MONOSPACE),
                 style.contains(InlineStyle::UNDERLINE),
+                style.contains(InlineStyle::STRIKE),
             ].into_iter().zip(tags) {
                 if active {
                     gtk_text_buffer_apply_tag(buffer, tag, start.as_ptr(), cursor.as_ptr());
@@ -106,6 +109,13 @@ pub(super) unsafe fn set(view: Widget, doc: &ReaderDocument) {
             }
         }
     }
+    buffer
+}
+
+pub(super) unsafe fn set(view: Widget, doc: &ReaderDocument) {
+    // Populate off-view: one swap avoids per-run layout and AT notifications.
+    let table = gtk_text_buffer_get_tag_table(gtk_text_view_get_buffer(view));
+    let buffer = styled_buffer(table, doc);
     gtk_text_view_set_buffer(view, buffer);
     g_object_unref(buffer);
 }
@@ -113,4 +123,55 @@ pub(super) unsafe fn set(view: Widget, doc: &ReaderDocument) {
 pub(super) unsafe fn clear(view: Widget, text: &CStr) {
     let buffer = gtk_text_view_get_buffer(view);
     gtk_text_buffer_set_text(buffer, text.as_ptr(), -1);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[link(name = "libgdk-3.so.0", kind = "dylib", modifiers = "+verbatim")]
+    unsafe extern "C" {
+        fn gdk_color_get_type() -> usize;
+    }
+
+    unsafe extern "C" {
+        fn g_object_get(object: Widget, property: *const c_char, ...);
+        fn gtk_text_buffer_get_iter_at_offset(buffer: Widget, iter: *mut Iter, offset: c_int);
+        fn gtk_text_iter_has_tag(iter: *const Iter, tag: Widget) -> c_int;
+    }
+
+    unsafe fn tagged(buffer: Widget, tag: Widget, offset: i32) -> bool {
+        let mut iter = MaybeUninit::<Iter>::uninit();
+        gtk_text_buffer_get_iter_at_offset(buffer, iter.as_mut_ptr(), offset);
+        gtk_text_iter_has_tag(iter.as_ptr(), tag) != 0
+    }
+
+    #[test]
+    fn native_buffer_strikes_only_the_old_price_and_keeps_overlapping_bold() {
+        let doc = ReaderDocument::from_html("<p>€💌 <a href='https://shop.invalid/sale'><s><b>€90</b></s> €45</a></p>").unwrap();
+        assert_eq!(doc.text, "€💌 €90 €45");
+        unsafe {
+            // GTK 3 resolves deprecated text-tag color properties by registered name.
+            // This buffer test deliberately does not open a display with gtk_init_check.
+            assert_ne!(gdk_color_get_type(), 0);
+            let seed = gtk_text_buffer_new(ptr::null_mut());
+            register_tags(seed);
+            let table = gtk_text_buffer_get_tag_table(seed);
+            let strike = gtk_text_tag_table_lookup(table, c"strike".as_ptr());
+            let bold = gtk_text_tag_table_lookup(table, c"strong".as_ptr());
+            assert!(!strike.is_null() && !bold.is_null());
+            let mut drawn = 0i32;
+            g_object_get(strike, c"strikethrough".as_ptr(), &mut drawn, ptr::null::<c_char>());
+            assert_ne!(drawn, 0);
+            let styled = styled_buffer(table, &doc);
+            let plain = styled_buffer(table, &ReaderDocument::from_plain(&doc.text));
+            // GTK offsets are characters, not UTF-8 bytes. Check both half-open ends.
+            for i in 0..doc.text.chars().count() as i32 {
+                assert_eq!(tagged(styled, strike, i), (3..6).contains(&i));
+                assert_eq!(tagged(styled, bold, i), (3..6).contains(&i));
+                assert!(!tagged(plain, strike, i));
+            }
+            for obj in [plain, styled, seed] { g_object_unref(obj); }
+        }
+    }
 }

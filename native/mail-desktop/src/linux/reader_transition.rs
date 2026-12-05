@@ -34,7 +34,7 @@ pub(super) unsafe extern "C" fn configured(root: Widget, event: *const Configure
         if s.arranging.get() || (*event).window != gtk_widget_get_window(root) {
             return 0;
         }
-        let inset = gtk_widget_get_allocated_width(root) - gtk_widget_get_allocated_width(s.outer);
+        let inset = gtk_widget_get_allocated_width(root) - gtk_widget_get_allocated_width(s.shell.root());
         if let Some(next) = crossing(current, s.single.get(), (*event).width, inset) {
             // A large shrink with the old fixed feed temporarily gives the reader zero
             // width and GTK unmaps its menu anchor. Lay out the incoming topology first;

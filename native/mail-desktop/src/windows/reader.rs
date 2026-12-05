@@ -356,15 +356,19 @@ mod control {
             let margins = SendMessageW(w, 0xd4, 0, 0) as u32;
             assert_eq!((margins & 0xffff, margins >> 16), (18, 18));
             let authored =
-                ReaderDocument::from_html("é🙂<a href='https://example.invalid/one'>go</a>!")
+                ReaderDocument::from_html("é🙂<a href='https://example.invalid/one'><del>go</del></a>!")
                     .unwrap();
             reader.set_document(&authored, &palette, 96);
             SendMessageW(w, EM_SETSEL, 3, 5);
             assert_eq!(selected(), "go");
-            assert_ne!(format().effects & 0x20, 0);
+            const LINK_AND_STRIKE: u32 = 0x20 | 0x08; // CFE_LINK | CFE_STRIKEOUT
+            assert_eq!(format().effects & LINK_AND_STRIKE, LINK_AND_STRIKE);
+            SendMessageW(w, EM_SETSEL, 5, 6);
+            assert_eq!(selected(), "!");
+            assert_eq!(format().effects & LINK_AND_STRIKE, 0);
             reader.set_placeholder("plain", &palette, 96);
             SendMessageW(w, EM_SETSEL, 3, 5);
-            assert_eq!(format().effects & 0x20, 0);
+            assert_eq!(format().effects & LINK_AND_STRIKE, 0);
         }
     }
 }
@@ -487,6 +491,9 @@ impl<'a, I: Iterator<Item = (&'a str, InlineStyle)>> Encoder<'a, I> {
                     if style.contains(InlineStyle::UNDERLINE) {
                         self.buffer.push_str(r"\ul");
                     }
+                    if style.contains(InlineStyle::STRIKE) {
+                        self.buffer.push_str(r"\strike");
+                    }
                     self.buffer.push(' ');
                 }
                 self.active = Some((s, styled));
@@ -549,6 +556,21 @@ mod tests {
         );
         assert_eq!(encoded, collect(&doc, 4096).0);
     }
+    #[test]
+    fn strikethrough_ends_at_the_run_boundary_without_changing_unicode_text() {
+        let doc = ReaderDocument {
+            text: "A🙂B!".into(),
+            spans: vec![
+                TextSpan { start: 1, end: 5, style: InlineStyle::BOLD | InlineStyle::STRIKE },
+                TextSpan { start: 5, end: 6, style: InlineStyle::BOLD },
+            ],
+            ..Default::default()
+        };
+        let rtf = collect(&doc, 1).0;
+        assert!(rtf.ends_with(r"A{\b\strike \u-10179?\u-8638?}{\b B}!}"), "{rtf}");
+        assert_eq!(rtf, collect(&doc, 4096).0);
+    }
+
     #[test]
     fn streamed_large_document_stays_bounded_and_matches_across_chunks() {
         let doc = ReaderDocument::from_plain(&"x🙂\n".repeat(90_000));

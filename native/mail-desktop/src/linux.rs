@@ -5,9 +5,7 @@ mod async_reader;
 mod captions;
 mod drafts;
 mod gtk;
-mod handle_focus;
 mod inbox_row;
-mod pager;
 mod pane_prefs;
 mod reader_details;
 mod reply_button;
@@ -22,6 +20,7 @@ mod storage_ui;
 use crate::App;
 use captions::caption;
 use gtk::*;
+use smallthingz_native_ui::{gtk_split_panes::SplitPanes, mail::linux::feed_pager::FeedPager};
 use smallthingz_native_ui::mail::adaptive_layout::{
     Divider, PaneState, Platform, SinglePane, Viewport,
 };
@@ -58,12 +57,11 @@ struct Window {
     rail_scroll: Widget,
     feed: Widget,
     open_index: Cell<i32>,
-    pager: pager::Controls,
+    pager: FeedPager,
     reader: Widget,
     reader_scroll: Widget,
     title: Widget,
-    outer: Widget,
-    inner: Widget,
+    shell: SplitPanes,
     status: Widget,
 }
 
@@ -111,15 +109,6 @@ impl Window {
             gtk_box_pack_end(bar, settings, 0, 0, 0);
             let account = account::Controls::new(root, bar);
             let drafts = drafts::Controls::new(root, bar, &app.profile);
-            let outer = gtk_paned_new(0);
-            let inner = gtk_paned_new(0);
-            for (pane, name) in [
-                (outer, caption(PaneLabel::ResizeFolders)),
-                (inner, caption(PaneLabel::ResizeMessages)),
-            ] {
-                gtk_paned_set_wide_handle(pane, 1);
-                accessible_name(pane, name);
-            }
             let feed = gtk_list_box_new();
             gtk_widget_set_name(feed, c"mail-feed".as_ptr());
             accessible_name(feed, caption(PaneLabel::Messages));
@@ -152,13 +141,13 @@ impl Window {
             gtk_box_pack_start(article, details.root, 0, 1, 0);
             gtk_box_pack_start(article, scroll(reader), 1, 1, 0);
             let rail_scroll = scroll(folders.rail());
-            let pager = pager::Controls::new(scroll(feed));
+            let pager = FeedPager::new(scroll(feed), c"Newer messages", c"Older messages");
             let reader_scroll = article;
-            gtk_paned_pack1(outer, rail_scroll, 0, 1);
-            gtk_paned_pack2(outer, inner, 1, 1);
-            gtk_paned_pack1(inner, pager.root, 0, 1);
-            gtk_paned_pack2(inner, reader_scroll, 1, 1);
-            gtk_box_pack_start(column, outer, 1, 1, 0);
+            let shell = SplitPanes::new(
+                rail_scroll, pager.root(), reader_scroll,
+                caption(PaneLabel::ResizeFolders), caption(PaneLabel::ResizeMessages),
+            );
+            gtk_box_pack_start(column, shell.root(), 1, 1, 0);
             let status = gtk_label_new(ptr::null());
             gtk_label_set_line_wrap(status, 1);
             gtk_label_set_xalign(status, 0.0);
@@ -194,8 +183,7 @@ impl Window {
                 reader,
                 reader_scroll,
                 title,
-                outer,
-                inner,
+                shell,
                 status,
             }
         }
@@ -382,7 +370,7 @@ impl Window {
             }
             for (w, visible) in [
                 (self.rail_scroll, geo.split),
-                (self.pager.root, geo.split || pane == SinglePane::Feed),
+                (self.pager.root(), geo.split || pane == SinglePane::Feed),
                 (self.reader_scroll, geo.split || pane == SinglePane::Reader),
                 (self.back, !geo.split && pane == SinglePane::Reader),
                 (
@@ -395,8 +383,8 @@ impl Window {
             }
             if geo.split {
                 for (p, w) in [
-                    (self.outer, geo.folders.width),
-                    (self.inner, geo.feed.width),
+                    (self.shell.root(), geo.folders.width),
+                    (self.shell.inner(), geo.feed.width),
                 ] {
                     if gtk_paned_get_position(p) != w {
                         gtk_paned_set_position(p, w);
@@ -464,6 +452,13 @@ unsafe extern "C" fn folder_chosen(_: Widget, row: Widget, data: *mut c_void) {
         (&*data.cast::<Window>()).choose_folder(gtk_list_box_row_get_index(row));
     }
 }
+unsafe extern "C" fn turn_page<const OLDER: bool>(_: Widget, state: *mut c_void) {
+    let s = &*state.cast::<Window>();
+    s.app.borrow_mut().turn_page(OLDER);
+    s.single.set(SinglePane::Feed);
+    s.publish_messages();
+}
+
 unsafe extern "C" fn message_chosen(_: Widget, row: Widget, data: *mut c_void) {
     unsafe {
         let s = &*data.cast::<Window>();
@@ -534,7 +529,7 @@ unsafe extern "C" fn position_changed(pane: Widget, _: Widget, data: *mut c_void
             return;
         }
         let layout = s.panes.borrow().layout(v, s.single.get());
-        let (div, old) = if pane == s.outer {
+        let (div, old) = if pane == s.shell.root() {
             (Divider::Folders, layout.folders.width)
         } else {
             (Divider::Feed, layout.feed.width)
@@ -586,11 +581,12 @@ pub(super) fn run(app: App) -> Result<(), String> {
         state.drafts.connect();
         connect(root, c"set-focus", refresh_focus::focus_changed as *const (), data);
         state.account.connect(data);
-        state.pager.connect(data);
+        let [newer, older] = state.pager.buttons();
+        connect(newer, c"clicked", turn_page::<false> as *const (), data);
+        connect(older, c"clicked", turn_page::<true> as *const (), data);
         connect(root, c"configure-event", reader_transition::configured as *const (), data);
-        connect(state.outer, c"size-allocate", allocated as *const (), data);
-        for pane in [state.outer, state.inner] {
-            handle_focus::install(pane);
+        connect(state.shell.root(), c"size-allocate", allocated as *const (), data);
+        for pane in state.shell.dividers() {
             connect(pane, c"notify::position", position_changed as *const (), data);
         }
         connect(state.folders.chooser(), c"changed", combo_changed as *const (), data);

@@ -14,7 +14,7 @@ mail-reader-document = { path = "../mail-renderer/reader-document" }
 encoding_rs = "=0.8.42"
 native-tls = { version = "=0.2.18", default-features = false }
 mail-backend = { path = "../mail-backend" }
-smallthingz-native-ui = { git = "https://github.com/SmallThingz/native-ui-components.git", rev = "4ec5041b540215a86ad4115c12b69df3870d4e23", default-features = false, features = ["mail", "mail-inbox-row", "mail-composer", "mail-reader-header", "mail-reader-actions", "mail-desktop-folders", "mail-desktop-appearance", "mail-desktop-details"] }
+smallthingz-native-ui = { git = "https://github.com/SmallThingz/native-ui-components.git", rev = "cdd0e17e8534a77d66217fe26e6b709f0109fd43", default-features = false, features = ["mail", "mail-inbox-row", "mail-composer", "mail-reader-header", "mail-reader-actions", "mail-desktop-folders", "mail-desktop-appearance", "mail-desktop-details", "gtk-status-menu", "gtk-split-panes", "mail-desktop-pager"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"

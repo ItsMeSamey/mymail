@@ -14,6 +14,7 @@ impl InlineStyle {
     pub const MONOSPACE: Self = Self(4);
     pub const UNDERLINE: Self = Self(8);
     pub const QUOTE: Self = Self(16);
+    pub const STRIKE: Self = Self(32);
     pub const fn contains(self, other: Self) -> bool { self.0 & other.0 == other.0 }
     pub const fn is_empty(self) -> bool { self.0 == 0 }
 }

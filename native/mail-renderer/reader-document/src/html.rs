@@ -164,12 +164,80 @@ fn hidden(name: &str) -> bool {
     )
 }
 
-// Honor the common inline declarations that affect *what text to read*.
-// Outlook-only conditional rules don't apply to this reader.
-fn inline_format(style: &str, fmt: &mut Format) {
-    for (name, value) in style.split(';').filter_map(|s| s.split_once(':')) {
+// A semicolon inside a quoted font name, comment or function is not
+// the start of a declaration. No selectors, computed values or shader work.
+fn declarations(mut css: &str) -> impl Iterator<Item = &str> {
+    std::iter::from_fn(move || {
+        if css.is_empty() { return None; }
+        let b = css.as_bytes();
+        let (mut quote, mut depth, mut i) = (0u8, 0usize, 0usize);
+        while i < b.len() {
+            match b[i] {
+                b'\\' => i += 1,
+                c if quote != 0 => { if c == quote { quote = 0; } }
+                c @ (b'\'' | b'"') => quote = c,
+                b'/' if b.get(i + 1) == Some(&b'*') => {
+                    i = css[i + 2..].find("*/").map_or(b.len(), |n| i + 3 + n);
+                }
+                b'(' | b'[' | b'{' => depth += 1,
+                b')' | b']' | b'}' => depth = depth.saturating_sub(1),
+                b';' if depth == 0 => break,
+                _ => {}
+            }
+            i += 1;
+        }
+        let stop = i.min(b.len());
+        let item = &css[..stop];
+        css = css.get(stop + 1..).unwrap_or("");
+        Some(item)
+    })
+}
+
+// Literal line lists and simple shorthands only. Invalid lists or unsupported
+// CSS values do not override an earlier recognized declaration.
+fn decoration(value: &str, shorthand: bool) -> Option<InlineStyle> {
+    let mut parts = 0u8;
+    for token in value.split_ascii_whitespace() {
+        let bit = if token.eq_ignore_ascii_case("none") { 1 }
+            else if token.eq_ignore_ascii_case("underline") { 2 }
+            else if token.eq_ignore_ascii_case("line-through") { 4 }
+            else if token.eq_ignore_ascii_case("overline") { 8 }
+            else if shorthand && ["solid", "double", "dotted", "dashed", "wavy"]
+                .iter().any(|v| token.eq_ignore_ascii_case(v)) { 16 }
+            else if shorthand && (token.strip_prefix('#').is_some_and(|hex|
+                    matches!(hex.len(), 3 | 4 | 6 | 8) && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+                || ["currentcolor", "transparent", "red", "green", "blue", "black", "white"]
+                    .iter().any(|v| token.eq_ignore_ascii_case(v))) { 32 }
+            else { return None };
+        if parts & bit != 0 { return None; }
+        parts |= bit;
+    }
+    if parts == 0 || (parts & 1 != 0 && parts & 14 != 0) { return None; }
+    let mut style = InlineStyle::default();
+    if parts & 2 != 0 { style |= InlineStyle::UNDERLINE; }
+    if parts & 4 != 0 { style |= InlineStyle::STRIKE; }
+    Some(style)
+}
+
+// Honor common inline declarations. The reader paints lines using the
+// host's own ink; unsupported CSS stays with the full renderer.
+fn inline_format(css: &str, fmt: &mut Format, local: &mut InlineStyle) {
+    let mut important = false;
+    for (name, full) in declarations(css).filter_map(|s| s.split_once(':')) {
         let name = name.trim();
-        let value = value.split('!').next().unwrap_or("").trim();
+        let (value, priority) = full.split_once('!').map_or((full.trim(), None),
+            |(v, p)| (v.trim(), Some(p.trim())));
+        let longhand = name.eq_ignore_ascii_case("text-decoration-line");
+        if longhand || name.eq_ignore_ascii_case("text-decoration") {
+            let p = priority.is_some_and(|p| p.eq_ignore_ascii_case("important"));
+            if (priority.is_none() || p) && (!important || p) {
+                if let Some(line) = decoration(value, !longhand) {
+                    *local = line;
+                    important = p;
+                }
+            }
+            continue;
+        }
         if name.eq_ignore_ascii_case("white-space") {
             if ["pre", "pre-wrap", "break-spaces"]
                 .iter()
@@ -404,9 +472,16 @@ impl Projection {
             || attr(&tag, "hidden").is_some()
             || attr(&tag, "aria-hidden").is_some_and(|a| a.trim().eq_ignore_ascii_case("true"));
         if !fmt.hidden {
+            // A descendant cannot erase lines painted by an ancestor.
+            let mut local = match name {
+                "s" | "del" | "strike" => InlineStyle::STRIKE,
+                "u" => InlineStyle::UNDERLINE,
+                _ => InlineStyle::default(),
+            };
             if let Some(css) = attr(&tag, "style") {
-                inline_format(css, &mut fmt);
+                inline_format(css, &mut fmt, &mut local);
             }
+            fmt.style |= local;
         }
         let mut end = boundary(name);
         if !fmt.hidden && name == "a" && self.witness.is_none() {
@@ -431,7 +506,6 @@ impl Projection {
                 }
                 "em" | "i" | "cite" => InlineStyle::ITALIC,
                 "code" | "kbd" | "samp" | "pre" => InlineStyle::MONOSPACE,
-                "u" => InlineStyle::UNDERLINE,
                 "blockquote" => InlineStyle::QUOTE,
                 _ => InlineStyle::default(),
             };
@@ -584,6 +658,61 @@ mod tests {
             doc.spans.last().unwrap().style,
             InlineStyle::BOLD | InlineStyle::ITALIC
         );
+    }
+
+    #[test]
+    fn semantic_strike_and_nested_styles_keep_text_and_link_ranges() {
+        let html = concat!("a<s>é</s><del><a href='https://x.invalid/q'><b>旧💌</b></a>",
+            "<span style='text-decoration:none'>z</span></del><strike>x</strike>y",
+            "<span hidden style='text-decoration-line:line-through'>hidden</span>");
+        let doc = project(html).unwrap();
+        assert_eq!(doc.text, "aé旧💌zxy");
+        assert_eq!(doc.runs().collect::<Vec<_>>(), [
+            ("a", InlineStyle::default()), ("é", InlineStyle::STRIKE),
+            ("旧💌", InlineStyle::BOLD | InlineStyle::STRIKE), ("zx", InlineStyle::STRIKE),
+            ("y", InlineStyle::default()),
+        ]);
+        let link = doc.links.first().unwrap();
+        assert_eq!(&doc.text[link.start..link.end], "旧💌");
+        assert!(doc.link_at(link.end).is_none());
+        assert_eq!(check(html), Ok(()));
+    }
+
+    #[test]
+    fn local_decoration_is_ordered_and_does_not_reset_ancestor_lines() {
+        for (css, expected) in [
+            ("text-decoration: none", InlineStyle::default()),
+            ("text-decoration:solid red", InlineStyle::default()),
+            ("text-decoration-line:underline", InlineStyle::UNDERLINE),
+            ("TEXT-DECORATION: #cacaca WAVY underline LINE-THROUGH", InlineStyle::UNDERLINE | InlineStyle::STRIKE),
+            ("text-decoration:none; text-decoration-line:line-through", InlineStyle::STRIKE),
+            ("text-decoration:none !IMPORTANT; text-decoration:line-through", InlineStyle::default()),
+            ("text-decoration:none!important; text-decoration:line-through !important", InlineStyle::STRIKE),
+            ("text-decoration:none; text-decoration:line-throughly !important", InlineStyle::default()),
+            ("text-decoration:none; text-decoration:line-through none", InlineStyle::default()),
+            ("text-decoration:none; text-decoration-line:solid line-through", InlineStyle::default()),
+            ("text-decoration:none; font-family:'x;text-decoration:line-through;y'", InlineStyle::default()),
+            ("text-decoration:none; background:url(x;text-decoration:line-through;z)", InlineStyle::default()),
+            ("text-decoration:none; /* x;text-decoration:line-through;y */ color:red", InlineStyle::default()),
+        ] {
+            let html = format!(r#"<del style="{css}">x</del>"#);
+            let doc = project(&html).unwrap();
+            assert_eq!(doc.runs().collect::<Vec<_>>(), [("x", expected)], "{css}");
+        }
+    }
+
+    #[test]
+    fn strike_budget_matches_admission_and_no_readable_body() {
+        let message = "<s>A</s>.".repeat(MAX_SPANS);
+        assert_eq!(project(&message).unwrap().spans.len(), MAX_SPANS);
+        assert_eq!(check(&message), Ok(()));
+        let overflow = message + "<s>B</s>";
+        assert_eq!(project(&overflow), Err(LIMIT));
+        assert_eq!(check(&overflow), Err(LIMIT));
+        for html in ["<s></s>", "<del> &nbsp; </del>", "<strike hidden>no</strike>"] {
+            assert_eq!(project(html), Err("No readable message body"));
+            assert_eq!(check(html), Err("No readable message body"));
+        }
     }
 
     #[test]

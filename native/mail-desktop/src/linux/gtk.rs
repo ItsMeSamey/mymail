@@ -38,15 +38,8 @@ unsafe extern "C" {
     pub fn gtk_combo_box_get_active(widget: Widget) -> c_int;
     pub fn gtk_combo_box_set_active(widget: Widget, index: c_int);
     pub fn gtk_button_new_from_icon_name(name: *const c_char, size: c_int) -> Widget;
-    pub fn gtk_check_button_new_with_label(text: *const c_char) -> Widget;
-    pub fn gtk_toggle_button_get_active(button: Widget) -> c_int;
-    pub fn gtk_toggle_button_set_active(button: Widget, active: c_int);
-    pub fn gtk_paned_new(orientation: c_int) -> Widget;
-    pub fn gtk_paned_pack1(paned: Widget, child: Widget, resize: c_int, shrink: c_int);
-    pub fn gtk_paned_pack2(paned: Widget, child: Widget, resize: c_int, shrink: c_int);
     pub fn gtk_paned_get_position(paned: Widget) -> c_int;
     pub fn gtk_paned_set_position(paned: Widget, position: c_int);
-    pub fn gtk_paned_set_wide_handle(paned: Widget, wide: c_int);
     pub fn gtk_paned_get_handle_window(paned: Widget) -> Widget;
     pub fn gtk_scrolled_window_new(horizontal: Widget, vertical: Widget) -> Widget;
     pub fn gtk_scrolled_window_set_policy(widget: Widget, horizontal: c_int, vertical: c_int);
@@ -219,7 +212,6 @@ mod tests {
 #[link(name = "libgobject-2.0.so.0", kind = "dylib", modifiers = "+verbatim")]
 unsafe extern "C" {
     pub fn g_object_get(object: Widget, property: *const c_char, ...);
-    pub fn g_signal_stop_emission_by_name(object: Widget, signal: *const c_char);
     pub fn g_signal_connect_data(
         instance: Widget,
         signal: *const c_char,
