@@ -514,6 +514,11 @@
       "Java_app_smallthings_email_backend_MimeCatalogBackend_lookup"
     ]
   },
+  "reader-css": {
+    "crates": ["mail-backend"],
+    "sources": [["mail", "native/mail-backend/android/reader_css_jni.c"]],
+    "exports": ["Java_app_smallthings_email_legacy_view_AuthoredTextContrast_declarationRanges"]
+  },
   "mime-parameters": {
     "crates": [
       "mail-backend"

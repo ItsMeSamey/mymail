@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.view
 
+import app.smallthings.email.backend.MailNativeLibrary
 import java.util.IdentityHashMap
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
@@ -53,7 +54,7 @@ internal object AuthoredTextContrast {
     private data class Decl(val value: String, val rank: Int, val important: Boolean = false, val shorthand: ReaderBackgroundShorthand? = null)
     private data class Context(val bg: Int, val sourceInk: Int, val ink: Int, val vars: Map<String, String>,
         val hidden: Boolean = false, val adapted: Boolean = false, val button: Boolean = false, val image: String? = null, val invisibleOwner: Element? = null, val readableVisibilityHidden: Boolean = false, val browserBg: Int = bg, val unprovenPaint: Boolean = false, val obscuredImage: Boolean = false)
-    private val props = setOf("all", "background", "background-image", "background-color", "background-size", "background-repeat", "background-blend-mode", "background-position", "background-position-x", "background-position-y", "color", "display", "visibility", "opacity", "font-size")
+    private val props = arrayOf("all", "background", "background-image", "background-color", "background-size", "background-repeat", "background-blend-mode", "background-position", "background-position-x", "background-position-y", "color", "display", "visibility", "opacity", "font-size")
     private val selector = Regex("""[a-zA-Z0-9_.*# >+~:\[\]="/-]{1,160}""")
     private val rgb = Regex("""rgba?\(([^)]{1,80})\)""", RegexOption.IGNORE_CASE)
     private const val GRADIENT_NUMBER = """[+-]?(?:[0-9]{1,4}(?:\.[0-9]{1,4})?|\.[0-9]{1,4})"""
@@ -435,16 +436,22 @@ internal object AuthoredTextContrast {
     private fun maySetPaint(css: String) = css.contains("background", true) || css.contains("color", true) ||
         css.contains("all", true) || css.contains("--")
 
-    private fun parse(css: String, base: Int): MutableMap<String, Decl> {
+    private external fun declarationRanges(css: String): IntArray?
+
+    private fun parse(css: String, base: Int): Map<String, Decl> {
+        if (css.isEmpty()) return emptyMap()
+        MailNativeLibrary.load()
+        val ranges = declarationRanges(css) ?: return emptyMap()
         val map = mutableMapOf<String, Decl>()
-        for (part in AuthoredNewsletterTheme.split(css, ';')) {
-            val k = part.substringBefore(':').trim()
-            val name = if (k.startsWith("--")) k else k.lowercase()
-            if (name !in props && (!name.startsWith("--") || name.length > 128)) continue
-            val raw = part.substringAfter(':', "").trim { it in ReaderBackgroundShorthand.CSS_SPACE }
-            if (raw.isEmpty() || raw.length > 4096 && name != "background") continue
-            val important = raw.substringAfterLast('!', "").trim { it in ReaderBackgroundShorthand.CSS_SPACE }.equals("important", true)
-            val v = Decl(if (important) raw.substringBeforeLast('!').trim { it in ReaderBackgroundShorthand.CSS_SPACE } else raw, base + (if (important) 500000000 else 0), important)
+        var at = 0
+        while (at < ranges.size) {
+            val key = ranges[at]
+            val name = if (key < 0) props[key.inv()] else css.substring(key, ranges[at + 1])
+            val location = ranges[at + 2]
+            val important = location < 0
+            val value = css.substring(if (important) location.inv() else location, ranges[at + 3])
+            val v = Decl(value, base + (if (important) 500000000 else 0), important)
+            at += 4
             if (name == "background" || name == "all") {
                 if (name == "all") put(map, "background-blend-mode", v)
                 val paint = v.copy(shorthand = if (name == "all") ReaderBackgroundShorthand.Unproven
