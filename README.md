@@ -4,6 +4,8 @@ Email is an Android mail client fork with application ID `app.smallthings.email`
 It uses SmallThingz Native UI and Android Views while retaining the mail engine,
 account storage, OAuth/client identity profiles, and compatible settings import/export.
 
+There is also a [native Rust desktop alpha for Linux and Windows](native/mail-desktop/README.md). It reads local Mail profiles and supports explicit desktop sync sources; it does not yet replace Android’s account sign-in or sending flows.
+
 All build variants use version `0.1.0` and internal version code `4`.
 
 ## Build

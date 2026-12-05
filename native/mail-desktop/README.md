@@ -1,5 +1,12 @@
 # Email for desktop
 
+Build from this directory with Rust and Cargo; the pinned private native UI dependency requires ordinary repository access. On Linux, install GTK 3, GLib/Pango, system SQLite, and the OpenSSL development package with pkg-config. On Windows use the Windows SDK with the MSVC toolchain, or MinGW-w64 (including windres) with the GNU toolchain. No Android SDK is needed.
+
+```sh
+cargo build --locked --release
+cargo test --locked
+```
+
 Launch `email` to open the default local Mail profile. To select an existing per-account Mail database, pass its file path.
 
 ```sh
