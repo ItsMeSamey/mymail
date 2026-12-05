@@ -1,12 +1,9 @@
 package app.smallthings.email.feature.account.avatar
 
 import android.content.res.Resources
-import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.drawable.Drawable
 import androidx.core.graphics.PathParser
-import smallthingz.ui.components.CachedPathIconDrawable
-import smallthingz.ui.components.NativePathIconMask
 
 /**
  * Native versions of the original avatar paths. IDs, order and geometry are
@@ -44,14 +41,8 @@ enum class DefaultAvatarIcons(
         }
     }
 
-    private val mask by lazy { NativePathIconMask(path) }
-
     internal fun platformDrawable(density: Float): Drawable = AvatarPathDrawable(path, density)
 
     override val icon: Drawable
-        get() = CachedPathIconDrawable(
-            pathMask = { mask },
-            density = Resources.getSystem().displayMetrics.density,
-            tint = Color.WHITE,
-        )
+        get() = platformDrawable(Resources.getSystem().displayMetrics.density)
 }

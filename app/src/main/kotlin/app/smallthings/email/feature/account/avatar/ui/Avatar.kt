@@ -29,10 +29,8 @@ import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.feature.account.avatar.Avatar
 import app.smallthings.email.feature.account.avatar.DefaultAvatarIconCatalog
 import app.smallthings.email.feature.account.avatar.DefaultAvatarIcons
+import app.smallthings.email.feature.account.avatar.AvatarPathDrawable
 import org.smallthingz.ui.NativeSemanticPalette
-import smallthingz.ui.components.CachedPathIconDrawable
-import smallthingz.ui.components.NativeDecorativeIconView
-import smallthingz.ui.components.NativePathIconMask
 
 /**
  * Optional host palette for an avatar embedded in a reskinned surface.
@@ -211,7 +209,7 @@ class NativeAvatarView private constructor(
 
     private fun iconDrawable(name: String): Drawable {
         val icon = DefaultAvatarIconCatalog().find(name)
-        return if (choicePresentation) icon.platformDrawable(density) else icon.icon
+        return icon.platformDrawable(density)
     }
 
     private fun dp(value: Float): Int = (value * density).roundToInt()
@@ -223,19 +221,13 @@ class NativeAvatarView private constructor(
 
 private class AvatarSelectionBadge(context: Context, density: Float) : FrameLayout(context) {
     private val fill = GradientDrawable().apply { shape = GradientDrawable.OVAL }
-    private val check = NativeDecorativeIconView(
-        context,
-        CachedPathIconDrawable(
-            pathMask = {
-                NativePathIconMask(
-                    requireNotNull(PathParser.createPathFromPathData("M9,16.17L4.83,12l-1.42,1.41L9,19L21,7l-1.41,-1.41z")),
-                )
-            },
-            density = density,
-            tint = Color.TRANSPARENT,
-        ),
-        Color.TRANSPARENT,
-    )
+    private val check = ImageView(context).apply {
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        setImageDrawable(AvatarPathDrawable(requireNotNull(PathParser.createPathFromPathData(
+            "M9,16.17L4.83,12l-1.42,1.41L9,19L21,7l-1.41,-1.41z",
+        )), density))
+    }
 
     init {
         background = fill
@@ -247,7 +239,7 @@ private class AvatarSelectionBadge(context: Context, density: Float) : FrameLayo
 
     fun bind(color: Int, checkColor: Int, selected: Boolean) {
         fill.setColor(color)
-        check.setColor(checkColor)
+        check.drawable.setTint(checkColor)
         visibility = if (selected) View.VISIBLE else View.GONE
     }
 }
