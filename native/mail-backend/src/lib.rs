@@ -18,6 +18,7 @@ mod mailbox_ffi;
 mod mime_catalog;
 mod mime_encode;
 mod mime_params;
+mod mime_transfer;
 mod mime_words;
 mod preview;
 mod server_form;

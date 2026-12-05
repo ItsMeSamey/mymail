@@ -12,6 +12,8 @@ import app.smallthings.email.legacy.ui.settings.general.ReverbDropdownPreference
 import app.smallthings.email.compat.legacy.ui.folder.FolderNameFormatter
 import app.smallthings.email.android.R
 import app.smallthings.email.feature.mail.folder.api.RemoteFolder
+import org.smallthingz.ui.FolderAssignments.Options
+import org.smallthingz.ui.FolderAssignments.Summary
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import org.koin.core.parameter.parametersOf
@@ -41,55 +43,85 @@ constructor(
         isEnabled = false
     }
 
-    fun setFolders(folders: List<RemoteFolder>) {
-        entries = (listOf(noFolderSelectedName) + getFolderDisplayNames(folders)).toTypedArray()
-        entryValues = (listOf(NO_FOLDER_SELECTED_VALUE) + getFolderValues(folders)).toTypedArray()
-        isEnabled = true
-        notifyChanged()
+    private var ids = longArrayOf()
+    private var loaded = false
+    private var special = false
+    private var automatic: RemoteFolder? = null
+    private var names: List<String> = emptyList()
+    private var plan: Options? = null
+    private var plannedValue: String? = null
+    private var plannedEnabled = false
+
+    internal fun clearFolders() {
+        ids = longArrayOf()
+        names = emptyList()
+        automatic = null
+        loaded = false
+        plan = null
+        entries = emptyArray()
+        entryValues = emptyArray()
     }
 
-    fun setFolders(folders: List<RemoteFolder>, automaticFolder: RemoteFolder?) {
-        val automaticFolderName = if (automaticFolder != null) {
-            folderNameFormatter.displayName(automaticFolder)
-        } else {
-            context.getString(R.string.account_settings_no_folder_selected)
+    fun setFolders(folders: List<RemoteFolder>) = setFolders(folders, false, null)
+
+    fun setFolders(folders: List<RemoteFolder>, automaticFolder: RemoteFolder?) =
+        setFolders(folders, true, automaticFolder)
+
+    private fun setFolders(folders: List<RemoteFolder>, special: Boolean, automatic: RemoteFolder?) {
+        this.special = special
+        this.automatic = automatic
+        ids = LongArray(folders.size) { folders[it].id }
+        names = folders.map { folderNameFormatter.displayName(it) }
+        loaded = true
+        plan = null
+        val options = options()
+        val labels = Array<CharSequence>(options.size()) { row ->
+            when (val source = options.source(row)) {
+                Options.AUTOMATIC -> context.getString(R.string.account_settings_automatic_special_folder,
+                    automatic?.let { folderNameFormatter.displayName(it) } ?: noFolderSelectedName).italicize()
+                Options.NONE -> noFolderSelectedName
+                else -> names[source]
+            }
         }
-        val automaticFolderValue = AUTOMATIC_PREFIX + (automaticFolder?.id?.toString() ?: NO_FOLDER_VALUE)
-
-        val automaticOption = context.getString(
-            R.string.account_settings_automatic_special_folder,
-            automaticFolderName,
-        ).italicize()
-
-        entries = (listOf(automaticOption) + noFolderSelectedName + getFolderDisplayNames(folders)).toTypedArray()
-        entryValues =
-            (listOf(automaticFolderValue) + NO_FOLDER_SELECTED_VALUE + getFolderValues(folders)).toTypedArray()
-
+        val values = Array(options.size()) { row ->
+            when (val source = options.source(row)) {
+                Options.AUTOMATIC -> AUTOMATIC_PREFIX + (automatic?.id?.toString() ?: NO_FOLDER_VALUE)
+                Options.NONE -> NO_FOLDER_SELECTED_VALUE
+                else -> MANUAL_PREFIX + folders[source].id
+            }
+        }
+        entries = labels
+        entryValues = values
         isEnabled = true
         notifyChanged()
     }
+
+    private fun options(): Options {
+        val stored = value
+        plan?.takeIf { plannedValue == stored && plannedEnabled == isEnabled }?.let { return it }
+        plannedValue = stored
+        plannedEnabled = isEnabled
+        return Options(ids, loaded, special, automatic?.id, stored, isEnabled).also { plan = it }
+    }
+
+    override fun findIndexOfValue(value: String?): Int =
+        if (loaded && value == this.value) options().selected() else super.findIndexOfValue(value)
 
     override fun getSummary(): CharSequence? {
-        val stored = value ?: return null
-        if (stored == PENDING_IMPORTED_FOLDER_VALUE) return context.getString(R.string.imported_auto_select_folder_pending)
-        if (stored == NO_FOLDER_SELECTED_VALUE) return noFolderSelectedName
-        entry?.let { return it }
-
-        if (stored.startsWith(AUTOMATIC_PREFIX)) {
-            val id = stored.removePrefix(AUTOMATIC_PREFIX)
-            val manualIndex = findIndexOfValue(MANUAL_PREFIX + id)
-            if (manualIndex >= 0) {
-                return context.getString(R.string.account_settings_automatic_special_folder, entries[manualIndex])
-            }
-            return context.getString(R.string.folder_selection_automatic)
+        if (value == null) return null
+        if (!loaded) entry?.let { return it }
+        val options = options()
+        return when (options.summary()) {
+            Summary.Hidden -> null
+            Summary.Pending -> context.getString(R.string.imported_auto_select_folder_pending)
+            Summary.None -> noFolderSelectedName
+            Summary.Entry -> entries.getOrNull(options.selected())
+            Summary.Automatic -> context.getString(R.string.folder_selection_automatic)
+            Summary.AutomaticFolder -> context.getString(R.string.account_settings_automatic_special_folder,
+                names[options.summaryFolder()])
+            Summary.Unavailable -> context.getString(R.string.folder_selection_unavailable)
         }
-        // The account's ID can arrive before its label, or outlive the provider's folder.
-        return if (isEnabled) context.getString(R.string.folder_selection_unavailable) else null
     }
-
-    private fun getFolderDisplayNames(folders: List<RemoteFolder>) = folders.map { folderNameFormatter.displayName(it) }
-
-    private fun getFolderValues(folders: List<RemoteFolder>) = folders.map { MANUAL_PREFIX + it.id.toString() }
 
     private fun String.italicize(): CharSequence {
         return SpannableString(this).apply { setSpan(StyleSpan(Typeface.ITALIC), 0, this.length, 0) }

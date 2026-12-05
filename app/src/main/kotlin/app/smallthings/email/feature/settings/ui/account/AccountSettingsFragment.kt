@@ -7,6 +7,7 @@ import android.animation.ValueAnimator
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import org.smallthingz.ui.FolderAssignments
 import android.os.Handler
 import android.os.Looper
 import android.view.Menu
@@ -628,15 +629,16 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
             findPreference<Preference>(PREFERENCE_SUBSCRIBED_FOLDERS_ONLY).remove()
         }
         folderEditor = FolderAssignmentEditor(
-            preferenceScreen, messagingController.isMoveCapable(accountId), dataStore, saved,
+            preferenceScreen, accountId, messagingController.isMoveCapable(accountId), dataStore, saved,
             canInteract = { ownsSection() && viewLifecycleOwnerLiveData.value?.lifecycle?.currentState == Lifecycle.State.RESUMED },
             returnFocus = ::restoreFolderDisclosureFocus,
             assignmentsChanged = ::onFolderAssignmentsChanged,
         )
         findPreference<Preference>(PREFERENCE_FOLDER_STATUS)?.onClick {
             if (!ownsSection()) return@onClick
-            if (visibleFolderChoicesStatus == FolderCatalogStatus.Failed) viewModel.retryFolders(accountId)
-            if (folderListStatus == FolderCatalogStatus.Failed) {
+            val status = folderEditor?.status ?: return@onClick
+            if (status.retryChoices()) viewModel.retryFolders(accountId)
+            if (status.retryList()) {
                 folderListStatus = FolderCatalogStatus.Loading
                 retryFolderList()
             }
@@ -700,24 +702,20 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
         bindFolderStatus()
     }
 
-    private val visibleFolderChoicesStatus: FolderCatalogStatus
-        get() = if (showingFolderControls) folderChoicesStatus else FolderCatalogStatus.Ready
-
     private fun bindFolderStatus() {
+        val editor = folderEditor ?: return
+        editor.updateStatus(folderChoicesStatus, folderListStatus)
         val status = findPreference<Preference>(PREFERENCE_FOLDER_STATUS) ?: return
-        val choices = visibleFolderChoicesStatus
-        val listFailed = folderListStatus == FolderCatalogStatus.Failed
-        val choicesFailed = choices == FolderCatalogStatus.Failed
-        val failed = choicesFailed || listFailed
-        val title = when {
-            choicesFailed && listFailed -> R.string.special_folders_unavailable
-            choicesFailed -> R.string.folder_choices_unavailable
-            listFailed -> R.string.folder_list_unavailable
-            choices == FolderCatalogStatus.Loading || folderListStatus == FolderCatalogStatus.Loading ->
-                R.string.special_folders_loading
-            folderListStatus == FolderCatalogStatus.Empty -> R.string.folder_list_empty
-            folderListStatus == FolderCatalogStatus.NoMatches -> R.string.folder_list_no_matches
-            else -> null
+        val message = editor.status
+        val failed = message.retryChoices() || message.retryList()
+        val title = when (message) {
+            FolderAssignments.Status.BothFailed -> R.string.special_folders_unavailable
+            FolderAssignments.Status.ChoicesFailed -> R.string.folder_choices_unavailable
+            FolderAssignments.Status.ListFailed -> R.string.folder_list_unavailable
+            FolderAssignments.Status.Loading -> R.string.special_folders_loading
+            FolderAssignments.Status.Empty -> R.string.folder_list_empty
+            FolderAssignments.Status.NoMatches -> R.string.folder_list_no_matches
+            FolderAssignments.Status.Hidden -> null
         }
         status.isSelectable = failed
         status.summary = if (failed) getString(R.string.message_list_retry) else null
@@ -810,4 +808,4 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
     }
 }
 
-internal enum class FolderCatalogStatus { Loading, Failed, Ready, Empty, NoMatches }
+internal typealias FolderCatalogStatus = FolderAssignments.Load
