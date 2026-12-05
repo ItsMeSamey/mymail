@@ -1,10 +1,33 @@
 package app.smallthings.email.core.ui.setting.dialog
 
-import app.smallthings.email.core.ui.theme.api.hasReverbActionFooter
 
 import app.smallthings.email.android.R
 
 import android.content.Context
+import android.widget.EditText
+import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.RadioButton
+import android.view.WindowManager
+import org.smallthingz.ui.ToolbarIconAction
+import androidx.appcompat.R as AppCompatR
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import app.smallthings.email.compat.core.android.common.activity.findActivity
+import app.smallthings.email.core.ui.dialog.NativeSheetEdge
+import app.smallthings.email.core.ui.dialog.PortableDialogWindow
+import app.smallthings.email.core.ui.dialog.SheetDecision
+import app.smallthings.email.core.ui.dialog.SheetContentSlots
+import app.smallthings.email.core.ui.theme.api.ReverbSheetWindowOwner
+import app.smallthings.email.core.ui.theme.api.nativeErrorColor
+import app.smallthings.email.core.ui.theme.api.nativePageBackground
+import app.smallthings.email.core.ui.theme.api.nativeReaderPalette
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
+import org.smallthingz.ui.MailFormEditor
+import org.smallthingz.ui.SettingsActionRow
+import org.smallthingz.ui.NativeSettingsLabel
+import org.smallthingz.ui.MaterialActionButton
+import org.smallthingz.ui.settingsGroupBackground
 import android.os.Bundle
 import android.os.Parcelable
 import android.graphics.drawable.Drawable
@@ -24,32 +47,12 @@ import app.smallthings.email.core.ui.setting.SettingDecoration
 import app.smallthings.email.core.ui.setting.SettingValue
 import app.smallthings.email.core.ui.setting.SettingViewProvider
 import app.smallthings.email.core.ui.setting.Settings
-import app.smallthings.email.core.ui.theme.api.ReverbStartTopBarLayout
-import app.smallthings.email.core.ui.theme.api.reverbActionSheet
-import app.smallthings.email.core.ui.theme.api.ReverbSheetActionRow
 import app.smallthings.email.core.ui.theme.api.NativeToolbarBackAction
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
-import smallthingz.ui.components.NativeToolbarBackground
-import smallthingz.ui.components.NativeChip
-import smallthingz.ui.components.NativeChoiceStyle
-import smallthingz.ui.components.NativeChoiceSemantics
-import smallthingz.ui.components.NativeTextRole
-import smallthingz.ui.components.NativeGroupLayout
 import org.smallthingz.ui.SettingsToggleRow
 import app.smallthings.email.core.ui.theme.api.ReverbChoiceContent
-import smallthingz.ui.text.view.ParagraphView
-import smallthingz.ui.text.NativeTypographyRole
 import app.smallthings.email.core.ui.setting.component.settingDp
-import smallthingz.ui.components.NativeActionSheet
-import smallthingz.ui.components.NativeMaterialButtonView
-import smallthingz.ui.geometry.Size
-import smallthingz.ui.input.NativeAndroidInteropHost
-import smallthingz.ui.input.NativeAndroidInteropRequests
-import smallthingz.ui.input.phase.NativeAndroidInteropNode
 import org.smallthingz.ui.SettingsSwitchMark
-import smallthingz.ui.components.NativeSettingsRow
-import smallthingz.ui.controls.ControlPalette
 
 /** Renders the shared setting models with retained Android Views. */
 class DialogSettingViewProvider : SettingViewProvider {
@@ -91,15 +94,21 @@ private class NativeSettingScreen(
     private var onBack: () -> Unit,
     val owner: DialogSettingViewProvider,
 ) : LinearLayout(context) {
-    private var ui = context.reverbUiEnvironment()
-    private val labelPresentations = java.util.WeakHashMap<ParagraphView, Pair<NativeTypographyRole, Boolean>>()
-    private val palette get() = ui.colors.settingsControls
-    private val backdrop = ui.appearance.backdrops.attachPage(this, ui.colors)
+    private val radioSemantics = object : View.AccessibilityDelegate() {
+        override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+            super.onInitializeAccessibilityNodeInfo(host, info)
+            info.className = RadioButton::class.java.name
+            info.isCheckable = true
+            info.isChecked = host.isSelected
+        }
+    }
+
+    private val light = AppCompatR.attr.isLightTheme
+    private var palette = context.nativeReaderPalette()
     private val backButton = NativeToolbarBackAction(context, context.getString(R.string.core_ui_setting_dialog_navigate_back))
-    private var activeDialog: NativeActionSheet? = null
+    private var activeDialog: PortableDialogWindow? = null
     private val dropdowns = ReverbDropdownOwner(this) { !retired && activeDialog == null }
     private var disposeEditor: (() -> Unit)? = null
-    private var bindEditorPalette: (() -> Unit)? = null
     var retired = false
         private set
     private var activeSettingId: String? = null
@@ -112,14 +121,17 @@ private class NativeSettingScreen(
         addView(subtitleView)
     }
     private val actionRow = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-    private val toolbar = ReverbStartTopBarLayout(context, ui.textDensity.density, backButton, heading, actionRow)
-    private val toolbarBackground = NativeToolbarBackground(toolbar, ui.appearance.toolbars,
-        ui.appearance.toolbars.backgroundColor(ui.colors))
+    private val toolbar = LinearLayout(context).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        addView(backButton, LayoutParams(context.settingDp(48), context.settingDp(48)))
+        addView(heading, LayoutParams(0, -2, 1f))
+        addView(actionRow)
+    }
     private val items = LinearLayout(context).apply { orientation = VERTICAL }
     private class BoundContent(val view: View, val bind: (Setting) -> Unit)
     private class BoundRow(val kind: Class<*>, val container: FrameLayout, val content: BoundContent)
     private val rows = linkedMapOf<String, BoundRow>()
-    private val groups = linkedMapOf<String, NativeGroupLayout>()
+    private val groups = linkedMapOf<String, LinearLayout>()
 
     init {
         id = R.id.core_ui_setting_dialog_screen
@@ -162,8 +174,7 @@ private class NativeSettingScreen(
             if (next == null || previous?.javaClass != next.javaClass) {
                 disposeEditor?.invoke()
                 disposeEditor = null
-                bindEditorPalette = null
-                activeDialog?.dismiss()
+                activeDialog?.let { it.dialog.dismiss(); it.close() }
                 activeDialog = null
                 activeSettingId = null
                 draftValue = null
@@ -172,18 +183,13 @@ private class NativeSettingScreen(
         this.settings = settings
         this.onChange = onChange
         this.onBack = onBack
-        ui = context.reverbUiEnvironment()
+        palette = context.nativeReaderPalette()
+        background = context.nativePageBackground()
         dropdowns.bindTheme()
-        ui.appearance.backdrops.bindPage(backdrop, ui.colors)
-        toolbarBackground.bind(ui.appearance.toolbars, ui.colors)
-        toolbar.bindStartStyle(ui.textDensity.density, ui.appearance.toolbars)
         backButton.bind(onBack = onBack)
-        activeDialog?.updateStyle(ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
-        bindEditorPalette?.invoke()
-        titleView.applyPalette(ui.colors.pageControls)
-        subtitleView.applyPalette(ui.colors.pageControls)
-        if (titleView.text.toString() != title) titleView.text = title
-        if (subtitleView.text.toString() != subtitle.orEmpty()) subtitleView.text = subtitle.orEmpty()
+        activeDialog?.rebindEnvironment()
+        if (titleView.text.toString() != title) titleView.setLabel(title)
+        if (subtitleView.text.toString() != subtitle.orEmpty()) subtitleView.setLabel(subtitle.orEmpty())
         subtitleView.visibility = if (subtitle == null) GONE else VISIBLE
         if (actionRow.childCount != actions.size || actions.indices.any { actionRow.getChildAt(it) !== actions[it] }) {
             actionRow.removeAllViews()
@@ -222,7 +228,7 @@ private class NativeSettingScreen(
             if (setting is SettingValue<*>) {
                 val key = groupKey ?: setting.id.also { groupKey = it }
                 val members = groupedRows.getOrPut(key) {
-                    val group = groups.getOrPut(key) { ui.appearance.groupSurfaces.settingsGroup.create(context) }
+                    val group = groups.getOrPut(key) { LinearLayout(context).apply { orientation = VERTICAL; clipToOutline = true } }
                     placements.add(group)
                     mutableListOf()
                 }
@@ -235,19 +241,16 @@ private class NativeSettingScreen(
         }
         groupedRows.forEach { (key, members) ->
             val group = groups.getValue(key)
-            ui.appearance.groupSurfaces.settingsGroup.bind(group, ui.colors)
+            group.background = settingsGroupBackground(context, light)
             members.forEachIndexed { index, child ->
-                val params = NativeGroupLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                    dividerTop = index > 0
-                }
-                if (child.parent !== group.pointerContent || group.pointerContent.indexOfChild(child) != index) {
+                (child.getChildAt(0) as? SettingsActionRow)?.setEdges(index == 0, index == members.lastIndex)
+                if (child.parent !== group || group.indexOfChild(child) != index) {
                     (child.parent as? ViewGroup)?.removeView(child)
-                    group.addRow(index, child, params)
-                } else child.layoutParams = params
+                    group.addView(child, index, LayoutParams(-1, -2))
+                }
             }
-            (group.pointerContent.childCount - 1 downTo 0).forEach { index ->
-                val child = group.pointerContent.getChildAt(index)
-                if (child !in members) group.removeRow(child)
+            for (index in group.childCount - 1 downTo 0) {
+                if (group.getChildAt(index) !in members) group.removeViewAt(index)
             }
         }
         groups.keys.filter { it !in groupedRows }.forEach { key ->
@@ -258,9 +261,9 @@ private class NativeSettingScreen(
             if (child !in placements) items.removeView(child)
         }
         placements.forEachIndexed { index, child ->
-            val inset = child is NativeGroupLayout || child in customPlacements
+            val inset = child in groups.values || child in customPlacements
             val side = if (inset) {
-                (ui.appearance.settingsSelectors.retentionSection.sideInsetDp * ui.textDensity.density).toInt()
+                context.settingDp(16)
             } else 0
             val gap = if (inset) context.settingDp(4) else 0
             val params = (child.layoutParams as? LayoutParams) ?: LayoutParams(
@@ -334,8 +337,7 @@ private class NativeSettingScreen(
         rows.values.forEach { retireContent(it.content.view) }
         disposeEditor?.invoke()
         disposeEditor = null
-        bindEditorPalette = null
-        activeDialog?.dismiss()
+        activeDialog?.let { it.dialog.dismiss(); it.close() }
         activeDialog = null
         super.onDetachedFromWindow()
     }
@@ -348,33 +350,14 @@ private class NativeSettingScreen(
         }
     }
 
-    private var ParagraphView.text: CharSequence
-        get() = getText()
-        set(value) { setText(value.toString()) }
-
-    private fun ParagraphView.applyPalette(palette: ControlPalette) {
-        val (role, muted) = checkNotNull(labelPresentations[this])
-        setTypography(ui.appearance.typography[role], ui.textDensity, ui.fontResolver)
-        animateTextColor(if (muted) palette.muted else palette.content)
-    }
-
-    private fun label(text: CharSequence, size: Float = 16f, muted: Boolean = false, weight: Int = 400): ParagraphView {
-        val role = when {
-            size >= 24f -> NativeTypographyRole.HEADLINE_SMALL
-            size >= 22f -> NativeTypographyRole.TITLE_LARGE
-            weight >= 500 -> NativeTypographyRole.TITLE_MEDIUM
-            size < 16f -> NativeTypographyRole.BODY_MEDIUM
-            else -> NativeTypographyRole.BODY_LARGE
+    private fun label(text: CharSequence, size: Float = 16f, muted: Boolean = false, weight: Int = 400): NativeSettingsLabel =
+        NativeSettingsLabel(context, if (muted) NativeSettingsLabel.Role.ACTION_DETAIL else NativeSettingsLabel.Role.ACTION_TITLE, light).apply {
+            setLabel(text)
+            if (size >= 22f) textSize = size
+            if (weight >= 500) typeface = android.graphics.Typeface.create(typeface, 500, false)
         }
-        return ParagraphView(context, ui.appearance.typography[role], ui.textDensity, ui.fontResolver,
-            if (muted) palette.muted else palette.content).also {
-            labelPresentations[it] = role to muted
-            it.setText(text.toString())
-        }
-    }
 
-    private fun row(title: String, detail: String? = null, icon: Drawable? = null, action: (() -> Unit)? = null): NativeSettingsRow =
-        NativeSettingsRow(context, palette).apply { bind(title = title, detail = detail, icon = icon, onClick = action) }
+    private fun row() = SettingsActionRow(context, light)
 
     @Suppress("UNCHECKED_CAST")
     private fun <T : Setting> binding(initial: T, view: View, bind: (T) -> Unit): BoundContent =
@@ -401,9 +384,8 @@ private class NativeSettingScreen(
                 setPaddingRelative(context.settingDp(16), context.settingDp(24), context.settingDp(16), context.settingDp(8))
             }
             binding(setting, view) {
-                view.applyPalette(palette)
-                view.text = it.title()
-                view.setTextColor(it.color() ?: palette.accent)
+                view.setLabel(it.title())
+                view.setTextColor(it.color() ?: palette.primary)
             }
         }
         is SettingDecoration.SectionDivider -> {
@@ -412,11 +394,10 @@ private class NativeSettingScreen(
         }
         is SettingValue.Text -> {
             var current = setting
-            val view = row("")
+            val view = row()
             binding(setting, view) {
                 current = it
-                view.applyPalette(palette)
-                view.bind(title = current.title(), detail = current.value, icon = current.icon(),
+                view.bind(caption = current.title(), detail = current.value, icon = current.icon(),
                     onClick = { showText(current, view) })
                 view.isEnabled = current.enabled
                 view.alpha = if (current.enabled) 1f else 0.4f
@@ -424,11 +405,10 @@ private class NativeSettingScreen(
         }
         is SettingValue.ActionText -> {
             var current = setting
-            val view = row("")
+            val view = row()
             binding(setting, view) {
                 current = it
-                view.applyPalette(palette)
-                view.bind(title = current.title(), detail = current.value.ifEmpty { current.description().orEmpty() },
+                view.bind(caption = current.title(), detail = current.value.ifEmpty { current.description().orEmpty() },
                     icon = current.icon(), onClick = { current.onClick() })
             }
         }
@@ -436,7 +416,7 @@ private class NativeSettingScreen(
         is SettingValue.Color -> {
             val initial = setting
             var current: SettingValue.Color = initial
-            val view = row("")
+            val view = row()
             // The row owns the action and accessible label; the swatch is passive content.
             val swatch = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(initial.value) }
             val preview = ImageView(context).apply {
@@ -446,8 +426,7 @@ private class NativeSettingScreen(
             view.setAccessory(preview, FrameLayout.LayoutParams(context.settingDp(24), context.settingDp(24)))
             binding(setting, view) {
                 current = it
-                view.applyPalette(palette)
-                view.bind(title = current.title(), detail = current.description(), icon = current.icon(),
+                view.bind(caption = current.title(), detail = current.description(), icon = current.icon(),
                     onClick = { showColor(current, view) })
                 swatch.setColor(current.value)
             }
@@ -455,15 +434,8 @@ private class NativeSettingScreen(
         is SettingValue.Switch -> switchContent(setting)
         is SettingValue.IconList -> iconContent(setting)
         is SettingValue.SegmentedButton<*> -> {
-            var content = SegmentRow(setting)
-            val container = FrameLayout(context).apply { addView(content) }
-            binding(setting, container) {
-                if (!content.bind(it)) {
-                    container.removeView(content)
-                    content = SegmentRow(it)
-                    container.addView(content)
-                }
-            }
+            val content = SegmentRow()
+            binding(setting, content, content::bind)
         }
     }
 
@@ -471,8 +443,8 @@ private class NativeSettingScreen(
         var current = initial
         val container = FrameLayout(context)
         var row: SettingsToggleRow? = null
-        var title: ParagraphView? = null
-        var summary: ParagraphView? = null
+        var title: NativeSettingsLabel? = null
+        var summary: NativeSettingsLabel? = null
         var hasSummary = false
         return binding(initial, container) {
             current = it
@@ -492,23 +464,17 @@ private class NativeSettingScreen(
                 val summaryNode = description?.let { text -> label(text, 14f, muted = true) }
                 title = titleNode
                 summary = summaryNode
-                val control = SettingsSwitchMark(context, current.value, current.enabled, darkTheme = ui.darkTheme)
+                val control = SettingsSwitchMark(context, current.value, current.enabled, darkTheme = context.nativeThemeIsDark())
                 row = SettingsToggleRow(context, titleNode, summaryNode, control, onChanged = { checked ->
                     if (current.enabled) onChange(current.copy(value = checked))
                 }).also { next ->
                     container.addView(next, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
                 }
             }
-            checkNotNull(title).apply {
-                text = current.title()
-                applyPalette(palette)
-            }
-            summary?.apply {
-                text = description.orEmpty()
-                applyPalette(palette)
-            }
+            checkNotNull(title).setLabel(current.title())
+            summary?.setLabel(description.orEmpty())
             val bound = checkNotNull(row)
-            bound.bindToggle(current.value, current.enabled, ui.darkTheme, ui.textDensity.density)
+            bound.bindToggle(current.value, current.enabled, context.nativeThemeIsDark(), resources.displayMetrics.density)
             if (current.enabled && restoreFocus) bound.requestFocus()
             if (current.enabled && restoreAccessibilityFocus) {
                 bound.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
@@ -520,44 +486,33 @@ private class NativeSettingScreen(
         var current = initial
         val choices = ChoiceFlow(context, 48, 8)
         val content = SettingGroup(choices, 8)
-        val buttons = linkedMapOf<String, NativeChip>()
+        val buttons = linkedMapOf<String, ToolbarIconAction>()
         return binding(initial, content) {
             current = it
             content.bind(current.title(), current.description())
             val ids = current.icons.map { option -> option.id }.toSet()
-            buttons.keys.filter { key -> key !in ids }.forEach { key ->
-                buttons.remove(key)?.let { button ->
-                    button.close()
-                    choices.removeView(button)
-                }
-            }
+            buttons.keys.filter { key -> key !in ids }.forEach { choices.removeView(buttons.remove(it)) }
             current.icons.forEach { option ->
                 val button = buttons.getOrPut(option.id) {
-                    choiceChip().apply {
-                        onActivationRequest = {
-                            val latest = current.icons.find { it.id == option.id }
-                            if (latest == null) false else {
-                                onChange(current.copy(value = latest))
-                                true
-                            }
-                        }
+                    ToolbarIconAction(context, null, option.id, light).also {
+                        it.accessibilityDelegate = radioSemantics
+                        choices.addView(it)
                     }
                 }
-                button.applyPalette(palette.copy(content = current.color))
-                button.setIcons(option.icon())
-                button.contentDescription = option.id
-                button.bind("", option.id == current.value.id)
-                if (button.parent == null) choices.addView(button)
+                button.isSelected = option.id == current.value.id
+                button.bindGlyph(option.icon(), 24f)
+                button.bindInk(current.color)
+                button.background = if (button.isSelected) GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(palette.outlineVariant)
+                } else null
+                button.bindAction(true) {
+                    current.icons.find { it.id == option.id }?.let { latest -> onChange(current.copy(value = latest)) }
+                }
+                choices.bringChildToFront(button)
             }
-            // Reorder without detach so keyboard and accessibility focus remain on retained IDs.
-            current.icons.forEach { option -> choices.bringChildToFront(buttons.getValue(option.id)) }
         }
     }
-
-    private fun choiceChip(): NativeChip = NativeChip(context, palette,
-        NativeChoiceStyle(iconSizeDp = 24f, iconGapDp = 0f,
-            normalIconRole = NativeTextRole.CONTENT, selectedIconRole = NativeTextRole.CONTENT),
-        NativeChoiceSemantics.RADIO)
 
     private inner class SettingGroup(child: View, spacing: Int) : LinearLayout(context) {
         private val titleView = label("", weight = 500)
@@ -574,35 +529,49 @@ private class NativeSettingScreen(
             })
         }
         fun bind(title: String, description: String?) {
-            titleView.applyPalette(palette)
-            descriptionView.applyPalette(palette)
-            titleView.text = title
-            descriptionView.text = description.orEmpty()
+            titleView.setLabel(title)
+            descriptionView.setLabel(description.orEmpty())
             descriptionView.visibility = if (description == null) GONE else VISIBLE
         }
     }
 
-    private inner class SegmentRow(initial: SettingValue.SegmentedButton<*>) : NativeSettingsRow(context, palette) {
-        @Suppress("UNCHECKED_CAST")
-        private var current = initial as SettingValue.SegmentedButton<Any?>
-        private val segments = NativeSettingSegments(context, current.options, current.value.id, palette) { option ->
-            onChange(current.copy(value = option))
-        }
-
+    private inner class SegmentRow : LinearLayout(context) {
+        private val heading = row()
+        private val options = LinearLayout(context)
+        private val buttons = linkedMapOf<String, MaterialActionButton>()
         init {
-            setAccessory(segments)
-            bind(initial)
+            orientation = VERTICAL
+            addView(heading)
+            addView(options)
         }
 
         @Suppress("UNCHECKED_CAST")
-        fun bind(setting: SettingValue.SegmentedButton<*>): Boolean {
-            current = setting as SettingValue.SegmentedButton<Any?>
-            applyPalette(palette)
-            bind(title = current.title(), detail = current.description())
-            segments.bindOptions(current.options, current.value.id) { option ->
-                onChange(current.copy(value = option))
+        fun bind(setting: SettingValue.SegmentedButton<*>) {
+            val current = setting as SettingValue.SegmentedButton<Any?>
+            heading.bind(current.title(), current.description(), null)
+            val ids = current.options.map { it.id }
+            buttons.keys.filter { it !in ids }.forEach { key ->
+                buttons.remove(key)?.let { button -> button.close(); options.removeView(button) }
             }
-            return true
+            current.options.forEach { option ->
+                val selected = option.id == current.value.id
+                val role = if (selected) MaterialActionButton.Role.FILLED else MaterialActionButton.Role.TONAL
+                var button = buttons[option.id]
+                if (button == null || button.role != role) {
+                    val hadFocus = button?.hasFocus() == true
+                    val hadAccessibilityFocus = button?.isAccessibilityFocused == true
+                    button?.let { it.close(); options.removeView(it) }
+                    button = MaterialActionButton(context, role) {}
+                    button.accessibilityDelegate = radioSemantics
+                    buttons[option.id] = button
+                    options.addView(button, LayoutParams(0, -2, 1f))
+                    if (hadFocus) button.requestFocus()
+                    if (hadAccessibilityFocus) button.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
+                }
+                button.isSelected = selected
+                button.bind(option.title(), true, context.nativeThemeIsDark()) { onChange(current.copy(value = option)) }
+                options.bringChildToFront(button)
+            }
         }
     }
 
@@ -611,10 +580,11 @@ private class NativeSettingScreen(
         val initialValue = if (activeSettingId == setting.id) draftValue ?: setting.value else setting.value
         activeSettingId = setting.id
         draftValue = initialValue
-        val field = ui.appearance.joinedFields.createField(context, ui.colors, setting.title())
+        val input = EditText(context).apply { id = View.generateViewId() }
+        val field = MailFormEditor(context, setting.title(), input, android.R.style.TextAppearance_Material_Caption,
+            android.R.style.TextAppearance_Material_Body1)
         field.setSupportingText(setting.description())
-        val fields = ui.appearance.joinedFields.createGroup(context, ui.colors, field)
-        val input = field.editor.apply {
+        input.apply {
             setText(initialValue)
             setSelection(text.length)
             isSingleLine = false
@@ -646,17 +616,18 @@ private class NativeSettingScreen(
                 input.postDelayed(validation, 300)
             }
         })
-        accept = showEditor(setting.title(), null, fields.view, {
+        accept = showEditor(setting.title(), null, field, {
             val current = currentSetting()
             val transformed = current.transform(input.text.toString())
             val failure = current.validate(transformed)
             field.setError(failure)
-            if (failure == null) {
-                commit(current.copy(value = transformed))
-                true
-            } else false
+            current.enabled && failure == null
+        }, onAccept = {
+            val latest = currentSetting()
+            val value = latest.transform(input.text.toString())
+            if (latest.enabled && latest.validate(value) == null) commit(latest.copy(value = value))
         }, onDispose = { input.removeCallbacks(validation) },
-            onPalette = { fields.bindPalette(ui.colors) }, trigger = trigger)
+            onPalette = { field.bindPalette(context.nativeReaderPalette(), context.nativeErrorColor()) }, trigger = trigger)
         input.post(validation)
         input.post {
             if (!input.isAttachedToWindow || activeSettingId != setting.id) return@post
@@ -688,7 +659,7 @@ private class NativeSettingScreen(
         })
         face.addView(field.view, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         column.addView(face)
-        val readOnly = row("")
+        val readOnly = row()
         column.addView(readOnly)
         val detail = label("", 14f, muted = true).apply {
             setPaddingRelative(context.settingDp(16), 0, context.settingDp(16), context.settingDp(8))
@@ -702,13 +673,11 @@ private class NativeSettingScreen(
             readOnly.visibility = if (editable) GONE else VISIBLE
             val drawable = current.icon()
             icon.setImageDrawable(drawable)
-            icon.setColorFilter(palette.muted)
+            icon.setColorFilter(palette.onSurfaceVariant)
             icon.visibility = if (drawable == null) GONE else VISIBLE
-            readOnly.applyPalette(palette)
-            readOnly.bind(title = current.title(), detail = current.value.title(), icon = drawable)
+            readOnly.bind(current.title(), current.value.title(), drawable)
             val description = current.description()
-            detail.applyPalette(palette)
-            detail.text = description.orEmpty()
+            detail.setLabel(description.orEmpty())
             detail.visibility = if (description.isNullOrEmpty()) GONE else VISIBLE
         }
     }
@@ -718,136 +687,96 @@ private class NativeSettingScreen(
         var selection = if (activeSettingId == setting.id) draftValue?.toIntOrNull() ?: setting.value else setting.value
         activeSettingId = setting.id
         draftValue = selection.toString()
-        val choices = ChoiceFlow(context, 48, 8)
-        val chips = linkedMapOf<Int, NativeChip>()
+        val choices = LinearLayout(context).apply { orientation = VERTICAL }
+        val rows = linkedMapOf<Int, SettingsActionRow>()
         var acceptState: ((Boolean) -> Unit)? = null
         fun bindChoices() {
-            val options = current().colors
-            chips.keys.filter { it !in options }.forEach { color ->
-                chips.remove(color)?.let { chip ->
-                    chip.close()
-                    choices.removeView(chip)
-                }
-            }
-            options.forEach { color ->
-                val chip = chips.getOrPut(color) {
-                    colorChip(color, color == selection) {
-                        if (color in current().colors) {
-                            selection = color
-                            draftValue = color.toString()
-                            bindChoices()
-                        }
+            val colors = current().colors
+            rows.keys.filter { it !in colors }.forEach { choices.removeView(rows.remove(it)) }
+            colors.forEachIndexed { index, color ->
+                val row = rows.getOrPut(color) { row().also { it.accessibilityDelegate = radioSemantics; choices.addView(it) } }
+                val name = String.format("#%08X", color)
+                val swatch = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
+                row.isSelected = selection == color
+                row.bind(name, null, swatch) {
+                    if (activeDialog?.acceptsContentAction() == true && color in current().colors) {
+                        selection = color
+                        draftValue = color.toString()
+                        bindChoices()
                     }
                 }
-                bindColorChip(chip, color, color == selection)
-                if (chip.parent == null) choices.addView(chip)
+                row.setEdges(index == 0, index == colors.lastIndex)
+                choices.bringChildToFront(row)
             }
-            options.forEach { color -> choices.bringChildToFront(chips.getValue(color)) }
-            acceptState?.invoke(selection in options)
+            acceptState?.invoke(selection in colors)
         }
         bindChoices()
         acceptState = showEditor(setting.title(), setting.description(), choices, {
             val latest = current()
-            if (selection !in latest.colors) false else {
-                commit(latest.copy(value = selection))
-                true
-            }
-        }, onDispose = { chips.values.forEach(NativeChip::close) }, onPalette = ::bindChoices, trigger = trigger)
+            selection in latest.colors
+        }, onAccept = {
+            val latest = current()
+            if (selection in latest.colors) commit(latest.copy(value = selection))
+        }, onPalette = ::bindChoices, trigger = trigger)
         bindChoices()
-    }
-
-    private fun colorChip(color: Int, checked: Boolean, action: () -> Unit): NativeChip = choiceChip().apply {
-        // NativeChip applies the actual ARGB tint once; an opaque mask avoids multiplying alpha.
-        setIcons(GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(android.graphics.Color.WHITE) })
-        onActivationRequest = { action(); true }
-        bindColorChip(this, color, checked)
-    }
-
-    private fun bindColorChip(chip: NativeChip, color: Int, checked: Boolean) {
-        chip.contentDescription = String.format("#%08X", color)
-        chip.applyPalette(palette.copy(content = color))
-        chip.bind("", checked)
     }
 
     private fun showEditor(
         title: String,
         description: String?,
         editor: View,
-        onAccept: () -> Boolean,
+        validate: () -> Boolean,
+        onAccept: () -> Unit,
         onDispose: () -> Unit = {},
         onPalette: () -> Unit = {},
         trigger: View? = null,
     ): (Boolean) -> Unit {
         disposeEditor?.invoke()
         disposeEditor = null
-        activeDialog?.dismiss()
+        activeDialog?.let { it.dialog.dismiss(); it.close() }
         activeDialog = null
-        val closeDescription = context.getString(R.string.core_ui_setting_dialog_button_cancel)
-        lateinit var dialog: NativeActionSheet
-        fun dismiss() {
-            if (activeDialog !== dialog) return
-            activeDialog = null
-            activeSettingId = null
-            draftValue = null
-            bindEditorPalette = null
-            val dispose = disposeEditor
-            disposeEditor = null
-            dispose?.invoke()
-            dialog.dismiss()
+        val activity = requireNotNull(context.findActivity())
+        val lifecycle = (activity as LifecycleOwner).lifecycle
+        val body = LinearLayout(context).apply {
+            orientation = VERTICAL
+            description?.let { addView(label(it, 14f, muted = true)) }
+            addView(editor, LayoutParams(-1, -2))
         }
-        dialog = reverbActionSheet(this,
-            ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors),
-            title, ::dismiss, entryEdge = smallthingz.ui.components.NativeDialogEdge.fromTrigger(trigger),
-        )
-        val descriptionView = description?.let { label(it, 14f, muted = true) }
-        val body = EditorInteropFrame(context).apply {
-            val column = LinearLayout(context).apply {
-                orientation = VERTICAL
-                descriptionView?.let(::addView)
-                addView(editor, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        lateinit var window: PortableDialogWindow
+        val observer = LifecycleEventObserver { _, event ->
+            window.setOwnerResumed(event.targetState.isAtLeast(Lifecycle.State.RESUMED))
+        }
+        window = PortableDialogWindow(context, activity.window, title, "",
+            context.getString(R.string.core_ui_setting_dialog_button_cancel),
+            context.getString(R.string.core_ui_setting_dialog_button_accept), light,
+            edge = NativeSheetEdge.fromTrigger(trigger),
+            takeover = (activity as? ReverbSheetWindowOwner)?.sheetWindowListener,
+            contentSlots = SheetContentSlots.withWindowActions(body, onPalette) {
+                activeDialog === window && validate()
+            },
+        ) { decision ->
+            if (activeDialog === window) {
+                activeDialog = null
+                activeSettingId = null
+                draftValue = null
+                disposeEditor?.invoke()
+                disposeEditor = null
+                if (decision == SheetDecision.PRIMARY) onAccept()
             }
-            addView(column, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
-        var enabled = true
-        val acceptLabel = context.getString(R.string.core_ui_setting_dialog_button_accept)
-        val accept = NativeMaterialButtonView(context, ui.appearance.buttons.filled,
-            ui.textDensity, ui.fontResolver, onClick = { if (onAccept()) dialog.requestAnimatedDismiss(::dismiss, ::dismiss) })
-        val cancel = NativeMaterialButtonView(context, ui.appearance.buttons.neutralText,
-            ui.textDensity, ui.fontResolver, onClick = dialog::requestAnimatedDismiss)
-        val actions = EditorInteropFrame(context).apply {
-            addView(ReverbSheetActionRow(context, listOf(cancel, accept)),
-                FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        }
-        fun bindPaint() {
-            descriptionView?.applyPalette(palette)
-            accept.bindTypography(ui.textDensity, ui.fontResolver)
-            cancel.bindTypography(ui.textDensity, ui.fontResolver)
-            accept.bind(acceptLabel, enabled, ui.colors.buttonPalette)
-            cancel.bind(closeDescription, true, ui.colors.buttonPalette)
-            onPalette()
-        }
-        val bodyInput = NativeAndroidInteropNode(body, body.nativeInteropRequests)
-        val actionInput = NativeAndroidInteropNode(actions, actions.nativeInteropRequests)
-        val content = dialog.contentContext
-        dialog.setContent(body, actions, listOf(
-            content.hit(body, listOf(bodyInput), minimumTouchTarget = Size.Zero),
-            content.hit(actions, listOf(actionInput), minimumTouchTarget = Size.Zero),
-        ), scrollable = true)
+        window.useEditorBackPriority()
+        activeDialog = window
         disposeEditor = {
+            lifecycle.removeObserver(observer)
             onDispose()
-            bodyInput.close()
-            actionInput.close()
-            accept.close()
-            cancel.close()
         }
-        bindEditorPalette = ::bindPaint
-        activeDialog = dialog
-        bindPaint()
-        dialog.show()
-        return { next ->
-            enabled = next
-            accept.bind(acceptLabel, enabled, ui.colors.buttonPalette)
+        lifecycle.addObserver(observer)
+        window.setOwnerResumed(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+        if (activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0) {
+            window.dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
+        window.dialog.show()
+        return window::setPrimaryEnabled
     }
 
 }
@@ -875,15 +804,5 @@ private class ChoiceFlow(context: Context, private val cellDp: Int, private val 
             val y = (index / columns) * (cell + gap)
             getChildAt(index).layout(x, y, x + cell, y + cell)
         }
-    }
-}
-
-/** Participates in the sheet's shared phase dispatch while preserving Android editor behavior. */
-private class EditorInteropFrame(context: Context) : FrameLayout(context), smallthingz.ui.components.NativeActionFooter, NativeAndroidInteropHost {
-    override val isActionFooter: Boolean get() = hasReverbActionFooter()
-    override val nativeInteropRequests = NativeAndroidInteropRequests()
-    override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
-        nativeInteropRequests.request(disallowIntercept)
-        super.requestDisallowInterceptTouchEvent(disallowIntercept)
     }
 }
