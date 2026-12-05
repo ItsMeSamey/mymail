@@ -103,6 +103,10 @@ internal class DefaultLegacyAccountManager(
         }
     }
 
+    override fun moveVisibleAccount(accountId: AccountId, position: Int, displayed: List<AccountId>) = accountLock.withLock {
+        super<LegacyAccountManager>.moveVisibleAccount(accountId, position, displayed)
+    }
+
     override fun moveAccount(accountId: AccountId, newPosition: Int) = accountLock.withLock {
         loadAccountsIfNeeded()
         accountDisplayOrderManager.moveToPosition(accountId, newPosition)

@@ -42,6 +42,16 @@
       ]
     }
   },
+  "settings-home": {
+    "crates": ["smallthingz-native-ui"],
+    "features": {"smallthingz-native-ui": ["mail"]},
+    "sources": [["ui", "app/mail/android/settings_home.cpp"]],
+    "exports": [
+      "Java_org_smallthingz_ui_SettingsHome_projectNative",
+      "Java_org_smallthingz_ui_SettingsHome_moveNative",
+      "Java_org_smallthingz_ui_SettingsHome_destinationNative"
+    ]
+  },
   "folder-assignments": {
     "crates": ["smallthingz-native-ui"],
     "features": {"smallthingz-native-ui": ["mail"]},

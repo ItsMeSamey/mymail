@@ -121,6 +121,7 @@
 -keep,allowoptimization class org.smallthingz.ui.NativeMailNotification { native <methods>; }
 -keep,allowoptimization class org.smallthingz.ui.NativeReaderHeader { native <methods>; int measureLabel(boolean,int); }
 -keep,allowoptimization class org.smallthingz.ui.NativeUi { native <methods>; }
+-keep,allowoptimization class org.smallthingz.ui.SettingsHome { native <methods>; }
 -keep,allowoptimization class org.smallthingz.ui.FolderAssignments { native <methods>; }
 -keep,allowoptimization class org.smallthingz.ui.NativeAccountMenu { native <methods>; }
 -keep,allowoptimization class org.smallthingz.ui.NativeStorageOverview { native <methods>; }

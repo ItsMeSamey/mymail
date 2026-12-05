@@ -6,6 +6,14 @@ import kotlinx.coroutines.flow.flowOf
 import app.smallthings.email.feature.mail.account.api.AccountManager
 
 interface LegacyAccountManager : AccountManager<LegacyAccount> {
+    /** Moves within the displayed account order if that order still matches the store. */
+    fun moveVisibleAccount(accountId: AccountId, position: Int, displayed: List<AccountId>) {
+        val all = findAll()
+        if (all.filter { it.isFinishedSetup }.map { it.id } != displayed || accountId !in displayed) return
+        val target = displayed.getOrNull(position) ?: return
+        moveAccount(accountId, all.indexOfFirst { it.id == target })
+    }
+
     /** Captures the account and a writer valid until this account is removed. */
     fun bindAccount(accountId: AccountId): BoundAccount? = null
 

@@ -20,20 +20,19 @@ internal class SettingsViewModel(
     init {
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             accountManager.observeAll().collect { accounts ->
-                val rows = accounts.map { SettingsAccount(it.id, it.accountNumber, it.name, it.email) }
+                val rows = accounts.map { SettingsAccount(it.id, it.name, it.email) }
                 if (accountList.value != rows) accountList.value = rows
             }
         }
     }
 
-    fun moveAccount(accountId: AccountId, newPosition: Int) {
-        saveExecutor.execute { accountManager.moveAccount(accountId, newPosition) }
+    fun moveAccount(accountId: AccountId, newPosition: Int, displayed: List<AccountId>) {
+        saveExecutor.execute { accountManager.moveVisibleAccount(accountId, newPosition, displayed) }
     }
 }
 
 internal data class SettingsAccount(
     val id: AccountId,
-    val accountNumber: Int,
     val name: String?,
     val email: String,
 )

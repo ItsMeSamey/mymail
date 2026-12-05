@@ -4,7 +4,6 @@ import android.app.Application
 import android.graphics.Rect
 import android.os.Looper
 import android.view.ContextThemeWrapper
-import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.core.view.descendants
 import org.smallthingz.ui.NativeChoiceField
@@ -31,7 +30,8 @@ import app.smallthings.email.legacy.UiFakeLegacyAccount
 import app.smallthings.email.legacy.controller.push.PushController
 import app.smallthings.email.legacy.ui.settings.export.SettingsExportFragment
 import app.smallthings.email.legacy.ui.settings.export.SettingsExportViewModel
-import com.mikepenz.fastadapter.FastAdapter
+import org.smallthingz.ui.SettingsActionRow
+import org.smallthingz.ui.SettingsHome.Action
 import java.time.Duration
 import kotlinx.coroutines.Dispatchers
 import org.junit.Test
@@ -41,6 +41,7 @@ import org.koin.dsl.module
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.robolectric.Robolectric
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -52,13 +53,28 @@ import org.robolectric.shadows.ShadowChoreographer
 @LooperMode(LooperMode.Mode.PAUSED)
 class SettingsListViewLifetimeTest : LegacyUiRobolectricTest() {
     @Test
-    fun openingExportRetiresHomeRowsAndBackCreatesWorkingControls() {
-        val work = UiFakeLegacyAccount.create(name = "Work")
-        val personal = UiFakeLegacyAccount.create(id = AccountIdFactory.create(), name = "Personal").copy(accountNumber = 1)
+    fun openingExportRetiresHomeRowsAndBackCreatesWorkingControls() = checkHomeRoundTrip(R.style.Theme_Email_Light)
+
+    @Test
+    @Config(qualifiers = "ar-rEG-ldrtl-w320dp-h640dp-night")
+    fun darkHomeSupportsLargeSystemLanguageAndAccountActions() {
+        val resources = RuntimeEnvironment.getApplication().resources
+        val previous = resources.configuration.fontScale
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            checkHomeRoundTrip(R.style.Theme_Email_Dark)
+        } finally {
+            RuntimeEnvironment.setFontScale(previous)
+        }
+    }
+
+    private fun checkHomeRoundTrip(theme: Int) {
+        val work = UiFakeLegacyAccount.create(name = "Work").copy(isFinishedSetup = true)
+        val personal = UiFakeLegacyAccount.create(id = AccountIdFactory.create(), name = "Personal").copy(accountNumber = 1, isFinishedSetup = true)
         val accounts = FakeLegacyAccountManager(listOf(work, personal))
         loadKoinModules(module {
             single<PushController> { mock() }
-            single<ThemeManager> { mock { on { appThemeResourceId } doReturn R.style.Theme_Email_Light } }
+            single<ThemeManager> { mock { on { appThemeResourceId } doReturn theme } }
             viewModel { SettingsViewModel(accounts) { it.run() } }
             viewModel { SettingsExportViewModel(accounts, mock(), get(), Dispatchers.Main.immediate) }
         })
@@ -82,34 +98,51 @@ class SettingsListViewLifetimeTest : LegacyUiRobolectricTest() {
                 val destinations = host.childFragmentManager
                 val home = destinations.primaryNavigationFragment as SettingsListFragment
                 val oldList = home.requireView() as RecyclerView
-                val oldAdapter = oldList.adapter as FastAdapter<*>
-                val oldWorkRow = oldAdapter.accountRows().first()
-                assertThat(oldWorkRow.account.id).isEqualTo(work.id)
+                val oldAdapter = oldList.adapter as SettingsHomeAdapter
+                assertThat((0 until oldAdapter.itemCount).count { oldAdapter.row(it).action == Action.ConnectedApps }).isEqualTo(1)
+                if (theme == R.style.Theme_Email_Dark) {
+                    assertThat(activity.resources.configuration.fontScale).isEqualTo(2f)
+                    assertThat(activity.resources.configuration.locales[0].language).isEqualTo("ar")
+                }
+                assertThat(oldAdapter.toolbarAction).isEqualTo(Action.Search)
+                val workPosition = oldAdapter.accountPositions().first()
+                val oldWorkRow = oldAdapter.row(workPosition)
+                assertThat(oldAdapter.accounts[oldWorkRow.account].id).isEqualTo(work.id)
                 val helper = (0 until oldList.itemDecorationCount).map(oldList::getItemDecorationAt)
                     .filterIsInstance<ItemTouchHelper>().single()
                 val export = (0 until oldAdapter.itemCount).single { position ->
-                    (oldAdapter.getItem(position) as? SettingsActionItem)?.navigationAction ==
-                        R.id.action_settingsListScreen_to_settingsExportScreen
+                    oldAdapter.row(position).action == Action.Export
                 }
                 oldList.scrollToPosition(export)
                 await { oldList.findViewHolderForAdapterPosition(export)?.itemView?.isShown == true }
-                assertThat(oldList.findViewHolderForAdapterPosition(export)!!.itemView.performClick()).isTrue()
+                val exportView = oldList.findViewHolderForAdapterPosition(export)!!.itemView as ViewGroup
+                assertThat(exportView.descendants.filterIsInstance<SettingsActionRow>().single().performClick()).isTrue()
                 await { destinations.primaryNavigationFragment is SettingsExportFragment && home.view == null }
 
                 assertThat(oldList.adapter).isNull()
                 assertThat((0 until oldList.itemDecorationCount).any { oldList.getItemDecorationAt(it) === helper }).isFalse()
-                assertThat(oldWorkRow.moveBy(1)).isFalse()
+                assertThat(oldAdapter.commitMove(oldWorkRow, workPosition, 1)).isFalse()
                 activity.onBackPressedDispatcher.onBackPressed()
                 await { destinations.primaryNavigationFragment === home && home.view != null }
 
                 val list = home.requireView() as RecyclerView
-                val adapter = list.adapter as FastAdapter<*>
+                val adapter = list.adapter as SettingsHomeAdapter
                 assertThat(list).isNotSameInstanceAs(oldList)
                 assertThat(adapter).isNotSameInstanceAs(oldAdapter)
-                assertThat(oldWorkRow.moveBy(1)).isFalse()
-                assertThat(adapter.accountRows().map { it.account.id }).isEqualTo(listOf(work.id, personal.id))
-                assertThat(adapter.accountRows().first().moveBy(1)).isTrue()
-                await { adapter.accountRows().map { it.account.id } == listOf(personal.id, work.id) }
+                assertThat(oldAdapter.commitMove(oldWorkRow, workPosition, 1)).isFalse()
+                assertThat(adapter.accountPositions().map { adapter.accounts[adapter.row(it).account].id }).isEqualTo(listOf(work.id, personal.id))
+                val firstPosition = adapter.accountPositions().first()
+                list.scrollToPosition(firstPosition)
+                await { list.findViewHolderForAdapterPosition(firstPosition)?.itemView?.isShown == true }
+                val accountView = list.findViewHolderForAdapterPosition(firstPosition)!!.itemView as ViewGroup
+                val control = accountView.descendants.filterIsInstance<SettingsActionRow>().single()
+                assertThat(control.contentDescription.toString()).isEqualTo("${work.name}, ${work.email}")
+                assertThat(control.requestFocusFromTouch() && control.isFocused).isTrue()
+                val down = control.createAccessibilityNodeInfo().actionList.single {
+                    it.label == activity.getString(R.string.reverb_settings_move_account_down)
+                }
+                assertThat(control.performAccessibilityAction(down.id, null)).isTrue()
+                await { adapter.accountPositions().map { adapter.accounts[adapter.row(it).account].id } == listOf(personal.id, work.id) }
 
                 list.scrollToPosition(0)
                 fun themeField() = list.findViewById<ViewGroup>(R.id.application_theme_selector)
@@ -145,44 +178,34 @@ class SettingsListViewLifetimeTest : LegacyUiRobolectricTest() {
     fun replacingTheAccountRowsDuringADragDiscardsTheDrop() {
         val context = ContextThemeWrapper(ApplicationProvider.getApplicationContext<Application>(), R.style.Theme_Email_Light)
         val recycler = RecyclerView(context).apply { layoutManager = LinearLayoutManager(context) }
-        val first = SettingsAccount(AccountIdFactory.create(), 0, "Work", "work@example.com")
-        val second = SettingsAccount(AccountIdFactory.create(), 1, "Personal", "personal@example.com")
+        val first = SettingsAccount(AccountIdFactory.create(), "Work", "work@example.com")
+        val second = SettingsAccount(AccountIdFactory.create(), "Personal", "personal@example.com")
         val moves = mutableListOf<Pair<AccountId, Int>>()
-        val list = SettingsAccountList(recycler) { id, position -> moves += id to position }
-        recycler.adapter = FastAdapter.with(list.itemAdapter)
-        fun publishAccounts() {
-            list.itemAdapter.setNewList(listOf(AccountItem(first, true), AccountItem(second, true)))
+        val list = SettingsHomeAdapter(recycler, mock(), mock(), listOf(first, second), { _, _ -> }, { false }) {
+            id, position, _ -> moves += id to position
         }
+        recycler.adapter = list
+        val from = list.accountPositions().first()
+        val to = from + 1
+        var row = list.row(from)
+        list.publish(listOf(first, second))
+        assertThat(list.moveRow(row, from, to)).isFalse()
+        assertThat(list.commitMove(row, to, 0)).isFalse()
 
-        fun startDrag() {
-            val row = list.itemAdapter.adapterItems.first() as AccountItem
-            val view = LayoutInflater.from(context).inflate(row.layoutRes, recycler, false)
-            val holder = row.getViewHolder(view)
-            holder.bindView(row, emptyList())
-            list.itemTouchStartDrag(holder)
-        }
-
-        publishAccounts()
-        startDrag()
-        publishAccounts()
-        assertThat(list.itemTouchOnMove(0, 1)).isFalse()
-        list.itemTouchDropped(0, 1)
+        row = list.row(from)
+        assertThat(list.moveRow(row, from, to)).isTrue()
+        list.publish(listOf(first, second))
+        assertThat(list.commitMove(row, to, 0)).isFalse()
         assertThat(moves.isEmpty()).isTrue()
 
-        startDrag()
-        assertThat(list.itemTouchOnMove(0, 1)).isTrue()
-        publishAccounts()
-        list.itemTouchDropped(0, 1)
-        assertThat(moves.isEmpty()).isTrue()
-
-        startDrag()
-        assertThat(list.itemTouchOnMove(0, 1)).isTrue()
-        list.itemTouchDropped(0, 1)
+        row = list.row(from)
+        assertThat(list.moveRow(row, from, to)).isTrue()
+        assertThat(list.commitMove(row, to, 0)).isTrue()
         assertThat(moves).isEqualTo(listOf(first.id to 1))
     }
 
-    private fun FastAdapter<*>.accountRows(): List<AccountItem> =
-        (0 until itemCount).mapNotNull { getItem(it) as? AccountItem }
+    private fun SettingsHomeAdapter.accountPositions() =
+        (0 until itemCount).filter { row(it).action == Action.Account }
 
     private fun await(reason: String = "expected UI state", condition: () -> Boolean) {
         repeat(80) {
