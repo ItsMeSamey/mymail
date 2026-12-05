@@ -9,6 +9,7 @@ import app.smallthings.email.legacy.mailstore.LockableDatabase
 import app.smallthings.email.legacy.mailstore.MessageNotFoundException
 import java.util.Date
 import app.smallthings.email.core.common.mail.Flag
+import app.smallthings.email.core.common.mail.LocalDownloadFlags
 import app.smallthings.email.feature.mail.message.list.LocalMessageUidPrefixProvider
 
 internal class RetrieveMessageOperations(
@@ -143,6 +144,41 @@ internal class RetrieveMessageOperations(
         }
     }
 
+    fun getDownloadFlags(folderId: Long, messageServerIds: List<String>): Array<LocalDownloadFlags?> {
+        val result = arrayOfNulls<LocalDownloadFlags>(messageServerIds.size)
+        if (messageServerIds.isEmpty()) return result
+        // One SELECT owns its SQLite snapshot. Hold a transaction across pages when a request
+        // exceeds the bind limit, so concurrent writes cannot split the folder plan.
+        lockableDatabase.execute(messageServerIds.size > DOWNLOAD_FLAGS_PAGE_SIZE) { db ->
+            val liveFlags = mutableMapOf<String?, LocalDownloadFlags>()
+            val deletedFlags = mutableMapOf<String?, LocalDownloadFlags>()
+            val folder = folderId.toString()
+            var start = 0
+            while (start < messageServerIds.size) {
+                val count = minOf(DOWNLOAD_FLAGS_PAGE_SIZE, messageServerIds.size - start)
+                val args = Array(count + 1) { if (it == count) folder else messageServerIds[start + it] }
+                val sql = if (count == DOWNLOAD_FLAGS_PAGE_SIZE) fullDownloadFlagsQuery else downloadFlagsQuery(count)
+                db.rawQuery(sql, args).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val deleted = cursor.getInt(1) == 1
+                        val cache = if (deleted) deletedFlags else liveFlags
+                        val encoded = cursor.getString(2)
+                        result[start + cursor.getInt(0)] = cache.getOrPut(encoded) {
+                            val other = if (encoded.isNullOrBlank()) {
+                                emptySet()
+                            } else {
+                                encoded.split(',').map(Flag::valueOf).toSet()
+                            }
+                            LocalDownloadFlags.from(other, deleted)
+                        }
+                    }
+                }
+                start += count
+            }
+        }
+        return result
+    }
+
     fun getAllMessagesAndEffectiveDates(folderId: Long): Map<String, Long?> {
         val localMessageUidPrefix = localMessageUidPrefixProvider.get()
         return lockableDatabase.execute(false) { database ->
@@ -202,4 +238,20 @@ internal class RetrieveMessageOperations(
             }
         }
     }
+}
+
+
+private const val DOWNLOAD_FLAGS_PAGE_SIZE = 500
+private val fullDownloadFlagsQuery by lazy { downloadFlagsQuery(DOWNLOAD_FLAGS_PAGE_SIZE) }
+
+// Return input positions directly. The UID/folder index supplies the first stored row for
+// each exact UID, including repeated requests and folders containing an old duplicate row.
+private fun downloadFlagsQuery(count: Int): String = buildString {
+    append("WITH requested(pos,uid) AS (VALUES ")
+    for (index in 0 until count) {
+        if (index != 0) append(',')
+        append('(').append(index).append(",?)")
+    }
+    append(") SELECT r.pos,m.deleted,m.flags FROM requested r JOIN messages m ON m.id=(")
+    append("SELECT id FROM messages WHERE uid=r.uid AND folder_id=? ORDER BY id LIMIT 1)")
 }

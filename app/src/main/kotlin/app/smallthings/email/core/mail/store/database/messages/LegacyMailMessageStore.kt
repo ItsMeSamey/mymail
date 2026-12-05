@@ -16,6 +16,7 @@ import app.smallthings.email.legacy.message.extractors.BasicPartInfoExtractor
 import java.util.Date
 import app.smallthings.email.core.common.exception.MessagingException
 import app.smallthings.email.core.common.mail.Flag
+import app.smallthings.email.core.common.mail.LocalDownloadFlags
 import app.smallthings.email.core.preference.GeneralSettingsManager
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.mail.folder.api.FolderDetails
@@ -121,6 +122,9 @@ class LegacyMailMessageStore(
     override fun getMessageFlags(folderId: Long, messageServerId: String): Set<Flag> {
         return retrieveMessageOperations.getMessageFlags(folderId, messageServerId)
     }
+
+    override fun getDownloadFlags(folderId: Long, messageServerIds: List<String>): Array<LocalDownloadFlags?> =
+        retrieveMessageOperations.getDownloadFlags(folderId, messageServerIds)
 
     override fun getMessageFlagsOrNull(folderId: Long, messageServerId: String): Set<Flag>? =
         retrieveMessageOperations.getMessageFlagsOrNull(folderId, messageServerId)

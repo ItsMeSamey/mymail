@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.mail.store.pop3
 
+import app.smallthings.email.core.common.mail.Flag
 import app.smallthings.email.legacy.backend.api.BackendFolder
 import app.smallthings.email.legacy.backend.api.BackendStorage
 import app.smallthings.email.legacy.backend.api.SyncConfig
@@ -41,6 +42,31 @@ class Pop3SyncDownloadStateTest {
     @Test
     fun boundedTopPersistsPartialMessage() {
         syncLargeMessage(true, MessageDownloadState.PARTIAL)
+    }
+
+    @Test
+    fun cachedBodySaveNotifiesWithOriginalServerUid() = runBlocking {
+        val uid = "a.001"
+        val message = Pop3Message(uid).apply { setFlag(Flag.X_DOWNLOADED_FULL, true) }
+        val remote = mock<Pop3Folder> {
+            on { serverId } doReturn Pop3Folder.INBOX
+            on { messageCount } doReturn 1
+            on { getMessages(1, 1, null) } doReturn listOf(message)
+        }
+        val store = mock<Pop3Store> { on { getFolder(Pop3Folder.INBOX) } doReturn remote }
+        val local = mock<BackendFolder>()
+        whenever(local.saveMessage(message, MessageDownloadState.FULL)).thenAnswer {
+            message.uid = "local"
+            Unit
+        }
+        val storage = mock<BackendStorage> { on { getFolder(Pop3Folder.INBOX) } doReturn local }
+        val listener = mock<SyncListener>()
+        val config = SyncConfig(SyncConfig.ExpungePolicy.MANUALLY, null, false, 76, 25, emptySet())
+
+        Pop3Sync("synthetic", storage, store).sync(Pop3Folder.INBOX, config, listener)
+
+        verify(listener).syncNewMessage(eq(Pop3Folder.INBOX), eq(uid), any())
+        verify(listener).syncFinished(Pop3Folder.INBOX)
     }
 
     @Test

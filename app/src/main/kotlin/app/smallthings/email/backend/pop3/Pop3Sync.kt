@@ -2,6 +2,7 @@ package app.smallthings.email.legacy.backend.pop3
 
 import app.smallthings.email.legacy.backend.api.BackendFolder
 import app.smallthings.email.legacy.backend.api.BackendStorage
+import app.smallthings.email.legacy.backend.api.FolderDownloadPlan
 import app.smallthings.email.legacy.backend.api.LocalSyncMessages
 import app.smallthings.email.legacy.backend.api.SyncConfig
 import app.smallthings.email.legacy.backend.api.SyncListener
@@ -271,16 +272,21 @@ internal class Pop3Sync(
         }
         val folder = remoteFolder.serverId
 
-        val syncFlagMessages: MutableList<Pop3Message?> = ArrayList<Pop3Message?>()
+        var refreshCount = 0
         var unsyncedMessages: MutableList<Pop3Message> = ArrayList<Pop3Message>()
         val newMessages = AtomicInteger(0)
 
-        for (message in inputMessages) {
-            evaluateMessageForDownload(message, folder, backendFolder, unsyncedMessages, syncFlagMessages, listener)
-        }
+        FolderDownloadPlan.pop3(
+            inputMessages, backendFolder, unsyncedMessages::add, onRefresh = { refreshCount++ },
+            onSave = { message, state ->
+                val serverId = message.uid
+                runBlocking { backendFolder.saveMessage(message, state) }
+                listener.syncNewMessage(folder, serverId, isOldMessage(backendFolder, message))
+            },
+        )
 
         val progress = AtomicInteger(0)
-        val todo = unsyncedMessages.size + syncFlagMessages.size
+        val todo = unsyncedMessages.size + refreshCount
         listener.syncProgress(folderServerId = folder, completed = progress.get(), total = todo)
 
         Log.d(TAG, "SYNC: Have %d unsynced messages", unsyncedMessages.size)
@@ -387,67 +393,6 @@ internal class Pop3Sync(
 
     private fun setLatestOldMessageSeenTime(backendFolder: BackendFolder, oldestMessageTime: Date) {
         backendFolder.setFolderExtraNumber(EXTRA_LATEST_OLD_MESSAGE_SEEN_TIME, oldestMessageTime.time)
-    }
-
-    private fun evaluateMessageForDownload(
-        message: Pop3Message,
-        folder: String,
-        backendFolder: BackendFolder,
-        unsyncedMessages: MutableList<Pop3Message>,
-        syncFlagMessages: MutableList<Pop3Message?>,
-        listener: SyncListener,
-    ) {
-        val messageServerId = message.uid
-        if (message.isSet(Flag.DELETED)) {
-            Log.v(TAG, "Message with uid %s is marked as deleted", messageServerId)
-
-            syncFlagMessages.add(message)
-            return
-        }
-
-        val messagePresentLocally = backendFolder.isMessagePresent(messageServerId)
-
-        if (!messagePresentLocally) {
-            if (!message.isSet(Flag.X_DOWNLOADED_FULL) && !message.isSet(Flag.X_DOWNLOADED_PARTIAL)) {
-                Log.v(TAG, "Message with uid %s has not yet been downloaded", messageServerId)
-
-                unsyncedMessages.add(message)
-            } else {
-                Log.v(TAG, "Message with uid %s is partially or fully downloaded", messageServerId)
-
-                // Store the updated message locally
-                val completeMessage = message.isSet(Flag.X_DOWNLOADED_FULL)
-                runBlocking {
-                    if (completeMessage) {
-                        backendFolder.saveMessage(message, MessageDownloadState.FULL)
-                    } else {
-                        backendFolder.saveMessage(message, MessageDownloadState.PARTIAL)
-                    }
-                }
-                val isOldMessage = isOldMessage(backendFolder, message)
-                listener.syncNewMessage(
-                    folderServerId = folder,
-                    messageServerId = messageServerId,
-                    isOldMessage = isOldMessage,
-                )
-            }
-            return
-        }
-
-        val messageFlags: Set<Flag> = backendFolder.getMessageFlags(messageServerId)
-        if (!messageFlags.contains(Flag.DELETED)) {
-            Log.v(TAG, "Message with uid %s is present in the local store", messageServerId)
-
-            if (!messageFlags.contains(Flag.X_DOWNLOADED_FULL) && !messageFlags.contains(Flag.X_DOWNLOADED_PARTIAL)) {
-                Log.v(TAG, "Message with uid %s is not downloaded, even partially; trying again", messageServerId)
-
-                unsyncedMessages.add(message)
-            } else {
-                syncFlagMessages.add(message)
-            }
-        } else {
-            Log.v(TAG, "Local copy of message with uid %s is marked as deleted", messageServerId)
-        }
     }
 
     @Suppress("LongParameterList")

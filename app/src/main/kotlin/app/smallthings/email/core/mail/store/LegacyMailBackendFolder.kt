@@ -6,6 +6,7 @@ import app.smallthings.email.legacy.backend.api.BackendFolder.MoreMessages
 import app.smallthings.email.legacy.mail.MessageDownloadState
 import java.util.Date
 import app.smallthings.email.core.common.mail.Flag
+import app.smallthings.email.core.common.mail.LocalDownloadFlags
 import app.smallthings.email.core.android.account.FixedAccountSettings
 import app.smallthings.email.compat.legacy.mailstore.MoreMessages as StoreMoreMessages
 import app.smallthings.email.legacy.mail.Message as LegacyMessage
@@ -78,6 +79,9 @@ class LegacyMailBackendFolder(
     override fun getMessageFlags(messageServerId: String): Set<Flag> {
         return messageStore.getMessageFlags(folderId, messageServerId)
     }
+
+    override fun getDownloadFlags(messageServerIds: List<String>): Array<LocalDownloadFlags?> =
+        messageStore.getDownloadFlags(folderId, messageServerIds)
 
     override fun getMessageFlagsOrNull(messageServerId: String): Set<Flag>? =
         messageStore.getMessageFlagsOrNull(folderId, messageServerId)

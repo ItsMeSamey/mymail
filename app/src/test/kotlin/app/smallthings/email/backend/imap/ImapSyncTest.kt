@@ -19,6 +19,7 @@ import app.smallthings.email.legacy.mail.internet.MimeMultipart
 import app.smallthings.email.legacy.mail.FetchProfile
 import app.smallthings.email.legacy.mail.FolderType
 import app.smallthings.email.legacy.mail.Message
+import app.smallthings.email.legacy.mail.MessageRetrievalListener
 import app.smallthings.email.legacy.mail.MessageDownloadState
 import app.smallthings.email.legacy.mail.store.imap.FetchListener
 import app.smallthings.email.legacy.mail.store.imap.ImapMessage
@@ -333,6 +334,43 @@ class ImapSyncTest {
 
         verify(syncListener, atLeast(1)).syncProgress(folderServerId, completed = 1, total = 1)
         verify(syncListener, never()).syncProgress(folderServerId, completed = 2, total = 1)
+    }
+
+    @Test
+    fun `partial envelope response keeps server response order and progress`() = runTest {
+        val folderId = "PARTIAL"
+        backendStorage.createBackendFolder(folderId)
+        val envelopes = mutableListOf<String>()
+        val bodies = mutableListOf<String>()
+        val remote = object : TestImapFolder(folderId) {
+            override fun getMessages(
+                start: Int, end: Int, earliestDate: Date?, listener: MessageRetrievalListener<ImapMessage>?,
+            ): List<ImapMessage> = super.getMessages(start, end, earliestDate, listener).reversed()
+
+            override suspend fun fetch(
+                messages: List<ImapMessage>, fetchProfile: FetchProfile, listener: FetchListener?, maxDownloadSize: Int,
+            ) {
+                if (FetchProfile.Item.ENVELOPE in fetchProfile) {
+                    envelopes.addAll(messages.map { it.uid })
+                    val returned = messages.filter { it.uid != "22" }.reversed()
+                    super.fetch(returned, fetchProfile, listener, maxDownloadSize)
+                } else {
+                    if (FetchProfile.Item.BODY in fetchProfile) bodies.addAll(messages.map { it.uid })
+                    super.fetch(messages, fetchProfile, listener, maxDownloadSize)
+                }
+            }
+        }
+        for (uid in 21L..23L) remote.addMessage(uid)
+        imapStore.addFolder(remote)
+
+        imapSync.sync(folderId, defaultSyncConfig, syncListener)
+
+        assertThat(envelopes).isEqualTo(listOf("23", "22", "21"))
+        assertThat(bodies).isEqualTo(listOf("21", "23"))
+        assertThat(backendStorage.getFolder(folderId).getMessageServerIds()).isEqualTo(setOf("21", "23"))
+        verify(syncListener, atLeast(1)).syncProgress(folderId, 2, 3)
+        verify(syncListener, never()).syncProgress(folderId, 3, 3)
+        verify(syncListener).syncFinished(folderId)
     }
 
     private suspend fun addMessageToBackendFolder(uid: Long, date: String = DEFAULT_MESSAGE_DATE) {

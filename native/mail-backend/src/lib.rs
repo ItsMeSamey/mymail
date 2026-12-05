@@ -6,6 +6,7 @@ extern crate alloc;
 
 mod account_setup;
 pub mod compose_quote;
+mod download_plan;
 mod email_sections;
 pub mod ffi;
 mod flowed;

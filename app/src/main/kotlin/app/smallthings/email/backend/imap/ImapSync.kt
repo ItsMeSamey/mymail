@@ -3,6 +3,7 @@ package app.smallthings.email.legacy.backend.imap
 import app.smallthings.email.legacy.backend.api.BackendFolder
 import app.smallthings.email.legacy.backend.api.BackendFolder.MoreMessages
 import app.smallthings.email.legacy.backend.api.BackendStorage
+import app.smallthings.email.legacy.backend.api.FolderDownloadPlan
 import app.smallthings.email.legacy.backend.api.LocalSyncMessages
 import app.smallthings.email.legacy.backend.api.SyncConfig
 import app.smallthings.email.legacy.backend.api.SyncConfig.ExpungePolicy
@@ -18,7 +19,6 @@ import app.smallthings.email.legacy.mail.store.imap.ImapFolder
 import app.smallthings.email.legacy.mail.store.imap.ImapMessage
 import app.smallthings.email.legacy.mail.store.imap.ImapStore
 import app.smallthings.email.legacy.mail.store.imap.OpenMode
-import java.util.Collections
 import java.util.Date
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.max
@@ -117,6 +117,8 @@ internal class ImapSync(
             }
 
             val remoteMessages = ArrayList<ImapMessage>()
+            var newestFirst = true
+            var previousUid = Long.MAX_VALUE
             val remoteUids = HashSet<String>()
 
             Log.v(TAG, "SYNC: Remote message count for folder %s is %d", folder, remoteMessageCount)
@@ -167,6 +169,8 @@ internal class ImapSync(
                     }
 
                     if (localMessages.isWithinDateWindow(thisMess.uid)) {
+                        if (uid > previousUid) newestFirst = false
+                        previousUid = uid
                         remoteMessages.add(thisMess)
                         remoteUids.add(thisMess.uid)
                     }
@@ -216,6 +220,7 @@ internal class ImapSync(
                 remoteFolder = remoteFolder,
                 backendFolder = backendFolder,
                 inputMessages = remoteMessages,
+                newestFirst = newestFirst,
                 highestKnownUid = highestKnownUid,
                 listener = listener,
             )
@@ -278,6 +283,7 @@ internal class ImapSync(
                 remoteFolder = remoteFolder,
                 backendFolder = backendFolder,
                 inputMessages = listOf(remoteMessage),
+                newestFirst = true,
                 highestKnownUid = null,
                 listener = SimpleSyncListener(),
             )
@@ -302,23 +308,17 @@ internal class ImapSync(
         remoteFolder: ImapFolder,
         backendFolder: BackendFolder,
         inputMessages: List<ImapMessage>,
+        newestFirst: Boolean,
         highestKnownUid: Long?,
         listener: SyncListener,
     ) {
         val folder = remoteFolder.serverId
 
         val syncFlagMessages = mutableListOf<ImapMessage>()
-        var unsyncedMessages = mutableListOf<ImapMessage>()
+        val unsyncedMessages = mutableListOf<ImapMessage>()
         val downloadedMessageCount = AtomicInteger(0)
 
-        for (message in inputMessages) {
-            evaluateMessageForDownload(
-                message,
-                backendFolder,
-                unsyncedMessages,
-                syncFlagMessages,
-            )
-        }
+        FolderDownloadPlan.imap(inputMessages, backendFolder, unsyncedMessages::add, syncFlagMessages::add)
 
         val progress = AtomicInteger(0)
         val todo = unsyncedMessages.size + syncFlagMessages.size
@@ -329,20 +329,16 @@ internal class ImapSync(
         val largeMessages = mutableListOf<ImapMessage>()
         val smallMessages = mutableListOf<ImapMessage>()
         if (unsyncedMessages.isNotEmpty()) {
-            Collections.sort(unsyncedMessages, UidReverseComparator())
-            val visibleLimit = backendFolder.visibleLimit
-            val listSize = unsyncedMessages.size
+            val fetchMessages = FolderDownloadPlan.newestImapFirst(
+                unsyncedMessages, backendFolder.visibleLimit, newestFirst, UidReverseComparator(),
+            )
 
-            if (visibleLimit in 1 until listSize) {
-                unsyncedMessages = unsyncedMessages.subList(fromIndex = 0, toIndex = visibleLimit)
-            }
-
-            Log.d(TAG, "SYNC: About to fetch %d unsynced messages for folder %s", unsyncedMessages.size, folder)
+            Log.d(TAG, "SYNC: About to fetch %d unsynced messages for folder %s", fetchMessages.size, folder)
 
             fetchUnsyncedMessages(
                 syncConfig = syncConfig,
                 remoteFolder = remoteFolder,
-                unsyncedMessages = unsyncedMessages,
+                unsyncedMessages = fetchMessages,
                 smallMessages = smallMessages,
                 largeMessages = largeMessages,
                 progress = progress,
@@ -413,39 +409,6 @@ internal class ImapSync(
         )
 
         Log.d(TAG, "SYNC: Synced remote messages for folder %s, %d new messages", folder, downloadedMessageCount.get())
-    }
-
-    private fun evaluateMessageForDownload(
-        message: ImapMessage,
-        backendFolder: BackendFolder,
-        unsyncedMessages: MutableList<ImapMessage>,
-        syncFlagMessages: MutableList<ImapMessage>,
-    ) {
-        val messageServerId = message.uid
-        if (message.isSet(Flag.DELETED)) {
-            Log.v(TAG, "Message with uid %s is marked as deleted", messageServerId)
-            syncFlagMessages.add(message)
-            return
-        }
-
-        val messageFlags = backendFolder.getMessageFlagsOrNull(messageServerId)
-        if (messageFlags == null) {
-            Log.v(TAG, "Message with uid %s has not yet been downloaded", messageServerId)
-            unsyncedMessages.add(message)
-            return
-        }
-
-        if (!messageFlags.contains(Flag.DELETED)) {
-            Log.v(TAG, "Message with uid %s is present in the local store", messageServerId)
-            if (!messageFlags.contains(Flag.X_DOWNLOADED_FULL) && !messageFlags.contains(Flag.X_DOWNLOADED_PARTIAL)) {
-                Log.v(TAG, "Message with uid %s is not downloaded, even partially; trying again", messageServerId)
-                unsyncedMessages.add(message)
-            } else {
-                syncFlagMessages.add(message)
-            }
-        } else {
-            Log.v(TAG, "Local copy of message with uid %s is marked as deleted", messageServerId)
-        }
     }
 
     private fun isOldMessage(messageServerId: String, highestKnownUid: Long?): Boolean {

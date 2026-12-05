@@ -6,6 +6,7 @@ import java.util.Date
 import kotlin.jvm.Throws
 import app.smallthings.email.core.common.exception.MessagingException
 import app.smallthings.email.core.common.mail.Flag
+import app.smallthings.email.core.common.mail.LocalDownloadFlags
 import app.smallthings.email.feature.mail.folder.api.FolderDetails
 import app.smallthings.email.feature.search.legacy.SearchConditionTreeNode
 
@@ -139,6 +140,11 @@ interface MessageStore {
      * Get the flags associated with a message.
      */
     fun getMessageFlags(folderId: Long, messageServerId: String): Set<Flag>
+
+    fun getDownloadFlags(folderId: Long, messageServerIds: List<String>): Array<LocalDownloadFlags?> =
+        Array(messageServerIds.size) { index ->
+            getMessageFlagsOrNull(folderId, messageServerIds[index])?.let { LocalDownloadFlags.from(it) }
+        }
 
     fun getMessageFlagsOrNull(folderId: Long, messageServerId: String): Set<Flag>? =
         if (isMessagePresent(folderId, messageServerId)) getMessageFlags(folderId, messageServerId) else null
