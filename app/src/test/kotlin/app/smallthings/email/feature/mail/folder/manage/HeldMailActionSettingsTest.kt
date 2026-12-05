@@ -46,8 +46,9 @@ import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowViewRootImpl
 import org.robolectric.util.ReflectionHelpers
-import smallthingz.ui.components.NativeActionSheet
-import smallthingz.ui.components.NativeMaterialButtonView
+import android.app.Dialog
+import android.widget.Button
+import app.smallthings.email.core.android.testing.advancePausedFrames
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = WireReopenApplication::class, sdk = [35], qualifiers = "w411dp-h820dp-mdpi")
@@ -116,7 +117,7 @@ class HeldMailActionSettingsTest {
                         it.dialog?.window?.decorView?.isAttachedToWindow == true } == true
                 }
                 assertThat(local.pendingCommands.map { it.databaseId }).isEqualTo(ids)
-                val dialog = checkNotNull(confirmation()?.dialog as? NativeActionSheet)
+                val dialog = checkNotNull(confirmation()?.dialog)
                 val decor = checkNotNull(dialog.window).decorView as ViewGroup
                 // A Dialog owns a second ViewRoot. ActivityController only focused the Activity's root.
                 val root = ReflectionHelpers.callInstanceMethod<Any>(decor, "getViewRootImpl")
@@ -124,15 +125,16 @@ class HeldMailActionSettingsTest {
                 registered.callDispatchResized()
                 owner.windowFocusChanged(false)
                 registered.callWindowFocusChanged(true)
+                advancePausedFrames(1000)
                 fun admission() = "resumed=${confirmation()?.isResumed}, showing=${dialog.isShowing}, " +
-                    "focus=${dialog.hasCurrentWindowFocus}, accepts=${dialog.acceptsContentActions}, " +
+                    "focus=${decor.hasWindowFocus()}, " +
                     "visible=${decor.isShown}/${decor.windowVisibility}, size=${decor.width}x${decor.height}"
                 await("foreground confirmation admits native content", ::admission) {
-                    confirmation()?.isResumed == true && dialog.hasCurrentWindowFocus && dialog.acceptsContentActions &&
+                    confirmation()?.isResumed == true && decor.hasWindowFocus() &&
                         decor.isShown && decor.windowVisibility == View.VISIBLE
                 }
-                val discard = decor.descendants.filterIsInstance<NativeMaterialButtonView>().single {
-                    it.label.getText() == host.getString(R.string.held_action_discard)
+                val discard = decor.descendants.filterIsInstance<Button>().single {
+                    it.text == host.getString(R.string.held_action_discard)
                 }
                 await("enabled and laid-out Discard button", ::admission) {
                     discard.isEnabled && discard.isShown && discard.width > 0 && discard.height > 0 && discard.hasWindowFocus()

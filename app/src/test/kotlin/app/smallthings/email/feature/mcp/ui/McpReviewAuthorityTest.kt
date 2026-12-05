@@ -68,7 +68,7 @@ class McpReviewAuthorityTest {
                     shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
                     val caption = activity.getString(if (approve) R.string.mcp_approve_send else R.string.mcp_deny)
                     val button = descendants(decor)
-                        .filterIsInstance<smallthingz.ui.components.NativeMaterialButtonView>()
+                        .filterIsInstance<org.smallthingz.ui.MaterialActionButton>()
                         .single { candidate -> descendants(candidate).any { child ->
                             child.createAccessibilityNodeInfo().let { node ->
                                 node?.text?.toString() == caption || node?.contentDescription?.toString() == caption

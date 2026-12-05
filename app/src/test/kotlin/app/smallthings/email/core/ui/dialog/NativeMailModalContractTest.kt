@@ -28,7 +28,6 @@ import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowViewRootImpl
 import org.robolectric.util.ReflectionHelpers
 import org.smallthingz.ui.MaterialActionButton
-import smallthingz.ui.components.NativeStandardIconButtonView
 import java.time.Duration
 
 @Config(application = Application::class, sdk = [28])
@@ -71,7 +70,7 @@ class NativeMailModalContractTest : RobolectricTest() {
         settle { decor.hasWindowFocus() }
         assertThat(decor.windowVisibility, "Robolectric must expose this real foreground window").isEqualTo(View.VISIBLE)
         app.smallthings.email.core.android.testing.advancePausedFrames(1000)
-        assertThat(decor.descendants.any { it is NativeStandardIconButtonView }, "No header X remains").isFalse()
+        assertThat(decor.descendants.any { it.isClickable && (it is android.widget.ImageButton || it.contentDescription?.toString().equals("Close", ignoreCase = true)) }, "No header X remains").isFalse()
         return decor
     }
 

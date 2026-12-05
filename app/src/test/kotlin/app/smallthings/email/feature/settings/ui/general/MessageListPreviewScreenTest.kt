@@ -95,7 +95,7 @@ class MessageListPreviewScreenTest : LegacyUiRobolectricTest() {
         open(app, "display_preferences") { screen ->
             val activity = screen.requireActivity() as GeneralSettingsActivity
             val sample = screen.preview()
-            assertThat(screen.item("message_list_sample").descendants.none { it is smallthingz.ui.components.NativeGroupLayout }).isTrue()
+            assertThat(screen.item("message_list_sample").descendants.none { it.javaClass.name == "smallthingz.ui.components.NativeGroupLayout" }).isTrue()
             assertThat(sample.importantForAccessibility).isEqualTo(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS)
             val subject = app.getString(R.string.settings_sample_subject)
             val senderChoice = requireNotNull(screen.findPreference<ReverbCheckBoxPreference>("messagelist_sender_above_subject"))

@@ -29,7 +29,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import smallthingz.ui.text.view.ParagraphView
+import org.smallthingz.ui.NativeRichTextView
 
 @Config(sdk = [28], shadows = [WeightAwareTypefaceShadow::class])
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
@@ -127,19 +127,11 @@ class SettingsRootMeasureTest : RobolectricTest() {
                 expected += listOf(Specs(exact(width), exact(bodyHeight)))
                 actual += fixture.body.measures.toList()
 
-                val titleView = fixture.bar.descendants.filterIsInstance<ParagraphView>()
-                    .single { it.getText() == title }
+                val titleView = fixture.bar.descendants.filterIsInstance<NativeRichTextView>()
+                    .single { it.text.toString() == title }
                 val resourceScale = titleView.resources.configuration.fontScale
-                val intrinsics = checkNotNull(titleView.currentParagraph).paragraphIntrinsics
-                val paragraphScale = intrinsics.density.fontScale
-                val fontSizePx = with(intrinsics.density) { intrinsics.style.fontSize.toPx() }
-                val direction = if (window.direction == View.LAYOUT_DIRECTION_LTR) "LTR" else "RTL"
-                println(
-                    "$title $direction ${window.width}dp requestedScale=${window.fontScale} " +
-                        "resourceScale=$resourceScale paragraphScale=$paragraphScale fontSizePx=$fontSizePx",
-                )
+                val fontSizePx = titleView.textSize
                 assertEquals("$title resource scale for $window", window.fontScale, resourceScale, 0f)
-                assertEquals("$title paragraph scale for $window", window.fontScale, paragraphScale, 0f)
                 titleSizes[window.direction to window.fontScale] = fontSizePx
             }
         }

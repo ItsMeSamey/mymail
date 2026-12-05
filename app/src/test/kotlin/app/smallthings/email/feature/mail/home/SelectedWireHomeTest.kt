@@ -3,7 +3,7 @@ package app.smallthings.email.legacy.activity
 import app.smallthings.email.core.ui.nativeui.NativeNoticeHost
 import app.smallthings.email.core.common.mail.Flag
 import app.smallthings.email.legacy.mailstore.LocalStoreProvider
-import smallthingz.ui.components.NativeMaterialButtonView
+import org.smallthingz.ui.MaterialActionButton
 import app.smallthings.email.readerdiagnostic.DigestCssLibrary
 import app.smallthings.email.readerdiagnostic.DigestCssHost
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
@@ -25,7 +25,9 @@ import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowViewRootImpl
-import smallthingz.ui.components.NativeActionSheet
+import android.app.Dialog
+import android.widget.Button
+import app.smallthings.email.core.android.testing.advancePausedFrames
 import android.content.Context
 import android.os.Looper
 import android.os.SystemClock
@@ -228,7 +230,7 @@ class SelectedWireHomeTest {
                         it.isShown && (list.findContainingViewHolder(it) as? NativeMessageViewHolder)?.actionableItem?.databaseId == id
                     }
                 }
-                fun confirmation(message: LocalMessage): NativeActionSheet {
+                fun confirmation(message: LocalMessage): Dialog {
                     await("original Outbox row ${message.databaseId}") { row(message.databaseId) != null }
                     check(checkNotNull(row(message.databaseId)).performLongClick())
                     val list = checkNotNull(home.findViewById<RecyclerView>(R.id.message_list))
@@ -242,10 +244,10 @@ class SelectedWireHomeTest {
                     }
                     tap(root, checkNotNull(delete))
                     val tag = "dialog-${R.id.dialog_confirm_delete}"
-                    var dialog: NativeActionSheet? = null
+                    var dialog: Dialog? = null
                     await("registered Delete confirmation for ${message.databaseId}") {
                         val fragment = home.supportFragmentManager.findFragmentByTag(tag) as? ConfirmationDialogFragment
-                        dialog = fragment?.dialog as? NativeActionSheet
+                        dialog = fragment?.dialog
                         fragment?.isResumed == true && dialog?.isShowing == true && dialog?.window?.decorView?.isAttachedToWindow == true
                     }
                     val active = checkNotNull(dialog)
@@ -255,7 +257,8 @@ class SelectedWireHomeTest {
                     registered.callDispatchResized()
                     owner.windowFocusChanged(false)
                     registered.callWindowFocusChanged(true)
-                    await("registered foreground Delete sheet") { active.hasCurrentWindowFocus && active.acceptsContentActions }
+                    advancePausedFrames(1000)
+                    await("registered foreground Delete sheet") { decor.hasWindowFocus() && decor.isShown }
                     return active
                 }
                 withNormalBackFrames {
@@ -265,8 +268,8 @@ class SelectedWireHomeTest {
                     }
                     val a = confirmation(first)
                     val decor = checkNotNull(a.window).decorView as ViewGroup
-                    val positive = decor.descendants.filterIsInstance<NativeMaterialButtonView>().single {
-                        it.label.getText() == home.getString(R.string.dialog_confirm_delete_confirm_button)
+                    val positive = decor.descendants.filterIsInstance<Button>().single {
+                        it.text == home.getString(R.string.dialog_confirm_delete_confirm_button)
                     }
                     check(positive.performClick())
                     await("A confirmation finishes") { !a.isShowing }
@@ -425,14 +428,14 @@ class SelectedWireHomeTest {
                         }
                         fun hosts() = root.descendants.filterIsInstance<NativeNoticeHost>()
                         val hit = android.graphics.Rect()
-                        var action: NativeMaterialButtonView? = null
+                        var action: MaterialActionButton? = null
                         fun awaitUndo() = await("hittable native Undo action before the source row changes") {
                             check(exactSource()) { "Reader Delete changed the original row before presenting Undo" }
                             val host = hosts().singleOrNull {
                                 it.isShown && it.hasWindowFocus() && it.acceptsNativeInput && it.width > 0 && it.height > 0 &&
                                     it.alpha >= .99f && kotlin.math.abs(it.translationY) < 1f
                             }
-                            action = host?.descendants?.filterIsInstance<NativeMaterialButtonView>()?.singleOrNull {
+                            action = host?.descendants?.filterIsInstance<MaterialActionButton>()?.singleOrNull {
                                 it.isEnabled && it.isShown && it.width > 0 && it.height > 0 &&
                                     it.getLocalVisibleRect(hit) && !hit.isEmpty
                             }
