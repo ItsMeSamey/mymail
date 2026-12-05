@@ -42,6 +42,15 @@
       ]
     }
   },
+  "folder-assignments": {
+    "crates": ["smallthingz-native-ui"],
+    "features": {"smallthingz-native-ui": ["mail"]},
+    "sources": [["ui", "app/mail/android/folder_assignments.cpp"]],
+    "exports": [
+      "Java_org_smallthingz_ui_FolderAssignments_projectNative",
+      "Java_org_smallthingz_ui_FolderAssignments_optionsNative"
+    ]
+  },
   "home": {
     "bit": 2,
     "sources": [
