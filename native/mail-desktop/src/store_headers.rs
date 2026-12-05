@@ -39,8 +39,12 @@ impl Store {
         if !q.next()? { return Err("Message details are no longer available.".into()); }
         self.check_page_version()?;
         let mut out = Envelope::default();
-        let mut remaining = MAX_PEOPLE;
-        for (i, group) in out.groups.iter_mut().enumerate() {
+        let first = if let Some(authors) = q.selected_authors(id)? {
+            out.groups[0] = authors;
+            1
+        } else { 0 };
+        let mut remaining = MAX_PEOPLE - out.groups[0].len();
+        for (i, group) in out.groups.iter_mut().enumerate().skip(first) {
             let data = q.bytes(i as i32)?;
             if !data.is_empty() { out.incomplete |= !read_group(data, self.is_mirror(), group, &mut remaining); }
         }

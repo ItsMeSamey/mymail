@@ -19,6 +19,7 @@ unsafe extern "C" {
     pub fn gtk_window_set_icon_name(window: Widget, name: *const c_char);
     pub fn gtk_window_set_title(window: Widget, title: *const c_char);
     pub fn gtk_window_set_default_size(window: Widget, width: c_int, height: c_int);
+    pub fn gtk_box_set_spacing(container: Widget, spacing: c_int);
     pub fn gtk_box_new(orientation: c_int, spacing: c_int) -> Widget;
     pub fn gtk_box_pack_start(
         container: Widget,

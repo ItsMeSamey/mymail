@@ -4,6 +4,8 @@ use crate::sync::{maildir, Outcome};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+#[path = "repair_tests.rs"]
+mod repair_tests;
 #[path = "upgrade_tests.rs"]
 mod upgrade_tests;
 
@@ -48,15 +50,18 @@ impl Fixture {
         path
     }
 
+    fn sync_outcome(&self) -> Outcome {
+        super::apply_current(&self.profile, &self.maildir).unwrap()
+    }
+
     fn sync(&self) -> (usize, usize, usize) {
-        let entries = maildir::scan(&self.maildir).unwrap();
-        match apply(&self.profile, &self.maildir, &entries).unwrap() {
+        match self.sync_outcome() {
             Outcome::Synced {
                 added,
                 updated,
                 removed,
             } => (added, updated, removed),
-            _ => panic!("expected a result for the configured mailbox"),
+            other => panic!("expected a completed sync, got {other:?}"),
         }
     }
 }
@@ -153,7 +158,7 @@ fn desktop_reads_synced_mail_and_flag_renames_preserve_identity() {
 }
 
 #[test]
-fn flags_only_delta_never_writes_the_body_table() {
+fn flags_only_delta_never_writes_body_or_authors() {
     let f = Fixture::new();
     register(&f.profile, &f.maildir).unwrap();
     let new = f.message("one", "Subject", "Preserve this text.");
@@ -168,6 +173,12 @@ fn flags_only_delta_never_writes_the_body_table() {
             BEGIN SELECT RAISE(ABORT,'unexpected body update'); END;
         CREATE TEMP TRIGGER nodrop BEFORE DELETE ON main.maildir_bodies
             BEGIN SELECT RAISE(ABORT,'unexpected body delete'); END;
+        CREATE TEMP TRIGGER author_add BEFORE INSERT ON main.mail_authors
+            BEGIN SELECT RAISE(ABORT,'unexpected author insert'); END;
+        CREATE TEMP TRIGGER author_edit BEFORE UPDATE ON main.mail_authors
+            BEGIN SELECT RAISE(ABORT,'unexpected author update'); END;
+        CREATE TEMP TRIGGER author_drop BEFORE DELETE ON main.mail_authors
+            BEGIN SELECT RAISE(ABORT,'unexpected author delete'); END;
         BEGIN IMMEDIATE",
     )
     .unwrap();
@@ -291,4 +302,42 @@ fn supplied_source_must_match_registered_source_even_for_empty_snapshot() {
     assert!(apply(&f.profile, &other.maildir, &[]).is_err());
     let (store, folder) = inbox(&f.profile);
     assert_eq!(store.messages(folder).unwrap()[0].1, "Owned message");
+}
+
+#[test]
+fn synced_authors_keep_addresses_separate_from_decoded_labels_and_follow_replacements() {
+    let f = Fixture::new();
+    register(&f.profile, &f.maildir).unwrap();
+    let path = f.maildir.join("new/authors");
+    fs::write(&path, concat!(
+        "From: =?UTF-8?Q?First_=3Cdecoy=40example.invalid=3E?= <zed@example.invalid>,\r\n",
+        " =?UTF-8?Q?Andr=C3=A9?= <alpha@example.invalid>\r\n",
+        "Subject: Author fixture\r\n\r\nSynthetic body."
+    )).unwrap();
+    assert_eq!(f.sync(), (1, 0, 0));
+    let (store, folder) = inbox(&f.profile);
+    let id = store.messages(folder).unwrap()[0].0;
+    let assert_authors = |expected: &[(&str, &str)]| {
+        let db = crate::sync::sqlite::Db::open_readonly(&f.profile).unwrap();
+        let stmt = db.prepare(c"SELECT position,address,label FROM mail_authors WHERE message_id=? ORDER BY position").unwrap();
+        stmt.bind_int(1, id).unwrap();
+        for (position, &(address, label)) in expected.iter().enumerate() {
+            assert!(stmt.row().unwrap());
+            assert_eq!(stmt.integer(0), position as i64);
+            assert_eq!(stmt.bytes(1).unwrap(), address.as_bytes());
+            assert_eq!(stmt.bytes(2).unwrap(), label.as_bytes());
+        }
+        assert!(!stmt.row().unwrap());
+    };
+    assert_authors(&[
+        ("zed@example.invalid", "First <decoy@example.invalid>"),
+        ("alpha@example.invalid", "André"),
+    ]);
+    f.message("authors", "Changed author", "Updated.");
+    assert_eq!(f.sync(), (0, 1, 0));
+    assert_eq!(store.messages(folder).unwrap()[0].0, id);
+    assert_authors(&[("fixture@example.invalid", "Example")]);
+    fs::remove_file(path).unwrap();
+    assert_eq!(f.sync(), (0, 0, 1));
+    assert_authors(&[]);
 }

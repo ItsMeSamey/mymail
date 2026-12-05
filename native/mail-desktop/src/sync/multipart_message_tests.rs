@@ -1,0 +1,154 @@
+use super::parse;
+
+const PLAIN: &str = "Content-Type: text/plain\r\n\r\nPlain";
+const HTML: &str = "Content-Type: text/html\r\n\r\n<p>Rich</p>";
+const ATTACHED: &str =
+    "Content-Type: text/html\r\nContent-Disposition: attachment\r\n\r\n<p>Attachment</p>";
+
+fn multipart(kind: &str, boundary: &str, params: &str, parts: &[&str]) -> String {
+    let mut entity = format!("Content-Type: multipart/{kind}; boundary={boundary}{params}\r\n\r\n");
+    for part in parts {
+        entity.push_str(&format!("--{boundary}\r\n{part}\r\n"));
+    }
+    entity.push_str(&format!("--{boundary}--"));
+    entity
+}
+
+fn expect(entity: &str, plain: Option<&str>, html: Option<&str>) {
+    let raw = format!("Subject: Receipt\r\nFrom: author@example.invalid\r\n{entity}");
+    let msg = parse(raw.as_bytes());
+    assert_eq!(msg.subject, "Receipt");
+    assert_eq!(msg.sender.as_deref(), Some("author@example.invalid"));
+    assert_eq!(msg.text.as_deref(), plain);
+    assert_eq!(msg.html.as_deref(), html);
+}
+
+#[test]
+fn mixed_reads_the_first_inline_alternative_not_the_attached_sibling() {
+    for pair in [[HTML, PLAIN], [PLAIN, HTML]] {
+        let alt = multipart("alternative", "alt", "", &pair);
+        let mixed = multipart("mixed", "outer", "", &[&alt, ATTACHED]);
+        expect(&mixed, None, Some("<p>Rich</p>"));
+    }
+    // Mixed does not search later children for unrelated visible-looking text.
+    expect(&multipart("mixed", "m", "", &[ATTACHED, HTML]), None, None);
+}
+
+#[test]
+fn related_start_selects_only_the_case_sensitive_immediate_child() {
+    let nested = format!("Content-ID: <outer@example.invalid>\r\n{}",
+        multipart("alternative", "alt", "", &[
+            "Content-ID: <Root@example.invalid>\r\nContent-Type: text/html\r\n\r\n<p>Nested</p>"
+        ]));
+    let wrong_case = "Content-ID: <root@example.invalid>\r\nContent-Type: text/plain\r\n\r\nWrong";
+    let root = format!("Content-ID: <Root@example.invalid>\r\n{HTML}");
+    let start = "; start=\"<Root@example.invalid>\"";
+    let related = multipart("related", "rel", start, &[&nested, wrong_case, &root]);
+    expect(&multipart("mixed", "outer", "", &[&related, ATTACHED]), None, Some("<p>Rich</p>"));
+    expect(&multipart("related", "rel", start, &[&nested, wrong_case]), None, None);
+}
+
+#[test]
+fn related_without_start_reads_only_the_first_child() {
+    expect(&multipart("related", "r", "", &[PLAIN, HTML]), Some("Plain"), None);
+    expect(&multipart("related", "r", "", &[ATTACHED, HTML]), None, None);
+}
+
+#[test]
+fn related_rejects_invalid_missing_or_ambiguous_explicit_root() {
+    let root = format!("Content-ID: <body@example.invalid>\r\n{HTML}");
+    let other = format!("Content-ID: <Other@example.invalid>\r\n{PLAIN}");
+    for param in ["; start=\"body@example.invalid\"", "; start=\"<missing@example.invalid>\""] {
+        expect(&multipart("related", "r", param, &[&root, &other]), None, None);
+    }
+    let second_root = format!("Content-ID: <body@example.invalid>\r\n{PLAIN}");
+    expect(&multipart("related", "r", "; start=\"<body@example.invalid>\"",
+        &[&root, &other, &second_root]), None, None);
+}
+
+#[test]
+fn alternative_falls_back_to_plain_for_empty_or_undecodable_html_in_either_order() {
+    for rich in [
+        "Content-Type: text/html\r\n\r\n",
+        "Content-Type: text/html\r\n\r\n \t",
+        "Content-Type: text/html\r\n\r\n<html><body></body></html>",
+        "Content-Type: text/html\r\n\r\n<script>noDisplayedBody()</script>",
+        "Content-Type: text/html\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n=GH",
+        "Content-Type: text/html\r\nContent-Transfer-Encoding: base64\r\n\r\nA",
+    ] {
+        for pair in [[rich, PLAIN], [PLAIN, rich]] {
+            expect(&multipart("alternative", "a", "", &pair), Some("Plain"), None);
+        }
+    }
+}
+
+#[test]
+fn named_or_attached_nodes_cannot_supply_inline_alternatives() {
+    let named_container = multipart("mixed", "nested", "; name=backup.mime", &[HTML]);
+    for attachment in [
+        &named_container[..],
+        ATTACHED,
+        "Content-Type: text/html; name*=utf-8''notes.html\r\n\r\n<p>Not a body</p>",
+        "Content-Type: text/html\r\nContent-Disposition: inline; filename=notes.html\r\n\r\n<p>No</p>",
+    ] {
+        expect(&multipart("alternative", "a", "", &[PLAIN, attachment]), Some("Plain"), None);
+    }
+}
+
+#[test]
+fn incomplete_nested_container_does_not_publish_a_partial_body() {
+    let unfinished = "Content-Type: multipart/alternative; boundary=z\r\n\r\n--z\r\nContent-Type: text/html\r\n\r\n<p>Incomplete</p>";
+    expect(&multipart("mixed", "outer", "", &[unfinished]), None, None);
+}
+
+#[test]
+fn multipart_part_limit_includes_children_in_nested_containers() {
+    for (children, expected) in [(127, Some("Plain")), (128, None)] {
+        // 1 outer child + its children; limits are per message, not per node.
+        let leaves = vec![PLAIN; children];
+        let inner = multipart("mixed", "inner", "", &leaves);
+        expect(&multipart("mixed", "outer", "", &[&inner]), expected, None);
+    }
+}
+
+#[test]
+fn eight_multipart_levels_are_readable_but_nine_preserve_only_metadata() {
+    let mut entity = PLAIN.to_owned();
+    for n in 0..8 {
+        entity = multipart("mixed", &format!("level{n}"), "", &[&entity]);
+    }
+    expect(&entity, Some("Plain"), None);
+    expect(&multipart("mixed", "tooDeep", "", &[&entity]), None, None);
+}
+
+const SIGNED_PARAMS: &str = "; protocol=\"application/pgp-signature\"; micalg=pgp-sha256";
+const SIGNATURE: &str = "Content-Type: application/pgp-signature\r\n\r\nSYNTHETIC SIGNATURE";
+
+#[test]
+fn signed_displays_only_first_inline_data_including_its_preferred_alternative() {
+    let alt = multipart("alternative", "alt", "", &[HTML, PLAIN]);
+    for (data, plain, html) in [
+        (PLAIN, Some("Plain"), None),
+        (alt.as_str(), None, Some("<p>Rich</p>")),
+    ] {
+        expect(&multipart("signed", "sig", SIGNED_PARAMS, &[data, SIGNATURE]), plain, html);
+    }
+}
+
+#[test]
+fn signed_does_not_promote_a_signature_or_a_later_visible_sibling() {
+    let unsupported = "Content-Type: application/octet-stream\r\n\r\nOpaque";
+    for first in [ATTACHED, unsupported, SIGNATURE] {
+        expect(&multipart("signed", "sig", SIGNED_PARAMS, &[first, SIGNATURE]), None, None);
+        expect(&multipart("signed", "sig", SIGNED_PARAMS, &[first, HTML]), None, None);
+    }
+    expect(&multipart("signed", "sig", SIGNED_PARAMS, &[SIGNATURE]), None, None);
+}
+
+#[test]
+fn multipart_encrypted_does_not_expose_even_a_displayable_child() {
+    let params = "; protocol=\"application/pgp-encrypted\"";
+    let version = "Content-Type: application/pgp-encrypted\r\n\r\nVersion: 1";
+    expect(&multipart("encrypted", "enc", params, &[version, HTML]), None, None);
+    expect(&multipart("encrypted", "enc", params, &[PLAIN, HTML]), None, None);
+}

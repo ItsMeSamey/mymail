@@ -4,8 +4,9 @@ const MAX_TEXT: usize = 1024 * 1024;
 const MAX_FROM: usize = 4096;
 pub(super) struct Parsed {
     pub subject: String,
-    /// Display metadata from the top-level From header, not a delivery address.
+    /// Bounded, unfolded From source. Never interpret this fallback as a delivery address.
     pub sender: Option<String>,
+    pub authors: Vec<Author>,
     pub text: Option<String>,
     /// Decoded source data, not plain display text. Interpreted only by the reader.
     pub html: Option<String>,
@@ -21,6 +22,7 @@ struct Fields {
     subject: Option<String>,
     sender: Option<String>,
     media: Option<String>,
+    content_id: Option<String>,
     disposition: Option<String>,
     encoding: Option<String>,
 }
@@ -35,23 +37,27 @@ fn append_from(field: &mut Option<String>, line: &[u8]) {
         *field = None;
         return;
     };
-    let part = part.trim_matches([' ', '\t']);
-    if part.is_empty() {
-        return;
-    }
-    if value.len() + usize::from(!value.is_empty()) + part.len() > MAX_FROM
-        || part.chars().any(invalid_display_char)
-    {
+    // RFC unfolding removes the newline, not the whitespace following it.
+    // Interior spaces can belong to a quoted local-part and affect identity.
+    let part = if value.is_empty() { part.trim_start_matches([' ', '\t']) } else { part };
+    if value.len() + part.len() > MAX_FROM || part.chars().any(invalid_display_char) {
         *field = None;
         return;
-    }
-    if !value.is_empty() {
-        value.push(' ');
     }
     value.push_str(part);
 }
 
 fn headers(raw: &[u8]) -> Option<(Fields, &[u8])> {
+    read_headers(raw, true, false)
+}
+
+// For embedded MIME entities only the body metadata matters. A related
+// container needs direct children's Content-IDs only when a start is present.
+fn part_headers(raw: &[u8], need_id: bool) -> Option<(Fields, &[u8])> {
+    read_headers(raw, false, need_id)
+}
+
+fn read_headers(raw: &[u8], envelope: bool, need_id: bool) -> Option<(Fields, &[u8])> {
     let mut f = Fields::default();
     let mut value: Option<&mut String> = None;
     let (mut seen_from, mut continuing_from) = (false, false);
@@ -76,14 +82,14 @@ fn headers(raw: &[u8]) -> Option<(Fields, &[u8])> {
         let colon = line.iter().position(|&v| v == b':')?;
         let name = &line[..colon];
         value = None;
-        continuing_from = name.eq_ignore_ascii_case(b"From");
+        continuing_from = envelope && name.eq_ignore_ascii_case(b"From");
         if continuing_from {
             f.sender = (!seen_from).then(String::new);
             seen_from = true;
             append_from(&mut f.sender, &line[colon + 1..]);
             continue;
         }
-        let field = if name.eq_ignore_ascii_case(b"Subject") {
+        let field = if envelope && name.eq_ignore_ascii_case(b"Subject") {
             &mut f.subject
         } else if name.eq_ignore_ascii_case(b"Content-Type") {
             &mut f.media
@@ -91,6 +97,8 @@ fn headers(raw: &[u8]) -> Option<(Fields, &[u8])> {
             &mut f.disposition
         } else if name.eq_ignore_ascii_case(b"Content-Transfer-Encoding") {
             &mut f.encoding
+        } else if need_id && name.eq_ignore_ascii_case(b"Content-ID") {
+            &mut f.content_id
         } else {
             continue;
         };
@@ -113,6 +121,9 @@ fn charset(data: &[u8], label: &str) -> Option<String> {
         "" | "utf-8" | "utf8" => std::str::from_utf8(data).ok()?.to_owned(),
         "us-ascii" | "ascii" if data.is_ascii() => std::str::from_utf8(data).ok()?.to_owned(),
         "iso-8859-1" | "latin1" => data.iter().map(|&v| char::from(v)).collect(),
+        "windows-1252" | "cp1252" => encoding_rs::WINDOWS_1252
+            .decode_without_bom_handling_and_without_replacement(data)?
+            .into_owned(),
         _ => return None,
     };
     (!s.chars()
@@ -220,30 +231,20 @@ fn decode_words(mut remaining: &str) -> String {
     output
 }
 
-fn sender(raw: String) -> Option<String> {
-    if raw.is_empty() {
-        return None;
-    }
-    let mut decoded = if raw.contains("=?") {
-        decode_words(&raw)
-    } else {
-        raw
-    };
-    if decoded.is_empty() || decoded.len() > MAX_FROM || decoded.chars().any(invalid_display_char) {
-        return None;
-    }
-    if decoded.contains('\t') {
-        decoded = decoded.replace('\t', " ");
-    }
-    Some(decoded)
-}
+#[path = "message_sender.rs"]
+mod message_sender;
+pub(super) use message_sender::Author;
 
-fn body(fields: &Fields, data: &[u8]) -> Option<Body> {
+#[path = "message_framing.rs"]
+mod framing;
+#[path = "message_select.rs"]
+mod selection;
+
+fn leaf_body(fields: &Fields, data: &[u8], media: &framing::ContentType<'_>) -> Option<Body> {
     if data.len() > MAX_TEXT * 2 {
         return None;
     }
-    let mut media = fields.media.as_deref().unwrap_or("text/plain").split(';');
-    let kind = media.next()?.trim();
+    let kind = media.kind;
     let wrap = if kind.eq_ignore_ascii_case("text/plain") {
         Body::Plain
     } else if kind.eq_ignore_ascii_case("text/html") {
@@ -251,27 +252,6 @@ fn body(fields: &Fields, data: &[u8]) -> Option<Body> {
     } else {
         return None;
     };
-    let mut label = None;
-    for parameter in media {
-        let (name, value) = parameter.trim().split_once('=')?;
-        let name = name.trim().to_ascii_lowercase();
-        if name == "name" || name.starts_with("name*") {
-            return None;
-        }
-        if name == "charset" {
-            if label.is_some() {
-                return None;
-            }
-            label = Some(value.trim().trim_matches('"'));
-        }
-    }
-    if fields
-        .disposition
-        .as_deref()
-        .is_some_and(|value| !value.trim().eq_ignore_ascii_case("inline"))
-    {
-        return None;
-    }
     let decoded;
     let data = match fields
         .encoding
@@ -294,17 +274,28 @@ fn body(fields: &Fields, data: &[u8]) -> Option<Body> {
     if data.len() > MAX_TEXT {
         return None;
     }
-    let text = charset(data, label.unwrap_or(""))?;
+    let text = charset(data, media.charset.as_deref().unwrap_or(""))?;
     if text.len() > MAX_TEXT || text.trim_start().starts_with("-----BEGIN PGP MESSAGE-----") {
         return None;
     }
     Some(wrap(text))
 }
 
+/// Rebuild only a missing display projection from complete local source. No
+/// subject, address or identity fields from old messages are republished.
+pub(super) fn project(raw: &[u8]) -> Option<(bool, String)> {
+    let (fields, data) = part_headers(raw, false)?;
+    Some(match selection::select(&fields, data)? {
+        Body::Plain(text) => (false, text),
+        Body::Html(html) => (true, html),
+    })
+}
+
 pub(super) fn parse(raw: &[u8]) -> Parsed {
     let mut parsed = Parsed {
         subject: String::new(),
         sender: None,
+        authors: Vec::new(),
         text: None,
         html: None,
     };
@@ -314,8 +305,14 @@ pub(super) fn parse(raw: &[u8]) -> Parsed {
             .filter(|c| !c.is_control())
             .take(1024)
             .collect();
-        parsed.sender = fields.sender.take().and_then(sender);
-        match body(&fields, data) {
+        parsed.sender = fields.sender.take().and_then(|mut raw| {
+            raw.truncate(raw.trim_end_matches([' ', '\t']).len());
+            (!raw.is_empty()).then_some(raw)
+        });
+        if let Some(raw) = &parsed.sender {
+            parsed.authors = message_sender::authors(raw).unwrap_or_default();
+        }
+        match selection::select(&fields, data) {
             Some(Body::Plain(s)) => parsed.text = Some(s),
             Some(Body::Html(s)) => parsed.html = Some(s),
             None => (),
@@ -327,3 +324,6 @@ pub(super) fn parse(raw: &[u8]) -> Parsed {
 #[cfg(test)]
 #[path = "message_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "multipart_message_tests.rs"]
+mod multipart_tests;

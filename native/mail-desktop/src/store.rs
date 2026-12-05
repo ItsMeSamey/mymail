@@ -7,6 +7,8 @@ use std::ptr;
 #[path = "reader_data.rs"]
 mod reader_data;
 pub(crate) use reader_data::{ReaderKind, ReaderPart};
+#[path = "store_authors.rs"]
+mod store_authors;
 #[path = "store_headers.rs"]
 mod store_headers;
 #[path = "row_meta.rs"]
@@ -216,7 +218,8 @@ impl Store {
             PageRequest::Newer(_) => " AND (m.date IS NOT NULL OR m.id>?2)",
         };
         let order = if matches!(page, PageRequest::Newer(_)) { "m.date,m.id" } else { "m.date DESC,m.id DESC" };
-        let mut sql = String::with_capacity(420);
+        let author_pin = self.author_page_pin(folder)?;
+        let mut sql = String::with_capacity(if author_pin.is_some() { 900 } else { 512 });
         sql.push_str("SELECT m.id,substr(m.subject,1,1024),m.date");
         for (bit, expression) in [
             (1, ",CASE WHEN length(CAST(m.sender_list AS BLOB))<=2048 THEN m.sender_list END"), (2,",substr(m.preview,1,256)"),
@@ -224,7 +227,14 @@ impl Store {
         ] {
             sql.push_str(if self.2 & bit != 0 { expression } else { ",NULL" });
         }
-        sql.push_str(" FROM messages m WHERE m.folder_id=?1 AND m.deleted=0 AND m.empty=0
+        if author_pin.is_some() {
+            sql.push(',');
+            sql.push_str(store_authors::FIELDS);
+            sql.push_str(" FROM messages m LEFT JOIN main.mail_authors a ON a.message_id=m.id AND a.position=0");
+        } else {
+            sql.push_str(" FROM messages m");
+        }
+        sql.push_str(" WHERE m.folder_id=?1 AND m.deleted=0 AND m.empty=0
             AND EXISTS(SELECT 1 FROM folders WHERE id=?1 AND visible=1)");
         sql.push_str(seek);
         sql.push_str(" ORDER BY ");
@@ -256,7 +266,10 @@ impl Store {
             let flag = |column| unsafe {
                 (sqlite3_column_type(stmt.raw,column) == 1).then(|| sqlite3_column_int64(stmt.raw,column) != 0)
             };
-            let meta = RowMeta::from_source(self.is_mirror(), stmt.bytes(3)?, stmt.bytes(4)?, stmt.bytes(5)?, date, flag(6), flag(7));
+            let author = if author_pin.is_some() { stmt.author_at(8)? } else { None };
+            let fallback = if author.is_some() { &[][..] } else { stmt.bytes(3)? };
+            let mut meta = RowMeta::from_source(self.is_mirror(), fallback, stmt.bytes(4)?, stmt.bytes(5)?, date, flag(6), flag(7));
+            if let Some(person) = author { meta.sender = person.name; meta.address = person.address; }
             rows.push(MessageRow(id,title,meta));
         }
         let (older,newer) = match page {

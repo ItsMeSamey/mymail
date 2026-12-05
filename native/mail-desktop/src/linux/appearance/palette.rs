@@ -132,13 +132,13 @@ textview#mail-reader-text > text > selection {{
 #smallthingz-mail #mail-feed row:not(:disabled):selected {{
     background-color: #{hover:06x}; color: #{hover_ink:06x};
 }}
-/* Keep the shared selection accent visible even if a custom desktop accent
-   matches the row: its thin inner edge uses the checked selection ink. */
+/* GTK 3 paints the later inset over the earlier one. Lay down the rim
+   first; the accent remains visible inside the native 2px focus outline. */
 #smallthingz-mail #mail-feed row.mail-open-message:dir(ltr) {{
-    box-shadow: inset 5px 0 #{active:06x}, inset 6px 0 #{active_ink:06x};
+    box-shadow: inset 8px 0 #{active_ink:06x}, inset 7px 0 #{active:06x};
 }}
 #smallthingz-mail #mail-feed row.mail-open-message:dir(rtl) {{
-    box-shadow: inset -5px 0 #{active:06x}, inset -6px 0 #{active_ink:06x};
+    box-shadow: inset -8px 0 #{active_ink:06x}, inset -7px 0 #{active:06x};
 }}
 #smallthingz-mail row:not(:disabled):selected label {{ color: inherit; }}
 /* Metadata hierarchy comes from the shared on-surface-variant ink, never
@@ -210,6 +210,23 @@ mod tests {
         }
         assert!(!STRUCTURE.contains("mail_storage_grain"));
         assert!(!STRUCTURE.contains(".mail-material-grain"));
+    }
+
+    #[test]
+    fn open_marker_layers_selection_accent_over_its_contrasting_rim() {
+        for dark in [false, true] {
+            let mode = u32::from(dark);
+            let (accent, rim) = selection(role(mode, 2), PAINT_ALPHA, role(mode, 3));
+            let css = stylesheet(dark, None, Some("url(grain)"));
+            for (dir, sign) in [("ltr", ""), ("rtl", "-")] {
+                let selector = format!("#smallthingz-mail #mail-feed row.mail-open-message:dir({dir})");
+                let block = css.split_once(&selector).unwrap().1.split_once('}').unwrap().0;
+                assert!(block.contains(&format!(
+                    "box-shadow: inset {sign}8px 0 #{:06x}, inset {sign}7px 0 #{:06x};",
+                    rim & RGB, accent & RGB
+                )));
+            }
+        }
     }
 
     #[test]

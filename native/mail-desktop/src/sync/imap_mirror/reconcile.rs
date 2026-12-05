@@ -9,6 +9,9 @@ use std::{
 
 #[path = "reconcile_feed.rs"]
 mod feed;
+pub(super) fn owns_author_views(db: &Db) -> Result<bool, String> {
+    feed::owns_author_views(db)
+}
 pub(super) fn advance_view(db: &Db) -> Result<(), String> {
     feed::advance_view(db)
 }
@@ -26,12 +29,40 @@ const V2:&std::ffi::CStr=c"
     END;
     PRAGMA user_version=2;";
 
+pub(super) const RETIRE_AUTHORS: &std::ffi::CStr = c"CREATE TRIGGER imap_remove_mail_authors AFTER DELETE ON imap_messages
+        BEGIN DELETE FROM mail_authors WHERE message_id=old.id; END";
+
+pub(super) fn v2_catalog() -> (&'static std::ffi::CStr, &'static std::ffi::CStr) {
+    (V2, feed::COMMON)
+}
+
+pub(super) fn upgrade_v2(db: &Db) -> Result<(), String> {
+    db.exec(V2)?;
+    feed::initialize_view(db)
+}
+
 pub(super) fn upgrade(db: &Db) -> Result<(), String> {
-    if scalar(db, c"PRAGMA user_version")? == 1 {
-        db.exec(V2)?;
-        feed::initialize_view(db)?;
+    match scalar(db, c"PRAGMA user_version")? {
+        1 => upgrade_v3(db)?,
+        2 | 3 => (),
+        4 => return Ok(()),
+        _ => return Err("Unsupported desktop IMAP mirror version.".into()),
     }
-    Ok(())
+    super::repair::initialize(db)
+}
+
+pub(super) fn upgrade_v3(db: &Db) -> Result<(), String> {
+    match scalar(db, c"PRAGMA user_version")? {
+        1 => upgrade_v2(db)?,
+        2 => (),
+        3 => return Ok(()),
+        _ => return Err("Unsupported desktop IMAP mirror version.".into()),
+    }
+    crate::sync::author_store::initialize(db)?;
+    // Old display sender strings, cached bodies and unrelated headers cannot
+    // establish authors. Only newly admitted message inserts create rows.
+    db.exec(RETIRE_AUTHORS)?;
+    db.exec(c"PRAGMA user_version=3")
 }
 #[derive(Default, Debug, PartialEq, Eq)]
 pub struct ReconcileReport {
@@ -207,7 +238,7 @@ pub fn reconcile_buffered<S: Read + Write>(
             report.removed += 1;
         }
     }
-    if original.version == 2
+    if original.version >= 2
         && !original.migrating
         && original.sweep.epoch == 0
         && !original.more
