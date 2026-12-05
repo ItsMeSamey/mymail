@@ -1,9 +1,9 @@
 {
   "android": {
-    "arm64-v8a": "8220e62a360fe5070fe1278ac22b922a483ffc702416dde1c6ce6855bfc2709e",
-    "armeabi-v7a": "51ba1ae719e2b54af97b3cab1768544d64372e72a6d815ea4bffee6c15a26610",
-    "x86": "ffd206b3eb6aa3840bc210b5f8f3f448ee5ed83ca1a077cf08cbd0a853122726",
-    "x86_64": "baa36ca9a85d223bf215b9c087bfc32b2f9458b0c68c55ef15659cae5c913571"
+    "arm64-v8a": "98fb9c642fceb1733bb6c14d098ebf2547c751749ba130efbbce5866ae60c356",
+    "armeabi-v7a": "13a91b80426b7ad002bd8e85b4efe598f6bad57e8fab9a2b61e82f1025cab4d6",
+    "x86": "815c325abe304a65dd91227d192205231e3de1b16f9b82341816ed9d23866d47",
+    "x86_64": "3c30d252fc97177cfce621738f0db51bf480bf2a78c0b13dc290d62761143a4f"
   },
   "bindings": {
     "java/org/smallthingz/ui/InspectionFooterGeometry.java": {
@@ -218,11 +218,11 @@
     "native/android-runtime/Cargo.lock": "1bcbe66015883da15405437394d9bfa9cec4f2cd58c25ef10065ce15edaaa054",
     "native/android-runtime/build.py": "055f733560fcad9f55b08993a61e37bf20fe70f90bcf2d8dd331e0be4937353d",
     "native/android-runtime/components.json": "864d15cfa625256a26ec67653fdc074c1398b25fc63a050086954ea7373b5d07",
-    "native/android-runtime/engine.json": "cfd8415c3ce13d448152373b1521234241055e3c5bd0951a80e04048f769ed98",
+    "native/android-runtime/engine.json": "1b1e840ceeb8d3833a6ddca88b9dfa67b2c3f1ab2b96b883fa53d28058337cab",
     "native/android-runtime/generate.py": "5035dd0b3b1ac15be010bbc2290cd85165bc10c56ee1c884eb9d76803bb2b5c0",
     "native/android-runtime/package.gradle": "a9d80d678c53a8cd21355cf5af257d780a9b9f32a62b7ecbdfd5a78513e57173",
     "native/android-runtime/packaged.py": "a191b8d928617d9c38fcd171650fdb1ba1974d40c5e91898ddd080a500939b93",
-    "native/android-runtime/source.json": "2c31bef408a9dcf3e56e188ada5c0ed7522c16061883f2bc65ea4abda61c23b8",
+    "native/android-runtime/source.json": "bfb59fda05364e20953945d2af2d3a53584520a8be6c8ccb24876d6214b9f8ab",
     "native/android-runtime/ui_source.py": "4de200cc556746081ebe3cbea5884ec57c8d545fd58a30f922684663cffc8ca7",
     "native/mail-backend/Cargo.toml": "a6675b8afcdcce19559b129b7eef817414be73efe1c318b86590926eb8342665",
     "native/mail-backend/android/account_setup_jni.c": "ab3bc14b3ae8315050eee34e68dca36d0797ba07d890a2c07e5a521f812b758e",
@@ -335,8 +335,8 @@
     },
     "LICENSES/native-ui-android-dependencies.txt": {
       "asset": "legal/native-ui-engine-dependencies.txt",
-      "sha256": "7cbd4e7d39d0ed2167b5e110b5a28fe0c564d2742513111aa548ebd8587c3335"
+      "sha256": "fcf429e862360c9d4bda2be099a3113e1e9ba413d76275f7c8a28efdba43f643"
     }
   },
-  "linuxX86_64": "766a839f46fcbb7807bbe4e3106baaaf2af62ee7ab4116df5d954d8909ae41f2"
+  "linuxX86_64": "3be546d65d635465cd5d4f042034a3c5cf4f3778c5b1699fd489d22423962caf"
 }
