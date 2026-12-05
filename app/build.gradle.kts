@@ -135,9 +135,15 @@ abstract class CompressDeliveryApks : DefaultTask() {
         }
         val here = scratch.resolve("current-entries.zip")
         val there = scratch.resolve("previous-entries.zip")
-        project(current, here)
-        project(donor, there)
-        return Files.mismatch(here, there) == -1L
+        try {
+            project(current, here)
+            project(donor, there)
+            return Files.mismatch(here, there) == -1L
+        } finally {
+            // Do not retain both APK projections while reordering and aligning. Outer cleanup retries failed unlinks.
+            here.toFile().delete()
+            there.toFile().delete()
+        }
     }
 
     private fun orderResourcesForAlignment(input: Path, output: Path, resourceApk: Path, payload: Path = input) {
