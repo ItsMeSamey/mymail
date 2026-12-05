@@ -122,6 +122,7 @@
 -keep,allowoptimization class org.smallthingz.ui.NativeUi { native <methods>; }
 -keep,allowoptimization class org.smallthingz.ui.NativeAccountMenu { native <methods>; }
 -keep,allowoptimization class org.smallthingz.ui.NativeStorageOverview { native <methods>; }
+-keep,allowoptimization class org.smallthingz.ui.NativeStorageCategory { native <methods>; }
 
 -keep class org.smallthingz.ui.SettingsToggleRow { native <methods>; long measureChildSlot(int,int,int); }
 

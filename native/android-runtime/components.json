@@ -5,12 +5,19 @@
       [
         "ui",
         "app/mail/android/storage_overview.cpp"
+      ],
+      [
+        "ui",
+        "app/mail/android/storage_category.cpp"
       ]
     ],
     "exports": [
       "Java_org_smallthingz_ui_NativeStorageOverview_bindNative",
       "Java_org_smallthingz_ui_NativeStorageOverview_eventNative",
-      "Java_org_smallthingz_ui_NativeStorageOverview_closeNative"
+      "Java_org_smallthingz_ui_NativeStorageOverview_closeNative",
+      "Java_org_smallthingz_ui_NativeStorageCategory_usageNative",
+      "Java_org_smallthingz_ui_NativeStorageCategory_listNative",
+      "Java_org_smallthingz_ui_NativeStorageCategory_itemNative"
     ],
     "crates": [
       "smallthingz-native-ui"

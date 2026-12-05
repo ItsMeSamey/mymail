@@ -15,13 +15,19 @@ fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let mut pool = Vec::new();
     let mut offsets = BTreeMap::new();
-    for key in forward.keys().chain(reverse.keys()) {
-        offsets.entry(*key).or_insert_with(|| {
-            let offset = u16::try_from(pool.len()).unwrap();
+    let mut keys: Vec<_> = forward.keys().chain(reverse.keys()).copied().collect();
+    // Compare from the end, longest match first, so a suffix can share the
+    // preceding string's bytes and NUL terminator.
+    keys.sort_unstable_by(|a, b| b.bytes().rev().cmp(a.bytes().rev()));
+    let mut previous: Option<&str> = None;
+    for key in keys {
+        if !previous.is_some_and(|s| s.ends_with(key)) {
             pool.extend_from_slice(key.as_bytes());
             pool.push(0);
-            offset
-        });
+        }
+        let offset = pool.len() - 1 - key.len();
+        offsets.insert(key, u16::try_from(offset).unwrap());
+        previous = Some(key);
     }
     fs::write(out.join("mime_pool"), pool).unwrap();
     for (file, entries) in [("mime_forward", forward), ("mime_reverse", reverse)] {

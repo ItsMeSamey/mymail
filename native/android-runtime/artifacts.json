@@ -1,75 +1,11 @@
 {
   "android": {
-    "arm64-v8a": "c89c199319ead7a85e1325c9973b92e244c7fbf2f4c884cce24aa4da90b21632",
-    "armeabi-v7a": "408075bfeb11a5e9f2a025200dd592d5c083615303f988db77ea8fc4826c12b5",
-    "x86": "e8b975c4f1a47cd9284536f9f0c75b06d2ce701b12cb1a520e1c1afc8d41f4c5",
-    "x86_64": "81b83e778db1133fa10d54c2c652cb3a1a8d8e82a1490c9a735b8bef419fd96a"
+    "arm64-v8a": "aa264dde3a4778b202199845e980bf02c039bb83eb96ef985bd92142f3aed81b",
+    "armeabi-v7a": "c52d137a943239078bd6aede6ea41b1e370a8dcde6d5fdfd397982e0ab6bb505",
+    "x86": "0e2eddb9553877026740b93340775c2acb543352a7ec59377a6a9fd6d1c3aff5",
+    "x86_64": "2baca6e3c1e26621d000660c4daa59cc0126935f83273f0a837cd3e7d53e7aa5"
   },
   "bindings": {
-    "java/org/smallthingz/ui/NativeAccountMenu.java": {
-      "sha256": "23feb9612e94b4a459428cc8a304ec1d1573127e1186261d269222a1af7028e7",
-      "source": "app/mail/android/NativeAccountMenu.java"
-    },
-    "kotlin/org/smallthingz/ui/NativeStorageOverview.kt": {
-      "sha256": "55316e7ce59c6960836a7045d7bdf51f5006011c5b92150aa7da3bb3a0fcbbf2",
-      "source": "app/mail/android/NativeStorageOverview.kt"
-    },
-    "kotlin/org/smallthingz/ui/NativeUi.kt": {
-      "source": "platform/android/NativeUi.kt",
-      "sha256": "48473e04f3e6ffc4cd4bac969c55ee0f0ef9de66a53ab42186b352d4fda13856"
-    },
-    "java/org/smallthingz/ui/NativeComposer.java": {
-      "source": "app/mail/android/NativeComposer.java",
-      "sha256": "af7d090a373c4b106321ba678ab5f621abdff13464a47f16ac63cd869f897089"
-    },
-    "java/org/smallthingz/ui/NativeMailNotification.java": {
-      "source": "app/mail/android/NativeMailNotification.java",
-      "sha256": "385e2c387b95ad053ce9b088522671852b4cf4cfe0862dc400ac8c8a7628f61d"
-    },
-    "kotlin/org/smallthingz/ui/NativeInboxRow.kt": {
-      "source": "app/mail/android/NativeInboxRow.kt",
-      "sha256": "410cdc0c6f7abe9881d39c51c1ffe77937f11e681f69e330edf0196f75603bda"
-    },
-    "java/org/smallthingz/ui/NativeDateChoice.java": {
-      "source": "app/mail/android/NativeDateChoice.java",
-      "sha256": "eb8ea181dfd9154b756f5fecba146206c8793d941bc8ead230802c3563f3cde1"
-    },
-    "kotlin/org/smallthingz/ui/ChoiceStyle.kt": {
-      "source": "platform/android/ChoiceStyle.kt",
-      "sha256": "c93d5e9b46946f64c95607d0a8dce398cac202968f875438d02b2034f8003f9b"
-    },
-    "kotlin/org/smallthingz/ui/ChoiceWindow.kt": {
-      "source": "platform/android/ChoiceWindow.kt",
-      "sha256": "565a86781b07cd70f795b5e59317b67fc58db8e255943a9325afe4c14a925255"
-    },
-    "kotlin/org/smallthingz/ui/ChoiceRow.kt": {
-      "source": "platform/android/ChoiceRow.kt",
-      "sha256": "5e2a654b48099d37fa18bbba92e8be3ed06b8f63ecdc696c06cd05281c882573"
-    },
-    "kotlin/org/smallthingz/ui/NativeChoiceField.kt": {
-      "source": "platform/android/NativeChoiceField.kt",
-      "sha256": "3100ce81912edb5e65d71c76305583ad3b86e49edc0b8ec8ea84a5aab7afed43"
-    },
-    "kotlin/org/smallthingz/ui/NativeSurfaceMaterial.kt": {
-      "source": "platform/android/NativeSurfaceMaterial.kt",
-      "sha256": "c9328c5bbaf06814062bc7ae82a0fbe7f656c5de73cbe4c4f996ed0b3e0e484e"
-    },
-    "kotlin/org/smallthingz/ui/ChoiceWheel.kt": {
-      "source": "platform/android/ChoiceWheel.kt",
-      "sha256": "e4db0581c35a2d0db3f25366a33eb2616574a67e1e62c6f060255bc340cd7377"
-    },
-    "kotlin/org/smallthingz/ui/SettingsSwitchMark.kt": {
-      "source": "platform/android/SettingsSwitchMark.kt",
-      "sha256": "b4362d826bf64361c97c2b3ba9793b1d710bda4af480e5072deda4be62cd5030"
-    },
-    "kotlin/org/smallthingz/ui/SettingsToggleRow.kt": {
-      "source": "platform/android/SettingsToggleRow.kt",
-      "sha256": "d97237b1ac878a31da51a4f19c0c492cd573d1121fb7156b30585b668b6b30b6"
-    },
-    "java/org/smallthingz/ui/NativeInspection.java": {
-      "source": "platform/android/NativeInspection.java",
-      "sha256": "60f248c2bd4c2af63e6ea81dcd5840fc324e34bb600640ac06da3c5efc1d83e1"
-    },
     "java/org/smallthingz/ui/InspectionFooterGeometry.java": {
       "source": "platform/android/InspectionFooterGeometry.java",
       "sha256": "db65716ed7dfdf787b3949c720f15b03b2a7dad5cb76570ad71853f65e4f001a"
@@ -78,9 +14,37 @@
       "source": "platform/android/InspectionWindowInput.java",
       "sha256": "c6c7bb9f682e5a60b8ee82c2eb76809cb1f36e9273d0474a02e8b1d5eb841a96"
     },
-    "kotlin/org/smallthingz/ui/NativeBoundedDialog.kt": {
-      "source": "platform/android/NativeBoundedDialog.kt",
-      "sha256": "0a792c4a2763d323b1221a5a3331c1a11bb334ce1f27b3deecb98e37d77d9e89"
+    "java/org/smallthingz/ui/MaterialButtonNative.java": {
+      "source": "platform/android/MaterialButtonNative.java",
+      "sha256": "2eb9d42e5e92de64d89fe3a4c06100a83f5cb3f420c5453ed12def6739c2a03a"
+    },
+    "java/org/smallthingz/ui/NativeAccountMenu.java": {
+      "sha256": "23feb9612e94b4a459428cc8a304ec1d1573127e1186261d269222a1af7028e7",
+      "source": "app/mail/android/NativeAccountMenu.java"
+    },
+    "java/org/smallthingz/ui/NativeComposer.java": {
+      "source": "app/mail/android/NativeComposer.java",
+      "sha256": "af7d090a373c4b106321ba678ab5f621abdff13464a47f16ac63cd869f897089"
+    },
+    "java/org/smallthingz/ui/NativeDateChoice.java": {
+      "source": "app/mail/android/NativeDateChoice.java",
+      "sha256": "eb8ea181dfd9154b756f5fecba146206c8793d941bc8ead230802c3563f3cde1"
+    },
+    "java/org/smallthingz/ui/NativeInspection.java": {
+      "source": "platform/android/NativeInspection.java",
+      "sha256": "60f248c2bd4c2af63e6ea81dcd5840fc324e34bb600640ac06da3c5efc1d83e1"
+    },
+    "java/org/smallthingz/ui/NativeMailChoice.java": {
+      "source": "app/mail/android/NativeMailChoice.java",
+      "sha256": "b5817b89f215a532ba158bfdf6a22fe3dc0565c46c9eac52203ad41530d98e6e"
+    },
+    "java/org/smallthingz/ui/NativeMailNotification.java": {
+      "source": "app/mail/android/NativeMailNotification.java",
+      "sha256": "385e2c387b95ad053ce9b088522671852b4cf4cfe0862dc400ac8c8a7628f61d"
+    },
+    "java/org/smallthingz/ui/NativeReaderHeader.java": {
+      "source": "app/mail/android/NativeReaderHeader.java",
+      "sha256": "da0cb0d57f9c51a9cc0e85dfb0975564b8440e0192b66871fbc87af388791c8c"
     },
     "kotlin/app/smallthings/email/core/ui/dialog/InspectionActionRow.kt": {
       "source": "app/mail/android/InspectionActionRow.kt",
@@ -90,85 +54,125 @@
       "source": "app/mail/android/InspectionActionSurface.kt",
       "sha256": "bab0d0213d20837009f26ef09bdc119c388075c00f12a23774e604727787cc50"
     },
-    "kotlin/org/smallthingz/ui/NativeSettingsLabel.kt": {
-      "source": "app/mail/android/NativeSettingsLabel.kt",
-      "sha256": "cc0e0248c78132ddf9fc3eb26670f499257f3efa0b36c74180dd2e6b47b9dc81"
-    },
-    "java/org/smallthingz/ui/NativeMailChoice.java": {
-      "source": "app/mail/android/NativeMailChoice.java",
-      "sha256": "b5817b89f215a532ba158bfdf6a22fe3dc0565c46c9eac52203ad41530d98e6e"
-    },
-    "kotlin/org/smallthingz/ui/SettingsActionRow.kt": {
-      "source": "app/mail/android/SettingsActionRow.kt",
-      "sha256": "cfd62dff1766b6e57d63e273b7e414bb08372df0431430cea63bc4e6d124a8c4"
+    "kotlin/app/smallthings/email/core/ui/dialog/PortableDialogWindow.kt": {
+      "source": "app/mail/android/PortableDialogWindow.kt",
+      "sha256": "db1bfc83eb8721f4d5e1927ca20e18addb90dad61d111e063d1e9d13f96e9562"
     },
     "kotlin/org/smallthingz/ui/AnchoredChoiceHeading.kt": {
       "source": "platform/android/AnchoredChoiceHeading.kt",
       "sha256": "6a00c749f0a575856e86b177b0680e3b20e78f82a0228dfe1a81109b340a88a0"
     },
-    "kotlin/org/smallthingz/ui/AnchoredCommandMenu.kt": {
-      "source": "platform/android/AnchoredCommandMenu.kt",
-      "sha256": "db6e88080c81ef728b4199ca2d22bf56e1363a75dec991c8db6707bad8d3a0d4"
-    },
     "kotlin/org/smallthingz/ui/AnchoredChoiceMenu.kt": {
       "source": "platform/android/AnchoredChoiceMenu.kt",
       "sha256": "4e3b27361d7129b4d4969b392833a71ac54b28ee86584e7741d74659bc08c7f8"
+    },
+    "kotlin/org/smallthingz/ui/AnchoredCommandMenu.kt": {
+      "source": "platform/android/AnchoredCommandMenu.kt",
+      "sha256": "db6e88080c81ef728b4199ca2d22bf56e1363a75dec991c8db6707bad8d3a0d4"
     },
     "kotlin/org/smallthingz/ui/ChoiceCounts.kt": {
       "source": "platform/android/ChoiceCounts.kt",
       "sha256": "6842210cd3fc06eb7f3705acb02fe419124612ebaa240cc3f76f86bc552e4ed1"
     },
-    "kotlin/org/smallthingz/ui/NativeWindowBackdrop.kt": {
-      "source": "platform/android/NativeWindowBackdrop.kt",
-      "sha256": "f5710b928a84f49d70e83c409d042676fc599d2c3b94c301b8c8054ce806fc77"
+    "kotlin/org/smallthingz/ui/ChoiceRow.kt": {
+      "source": "platform/android/ChoiceRow.kt",
+      "sha256": "5e2a654b48099d37fa18bbba92e8be3ed06b8f63ecdc696c06cd05281c882573"
     },
-    "kotlin/org/smallthingz/ui/NativeSemanticPalette.kt": {
-      "source": "platform/android/NativeSemanticPalette.kt",
-      "sha256": "b2e102f67871e2115333a89007751bd91a2ba4d58d3406fea88dfddef2f332b9"
+    "kotlin/org/smallthingz/ui/ChoiceStyle.kt": {
+      "source": "platform/android/ChoiceStyle.kt",
+      "sha256": "c93d5e9b46946f64c95607d0a8dce398cac202968f875438d02b2034f8003f9b"
     },
-    "kotlin/org/smallthingz/ui/NativeRichTextView.kt": {
-      "source": "platform/android/NativeRichTextView.kt",
-      "sha256": "523fa722d53abe226fc9a5f1d49389b0d1c2fce03cbd340fd76610de75c93764"
+    "kotlin/org/smallthingz/ui/ChoiceWheel.kt": {
+      "source": "platform/android/ChoiceWheel.kt",
+      "sha256": "e4db0581c35a2d0db3f25366a33eb2616574a67e1e62c6f060255bc340cd7377"
     },
-    "kotlin/org/smallthingz/ui/ToolbarIconAction.kt": {
-      "source": "platform/android/ToolbarIconAction.kt",
-      "sha256": "cb7ac733a8a152dbed45ae7ebc7768c4437263a94d1c04f3b4a1eb0752362d94"
+    "kotlin/org/smallthingz/ui/ChoiceWindow.kt": {
+      "source": "platform/android/ChoiceWindow.kt",
+      "sha256": "565a86781b07cd70f795b5e59317b67fc58db8e255943a9325afe4c14a925255"
     },
     "kotlin/org/smallthingz/ui/CircularProgressView.kt": {
       "source": "platform/android/CircularProgressView.kt",
       "sha256": "3b2b5598d4965001befceb212218166918e2561a80fb5bd2ef8a0347e246443b"
     },
-    "kotlin/app/smallthings/email/core/ui/dialog/PortableDialogWindow.kt": {
-      "source": "app/mail/android/PortableDialogWindow.kt",
-      "sha256": "db1bfc83eb8721f4d5e1927ca20e18addb90dad61d111e063d1e9d13f96e9562"
+    "kotlin/org/smallthingz/ui/MailFormEditor.kt": {
+      "source": "app/mail/android/MailFormEditor.kt",
+      "sha256": "146fccdff3a0e54ca24f05b4b97e9c13d5ef30282d09e9517667f2c43f163490"
     },
-    "kotlin/org/smallthingz/ui/RaisedIconAction.kt": {
-      "source": "app/mail/android/RaisedIconAction.kt",
-      "sha256": "0490cc836d7e2b9c7c57685ceff3f3d61e0aff42e4effa59ec19fba4099def14"
+    "kotlin/org/smallthingz/ui/MailServerFormPresentation.kt": {
+      "source": "app/mail/android/MailServerFormPresentation.kt",
+      "sha256": "cd2f96bc43c5863ed8d19ec49d2bdc492a4b1fb70852be9365159faa875c8ebf"
     },
     "kotlin/org/smallthingz/ui/MaterialActionButton.kt": {
       "source": "platform/android/MaterialActionButton.kt",
       "sha256": "bd7f7329a1efe35b1516dcaf2e0b6ea9b2b0f6fbaaaf7baf9097997e3f964b76"
     },
-    "java/org/smallthingz/ui/MaterialButtonNative.java": {
-      "source": "platform/android/MaterialButtonNative.java",
-      "sha256": "2eb9d42e5e92de64d89fe3a4c06100a83f5cb3f420c5453ed12def6739c2a03a"
+    "kotlin/org/smallthingz/ui/NativeBoundedDialog.kt": {
+      "source": "platform/android/NativeBoundedDialog.kt",
+      "sha256": "0a792c4a2763d323b1221a5a3331c1a11bb334ce1f27b3deecb98e37d77d9e89"
     },
-    "kotlin/org/smallthingz/ui/MailFormEditor.kt": {
-      "source": "app/mail/android/MailFormEditor.kt",
-      "sha256": "146fccdff3a0e54ca24f05b4b97e9c13d5ef30282d09e9517667f2c43f163490"
+    "kotlin/org/smallthingz/ui/NativeChoiceField.kt": {
+      "source": "platform/android/NativeChoiceField.kt",
+      "sha256": "3100ce81912edb5e65d71c76305583ad3b86e49edc0b8ec8ea84a5aab7afed43"
+    },
+    "kotlin/org/smallthingz/ui/NativeInboxRow.kt": {
+      "source": "app/mail/android/NativeInboxRow.kt",
+      "sha256": "410cdc0c6f7abe9881d39c51c1ffe77937f11e681f69e330edf0196f75603bda"
+    },
+    "kotlin/org/smallthingz/ui/NativeRichTextView.kt": {
+      "source": "platform/android/NativeRichTextView.kt",
+      "sha256": "523fa722d53abe226fc9a5f1d49389b0d1c2fce03cbd340fd76610de75c93764"
+    },
+    "kotlin/org/smallthingz/ui/NativeSemanticPalette.kt": {
+      "source": "platform/android/NativeSemanticPalette.kt",
+      "sha256": "b2e102f67871e2115333a89007751bd91a2ba4d58d3406fea88dfddef2f332b9"
+    },
+    "kotlin/org/smallthingz/ui/NativeSettingsLabel.kt": {
+      "source": "app/mail/android/NativeSettingsLabel.kt",
+      "sha256": "cc0e0248c78132ddf9fc3eb26670f499257f3efa0b36c74180dd2e6b47b9dc81"
+    },
+    "kotlin/org/smallthingz/ui/NativeStorageCategory.kt": {
+      "sha256": "e6aef58aa7463d958c6604e4f812e66ce569f2ae79d325d19b49c0011369c303",
+      "source": "app/mail/android/NativeStorageCategory.kt"
+    },
+    "kotlin/org/smallthingz/ui/NativeStorageOverview.kt": {
+      "sha256": "55316e7ce59c6960836a7045d7bdf51f5006011c5b92150aa7da3bb3a0fcbbf2",
+      "source": "app/mail/android/NativeStorageOverview.kt"
+    },
+    "kotlin/org/smallthingz/ui/NativeSurfaceMaterial.kt": {
+      "source": "platform/android/NativeSurfaceMaterial.kt",
+      "sha256": "c9328c5bbaf06814062bc7ae82a0fbe7f656c5de73cbe4c4f996ed0b3e0e484e"
+    },
+    "kotlin/org/smallthingz/ui/NativeUi.kt": {
+      "source": "platform/android/NativeUi.kt",
+      "sha256": "48473e04f3e6ffc4cd4bac969c55ee0f0ef9de66a53ab42186b352d4fda13856"
+    },
+    "kotlin/org/smallthingz/ui/NativeWindowBackdrop.kt": {
+      "source": "platform/android/NativeWindowBackdrop.kt",
+      "sha256": "f5710b928a84f49d70e83c409d042676fc599d2c3b94c301b8c8054ce806fc77"
+    },
+    "kotlin/org/smallthingz/ui/RaisedIconAction.kt": {
+      "source": "app/mail/android/RaisedIconAction.kt",
+      "sha256": "0490cc836d7e2b9c7c57685ceff3f3d61e0aff42e4effa59ec19fba4099def14"
+    },
+    "kotlin/org/smallthingz/ui/SettingsActionRow.kt": {
+      "source": "app/mail/android/SettingsActionRow.kt",
+      "sha256": "cfd62dff1766b6e57d63e273b7e414bb08372df0431430cea63bc4e6d124a8c4"
     },
     "kotlin/org/smallthingz/ui/SettingsIntegerSlider.kt": {
       "source": "platform/android/SettingsIntegerSlider.kt",
       "sha256": "279daa329a53b7552ddf732f34a47f70f6b2738dd1aa3045063c0bca5273dc70"
     },
-    "java/org/smallthingz/ui/NativeReaderHeader.java": {
-      "source": "app/mail/android/NativeReaderHeader.java",
-      "sha256": "da0cb0d57f9c51a9cc0e85dfb0975564b8440e0192b66871fbc87af388791c8c"
+    "kotlin/org/smallthingz/ui/SettingsSwitchMark.kt": {
+      "source": "platform/android/SettingsSwitchMark.kt",
+      "sha256": "b4362d826bf64361c97c2b3ba9793b1d710bda4af480e5072deda4be62cd5030"
     },
-    "kotlin/org/smallthingz/ui/MailServerFormPresentation.kt": {
-      "source": "app/mail/android/MailServerFormPresentation.kt",
-      "sha256": "cd2f96bc43c5863ed8d19ec49d2bdc492a4b1fb70852be9365159faa875c8ebf"
+    "kotlin/org/smallthingz/ui/SettingsToggleRow.kt": {
+      "source": "platform/android/SettingsToggleRow.kt",
+      "sha256": "d97237b1ac878a31da51a4f19c0c492cd573d1121fb7156b30585b668b6b30b6"
+    },
+    "kotlin/org/smallthingz/ui/ToolbarIconAction.kt": {
+      "source": "platform/android/ToolbarIconAction.kt",
+      "sha256": "cb7ac733a8a152dbed45ae7ebc7768c4437263a94d1c04f3b4a1eb0752362d94"
     }
   },
   "components": [
@@ -206,12 +210,12 @@
   "inputs": {
     "native/android-runtime/Cargo.lock": "1bcbe66015883da15405437394d9bfa9cec4f2cd58c25ef10065ce15edaaa054",
     "native/android-runtime/build.py": "055f733560fcad9f55b08993a61e37bf20fe70f90bcf2d8dd331e0be4937353d",
-    "native/android-runtime/components.json": "e1075d0c2cbc7e32142d765a0271d5ce1e76f50bfed291ad787978eb79c4987e",
+    "native/android-runtime/components.json": "452c8744920d77de53949a5b48291a9afe8ce0e2ca2703b2035e27f742e0ea7a",
     "native/android-runtime/engine.json": "cfd8415c3ce13d448152373b1521234241055e3c5bd0951a80e04048f769ed98",
     "native/android-runtime/generate.py": "5035dd0b3b1ac15be010bbc2290cd85165bc10c56ee1c884eb9d76803bb2b5c0",
     "native/android-runtime/package.gradle": "a9d80d678c53a8cd21355cf5af257d780a9b9f32a62b7ecbdfd5a78513e57173",
     "native/android-runtime/packaged.py": "a191b8d928617d9c38fcd171650fdb1ba1974d40c5e91898ddd080a500939b93",
-    "native/android-runtime/source.json": "db98a2f48adf074759a2dd456e7d7810cfac19ae228d1db5e6eb966d98d2b10a",
+    "native/android-runtime/source.json": "7e8a133bdf2281a71dc87bd5117b7d7426f8695232f21a06008527bfe8a315fd",
     "native/android-runtime/ui_source.py": "4de200cc556746081ebe3cbea5884ec57c8d545fd58a30f922684663cffc8ca7",
     "native/mail-backend/Cargo.toml": "a6675b8afcdcce19559b129b7eef817414be73efe1c318b86590926eb8342665",
     "native/mail-backend/android/flowed_jni.c": "ab1bcf0f9077b34446f18fefb977b7fa6c19ac9123011aae48cd69f39dac11fb",
@@ -228,7 +232,7 @@
     "native/mail-backend/android/smtp_jni.c": "fb6a1c0c48d8dff376a81fc121c0e224511b83ad43dfae6936caf205b3aa1dcb",
     "native/mail-backend/android/storage_jni.c": "9e0c7d28396321d9be44d1ad6832e3d829f42dda0fef4d9a4944293bfa698ca8",
     "native/mail-backend/android/thread_headers_jni.c": "5a1ddb24a6a5c4ed263a4a76ef8e108c3875c9b3f3088db3d457f7962ebeba1b",
-    "native/mail-backend/src/catalog_build.rs": "963847098970f310b039af4ca3a4523c80a5454f9b28ba75e16a54cd60e36d9e",
+    "native/mail-backend/src/catalog_build.rs": "677927ceb746a811b61d5857f67ad44bbdbe663e98fd2e2f26c9dd1530821771",
     "native/mail-backend/src/email_sections.rs": "dba21f30960aeb79821001ec5fc334d39d4a832bff8a94d41b32f5d6c76348e4",
     "native/mail-backend/src/ffi.rs": "031e2900a681b446d67f98d1e5357070b9c795f2262e1841d1b9f0774bce2e32",
     "native/mail-backend/src/flowed.rs": "ead89ca5d4ecf93078c35f81b861db8a2ef95f6d409b034453da859ae600a9c5",
@@ -254,6 +258,7 @@
     "-keep,allowoptimization class org.smallthingz.ui.NativeUi { native <methods>; }",
     "-keep,allowoptimization class org.smallthingz.ui.NativeAccountMenu { native <methods>; }",
     "-keep,allowoptimization class org.smallthingz.ui.NativeStorageOverview { native <methods>; }",
+    "-keep,allowoptimization class org.smallthingz.ui.NativeStorageCategory { native <methods>; }",
     "-keep,allowoptimization class org.smallthingz.ui.NativeComposer { native <methods>; }",
     "-keep,allowoptimization class org.smallthingz.ui.NativeMailNotification { native <methods>; }",
     "-keep,allowoptimization class org.smallthingz.ui.NativeInboxRow { native <methods>; }",
@@ -316,5 +321,5 @@
       "sha256": "7cbd4e7d39d0ed2167b5e110b5a28fe0c564d2742513111aa548ebd8587c3335"
     }
   },
-  "linuxX86_64": "5b88d1a3ed1f0b22d26aa0073c943b20d87aa93b7fb496974adfb7127867dbc6"
+  "linuxX86_64": "bc79bdfa030c911455ca6664bc401f07572b7e9522709d149de9e904ced62008"
 }
