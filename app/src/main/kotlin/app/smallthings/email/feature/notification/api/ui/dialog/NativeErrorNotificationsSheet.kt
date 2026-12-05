@@ -1,140 +1,148 @@
 package app.smallthings.email.feature.notification.api.ui.dialog
 
+import android.app.Activity
 import android.content.Context
-import android.content.res.Configuration
+import android.view.Gravity
 import android.view.View
-import android.widget.FrameLayout
+import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.LinearLayout
+import androidx.appcompat.R as AppCompatR
+import androidx.lifecycle.findViewTreeLifecycleOwner
+import app.smallthings.email.android.R
+import app.smallthings.email.core.ui.dialog.PortableDialogWindow
+import app.smallthings.email.core.ui.dialog.SheetContentSlots
 import app.smallthings.email.core.ui.nativeui.MailParagraph
 import app.smallthings.email.core.ui.nativeui.MailParagraphRole
-import app.smallthings.email.core.ui.nativeui.mailParagraphColors
-import app.smallthings.email.core.ui.theme.api.reverbActionSheet
-import app.smallthings.email.core.ui.theme.api.ReverbUiEnvironment
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.ReverbSheetWindowOwner
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.feature.notification.api.NotificationSeverity
-import app.smallthings.email.android.R
 import app.smallthings.email.feature.notification.api.ui.action.NotificationAction
 import app.smallthings.email.feature.notification.api.ui.host.visual.BannerInlineVisual
 import app.smallthings.email.feature.notification.resources.api.notificationString
-import kotlinx.collections.immutable.ImmutableSet
-import smallthingz.ui.components.NativeGroupLayout
-import org.smallthingz.ui.MaterialActionButton
-import smallthingz.ui.geometry.Size
-import smallthingz.ui.input.NativeAndroidInteropHost
-import smallthingz.ui.input.NativeAndroidInteropRequests
-import smallthingz.ui.input.phase.NativeAndroidInteropNode
-import smallthingz.ui.text.NativeTypographyRole
-import smallthingz.ui.text.view.ParagraphView
 import kotlin.math.roundToInt
+import kotlinx.collections.immutable.ImmutableSet
+import org.smallthingz.ui.MaterialActionButton
+import org.smallthingz.ui.NativeSemanticPalette
+import org.smallthingz.ui.ToolbarIconAction
+import org.smallthingz.ui.settingsGroupBackground
 
-/** One expanded notification route; the library owns its real modal window and input runtime. */
+/** The sheet owns its retained cards. Mail admits actions through the visible, resumed window. */
 class NativeErrorNotificationsSheet(
-    anchor: View,
+    private val activity: Activity,
     private val onDismiss: () -> Unit,
     private val onNotificationActionClick: (NotificationAction) -> Unit,
 ) : AutoCloseable {
-    private val initial = anchor.context.reverbUiEnvironment()
+    private val context: Context = activity
     private var closed = false
-    private val sheet = reverbActionSheet(
-        anchor,
-        initial.appearance.actionSheetStyle(initial.textDensity, initial.fontResolver, initial.colors),
-        anchor.context.getString(R.string.email_notification_errors_title),
-        onDismiss = ::requestOwnerDismissal,
-    )
-    /** Android window handle; native implementation types stay inside this module. */
-    val dialog: android.app.Dialog get() = sheet
-
-    private val body = InteropBody(sheet.context) { bindAppearance() }
-    private val content = LinearLayout(sheet.context).apply { orientation = LinearLayout.VERTICAL }
-    private val actions = FrameLayout(sheet.context)
-    private val input = NativeAndroidInteropNode(body, body.nativeInteropRequests)
+    private val content = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private val cards = linkedMapOf<BannerInlineVisual, ErrorCard>()
+    private val title = MailParagraph(context, MailParagraphRole.TITLE_LARGE, context.nativeSemanticPalette().onSurface)
+        .apply { isAccessibilityHeading = true }
+    private val closeAction = ToolbarIconAction(context, context.getDrawable(R.drawable.email_notification_close),
+        context.getString(R.string.outbox_delivery_close), AppCompatR.attr.isLightTheme).apply {
+        bindAction(true, ::requestDismissal)
+    }
+    private val body = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(title, LinearLayout.LayoutParams(0, -2, 1f))
+            val target = (48 * resources.displayMetrics.density).roundToInt()
+            addView(closeAction, LinearLayout.LayoutParams(target, target))
+        }, LinearLayout.LayoutParams(-1, -2))
+        addView(content, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = (12 * resources.displayMetrics.density).roundToInt()
+        })
+    }
+    private val sheet: PortableDialogWindow = PortableDialogWindow(
+        context, activity.window, "", "", "", null, AppCompatR.attr.isLightTheme,
+        takeover = ((activity.window.decorView.findViewTreeLifecycleOwner() as? ReverbSheetWindowOwner)
+            ?: activity as? ReverbSheetWindowOwner)?.sheetWindowListener,
+        contentSlots = SheetContentSlots(body, onEnvironmentChanged = ::bindCards),
+    ) { if (!closed) onDismiss() }
+
+    val dialog get() = sheet.dialog
 
     init {
-        body.addView(content, FrameLayout.LayoutParams(-1, -2))
-        sheet.setContent(
-            body, actions,
-            listOf(sheet.contentContext.hit(body, listOf(input), minimumTouchTarget = Size.Zero)),
-            scrollable = true,
-        )
-        bindAppearance()
+        dialog.setTitle(title.text)
+        if (activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0) {
+            dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
     }
 
-    fun show() = sheet.show()
+    private fun requestDismissal() {
+        if (!closed && sheet.acceptsContentAction()) sheet.requestDismissal()
+    }
+
+    fun show() = dialog.show()
+    fun setOwnerResumed(resumed: Boolean) = sheet.setOwnerResumed(resumed)
 
     fun submit(visuals: ImmutableSet<BannerInlineVisual>) {
         if (closed) return
-        val removed = cards.keys.filter { it !in visuals }
-        removed.forEach { visual ->
+        cards.keys.filter { it !in visuals }.forEach { visual ->
             cards.remove(visual)?.let { content.removeView(it.group); it.close() }
         }
-        val ui = sheet.context.reverbUiEnvironment()
+        val dark = context.nativeThemeIsDark()
+        val colors = context.nativeSemanticPalette(dark)
         visuals.forEachIndexed { index, visual ->
-            val card = cards.getOrPut(visual) { ErrorCard(sheet.context, visual, ui) { action ->
-                if (!closed && sheet.acceptsContentActions) onNotificationActionClick(action)
-            } }
-            if (card.group.parent == null) {
-                content.addView(card.group, index, LinearLayout.LayoutParams(-1, -2))
-            } else if (content.indexOfChild(card.group) != index) {
+            val card = cards.getOrPut(visual) {
+                ErrorCard(context, visual, colors) { action ->
+                    if (!closed && sheet.acceptsContentAction()) onNotificationActionClick(action)
+                }
+            }
+            if (content.indexOfChild(card.group) != index) {
                 content.removeView(card.group)
-                content.addView(card.group, index)
+                content.addView(card.group, index, LinearLayout.LayoutParams(-1, -2))
             }
-            (card.group.layoutParams as LinearLayout.LayoutParams).apply {
-                topMargin = if (index == 0) 0 else
-                    (ui.appearance.modals.sheet.bodyGapDp * ui.textDensity.density).roundToInt()
-            }
-            card.bind(ui)
+            (card.group.layoutParams as LinearLayout.LayoutParams).topMargin =
+                if (index == 0) 0 else (12 * context.resources.displayMetrics.density).roundToInt()
+            card.bind(colors, dark)
         }
         content.requestLayout()
     }
 
-    /** Palette rebinding keeps the sheet, card identities and native scroll owner intact. */
     fun bindAppearance() {
         if (closed) return
-        val ui = sheet.context.reverbUiEnvironment()
-        sheet.updateStyle(ui.appearance.actionSheetStyle(ui.textDensity, ui.fontResolver, ui.colors))
-        sheet.bind(sheet.context.getString(R.string.email_notification_errors_title), ::requestOwnerDismissal)
-        cards.values.forEach { it.bind(ui) }
+        sheet.rebindEnvironment()
+        dialog.setTitle(title.text)
     }
 
-    // A canceled Back animation may finish during modal runtime teardown.
-    private fun requestOwnerDismissal() {
-        if (!closed && sheet.isShowing) onDismiss()
+    private fun bindCards() {
+        if (closed) return
+        val dark = context.nativeThemeIsDark()
+        val colors = context.nativeSemanticPalette(dark)
+        title.setPlainText(context.getString(R.string.email_notification_errors_title))
+        title.animateTextColor(colors.onSurface)
+        closeAction.contentDescription = context.getString(R.string.outbox_delivery_close)
+        closeAction.bindInk(colors.onSurface)
+        cards.values.forEach { it.bind(colors, dark) }
     }
 
     override fun close() {
         if (closed) return
         closed = true
-        sheet.dismiss()
-        input.close()
+        closeAction.cancelInput()
+        closeAction.bindAction(false) {}
         cards.values.forEach(ErrorCard::close)
         cards.clear()
         content.removeAllViews()
-    }
-
-    private class InteropBody(context: Context, private val configurationChanged: () -> Unit) :
-        FrameLayout(context), NativeAndroidInteropHost {
-        override val nativeInteropRequests = NativeAndroidInteropRequests()
-        override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
-            nativeInteropRequests.request(disallowIntercept)
-            super.requestDisallowInterceptTouchEvent(disallowIntercept)
-        }
-        override fun onConfigurationChanged(newConfig: Configuration) {
-            super.onConfigurationChanged(newConfig)
-            configurationChanged()
-        }
+        if (dialog.isShowing) dialog.dismiss()
+        sheet.close()
     }
 
     private class ErrorCard(
-        context: Context,
+        private val context: Context,
         private val visual: BannerInlineVisual,
-        initial: ReverbUiEnvironment,
+        initial: NativeSemanticPalette,
         onAction: (NotificationAction) -> Unit,
     ) : AutoCloseable {
-        val group = initial.appearance.detailCards.createGroup(context)
-        private val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        private val heading = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        val group = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            clipToOutline = true
+        }
         private val icon = ImageView(context).apply {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             setImageResource(when (visual.severity) {
@@ -143,16 +151,10 @@ class NativeErrorNotificationsSheet(
                 else -> R.drawable.email_notification_info
             })
         }
-        private val title = ParagraphView(context,
-            initial.appearance.typography[NativeTypographyRole.TITLE_SMALL],
-            initial.textDensity, initial.fontResolver, initial.colors.onSurface).apply {
-            setText(visual.title.toString())
-        }
-        private val detail = MailParagraph(
-            context, MailParagraphRole.BODY_MEDIUM, context.mailParagraphColors().onSurfaceVariant,
-        ).apply {
-            setText(visual.supportingText.toString())
-        }
+        private val title = MailParagraph(context, MailParagraphRole.TITLE_SMALL, initial.onSurface)
+            .apply { setPlainText(visual.title.toString()) }
+        private val detail = MailParagraph(context, MailParagraphRole.BODY_MEDIUM, initial.onSurfaceVariant)
+            .apply { setPlainText(visual.supportingText.toString()) }
         private val buttons = visual.actions.map { action ->
             MaterialActionButton(context, MaterialActionButton.Role.NEUTRAL_TEXT) { onAction(action) }.apply {
                 if (action is NotificationAction.ViewSupportArticle) {
@@ -162,41 +164,32 @@ class NativeErrorNotificationsSheet(
         }
 
         init {
-            val recipe = initial.appearance.detailCards
-            fun dp(value: Int) = (value * initial.textDensity.density).roundToInt()
-            column.setPadding(dp(recipe.paddingDp), dp(recipe.paddingDp), dp(recipe.paddingDp), dp(recipe.paddingDp))
-            heading.addView(icon, LinearLayout.LayoutParams(dp(recipe.markerGlyphSizeDp), dp(recipe.markerGlyphSizeDp)))
-            heading.addView(title, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(recipe.compactGapDp) })
-            column.addView(heading, LinearLayout.LayoutParams(-1, -2))
-            column.addView(detail, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(recipe.bodyGapDp) })
-            buttons.forEach { (button, _) ->
-                column.addView(button, LinearLayout.LayoutParams(-1, -2))
+            fun dp(value: Int) = (value * context.resources.displayMetrics.density).roundToInt()
+            group.setPadding(dp(16), dp(16), dp(16), dp(16))
+            val heading = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(icon, LinearLayout.LayoutParams(dp(22), dp(22)))
+                addView(title, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
             }
-            group.addRow(column, NativeGroupLayout.LayoutParams(-1, -2))
-            bind(initial)
+            group.addView(heading, LinearLayout.LayoutParams(-1, -2))
+            group.addView(detail, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
+            buttons.forEach { (button, _) -> group.addView(button, LinearLayout.LayoutParams(-1, -2)) }
         }
 
-        fun bind(ui: ReverbUiEnvironment) {
-            group.setPalette(ui.colors.pageControls.surface, ui.colors.pageControls.outline)
-            val severityInk = when (visual.severity) {
-                NotificationSeverity.Fatal, NotificationSeverity.Critical -> ui.colors.error
-                NotificationSeverity.Warning -> ui.colors.tertiary
-                else -> ui.colors.primary
-            }
-            icon.setColorFilter(severityInk)
-            title.animateTextColor(ui.colors.onSurface)
-            detail.animateTextColor(detail.context.mailParagraphColors().onSurfaceVariant)
-            title.setTypography(ui.appearance.typography[NativeTypographyRole.TITLE_SMALL], ui.textDensity, ui.fontResolver)
+        fun bind(colors: NativeSemanticPalette, dark: Boolean) {
+            group.background = settingsGroupBackground(context, AppCompatR.attr.isLightTheme)
+            icon.setColorFilter(when (visual.severity) {
+                NotificationSeverity.Fatal, NotificationSeverity.Critical -> colors.error
+                NotificationSeverity.Warning -> colors.tertiary
+                else -> colors.primary
+            })
+            title.animateTextColor(colors.onSurface)
+            detail.animateTextColor(colors.onSurfaceVariant)
             buttons.forEach { (button, action) ->
-                val label = action.labelResource?.let { button.context.notificationString(it) } ?: action.label
-                button.bind(label, true, ui.darkTheme)
+                button.bind(action.labelResource?.let { context.notificationString(it) } ?: action.label, true, dark)
             }
         }
 
-        override fun close() {
-            buttons.forEach { it.first.close() }
-            (title as? AutoCloseable)?.close()
-        }
+        override fun close() = buttons.forEach { it.first.close() }
     }
 }
-

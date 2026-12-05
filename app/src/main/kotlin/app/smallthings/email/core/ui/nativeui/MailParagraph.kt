@@ -21,6 +21,7 @@ import kotlin.math.ceil
 
 /** Mail's authored paragraph styles, using the shared native-ui SP curves on every API level. */
 internal enum class MailParagraphRole(val appearance: Int, val weight: Int = 400, val trackingSp: Float = 0f) {
+    TITLE_LARGE(R.style.TextAppearance_Email_TitleLarge),
     TITLE_SMALL(R.style.TextAppearance_Email_TitleSmall, 500, 0.1f),
     LABEL_LARGE(R.style.TextAppearance_Email_LabelLarge, 600, 0.1f),
     BODY_SMALL(R.style.TextAppearance_Email_BodySmall),

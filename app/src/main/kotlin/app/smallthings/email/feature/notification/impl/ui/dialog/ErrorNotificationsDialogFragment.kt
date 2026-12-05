@@ -27,7 +27,7 @@ internal class ErrorNotificationsDialogFragment : DialogFragment() {
 
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
         return NativeErrorNotificationsSheet(
-            anchor = requireActivity().window.decorView,
+            activity = requireActivity(),
             onDismiss = { dismiss() },
             onNotificationActionClick = { action -> dismiss(); listener?.onNotificationActionClick(action) },
         ).also { sheet = it }.dialog
@@ -46,6 +46,16 @@ internal class ErrorNotificationsDialogFragment : DialogFragment() {
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        sheet?.setOwnerResumed(true)
+    }
+
+    override fun onPause() {
+        sheet?.setOwnerResumed(false)
+        super.onPause()
     }
 
     override fun onDismiss(dialog: DialogInterface) {

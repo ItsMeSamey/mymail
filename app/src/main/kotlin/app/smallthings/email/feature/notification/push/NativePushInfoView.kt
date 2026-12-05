@@ -9,9 +9,11 @@ import android.widget.ScrollView
 import app.smallthings.email.core.ui.nativeui.MailParagraph
 import app.smallthings.email.core.ui.nativeui.MailParagraphRole
 import app.smallthings.email.core.ui.nativeui.mailParagraphColors
-import app.smallthings.email.core.ui.theme.api.reverbUiEnvironment
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
+import app.smallthings.email.core.ui.theme.api.nativePageBackground
+import androidx.appcompat.R as AppCompatR
 import app.smallthings.email.android.R
-import smallthingz.ui.components.NativeGroupLayout
+import org.smallthingz.ui.settingsGroupBackground
 import org.smallthingz.ui.MaterialActionButton
 
 /** Retained native presentation; the fragment owns the notification and push actions. */
@@ -21,11 +23,9 @@ class NativePushInfoView @JvmOverloads constructor(
 ) : ScrollView(context, attrs), AutoCloseable {
     var onConfigureNotification: (() -> Unit)? = null
     var onDisablePush: (() -> Unit)? = null
-    private var ui = context.reverbUiEnvironment()
+    private var dark = context.nativeThemeIsDark()
     private var textInk = context.mailParagraphColors().onSurface
-    private val appearance = ui.appearance
-    private val backdrop = appearance.backdrops.attachPage(this, ui.colors)
-    private val groups = mutableListOf<NativeGroupLayout>()
+    private val backdrop = context.nativePageBackground(dark)
     private val sections = mutableListOf<LinearLayout>()
     private val targets = mutableListOf<MaterialActionButton>()
     private var appName = ""
@@ -42,6 +42,7 @@ class NativePushInfoView @JvmOverloads constructor(
     private val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
 
     init {
+        background = backdrop
         isFillViewport = true
         addView(column, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addSection(notificationText, configure)
@@ -59,19 +60,20 @@ class NativePushInfoView @JvmOverloads constructor(
             context.getString(R.string.push_info_configure_notification_text),
         ))
         disableText.setPlainText(context.getString(R.string.push_info_disable_push_text))
-        configure.bind(context.getString(R.string.push_info_configure_notification_action), true, ui.darkTheme)
-        disable.bind(context.getString(R.string.push_info_disable_push_action), disableEnabled, ui.darkTheme)
+        configure.bind(context.getString(R.string.push_info_configure_notification_action), true, dark)
+        disable.bind(context.getString(R.string.push_info_disable_push_action), disableEnabled, dark)
     }
 
     fun rebindAppearance() {
         if (retired) return
-        ui = context.reverbUiEnvironment()
-        textInk = context.mailParagraphColors().onSurface
-        ui.appearance.backdrops.bindPage(backdrop, ui.colors)
+        dark = context.nativeThemeIsDark()
+        val colors = context.mailParagraphColors()
+        textInk = colors.onSurface
+        backdrop.bind(colors.background, dark)
         column.setPadding(dp(16), dp(16), dp(16), dp(16))
-        sections.forEach { it.setPadding(dp(16), dp(16), dp(16), dp(8)) }
-        groups.forEach { group ->
-            appearance.groupSurfaces.settingsGroup.bind(group, ui.colors)
+        sections.forEach { group ->
+            group.background = settingsGroupBackground(context, AppCompatR.attr.isLightTheme)
+            group.setPadding(dp(16), dp(16), dp(16), dp(8))
             (group.layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(16)
             group.requestLayout()
         }
@@ -117,10 +119,8 @@ class NativePushInfoView @JvmOverloads constructor(
             ).apply { gravity = Gravity.END })
         }
         sections += body
-        val group = appearance.groupSurfaces.settingsGroup.create(context)
-        group.addRow(body, NativeGroupLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        groups += group
-        column.addView(group, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        body.clipToOutline = true
+        column.addView(body, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
