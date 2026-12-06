@@ -12,6 +12,14 @@ pub(super) struct Parsed {
     pub html: Option<String>,
 }
 
+/// Referenced bytes from the same complete Maildir message as the projection.
+/// Transfer and raster decoding are deferred until after the reader paints.
+pub(super) struct InlineCidPart {
+    pub cid: String,
+    pub encoding: String,
+    pub wire: Vec<u8>,
+}
+
 enum Body {
     Plain(String),
     Html(String),
@@ -295,6 +303,16 @@ pub(super) fn project(raw: &[u8]) -> Option<(bool, String)> {
 }
 
 pub(super) fn parse(raw: &[u8]) -> Parsed {
+    parse_with(raw, selection::select)
+}
+
+pub(super) fn parse_maildir(raw: &[u8]) -> (Parsed, Vec<InlineCidPart>) {
+    let mut images = Vec::new();
+    let parsed = parse_with(raw, |fields, bytes| selection::select_maildir(fields, bytes, &mut images));
+    (parsed, images)
+}
+
+fn parse_with(raw: &[u8], select: impl FnOnce(&Fields, &[u8]) -> Option<Body>) -> Parsed {
     let mut parsed = Parsed {
         subject: String::new(),
         sender: None,
@@ -315,7 +333,7 @@ pub(super) fn parse(raw: &[u8]) -> Parsed {
         if let Some(raw) = &parsed.sender {
             parsed.authors = message_sender::authors(raw).unwrap_or_default();
         }
-        match selection::select(&fields, data) {
+        match select(&fields, data) {
             Some(Body::Plain(s)) => parsed.text = Some(s),
             Some(Body::Html(s)) => parsed.html = Some(s),
             None => (),
@@ -330,3 +348,6 @@ mod tests;
 #[cfg(test)]
 #[path = "multipart_message_tests.rs"]
 mod multipart_tests;
+#[cfg(test)]
+#[path = "message_inline_tests.rs"]
+mod inline_tests;

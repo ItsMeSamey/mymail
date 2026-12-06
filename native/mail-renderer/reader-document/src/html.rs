@@ -1,6 +1,8 @@
 //! Inert, streaming reading view. html5ever owns tokenization, entities and raw
 //! text. Authored web links are inert metadata for deliberate user activation;
 //! no URL is opened and no author markup is submitted to a platform widget.
+mod cid;
+
 use super::{InlineStyle, ReaderDocument, ReaderLink, TextSpan};
 use html5ever::buffer_queue::BufferQueue;
 use html5ever::tendril::StrTendril;
@@ -17,17 +19,27 @@ const MAX_HREF: usize = 4096;
 const MAX_HREF_BYTES: usize = 64 * 1024;
 const LIMIT: &str = "Message exceeds readable view limits";
 
+const IMAGE_FALLBACK: &str = "Embedded image";
+
+pub(super) fn image_label(label: &'static str) -> &'static str {
+    if label.len() > 512 || label.trim().is_empty() { IMAGE_FALLBACK } else { label.trim() }
+}
+
 pub(super) fn project(input: &str) -> Result<ReaderDocument, &'static str> {
-    parse(input, None)
+    parse(input, None, IMAGE_FALLBACK)
 }
 
 // Keep processing through EOF for depth/hidden state. In the common bounded
 // case only visible text/list markers matter; links have no rejecting budget.
 pub(super) fn check(input: &str) -> Result<(), &'static str> {
-    parse(input, bounded_output(input).then_some(false)).map(drop)
+    check_with_label(input, IMAGE_FALLBACK)
 }
 
-fn bounded_output(input: &str) -> bool {
+pub(super) fn check_with_label(input: &str, label: &'static str) -> Result<(), &'static str> {
+    parse(input, bounded_output(input, label.len()).then_some(false), label).map(drop)
+}
+
+fn bounded_output(input: &str, label_len: usize) -> bool {
     let n = input.len();
     if n > MAX_BYTES / 4 { return false; }
     // Decoded text (including img alt) uses at most 4 bytes per input byte:
@@ -36,17 +48,19 @@ fn bounded_output(input: &str) -> bool {
     // with period and space (<=13). Each tag consumes a distinct literal '<'.
     // Each tag can start one styled run of its own and one in the text after
     // it: between tags the style is fixed and inter-word spaces coalesce.
-    if n <= (MAX_SPANS - 1) / 2 && n <= MAX_BYTES / 21 { return true; }
+    // An image can instead contribute one reserved byte and its localized fallback.
+    let extra = 4 + 13.max(1 + label_len);
+    if n <= (MAX_SPANS - 1) / 2 && n <= MAX_BYTES / (4 + extra) { return true; }
     let tags = input.as_bytes().iter().filter(|&&b| b == b'<').count();
-    2 * tags + 1 <= MAX_SPANS && 4 * n + 17 * tags <= MAX_BYTES
+    2 * tags + 1 <= MAX_SPANS && 4 * n + extra * tags <= MAX_BYTES
 }
 
-fn parse(input: &str, witness: Option<bool>) -> Result<ReaderDocument, &'static str> {
+pub(super) fn parse(input: &str, witness: Option<bool>, image_label: &'static str) -> Result<ReaderDocument, &'static str> {
     if input.len() > MAX_BYTES {
         return Err(LIMIT);
     }
     let parser = Tokenizer::new(
-        Sink(RefCell::new(Projection { witness, ..Projection::default() })),
+        Sink(RefCell::new(Projection { witness, image_label, ..Projection::default() })),
         Default::default(),
     );
     let queue = BufferQueue::default();
@@ -117,6 +131,7 @@ struct Projection {
     href_bytes: usize,
     over_limit: bool,
     witness: Option<bool>,
+    image_label: &'static str,
 }
 
 fn html_space(b: u8) -> bool {
@@ -513,11 +528,7 @@ impl Projection {
                 "br" if self.pending >= Gap::Line => self.gap(Gap::Paragraph),
                 "br" | "hr" => self.gap(Gap::Line),
                 "td" | "th" => end = Gap::Cell,
-                "img" => {
-                    if let Some(alt) = attr(&tag, "alt") {
-                        self.text(alt, fmt);
-                    }
-                }
+                "img" => self.image(&tag, fmt),
                 "li" => {
                     let mut ordinal = None;
                     if let Some(list) = self

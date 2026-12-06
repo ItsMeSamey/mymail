@@ -41,6 +41,9 @@ pub struct App {
     page: store::PageRequest,
     reader_generation: u64,
     retained_prior_body: bool,
+    // Same-message reloads can retain old text while a newer request is pending.
+    #[cfg(target_os = "linux")]
+    inline_body_applied: bool,
     older: Option<store::MessageCursor>,
     newer: Option<store::MessageCursor>,
     folder_limit: bool,
@@ -74,6 +77,8 @@ impl App {
     fn open_selected(path: &Path, folder: Option<i64>, page: store::PageRequest) -> Self {
         let mut app = Self {
             profile: path.to_owned(),
+            #[cfg(target_os = "linux")]
+            inline_body_applied: false,
             source_file: None, reply: None,
             store: None, folders: vec![], messages: vec![], folder_id: None, message_id: None,
             reader: ReaderDocument::default(), reader_generation: 0, retained_prior_body: false, page: store::PageRequest::Newest, older: None, newer: None, folder_limit: false, status: String::new(),
@@ -164,6 +169,8 @@ impl App {
         if !self.messages.iter().any(|row| row.0 == id) { return None; }
         self.reader_generation = self.reader_generation.wrapping_add(1);
         self.reply = None;
+        #[cfg(target_os = "linux")]
+        { self.inline_body_applied = false; }
         if self.message_id != Some(id) { self.reader = ReaderDocument::default(); self.retained_prior_body = false; }
         self.status.clear();
         self.message_id = Some(id);
@@ -177,6 +184,15 @@ impl App {
         })
     }
 
+    // Check once per CID batch, not per image. SQLite data_version is connection-local:
+    // compare the UI Store only with its own published feed, never the worker's revision.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn accepts_inline_cids(&self, key: reader_load::ReadRequest) -> bool {
+        self.inline_body_applied && self.reader_header_key() == Some(key)
+            && self.source_file.as_ref().is_some_and(|f| draft::still_at(f, &self.profile).unwrap_or(false))
+            && self.store.as_ref().is_some_and(|s| s.check_page_version().is_ok())
+    }
+
     /// Read participants only when the user opens details for this selected publication.
     pub(crate) fn reader_details(&self, key: reader_load::ReadRequest) -> Result<reader_envelope::Envelope, String> {
         if self.reader_header_key() != Some(key) { return Err("The selected message changed.".into()); }
@@ -188,6 +204,8 @@ impl App {
         if self.reader_generation != req.generation || self.folder_id != Some(req.folder) || self.message_id != Some(req.id) { return false; }
         self.retained_prior_body = false;
         self.reply = result.reply;
+        #[cfg(target_os = "linux")]
+        { self.inline_body_applied = result.scene.as_ref().is_ok_and(|body| !body.inline_cids.is_empty()); }
         match result.scene {
             Ok(body) => { self.reader = body; self.status.clear(); }
             Err(error) => { self.reader = ReaderDocument::default(); self.status = error; }
@@ -276,6 +294,10 @@ fn launch() -> Result<(), String> {
     }
     let profile = match profile { Some(path) => path, None => default_profile()? };
     let profile = std::path::absolute(profile).map_err(|_| "Unable to resolve the account database path.")?;
+    // Populate the static label before a reader or sync worker can need it.
+    if matches!(action, Action::Window | Action::Background | Action::Sync) {
+        catalog::reader_image_label();
+    }
     match action {
         Action::Window => host::run(App::open(&profile)),
         Action::Background => {

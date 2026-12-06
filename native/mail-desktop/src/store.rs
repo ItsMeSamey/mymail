@@ -6,7 +6,7 @@ use std::ptr;
 
 #[path = "reader_data.rs"]
 mod reader_data;
-pub(crate) use reader_data::{ReaderKind, ReaderPart};
+pub(crate) use reader_data::{CidPlan, ReaderKind, ReaderPart};
 #[path = "store_authors.rs"]
 mod store_authors;
 #[path = "store_headers.rs"]
@@ -50,7 +50,7 @@ unsafe extern "C" {
     fn sqlite3_column_bytes(stmt: Handle, col: c_int) -> c_int;
 }
 
-pub struct Store(Handle, PathBuf, u8, Cell<i64>);
+pub struct Store(Handle, PathBuf, u8, Cell<i64>, std::rc::Rc<()>);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MessageRow(pub i64, pub String, pub RowMeta);
@@ -129,7 +129,7 @@ impl Store {
         let path = CString::new(bytes).map_err(|_| "Invalid database path.")?;
         let mut db = ptr::null_mut();
         let result = unsafe { sqlite3_open_v2(path.as_ptr(), &mut db, 1, ptr::null()) };
-        let mut store = Self(db, PathBuf::from(attachments), 0, Cell::new(-1));
+        let mut store = Self(db, PathBuf::from(attachments), 0, Cell::new(-1), std::rc::Rc::new(()));
         if result != 0 {
             return Err("Unable to open the mail database.".into());
         }
@@ -161,7 +161,7 @@ impl Store {
         Ok(unsafe { sqlite3_column_int64(q.raw, 0) })
     }
 
-    fn check_page_version(&self) -> Result<()> {
+    pub(crate) fn check_page_version(&self) -> Result<()> {
         if self.3.get() != self.data_version()? { return Err("The mailbox changed. Refresh the message list.".into()); }
         Ok(())
     }

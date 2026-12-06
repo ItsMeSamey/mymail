@@ -67,6 +67,11 @@ extern "system" {
     fn TranslateAcceleratorW(window: Hwnd, table: isize, msg: *const Msg) -> i32;
 }
 
+pub(super) fn reader_image_label() -> &'static str {
+    let ids = locale::preferred_ids();
+    smallthingz_native_ui::mail::image_label(&ids.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
 pub fn background(profile: &Path) -> Result<(), String> {
     service::background(profile)
 }

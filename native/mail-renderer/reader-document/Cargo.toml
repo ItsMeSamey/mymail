@@ -7,3 +7,4 @@ publish = false
 
 [dependencies]
 html5ever = "=0.40.1"
+smallthingz-mail-text = { git = "https://github.com/SmallThingz/native-ui-components.git", rev = "7f128cff0527daadab57514147e91fda4ec718cf" }

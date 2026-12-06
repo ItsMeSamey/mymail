@@ -4,35 +4,8 @@ mod html;
 #[cfg(test)]
 mod visibility_tests;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[repr(transparent)]
-pub struct InlineStyle(u8);
+pub use smallthingz_mail_text::{InlineStyle, TextSpan};
 
-impl InlineStyle {
-    pub const BOLD: Self = Self(1);
-    pub const ITALIC: Self = Self(2);
-    pub const MONOSPACE: Self = Self(4);
-    pub const UNDERLINE: Self = Self(8);
-    pub const QUOTE: Self = Self(16);
-    pub const STRIKE: Self = Self(32);
-    pub const fn contains(self, other: Self) -> bool { self.0 & other.0 == other.0 }
-    pub const fn is_empty(self) -> bool { self.0 == 0 }
-}
-impl std::ops::BitOr for InlineStyle {
-    type Output = Self;
-    fn bitor(self, other: Self) -> Self { Self(self.0 | other.0) }
-}
-impl std::ops::BitOrAssign for InlineStyle {
-    fn bitor_assign(&mut self, other: Self) { self.0 |= other.0; }
-}
-
-/// Non-overlapping, sorted UTF-8 byte ranges. Unstyled text needs no span.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TextSpan {
-    pub start: usize,
-    pub end: usize,
-    pub style: InlineStyle,
-}
 /// An explicitly authored web link in visible text. Bounds are UTF-8 byte offsets.
 #[derive(Debug, PartialEq, Eq)]
 pub struct ReaderLink {
@@ -45,17 +18,35 @@ impl ReaderLink {
     pub fn web_target(&self) -> Option<&str> { html::web_target(&self.target) }
 }
 
+/// An offline image occurrence in logical order. The UTF-8 byte at `at` is
+/// an ASCII space for the native image; `text[at + 1..label_end]` is its
+/// accessible label (up to 512 bytes). Full fallback text remains copyable.
+#[derive(Debug, PartialEq, Eq)]
+pub struct InlineCid {
+    pub at: usize,
+    pub label_end: usize,
+    pub cid: String,
+}
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct ReaderDocument {
     pub text: String,
     pub spans: Vec<TextSpan>,
     pub links: Vec<ReaderLink>,
+    pub inline_cids: Vec<InlineCid>,
 }
 impl ReaderDocument {
     pub fn from_html(input: &str) -> Result<Self, &'static str> { html::project(input) }
     /// Check renderability without materializing common bounded bodies. Inputs
     /// near an output limit use the exact projection and return the same errors.
     pub fn check_html(input: &str) -> Result<(), &'static str> { html::check(input) }
+    /// Use the native catalog caption when a nondecorative local image is unnamed.
+    pub fn from_html_with_image_label(input: &str, image_label: &'static str) -> Result<Self, &'static str> {
+        html::parse(input, None, html::image_label(image_label))
+    }
+    pub fn check_html_with_image_label(input: &str, image_label: &'static str) -> Result<(), &'static str> {
+        html::check_with_label(input, html::image_label(image_label))
+    }
     pub fn from_plain(input: &str) -> Self { Self::from_plain_owned(input.to_owned()) }
 
     /// Find the link at a native control's converted UTF-8 byte offset.

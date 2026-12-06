@@ -4,6 +4,8 @@ use crate::sync::{maildir, Outcome};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+#[path = "cid_store_tests.rs"]
+mod cid_store_tests;
 #[path = "reply_repair_tests.rs"]
 mod reply_repair_tests;
 #[path = "repair_tests.rs"]

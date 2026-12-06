@@ -19,7 +19,7 @@ fn multipart(f: &Fixture, subpath: &str) {
 // Removing a projection models the old parser declining a MIME body.
 fn v3(f: &Fixture, missing: &std::ffi::CStr) {
     let db = Db::open(&f.profile).unwrap();
-    db.exec(c"BEGIN IMMEDIATE; DROP TABLE maildir_reply; DROP TABLE maildir_repair; PRAGMA user_version=3").unwrap();
+    db.exec(c"BEGIN IMMEDIATE; DROP TABLE maildir_cids; DROP TABLE maildir_cid_usage; DROP TABLE maildir_reply; DROP TABLE maildir_repair; PRAGMA user_version=3").unwrap();
     db.exec(missing).unwrap();
     db.exec(c"COMMIT").unwrap();
 }
@@ -36,7 +36,7 @@ fn assert_passive_v3(db: &Db) {
     let version = db.prepare(c"PRAGMA user_version").unwrap();
     assert!(version.row().unwrap());
     assert_eq!(version.integer(0), 3);
-    let table = db.prepare(c"SELECT 1 FROM sqlite_master WHERE name IN ('maildir_repair','maildir_reply')").unwrap();
+    let table = db.prepare(c"SELECT 1 FROM sqlite_master WHERE name IN ('maildir_repair','maildir_reply','maildir_cids','maildir_cid_usage')").unwrap();
     assert!(!table.row().unwrap());
 }
 

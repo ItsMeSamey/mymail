@@ -1,4 +1,11 @@
 //! Map platform locale preferences to the shared translation catalog IDs.
+/// A static catalog entry; both sync's readability check and native projection
+/// use the same string (including its byte length at the renderer's output cap).
+pub(crate) fn reader_image_label() -> &'static str {
+    static LABEL: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+    LABEL.get_or_init(crate::host::reader_image_label)
+}
+
 pub(crate) fn preferred_id(locale: &str) -> Option<String> {
     let (tag, modifier) = locale.split_once('@').unwrap_or((locale, ""));
     let mut parts = tag.split('.').next()?.split(['_', '-']);

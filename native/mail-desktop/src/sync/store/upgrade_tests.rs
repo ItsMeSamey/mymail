@@ -4,7 +4,7 @@ use std::{fs, path::Path};
 
 // Keep the literal from the originally shipped v1 schema, not the current migration code.
 fn downgrade(profile: &Path) {
-    Db::open(profile).unwrap().exec(c"BEGIN IMMEDIATE; DROP TABLE maildir_reply; DROP TABLE maildir_repair; DROP TABLE mail_authors;
+    Db::open(profile).unwrap().exec(c"BEGIN IMMEDIATE; DROP TABLE maildir_cids; DROP TABLE maildir_cid_usage; DROP TABLE maildir_reply; DROP TABLE maildir_repair; DROP TABLE mail_authors;
 DROP VIEW messages; DROP INDEX maildir_messages_date;
 ALTER TABLE maildir_messages RENAME TO fixture_messages;
 CREATE TABLE maildir_messages(
@@ -39,7 +39,7 @@ fn assert_version(db: &Db, expected: i64) {
 
 fn assert_passive_v2(db: &Db) {
     assert_version(db, 2);
-    let tables = db.prepare(c"SELECT 1 FROM sqlite_master WHERE name IN ('mail_authors','maildir_repair','maildir_reply')").unwrap();
+    let tables = db.prepare(c"SELECT 1 FROM sqlite_master WHERE name IN ('mail_authors','maildir_repair','maildir_reply','maildir_cids','maildir_cid_usage')").unwrap();
     assert!(!tables.row().unwrap());
 }
 
@@ -202,7 +202,7 @@ fn migrated_v1_repairs_uncached_html_once_without_replacing_the_message() {
     assert_passive_v2(&db);
 
     assert_eq!(f.sync_outcome(), crate::sync::Outcome::MoreAvailable { added: 0, updated: 1, removed: 0 });
-    assert_version(&db, 5);
+    assert_version(&db, 6);
     assert_eq!(reader.messages(folder).unwrap(), rows);
     assert_eq!(
         reader.read_scene(folder, id).unwrap().text.trim(),

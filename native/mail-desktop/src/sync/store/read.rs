@@ -105,16 +105,21 @@ fn read(entry: &Entry) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-pub(super) fn parsed_with_reply(entry: &Entry) -> Result<(message::Parsed, Option<String>), String> {
+pub(super) fn parsed_with_reply(entry: &Entry)
+    -> Result<(message::Parsed, Option<String>, Vec<message::InlineCidPart>), String>
+{
     let bytes = read(entry)?;
-    let mut result = message::parse(&bytes);
-    if entry.bytes > WHOLE_MESSAGE {
-        result.text = None;
-        result.html = None;
-    }
-    // A truncated large header could hide a later Reply-To. Only a complete
-    // root header, including its terminating blank line, may provide a route.
-    Ok((result, crate::sync::direct_reply(&bytes, true)))
+    let (result, parts) = if entry.bytes <= WHOLE_MESSAGE {
+        message::parse_maildir(&bytes)
+    } else {
+        // Only the bounded root-header prefix was read: never persist a partial
+        // body or any MIME resources of an incomplete source.
+        let mut parsed = message::parse(&bytes);
+        parsed.text = None;
+        parsed.html = None;
+        (parsed, Vec::new())
+    };
+    Ok((result, crate::sync::direct_reply(&bytes, true), parts))
 }
 
 pub(super) enum Historical {
@@ -147,7 +152,7 @@ pub(super) fn historical(entry: &Entry, missing_body: bool) -> Result<Historical
 
 #[cfg(test)]
 pub(super) fn parsed(entry: &Entry) -> Result<message::Parsed, String> {
-    parsed_with_reply(entry).map(|(message, _)| message)
+    parsed_with_reply(entry).map(|(message, _, _)| message)
 }
 
 #[cfg(test)]

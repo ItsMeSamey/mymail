@@ -108,3 +108,60 @@ fn details_refuse_recycled_sqlite_ids_until_the_feed_is_reloaded() {
     let new = app.reader_header_key().unwrap();
     assert_eq!(app.reader_details(new).unwrap().groups[3][0].address, "replacement@example.test");
 }
+
+
+#[cfg(target_os = "linux")]
+mod inline_publication {
+    use super::*;
+    use crate::reader_load::ReadRequest;
+    use mail_reader_document::InlineCid;
+
+    fn install(app: &mut App, request: ReadRequest) {
+        let mut body = ReaderDocument::from_plain(" Logo");
+        body.inline_cids.push(InlineCid { at: 0, label_end: 5, cid: "logo@example.invalid".into() });
+        assert!(app.finish_reader(ReadResult { request, scene: Ok(body), reply: None }));
+    }
+
+    #[test]
+    fn slots_belong_to_a_finished_body_not_a_header_or_retained_text() {
+        let f = Fixture::new();
+        f.populate();
+        let mut app = App::open(&f.path());
+        let first = app.begin_reader(10).unwrap();
+        assert!(!app.accepts_inline_cids(first));
+        install(&mut app, first);
+        assert!(app.accepts_inline_cids(first));
+        let second = app.begin_reader(first.id).unwrap();
+        assert!(!app.accepts_inline_cids(first));
+        assert!(!app.accepts_inline_cids(second), "retained same-id text is not the new publication");
+        install(&mut app, second);
+        assert!(app.accepts_inline_cids(second));
+        app.reload();
+        assert!(!app.accepts_inline_cids(second));
+        let third = app.begin_reader(first.id).unwrap();
+        assert!(!app.accepts_inline_cids(third));
+        assert!(app.finish_reader(ReadResult { request: third, scene: Ok(ReaderDocument::from_plain("text only")), reply: None }));
+        assert!(!app.accepts_inline_cids(third));
+    }
+
+    #[test]
+    fn changed_feed_revision_or_replaced_source_rejects_already_prepared_images() {
+        let f = Fixture::new();
+        f.populate();
+        let mut app = App::open(&f.path());
+        let first = app.begin_reader(10).unwrap();
+        install(&mut app, first);
+        assert!(app.accepts_inline_cids(first));
+        f.exec(c"UPDATE message_parts SET data=CAST('Different' AS BLOB) WHERE id=20");
+        assert!(!app.accepts_inline_cids(first));
+
+        app.reload();
+        let next = app.begin_reader(first.id).unwrap();
+        install(&mut app, next);
+        assert!(app.accepts_inline_cids(next));
+        let replacement = Fixture::new();
+        replacement.populate();
+        std::fs::rename(replacement.path(), f.path()).unwrap();
+        assert!(!app.accepts_inline_cids(next), "same ids do not establish the same source file");
+    }
+}

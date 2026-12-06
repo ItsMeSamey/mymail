@@ -1,5 +1,5 @@
 use crate::sync::{
-    author_store, maildir::Entry, message::Parsed,
+    author_store, maildir::Entry, message::{Parsed, InlineCidPart},
     sqlite::{Db, Stmt},
     Outcome,
 };
@@ -57,9 +57,9 @@ fn finish(stmt: &Stmt<'_>) -> Result<(), String> {
     stmt.reset()
 }
 
-fn metadata(stmt: &Stmt<'_>, entry: &Entry) -> Result<(Parsed, Option<String>), String> {
+fn metadata(stmt: &Stmt<'_>, entry: &Entry) -> Result<(Parsed, Option<String>, Vec<InlineCidPart>), String> {
     let size = i64::try_from(entry.bytes).map_err(|_| "Maildir message is too large.")?;
-    let (message, reply) = super::read::parsed_with_reply(entry)?;
+    let (message, reply, cids) = super::read::parsed_with_reply(entry)?;
     stmt.bind_int(1, i64::from(entry.flags))?;
     stmt.bind_int(2, entry.modified)?;
     stmt.bind_int(3, i64::from(entry.modified_nanos))?;
@@ -69,7 +69,7 @@ fn metadata(stmt: &Stmt<'_>, entry: &Entry) -> Result<(Parsed, Option<String>), 
         Some(sender) => stmt.bind_text(6, sender)?,
         None => stmt.bind_null(6)?,
     }
-    Ok((message, reply))
+    Ok((message, reply, cids))
 }
 
 fn put_reply(stmt: &Stmt<'_>, id: i64, address: Option<&str>) -> Result<(), String> {
@@ -90,6 +90,13 @@ pub(super) fn synchronize(db: &Db, entries: &[Entry]) -> Result<Outcome, String>
     let changes = differences(db, entries)?;
     let (mut added, mut updated, mut removed) = (0, 0, 0);
     if !changes.is_empty() {
+        // Retire *all* stale assets first. Otherwise key order at the quota
+        // boundary could strand space released by a later replacement/removal.
+        for change in &changes {
+            if let Change::Remove(id) | Change::Replace(id, _) = change {
+                super::cids::remove(db, *id)?;
+            }
+        }
         let insert = db.prepare(
             c"INSERT INTO maildir_messages
             (flags,modified,nanos,bytes,subject,sender,source_key) VALUES(?,?,?,?,?,?,?)",
@@ -109,12 +116,13 @@ pub(super) fn synchronize(db: &Db, entries: &[Entry]) -> Result<Outcome, String>
         for change in changes {
             match change {
                 Change::Add(entry) => {
-                    let (message, reply) = metadata(&insert, entry)?;
+                    let (message, reply, cids) = metadata(&insert, entry)?;
                     insert.bind_blob(7, &entry.key)?;
                     finish(&insert)?;
                     let id = author_store::last_inserted_id(db)?;
                     put_reply(&route, id, reply.as_deref())?;
                     author_store::insert(db, id, &message.authors)?;
+                    super::cids::insert(db, id, &cids)?;
                     if let Some((html, body)) = projected_body(message) {
                         put_body.bind_int(1, id)?;
                         put_body.bind_blob(2, body.as_bytes())?;
@@ -124,11 +132,12 @@ pub(super) fn synchronize(db: &Db, entries: &[Entry]) -> Result<Outcome, String>
                     added += 1;
                 }
                 Change::Replace(id, entry) => {
-                    let (message, reply) = metadata(&replace, entry)?;
+                    let (message, reply, cids) = metadata(&replace, entry)?;
                     replace.bind_int(7, id)?;
                     finish(&replace)?;
                     put_reply(&route, id, reply.as_deref())?;
                     author_store::replace(db, id, &message.authors)?;
+                    super::cids::insert(db, id, &cids)?;
                     if let Some((html, body)) = projected_body(message) {
                         put_body.bind_int(1, id)?;
                         put_body.bind_blob(2, body.as_bytes())?;

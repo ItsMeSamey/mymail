@@ -6,12 +6,13 @@ mod captions;
 mod drafts;
 mod gtk;
 mod inbox_row;
+mod inline_cids;
 mod pane_prefs;
 mod reader_details;
 mod reply_button;
 mod reader_link_hit;
 mod reader_links;
-mod reader_text;
+use smallthingz_native_ui::mail::linux::reader_body as reader_text;
 mod reader_transition;
 mod refresh_focus;
 mod service_ui;
@@ -40,6 +41,7 @@ struct Window {
     drafts: drafts::Controls,
     prefs: pane_prefs::PanePrefs,
     async_reader: async_reader::AsyncReader,
+    inline_cids: inline_cids::Presentation,
     account: account::Controls,
     app: RefCell<App>,
     panes: RefCell<PaneState>,
@@ -162,6 +164,7 @@ impl Window {
                 drafts,
                 prefs,
                 async_reader,
+                inline_cids: Default::default(),
                 account,
                 app: RefCell::new(app),
                 panes: RefCell::new(panes),
@@ -192,6 +195,7 @@ impl Window {
         let Some(request) = self.app.borrow_mut().begin_reader(id) else {
             return false;
         };
+        self.inline_cids.retire();
         if let Err(error) = self.async_reader.request(request) {
             self.app
                 .borrow_mut()
@@ -204,6 +208,8 @@ impl Window {
         true
     }
     unsafe fn refresh_loaded(&self) {
+        self.inline_cids.retire();
+        self.async_reader.cancel();
         self.app.borrow_mut().reload();
         let still_selected = self.app.borrow().message_id;
         if let Some(id) = still_selected {
@@ -302,6 +308,9 @@ impl Window {
         }
     }
     unsafe fn publish_body(&self) {
+        unsafe { self.publish_body_for(None) }
+    }
+    unsafe fn publish_body_for(&self, finished: Option<crate::reader_load::ReadRequest>) {
         unsafe {
             {
                 let a = self.app.borrow();
@@ -320,9 +329,15 @@ impl Window {
                 }
                 gtk_widget_set_visible(self.title, i32::from(subject.is_some()));
                 if a.message_id.is_none() && !a.messages.is_empty() {
+                    self.inline_cids.retire();
                     reader_text::clear(self.reader, caption(PaneLabel::SelectMessage));
-                } else {
-                    reader_text::set(self.reader, &a.reader);
+                } else if let Some(req) = finished.filter(|&r| {
+                    !a.reader.inline_cids.is_empty() && self.async_reader.needs_paint(r)
+                }) {
+                    self.inline_cids.bind(self, req, &a.reader);
+                } else if finished.is_some() || !self.inline_cids.matches(self.reader, a.reader_header_key()) {
+                    self.inline_cids.retire();
+                    reader_text::set(self.reader, &a.reader.text, &a.reader.spans);
                 }
                 gtk_label_set_text(self.status, cstring(&a.status).as_ptr());
                 gtk_widget_set_visible(self.status, i32::from(!a.status.is_empty()));
@@ -340,6 +355,7 @@ impl Window {
                 let changed = self.app.borrow().folder_id != Some(id);
                 self.single.set(SinglePane::Feed);
                 if changed {
+                    self.inline_cids.retire();
                     self.async_reader.cancel();
                     self.app.borrow_mut().select_folder(id);
                     self.publishing.set(true);
@@ -454,7 +470,16 @@ unsafe extern "C" fn folder_chosen(_: Widget, row: Widget, data: *mut c_void) {
 }
 unsafe extern "C" fn turn_page<const OLDER: bool>(_: Widget, state: *mut c_void) {
     let s = &*state.cast::<Window>();
-    s.app.borrow_mut().turn_page(OLDER);
+    let cleared = {
+        let mut a = s.app.borrow_mut();
+        let previous = a.message_id;
+        a.turn_page(OLDER);
+        previous.is_some() && a.message_id != previous
+    };
+    if cleared {
+        s.inline_cids.retire();
+        s.async_reader.cancel();
+    }
     s.single.set(SinglePane::Feed);
     s.publish_messages();
 }
@@ -490,7 +515,8 @@ unsafe extern "C" fn back_clicked(_: Widget, data: *mut c_void) {
     unsafe {
         let s = &*data.cast::<Window>();
         s.details.dismiss();
-        s.async_reader.cancel();
+        // Back hides this pane but keeps its selection for a later split view.
+        // Unmap disarms its frame gate; a new selection or reload cancels its work.
         s.single.set(SinglePane::Feed);
         s.layout();
         let a = s.app.borrow();
@@ -548,12 +574,17 @@ unsafe extern "C" fn destroyed(_: Widget, data: *mut c_void) {
         if pending != 0 {
             g_source_remove(pending);
         }
+        state.inline_cids.retire();
         state.async_reader.close();
         state.drafts.close();
         let _ = state.prefs.close(&state.panes.borrow());
         state.account.close();
         gtk_main_quit()
     }
+}
+
+pub(super) fn reader_image_label() -> &'static str {
+    smallthingz_native_ui::mail::image_label(captions::catalogs())
 }
 
 pub(super) fn run(app: App) -> Result<(), String> {

@@ -57,6 +57,17 @@ impl AsyncReader {
         }
         self.loader.borrow_mut().request(request)
     }
+    pub(super) fn needs_paint(&self, req: ReadRequest) -> bool {
+        self.loader.borrow().needs_paint(req)
+    }
+    pub(super) fn ack_painted(&self, req: ReadRequest) {
+        self.loader.borrow().ack_painted(req);
+    }
+    pub(super) fn abandon_paint(&self, req: ReadRequest) {
+        // Requests and acknowledgements originate on this GTK thread only.
+        let loader = self.loader.borrow();
+        if loader.needs_paint(req) { loader.cancel(); }
+    }
     pub(super) fn cancel(&self) {
         self.loader.borrow().cancel();
     }
@@ -87,12 +98,16 @@ unsafe extern "C" fn ready(_: i32, _: u32, data: *mut c_void) -> i32 {
             _ => break,
         }
     }
-    let result = adapter.loader.borrow().take();
-    if let Some(result) = result {
+    let (body, cids) = adapter.loader.borrow().take_events();
+    if let Some(result) = body {
+        let req = result.request;
         let applied = window.app.borrow_mut().finish_reader(result);
         if applied {
-            unsafe { window.publish_body() };
+            unsafe { window.publish_body_for(Some(req)) };
         }
+    }
+    if let Some(cids) = cids {
+        unsafe { window.inline_cids.attach(window, cids) };
     }
     1
 }

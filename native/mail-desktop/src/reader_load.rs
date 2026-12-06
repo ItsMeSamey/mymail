@@ -4,6 +4,14 @@ use mail_reader_document::ReaderDocument;
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
+#[cfg(target_os = "linux")]
+mod cid;
+#[cfg(target_os = "linux")]
+pub(crate) use cid::CidResult;
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Paint { WaitingForDelivery, WaitingForFrame, Painted }
+
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct ReadRequest {
@@ -23,6 +31,10 @@ struct State {
     pending: Option<ReadRequest>,
     ready: Option<ReadResult>,
     active: bool, // still interested in the read already executing
+    // Only set when the selected body produced an eligible storage plan.
+    phase: Option<(ReadRequest, Paint)>,
+    #[cfg(target_os = "linux")]
+    images: Option<CidResult>,
     wake_queued: bool,
     notifying: bool,
     closed: bool,
@@ -46,7 +58,17 @@ impl Shared {
         if active { lookup() } else { None } // No mailbox lock during the query.
     }
 
+    #[cfg(any(test, not(target_os = "linux")))]
     fn run(&self, mut read: impl FnMut(ReadRequest) -> Result<(ReaderDocument, Option<crate::reply::Offer>), String>) {
+        self.drive(&mut read, |read, req| read(req).map(|(doc, reply)| (doc, reply, None::<()>)), |_, _, _| {});
+    }
+
+    fn drive<S, P>(
+        &self,
+        source: &mut S,
+        mut read: impl FnMut(&mut S, ReadRequest) -> Result<(ReaderDocument, Option<crate::reply::Offer>, Option<P>), String>,
+        mut enrich: impl FnMut(&mut S, ReadRequest, P),
+    ) {
         loop {
             let req = {
                 let s = self.lock();
@@ -56,23 +78,43 @@ impl Shared {
                 s.active = true;
                 s.pending.take().unwrap()
             };
-            let (scene, reply) = match read(req) {
-                Ok((doc, reply)) => (Ok(doc), reply), Err(err) => (Err(err), None),
-            }; // No mutex held across storage, decoding, or event posting.
+            let (scene, reply, plan) = match read(source, req) {
+                Ok((doc, reply, plan)) => (Ok(doc), reply, plan),
+                Err(err) => (Err(err), None, None),
+            };
             let mut s = self.lock();
             if s.closed { return; }
             if !std::mem::take(&mut s.active) { continue; }
+            s.phase = plan.as_ref().map(|_| (req, Paint::WaitingForDelivery));
             s.ready = Some(ReadResult { request: req, scene, reply });
-            if !s.wake_queued {
-                s.wake_queued = true;
-                s.notifying = true;
+            self.post(s);
+
+            if let Some(plan) = plan {
+                // A text wake alone is not a paint. A parked plan is worker-local and contains
+                // no image payload. Replacement/cancel clears the phase and wakes this wait.
+                let s = self.changed.wait_while(self.lock(), |s|
+                    matches!(s.phase, Some((key, state)) if key == req && state != Paint::Painted)
+                ).unwrap_or_else(|e| e.into_inner());
+                let painted = s.phase == Some((req, Paint::Painted));
                 drop(s);
-                // Never strand a closing window on the post fence, even on unwinding.
-                let _finish = PostGuard(self);
-                (self.notify)();
+                if painted {
+                    enrich(source, req, plan);
+                    self.lock().phase = None;
+                }
             }
         }
     }
+
+    fn post(&self, mut s: MutexGuard<'_, State>) {
+        if !s.wake_queued {
+            s.wake_queued = true;
+            s.notifying = true;
+            drop(s);
+            let _finish = PostGuard(self);
+            (self.notify)();
+        }
+    }
+
 }
 
 struct PostGuard<'a>(&'a Shared);
@@ -109,26 +151,34 @@ impl ReaderLoader {
             self.worker = Some(thread::Builder::new().name("mail-reader".into()).spawn(move || {
                 // The SQLite handle never crosses threads. Retry a failed open only when another
                 // selection is explicitly requested (e.g. after initial account setup).
-                let mut store = None;
-                shared.run(|req| {
-                    let s = match &mut store {
-                        Some(s) => s,
-                        empty => empty.insert(Store::open(&path)?),
-                    };
-                    let doc = s.read_scene(req.folder, req.id)?;
-                    // This is only a presentation hint. Activation checks the published
-                    // feed's SQLite revision, open file identity, and exact offered route.
-                    let reply = shared.hint_if_active(|| {
-                        s.direct_reply(req.folder, req.id, false).ok().flatten()
-                            .map(|pair| crate::reply::Offer::new(req, pair))
+                #[cfg(target_os = "linux")]
+                cid::run(&shared, &path);
+                #[cfg(not(target_os = "linux"))]
+                {
+                    let mut store = None;
+                    shared.run(|req| {
+                        let s = match &mut store {
+                            Some(s) => s,
+                            empty => empty.insert(Store::open(&path)?),
+                        };
+                        let doc = s.read_scene(req.folder, req.id)?;
+                        // This is only a presentation hint. Activation checks the published
+                        // feed's SQLite revision, open file identity, and exact offered route.
+                        let reply = shared.hint_if_active(|| {
+                            s.direct_reply(req.folder, req.id, false).ok().flatten()
+                                .map(|pair| crate::reply::Offer::new(req, pair))
+                        });
+                        Ok((doc, reply))
                     });
-                    Ok((doc, reply))
-                });
+                }
             }).map_err(|_| "Unable to start the message reader.".to_owned())?);
         }
         let old = {
             let mut s = self.shared.lock();
             s.active = false;
+            s.phase = None;
+            #[cfg(target_os = "linux")]
+            { s.images = None; }
             s.pending = Some(req);
             s.ready.take()
         };
@@ -141,13 +191,24 @@ impl ReaderLoader {
     pub fn take(&self) -> Option<ReadResult> {
         let mut s = self.shared.lock();
         s.wake_queued = false;
-        s.ready.take()
+        Self::deliver_body(&mut s)
+    }
+
+    fn deliver_body(s: &mut State) -> Option<ReadResult> {
+        let result = s.ready.take()?;
+        if s.phase == Some((result.request, Paint::WaitingForDelivery)) {
+            s.phase = Some((result.request, Paint::WaitingForFrame));
+        }
+        Some(result)
     }
 
     pub fn cancel(&self) {
         let old = {
             let mut s = self.shared.lock();
             s.active = false;
+            if s.phase.take().is_some() { self.shared.changed.notify_one(); }
+            #[cfg(target_os = "linux")]
+            { s.images = None; }
             s.pending = None;
             s.ready.take()
         };
@@ -159,6 +220,9 @@ impl Drop for ReaderLoader {
     fn drop(&mut self) {
         let mut s = self.shared.lock();
         s.closed = true;
+        s.phase = None;
+        #[cfg(target_os = "linux")]
+        { s.images = None; }
         s.pending = None;
         s.active = false;
         let ready = s.ready.take();
@@ -177,9 +241,9 @@ mod tests {
     use std::sync::mpsc::{self, Receiver};
     use std::time::Duration;
 
-    fn req(id: i64) -> ReadRequest { ReadRequest { generation: id as u64, folder: 1, id } }
+    pub(super) fn req(id: i64) -> ReadRequest { ReadRequest { generation: id as u64, folder: 1, id } }
 
-    fn next<T>(rx: &Receiver<T>) -> T { rx.recv_timeout(Duration::from_secs(8)).expect("worker signal") }
+    pub(super) fn next<T>(rx: &Receiver<T>) -> T { rx.recv_timeout(Duration::from_secs(8)).expect("worker signal") }
 
     #[test]
     fn failed_open_can_recover_and_folder_is_rechecked_in_worker() {

@@ -310,6 +310,15 @@ mod integration_tests {
     }
 }
 
+/// Recognize only the selected reader transaction, without opens or writes.
+///
+/// # Safety
+/// The caller owns the live connection and pins its read snapshot for the CID
+/// lookup. It must not close or concurrently operate on the handle.
+pub(crate) unsafe fn recognizes_maildir_cids(handle: *mut std::ffi::c_void) -> Result<bool, String> {
+    unsafe { sqlite::Db::with_borrowed(handle, store::owns_cid_schema) }
+}
+
 pub(crate) enum MirrorReply { OriginalImap, IngestedMaildir }
 
 // The caller owns this live connection, pinned on the selected visible row.

@@ -1,7 +1,7 @@
 //! Read-only RichEdit presentation. Only inert text and known style bits enter
 //! the control: no author markup, active links, fields, or image URLs.
 use mail_reader_document::{InlineStyle, ReaderDocument};
-use std::fmt::Write as _;
+use smallthingz_native_ui::mail::windows::reader_stream::Encoder;
 #[cfg(windows)]
 #[path = "reader/actions.rs"]
 mod actions;
@@ -392,125 +392,11 @@ fn edit_text(input: &str) -> Vec<u16> {
     result
 }
 
-// A single bounded stream avoids a second whole document and avoids issuing
-// selection/format/layout messages for each run in a large newsletter.
-struct Encoder<'a, I> {
-    runs: I,
-    active: Option<(&'a str, bool)>,
-    buffer: String,
-    pos: usize,
-    done: bool,
-    cr: bool,
-}
-impl<'a, I: Iterator<Item = (&'a str, InlineStyle)>> Encoder<'a, I> {
-    fn new(runs: I, color: u32, half_points: u8) -> Self {
-        let [r, g, b, _] = color.to_le_bytes();
-        let mut buffer = String::with_capacity(4096 + 128);
-        let _ = write!(
-            buffer,
-            r"{{\rtf1\ansi\deff0\uc1{{\fonttbl{{\f0\fnil Segoe UI;}}{{\f1\fmodern Consolas;}}}}{{\colortbl ;\red{r}\green{g}\blue{b};}}\pard\plain\f0\cf1\fs{half_points} "
-        );
-        Self {
-            runs,
-            active: None,
-            buffer,
-            pos: 0,
-            done: false,
-            cr: false,
-        }
-    }
-    fn read(&mut self, mut dst: &mut [u8]) -> usize {
-        let total = dst.len();
-        while !dst.is_empty() {
-            if self.pos == self.buffer.len() {
-                self.buffer.clear();
-                self.pos = 0;
-                self.fill();
-                if self.buffer.is_empty() {
-                    break;
-                }
-            }
-            let take = dst.len().min(self.buffer.len() - self.pos);
-            dst[..take].copy_from_slice(&self.buffer.as_bytes()[self.pos..self.pos + take]);
-            self.pos += take;
-            dst = &mut dst[take..];
-        }
-        total - dst.len()
-    }
-    fn fill(&mut self) {
-        while !self.done && self.buffer.len() < 4096 {
-            if let Some((text, group)) = self.active.take() {
-                let mut chars = text.chars();
-                while self.buffer.len() < 4096 {
-                    let Some(c) = chars.next() else { break };
-                    if c == '\n' && self.cr {
-                        self.cr = false;
-                        continue;
-                    }
-                    self.cr = c == '\r';
-                    match c {
-                        '\r' | '\n' => self.buffer.push_str(r"\par "),
-                        '\t' => self.buffer.push_str(r"\tab "),
-                        '{' | '}' | '\\' => {
-                            self.buffer.push('\\');
-                            self.buffer.push(c);
-                        }
-                        ' '..='~' => self.buffer.push(c),
-                        _ => {
-                            for u in
-                                (if c == '\0' { '\u{fffd}' } else { c }).encode_utf16(&mut [0; 2])
-                            {
-                                let _ = write!(self.buffer, r"\u{}?", *u as i16);
-                            }
-                        }
-                    }
-                }
-                if chars.as_str().is_empty() {
-                    if group {
-                        self.buffer.push('}')
-                    }
-                } else {
-                    self.active = Some((chars.as_str(), group));
-                }
-            } else if let Some((s, style)) = self.runs.next() {
-                if s.is_empty() {
-                    continue;
-                }
-                let styled = !style.is_empty();
-                if styled {
-                    self.buffer.push('{');
-                    if style.contains(InlineStyle::BOLD) {
-                        self.buffer.push_str(r"\b");
-                    }
-                    if style.contains(InlineStyle::ITALIC) || style.contains(InlineStyle::QUOTE) {
-                        self.buffer.push_str(r"\i");
-                    }
-                    if style.contains(InlineStyle::MONOSPACE) {
-                        self.buffer.push_str(r"\f1");
-                    }
-                    if style.contains(InlineStyle::UNDERLINE) {
-                        self.buffer.push_str(r"\ul");
-                    }
-                    if style.contains(InlineStyle::STRIKE) {
-                        self.buffer.push_str(r"\strike");
-                    }
-                    self.buffer.push(' ');
-                }
-                self.active = Some((s, styled));
-            } else {
-                self.buffer.push('}');
-                self.done = true;
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mail_reader_document::TextSpan;
 
-    fn collect(doc: &ReaderDocument, chunk: usize) -> (String, usize) {
+    fn collect(doc: &ReaderDocument, chunk: usize) -> String {
         let mut e = Encoder::new(doc.runs(), 0x523412, 22);
         let mut out = Vec::new();
         let mut buf = vec![0; chunk];
@@ -521,63 +407,7 @@ mod tests {
             }
             out.extend_from_slice(&buf[..got]);
         }
-        (String::from_utf8(out).unwrap(), e.buffer.capacity())
-    }
-    #[test]
-    fn run_boundaries_cover_unicode_linebreak_styles_and_escape_markup() {
-        let doc = ReaderDocument {
-            text: "a🙂\r\nЖ{\\par}\t\0Z".into(),
-            spans: vec![
-                TextSpan {
-                    start: 1,
-                    end: 6,
-                    style: InlineStyle::BOLD | InlineStyle::MONOSPACE,
-                },
-                TextSpan {
-                    start: 6,
-                    end: 9,
-                    style: InlineStyle::QUOTE | InlineStyle::UNDERLINE,
-                },
-                TextSpan {
-                    start: 9,
-                    end: 10,
-                    style: InlineStyle::ITALIC,
-                },
-            ],
-            ..Default::default()
-        };
-        let encoded = collect(&doc, 1).0;
-        assert!(encoded.contains(r"\red18\green52\blue82;"));
-        assert!(
-            encoded.ends_with(
-                r"a{\b\f1 \u-10179?\u-8638?\par }{\i\ul \u1046?}{\i \{}\\par\}\tab \u-3?Z}"
-            ),
-            "{encoded}"
-        );
-        assert_eq!(encoded, collect(&doc, 4096).0);
-    }
-    #[test]
-    fn strikethrough_ends_at_the_run_boundary_without_changing_unicode_text() {
-        let doc = ReaderDocument {
-            text: "A🙂B!".into(),
-            spans: vec![
-                TextSpan { start: 1, end: 5, style: InlineStyle::BOLD | InlineStyle::STRIKE },
-                TextSpan { start: 5, end: 6, style: InlineStyle::BOLD },
-            ],
-            ..Default::default()
-        };
-        let rtf = collect(&doc, 1).0;
-        assert!(rtf.ends_with(r"A{\b\strike \u-10179?\u-8638?}{\b B}!}"), "{rtf}");
-        assert_eq!(rtf, collect(&doc, 4096).0);
-    }
-
-    #[test]
-    fn streamed_large_document_stays_bounded_and_matches_across_chunks() {
-        let doc = ReaderDocument::from_plain(&"x🙂\n".repeat(90_000));
-        let (large, capacity) = collect(&doc, 65536);
-        assert!(capacity <= 8192);
-        assert_eq!(large, collect(&doc, 71).0);
-        assert_eq!(large.matches(r"\par ").count(), 90_000);
+        String::from_utf8(out).unwrap()
     }
     #[test]
     fn edit_fallback_normalizes_newlines_and_preserves_surrogates() {
@@ -604,7 +434,7 @@ mod tests {
             assert_eq!(doc.links[link.index].web_target(), Some(target));
         }
         assert!(super::gestures::at(&ranges, 9).is_none());
-        let text = collect(&doc, 7).0;
+        let text = collect(&doc, 7);
         assert!(!text.contains(r"\field") && !text.contains("example.invalid"));
     }
 }

@@ -18,7 +18,7 @@ fn mail(f: &Fixture, file: &str, headers: &str, body: &str) -> PathBuf {
 // V4 admits only slot 1. Keep the originally published definition intact.
 fn v4(f: &Fixture, body_checkpoint: Option<(i64, i64)>) {
     let db = Db::open(&f.profile).unwrap();
-    db.exec(c"BEGIN IMMEDIATE; DROP TABLE maildir_reply; DROP TABLE maildir_repair;
+    db.exec(c"BEGIN IMMEDIATE; DROP TABLE maildir_cids; DROP TABLE maildir_cid_usage; DROP TABLE maildir_reply; DROP TABLE maildir_repair;
         CREATE TABLE maildir_repair(slot INTEGER PRIMARY KEY CHECK(slot=1),cursor INTEGER NOT NULL CHECK(cursor>=0),ceiling INTEGER NOT NULL CHECK(ceiling>=cursor));
         PRAGMA user_version=4").unwrap();
     if let Some((cursor, ceiling)) = body_checkpoint {
@@ -42,6 +42,11 @@ fn route(db: &Db, id: i64) -> Option<Option<String>> {
     let q = db.prepare(c"SELECT address,address IS NULL FROM maildir_reply WHERE id=?").unwrap();
     q.bind_int(1, id).unwrap();
     q.row().unwrap().then(|| (q.integer(1)==0).then(|| String::from_utf8(q.bytes(0).unwrap()).unwrap()))
+}
+
+fn assert_no_cid_schema(db: &Db) {
+    let names = db.prepare(c"SELECT 1 FROM sqlite_master WHERE name IN ('maildir_cids','maildir_cid_usage')").unwrap();
+    assert!(!names.row().unwrap());
 }
 
 #[test]
@@ -82,6 +87,7 @@ fn passive_v4_open_does_not_write_and_upgrade_preserves_inflight_body_range() {
     assert_eq!(source(&f.profile).unwrap().as_deref(), Some(f.maildir.as_path()));
     assert_eq!(cursors(&db), [(1,1,3)]);
     assert!(db.prepare(c"SELECT 1 FROM maildir_reply").is_err());
+    assert_no_cid_schema(&db);
     db.exec(c"ROLLBACK").unwrap();
     assert_eq!(fs::read(&f.profile).unwrap(), before);
 
@@ -110,6 +116,7 @@ fn unrecognized_v4_repair_definition_is_not_replaced() {
     let before = fs::read(&f.profile).unwrap();
     assert!(crate::sync::run_pending(&f.profile).is_err());
     assert_eq!(fs::read(&f.profile).unwrap(), before);
+    assert_no_cid_schema(&Db::open_readonly(&f.profile).unwrap());
     let (reader,folder) = inbox(&f.profile);
     let id = reader.messages(folder).unwrap()[0].0;
     assert_eq!(reader.read_scene(folder,id).unwrap().text, "Cached data");

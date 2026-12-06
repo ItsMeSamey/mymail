@@ -2,6 +2,10 @@
 use super::{sqlite3_column_int64, Result, Statement, Store};
 use std::{fs, io::Read, path::Path};
 
+#[path="reader_cid.rs"]
+mod cid;
+pub(crate) use cid::CidPlan;
+
 const MAX_WIRE: usize = 1 << 20;
 const MAX_PARTS: usize = 1024;
 const UNAVAILABLE: &str = "No supported offline message body is available.";
@@ -23,8 +27,9 @@ pub(crate) struct ReaderPart {
 enum Body {
     Skip,
     First, // multipart/mixed and multipart/signed: don't substitute a later attachment
-    Related(String),
+    Related(String, bool),
     Alternative,
+    LocalPng(String),
     Leaf(ReaderKind, String, String, i64),
 }
 struct Node {
@@ -33,6 +38,7 @@ struct Node {
     seq: i64,
     cid: String,
     body: Body,
+    cid_conflict: bool,
 }
 
 fn number(s: &Statement<'_>, col: i32) -> i64 {
@@ -52,8 +58,13 @@ fn classify(
     charset: String,
     encoding: String,
     location: i64,
+    mut allowed: bool,
+    cid: &mut String,
+    cid_conflict: &mut bool,
 ) -> Option<Body> {
+    let mut seen_id = false;
     let mut start = String::new();
+    let mut unique_start = true;
     let mut declared_charset: Option<String> = None;
     let mut lines = header.split(|&b| b == b'\n').peekable();
     while let Some(line) = lines.next() {
@@ -65,80 +76,104 @@ fn classify(
             continue;
         };
         let (name, raw) = line.split_at(at);
+        if name.eq_ignore_ascii_case(b"Content-ID") {
+            // Android can omit the cached column for a multipart start. Share
+            // the existing header walk rather than scanning all headers twice.
+            let mut val = raw[1..].trim_ascii();
+            if val.is_empty() && lines.peek().is_some_and(|l| l.starts_with(b" ") || l.starts_with(b"\t")) {
+                val = lines.next().unwrap().trim_ascii();
+            }
+            *cid_conflict |= seen_id || lines.peek().is_some_and(|l| l.starts_with(b" ") || l.starts_with(b"\t"));
+            let val = std::str::from_utf8(val).ok().map(normalized_id).unwrap_or("");
+            *cid_conflict |= val.is_empty() || val.len()>256 || (!cid.is_empty() && normalized_id(cid)!=val);
+            if cid.is_empty() && !*cid_conflict { cid.push_str(val); }
+            seen_id = true;
+            continue;
+        }
+        if !allowed { continue; }
         let ct = name.eq_ignore_ascii_case(b"Content-Type");
         if !ct && !name.eq_ignore_ascii_case(b"Content-Disposition") {
             continue;
         }
-        let mut value = std::str::from_utf8(&raw[1..]).ok()?.trim().to_owned();
-        while lines
-            .peek()
-            .is_some_and(|l| l.first().is_some_and(|b| matches!(b, b' ' | b'\t')))
-        {
-            value.push(' ');
-            value.push_str(std::str::from_utf8(lines.next()?).ok()?.trim());
-        }
-        // Boundaries and filenames may contain quoted semicolons.
-        let mut escaped = false;
-        let mut quoted = false;
-        let mut fields = value.split(|c| {
-            if escaped {
-                escaped = false;
-                return false;
+        // A bad body header excludes this node, not a later Content-ID on it:
+        // even an attachment can make a sibling's ID ambiguous.
+        let header_ok = (|| -> Option<()> {
+            let mut value = std::str::from_utf8(&raw[1..]).ok()?.trim().to_owned();
+            while lines
+                .peek()
+                .is_some_and(|l| l.first().is_some_and(|b| matches!(b, b' ' | b'\t')))
+            {
+                value.push(' ');
+                value.push_str(std::str::from_utf8(lines.next()?).ok()?.trim());
             }
-            if c == '\\' && quoted {
-                escaped = true;
-            } else if c == '"' {
-                quoted = !quoted;
-            }
-            c == ';' && !quoted
-        });
-        let kind = fields.next()?.trim();
-        if !kind.eq_ignore_ascii_case(if ct { mime } else { "inline" }) {
-            return None;
-        }
-        for field in fields {
-            let field = field.trim();
-            if field.is_empty() {
-                continue;
-            }
-            let (key, val) = field.split_once('=')?;
-            let key = key.trim();
-            let base = key.split('*').next()?;
-            if base.eq_ignore_ascii_case("name") || base.eq_ignore_ascii_case("filename") {
+            // Boundaries and filenames may contain quoted semicolons.
+            let mut escaped = false;
+            let mut quoted = false;
+            let mut fields = value.split(|c| {
+                if escaped {
+                    escaped = false;
+                    return false;
+                }
+                if c == '\\' && quoted {
+                    escaped = true;
+                } else if c == '"' {
+                    quoted = !quoted;
+                }
+                c == ';' && !quoted
+            });
+            let kind = fields.next()?.trim();
+            if !kind.eq_ignore_ascii_case(if ct { mime } else { "inline" }) {
                 return None;
             }
-            if !ct {
-                continue;
-            }
-            let val = val.trim();
-            let val = if val.starts_with('"') {
-                val.strip_prefix('"')?.strip_suffix('"')?
-            } else {
-                val
-            };
-            if base.eq_ignore_ascii_case("charset") {
-                if base != key || val.is_empty() || val.len() > 128 {
+            for field in fields {
+                let field = field.trim();
+                if field.is_empty() {
+                    continue;
+                }
+                let (key, val) = field.split_once('=')?;
+                let key = key.trim();
+                let base = key.split('*').next()?;
+                if mime != "image/png" && (base.eq_ignore_ascii_case("name") || base.eq_ignore_ascii_case("filename")) {
                     return None;
                 }
-                declared_charset = Some(if let Some(previous) = declared_charset.take() {
-                    let previous = previous.to_lowercase();
-                    if previous != val.to_lowercase() { return None; }
-                    previous
+                if !ct {
+                    continue;
+                }
+                let val = val.trim();
+                let val = if val.starts_with('"') {
+                    val.strip_prefix('"')?.strip_suffix('"')?
                 } else {
-                    val.to_owned()
-                });
-            } else if base.eq_ignore_ascii_case("start") {
-                if base != key || val.is_empty() || val.len() > 1024 {
-                    return None;
+                    val
+                };
+                if base.eq_ignore_ascii_case("charset") {
+                    if base != key || val.is_empty() || val.len() > 128 {
+                        return None;
+                    }
+                    declared_charset = Some(if let Some(previous) = declared_charset.take() {
+                        let previous = previous.to_lowercase();
+                        if previous != val.to_lowercase() { return None; }
+                        previous
+                    } else {
+                        val.to_owned()
+                    });
+                } else if base.eq_ignore_ascii_case("start") {
+                    if base != key || val.is_empty() || val.len() > 1024 {
+                        return None;
+                    }
+                    unique_start &= start.is_empty() && !normalized_id(val).is_empty();
+                    start = normalized_id(val).to_owned();
                 }
-                start = normalized_id(val).to_owned();
             }
-        }
+            Some(())
+        })().is_some();
+        allowed &= header_ok;
     }
+    if !allowed { return None; }
     Some(match mime {
         "multipart/mixed" | "multipart/signed" => Body::First,
         "multipart/alternative" => Body::Alternative,
-        "multipart/related" => Body::Related(start),
+        "multipart/related" => Body::Related(start, unique_start),
+        "image/png" if location == 1 => Body::LocalPng(encoding),
         "text/html" | "text/plain" if matches!(location, 1 | 2) => Body::Leaf(
             if mime == "text/html" {
                 ReaderKind::Html
@@ -180,10 +215,10 @@ fn candidates<'a>(
                 }
             }
         }
-        Body::First | Body::Related(_) => {
+        Body::First | Body::Related(..) => {
             let children = range();
             let chosen = match &node.body {
-                Body::Related(start) if !start.is_empty() => {
+                Body::Related(start, _) if !start.is_empty() => {
                     children.iter().find(|n| normalized_id(&n.cid) == start)
                 }
                 _ => children.first(),
@@ -192,7 +227,7 @@ fn candidates<'a>(
                 candidates(tree, child, depth + 1, result);
             }
         }
-        Body::Skip => {}
+        Body::Skip | Body::LocalPng(_) => {}
     }
 }
 
@@ -221,6 +256,13 @@ impl Store {
         id: i64,
         mut render: impl FnMut(ReaderPart) -> Result<T>,
     ) -> Result<T> {
+        self.read_selected(folder, id, |part, _, _, _| render(part))
+    }
+
+    fn read_selected<T>(
+        &self, folder: i64, id: i64,
+        mut render: impl FnMut(ReaderPart, i64, &Node, &[Node]) -> Result<T>
+    ) -> Result<T> {
         // Keep this row live to pin the snapshot across part lookup and BLOB access.
         let mut root = self.prepare(c"SELECT p.id FROM messages m JOIN message_parts p ON p.id=m.message_part_id
             JOIN folders f ON f.id=m.folder_id AND f.visible=1
@@ -233,33 +275,28 @@ impl Store {
         let mut q = self.prepare(c"SELECT id,parent,seq,
             CASE WHEN length(mime_type)<=127 THEN lower(mime_type) END,
             CASE WHEN length(content_id)<=1024 THEN content_id END,
-            CASE WHEN coalesce(length(header),0)<=65536 AND coalesce(display_name,'')=''
+            CASE WHEN coalesce(length(header),0)<=65536 AND (coalesce(display_name,'')='' OR lower(mime_type)='image/png')
               AND coalesce(length(charset),0)<=128 AND coalesce(length(encoding),0)<=128 THEN 1 ELSE 0 END,
             CASE WHEN length(header)<=65536 THEN header END,
-            CASE WHEN length(charset)<=128 THEN charset END, CASE WHEN length(encoding)<=128 THEN encoding END,data_location
+            CASE WHEN length(charset)<=128 THEN charset END, CASE WHEN length(encoding)<=128 THEN encoding END,data_location,
+            (coalesce(length(header),0)>65536 OR coalesce(length(content_id),0)>1024)
             FROM message_parts WHERE root=? LIMIT 1025", &[root_id])?;
         let mut tree = Vec::new();
         while q.next()? {
             if tree.len() == MAX_PARTS {
                 return Err("The message contains too many MIME parts.".into());
             }
-            let body = if number(&q, 5) == 1 {
-                classify(
-                    &q.string(3)?,
-                    q.bytes(6)?,
-                    q.string(7)?,
-                    q.string(8)?,
-                    number(&q, 9),
-                )
-                .unwrap_or(Body::Skip)
-            } else {
-                Body::Skip
-            };
+            let mime = q.string(3)?;
+            let header = q.bytes(6)?;
+            let mut cid = q.string(4)?;
+            let mut cid_conflict = number(&q,10) != 0;
+            let body = classify(&mime, header, q.string(7)?, q.string(8)?, number(&q,9),
+                number(&q,5)==1, &mut cid, &mut cid_conflict).unwrap_or(Body::Skip);
             tree.push(Node {
                 id: number(&q, 0),
                 parent: number(&q, 1),
                 seq: number(&q, 2),
-                cid: q.string(4)?,
+                cid, cid_conflict,
                 body,
             });
         }
@@ -293,7 +330,7 @@ impl Store {
                 charset: charset.clone(),
                 encoding: encoding.clone(),
                 bytes,
-            }) {
+            }, root_id, node, &tree) {
                 Ok(value) => return Ok(value),
                 Err(e) => error = Some(e),
             }
@@ -305,3 +342,7 @@ impl Store {
 #[cfg(test)]
 #[path = "reader_data_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path="reader_cid_tests.rs"]
+mod cid_tests;

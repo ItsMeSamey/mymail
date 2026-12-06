@@ -295,6 +295,7 @@ name = "mail-reader-document"
 version = "0.1.0"
 dependencies = [
  "html5ever",
+ "smallthingz-mail-text",
 ]
 
 [[package]]
@@ -788,11 +789,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "smallthingz-mail-text"
+version = "0.1.0"
+source = "git+https://github.com/SmallThingz/native-ui-components.git?rev=7f128cff0527daadab57514147e91fda4ec718cf#7f128cff0527daadab57514147e91fda4ec718cf"
+
+[[package]]
 name = "smallthingz-native-ui"
 version = "0.1.0"
-source = "git+https://github.com/SmallThingz/native-ui-components.git?rev=eeca7921f2a9e6a6081d1312c764a8c512d4bbdc#eeca7921f2a9e6a6081d1312c764a8c512d4bbdc"
+source = "git+https://github.com/SmallThingz/native-ui-components.git?rev=7f128cff0527daadab57514147e91fda4ec718cf#7f128cff0527daadab57514147e91fda4ec718cf"
 dependencies = [
  "native-ui",
+ "smallthingz-mail-text",
 ]
 
 [[package]]

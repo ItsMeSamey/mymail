@@ -67,7 +67,7 @@ fn decode_input(
     Ok(fallback.decode_without_bom_handling(&bad_utf8).0.into_owned())
 }
 
-fn transfer<'a>(encoding: &str, bytes: Cow<'a, [u8]>) -> Result<Cow<'a, [u8]>, DecodeError> {
+pub(crate) fn transfer<'a>(encoding: &str, bytes: Cow<'a, [u8]>) -> Result<Cow<'a, [u8]>, DecodeError> {
     let encoding = encoding.trim();
     Ok(if encoding.is_empty()
         || ["7bit", "8bit", "binary"].iter().any(|s| encoding.eq_ignore_ascii_case(s))

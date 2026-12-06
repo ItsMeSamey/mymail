@@ -1,5 +1,8 @@
 //! Select one inline MIME representation without retaining sibling bodies.
-use super::{framing, part_headers, leaf_body, Body, Fields, MAX_TEXT};
+use super::{framing, part_headers, leaf_body, Body, Fields, InlineCidPart, MAX_TEXT};
+use mail_reader_document::ReaderDocument;
+#[path = "message_inline.rs"]
+mod inline;
 
 const MAX_PARTS: usize = 128;
 const MAX_DEPTH: usize = 8;
@@ -22,10 +25,14 @@ fn multipart(kind: &str) -> Option<Multipart> {
 }
 
 fn is_inline(fields: &Fields) -> bool {
+    inline_disposition(fields, false)
+}
+
+fn inline_disposition(fields: &Fields, allow_name: bool) -> bool {
     let Some(raw) = fields.disposition.as_deref() else { return true };
     let raw = raw.trim_matches([' ', '\t']);
     raw.eq_ignore_ascii_case("inline")
-        || framing::disposition(raw).is_some_and(|d| !d.named && d.kind.eq_ignore_ascii_case("inline"))
+        || framing::disposition(raw).is_some_and(|d| (allow_name || !d.named) && d.kind.eq_ignore_ascii_case("inline"))
 }
 
 // MIME Content-ID and the related start parameter use a bracketed message-id.
@@ -36,10 +43,26 @@ fn content_id(raw: &str) -> Option<&str> {
         .then_some(id)
 }
 
-struct Candidate<'a> { part: &'a [u8], html: bool, skip_empty: bool }
-struct Plan<'a> { remaining: usize, candidates: Vec<Candidate<'a>> }
+const NO_SCOPE: u8 = u8::MAX;
+struct Candidate<'a> { part: &'a [u8], html: bool, skip_empty: bool, scope: u8 }
+struct Plan<'a> {
+    remaining: usize,
+    candidates: Vec<Candidate<'a>>,
+    // Existing framing vectors; transferring one here does not copy its parts.
+    scopes: Vec<Vec<&'a [u8]>>,
+}
 
 pub(super) fn select(fields: &Fields, data: &[u8]) -> Option<Body> {
+    select_impl::<false>(fields, data, &mut Vec::new())
+}
+
+pub(super) fn select_maildir(fields: &Fields, data: &[u8], images: &mut Vec<InlineCidPart>) -> Option<Body> {
+    select_impl::<true>(fields, data, images)
+}
+
+fn select_impl<const RETAIN: bool>(
+    fields: &Fields, data: &[u8], images: &mut Vec<InlineCidPart>,
+) -> Option<Body> {
     if data.len() > MAX_TEXT * 2 || !is_inline(fields) { return None; }
     let media = framing::content_type(fields.media.as_deref().unwrap_or("text/plain"))?;
     if media.named { return None; }
@@ -50,8 +73,8 @@ pub(super) fn select(fields: &Fields, data: &[u8]) -> Option<Body> {
         } else { None };
     };
 
-    let mut plan = Plan { remaining: MAX_PARTS, candidates: Vec::new() };
-    plan.container(fields, data, &media, root, 0, true, false).ok()?;
+    let mut plan = Plan { remaining: MAX_PARTS, candidates: Vec::new(), scopes: Vec::new() };
+    plan.container::<RETAIN>(fields, data, &media, root, 0, true, false, NO_SCOPE).ok()?;
     let competing = plan.candidates.len() > 1;
     // Match the desktop reader: HTML is preferred over plain regardless of wire
     // order. Within each type, try the last preferred alternative first.
@@ -66,9 +89,19 @@ pub(super) fn select(fields: &Fields, data: &[u8]) -> Option<Body> {
                 if let Body::Html(s) = &body {
                     // A mirror stores only one leaf. Do not permanently discard the
                     // plain alternative for image-only, hidden, or over-limit HTML.
-                    // Use the actual reader's bounded, inert projector during sync,
-                    // and only when there is another body we could select.
-                    if competing && mail_reader_document::ReaderDocument::check_html(s).is_err() { continue; }
+                    // Use the actual reader's bounded, inert projector only for a
+                    // competing body or eligible Maildir image siblings.
+                    if let Some(parts) = plan.scopes.get(usize::from(candidate.scope)).filter(|p| RETAIN && !p.is_empty()) {
+                        // One real projection supplies both renderability and normalized,
+                        // visible references; never search markup for CID-looking strings.
+                        match ReaderDocument::from_html_with_image_label(s, crate::catalog::reader_image_label()) {
+                            Ok(doc) => *images = inline::collect(parts, doc.inline_cids),
+                            Err(_) if competing => continue,
+                            Err(_) => (),
+                        }
+                    } else if competing && ReaderDocument::check_html_with_image_label(
+                        s, crate::catalog::reader_image_label(),
+                    ).is_err() { continue; }
                 }
                 return Some(body);
             }
@@ -81,9 +114,9 @@ impl<'a> Plan<'a> {
     // Unusable leaves do not prevent a plain fallback. Broken multipart framing
     // or exceeded resource limits invalidate the entire plan, never publish a
     // partial traversal. Unselected branches are checked but not decoded.
-    fn container(
+    fn container<const RETAIN: bool>(
         &mut self, fields: &Fields, data: &'a [u8], media: &framing::ContentType<'_>,
-        kind: Multipart, depth: usize, wanted: bool, skip_empty: bool,
+        kind: Multipart, depth: usize, wanted: bool, skip_empty: bool, inherited_scope: u8,
     ) -> Result<(), ()> {
         if fields.encoding.as_deref().is_some_and(|s|
             !["7bit", "8bit", "binary"].iter().any(|v| s.trim().eq_ignore_ascii_case(v))
@@ -96,6 +129,17 @@ impl<'a> Plan<'a> {
         let saved = self.candidates.len();
         let mut matches = 0usize;
         let mut ambiguous = false;
+        let related = RETAIN && kind == Multipart::Related;
+        let scope = if related {
+            // A nested related entity shadows any surrounding scope, even if
+            // it has no resources. Only eligible branches need a retained list.
+            if wanted && parts.len() > 1 {
+                let index = u8::try_from(self.scopes.len()).map_err(|_| ())?;
+                self.scopes.push(Vec::new());
+                index
+            } else { NO_SCOPE }
+        } else { inherited_scope };
+        let mut has_png = false;
         // In multipart/signed the first entity is the content; the detached
         // signature is not a representation or a fallback. Count/framing-check
         // the enclosing parts but never parse the signature as another message.
@@ -116,25 +160,36 @@ impl<'a> Plan<'a> {
             } else {
                 kind == Multipart::Alternative || index == 0
             };
-            if !is_inline(&child) { continue; }
+            let body_inline = is_inline(&child);
+            let image_candidate = related && scope != NO_SCOPE && !eligible && !has_png;
+            if !body_inline && !image_candidate { continue; }
             let raw = child.media.as_deref().unwrap_or("text/plain");
             let Some(ty) = framing::content_type(raw) else {
-                if multipart(raw.split(';').next().unwrap_or(raw).trim()).is_some() { return Err(()); }
+                if body_inline && multipart(raw.split(';').next().unwrap_or(raw).trim()).is_some() { return Err(()); }
                 continue;
             };
-            if ty.named { continue; }
+            // A directly referenced image may have a presentation filename.
+            // That does not make a named part eligible as a message body.
+            if image_candidate && ty.kind.eq_ignore_ascii_case("image/png") {
+                has_png = inline::possible(part, &child, bytes, explicit);
+            }
+            if !body_inline || ty.named { continue; }
             let selectable = wanted && eligible;
             let ignore_empty = skip_empty || kind == Multipart::Alternative;
             if let Some(nested) = multipart(ty.kind) {
-                self.container(&child, bytes, &ty, nested, depth + 1, selectable, ignore_empty)?;
+                self.container::<RETAIN>(&child, bytes, &ty, nested, depth + 1, selectable, ignore_empty, scope)?;
             } else if selectable {
                 let html = ty.kind.eq_ignore_ascii_case("text/html");
                 if html || ty.kind.eq_ignore_ascii_case("text/plain") {
-                    self.candidates.push(Candidate { part, html, skip_empty: ignore_empty });
+                    self.candidates.push(Candidate { part, html, skip_empty: ignore_empty, scope });
                 }
             }
         }
-        if explicit && (ambiguous || matches != 1) { self.candidates.truncate(saved); }
+        if explicit && (ambiguous || matches != 1) {
+            self.candidates.truncate(saved);
+        } else if has_png && scope != NO_SCOPE {
+            self.scopes[usize::from(scope)] = parts;
+        }
         Ok(())
     }
 }

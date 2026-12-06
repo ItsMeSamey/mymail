@@ -6,6 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 mod changes;
+mod cids;
 mod read;
 mod repair;
 mod schema;
@@ -54,7 +55,7 @@ fn binding(db: &Db) -> Result<Option<Registration>, String> {
         return Ok(None);
     }
     let version = db.prepare(c"PRAGMA user_version")?;
-    if !version.row()? || !matches!(version.integer(0), 1..=5) {
+    if !version.row()? || !matches!(version.integer(0), 1..=6) {
         return Err("Unsupported Maildir profile version.".into());
     }
     let query = db.prepare(c"SELECT source, typeof(source)='blob' FROM mirror")?;
@@ -110,7 +111,15 @@ pub(super) fn owns_author_schema(db: &Db) -> Result<bool, String> {
 /// not a foreign account which happens to have a similarly named table.
 pub(super) fn owns_reply_schema(db: &Db) -> Result<bool, String> {
     let Some(registration) = binding(db)? else { return Ok(false); };
-    if registration.version != 5 || !schema::owns_current_schema(db, 5)? {
+    if !matches!(registration.version, 5 | 6) || !schema::owns_current_schema(db, registration.version)? {
+        return Ok(false);
+    }
+    crate::sync::author_store::matches_table(db)
+}
+
+pub(super) fn owns_cid_schema(db: &Db) -> Result<bool, String> {
+    let Some(registration) = binding(db)? else { return Ok(false); };
+    if registration.version != 6 || !schema::owns_current_schema(db, 6)? {
         return Ok(false);
     }
     crate::sync::author_store::matches_table(db)
@@ -153,7 +162,7 @@ fn writer(profile: &Path, src: &Path) -> Result<Db, String> {
     let db = Db::open(profile)?;
     db.exec(c"BEGIN IMMEDIATE")?;
     let current = bound_to(&db, src)?;
-    if current.version == 5 && (!schema::owns_current_schema(&db, 5)?
+    if current.version == 6 && (!schema::owns_current_schema(&db, 6)?
         || !crate::sync::author_store::matches_table(&db)?) {
         return Err("Unrecognized current Maildir schema; the profile was not changed.".into());
     }
@@ -168,6 +177,9 @@ fn writer(profile: &Path, src: &Path) -> Result<Db, String> {
     }
     if current.version <= 4 {
         schema::upgrade_v4(&db)?;
+    }
+    if current.version <= 5 {
+        schema::upgrade_v5(&db)?;
     }
     // The first successful sync commits migration, cursor and projections
     // together. Dropping this handle rolls back an offline/failed first pass.

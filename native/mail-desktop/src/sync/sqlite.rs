@@ -270,6 +270,13 @@ pub(crate) struct Stmt<'a> {
     db: &'a Db,
 }
 
+/// Caller owns a live, unstepped statement with this parameter.
+/// SQLite copies the explicit-length UTF-8 buffer before returning.
+pub(crate) unsafe fn bind_text_value(raw: *mut c_void, index: i32, value: &str) -> Result<()> {
+    let len = i32::try_from(value.len()).map_err(|_| "Mail mirror value is too large.")?;
+    checked(unsafe { sqlite3_bind_text(raw, index, value.as_ptr().cast(), len, TRANSIENT) })
+}
+
 impl Stmt<'_> {
     pub(crate) fn reset(&self) -> Result<()> {
         // reset still rewinds when it reports the preceding sqlite3_step error.
@@ -291,10 +298,7 @@ impl Stmt<'_> {
         })
     }
     pub(crate) fn bind_text(&self, index: i32, value: &str) -> Result<()> {
-        let len = i32::try_from(value.len()).map_err(|_| "Mail mirror value is too large.")?;
-        checked(unsafe {
-            sqlite3_bind_text(self.raw, index, value.as_ptr().cast(), len, TRANSIENT)
-        })
+        unsafe { bind_text_value(self.raw, index, value) }
     }
     pub(crate) fn row(&self) -> Result<bool> {
         match unsafe { sqlite3_step(self.raw) } {

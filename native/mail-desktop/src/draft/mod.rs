@@ -126,6 +126,44 @@ impl Drafts {
     }
 }
 
+// The source profile and unsent drafts are separate stores. Use this checkpoint
+// around the actual Maildir upgrade; no database handle survives the boundary.
+#[cfg(test)]
+pub(crate) fn saved_before_mirror_upgrade(app_data: &Path, profile: &Path) -> impl FnOnce() {
+    let app_data = app_data.to_owned();
+    let sibling = app_data.join("independent-profile.sqlite3");
+    assert!(!sibling.exists());
+    let snapshots = [
+        (profile, "Mirror", SaveKind::Automatic),
+        (sibling.as_path(), "Independent", SaveKind::Explicit),
+    ].map(|(source, label, kind)| {
+        let store = Drafts::in_app_data(&app_data, source).unwrap();
+        let mut draft = DraftSession::new();
+        draft.set(Field::To, format!("{label}@example.invalid"));
+        draft.set(Field::Cc, "copy@example.invalid".into());
+        draft.set(Field::Bcc, "private@example.invalid".into());
+        draft.set(Field::Subject, format!("{label} — unsent"));
+        draft.set(Field::Body, format!("Unsent {label}\n第二行"));
+        store.persist(&mut draft, kind).unwrap();
+        (source.to_owned(), draft.key().unwrap(), draft.fields().clone(), kind == SaveKind::Automatic)
+    });
+
+    move || {
+        for (i, (source, key, fields, autosaved)) in snapshots.iter().enumerate() {
+            let store = Drafts::in_app_data(&app_data, source).unwrap();
+            let listed = store.list().unwrap();
+            assert_eq!(listed.len(), 1);
+            assert_eq!(listed[0].key, *key);
+            let resumed = store.resume(key.id).unwrap();
+            assert_eq!(resumed.key(), Some(*key));
+            assert_eq!(resumed.fields(), fields);
+            assert_eq!(resumed.was_autosaved(), *autosaved);
+            assert!(store.resume(snapshots[1 - i].1.id).is_err());
+        }
+        assert!(!sibling.exists()); // Saving either draft must not create a source mailbox.
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
