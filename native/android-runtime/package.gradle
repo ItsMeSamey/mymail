@@ -70,7 +70,7 @@ def common = { task ->
 }
 def generateBindings = tasks.register('generateMailNativeBindings', Exec) {
     common(delegate)
-    inputs.files(fileTree(new File(repository, 'app/src/main/res/values')) { include '*.xml' })
+    inputs.files(fileTree(new File(repository, 'app/src/main/res')) { include 'values*/*.xml' })
         .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(release.legal.values().findAll { it.existing }.collect { new File(repository, it.existing) })
     outputs.dir(bindings)

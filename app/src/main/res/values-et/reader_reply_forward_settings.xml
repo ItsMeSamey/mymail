@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="reader_reply_forward_mode_title">Vastamise ja edasisaatmise nupud</string>
-    <string name="reader_reply_forward_mode_menu">Kuva menüü</string>
-    <string name="reader_reply_forward_mode_direct">Puuduta põhitoimingu jaoks, hoia all teise toimingu jaoks</string>
-</resources>

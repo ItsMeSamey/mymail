@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="reader_reply_forward_mode_title">Erantzuteko eta birbidaltzeko botoiak</string>
-    <string name="reader_reply_forward_mode_menu">Erakutsi menua</string>
-    <string name="reader_reply_forward_mode_direct">Ukitu ekintza nagusirako, eutsi beste ekintzarako</string>
-</resources>

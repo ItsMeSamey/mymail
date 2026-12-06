@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="reader_reply_forward_mode_title">Botones de respuesta y reenvío</string>
-    <string name="reader_reply_forward_mode_menu">Mostrar un menú</string>
-    <string name="reader_reply_forward_mode_direct">Toca para la acción principal y mantén pulsado para la alternativa</string>
-</resources>

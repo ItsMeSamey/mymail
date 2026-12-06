@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="reader_reply_forward_mode_title">Schaltflächen zum Antworten und Weiterleiten</string>
-    <string name="reader_reply_forward_mode_menu">Menü anzeigen</string>
-    <string name="reader_reply_forward_mode_direct">Tippen für die Hauptaktion, gedrückt halten für die Alternative</string>
-</resources>

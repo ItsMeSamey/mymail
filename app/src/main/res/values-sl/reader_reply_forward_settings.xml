@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="reader_reply_forward_mode_title">Gumba za odgovor in posredovanje</string>
-    <string name="reader_reply_forward_mode_menu">Prikaži meni</string>
-    <string name="reader_reply_forward_mode_direct">Tapnite za glavno dejanje, pridržite za drugo</string>
-</resources>

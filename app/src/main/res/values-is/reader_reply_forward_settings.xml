@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="reader_reply_forward_mode_title">Hnappar til að svara og áframsenda</string>
-    <string name="reader_reply_forward_mode_menu">Sýna valmynd</string>
-    <string name="reader_reply_forward_mode_direct">Pikkaðu fyrir aðalaðgerð, haltu inni fyrir hina aðgerðina</string>
-</resources>

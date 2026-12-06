@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="reader_reply_forward_mode_title">أزرار الرد وإعادة التوجيه</string>
-    <string name="reader_reply_forward_mode_menu">عرض قائمة</string>
-    <string name="reader_reply_forward_mode_direct">انقر للإجراء الأساسي، واضغط مطولًا للإجراء البديل</string>
-</resources>

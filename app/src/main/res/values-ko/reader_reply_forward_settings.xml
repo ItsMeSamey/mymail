@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="reader_reply_forward_mode_title">답장 및 전달 버튼</string>
-    <string name="reader_reply_forward_mode_menu">메뉴 표시</string>
-    <string name="reader_reply_forward_mode_direct">탭하여 기본 동작, 길게 눌러 대체 동작</string>
-</resources>

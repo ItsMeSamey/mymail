@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="reader_reply_forward_mode_title">Butoane de răspuns și redirecționare</string>
-    <string name="reader_reply_forward_mode_menu">Afișează un meniu</string>
-    <string name="reader_reply_forward_mode_direct">Atinge pentru acțiunea principală, ține apăsat pentru cea alternativă</string>
-</resources>

@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="reader_reply_forward_mode_title">دکمه‌های پاسخ و بازارسال</string>
-    <string name="reader_reply_forward_mode_menu">نمایش منو</string>
-    <string name="reader_reply_forward_mode_direct">برای عمل اصلی ضربه بزنید و برای عمل جایگزین نگه دارید</string>
-</resources>

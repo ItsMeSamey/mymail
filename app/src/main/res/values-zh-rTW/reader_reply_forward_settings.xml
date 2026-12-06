@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="reader_reply_forward_mode_title">回覆與轉寄按鈕</string>
-    <string name="reader_reply_forward_mode_menu">顯示選單</string>
-    <string name="reader_reply_forward_mode_direct">輕觸執行主要操作，長按執行另一個操作</string>
-</resources>

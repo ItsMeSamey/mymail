@@ -36,34 +36,88 @@ def generate_shared_labels(ui, out):
             ET.ElementTree(resources).write(directory / "shared_labels.xml", encoding="utf-8", xml_declaration=True)
 
 
-def generate_product_english(ui, mail, out):
-    """Fill default Mail resources from the pinned product catalog."""
-    catalog = ET.parse(ui / "app/mail/translations/en/strings.xml")
-    root = catalog.getroot()
-    local = set()
-    for path in (mail / "app/src/main/res/values").glob("*.xml"):
-        for resource in ET.parse(path).getroot():
-            local.add((resource.get("type", resource.tag), resource.get("name")))
-    # Retired Mail preferences, storage label and folder action remain in the SDK catalog.
-    retired = {
-        "global_settings_messageview_visible_refile_actions_summary",
-        "global_settings_messageview_visible_refile_actions_title",
-        "messageview_visible_refile_actions_entries",
-        "special_folders_retry",
-        "storage_total_a11y",
-    }
-    for resource in list(root):
-        name = resource.attrib["name"]
-        if name in retired or (resource.get("type", resource.tag), name) in local:
-            root.remove(resource)
+# Retired settings stay in the shared catalog for other consumers.
+RETIRED = {
+    "global_settings_messageview_visible_refile_actions_summary",
+    "global_settings_messageview_visible_refile_actions_title",
+    "messageview_visible_refile_actions_entries",
+    "special_folders_retry",
+    "storage_total_a11y",
+}
+
+# The shared catalog also retains upstream translations absent in these Android
+# configurations. Keep the installed resource fallback for these individual keys.
+SHARED_ONLY = {
+    "message_list_state_read_message_description": {"br", "ro", "ru"},
+    "message_list_state_active_new_message_description": {"el"},
+    "message_list_state_active_unread_message_description": {"el"},
+    "message_list_state_selected_read_message_description": {"el", "sq"},
+    "openpgp_key_created": {"zh"},
+    "openpgp_key_title": {"zh"},
+    "openpgp_key_using": {"zh"},
+    "openpgp_key_using_no_name": {"zh"},
+}
+
+
+# These Android commands keep their default-language fallback. The SDK contains
+# local variants for desktop clients that Android did not previously package.
+DEFAULT_ONLY = {"check_mail_action", "message_list_state_unread_message_description"}
+
+
+# Keep the established Android IDs used by sheets, swipe actions and accessibility.
+COMMON_ACTION_IDS = {
+    "common_ok": "okay_action",
+    "common_cancel": "cancel_action",
+    "common_delete": "delete_action",
+    "common_select": "swipe_action_select",
+}
+
+
+def generate_product_resources(ui, mail, out):
+    catalogs = ui / "app/mail/translations"
+    if not (catalogs / "en/strings.xml").is_file():
+        raise ValueError("Missing default Mail catalog")
     ET.register_namespace("xliff", "urn:oasis:names:tc:xliff:document:1.2")
-    destination = out / "values/mail_product_english.xml"
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    catalog.write(destination, encoding="utf-8", xml_declaration=True)
+    previous = set(out.glob("values-*/mail_product.xml"))
+    for path in sorted(catalogs.glob("*/strings.xml")):
+        locale = path.parent.name
+        # Resource qualifiers use Android's historical language codes (iw, in)
+        # and -r for the region, while the SDK catalogs are named en-GB, etc.
+        directory = "values" if locale == "en" else "values-" + locale.replace("-", "-r", 1)
+        local = {
+            (r.get("type", r.tag), r.get("name"))
+            for source in (mail / "app/src/main/res" / directory).glob("*.xml")
+            for r in ET.parse(source).getroot()
+        }
+        catalog = ET.parse(path)
+        root = catalog.getroot()
+        root[:] = [r for r in root if r.tag != "string" or r.get("name") not in COMMON_ACTION_IDS.values()]
+        common = ET.parse(ui / "translations" / locale / "strings.xml")
+        for caption in common.getroot().findall("string"):
+            resource_id = COMMON_ACTION_IDS.get(caption.get("name"))
+            if resource_id is not None:
+                caption.set("name", resource_id)
+                root.append(caption)
+        root[:] = [
+            r for r in root
+            if r.attrib["name"] not in RETIRED
+            and (locale == "en" or r.attrib["name"] not in DEFAULT_ONLY)
+            and locale not in SHARED_ONLY.get(r.attrib["name"], ())
+            and (r.get("type", r.tag), r.attrib["name"]) not in local
+        ]
+        if not len(root) and locale != "en":
+            continue
+        filename = "mail_product_english.xml" if locale == "en" else "mail_product.xml"
+        destination = out / directory / filename
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        catalog.write(destination, encoding="utf-8", xml_declaration=True)
+        previous.discard(destination)
+    for stale in previous:
+        stale.unlink()
 
 
 def generate_bindings(ui, engine, mail, out, release):
-    generate_product_english(ui, mail, out / "res")
+    generate_product_resources(ui, mail, out / "res")
     generate_shared_labels(ui, out / "res")
     for destination, entry in release["bindings"].items():
         copy_verified(ui / entry["source"], out / destination, entry["sha256"])

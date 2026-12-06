@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="account_setup_native_retry">Prøv igjen</string>
-    <string name="account_setup_native_email_address">E-postadresse</string>
-</resources>

@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="account_setup_native_retry">Reîncearcă</string>
-    <string name="account_setup_native_email_address">Adresa e-mail</string>
-</resources>

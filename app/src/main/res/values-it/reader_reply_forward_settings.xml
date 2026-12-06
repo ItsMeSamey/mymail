@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="reader_reply_forward_mode_title">Pulsanti di risposta e inoltro</string>
-    <string name="reader_reply_forward_mode_menu">Mostra un menu</string>
-    <string name="reader_reply_forward_mode_direct">Tocca per l’azione principale, tieni premuto per l’alternativa</string>
-</resources>

@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="reader_reply_forward_mode_title">Tombol balas dan teruskan</string>
-    <string name="reader_reply_forward_mode_menu">Tampilkan menu</string>
-    <string name="reader_reply_forward_mode_direct">Ketuk untuk tindakan utama, tahan untuk tindakan alternatif</string>
-</resources>

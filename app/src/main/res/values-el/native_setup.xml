@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="account_setup_native_retry">Επανάληψη</string>
-    <string name="account_setup_native_email_address">Διεύθυνση email</string>
-    <string name="account_setup_native_password">Κωδικός πρόσβασης</string>
-</resources>

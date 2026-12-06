@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="reader_reply_forward_mode_title">回复和转发按钮</string>
-    <string name="reader_reply_forward_mode_menu">显示菜单</string>
-    <string name="reader_reply_forward_mode_direct">轻触执行主要操作，长按执行另一操作</string>
-</resources>
