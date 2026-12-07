@@ -3,10 +3,14 @@ set -eu
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
+# Compile before replacing HOME so rustup retains its host toolchain.
+installer="$tmp/install-linux-menu"
+rustc --edition=2021 -C opt-level=s -C strip=symbols install-linux-menu.rs -o "$installer"
 export HOME="$tmp/test home" XDG_DATA_HOME="$tmp/menu data"
 app=app.smallthings.email
-python3 install-linux-menu.py
+"$installer"
 entry="$XDG_DATA_HOME/applications/$app.desktop"
+cmp "$app.desktop" "$entry"
 desktop-file-validate "$entry"
 grep -Fqx "Icon=$app" "$entry"
 for size in 16 20 24 32 40 48 64 128 256; do
@@ -14,18 +18,35 @@ for size in 16 20 24 32 40 48 64 128 256; do
     test "$(identify -format '%m %w %h' "$png")" = "PNG $size $size"
     convert "$png" null:
 done
+# Check source PNG bytes as well as decoded dimensions.
+python3 - "$XDG_DATA_HOME" <<'PYTHON'
+from pathlib import Path
+from struct import unpack_from
+import sys
+ico = Path("windows-resources/email.ico").read_bytes()
+icons = Path(sys.argv[1], "icons/hicolor")
+for n in range(unpack_from("<H", ico, 4)[0]):
+    start = 6 + n * 16
+    size = ico[start] or 256
+    length, offset = unpack_from("<II", ico, start + 8)
+    assert (icons / f"{size}x{size}/apps/app.smallthings.email.png").read_bytes() == ico[offset:offset+length]
+PYTHON
+(cd "$tmp" && XDG_DATA_HOME=relative "$installer")
+diff -r "$tmp/menu data" "$HOME/.local/share"
+test ! -e "$tmp/relative"
+export HOME="$tmp/other home"
 unset XDG_DATA_HOME
-python3 install-linux-menu.py
+"$installer"
 diff -r "$tmp/menu data" "$HOME/.local/share"
 
 # Smoke-test a complete install, then replace the executable in place.
-prefix="$tmp/"'Email $Suite'
+prefix="$tmp/"'Email $"Suite"`β\'
 built="$tmp/built email"
 export XDG_DATA_HOME="$tmp/empty data" XDG_DATA_DIRS="$prefix/share:/usr/share" MAIL_INSTALL_MARKER="$tmp/launched"
 for version in first updated; do
     printf '#!/bin/sh\nprintf "%%s\\n" "%s" > "$MAIL_INSTALL_MARKER"\n' "$version" > "$built"
     chmod +x "$built"
-    python3 install-linux-menu.py --prefix "$prefix" --binary "$built"
+    "$installer" --prefix "$prefix" --binary "$built"
     cmp "$built" "$prefix/bin/email"
     "$prefix/bin/email"
     test "$(cat "$MAIL_INSTALL_MARKER")" = "$version"
@@ -52,8 +73,15 @@ for _ in range(100):
 PY
     test "$(cat "$MAIL_INSTALL_MARKER")" = "$version"
 done
+# Resolve '..' after non-directory components just like the previous installer.
+"$installer" --prefix "$built/child/../../canonical" --binary "$built"
+cmp "$built" "$tmp/canonical/bin/email"
+for bad in 'percent%' 'equal='; do
+    if "$installer" --prefix "$tmp/$bad" --binary "$built" 2>/dev/null; then exit 1; fi
+    test ! -e "$tmp/$bad"
+done
 chmod -x "$built"
-if python3 install-linux-menu.py --prefix "$prefix" --binary "$built" 2>/dev/null; then
+if "$installer" --prefix "$prefix" --binary "$built" 2>/dev/null; then
     exit 1
 fi
 test -x "$prefix/bin/email"
