@@ -39,44 +39,32 @@ class NotificationActionsReorderControllerTest {
     }
 
     @Test
-    fun `dragBy crossing from below when full requires last-above threshold before swap`() {
-        val controller = createController()
-        val draggedAction = MessageNotificationAction.Spam
-        controller.startDrag(controller.keyForAction(draggedAction))
+    fun `RecyclerView drag commits one reordered catalog after crossing a full cutoff`() {
+        val commits = mutableListOf<Pair<List<MessageNotificationAction>, Int>>()
+        val controller = NotificationActionsReorderController(initialActions, 3) { actions, cutoff ->
+            commits += actions to cutoff
+        }
+        controller.startDrag(controller.keyForAction(MessageNotificationAction.Spam))
 
-        controller.dragBy(
-            deltaY = -120f,
-            visibleItems = controller.visibleItemsForTest(),
-        )
+        assertThat(controller.moveDraggedTo(-1)).isEqualTo(false)
+        assertThat(controller.actionOrder()).isEqualTo(initialActions)
+        assertThat(controller.moveDraggedTo(controller.cutoffIndex)).isTrue()
 
-        assertThat(controller.actionOrder()).isEqualTo(
-            listOf(
-                MessageNotificationAction.Reply,
-                MessageNotificationAction.Archive,
-                MessageNotificationAction.MarkAsRead,
-                MessageNotificationAction.Spam,
-                MessageNotificationAction.Star,
-                MessageNotificationAction.Delete,
-            ),
+        val expected = listOf(
+            MessageNotificationAction.Reply,
+            MessageNotificationAction.Archive,
+            MessageNotificationAction.Spam,
+            MessageNotificationAction.MarkAsRead,
+            MessageNotificationAction.Star,
+            MessageNotificationAction.Delete,
         )
+        assertThat(controller.actionOrder()).isEqualTo(expected)
         assertThat(controller.cutoffIndex).isEqualTo(3)
+        assertThat(commits.toList()).isEqualTo(emptyList())
 
-        controller.dragBy(
-            deltaY = -50f,
-            visibleItems = controller.visibleItemsForTest(),
-        )
-
-        assertThat(controller.actionOrder()).isEqualTo(
-            listOf(
-                MessageNotificationAction.Reply,
-                MessageNotificationAction.Archive,
-                MessageNotificationAction.Spam,
-                MessageNotificationAction.MarkAsRead,
-                MessageNotificationAction.Star,
-                MessageNotificationAction.Delete,
-            ),
-        )
-        assertThat(controller.cutoffIndex).isEqualTo(3)
+        controller.endDrag()
+        controller.endDrag()
+        assertThat(commits.toList()).isEqualTo(listOf(expected to 3))
     }
 
     private fun createController(): NotificationActionsReorderController {
@@ -98,15 +86,5 @@ class NotificationActionsReorderControllerTest {
             .filterIsInstance<NotificationListItem.Action>()
             .first { it.action == action }
             .key
-    }
-
-    private fun NotificationActionsReorderController.visibleItemsForTest(): List<ReorderVisibleItem> {
-        return items.mapIndexed { index, item ->
-            ReorderVisibleItem(
-                key = item.key,
-                offset = index * 100,
-                size = 100,
-            )
-        }
     }
 }
