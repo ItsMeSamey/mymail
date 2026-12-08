@@ -62,7 +62,7 @@ class NativeMessageViewHolder(
     private val avatarClick = { actionableItem?.let(onAvatarClick); Unit }
     private val favouriteClick: (Boolean) -> Unit = { actionableItem?.let(onFavouriteClick); Unit }
 
-    fun bind(item: MessageListItem, isActive: Boolean, isSelected: Boolean) {
+    fun bind(item: MessageListItem, isActive: Boolean, isSelected: Boolean, formattedReceivedAt: String) {
         val previous = boundItem
         val generation = groupingGeneration()
         val settings = appearance()
@@ -79,7 +79,7 @@ class NativeMessageViewHolder(
         val retained = row
         val updated = MessageItemContent(
             context = container.context, item = item, isActive = isActive, isSelected = isSelected,
-            contactsPictureLoader = contactsPictureLoader,
+            formattedReceivedAt = formattedReceivedAt, contactsPictureLoader = contactsPictureLoader,
             onClick = click, onLongClick = longClick, onAvatarClick = avatarClick,
             onFavouriteClick = favouriteClick, appearance = settings, recycledView = retained,
             resolveColors = resolveColors, projection = rowProjection,

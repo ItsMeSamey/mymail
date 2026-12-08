@@ -41,6 +41,7 @@ internal fun MessageListPreferences.inboxRowFlags(isRead: Boolean, subject: Stri
 internal fun MessageItemContent(
     context: Context,
     item: MessageListItem,
+    formattedReceivedAt: String,
     isActive: Boolean,
     isSelected: Boolean,
     contactsPictureLoader: ContactPictureLoader,
@@ -73,7 +74,7 @@ internal fun MessageItemContent(
         item.displayAddress == null -> Avatar.Icon(R.drawable.message_list_check)
         else -> Avatar.ImageRequest(contactsPictureLoader.contactImageModel(item.displayAddress), NativeContactAvatarRequestStyle)
     }
-    val state = item.toMessageItemUi(context, appearance, isSelected, isActive, avatar, plan)
+    val state = item.toMessageItemUi(context, formattedReceivedAt, appearance, isSelected, isActive, avatar, plan)
     val accountColor = if (plan.has(Row.ACCOUNT, appearance.showAccountIndicator)) item.account.profile.color else null
     return recycledView?.apply {
         bindProjected(state, preferences, accountColor, colors, plan)
@@ -87,6 +88,7 @@ internal fun MessageItemContent(
 
 private fun MessageListItem.toMessageItemUi(
     context: Context,
+    formattedReceivedAt: String,
     appearance: MessageListAppearance,
     isSelected: Boolean,
     isActive: Boolean,
@@ -105,7 +107,7 @@ private fun MessageListItem.toMessageItemUi(
         else -> subject.orEmpty()
     },
     excerpt = if (plan.has(Row.ENCRYPTED_PREVIEW, isMessageEncrypted)) context.getString(R.string.preview_encrypted) else previewText,
-    formattedReceivedAt = displayMessageDateTime,
+    formattedReceivedAt = formattedReceivedAt,
     hasAttachments = hasAttachments,
     starred = isStarred,
     answered = isAnswered,

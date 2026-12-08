@@ -45,7 +45,6 @@ class MessageListItemMapper(
             message.internalDate,
             displayName,
             displayAddress,
-            displayMessageDateTime = "undefined",
             previewText,
             isMessageEncrypted,
             message.isRead,

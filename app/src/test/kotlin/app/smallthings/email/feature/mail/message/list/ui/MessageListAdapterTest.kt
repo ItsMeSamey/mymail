@@ -328,7 +328,7 @@ class MessageListAdapterTest : RobolectricTest() {
     }
 
     @Test
-    fun rowPositionTracksMessageIdentityThroughFormattingAndReordering() {
+    fun rowPositionTracksMessageIdentityThroughDateChangesAndReordering() {
         val adapter = createAdapter()
         val first = createMessageListItem(uniqueId = 8, messageUid = "first")
         val second = createMessageListItem(uniqueId = 9, messageUid = "second")
@@ -337,7 +337,7 @@ class MessageListAdapterTest : RobolectricTest() {
             MessageListViewItem.Message(first),
             MessageListViewItem.Message(second),
         )
-        assertThat(adapter.getPosition(first.copy(displayMessageDateTime = "07:00"))).isEqualTo(1)
+        assertThat(adapter.getPosition(first.copy(messageDate = 7L))).isEqualTo(1)
 
         adapter.replaceRows(
             MessageListViewItem.Message(second),
@@ -974,6 +974,39 @@ class MessageListAdapterTest : RobolectricTest() {
     }
 
     @Test
+    @LooperMode(LooperMode.Mode.PAUSED)
+    fun retainedRowFormatsThePublishedTimestampAtEachBind() {
+        val timestamps = mutableListOf<Long>()
+        var label = "Today"
+        val adapter = createAdapter(formatDate = { timestamp ->
+            timestamps += timestamp
+            "$label $timestamp"
+        })
+        val first = createMessageListItem(messageDate = 7L, internalDate = 91L)
+        val root = adapter.createAndBindView(first)
+        val holder = root.tag as NativeMessageViewHolder
+        val date = root.dateView
+        assertSame(first, holder.actionableItem)
+        assertThat(date.textString).isEqualTo("Today 7")
+
+        label = "Yesterday"
+        adapter.refreshRowAppearance()
+        adapter.onBindViewHolder(holder, 0)
+        assertThat(date.textString).isEqualTo("Yesterday 7")
+
+        val next = first.copy(messageDate = 17L)
+        adapter.replaceRows(MessageListViewItem.Message(next))
+        adapter.onBindViewHolder(holder, 0)
+        assertSame(next, holder.actionableItem)
+        assertSame(date, root.dateView)
+        assertThat(date.textString).isEqualTo("Yesterday 17")
+        assertThat(timestamps).isEqualTo(listOf(7L, 7L, 17L))
+        withAttachedRow(root as ViewGroup) {
+            assertThat(date.createAccessibilityNodeInfo().text.toString()).isEqualTo("Yesterday 17")
+        }
+    }
+
+    @Test
     fun previewWithDefaultFontSize_shouldNotSetTextSizeOfSecondLineView() {
         val adapter = createAdapter(
             fontSizes = createFontSizes(preview = FONT_DEFAULT),
@@ -1050,7 +1083,7 @@ class MessageListAdapterTest : RobolectricTest() {
 
         (view as ViewGroup).getChildAt(0).performClick()
 
-        verify(listItemListener).onMessageClicked(item.copy(displayMessageDateTime = "12:34"))
+        verify(listItemListener).onMessageClicked(item)
     }
 
     @Test
@@ -1060,7 +1093,7 @@ class MessageListAdapterTest : RobolectricTest() {
 
         (view as ViewGroup).getChildAt(0).performLongClick()
 
-        verify(listItemListener).onToggleMessageSelection(item.copy(displayMessageDateTime = "12:34"))
+        verify(listItemListener).onToggleMessageSelection(item)
     }
 
     @Test
@@ -1070,7 +1103,7 @@ class MessageListAdapterTest : RobolectricTest() {
 
         view.starView.performClick()
 
-        verify(listItemListener).onToggleMessageFlag(item.copy(displayMessageDateTime = "12:34"))
+        verify(listItemListener).onToggleMessageFlag(item)
     }
 
     @Test
@@ -1080,7 +1113,7 @@ class MessageListAdapterTest : RobolectricTest() {
 
         view.contactPictureContainerView.performClick()
 
-        verify(listItemListener).onToggleMessageSelection(item.copy(displayMessageDateTime = "12:34"))
+        verify(listItemListener).onToggleMessageSelection(item)
     }
 
     @Test
@@ -1242,7 +1275,7 @@ class MessageListAdapterTest : RobolectricTest() {
         val row = root.getChildAt(0)
         val background = row.background
 
-        holder.bind(item.copy(isStarred = true), isActive = true, isSelected = true)
+        holder.bind(item.copy(isStarred = true), isActive = true, isSelected = true, formattedReceivedAt = "12:34")
 
         assertThat(root.descendants().toList() == descendants).isTrue()
         assertThat(root.getChildAt(0) === row && row.background === background).isTrue()
@@ -1260,7 +1293,7 @@ class MessageListAdapterTest : RobolectricTest() {
         val root = adapter.createAndBindView(first) as ViewGroup
         val holder = root.tag as NativeMessageViewHolder
 
-        holder.bind(second, isActive = false, isSelected = false)
+        holder.bind(second, isActive = false, isSelected = false, formattedReceivedAt = "12:34")
         root.getChildAt(0).performClick()
         root.getChildAt(0).performLongClick()
         root.starView.performClick()
@@ -1280,7 +1313,7 @@ class MessageListAdapterTest : RobolectricTest() {
         val root = adapter.createAndBindView(first) as ViewGroup
         val holder = root.tag as NativeMessageViewHolder
 
-        holder.bind(second, isActive = false, isSelected = false)
+        holder.bind(second, isActive = false, isSelected = false, formattedReceivedAt = "12:34")
         root.getChildAt(0).performClick()
 
         verify(listItemListener).onMessageClicked(second)
@@ -1298,11 +1331,11 @@ class MessageListAdapterTest : RobolectricTest() {
         val title = root.firstLineView
 
         fonts.messageListSubject = LARGE
-        holder.bind(item, isActive = false, isSelected = false)
+        holder.bind(item, isActive = false, isSelected = false, formattedReceivedAt = "12:34")
         root.measureRow(320, View.LAYOUT_DIRECTION_RTL)
         assertThat(title.textSize).isEqualTo(22f)
         fonts.messageListSubject = FONT_DEFAULT
-        holder.bind(item, isActive = false, isSelected = false)
+        holder.bind(item, isActive = false, isSelected = false, formattedReceivedAt = "12:34")
         root.measureRow(320, View.LAYOUT_DIRECTION_RTL)
 
         assertThat(root.firstLineView === title).isTrue()
@@ -1326,7 +1359,7 @@ class MessageListAdapterTest : RobolectricTest() {
         assertThat(holder.uniqueId).isEqualTo(-1L)
         assertThat(root.firstLineView.text.toString()).isEqualTo("")
         assertThat(root.secondLineView.text.toString()).isEqualTo("")
-        holder.bind(item, isActive = false, isSelected = false)
+        holder.bind(item, isActive = false, isSelected = false, formattedReceivedAt = "12:34")
         assertThat(root.getChildAt(0) === row).isTrue()
         row.performClick()
         verify(listItemListener).onMessageClicked(item)
@@ -1340,9 +1373,9 @@ class MessageListAdapterTest : RobolectricTest() {
         val holder = root.tag as NativeMessageViewHolder
         val image = root.findViewById<View>(MessageListR.id.message_list_avatar_image)
 
-        holder.bind(item.copy(isStarred = true), isActive = true, isSelected = false)
+        holder.bind(item.copy(isStarred = true), isActive = true, isSelected = false, formattedReceivedAt = "12:34")
         assertThat(root.findViewById<View>(MessageListR.id.message_list_avatar_image) === image).isTrue()
-        holder.bind(item.copy(uniqueId = 2, messageUid = "next"), isActive = false, isSelected = false)
+        holder.bind(item.copy(uniqueId = 2, messageUid = "next"), isActive = false, isSelected = false, formattedReceivedAt = "12:34")
         assertThat(root.findViewById<View>(MessageListR.id.message_list_avatar_image) === image).isTrue()
     }
 
@@ -1350,7 +1383,7 @@ class MessageListAdapterTest : RobolectricTest() {
     @Test
     @LooperMode(LooperMode.Mode.PAUSED)
     fun tappingAvatarAndStarFromTheRowNeverPreparesTheMessage() {
-        val item = createMessageListItem(displayDateTime = "12:34")
+        val item = createMessageListItem()
         val root = createAdapter(showContactPicture = true, stars = true).createAndBindView(item) as ViewGroup
         withAttachedRow(root) {
             // Dispatch through the holder root so real child hit-testing chooses the target.
@@ -1411,7 +1444,7 @@ class MessageListAdapterTest : RobolectricTest() {
         org.mockito.kotlin.whenever(listItemListener.onMessageRowDown(second)).thenReturn({ retired++ })
         withAttachedRow(root) {
             val oldDown = beginRowPress(row)
-            holder.bind(second, false, false)
+            holder.bind(second, false, false, formattedReceivedAt = "12:34")
             shadowOf(Looper.getMainLooper()).idleFor(
                 ViewConfiguration.getLongPressTimeout().toLong() + 1, TimeUnit.MILLISECONDS,
             )
@@ -1445,7 +1478,7 @@ class MessageListAdapterTest : RobolectricTest() {
             var retired = 0
             org.mockito.kotlin.whenever(listItemListener.onMessageRowDown(item)).thenReturn({ retired++ })
             val down = beginRowPress(row)
-            holder.bind(latest, false, false)
+            holder.bind(latest, false, false, formattedReceivedAt = "12:34")
             assertThat(retired).isEqualTo(0)
             assertTrue(row.isPressed)
             assertTrue(row.sendTouch(MotionEvent.ACTION_UP, 100f, 20f, down))
@@ -1477,12 +1510,12 @@ class MessageListAdapterTest : RobolectricTest() {
                 assertTrue(row.requestFocus())
                 fun held(next: MessageListItem, survives: Boolean) {
                     org.mockito.kotlin.clearInvocations(listItemListener)
-                    holder.bind(first, false, false)
+                    holder.bind(first, false, false, formattedReceivedAt = "12:34")
                     val down = SystemClock.uptimeMillis()
                     fun key(action: Int) = KeyEvent(down, SystemClock.uptimeMillis(), action, KeyEvent.KEYCODE_DPAD_CENTER, 0)
                     assertTrue(root.dispatchKeyEvent(key(KeyEvent.ACTION_DOWN)))
                     assertTrue(row.isPressed)
-                    holder.bind(next, false, false)
+                    holder.bind(next, false, false, formattedReceivedAt = "12:34")
                     assertThat(row.isPressed).isEqualTo(survives)
                     assertTrue(root.dispatchKeyEvent(key(KeyEvent.ACTION_UP)))
                     shadowOf(Looper.getMainLooper()).idleFor(32, TimeUnit.MILLISECONDS)
@@ -1513,7 +1546,7 @@ class MessageListAdapterTest : RobolectricTest() {
                 KeyEvent(start, SystemClock.uptimeMillis(), action, code, repeat)
             assertTrue(row.dispatchKeyEvent(key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER)))
             assertTrue(row.isPressed)
-            holder.bind(second, false, false)
+            holder.bind(second, false, false, formattedReceivedAt = "12:34")
             // Unrelated host keys must continue through the normal parent dispatch path.
             assertFalse(row.dispatchKeyEvent(key(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK)))
             assertFalse(row.dispatchKeyEvent(key(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_VOLUME_UP)))
@@ -1969,11 +2002,11 @@ class MessageListAdapterTest : RobolectricTest() {
         root.addView(fallback, 1, 1)
         withAttachedRow(root) {
             assertTrue(fallback.requestFocus())
-            holder.bind(origin.copy(messageUid = "replacement"), false, false)
+            holder.bind(origin.copy(messageUid = "replacement"), false, false, formattedReceivedAt = "12:34")
             assertFalse(holder.restoreKeyboardFocus(origin.messageReference))
             assertTrue(fallback.hasFocus())
 
-            holder.bind(origin.copy(uniqueId = 2, isRead = true), false, false)
+            holder.bind(origin.copy(uniqueId = 2, isRead = true), false, false, formattedReceivedAt = "12:34")
             assertTrue(holder.restoreKeyboardFocus(origin.messageReference))
             assertTrue(row.hasFocus())
         }
@@ -2000,7 +2033,7 @@ class MessageListAdapterTest : RobolectricTest() {
             row.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null)
             verifyNoInteractions(listItemListener)
             val next = first.copy(folderId = first.folderId + 1)
-            holder.bind(next, false, false)
+            holder.bind(next, false, false, formattedReceivedAt = "12:34")
             row.dispatchConfigurationChanged(Configuration(context.resources.configuration))
             assertTrue(row.firstLineView.text.isNotEmpty())
             assertTrue(row.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null))
@@ -2104,6 +2137,7 @@ class MessageListAdapterTest : RobolectricTest() {
         showAccountIndicator: Boolean = false,
         density: UiDensity = UiDensity.Default,
         dateTimeFormat: MessageListDateTimeFormat = DATE_TIME_FORMAT,
+        formatDate: (Long) -> String = { "12:34" },
     ): MessageListAdapter {
         val appearance = MessageListAppearance(
             fontSizes,
@@ -2124,7 +2158,7 @@ class MessageListAdapterTest : RobolectricTest() {
             appearance = { appearance },
             themeProvider = FakeThemeProvider(),
             contactsPictureLoader = contactsPictureLoader,
-            formatDate = { "12:34" },
+            formatDate = formatDate,
         )
     }
 
@@ -2136,7 +2170,6 @@ class MessageListAdapterTest : RobolectricTest() {
         internalDate: Long = 0L,
         displayName: CharSequence = "irrelevant",
         displayAddress: Address? = Address.parse("irrelevant@domain.example").first(),
-        displayDateTime: String = "12:34",
         previewText: String = "irrelevant",
         isMessageEncrypted: Boolean = false,
         isRead: Boolean = false,
@@ -2158,7 +2191,6 @@ class MessageListAdapterTest : RobolectricTest() {
             internalDate,
             displayName,
             displayAddress,
-            displayDateTime,
             previewText,
             isMessageEncrypted,
             isRead,

@@ -1455,7 +1455,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
 
     private fun Session.indexedForecastRow() = MessageListItem(account = account, subject = "Old", threadCount = 1,
             messageDate = 0L, internalDate = 0L, displayName = "Stored correspondent", displayAddress = null,
-            displayMessageDateTime = "", previewText = "Old", isMessageEncrypted = false, isRead = false,
+            previewText = "Old", isMessageEncrypted = false, isRead = false,
             isStarred = false, isAnswered = false, isForwarded = false, hasAttachments = false, uniqueId = 42L,
             folderId = reference.folderId, messageUid = reference.uid, databaseId = 317L, threadRoot = 0L, contactColor = 0,
         )

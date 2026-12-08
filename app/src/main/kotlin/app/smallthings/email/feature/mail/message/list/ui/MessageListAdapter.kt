@@ -314,9 +314,9 @@ class MessageListAdapter internal constructor(
 
             TYPE_MESSAGE -> {
                 val messageListItem = getItem(position)
-                val formattedMessageListItem = messageListItem.withFormattedDate()
                 (holder as NativeMessageViewHolder).bind(
-                    item = formattedMessageListItem,
+                    item = messageListItem,
+                    formattedReceivedAt = formatDate(messageListItem.messageDate),
                     isActive = isActiveMessage(messageListItem),
                     isSelected = isSelected(messageListItem),
                 )
@@ -350,10 +350,6 @@ class MessageListAdapter internal constructor(
         return item.account.id == activeMessage.accountId &&
             item.folderId == activeMessage.folderId &&
             item.messageUid == activeMessage.uid
-    }
-
-    private fun MessageListItem.withFormattedDate(): MessageListItem {
-        return copy(displayMessageDateTime = formatDate(messageDate))
     }
 
     fun isSelected(item: MessageListItem): Boolean {

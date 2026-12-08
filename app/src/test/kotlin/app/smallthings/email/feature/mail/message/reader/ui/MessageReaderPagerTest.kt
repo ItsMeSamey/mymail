@@ -33,7 +33,7 @@ class MessageReaderPagerTest {
     fun confirmedLayoutReadSurvivesRowRefreshAndCancelsOnlyTheRetiredSource() = runTest {
         val row = MessageListItem(
             account = mock(), subject = null, threadCount = 1, messageDate = 0, internalDate = 0,
-            displayName = "", displayAddress = null, displayMessageDateTime = "", previewText = "",
+            displayName = "", displayAddress = null, previewText = "",
             isMessageEncrypted = false, isRead = false, isStarred = false, isAnswered = false, isForwarded = false,
             hasAttachments = false, uniqueId = 7, folderId = 12, messageUid = "17", databaseId = 73, threadRoot = 0,
             contactColor = 0, uidValidity = 3,
