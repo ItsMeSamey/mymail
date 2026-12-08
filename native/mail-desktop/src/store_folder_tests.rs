@@ -23,7 +23,7 @@ fn stored_roles_select_glyphs_independently_of_labels_and_folder_ids() {
         (3,"Sent",Some(Role::Trash),Glyph::Trash), (4,"送信",Some(Role::Sent),Glyph::Sent),
         (5,"Archivio",Some(Role::Archive),Glyph::Archive), (6,"作成中",Some(Role::Drafts),Glyph::Drafts),
         (7,"Salida",Some(Role::Outbox),Glyph::Outbox), (8,"Courrier indésirable",Some(Role::Spam),Glyph::Spam),
-        (9,"Deleted Items",None,Glyph::Trash), (10,"Starred",None,Glyph::Star), (11,"Draft",None,Glyph::Drafts),
+        (9,"Deleted Items",None,Glyph::Folder), (10,"Starred",None,Glyph::Folder), (11,"Draft",None,Glyph::Folder),
         (12,"Boîte",Some(Role::Inbox),Glyph::Inbox), (13,"Trash",Some(Role::Regular),Glyph::Folder),
     ] {
         app.select_folder(id);
@@ -32,21 +32,31 @@ fn stored_roles_select_glyphs_independently_of_labels_and_folder_ids() {
         assert_eq!((item.label, row.role, item.glyph, item.selected), (name, role, glyph, true));
         assert!(!row.item(None, &labels()).selected);
     }
-    app.select_folder(3);
-    f.exec(c"UPDATE folders SET type='archive' WHERE id=3");
-    app.reload();
-    let row = app.folders.iter().find(|r| r.id == 3).unwrap();
-    assert_eq!(app.folder_id, Some(3));
-    assert_eq!((row.item(app.folder_id, &labels()).glyph, row.name.as_str()), (Glyph::Archive, "Sent"));
+    // Changing a stored title cannot change its glyph or redirect selection;
+    // only later evidence of a role changes the glyph.
+    f.exec(c"INSERT INTO messages(id,folder_id,subject,deleted,empty,date) VALUES(501,11,'Selected',0,0,1)");
+    app.select_folder(11);
+    for (sql, expected_name, expected_glyph) in [
+        (c"UPDATE folders SET name='Corbeille' WHERE id=11", "Corbeille", Glyph::Folder),
+        (c"UPDATE folders SET name='Inbox' WHERE id=11", "Inbox", Glyph::Folder),
+        (c"UPDATE folders SET type='archive' WHERE id=11", "Inbox", Glyph::Archive),
+    ] {
+        f.exec(sql);
+        app.reload();
+        let row = app.folders.iter().find(|r| r.id == 11).unwrap();
+        let item = row.item(app.folder_id, &labels());
+        assert_eq!((item.label, item.glyph, item.selected), (expected_name, expected_glyph, true));
+        assert_eq!((app.folder_id, app.messages[0].0), (Some(11), 501));
+    }
 }
 
 #[test]
-fn absent_role_and_synthetic_imap_regular_allow_name_fallback() {
+fn absent_type_and_synthetic_imap_regular_do_not_infer_glyphs_from_names() {
     let f = Fixture::new();
     crate::sync::configure_imap(&f.path(), "example.invalid", 993, "synthetic", "Deleted Items").unwrap();
     let first = || Store::open(&f.path()).unwrap().folder_list().unwrap().0.remove(0);
     let row = first();
-    assert_eq!((row.role, row.item(None, &labels()).glyph), (None, Glyph::Trash));
+    assert_eq!((row.role, row.item(None, &labels()).glyph), (None, Glyph::Folder));
     f.exec(c"UPDATE remote SET mailbox='inBoX'");
     assert_eq!(first().role, Some(Role::Inbox));
     f.exec(c"UPDATE remote SET mailbox='Deleted Items'; PRAGMA application_id=0");
@@ -57,7 +67,7 @@ fn absent_role_and_synthetic_imap_regular_allow_name_fallback() {
     f.exec(c"DROP VIEW folders;
         CREATE VIEW folders AS SELECT id,mailbox AS name,mailbox AS server_id,1 AS visible FROM remote");
     let row = first();
-    assert_eq!((row.role, row.item(None, &labels()).glyph), (None, Glyph::Trash));
+    assert_eq!((row.role, row.item(None, &labels()).glyph), (None, Glyph::Folder));
 }
 
 #[test]
