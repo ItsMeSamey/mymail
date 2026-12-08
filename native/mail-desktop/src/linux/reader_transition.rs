@@ -1,5 +1,5 @@
 //! Keep a mapped reader mapped across a desktop split/compact transition.
-use super::{gtk::Widget, SinglePane, Viewport, Window};
+use super::{gtk::*, SinglePane, Viewport, Window};
 use std::ffi::c_void;
 
 // GTK 3's GdkEventConfigure, delivered before GtkWindow allocates its panes.
@@ -15,8 +15,49 @@ pub(super) struct Configure {
 }
 
 unsafe extern "C" {
+    fn gtk_grab_get_current() -> Widget;
     fn gtk_widget_get_window(widget: Widget) -> Widget;
     fn gtk_widget_get_allocated_width(widget: Widget) -> i32;
+}
+
+enum Owner { Rail, Pager, Back, Reader }
+
+/// Only a real breakpoint crossing withdraws these input owners. Keep a live
+/// popup, modal, unrelated control or a focus change made during layout alone.
+pub(super) struct Withdrawn(Owner, Widget);
+
+impl Withdrawn {
+    pub(super) unsafe fn capture(w: &Window, split: bool, pane: SinglePane, setup: bool) -> Option<Self> {
+        if setup || !gtk_grab_get_current().is_null() { return None; }
+        let focus = gtk_window_get_focus(gtk_widget_get_toplevel(w.bar));
+        if focus.is_null() { return None; }
+        if split {
+            return (focus == w.back && gtk_widget_get_mapped(w.back) != 0).then_some(Self(Owner::Back, focus));
+        }
+        if gtk_widget_get_mapped(w.rail_scroll) == 0 { return None; }
+        let inside = |area| focus == area || gtk_widget_is_ancestor(focus, area) != 0;
+        let owner = if inside(w.rail_scroll) { Owner::Rail }
+            else if pane == SinglePane::Reader && inside(w.pager.root()) { Owner::Pager }
+            else if pane == SinglePane::Feed && inside(w.reader_scroll) { Owner::Reader }
+            else { return None };
+        Some(Self(owner, focus))
+    }
+
+    pub(super) unsafe fn restore(self, w: &Window) {
+        let focus = gtk_window_get_focus(gtk_widget_get_toplevel(w.bar));
+        if !gtk_grab_get_current().is_null() || (!focus.is_null() &&
+            (focus != self.1 || gtk_widget_get_mapped(focus) != 0)) { return; }
+        let chooser = w.folders.chooser();
+        let choices = match self.0 {
+            Owner::Rail => [chooser, w.account.choose, w.settings],
+            Owner::Pager => [w.back, w.reader, w.settings],
+            Owner::Back => [w.reader, chooser, w.settings],
+            Owner::Reader => [gtk_list_box_get_selected_row(w.feed), chooser, w.settings],
+        };
+        if let Some(target) = choices.into_iter().find(|&t|
+            !t.is_null() && gtk_widget_get_mapped(t) != 0 && gtk_widget_is_sensitive(t) != 0)
+        { gtk_widget_grab_focus(target); }
+    }
 }
 
 fn crossing(current: Viewport, pane: SinglePane, frame_width: i32, inset: i32) -> Option<Viewport> {

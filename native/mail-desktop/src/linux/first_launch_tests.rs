@@ -649,3 +649,50 @@ fn message_only_publication_preserves_the_open_folder_chooser_and_focused_rail()
         gtk_widget_destroy(root);
     }
 }
+
+#[test]
+#[ignore = "requires a private GTK display"]
+fn collapsing_a_rail_row_uses_only_a_live_folder_action() {
+    let f = Fixture::new();
+    if !reader_back::private_child(concat!(module_path!(), "::collapsing_a_rail_row_uses_only_a_live_folder_action"), &f) { return; }
+    f.populate();
+    unsafe {
+        assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+        let profile = f.path();
+        let root = gtk_window_new(0);
+        let mut w = Box::new(Window::new(App::open(&profile), root, async_reader::AsyncReader::new(&profile).unwrap()));
+        let data = ptr::from_mut(&mut *w).cast();
+        connect(w.column, c"size-allocate", allocated as *const (), data);
+        w.present(root);
+        let rail = w.folders.rail();
+        let combo = w.folders.chooser();
+        resize(root, &w, 1100);
+        let other = gtk_list_box_get_row_at_index(rail, 1);
+        gtk_widget_grab_focus(other);
+        assert_eq!(gtk_window_get_focus(root), other);
+        assert_eq!(w.app.borrow().folder_id, Some(1));
+        resize(root, &w, 320);
+        let inside = gtk_window_get_focus(root);
+        assert!(!inside.is_null() && (inside == combo || gtk_widget_is_ancestor(inside, combo) != 0));
+        assert_eq!(w.app.borrow().folder_id, Some(1)); // focus is not activation
+        resize(root, &w, 1100);
+        assert_eq!(gtk_window_get_focus(root), inside);
+
+        f.exec(c"UPDATE folders SET visible=0 WHERE id=2");
+        w.refresh_loaded();
+        assert_eq!(gtk_widget_is_sensitive(combo), 0);
+        // Simulate the existing disabled account action without starting a refresh.
+        gtk_widget_set_sensitive(w.account.choose, 0);
+        let only = gtk_list_box_get_row_at_index(rail, 0);
+        gtk_widget_grab_focus(only);
+        assert_eq!(gtk_window_get_focus(root), only);
+        resize(root, &w, 320);
+        let focus = gtk_window_get_focus(root);
+        assert!(!focus.is_null() && (focus == w.settings || gtk_widget_is_ancestor(focus, w.settings) != 0));
+        assert_eq!(w.app.borrow().folder_id, Some(1));
+        assert!(w.app.borrow().message_id.is_none());
+        let source = w.pending_layout.replace(0);
+        if source != 0 { g_source_remove(source); }
+        gtk_widget_destroy(root);
+    }
+}

@@ -1286,6 +1286,30 @@ fn explicit_current_folder_activation_resets_the_page_once() {
     }
 }
 
+// One-shot native notification in the actual placement call, not an input
+// message posted for some later pump. No extra window or application state.
+unsafe fn focus_during_placement(h: Hwnd, place: impl FnOnce()) {
+    type Subclass = unsafe extern "system" fn(Hwnd, u32, usize, isize, usize, usize) -> isize;
+    #[link(name = "comctl32")]
+    unsafe extern "system" {
+        fn SetWindowSubclass(h: Hwnd, proc: Subclass, id: usize, data: usize) -> i32;
+        fn RemoveWindowSubclass(h: Hwnd, proc: Subclass, id: usize) -> i32;
+        fn DefSubclassProc(h: Hwnd, msg: u32, wp: usize, lp: isize) -> isize;
+    }
+    unsafe extern "system" fn placed(h: Hwnd, msg: u32, w: usize, l: isize, id: usize, _: usize) -> isize {
+        if msg == 0x0047 { // WM_WINDOWPOSCHANGED
+            RemoveWindowSubclass(h, placed, id);
+            let result = DefSubclassProc(h, msg, w, l);
+            SetFocus(h);
+            return result;
+        }
+        DefSubclassProc(h, msg, w, l)
+    }
+    assert_ne!(SetWindowSubclass(h, placed, 1, 0), 0);
+    place();
+    assert_eq!(RemoveWindowSubclass(h, placed, 1), 0, "the native placement notification never fired");
+}
+
 #[test]
 fn folder_rail_and_folder_name_chooser_share_labels_but_activate_by_position() {
     use super::locale::Catalogs;
@@ -1360,6 +1384,61 @@ fn folder_rail_and_folder_name_chooser_share_labels_but_activate_by_position() {
             assert_eq!(GetFocus(), chooser);
             assert_eq!(SendMessageW(rail, LB_GETCURSEL, 0, 0), local as isize);
             assert_eq!(SendMessageW(chooser, 0x147, 0, 0), local as isize);
+        }
+        // Keyboard focus follows the withdrawn folder field, not the
+        // nonempty message list. Measure this real window's nonclient height.
+        let dpi = GetDpiForWindow(window.hwnd).max(96);
+        let px = |n: u32| (n * dpi / 96) as i32;
+        let size = |width, height| {
+            assert_ne!(SetWindowPos(window.hwnd, 0, -30_000, -30_000, px(width), height,
+                SWP_NOZORDER | SWP_NOACTIVATE), 0);
+        };
+        let (mut outer, mut client) = (Rect::default(), Rect::default());
+        assert_ne!(GetWindowRect(window.hwnd, &mut outer), 0);
+        assert_ne!(GetClientRect(window.hwnd, &mut client), 0);
+        let short = outer.bottom - outer.top - client.bottom + px(16);
+        SetFocus(rail);
+        size(320, 640);
+        assert!(!window.visible(RAIL) && window.visible(FOLDERS));
+        assert_eq!(GetFocus(), chooser);
+        SendMessageW(chooser, WM_KEYDOWN, 0x73, 1); // F4, then Home (browse Inbox)
+        SendMessageW(chooser, WM_KEYDOWN, 0x24, 1);
+        assert_ne!(SendMessageW(chooser, 0x157, 0, 0), 0);
+        assert_ne!(SendMessageW(chooser, 0x147, 0, 0), local as isize);
+        size(2200, short); // wide rail, but insufficient feed height for toolbar
+        assert!(window.visible(RAIL) && !window.visible(FOLDERS));
+        assert_eq!(GetFocus(), rail);
+        assert_eq!(SendMessageW(chooser, 0x157, 0, 0), 0);
+        assert_eq!(SendMessageW(rail, LB_GETCURSEL, 0, 0), local as isize);
+        assert_eq!(SendMessageW(chooser, 0x147, 0, 0), local as isize);
+        size(2200, 640);
+        assert_eq!(GetFocus(), rail); // returning chooser does not take focus
+        // With no split breakpoint at all, losing the same open field to
+        // height still cancels the tentative selection and hands focus to rail.
+        let feed = window.item(FEED);
+        for reenter in [false, true] {
+            SetFocus(chooser);
+            SendMessageW(chooser, WM_KEYDOWN, 0x73, 1);
+            SendMessageW(chooser, WM_KEYDOWN, 0x24, 1);
+            assert_ne!(SendMessageW(chooser, 0x157, 0, 0), 0);
+            assert_ne!(SendMessageW(chooser, 0x147, 0, 0), local as isize);
+            if reenter {
+                // Simulate another native control claiming focus from inside
+                // SetWindowPos, after the layout has already captured focus.
+                focus_during_placement(feed, || size(2200, short));
+            } else { size(2200, short); }
+            assert!(window.visible(RAIL) && window.visible(FEED) && !window.visible(FOLDERS));
+            assert_eq!(GetFocus(), if reenter { feed } else { rail });
+            assert_eq!(SendMessageW(chooser, 0x157, 0, 0), 0);
+            assert_eq!(SendMessageW(rail, LB_GETCURSEL, 0, 0), local as isize);
+            assert_eq!(SendMessageW(chooser, 0x147, 0, 0), local as isize);
+            size(2200, 640);
+        }
+        SetFocus(feed);
+        for width in [320, 2200] {
+            size(width, 640);
+            assert_eq!(GetFocus(), feed); // still-offered non-folder control
+            assert_eq!(SendMessageW(rail, LB_GETCURSEL, 0, 0), local as isize);
         }
         // Click the middle of the selected name, not the arrow. Keep the native
         // control responsible for popup keyboard navigation and cancellation.
@@ -2574,6 +2653,17 @@ fn compact_back_restores_the_open_message_after_split_browsing() {
         assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 0);
         assert!(!super::dispatch_back(&window.slot, window.hwnd, &escape));
         resize(2200); // Compact Back retained the reader for the split layout.
+        let key = window.slot.view.borrow().as_ref().unwrap().header_key().unwrap();
+        assert!(window.visible(SENDER));
+        SetFocus(window.item(SENDER)); // the enabled Details button, not the RichEdit
+        assert_eq!(GetFocus(), window.item(SENDER));
+        resize(320); // single == Feed: the focused header button is withdrawn
+        assert!(!window.visible(SENDER) && window.visible(FEED));
+        assert_eq!(GetFocus(), feed);
+        assert_eq!(window.slot.view.borrow().as_ref().unwrap().header_key(), Some(key));
+        resize(2200);
+        assert_eq!(GetFocus(), feed);
+        assert!(window.visible(SENDER));
         SetFocus(feed);
         SendMessageW(feed, LB_SETCURSEL, 1, 0);
         assert!(!super::dispatch_back(&window.slot, window.hwnd, &Msg { hwnd: feed, ..escape }));

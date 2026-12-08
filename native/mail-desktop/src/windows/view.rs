@@ -683,6 +683,8 @@ impl View {
         if viewport.width <= 0 || viewport.height <= 0 {
             return;
         }
+        let previous_focus = GetFocus(); // before native placement can hide the focused HWND
+        let was_offered = previous_focus != 0 && offered(previous_focus);
         let bar_height = ((32. * self.scale_text * viewport.scale).ceil() as i32).max(28);
         let retry_height = if self.app.maildir_first_scan_pending() { bar_height.min(viewport.height / 3) } else { 0 };
         viewport.height -= retry_height;
@@ -716,11 +718,11 @@ impl View {
         let offers_account = self.app.can_choose_initial_account();
         let welcome = self.app.profile_missing || offers_account;
         let split = split && !welcome;
-        let previous_focus = GetFocus();
         let was_split = self.split;
         self.split = split;
-        if was_split != split {
-            if let Err(error) = feed_input::bind(self.folders.rail()) { self.error = Some(error); }
+        let rail = self.folders.rail();
+        if was_split != split && GetWindowLongPtrW(rail, GWLP_USERDATA) != 0 {
+            if let Err(error) = feed_input::bind(rail) { self.error = Some(error); }
         }
         if was_split && !split {
             self.pane.end_drag();
@@ -803,6 +805,12 @@ impl View {
         place(self.compose, compose, false);
         let actionable = choice == FolderChoiceState::Alternatives;
         let hwnd = self.folders.chooser();
+        if (!actionable || chooser.width <= 0 || chooser.height <= 0) && offered(hwnd) {
+            if SendMessageW(hwnd, CB_GETDROPPEDSTATE, 0, 0) != 0 {
+                SendMessageW(hwnd, CB_SHOWDROPDOWN, 0, 0);
+            }
+            self.restore_folder_choice(); // a withdrawn dropdown is not an acceptance
+        }
         if (GetWindowLongPtrW(hwnd, -16) as u32 & WS_DISABLED == 0) != actionable {
             EnableWindow(hwnd, i32::from(actionable));
         }
@@ -875,15 +883,30 @@ impl View {
         place(self.date.hwnd(), parts.date, false);
         place(self.sender_address, parts.address, false);
         place(self.reader.hwnd(), Area { x: rest.x, width: rest.width, ..parts.body }, false);
-        let lost_chooser = previous_focus == hwnd && (!actionable || chooser.height == 0);
-        let changed_pane = was_split != split && if split {
-            previous_focus == self.back_btn
-        } else {
-            previous_focus == self.folders.rail() || self.handles.contains(previous_focus)
-                || (!in_feed && previous_focus == self.feed) || (in_feed && previous_focus == self.reader.hwnd())
-        };
-        let lost_compose = previous_focus == self.compose && (compose.width == 0 || compose.height == 0);
-        if previous_focus != 0 && (lost_chooser || lost_compose || changed_pane) { self.focus(); }
+        // Only repair focus that belonged to a withdrawn control of this
+        // window. The same live chooser (or feed/editor) keeps its own focus.
+        let transition = was_split != split;
+        let folder_focus = previous_focus == hwnd || previous_focus == rail;
+        let reader_focus = [self.reader.hwnd(), self.sender, self.reply, self.subject,
+            self.sender_address, self.date.hwnd()].contains(&previous_focus);
+        let pane_focus = transition && (self.handles.contains(previous_focus) ||
+            previous_focus == self.back_btn || previous_focus == self.feed || reader_focus);
+        if was_offered && (pane_focus || folder_focus || previous_focus == self.compose)
+            && !offered(previous_focus) && GetActiveWindow() == self.root
+        {
+            // Showing/hiding HWNDs can synchronously transfer focus. Honor a
+            // live new owner instead of overwriting its choice after layout.
+            let now = GetFocus();
+            if now != 0 && now != self.root && now != previous_focus &&
+                (super::IsChild(self.root, now) == 0 || offered(now)) { return; }
+            let other = if previous_focus == rail { hwnd } else { rail };
+            if folder_focus && choice != FolderChoiceState::Hidden
+                && GetWindowLongPtrW(rail, GWLP_USERDATA) != 0 && offered(other) {
+                SetFocus(other); // focus only; never accept the browsed folder
+            } else {
+                self.focus();
+            }
+        }
     }
     pub(super) unsafe fn focus(&self) {
         let choice = self.app.folder_choice_state();
@@ -902,7 +925,7 @@ impl View {
         } else {
             self.root
         };
-        SetFocus(h);
+        SetFocus(if h == self.root || offered(h) { h } else { self.root });
     }
     pub(super) unsafe fn escape(&mut self, origin: Hwnd) -> bool {
         if !self.split { return self.back(); }
@@ -943,6 +966,10 @@ impl View {
         self.layout();
         self.focus();
         true
+    }
+    unsafe fn restore_folder_choice(&self) {
+        let active = self.app.folder_id.and_then(|id| self.app.folders.iter().position(|r| r.id == id));
+        SendMessageW(self.folders.chooser(), CB_SETCURSEL, active.unwrap_or(usize::MAX), 0);
     }
     unsafe fn select_folder(&mut self, index: usize) {
         let Some(id) = self.app.folders.get(index).map(|row| row.id) else {
@@ -1445,8 +1472,7 @@ impl View {
                     } else {
                         // A delayed CBN_SELENDOK may carry a staged native choice.
                         // Keep the published folder when this field reappears.
-                        let active = self.app.folder_id.and_then(|id| self.app.folders.iter().position(|r| r.id == id));
-                        SendMessageW(h, CB_SETCURSEL, active.unwrap_or(usize::MAX), 0);
+                        self.restore_folder_choice();
                     }
                 }
                 (FEED, LBN_SELCHANGE, h) if h == self.feed && self.split => {
@@ -1614,6 +1640,10 @@ impl View {
         Some(0)
     }
 }
+unsafe fn offered(h: Hwnd) -> bool {
+    GetWindowLongPtrW(h, -16) as u32 & (WS_VISIBLE | WS_DISABLED) == WS_VISIBLE
+}
+
 unsafe fn place(h: Hwnd, r: Area, combo: bool) {
     if r.width <= 0 || r.height <= 0 {
         ShowWindow(h, SW_HIDE);

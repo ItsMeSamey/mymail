@@ -162,8 +162,20 @@ fn compact_escape_returns_to_the_open_message() {
         assert_eq!(gtk_list_box_get_selected_row(window.feed), browsed);
         assert_eq!(window.single.get(), SinglePane::Reader);
 
-        window.viewport.set(Some(Viewport { width: 320, ..viewport }));
+        let compact = Viewport { width: 320, ..viewport };
+        window.viewport.set(Some(compact));
         window.layout();
+        assert_eq!(gtk_window_get_focus(root), window.back); // The focused, non-open row withdrew.
+        assert_eq!(gtk_list_box_get_selected_row(window.feed), browsed);
+        assert_eq!(window.app.borrow().reader_header_key(), Some(selection));
+        window.viewport.set(Some(viewport));
+        window.layout();
+        assert_eq!(gtk_window_get_focus(root), window.reader);
+        assert_eq!(gtk_list_box_get_selected_row(window.feed), browsed);
+        gtk_widget_grab_focus(window.account.choose); // A surviving toolbar action keeps its focus.
+        window.viewport.set(Some(compact));
+        window.layout();
+        assert_eq!(gtk_window_get_focus(root), window.account.choose);
         gtk_widget_grab_focus(window.back);
         emit_key(root, 0xff1b, 1); // Shift
         assert_eq!(window.single.get(), SinglePane::Reader);

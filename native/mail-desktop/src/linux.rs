@@ -68,6 +68,7 @@ struct Window {
     pending_focus: refresh_focus::PendingRow,
     column: Widget,
     bar: Widget,
+    settings: Widget,
     compact_spacing: Cell<bool>,
     back: Widget,
     folders: FolderNavigation,
@@ -201,6 +202,7 @@ impl Window {
                 pending_focus: Default::default(),
                 column,
                 bar,
+                settings,
                 compact_spacing: Cell::new(true),
                 back,
                 folders,
@@ -555,6 +557,7 @@ impl Window {
             let geo = viewport.filter(|_| !setup).map(|v| self.panes.borrow().layout(v, pane));
             let split = geo.as_ref().is_some_and(|g| g.split);
             let feed = !setup && (split || pane == SinglePane::Feed);
+            let resize_focus = reader_transition::Withdrawn::capture(self, split, pane, setup);
             let (compose, fallback) = {
                 let a = self.app.borrow();
                 let admitted = a.offers_feed_compose();
@@ -575,13 +578,6 @@ impl Window {
                 gtk_widget_set_margin_start(self.bar, gutter);
                 gtk_widget_set_margin_end(self.bar, gutter);
             }
-            if !split && gtk_widget_get_mapped(self.rail_scroll) != 0 && gtk_widget_get_mapped(self.folders.chooser()) != 0 {
-                let focus = gtk_window_get_focus(gtk_widget_get_toplevel(self.bar));
-                if !focus.is_null() && (focus == self.rail_scroll || gtk_widget_is_ancestor(focus, self.rail_scroll) != 0) {
-                    let next = if gtk_widget_is_sensitive(self.folders.chooser()) != 0 { self.folders.chooser() } else { self.account.choose };
-                    gtk_widget_grab_focus(next);
-                }
-            }
             for (w, visible) in [
                 (self.rail_scroll, split),
                 (self.pager.root(), feed),
@@ -592,6 +588,7 @@ impl Window {
             ] {
                 gtk_widget_set_visible(w, i32::from(visible));
             }
+            if let Some(focus) = resize_focus { focus.restore(self); }
             if compose_focus && gtk_window_get_focus(gtk_widget_get_toplevel(self.column)).is_null()
                 && gtk_widget_get_mapped(fallback) != 0 && gtk_widget_is_sensitive(fallback) != 0 {
                 gtk_widget_grab_focus(fallback);
