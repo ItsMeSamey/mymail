@@ -1,6 +1,7 @@
 import com.android.build.api.artifact.ArtifactTransformationRequest
 import com.android.build.api.artifact.SingleArtifact
 import com.android.build.api.variant.FilterConfiguration
+import com.android.build.api.variant.ResValue
 import com.android.zipflinger.Entry
 import com.android.zipflinger.ZipArchive
 import com.android.zipflinger.ZipSource
@@ -345,6 +346,7 @@ android {
     namespace = "app.smallthings.email.android"
     testOptions.unitTests.isIncludeAndroidResources = true
     buildFeatures.aidl = true
+    buildFeatures.resValues = true
     sourceSets.named("main") {
         kotlin.directories += generatedFlags.get().dir("kotlin").asFile.path
         res.directories += generatedFlags.get().dir("res").asFile.path
@@ -543,6 +545,10 @@ androidComponents {
         }
     }
     onVariants { variant ->
+        variant.resValues.put(
+            variant.makeResValueKey("string", "installed_application_id"),
+            variant.applicationId.map { ResValue(it) },
+        )
         if (variant.isMinifyEnabled && variant.buildType in setOf("release", "delivery")) {
             // The release R8 rule verifies that the native DataStore loader is unused.
             variant.packaging.jniLibs.excludes.add("**/libdatastore_shared_counter.so")

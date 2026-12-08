@@ -80,10 +80,14 @@
             android:title="@string/account_settings_notify_self_label"
             android:dependency="account_notify" />
 
-        <app.smallthings.email.legacy.ui.settings.account.NotificationsPreference
+        <app.smallthings.email.legacy.ui.settings.general.ReverbActionPreference
             android:key="system_notifications_disabled"
             android:title="@string/account_notifications_blocked"
-            app:isPreferenceVisible="false" />
+            app:isPreferenceVisible="false">
+            <intent android:action="android.settings.APP_NOTIFICATION_SETTINGS">
+                <extra android:name="android.provider.extra.APP_PACKAGE" android:value="@string/installed_application_id" />
+            </intent>
+        </app.smallthings.email.legacy.ui.settings.general.ReverbActionPreference>
 
         <app.smallthings.email.legacy.ui.settings.general.ReverbActionPreference
             android:key="folders"

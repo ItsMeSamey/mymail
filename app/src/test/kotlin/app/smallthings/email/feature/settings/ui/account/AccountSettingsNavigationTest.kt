@@ -1512,6 +1512,16 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         assertEquals(1, committedPops)
         assertEquals(writes, accounts.savedAccounts.size)
         assertEquals(reads, catalogReads)
+
+        overview.scrollToPreference(warning)
+        fun warningRow() = list.descendants.filterIsInstance<SettingsActionRow>()
+            .singleOrNull { it.titleView.text == warning.title && it.isVisibleInWindow() }
+        await { warningRow()?.let { it.isEnabled && it.isClickable && it.isFocusable } == true }
+        assertTrue(requireNotNull(warningRow()).performClick())
+        val recovery = requireNotNull(shadowOf(activity).nextStartedActivity)
+        assertEquals(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS, recovery.action)
+        assertEquals(activity.packageName, recovery.getStringExtra(android.provider.Settings.EXTRA_APP_PACKAGE))
+        assertFalse(recovery.hasExtra(android.provider.Settings.EXTRA_CHANNEL_ID))
     }
 
     @Test
