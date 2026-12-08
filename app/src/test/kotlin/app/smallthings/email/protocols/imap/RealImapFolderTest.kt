@@ -1139,6 +1139,36 @@ class RealImapFolderTest {
     }
 
     @Test
+    fun `fetch() folds the fallback size even when the disposition is absent`() = runTest {
+        testHeaderFromBodyStructure(
+            bodyStructure = """("application" "octet-stream" NIL NIL NIL "8bit" -2147483648 NIL NIL NIL NIL)""",
+            headerName = MimeHeader.HEADER_CONTENT_DISPOSITION,
+            expectedHeaderValue = ";\r\n size=-2147483648",
+        )
+    }
+
+    @Test
+    fun `fetch() keeps an explicit mixed-case size parameter`() = runTest {
+        testHeaderFromBodyStructure(
+            bodyStructure = """("application" "octet-stream" NIL NIL NIL "8bit" 23 NIL """ +
+                """("attachment" ("SiZe" "00002")) NIL NIL)""",
+            headerName = MimeHeader.HEADER_CONTENT_DISPOSITION,
+            expectedHeaderValue = "attachment;\r\n size=00002",
+        )
+    }
+
+    @Test
+    fun `fetch() appends the fallback after duplicate sizes without refolding the filename`() = runTest {
+        val filename = "a;é" + "b".repeat(80)
+        testHeaderFromBodyStructure(
+            bodyStructure = """("application" "octet-stream" NIL NIL NIL "8bit" 2147483647 NIL """ +
+                """("attachment" ("filename" "$filename" "SIZE" "1" "size" "2")) NIL NIL)""",
+            headerName = MimeHeader.HEADER_CONTENT_DISPOSITION,
+            expectedHeaderValue = "attachment;\r\n filename=\"$filename\";\r\n size=1;\r\n size=2;\r\n size=2147483647",
+        )
+    }
+
+    @Test
     fun `fetch() with content disposition parameter that needs to be a quoted string`() = runTest {
         testHeaderFromBodyStructure(
             bodyStructure = """("application" "octet-stream" NIL NIL NIL "8bit" 23 NIL """ +

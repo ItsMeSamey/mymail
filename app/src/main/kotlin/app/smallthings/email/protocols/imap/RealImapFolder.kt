@@ -15,6 +15,7 @@ import app.smallthings.email.legacy.mail.internet.MimeBodyPart
 import app.smallthings.email.legacy.mail.internet.MimeHeader
 import app.smallthings.email.legacy.mail.internet.MimeMessageHelper
 import app.smallthings.email.legacy.mail.internet.MimeMultipart
+import app.smallthings.email.legacy.mail.internet.MimeParameterEncoder
 import app.smallthings.email.legacy.mail.internet.MimeParameterEncoder.isToken
 import app.smallthings.email.legacy.mail.internet.MimeParameterEncoder.quotedUtf8
 import app.smallthings.email.legacy.mail.internet.MimeUtility
@@ -1011,13 +1012,13 @@ internal class RealImapFolder(
                 }
             }
 
-            if (MimeUtility.getHeaderParameter(contentDisposition.toString(), "size") == null) {
-                contentDisposition.append(String.format(Locale.US, ";\r\n size=%d", size))
+            val disposition = contentDisposition.toString()
+            val sizedDisposition = if (MimeUtility.getHeaderParameter(disposition, "size") == null) {
+                MimeParameterEncoder.encode(disposition, mapOf("size" to size.toString()))
+            } else {
+                disposition
             }
-
-            // Set the content disposition containing at least the size. Attachment  handling code will use this
-            // down the road.
-            part.setHeader(MimeHeader.HEADER_CONTENT_DISPOSITION, contentDisposition.toString())
+            part.setHeader(MimeHeader.HEADER_CONTENT_DISPOSITION, sizedDisposition)
 
             // Set the Content-Transfer-Encoding header. Attachment code will use this to parse the body.
             part.setHeader(MimeHeader.HEADER_CONTENT_TRANSFER_ENCODING, encoding)
