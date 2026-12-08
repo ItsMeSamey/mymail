@@ -396,7 +396,7 @@ pub(crate) unsafe fn recognizes_maildir_cids(handle: *mut std::ffi::c_void) -> R
     unsafe { sqlite::Db::with_borrowed(handle, store::owns_cid_schema) }
 }
 
-pub(crate) enum MirrorReply { OriginalImap, IngestedMaildir { threads: bool } }
+pub(crate) enum MirrorReply { OriginalImap, IngestedMaildir { version: i64 } }
 
 // The caller owns this live connection, pinned on the selected visible row.
 // No new connection, source-file lookup, or migration is allowed on disclosure.

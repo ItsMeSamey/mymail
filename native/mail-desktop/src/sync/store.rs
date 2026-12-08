@@ -60,7 +60,7 @@ fn registration_snapshot(db: &Db, selected_reader: bool) -> Result<Option<Regist
         return Ok(None);
     }
     let version = db.prepare(c"PRAGMA user_version")?;
-    if !version.row()? || !matches!(version.integer(0), 1..=10) {
+    if !version.row()? || !matches!(version.integer(0), 1..=11) {
         return Err("Unsupported Maildir profile version.".into());
     }
     // On explicit reader capture, validate the schema before referencing mirror.
@@ -133,14 +133,14 @@ pub(super) fn verified_author_version(db: &Db) -> Result<Option<i64>, String> {
 /// not a foreign account which happens to have a similarly named table.
 pub(super) fn reply_schema(db: &Db) -> Result<Option<super::MirrorReply>, String> {
     let Some(registration) = binding(db)? else { return Ok(None); };
-    if !matches!(registration.version, 5..=10) || !schema::owns_current_schema(db, registration.version)?
+    if !matches!(registration.version, 5..=11) || !schema::owns_current_schema(db, registration.version)?
         || !crate::sync::author_store::matches_table(db)? { return Ok(None); }
-    Ok(Some(super::MirrorReply::IngestedMaildir { threads: registration.version >= 8 }))
+    Ok(Some(super::MirrorReply::IngestedMaildir { version: registration.version }))
 }
 
 pub(super) fn owns_cid_schema(db: &Db) -> Result<bool, String> {
     let Some(registration) = binding(db)? else { return Ok(false); };
-    if !matches!(registration.version, 6..=10) || !schema::owns_current_schema(db, registration.version)? {
+    if !matches!(registration.version, 6..=11) || !schema::owns_current_schema(db, registration.version)? {
         return Ok(false);
     }
     crate::sync::author_store::matches_table(db)
@@ -237,7 +237,7 @@ fn bound_writer(profile: &Path, src: &Path, refresh: Refresh, file: Option<&fs::
         return Err("The selected Maildir profile changed.".into());
     }
     if pending_only {
-        if !registration_snapshot(&db, true)?.is_some_and(|r| r.version == 10 && r.source == src) {
+        if !registration_snapshot(&db, true)?.is_some_and(|r| matches!(r.version, 10 | 11) && r.source == src) {
             return Err("The selected Maildir registration changed.".into());
         }
         return Ok(db);
@@ -282,7 +282,7 @@ pub(crate) struct FirstMaildirScan {
     pub(crate) source: PathBuf,
 }
 
-/// Read only inside the reader's existing folder transaction, after validation of the exact v10 schema.
+/// Read only inside the reader's existing folder transaction, after validation of the exact v10/v11 schema.
 pub(crate) unsafe fn first_scan_source(handle: *mut std::ffi::c_void) -> Result<Option<PathBuf>, String> {
     unsafe { Db::with_borrowed(handle, |db| {
         let q = db.prepare(c"SELECT CASE WHEN typeof(source)='blob' AND length(source)<=65536 THEN source END
@@ -368,19 +368,18 @@ fn apply(profile: &Path, src: &Path, entries: &[maildir::Entry]) -> Result<Outco
 // ordinary changes, then repair just unmatched projections in the same transaction.
 fn synchronize(db: &Db, entries: &[maildir::Entry], refresh: Refresh,
     selected: Option<(&Path, &ManualMaildirTarget, &maildir::Entry)>) -> Result<Outcome, String> {
+    let version = schema::version(db)?;
     let plan = repair::plan(db, entries, refresh)?;
-    let Outcome::Synced { added, updated, removed } = changes::synchronize(db, entries)? else {
+    let Outcome::Synced { added, updated, removed } = changes::synchronize(db, entries, version)? else {
         return Err("Incomplete Maildir change reconciliation.".into());
     };
-    let progress = repair::pass(db, entries, plan)?;
+    let progress = repair::pass(db, entries, plan, version == 11)?;
     let recovered = match selected {
-        Some((profile, target, entry)) => repair::selected_body(db, profile, target, entry)?,
+        Some((profile, target, entry)) => repair::selected_body(db, profile, target, entry, version == 11)?,
         None => false,
     };
     let updated = updated + progress.updated + usize::from(recovered);
-    let version = db.prepare(c"PRAGMA user_version")?;
-    if !version.row()? { return Err("Missing Maildir schema version.".into()); }
-    if version.integer(0) == 10 {
+    if matches!(version, 10 | 11) {
         db.exec(c"UPDATE main.mirror SET first_scan_pending=0 WHERE first_scan_pending=1")?;
     }
     Ok(if progress.more {

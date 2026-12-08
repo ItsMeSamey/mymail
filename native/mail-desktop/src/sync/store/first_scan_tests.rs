@@ -66,7 +66,7 @@ fn legacy_registered_empty_is_unknown_not_pending_and_read_does_not_upgrade() {
     let f = Fixture::new();
     sync::configure_maildir(&f.profile, &f.maildir).unwrap();
     let db = Db::open(&f.profile).unwrap();
-    db.exec(c"BEGIN IMMEDIATE; ALTER TABLE mirror DROP COLUMN first_scan_pending; PRAGMA user_version=9; COMMIT").unwrap();
+    db.exec(c"BEGIN IMMEDIATE; ALTER TABLE maildir_reply DROP COLUMN sent_ms; ALTER TABLE mirror DROP COLUMN first_scan_pending; PRAGMA user_version=9; COMMIT").unwrap();
     let before = fs::read(&f.profile).unwrap();
     assert!(App::open(&f.profile).first_scan_target().is_none());
     assert_eq!(before, fs::read(&f.profile).unwrap());
@@ -81,17 +81,24 @@ fn legacy_registered_empty_is_unknown_not_pending_and_read_does_not_upgrade() {
 fn publication_failure_rolls_back_both_imported_mail_and_first_scan_marker() {
     let f = Fixture::new();
     sync::configure_maildir(&f.profile, &f.maildir).unwrap();
-    let path = f.message("letter", "Published once", "Test body");
+    let path = f.maildir.join("new/letter");
+    fs::write(&path,b"From: fixture@example.invalid\r\nSubject: Published once\r\nDate: Fri, 2 Jan 1970 00:00:00 GMT\r\n\r\nTest body").unwrap();
     {
         let db = super::super::writer(&f.profile, &f.maildir, sync::Refresh::Manual).unwrap();
         db.exec(c"CREATE TEMP TRIGGER fail_first AFTER UPDATE OF first_scan_pending ON main.mirror
             BEGIN SELECT RAISE(ABORT,'fixture fails after metadata and body'); END").unwrap();
         let entries = sync::maildir::scan(&f.maildir).unwrap();
         assert!(super::super::synchronize(&db, &entries, sync::Refresh::Manual, None).is_err());
-        let q = db.prepare(c"SELECT subject FROM maildir_messages").unwrap();
+        let q = db.prepare(c"SELECT m.subject,r.sent_ms FROM maildir_messages m JOIN maildir_reply r ON r.id=m.id").unwrap();
         assert!(q.row().unwrap());
         assert_eq!(q.bytes(0).unwrap(), b"Published once");
+        assert_eq!(q.integer(1), 86_400_000);
     }
+    let db = Db::open_readonly(&f.profile).unwrap();
+    let q = db.prepare(c"SELECT 1 FROM maildir_reply").unwrap();
+    assert!(!q.row().unwrap()); // The date and route rolled back with the failed first publication.
+    drop(q);
+    drop(db);
     let app = App::open(&f.profile);
     assert!(app.maildir_first_scan_pending() && app.messages.is_empty());
     let target = app.first_scan_target().unwrap();

@@ -105,9 +105,11 @@ fn read(entry: &Entry) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-pub(super) type ReplyRoute = (String, Option<mail_backend::draft::ReplyTarget>);
+pub(super) struct ReplyRoute {
+    pub address: String, pub target: Option<mail_backend::draft::ReplyTarget>, pub sent_ms: Option<i64>,
+}
 
-pub(super) fn parsed_with_reply(entry: &Entry)
+pub(super) fn parsed_with_reply(entry: &Entry, dated: bool)
     -> Result<(message::Parsed, Option<ReplyRoute>, Vec<message::InlineCidPart>), String>
 {
     let bytes = read(entry)?;
@@ -121,7 +123,15 @@ pub(super) fn parsed_with_reply(entry: &Entry)
         parsed.html = None;
         (parsed, Vec::new())
     };
-    Ok((result, crate::sync::draft_reply(&bytes, true), parts))
+    let route = crate::sync::draft_reply(&bytes, true).map(|(address, target)| {
+        // Only publish an instant alongside an original renderable body. A later
+        // body repair or an oversized header prefix does not establish this pair.
+        let sent_ms = if dated && (result.text.is_some() || result.html.is_some()) {
+            crate::sync::message_date::header_date_ms(&bytes)
+        } else { None };
+        ReplyRoute { address, target, sent_ms }
+    });
+    Ok((result, route, parts))
 }
 
 pub(super) enum Historical {
@@ -162,7 +172,7 @@ pub(super) fn historical(entry: &Entry, source: RepairSource) -> Result<Historic
 
 #[cfg(test)]
 pub(super) fn parsed(entry: &Entry) -> Result<message::Parsed, String> {
-    parsed_with_reply(entry).map(|(message, _, _)| message)
+    parsed_with_reply(entry, false).map(|(message, _, _)| message)
 }
 
 #[cfg(test)]

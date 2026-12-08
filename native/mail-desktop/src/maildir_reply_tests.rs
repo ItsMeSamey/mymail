@@ -238,7 +238,7 @@ fn v7_unchanged_reply_does_not_gain_thread_authority_by_upgrading() {
     fs::write(dir.join("old"),&wire).unwrap();
     refresh(&profile,1,0,0);
     // Reproduce an actual old row: the original header was not saved with it.
-    fixture.exec(c"BEGIN; ALTER TABLE mirror DROP COLUMN first_scan_pending; ALTER TABLE maildir_messages DROP COLUMN has_attachments; ALTER TABLE maildir_reply DROP COLUMN thread; PRAGMA user_version=7; COMMIT");
+    fixture.exec(c"BEGIN; ALTER TABLE maildir_reply DROP COLUMN sent_ms; ALTER TABLE mirror DROP COLUMN first_scan_pending; ALTER TABLE maildir_messages DROP COLUMN has_attachments; ALTER TABLE maildir_reply DROP COLUMN thread; PRAGMA user_version=7; COMMIT");
     sync::run_automatic(&profile).unwrap();
     {
         let old = crate::sync::sqlite::Db::open_readonly(&profile).unwrap();
@@ -267,7 +267,7 @@ fn incompatible_v7_mirror_is_not_adopted_based_only_on_its_version() {
     refresh(&profile,1,0,0);
     // A retained private desktop build used the same version number, but
     // owned a CID quota and a different repair table. Never drop those settings.
-    fixture.exec(c"BEGIN; ALTER TABLE mirror DROP COLUMN first_scan_pending; ALTER TABLE maildir_messages DROP COLUMN has_attachments; ALTER TABLE maildir_reply DROP COLUMN thread; DROP TABLE maildir_repair;
+    fixture.exec(c"BEGIN; ALTER TABLE maildir_reply DROP COLUMN sent_ms; ALTER TABLE mirror DROP COLUMN first_scan_pending; ALTER TABLE maildir_messages DROP COLUMN has_attachments; ALTER TABLE maildir_reply DROP COLUMN thread; DROP TABLE maildir_repair;
         CREATE TABLE maildir_repair(slot INTEGER PRIMARY KEY CHECK(slot IN (1,2)),cursor INTEGER NOT NULL CHECK(cursor>=0),ceiling INTEGER NOT NULL CHECK(ceiling>=cursor));
         CREATE TABLE maildir_cid_settings(slot INTEGER PRIMARY KEY CHECK(slot=1),limit_bytes INTEGER NOT NULL CHECK(limit_bytes IN (0,1048576,4194304,16777216,33554432)),revision INTEGER NOT NULL CHECK(revision>=0));
         INSERT INTO maildir_cid_settings VALUES(1,1048576,3); PRAGMA user_version=7; COMMIT");
@@ -304,11 +304,11 @@ fn offline_reply_uses_the_registered_complete_from_group_not_its_mtime_or_reply_
         "Date: Thu, 1 Jan 1970 00:00:00 +0000\r\nSubject: Offline authors\r\n\r\nLine"
     )).unwrap();
     refresh(&profile, 1, 0, 0);
-    fs::remove_file(new.join("attribution")).unwrap(); // Cached authors/body only.
+    fs::remove_file(new.join("attribution")).unwrap(); // Only the published mirror remains.
     let mut app = App::open(&profile);
     select(&mut app, "Offline authors");
     let edit = app.reply_draft_with(app.drawn_reply().unwrap(), |authors, sent_ms| {
-        assert_eq!(sent_ms, None);
+        assert_eq!(sent_ms, Some(0));
         // Details suppresses a spoofed email-looking personal, not its real mailbox.
         assert_eq!(authors, "real@example.invalid, Second <b@example.invalid>");
         Some(format!("{authors} wrote:"))
@@ -316,9 +316,119 @@ fn offline_reply_uses_the_registered_complete_from_group_not_its_mtime_or_reply_
     assert_eq!(edit.fields().to, "route@example.invalid");
     assert_eq!(edit.fields().body, "\n\nreal@example.invalid, Second <b@example.invalid> wrote:\n>Line");
 
+    fixture.exec(c"UPDATE maildir_reply SET sent_ms='0 invalid'");
+    app.reload();
+    select(&mut app, "Offline authors");
+    let undated = app.reply_draft_with(app.drawn_reply().unwrap(), |_, ms| {
+        assert_eq!(ms, None); // SQLite coercion must not turn damaged text into the epoch.
+        Some("Undated".into())
+    }).unwrap();
+    assert_eq!(undated.fields().body, "\n\nUndated\n>Line");
+
     fixture.exec(c"DELETE FROM mail_authors WHERE position=0"); // No partial group or later-author promotion.
     app.reload();
     select(&mut app, "Offline authors");
     let edit = app.reply_draft_with(app.drawn_reply().unwrap(), |_,_| panic!("non-contiguous author list")).unwrap();
     assert_eq!(edit.fields().body, "\n\n>Line");
+}
+
+#[test]
+fn only_same_publication_original_date_is_quoted_across_flags_and_replacements() {
+    let f = Fixture::new();
+    let profile = f.path();
+    let new = register(&profile);
+    let first = new.join("letter");
+    let write = |path: &Path, date: &str, body: &str| fs::write(path, format!(
+        "Subject: Notice\r\nFrom: Sender <s@example.invalid>\r\n{date}\r\n{body}")).unwrap();
+    let expect = |app: &mut App, ms, body: &str| {
+        select(app, "Notice");
+        let mut called = false;
+        let draft = app.reply_draft_with(app.drawn_reply().unwrap(), |author, date| {
+            called = true;
+            assert_eq!((author, date), ("Sender <s@example.invalid>", ms));
+            Some("Attribution".into())
+        }).unwrap();
+        assert!(called);
+        assert_eq!(draft.fields().body, format!("\n\nAttribution\n>{body}"));
+    };
+    write(&first, "Date: Fri, 2 Jan 1970 02:00:00 +0200\r\n", "One");
+    refresh(&profile, 1, 0, 0);
+    let mut app = App::open(&profile);
+    expect(&mut app, Some(86_400_000), "One");
+    let old = app.reply_offer(app.reader_header_key().unwrap()).unwrap();
+    let moved = new.with_file_name("cur").join("letter!2,S");
+    fs::rename(first, &moved).unwrap();
+    refresh(&profile, 0, 1, 0);
+    assert!(app.reply_draft_with(&old, |_,_| panic!("stale flag revision")).is_none());
+    app.reload();
+    expect(&mut app, Some(86_400_000), "One");
+    for (date, body, ms) in [
+        ("Date: Fri, 2 Jan 1970 00:00:00 +0100\r\n", "Changed.", Some(82_800_000)),
+        ("Date: Thu, 1 Jan 1970 00:00:00 GMT\r\nDate: Thu, 1 Jan 1970 00:00:00 GMT\r\n", "Duplicate", None),
+        ("Date: this was not a sent instant\r\n", "Malformed", None),
+        ("", "Absent", None),
+    ] {
+        let offer = app.reply_offer(app.reader_header_key().unwrap()).unwrap();
+        write(&moved, date, body);
+        refresh(&profile, 0, 1, 0);
+        assert!(app.reply_draft_with(&offer, |_,_| panic!("stale message revision")).is_none());
+        app.reload();
+        expect(&mut app, ms, body);
+    }
+}
+
+#[test]
+fn a_v10_first_scan_can_publish_and_refresh_but_never_invents_original_dates() {
+    let f = Fixture::new();
+    let profile = f.path();
+    let new = register(&profile);
+    f.exec(c"ALTER TABLE maildir_reply DROP COLUMN sent_ms; PRAGMA user_version=10");
+    let first = App::open(&profile).first_scan_target().unwrap();
+    let path = new.join("old");
+    for (i, body) in ["First", "Replacement"].into_iter().enumerate() {
+        fs::write(&path, format!("From: sender@example.invalid\r\nSubject: Old\r\nDate: Thu, 1 Jan 1970 00:00:00 GMT\r\nMessage-ID: <v10@id>\r\n\r\n{body}")).unwrap();
+        if i == 0 {
+            assert_eq!(sync::retry_first_maildir_scan(&profile, &first).unwrap(), sync::Outcome::Synced {added:1, updated:0, removed:0});
+        } else { refresh(&profile, 0, 1, 0); }
+        let mut app = App::open(&profile);
+        assert!(!app.maildir_first_scan_pending());
+        select(&mut app, "Old");
+        let edit = app.reply_draft_with(app.drawn_reply().unwrap(), |authors, ms| {
+            assert_eq!((authors, ms), ("sender@example.invalid", None));
+            Some("Old attribution".into())
+        }).unwrap();
+        assert_eq!(edit.fields().body, format!("\n\nOld attribution\n>{body}"));
+        assert!(edit.fields().in_reply_to.is_some());
+    }
+    let db = sync::sqlite::Db::open_readonly(&profile).unwrap();
+    let version = db.prepare(c"PRAGMA user_version").unwrap();
+    assert!(version.row().unwrap());
+    assert_eq!(version.integer(0), 10);
+    assert!(db.prepare(c"SELECT sent_ms FROM maildir_reply").is_err());
+}
+
+#[test]
+fn a_historical_same_stamp_body_recovery_cannot_claim_either_files_sent_date() {
+    let f = Fixture::new();
+    let profile = f.path();
+    let file = register(&profile).join("letter");
+    let raw = |day, body| format!("From: Sender <s@example.invalid>\r\nSubject: Recovered\r\nDate: {day} Jan 1970 00:00:00 GMT\r\n\r\n{body}");
+    fs::write(&file, raw(2, "First")).unwrap();
+    refresh(&profile, 1, 0, 0);
+    let modified = fs::metadata(&file).unwrap().modified().unwrap();
+    f.exec(c"DELETE FROM maildir_bodies");
+    let mut app = App::open(&profile);
+    select(&mut app, "Recovered");
+    let target = app.manual_refresh_target().unwrap();
+    fs::write(&file, raw(3, "Other")).unwrap();
+    fs::OpenOptions::new().write(true).open(&file).unwrap().set_modified(modified).unwrap();
+    assert_eq!(sync::run_pending_selected(&profile, Some(&target)).unwrap(),
+        sync::Outcome::Synced { added:0, updated:1, removed:0 });
+    app.reload();
+    select(&mut app, "Recovered");
+    let edit = app.reply_draft_with(app.drawn_reply().unwrap(), |author, ms| {
+        assert_eq!((author, ms), ("Sender <s@example.invalid>", None));
+        Some("Undated".into())
+    }).unwrap();
+    assert_eq!(edit.fields().body, "\n\nUndated\n>Other");
 }

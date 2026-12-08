@@ -57,9 +57,9 @@ fn finish(stmt: &Stmt<'_>) -> Result<(), String> {
     stmt.reset()
 }
 
-fn metadata(stmt: &Stmt<'_>, entry: &Entry, attachments: bool) -> Result<(Parsed, Option<super::read::ReplyRoute>, Vec<InlineCidPart>), String> {
+fn metadata(stmt: &Stmt<'_>, entry: &Entry, version: i64) -> Result<(Parsed, Option<super::read::ReplyRoute>, Vec<InlineCidPart>), String> {
     let size = i64::try_from(entry.bytes).map_err(|_| "Maildir message is too large.")?;
-    let (message, reply, cids) = super::read::parsed_with_reply(entry)?;
+    let (message, reply, cids) = super::read::parsed_with_reply(entry, version == 11)?;
     stmt.bind_int(1, i64::from(entry.flags))?;
     stmt.bind_int(2, entry.modified)?;
     stmt.bind_int(3, i64::from(entry.modified_nanos))?;
@@ -69,7 +69,7 @@ fn metadata(stmt: &Stmt<'_>, entry: &Entry, attachments: bool) -> Result<(Parsed
         Some(sender) => stmt.bind_text(6, sender)?,
         None => stmt.bind_null(6)?,
     }
-    if attachments {
+    if version >= 9 {
         match message.attachment_presence {
             Some(present) => stmt.bind_int(8, i64::from(present))?,
             None => stmt.bind_null(8)?,
@@ -78,17 +78,20 @@ fn metadata(stmt: &Stmt<'_>, entry: &Entry, attachments: bool) -> Result<(Parsed
     Ok((message, reply, cids))
 }
 
-fn put_reply(stmt: &Stmt<'_>, id: i64, reply: Option<&super::read::ReplyRoute>, threads: bool) -> Result<(), String> {
+fn put_reply(stmt: &Stmt<'_>, id: i64, reply: Option<&super::read::ReplyRoute>, version: i64) -> Result<(), String> {
     stmt.bind_int(1, id)?;
     match reply {
-        Some((address,_)) => stmt.bind_text(2, address)?,
+        Some(route) => stmt.bind_text(2, &route.address)?,
         None => stmt.bind_null(2)?,
     }
-    if threads {
-        if let Some(target) = reply.and_then(|(_, target)| target.as_ref()) {
+    if version >= 8 {
+        if let Some(target) = reply.and_then(|r| r.target.as_ref()) {
             let chain = target.references().unwrap_or_else(|| target.message_id().into());
             stmt.bind_text(3,&chain)?;
         } else { stmt.bind_null(3)?; }
+    }
+    if version == 11 {
+        if let Some(ms) = reply.and_then(|r| r.sent_ms) { stmt.bind_int(4, ms)?; } else { stmt.bind_null(4)?; }
     }
     finish(stmt)
 }
@@ -98,7 +101,7 @@ fn projected_body(message: Parsed) -> Option<(i64, String)> {
     message.text.map(|s| (0, s)).or_else(|| message.html.map(|s| (1, s)))
 }
 
-pub(super) fn synchronize(db: &Db, entries: &[Entry]) -> Result<Outcome, String> {
+pub(super) fn synchronize(db: &Db, entries: &[Entry], version: i64) -> Result<Outcome, String> {
     let changes = differences(db, entries)?;
     let (mut added, mut updated, mut removed) = (0, 0, 0);
     if !changes.is_empty() {
@@ -110,11 +113,7 @@ pub(super) fn synchronize(db: &Db, entries: &[Entry]) -> Result<Outcome, String>
             }
         }
         // An automatic sync does not upgrade an older registered mirror.
-        let version = db.prepare(c"PRAGMA user_version")?;
-        if !version.row()? { return Err("Missing Maildir schema version.".into()); }
-        let threads = version.integer(0) >= 8;
-        let attachments = version.integer(0) >= 9;
-        drop(version);
+        let attachments = version >= 9;
         let insert = db.prepare(if attachments {
             c"INSERT INTO maildir_messages(flags,modified,nanos,bytes,subject,sender,source_key,has_attachments)
                 VALUES(?,?,?,?,?,?,?,?)"
@@ -132,7 +131,10 @@ pub(super) fn synchronize(db: &Db, entries: &[Entry]) -> Result<Outcome, String>
         let put_body =
             db.prepare(c"INSERT OR REPLACE INTO maildir_bodies(id,body,html) VALUES(?,?,?)")?;
         let drop_body = db.prepare(c"DELETE FROM maildir_bodies WHERE id=?")?;
-        let route = db.prepare(if threads {
+        let route = db.prepare(if version == 11 {
+            c"INSERT INTO maildir_reply(id,address,thread,sent_ms) VALUES(?,?,?,?)
+                ON CONFLICT(id) DO UPDATE SET address=excluded.address,thread=excluded.thread,sent_ms=excluded.sent_ms"
+        } else if version >= 8 {
             c"INSERT INTO maildir_reply(id,address,thread) VALUES(?,?,?)
                 ON CONFLICT(id) DO UPDATE SET address=excluded.address,thread=excluded.thread"
         } else { c"INSERT INTO maildir_reply(id,address) VALUES(?,?)
@@ -141,11 +143,11 @@ pub(super) fn synchronize(db: &Db, entries: &[Entry]) -> Result<Outcome, String>
         for change in changes {
             match change {
                 Change::Add(entry) => {
-                    let (message, reply, cids) = metadata(&insert, entry, attachments)?;
+                    let (message, reply, cids) = metadata(&insert, entry, version)?;
                     insert.bind_blob(7, entry.key())?;
                     finish(&insert)?;
                     let id = author_store::last_inserted_id(db)?;
-                    put_reply(&route, id, reply.as_ref(), threads)?;
+                    put_reply(&route, id, reply.as_ref(), version)?;
                     author_store::insert(db, id, &message.authors)?;
                     super::cids::insert(db, id, &cids)?;
                     if let Some((html, body)) = projected_body(message) {
@@ -157,10 +159,10 @@ pub(super) fn synchronize(db: &Db, entries: &[Entry]) -> Result<Outcome, String>
                     added += 1;
                 }
                 Change::Replace(id, entry) => {
-                    let (message, reply, cids) = metadata(&replace, entry, attachments)?;
+                    let (message, reply, cids) = metadata(&replace, entry, version)?;
                     replace.bind_int(7, id)?;
                     finish(&replace)?;
-                    put_reply(&route, id, reply.as_ref(), threads)?;
+                    put_reply(&route, id, reply.as_ref(), version)?;
                     author_store::replace(db, id, &message.authors)?;
                     super::cids::insert(db, id, &cids)?;
                     if let Some((html, body)) = projected_body(message) {

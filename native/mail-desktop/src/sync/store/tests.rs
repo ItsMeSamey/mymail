@@ -199,7 +199,7 @@ fn flags_only_delta_never_writes_body_authors_or_reply() {
     )
     .unwrap();
     assert_eq!(
-        super::changes::synchronize(&db, &entries).unwrap(),
+        super::changes::synchronize(&db, &entries, super::schema::version(&db).unwrap()).unwrap(),
         Outcome::Synced {
             added: 0,
             updated: 1,

@@ -196,7 +196,7 @@ fn v6_negative_routes_are_reconsidered_once_on_explicit_bounded_sync() {
     assert_eq!(f.sync(),(10,0,0));
     let db = Db::open(&f.profile).unwrap();
     // Last two old negatives cannot prove the original body / sole typed author.
-    db.exec(c"BEGIN IMMEDIATE; ALTER TABLE mirror DROP COLUMN first_scan_pending; ALTER TABLE maildir_messages DROP COLUMN has_attachments; ALTER TABLE maildir_reply DROP COLUMN thread; DROP TABLE maildir_repair;
+    db.exec(c"BEGIN IMMEDIATE; ALTER TABLE maildir_reply DROP COLUMN sent_ms; ALTER TABLE mirror DROP COLUMN first_scan_pending; ALTER TABLE maildir_messages DROP COLUMN has_attachments; ALTER TABLE maildir_reply DROP COLUMN thread; DROP TABLE maildir_repair;
         CREATE TABLE maildir_repair(slot INTEGER PRIMARY KEY CHECK(slot IN (1,2)),cursor INTEGER NOT NULL CHECK(cursor>=0),ceiling INTEGER NOT NULL CHECK(ceiling>=cursor));
         UPDATE maildir_reply SET address=NULL WHERE id<=9;
         UPDATE maildir_bodies SET body=CAST('Different' AS BLOB) WHERE id=7;

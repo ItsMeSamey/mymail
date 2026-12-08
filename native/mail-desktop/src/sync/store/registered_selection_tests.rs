@@ -64,7 +64,7 @@ fn legacy_reselection_preserves_ids_and_rejects_same_file_retargeting() {
     sync::configure_maildir(&f.profile, &f.maildir).unwrap();
     assert_eq!(sync::run_pending(&f.profile).unwrap(), applied(1));
     let id = App::open(&f.profile).messages[0].0;
-    Db::open(&f.profile).unwrap().exec(c"BEGIN; ALTER TABLE mirror DROP COLUMN first_scan_pending;
+    Db::open(&f.profile).unwrap().exec(c"BEGIN; ALTER TABLE maildir_reply DROP COLUMN sent_ms; ALTER TABLE mirror DROP COLUMN first_scan_pending;
         ALTER TABLE maildir_messages DROP COLUMN has_attachments; PRAGMA user_version=8; COMMIT").unwrap();
     let preserved = sync::refresh_selected(&f.profile, Some(&f.maildir), |chosen| chosen.unwrap().scan(&f.profile))
         .unwrap_or_else(|e| panic!("{}", e.message));

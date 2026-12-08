@@ -58,6 +58,7 @@ const REPAIR_V7: &CStr = c"CREATE TABLE maildir_repair(slot INTEGER PRIMARY KEY 
 const REPLY: &CStr = c"CREATE TABLE maildir_reply(id INTEGER PRIMARY KEY,address TEXT)";
 const ADD_THREAD: &CStr = c"ALTER TABLE maildir_reply ADD COLUMN thread TEXT";
 const REPLY_V8: &CStr = c"CREATE TABLE maildir_reply(id INTEGER PRIMARY KEY,address TEXT, thread TEXT)";
+const REPLY_V11: &CStr = c"CREATE TABLE maildir_reply(id INTEGER PRIMARY KEY,address TEXT, thread TEXT, sent_ms INTEGER)";
 const VERSION_8: &CStr = c"PRAGMA user_version=8";
 const VERSION_9: &CStr = c"PRAGMA user_version=9";
 const CIDS: &CStr = c"CREATE TABLE maildir_cids(message_id INTEGER NOT NULL,cid TEXT NOT NULL,encoding TEXT NOT NULL,wire BLOB NOT NULL,PRIMARY KEY(message_id,cid)) WITHOUT ROWID";
@@ -71,6 +72,12 @@ const V6: [&CStr; 11] = [FOLDERS, BODIES_V2, CID_USAGE, CIDS, MAILDIR_MESSAGES_V
 const V7: [&CStr; 11] = [FOLDERS, BODIES_V2, CID_USAGE, CIDS, MAILDIR_MESSAGES_V2, MAILDIR_MESSAGES_DATE, REPAIR_V7, REPLY, PARTS_V2, MESSAGES_V2, MIRROR];
 const V8: [&CStr; 11] = [FOLDERS, BODIES_V2, CID_USAGE, CIDS, MAILDIR_MESSAGES_V2, MAILDIR_MESSAGES_DATE, REPAIR_V7, REPLY_V8, PARTS_V2, MESSAGES_V2, MIRROR];
 const V9: [&CStr; 11] = [FOLDERS, BODIES_V2, CID_USAGE, CIDS, MAILDIR_MESSAGES_V9, MAILDIR_MESSAGES_DATE, REPAIR_V7, REPLY_V8, PARTS_V2, MESSAGES_V2, MIRROR];
+
+pub(super) fn version(db: &Db) -> Result<i64, String> {
+    let q = db.prepare(c"PRAGMA user_version")?;
+    if !q.row()? { return Err("Missing Maildir schema version.".into()); }
+    Ok(q.integer(0))
+}
 
 fn matches_base(db: &Db, expected: &[&CStr], shared_authors: bool) -> Result<bool, String> {
     let schema = db.prepare(c"SELECT sql FROM main.sqlite_master
@@ -87,7 +94,7 @@ fn matches_base(db: &Db, expected: &[&CStr], shared_authors: bool) -> Result<boo
 
 /// Folder labels depend only on the original folder view and registration.
 pub(super) fn owns_folder_registration(db: &Db, version: i64) -> Result<bool, String> {
-    let mirror = match version { 1..=9 => MIRROR, 10 => MIRROR_V10, _ => return Ok(false) };
+    let mirror = match version { 1..=9 => MIRROR, 10 | 11 => MIRROR_V10, _ => return Ok(false) };
     let q = db.prepare(c"SELECT sql FROM main.sqlite_master WHERE
         (type='view' AND name='folders') OR (type='table' AND name='mirror') ORDER BY name")?;
     Ok(q.row()? && q.key_order(0, FOLDERS.to_bytes())?.is_eq()
@@ -105,10 +112,11 @@ pub(super) fn owns_current_schema(db: &Db, version: i64) -> Result<bool, String>
         7 => matches_base(db, &V7, true),
         8 => matches_base(db, &V8, true),
         9 => matches_base(db, &V9, true),
-        10 => {
-            let mut v10 = V9;
-            v10[10] = MIRROR_V10;
-            matches_base(db, &v10, true)
+        10 | 11 => {
+            let mut objects = V9;
+            objects[10] = MIRROR_V10;
+            if version == 11 { objects[7] = REPLY_V11; }
+            matches_base(db, &objects, true)
         }
         _ => Ok(false),
     }
@@ -126,13 +134,13 @@ pub(super) fn initialize(db: &Db) -> Result<(), String> {
         MESSAGES_V2,
         PARTS_V2,
         REPAIR_V7,
-        REPLY_V8,
+        REPLY_V11,
     ] {
         db.exec(sql)?;
     }
     crate::sync::author_store::initialize(db)?;
     add_cids(db)?;
-    db.exec(c"PRAGMA user_version=10")
+    db.exec(c"PRAGMA user_version=11")
 }
 
 /// The caller has checked the registration, application ID and version under

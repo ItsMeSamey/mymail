@@ -37,7 +37,7 @@ pub(super) fn selected_entry<'e>(db: &Db, profile: &Path, t: &ManualMaildirTarge
         && e.bytes == s.bytes as u64 && i64::from(e.flags) == s.flags).then_some(e)
 }
 
-pub(super) fn selected_body(db: &Db, profile: &Path, t: &ManualMaildirTarget, entry: &Entry) -> Result<bool, String> {
+pub(super) fn selected_body(db: &Db, profile: &Path, t: &ManualMaildirTarget, entry: &Entry, dated: bool) -> Result<bool, String> {
     // The transaction excluded ordinary changed rows and slot-1 candidates.
     // Missing bodies are ineligible for slots 2/3. Never populate a reply,
     // author, CID, flag or attachment projection on behalf of this one-row read.
@@ -48,7 +48,7 @@ pub(super) fn selected_body(db: &Db, profile: &Path, t: &ManualMaildirTarget, en
     };
     let Some((html, body)) = body else { return Ok(false); };
     if !db.matches_selected_file(&t.profile_file, profile) { return Ok(false); }
-    put_body(db, t.id, html, &body)?;
+    put_body(db, t.id, html, &body, dated)?;
     Ok(true)
 }
 
@@ -109,7 +109,7 @@ pub(super) struct Progress {
     pub(super) more: bool,
 }
 
-pub(super) fn pass(db: &Db, entries: &[Entry], plan: Option<Plan>) -> Result<Progress, String> {
+pub(super) fn pass(db: &Db, entries: &[Entry], plan: Option<Plan>, dated: bool) -> Result<Progress, String> {
     let Some(plan) = plan else { return Ok(Progress::default()); };
     let slot = plan.slot;
     let source = match slot {
@@ -122,7 +122,7 @@ pub(super) fn pass(db: &Db, entries: &[Entry], plan: Option<Plan>) -> Result<Pro
             read::Historical::Verified(message, reply) => (message, reply),
             read::Historical::BodyOnly(html, body) => {
                 // An independently readable MIME body is not envelope evidence.
-                put_body(db, id, html, &body)?;
+                put_body(db, id, html, &body, dated)?;
                 return Ok(true);
             }
             read::Historical::Unavailable => return Ok(false),
@@ -130,7 +130,7 @@ pub(super) fn pass(db: &Db, entries: &[Entry], plan: Option<Plan>) -> Result<Pro
         let Some((html, body)) = message.text.as_ref().map(|s| (false, s))
             .or_else(|| message.html.as_ref().map(|s| (true, s)))
         else { return Ok(false); };
-        if slot == 1 { put_body(db, id, html, body)?; }
+        if slot == 1 { put_body(db, id, html, body, dated)?; }
         let installed = verified_reply(db, id, &message, html, body, reply.as_deref(), slot == 3)?;
         Ok(slot == 1 || installed)
     })
@@ -144,20 +144,28 @@ pub(super) fn pass_with(
     if plan.as_ref().is_some_and(|p| p.slot != 1) {
         return Err("Expected a body repair checkpoint.".into());
     }
+    let dated = super::schema::version(db)? == 11;
     walk(db, entries, plan, |id, entry| {
         if let Some((html, body)) = project(entry)? {
-            put_body(db, id, html, &body)?;
+            put_body(db, id, html, &body, dated)?;
             Ok(true)
         } else { Ok(false) }
     })
 }
 
-fn put_body(db: &Db, id: i64, html: bool, body: &str) -> Result<(), String> {
+fn put_body(db: &Db, id: i64, html: bool, body: &str, dated: bool) -> Result<(), String> {
     let q = db.prepare(c"INSERT INTO maildir_bodies(id,body,html) VALUES(?,?,?)")?;
     q.bind_int(1, id)?;
     q.bind_blob(2, body.as_bytes())?;
     q.bind_int(3, i64::from(html))?;
     q.row()?;
+    // A recovered display projection cannot vouch for the original instant,
+    // even when an externally lost body is replaced under the same file stamp.
+    if dated {
+        let clear = db.prepare(c"UPDATE maildir_reply SET sent_ms=NULL WHERE id=? AND sent_ms IS NOT NULL")?;
+        clear.bind_int(1, id)?;
+        clear.row()?;
+    }
     Ok(())
 }
 

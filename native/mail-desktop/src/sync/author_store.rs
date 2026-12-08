@@ -95,7 +95,7 @@ mod tests {
         for leaf in ["new", "cur", "tmp"] { std::fs::create_dir_all(src.join(leaf)).unwrap(); }
         crate::sync::configure_maildir(&path, &src).unwrap();
         let db = Db::open(&path).unwrap();
-        assert_eq!(recognizes(&db).unwrap(), Some(AuthorMirror::Maildir { version: 10 }));
+        assert_eq!(recognizes(&db).unwrap(), Some(AuthorMirror::Maildir { version: 11 }));
         db.exec(c"DROP TABLE mail_authors").unwrap();
         assert_eq!(recognizes(&db).unwrap(), None);
         db.exec(c"CREATE TABLE mail_authors(address TEXT)").unwrap();

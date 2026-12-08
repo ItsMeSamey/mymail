@@ -48,10 +48,13 @@ impl Store {
             Some(kind)
         } else { None };
         let sql = match source_kind {
-            Some(MirrorReply::IngestedMaildir { threads:true }) => c"SELECT address,thread FROM main.maildir_reply
+            Some(MirrorReply::IngestedMaildir { version:11 }) => c"SELECT address,thread,CASE typeof(sent_ms) WHEN 'integer' THEN sent_ms END
+                FROM main.maildir_reply WHERE id=?1 AND typeof(address)='text' AND length(CAST(address AS BLOB)) BETWEEN 1 AND 8192
+                AND (thread IS NULL OR (typeof(thread)='text' AND length(CAST(thread AS BLOB)) BETWEEN 1 AND 65536))",
+            Some(MirrorReply::IngestedMaildir { version:8..=10 }) => c"SELECT address,thread FROM main.maildir_reply
                 WHERE id=?1 AND typeof(address)='text' AND length(CAST(address AS BLOB)) BETWEEN 1 AND 8192
                 AND (thread IS NULL OR (typeof(thread)='text' AND length(CAST(thread AS BLOB)) BETWEEN 1 AND 65536))",
-            Some(MirrorReply::IngestedMaildir { threads:false }) => c"SELECT address FROM main.maildir_reply
+            Some(MirrorReply::IngestedMaildir { .. }) => c"SELECT address FROM main.maildir_reply
                 WHERE id=?1 AND typeof(address)='text' AND length(CAST(address AS BLOB)) BETWEEN 1 AND 8192",
             Some(MirrorReply::OriginalImap) => c"SELECT substr(i.raw,1,65536) FROM main.imap_messages i
                 JOIN main.remote r ON r.active=i.epoch WHERE r.id=1 AND i.id=?1 AND i.complete=1 AND typeof(i.raw)='blob'",
@@ -63,10 +66,10 @@ impl Store {
         if !source.next()? { return Ok(None); }
         let bytes = source.bytes(0)?;
         let target = match source_kind {
-            Some(MirrorReply::IngestedMaildir { threads }) => {
+            Some(MirrorReply::IngestedMaildir { version }) => {
                 let Some(to) = crate::sync::cached_reply(bytes) else { return Ok(None); };
                 // An unchanged older publication has an address only. Do not consult a later file.
-                let saved = if threads { source.bytes(1)? } else { &[] };
+                let saved = if version >= 8 { source.bytes(1)? } else { &[] };
                 let parent = if !saved.is_empty() {
                     let Ok(chain) = std::str::from_utf8(saved) else { return Ok(None); };
                     let Some(target) = mail_backend::draft::ReplyTarget::from_ingested_chain(chain)
@@ -83,15 +86,20 @@ impl Store {
         if subject.chars().any(|c| c.is_control() || matches!(c,'\u{2028}'|'\u{2029}')) { return Ok(None); }
         // Attribution is optional, unlike routing. Keep the original row, source and
         // active IMAP epoch pinned while selecting the matching authors on activation.
-        let attribution = if quote { self.quote_origin(&row, folder, id, source_kind, bytes).ok().flatten() } else { None };
+        let attribution = if quote {
+            let sent_ms = if matches!(source_kind, Some(MirrorReply::IngestedMaildir { version:11 })) {
+                unsafe { (super::sqlite3_column_type(source.raw, 2) == 1).then(|| super::sqlite3_column_int64(source.raw, 2)) }
+            } else { None };
+            self.quote_origin(&row, folder, id, source_kind, bytes, sent_ms).ok().flatten()
+        } else { None };
         Ok(Some((Source { recipient, subject, parent }, attribution)))
     }
 
-    fn quote_origin(&self, row: &super::Statement<'_>, folder: i64, id: i64, kind: Option<crate::sync::MirrorReply>, bytes: &[u8])
+    fn quote_origin(&self, row: &super::Statement<'_>, folder: i64, id: i64, kind: Option<crate::sync::MirrorReply>, bytes: &[u8], sent_ms: Option<i64>)
         -> Result<Option<Attribution>> {
         use crate::sync::{HeaderBlock, MirrorReply, original_reply_people};
         let people = match kind {
-            Some(MirrorReply::IngestedMaildir { .. }) => row.selected_authors(id)?.map(|authors| (authors, None)),
+            Some(MirrorReply::IngestedMaildir { .. }) => row.selected_authors(id)?.map(|authors| (authors, sent_ms)),
             Some(MirrorReply::OriginalImap) if unsafe { crate::sync::owns_imap_header_source(self.0)? } =>
                 original_reply_people(HeaderBlock::MessagePrefix(bytes)),
             Some(MirrorReply::OriginalImap) => None,
