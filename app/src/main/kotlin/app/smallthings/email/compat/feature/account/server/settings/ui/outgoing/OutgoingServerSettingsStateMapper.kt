@@ -3,8 +3,6 @@ package app.smallthings.email.compat.feature.account.server.settings.ui.outgoing
 import app.smallthings.email.compat.feature.account.server.settings.domain.normalizedServerUsername
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
 import app.smallthings.email.compat.feature.account.common.domain.entity.OutgoingProtocolType
-import app.smallthings.email.compat.feature.account.common.domain.entity.toAuthType
-import app.smallthings.email.compat.feature.account.common.domain.entity.toAuthenticationType
 import app.smallthings.email.compat.feature.account.server.settings.ui.common.toInvalidEmailDomain
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.State
 import app.smallthings.email.core.common.mail.Protocols
@@ -29,7 +27,7 @@ fun AccountState.toOutgoingServerSettingsState(): State {
 }
 
 private fun AccountState.getOutgoingServerPassword(outgoingSettings: ServerSettings?): String {
-    return if (outgoingSettings?.authenticationType?.toAuthenticationType()?.isPasswordRequired == false) {
+    return if (outgoingSettings?.authenticationType?.isPasswordRequired == false) {
         ""
     } else {
         outgoingSettings?.password ?: incomingServerSettings?.password ?: ""
@@ -41,7 +39,7 @@ private fun ServerSettings.toOutgoingServerSettingsState(password: String, isPer
         server = StringInputField(value = host),
         security = connectionSecurity,
         port = NumberInputField(value = port.toLong()),
-        authenticationType = authenticationType.toAuthenticationType(),
+        authenticationType = authenticationType,
         username = StringInputField(value = username),
         originalUsername = username.takeIf { isPersisted && it != it.trim() },
         password = StringInputField(value = password),
@@ -56,7 +54,7 @@ internal fun State.toServerSettings(): ServerSettings {
         host = server.value.trim(),
         port = checkNotNull(port.value) { "Missing port" }.toInt(),
         connectionSecurity = security,
-        authenticationType = authenticationType.toAuthType(),
+        authenticationType = authenticationType,
         username = if (authenticationType.isUsernameRequired) normalizedUsername else "",
         password = if (authenticationType.isPasswordRequired) password.value else null,
         clientCertificateAlias = clientCertificateAlias,

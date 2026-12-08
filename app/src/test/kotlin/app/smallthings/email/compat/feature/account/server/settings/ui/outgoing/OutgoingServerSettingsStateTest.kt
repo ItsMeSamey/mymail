@@ -1,6 +1,6 @@
 package app.smallthings.email.compat.feature.account.server.settings.ui.outgoing
 
-import app.smallthings.email.compat.feature.account.common.domain.entity.AuthenticationType
+import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.compat.feature.account.common.domain.entity.toSmtpDefaultPort
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.State
 import app.smallthings.email.legacy.mail.ConnectionSecurity
@@ -21,7 +21,7 @@ class OutgoingServerSettingsStateTest {
                 server = StringInputField(),
                 security = ConnectionSecurity.SSL_TLS_REQUIRED,
                 port = NumberInputField(value = ConnectionSecurity.SSL_TLS_REQUIRED.toSmtpDefaultPort()),
-                authenticationType = AuthenticationType.PasswordCleartext,
+                authenticationType = AuthType.PLAIN,
                 username = StringInputField(),
                 password = StringInputField(),
                 clientCertificateAlias = null,

@@ -1,5 +1,6 @@
 package app.smallthings.email.android
 
+import app.smallthings.email.legacy.mail.AuthType
 import android.content.res.Configuration
 import android.os.SystemClock
 import android.view.ContextThemeWrapper
@@ -18,7 +19,6 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.smallthings.email.compat.feature.account.common.data.InMemoryAccountStateRepository
-import app.smallthings.email.compat.feature.account.common.domain.entity.AuthenticationType
 import app.smallthings.email.legacy.mail.ConnectionSecurity
 import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsScreen
@@ -155,7 +155,7 @@ class PortPresentationAcceptanceTest {
             }
             scenario.onActivity {
                 assertGroups(form)
-                model.event(OutgoingServerSettingsContract.Event.AuthenticationTypeChanged(AuthenticationType.None))
+                model.event(OutgoingServerSettingsContract.Event.AuthenticationTypeChanged(AuthType.NONE))
             }
             scenario.onActivity {
                 val username = form.editor(R.string.account_server_settings_username_label)

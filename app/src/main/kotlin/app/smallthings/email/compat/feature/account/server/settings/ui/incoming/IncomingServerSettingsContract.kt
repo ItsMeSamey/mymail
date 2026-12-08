@@ -1,7 +1,7 @@
 package app.smallthings.email.compat.feature.account.server.settings.ui.incoming
 
+import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.compat.feature.account.server.settings.ui.common.ServerSettingsLoadState
-import app.smallthings.email.compat.feature.account.common.domain.entity.AuthenticationType
 import app.smallthings.email.compat.feature.account.common.domain.entity.IncomingProtocolType
 import app.smallthings.email.compat.feature.account.common.domain.entity.toDefaultPort
 import app.smallthings.email.compat.feature.account.common.ui.WithInteractionMode
@@ -23,7 +23,7 @@ interface IncomingServerSettingsContract {
         val port: NumberInputField = NumberInputField(
             IncomingProtocolType.DEFAULT.toDefaultPort(IncomingProtocolType.DEFAULT.defaultConnectionSecurity),
         ),
-        val authenticationType: AuthenticationType = AuthenticationType.PasswordCleartext,
+        val authenticationType: AuthType = AuthType.PLAIN,
         val username: StringInputField = StringInputField(),
         val password: StringInputField = StringInputField(),
         val clientCertificateAlias: String? = null,
@@ -47,7 +47,7 @@ interface IncomingServerSettingsContract {
         data class ServerChanged(val server: String) : Event
         data class SecurityChanged(val security: ConnectionSecurity) : Event
         data class PortChanged(val port: Long?) : Event
-        data class AuthenticationTypeChanged(val authenticationType: AuthenticationType) : Event
+        data class AuthenticationTypeChanged(val authenticationType: AuthType) : Event
         data class UsernameChanged(val username: String) : Event
         data class PasswordChanged(val password: String) : Event
         data class ClientCertificateChanged(val clientCertificateAlias: String?) : Event

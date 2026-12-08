@@ -1,6 +1,6 @@
 package app.smallthings.email.compat.feature.account.server.settings.ui.incoming
 
-import app.smallthings.email.compat.feature.account.common.domain.entity.AuthenticationType
+import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.compat.feature.account.common.domain.entity.IncomingProtocolType
 import app.smallthings.email.compat.feature.account.common.domain.entity.toImapDefaultPort
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract.State
@@ -23,7 +23,7 @@ class IncomingServerSettingsStateTest {
                 server = StringInputField(),
                 security = ConnectionSecurity.SSL_TLS_REQUIRED,
                 port = NumberInputField(value = ConnectionSecurity.SSL_TLS_REQUIRED.toImapDefaultPort()),
-                authenticationType = AuthenticationType.PasswordCleartext,
+                authenticationType = AuthType.PLAIN,
                 username = StringInputField(),
                 password = StringInputField(),
                 clientCertificateAlias = null,

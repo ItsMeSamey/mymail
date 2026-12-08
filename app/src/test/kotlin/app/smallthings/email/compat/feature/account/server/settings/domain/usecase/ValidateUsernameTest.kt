@@ -1,8 +1,8 @@
 package app.smallthings.email.compat.feature.account.server.settings.domain.usecase
 
+import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.compat.feature.account.server.settings.domain.ServerFormNative
 import app.smallthings.email.compat.feature.account.server.settings.domain.ServerProtocol
-import app.smallthings.email.compat.feature.account.common.domain.entity.AuthenticationType
 import app.smallthings.email.compat.feature.account.server.settings.domain.ValidateUsernameError
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsValidator
@@ -19,7 +19,7 @@ import org.junit.Test
 class ValidateUsernameTest {
 
     private fun validate(value: String) = ServerFormNative.validate(
-        ServerProtocol.Imap, AuthenticationType.PasswordCleartext,
+        ServerProtocol.Imap, AuthType.PLAIN,
         server = "mail.example", port = 993L, username = value, password = "fixture", prefix = "",
     ).username
 
@@ -65,7 +65,7 @@ class ValidateUsernameTest {
     fun `SMTP no-auth discards the inactive username`() {
         val state = OutgoingServerSettingsContract.State(
             username = StringInputField("one\r\ntwo"),
-            authenticationType = AuthenticationType.None,
+            authenticationType = AuthType.NONE,
         )
         assertThat(OutgoingServerSettingsValidator().validate(state).username).isInstanceOf<Outcome.Success<Unit>>()
     }

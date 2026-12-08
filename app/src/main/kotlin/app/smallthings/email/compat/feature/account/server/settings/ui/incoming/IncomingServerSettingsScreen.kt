@@ -1,12 +1,12 @@
 package app.smallthings.email.compat.feature.account.server.settings.ui.incoming
 
+import app.smallthings.email.legacy.mail.AuthType
 import android.content.Context
 import app.smallthings.email.legacy.mail.ConnectionSecurity
 import app.smallthings.email.legacy.mail.store.imap.ClientIdPresets
 import android.text.InputType
 import android.view.View
 import androidx.lifecycle.LifecycleOwner
-import app.smallthings.email.compat.feature.account.common.domain.entity.AuthenticationType
 import app.smallthings.email.compat.feature.account.common.domain.entity.IncomingProtocolType
 import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
 import app.smallthings.email.android.R
@@ -82,10 +82,10 @@ fun IncomingServerSettingsScreen(
                     autoNamespace = state.imapAutodetectNamespaceEnabled,
                     sendClientInfo = state.imapSendClientInfo,
                     customProfile = state.imapClientIdPresetKey == ClientIdPresets.CUSTOM_KEY,
-                    oauth = state.authenticationType == AuthenticationType.OAuth2,
+                    oauth = state.authenticationType == AuthType.XOAUTH2,
                     passwordRequired = state.authenticationType.isPasswordRequired,
                     secure = state.security != ConnectionSecurity.NONE,
-                    certificateAuth = state.authenticationType == AuthenticationType.ClientCertificate,
+                    certificateAuth = state.authenticationType == AuthType.EXTERNAL,
                 )
                 bindConnection?.invoke(state, rows)
                 clientInfo.visibility = if (rows.sendClientInfo) View.VISIBLE else View.GONE

@@ -6,7 +6,6 @@ import app.smallthings.email.core.android.testing.mvi.runMviTest
 import app.smallthings.email.core.android.testing.mvi.turbinesWithInitialStateCheck
 import app.smallthings.email.compat.feature.account.common.data.InMemoryAccountStateRepository
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
-import app.smallthings.email.compat.feature.account.common.domain.entity.AuthenticationType
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract.Event
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract.State
 import app.smallthings.email.legacy.mail.ConnectionSecurity
@@ -87,7 +86,7 @@ class ModifyIncomingServerSettingsViewModelTest {
                     server = StringInputField(value = "imap.example.com"),
                     security = ConnectionSecurity.SSL_TLS_REQUIRED,
                     port = NumberInputField(value = 123L),
-                    authenticationType = AuthenticationType.PasswordCleartext,
+                    authenticationType = AuthType.PLAIN,
                     username = StringInputField(value = "username"),
                     password = StringInputField(value = "password"),
                     imapAutodetectNamespaceEnabled = true,

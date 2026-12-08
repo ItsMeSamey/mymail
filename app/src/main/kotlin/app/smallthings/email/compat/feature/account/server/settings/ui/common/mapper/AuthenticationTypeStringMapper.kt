@@ -1,28 +1,28 @@
 package app.smallthings.email.compat.feature.account.server.settings.ui.common.mapper
 
+import app.smallthings.email.legacy.mail.AuthType
 import android.content.res.Resources
-import app.smallthings.email.compat.feature.account.common.domain.entity.AuthenticationType
 import app.smallthings.email.android.R
 
-internal fun AuthenticationType.toResourceString(resources: Resources): String {
+internal fun AuthType.toResourceString(resources: Resources): String {
     return when (this) {
-        AuthenticationType.None -> {
+        AuthType.NONE -> {
             resources.getString(R.string.account_server_settings_authentication_none)
         }
 
-        AuthenticationType.PasswordCleartext -> {
+        AuthType.PLAIN -> {
             resources.getString(R.string.account_server_settings_authentication_password_cleartext)
         }
 
-        AuthenticationType.PasswordEncrypted -> {
+        AuthType.CRAM_MD5 -> {
             resources.getString(R.string.account_server_settings_authentication_password_encrypted)
         }
 
-        AuthenticationType.ClientCertificate -> {
+        AuthType.EXTERNAL -> {
             resources.getString(R.string.account_server_settings_authentication_client_certificate)
         }
 
-        AuthenticationType.OAuth2 -> {
+        AuthType.XOAUTH2 -> {
             resources.getString(R.string.account_server_settings_authentication_client_oauth)
         }
     }

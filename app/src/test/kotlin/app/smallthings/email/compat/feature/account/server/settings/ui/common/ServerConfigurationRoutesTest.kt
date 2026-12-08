@@ -1,5 +1,6 @@
 package app.smallthings.email.compat.feature.account.server.settings.ui.common
 
+import app.smallthings.email.legacy.mail.AuthType
 import android.app.Application
 import android.os.Looper
 import android.view.View
@@ -10,7 +11,6 @@ import androidx.core.view.descendants
 import androidx.fragment.app.FragmentActivity
 import app.smallthings.email.android.R
 import app.smallthings.email.compat.feature.account.common.data.InMemoryAccountStateRepository
-import app.smallthings.email.compat.feature.account.common.domain.entity.AuthenticationType
 import app.smallthings.email.compat.feature.account.common.domain.entity.IncomingProtocolType
 import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract
@@ -69,7 +69,7 @@ class ServerConfigurationRoutesTest {
             server.setText("imap.example.invalid")
             form.editor(R.string.account_server_settings_username_label).setText("fixture")
             form.editor(R.string.account_server_settings_password_input_label).setText("fixture-password")
-            vm.event(IncomingServerSettingsContract.Event.AuthenticationTypeChanged(AuthenticationType.OAuth2))
+            vm.event(IncomingServerSettingsContract.Event.AuthenticationTypeChanged(AuthType.XOAUTH2))
             idle()
             assertFalse(form.editor(R.string.account_server_settings_password_input_label).isShown)
             vm.event(IncomingServerSettingsContract.Event.ProtocolTypeChanged(IncomingProtocolType.POP3))
@@ -209,7 +209,7 @@ class ServerConfigurationRoutesTest {
                 idle()
                 val server = form.editor(R.string.account_server_settings_server_label)
                 server.setText("smtp.example.invalid")
-                vm.event(OutgoingServerSettingsContract.Event.AuthenticationTypeChanged(AuthenticationType.None))
+                vm.event(OutgoingServerSettingsContract.Event.AuthenticationTypeChanged(AuthType.NONE))
                 vm.event(OutgoingServerSettingsContract.Event.SecurityChanged(ConnectionSecurity.STARTTLS_REQUIRED))
                 idle()
                 assertEquals("587", form.editor(R.string.account_server_settings_port_label).text.toString())

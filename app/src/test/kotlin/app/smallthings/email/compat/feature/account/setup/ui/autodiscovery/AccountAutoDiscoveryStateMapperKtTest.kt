@@ -1,10 +1,10 @@
 package app.smallthings.email.compat.feature.account.setup.ui.autodiscovery
 
+import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.compat.autodiscovery.api.AutoDiscoveryResult
 import app.smallthings.email.compat.autodiscovery.api.ImapServerSettings
 import app.smallthings.email.compat.autodiscovery.api.SmtpServerSettings
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
-import app.smallthings.email.compat.feature.account.common.domain.entity.AuthenticationType
 import app.smallthings.email.compat.feature.account.common.domain.entity.IncomingProtocolType
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.toIncomingServerSettingsState
@@ -70,7 +70,7 @@ class AccountAutoDiscoveryStateMapperKtTest {
                 server = StringInputField(value = AUTO_DISCOVERY_HOSTNAME.value),
                 security = ConnectionSecurity.STARTTLS_REQUIRED,
                 port = NumberInputField(value = AUTO_DISCOVERY_PORT_IMAP.value.toLong()),
-                authenticationType = AuthenticationType.PasswordEncrypted,
+                authenticationType = AuthType.CRAM_MD5,
                 username = StringInputField(value = AUTO_DISCOVERY_USERNAME),
                 password = StringInputField(value = PASSWORD),
             ),
@@ -87,7 +87,7 @@ class AccountAutoDiscoveryStateMapperKtTest {
                 server = StringInputField(value = AUTO_DISCOVERY_HOSTNAME.value),
                 security = ConnectionSecurity.STARTTLS_REQUIRED,
                 port = NumberInputField(value = AUTO_DISCOVERY_PORT_IMAP.value.toLong()),
-                authenticationType = AuthenticationType.PasswordEncrypted,
+                authenticationType = AuthType.CRAM_MD5,
                 username = StringInputField(value = ""),
                 password = StringInputField(value = PASSWORD),
             ),
@@ -122,7 +122,7 @@ class AccountAutoDiscoveryStateMapperKtTest {
                 server = StringInputField(value = AUTO_DISCOVERY_HOSTNAME.value),
                 security = ConnectionSecurity.STARTTLS_REQUIRED,
                 port = NumberInputField(value = AUTO_DISCOVERY_PORT_SMTP.value.toLong()),
-                authenticationType = AuthenticationType.PasswordEncrypted,
+                authenticationType = AuthType.CRAM_MD5,
                 username = StringInputField(value = AUTO_DISCOVERY_USERNAME),
                 password = StringInputField(value = PASSWORD),
             ),
@@ -138,7 +138,7 @@ class AccountAutoDiscoveryStateMapperKtTest {
                 server = StringInputField(value = AUTO_DISCOVERY_HOSTNAME.value),
                 security = ConnectionSecurity.STARTTLS_REQUIRED,
                 port = NumberInputField(value = AUTO_DISCOVERY_PORT_SMTP.value.toLong()),
-                authenticationType = AuthenticationType.PasswordEncrypted,
+                authenticationType = AuthType.CRAM_MD5,
                 username = StringInputField(value = ""),
                 password = StringInputField(value = PASSWORD),
             ),

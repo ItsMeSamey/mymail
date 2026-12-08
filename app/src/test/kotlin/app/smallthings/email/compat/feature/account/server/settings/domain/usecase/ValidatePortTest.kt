@@ -1,8 +1,8 @@
 package app.smallthings.email.compat.feature.account.server.settings.domain.usecase
 
+import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.compat.feature.account.server.settings.domain.ServerFormNative
 import app.smallthings.email.compat.feature.account.server.settings.domain.ServerProtocol
-import app.smallthings.email.compat.feature.account.common.domain.entity.AuthenticationType
 import app.smallthings.email.compat.feature.account.server.settings.domain.ValidatePortError
 import assertk.assertThat
 import assertk.assertions.isInstanceOf
@@ -14,7 +14,7 @@ import org.junit.Test
 class ValidatePortTest {
 
     private fun validate(value: Long?) = ServerFormNative.validate(
-        ServerProtocol.Imap, AuthenticationType.PasswordCleartext,
+        ServerProtocol.Imap, AuthType.PLAIN,
         server = "mail.example", port = value, username = "fixture", password = "fixture", prefix = "",
     ).port
 

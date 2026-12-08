@@ -4,7 +4,6 @@ import app.smallthings.email.compat.feature.account.server.settings.domain.Valid
 import app.smallthings.email.compat.feature.account.common.data.InMemoryAccountStateRepository
 import app.smallthings.email.compat.feature.account.common.domain.AccountDomainContract
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
-import app.smallthings.email.compat.feature.account.common.domain.entity.AuthenticationType
 import app.smallthings.email.compat.feature.account.common.domain.entity.IncomingProtocolType
 import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
 import app.smallthings.email.compat.feature.account.common.domain.entity.toImapDefaultPort
@@ -176,7 +175,7 @@ class IncomingServerSettingsViewModelTest {
                     server = StringInputField(value = "imap.example.com"),
                     security = ConnectionSecurity.SSL_TLS_REQUIRED,
                     port = NumberInputField(value = 123L),
-                    authenticationType = AuthenticationType.PasswordCleartext,
+                    authenticationType = AuthType.PLAIN,
                     username = StringInputField(value = "username"),
                     password = StringInputField(value = "password"),
                     imapAutodetectNamespaceEnabled = true,
@@ -250,8 +249,8 @@ class IncomingServerSettingsViewModelTest {
         eventStateTest(
             viewModel = createTestSubject(initialState),
             initialState = initialState,
-            event = Event.AuthenticationTypeChanged(AuthenticationType.PasswordEncrypted),
-            expectedState = State(authenticationType = AuthenticationType.PasswordEncrypted),
+            event = Event.AuthenticationTypeChanged(AuthType.CRAM_MD5),
+            expectedState = State(authenticationType = AuthType.CRAM_MD5),
         )
     }
 
@@ -349,7 +348,7 @@ class IncomingServerSettingsViewModelTest {
                 protocolType = IncomingProtocolType.IMAP,
                 server = StringInputField(value = "", isValid = true),
                 port = NumberInputField(value = 993L, isValid = true),
-                authenticationType = AuthenticationType.PasswordCleartext,
+                authenticationType = AuthType.PLAIN,
                 username = StringInputField(value = "", isValid = true),
                 password = StringInputField(value = "", isValid = true),
                 imapPrefix = StringInputField(value = "", isValid = true),
@@ -390,7 +389,7 @@ class IncomingServerSettingsViewModelTest {
     fun `should save state and emit effect NavigateNext when OnNextClicked is received and input valid with OAuth`() =
         runMviTest {
             val initialState = State(
-                authenticationType = AuthenticationType.OAuth2,
+                authenticationType = AuthType.XOAUTH2,
             )
             val repository = InMemoryAccountStateRepository()
             val testSubject = createTestSubject(
@@ -406,7 +405,7 @@ class IncomingServerSettingsViewModelTest {
                     protocolType = IncomingProtocolType.IMAP,
                     server = StringInputField(value = "", isValid = true),
                     port = NumberInputField(value = 993L, isValid = true),
-                    authenticationType = AuthenticationType.OAuth2,
+                    authenticationType = AuthType.XOAUTH2,
                     username = StringInputField(value = "", isValid = true),
                     password = StringInputField(value = "", isValid = true),
                     imapPrefix = StringInputField(value = "", isValid = true),
@@ -492,7 +491,7 @@ class IncomingServerSettingsViewModelTest {
     @Test
     fun `changing OAuth client clears only the editing transaction authorization`() = runMviTest {
         val original = State(
-            authenticationType = AuthenticationType.OAuth2,
+            authenticationType = AuthType.XOAUTH2,
             imapClientIdPresetKey = "thunderbird_mobile",
         )
         val saved = AccountState(
@@ -516,7 +515,7 @@ class IncomingServerSettingsViewModelTest {
     @Test
     fun `changing protocol identity without changing OAuth client keeps authorization`() = runMviTest {
         val original = State(
-            authenticationType = AuthenticationType.OAuth2,
+            authenticationType = AuthType.XOAUTH2,
             imapClientIdPresetKey = "custom",
             imapClientIdOauthClientId = StringInputField("same-registration"),
         )

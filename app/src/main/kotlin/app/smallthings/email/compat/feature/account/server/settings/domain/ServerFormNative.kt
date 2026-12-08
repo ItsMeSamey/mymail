@@ -1,7 +1,7 @@
 package app.smallthings.email.compat.feature.account.server.settings.domain
 
+import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.backend.MailNativeLibrary
-import app.smallthings.email.compat.feature.account.common.domain.entity.AuthenticationType
 import app.smallthings.email.core.validation.ValidationError
 import app.smallthings.email.core.validation.ValidationOutcome
 import app.smallthings.email.core.validation.ValidationSuccess
@@ -79,15 +79,15 @@ internal object ServerFormNative {
         outcome(result ushr 6 and 3, ValidatePasswordError.EmptyPassword, ValidatePasswordError.ContainsLineBreak)
 
     fun validate(
-        protocol: ServerProtocol, authentication: AuthenticationType, server: String,
+        protocol: ServerProtocol, authentication: AuthType, server: String,
         port: Long?, username: String, password: String, prefix: String = "", originalPrefix: String? = null,
     ): ServerFormValidation {
         val auth = when (authentication) {
-            AuthenticationType.None -> 0
-            AuthenticationType.PasswordCleartext -> CLEARTEXT_PASSWORD
-            AuthenticationType.PasswordEncrypted -> 2
-            AuthenticationType.ClientCertificate -> 3
-            AuthenticationType.OAuth2 -> 4
+            AuthType.NONE -> 0
+            AuthType.PLAIN -> CLEARTEXT_PASSWORD
+            AuthType.CRAM_MD5 -> 2
+            AuthType.EXTERNAL -> 3
+            AuthType.XOAUTH2 -> 4
         }
         var facts = hostCaseFacts or passwordFacts(password)
         if (port != null) facts = facts or PORT_PRESENT

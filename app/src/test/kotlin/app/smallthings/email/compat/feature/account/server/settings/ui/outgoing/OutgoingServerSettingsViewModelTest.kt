@@ -4,7 +4,6 @@ import app.smallthings.email.compat.feature.account.server.settings.domain.Valid
 import app.smallthings.email.compat.feature.account.common.data.InMemoryAccountStateRepository
 import app.smallthings.email.compat.feature.account.common.domain.AccountDomainContract
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
-import app.smallthings.email.compat.feature.account.common.domain.entity.AuthenticationType
 import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
 import app.smallthings.email.compat.feature.account.common.domain.entity.toSmtpDefaultPort
 import app.smallthings.email.compat.feature.account.server.settings.domain.ValidatePasswordError
@@ -99,7 +98,7 @@ class OutgoingServerSettingsViewModelTest {
                     server = StringInputField(value = "smtp.example.com"),
                     security = ConnectionSecurity.SSL_TLS_REQUIRED,
                     port = NumberInputField(value = 123L),
-                    authenticationType = AuthenticationType.PasswordCleartext,
+                    authenticationType = AuthType.PLAIN,
                     username = StringInputField(value = "username"),
                     password = StringInputField(value = "password"),
                 ),
@@ -145,8 +144,8 @@ class OutgoingServerSettingsViewModelTest {
         eventStateTest(
             viewModel = createTestSubject(State()),
             initialState = State(),
-            event = Event.AuthenticationTypeChanged(AuthenticationType.PasswordEncrypted),
-            expectedState = State(authenticationType = AuthenticationType.PasswordEncrypted),
+            event = Event.AuthenticationTypeChanged(AuthType.CRAM_MD5),
+            expectedState = State(authenticationType = AuthType.CRAM_MD5),
         )
     }
 
@@ -196,7 +195,7 @@ class OutgoingServerSettingsViewModelTest {
             State(
                 server = StringInputField(value = "", isValid = true),
                 port = NumberInputField(value = 465L, isValid = true),
-                authenticationType = AuthenticationType.PasswordCleartext,
+                authenticationType = AuthType.PLAIN,
                 username = StringInputField(value = "", isValid = true),
                 password = StringInputField(value = "", isValid = true),
             ),
@@ -230,7 +229,7 @@ class OutgoingServerSettingsViewModelTest {
     fun `should save state and emit effect NavigateNext when OnNextClicked is received and input valid with OAuth`() =
         runMviTest {
             val initialState = State(
-                authenticationType = AuthenticationType.OAuth2,
+                authenticationType = AuthType.XOAUTH2,
             )
             val repository = InMemoryAccountStateRepository()
             val testSubject = createTestSubject(
@@ -245,7 +244,7 @@ class OutgoingServerSettingsViewModelTest {
                 State(
                     server = StringInputField(value = "", isValid = true),
                     port = NumberInputField(value = 465L, isValid = true),
-                    authenticationType = AuthenticationType.OAuth2,
+                    authenticationType = AuthType.XOAUTH2,
                     username = StringInputField(value = "", isValid = true),
                     password = StringInputField(value = "", isValid = true),
                 ),
@@ -308,7 +307,7 @@ class OutgoingServerSettingsViewModelTest {
     fun `no-auth server settings submit with an empty username`() = runMviTest {
         val initialState = State(
             server = StringInputField(value = "smtp.example.org"),
-            authenticationType = AuthenticationType.None,
+            authenticationType = AuthType.NONE,
         )
         val repository = InMemoryAccountStateRepository()
         val subject = createTestSubject(initialState, OutgoingServerSettingsValidator(), repository)
@@ -338,7 +337,7 @@ class OutgoingServerSettingsViewModelTest {
         assertThat(turbines.awaitStateItem().username.error).isEqualTo(ValidateUsernameError.EmptyUsername)
         assertThat(repository.getState().outgoingServerSettings).isNull()
 
-        subject.event(Event.AuthenticationTypeChanged(AuthenticationType.None))
+        subject.event(Event.AuthenticationTypeChanged(AuthType.NONE))
         turbines.awaitStateItem()
         subject.event(Event.OnNextClicked)
         assertThat(turbines.awaitStateItem().username.error).isNull()

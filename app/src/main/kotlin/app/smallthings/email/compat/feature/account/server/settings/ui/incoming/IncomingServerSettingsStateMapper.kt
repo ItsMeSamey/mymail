@@ -3,8 +3,6 @@ package app.smallthings.email.compat.feature.account.server.settings.ui.incoming
 import app.smallthings.email.compat.feature.account.server.settings.domain.normalizedServerUsername
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
 import app.smallthings.email.compat.feature.account.common.domain.entity.IncomingProtocolType
-import app.smallthings.email.compat.feature.account.common.domain.entity.toAuthType
-import app.smallthings.email.compat.feature.account.common.domain.entity.toAuthenticationType
 import app.smallthings.email.compat.feature.account.server.settings.ui.common.toInvalidEmailDomain
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract.State
 import app.smallthings.email.legacy.mail.ServerSettings
@@ -37,7 +35,7 @@ private fun ServerSettings.toIncomingServerSettingsStateOrNull(isPersisted: Bool
         server = StringInputField(value = host),
         security = connectionSecurity,
         port = NumberInputField(value = port.toLong()),
-        authenticationType = authenticationType.toAuthenticationType(),
+        authenticationType = authenticationType,
         username = StringInputField(value = username),
         password = StringInputField(value = password ?: ""),
         originalUsername = username.takeIf { isPersisted && it != it.trim() },
@@ -66,7 +64,7 @@ internal fun State.toServerSettings(): ServerSettings {
         host = server.value.trim(),
         port = checkNotNull(port.value) { "Missing port" }.toInt(),
         connectionSecurity = security,
-        authenticationType = authenticationType.toAuthType(),
+        authenticationType = authenticationType,
         username = username.value.normalizedServerUsername(originalUsername),
         password = if (authenticationType.isPasswordRequired) password.value else null,
         clientCertificateAlias = clientCertificateAlias,

@@ -1,6 +1,6 @@
 package app.smallthings.email.compat.feature.account.server.settings.ui.outgoing
 
-import app.smallthings.email.compat.feature.account.common.domain.entity.AuthenticationType
+import app.smallthings.email.legacy.mail.AuthType
 import android.content.Context
 import android.text.InputType
 import android.view.View
@@ -59,7 +59,7 @@ fun OutgoingServerSettingsScreen(
                     usernameRequired = state.authenticationType.isUsernameRequired,
                     passwordRequired = state.authenticationType.isPasswordRequired,
                     secure = state.security != ConnectionSecurity.NONE,
-                    certificateAuth = state.authenticationType == AuthenticationType.ClientCertificate,
+                    certificateAuth = state.authenticationType == AuthType.EXTERNAL,
                 )
                 server.bind(state.server.value, state.server.error?.toResourceString(resources))
                 security.bind()

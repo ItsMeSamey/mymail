@@ -1,7 +1,6 @@
 package app.smallthings.email.compat.feature.account.server.settings.ui.incoming
 
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
-import app.smallthings.email.compat.feature.account.common.domain.entity.AuthenticationType
 import app.smallthings.email.compat.feature.account.common.domain.entity.IncomingProtocolType
 import app.smallthings.email.compat.feature.account.server.settings.ui.common.toInvalidEmailDomain
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract.State
@@ -159,7 +158,7 @@ class IncomingServerSettingsStateMapperKtTest {
 
     @Test
     fun changingIncomingAuthenticationToOAuthClearsPassword() {
-        val state = INCOMING_IMAP_STATE.copy(authenticationType = AuthenticationType.OAuth2)
+        val state = INCOMING_IMAP_STATE.copy(authenticationType = AuthType.XOAUTH2)
 
         assertThat(state.toServerSettings().password).isNull()
     }
@@ -205,7 +204,7 @@ class IncomingServerSettingsStateMapperKtTest {
     @Test
     fun `POP3 custom identity round trips without IMAP protocol extras`() {
         val state = INCOMING_POP3_STATE.copy(
-            authenticationType = AuthenticationType.OAuth2,
+            authenticationType = AuthType.XOAUTH2,
             imapClientIdPresetKey = ClientIdPresets.CUSTOM_KEY,
             imapClientIdCustomName = StringInputField(value = " Custom client "),
             imapClientIdCustomVersion = StringInputField(value = " 2.0 "),
@@ -261,7 +260,7 @@ class IncomingServerSettingsStateMapperKtTest {
             server = StringInputField(value = "imap.example.org"),
             port = NumberInputField(value = 993),
             security = ConnectionSecurity.SSL_TLS_REQUIRED,
-            authenticationType = AuthenticationType.PasswordCleartext,
+            authenticationType = AuthType.PLAIN,
             username = StringInputField(value = "user"),
             password = StringInputField(value = "password"),
             clientCertificateAlias = null,
@@ -294,7 +293,7 @@ class IncomingServerSettingsStateMapperKtTest {
             server = StringInputField(value = "pop3.example.org"),
             port = NumberInputField(value = 995),
             security = ConnectionSecurity.SSL_TLS_REQUIRED,
-            authenticationType = AuthenticationType.PasswordCleartext,
+            authenticationType = AuthType.PLAIN,
             username = StringInputField(value = "user"),
             password = StringInputField(value = "password"),
             clientCertificateAlias = null,

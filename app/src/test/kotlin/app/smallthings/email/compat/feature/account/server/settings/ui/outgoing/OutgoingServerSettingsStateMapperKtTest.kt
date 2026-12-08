@@ -1,7 +1,6 @@
 package app.smallthings.email.compat.feature.account.server.settings.ui.outgoing
 
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
-import app.smallthings.email.compat.feature.account.common.domain.entity.AuthenticationType
 import app.smallthings.email.compat.feature.account.server.settings.ui.common.toInvalidEmailDomain
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.State
 import app.smallthings.email.feature.account.AccountIdFactory
@@ -183,7 +182,7 @@ class OutgoingServerSettingsStateMapperKtTest {
 
     @Test
     fun changingOutgoingAuthenticationToOAuthClearsPassword() {
-        val state = OUTGOING_STATE.copy(authenticationType = AuthenticationType.OAuth2)
+        val state = OUTGOING_STATE.copy(authenticationType = AuthType.XOAUTH2)
 
         assertThat(state.toServerSettings().password).isNull()
     }
@@ -210,7 +209,7 @@ class OutgoingServerSettingsStateMapperKtTest {
             server = StringInputField(value = "smtp.example.org"),
             port = NumberInputField(value = 587),
             security = ConnectionSecurity.SSL_TLS_REQUIRED,
-            authenticationType = AuthenticationType.PasswordCleartext,
+            authenticationType = AuthType.PLAIN,
             username = StringInputField(value = "user"),
             password = StringInputField(value = "password"),
             clientCertificateAlias = null,
