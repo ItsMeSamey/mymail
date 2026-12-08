@@ -96,6 +96,18 @@ fn projection_ddl(batch: &'static std::ffi::CStr, start: &[u8]) -> &'static [u8]
         .find(|sql| sql.starts_with(start)).expect("static mirror view DDL")
 }
 
+// SQLite inserts the new column before the published UNIQUE table constraint.
+// No default or CHECK: old payloads stay untouched and their marker stays NULL.
+const PAYLOAD_V5: &std::ffi::CStr = c"CREATE TABLE imap_messages(id INTEGER PRIMARY KEY AUTOINCREMENT, epoch INTEGER NOT NULL, uid INTEGER NOT NULL,
+        flags INTEGER NOT NULL, subject TEXT NOT NULL, sender TEXT, raw BLOB NOT NULL, complete INTEGER NOT NULL,
+        html INTEGER NOT NULL, text_start INTEGER, decoded BLOB, has_attachments INTEGER, UNIQUE(epoch,uid))";
+
+fn payload_matches(db: &Db, version: i64) -> Result<bool, String> {
+    let ddl = if version == 5 { PAYLOAD_V5.to_bytes() } else { projection_ddl(SCHEMA, b"CREATE TABLE imap_messages(") };
+    let q = db.prepare(c"SELECT sql FROM main.sqlite_master WHERE type='table' AND name='imap_messages'")?;
+    Ok(q.row()? && q.key_order(0, ddl)?.is_eq())
+}
+
 pub(crate) fn folder_view_ddl() -> &'static [u8] {
     projection_ddl(SCHEMA, b"CREATE VIEW folders AS ")
 }
@@ -112,7 +124,7 @@ fn owned(db: &Db) -> Result<bool, String> {
     if scalar(db, c"PRAGMA application_id")? != APPLICATION_ID {
         return Ok(false);
     }
-    if !matches!(scalar(db, c"PRAGMA user_version")?, 1..=4) {
+    if !matches!(scalar(db, c"PRAGMA user_version")?, 1..=5) {
         return Err("Unsupported desktop IMAP mirror version.".into());
     }
     Ok(true)
@@ -160,7 +172,7 @@ fn read(db: &Db) -> Result<(Mailbox, Cursor), String> {
 /// Check this same open database before interpreting app-owned author rows.
 pub(super) fn owns_author_schema(db: &Db) -> Result<bool, String> {
     if scalar(db, c"PRAGMA application_id")? != APPLICATION_ID
-        || !matches!(scalar(db, c"PRAGMA user_version")?, 3 | 4)
+        || !matches!(scalar(db, c"PRAGMA user_version")?, 3..=5)
     {
         return Ok(false);
     }
@@ -173,10 +185,7 @@ pub(super) fn owns_author_schema(db: &Db) -> Result<bool, String> {
 // or a table with expressions imitating that format.
 pub(super) fn owns_reply_schema(db: &Db) -> Result<bool, String> {
     if !owns_author_schema(db)? { return Ok(false); }
-    let expected = SCHEMA.to_bytes().split(|&b| b == b';').map(<[u8]>::trim_ascii)
-        .find(|s| s.starts_with(b"CREATE TABLE imap_messages(")).expect("IMAP schema");
-    let q = db.prepare(c"SELECT sql FROM main.sqlite_master WHERE type='table' AND name='imap_messages'")?;
-    Ok(q.row()? && q.key_order(0, expected)?.is_eq())
+    payload_matches(db, scalar(db, c"PRAGMA user_version")?)
 }
 
 /// The reader holds the selected visible row at SQLITE_ROW throughout disclosure.
@@ -193,11 +202,11 @@ fn physical_payload(db: &Db) -> Result<bool, String> {
 /// Inspect the read-only page snapshot. The physical source must match before
 /// reading either projection; a damaged body layout needn't hide genuine flags.
 /// Preview Some(false) admits the original layout, Some(true) its repair overlay.
-pub(crate) unsafe fn imap_page_layout(handle: *mut std::ffi::c_void) -> Result<(Option<bool>, bool), String> {
+pub(crate) unsafe fn imap_page_layout(handle: *mut std::ffi::c_void) -> Result<(Option<bool>, bool, bool), String> {
     unsafe { Db::with_borrowed(handle, |db| {
-        if !physical_payload(db)? { return Ok((None, false)); }
+        if !physical_payload(db)? { return Ok((None, false, false)); }
         let flags = repair::canonical(db, reconcile::v2_catalog().0, "imap_flag_overrides", b"CREATE TABLE imap_flag_overrides(");
-        Ok((repair::preview_layout(db).ok().flatten(), flags.unwrap_or(false)))
+        Ok((repair::preview_layout(db).ok().flatten(), flags.unwrap_or(false), scalar(db, c"PRAGMA user_version")? == 5))
     }) }
 }
 
@@ -241,7 +250,7 @@ pub fn register(profile: &Path, mailbox: &Mailbox) -> Result<(), String> {
         q.bind_text(4, &mailbox.mailbox)?;
         q.row()?;
         drop(q);
-        reconcile::upgrade(db)?;
+        prepare_ingest(db)?;
         db.exec(c"COMMIT")
     })?;
     if published || registered(profile)?.as_ref() == Some(mailbox) {
@@ -249,6 +258,18 @@ pub fn register(profile: &Path, mailbox: &Mailbox) -> Result<(), String> {
     } else {
         Err("This existing desktop profile belongs to another source.".into())
     }
+}
+
+/// Only the original publisher's transaction may extend this positively verified
+/// registered layout. Opening a v3/v4 page or reconciling flags does not upgrade it.
+fn prepare_ingest(db: &Db) -> Result<(), String> {
+    reconcile::upgrade(db)?;
+    let version = scalar(db, c"PRAGMA user_version")?;
+    repair::verify(db, version)?;
+    if version == 4 {
+        db.exec(c"ALTER TABLE imap_messages ADD COLUMN has_attachments INTEGER; PRAGMA user_version=5")?;
+    }
+    Ok(())
 }
 
 fn count(db: &Db, epoch: u32) -> Result<usize, String> {
@@ -310,7 +331,7 @@ pub fn sync_authenticated_buffered<S: Read + Write>(
         if !owned(&db)? || read(&db)? != (bound, before) {
             return Err(STALE.into());
         }
-        reconcile::upgrade(&db)?;
+        prepare_ingest(&db)?;
         let epoch = page.uid_validity;
         if before.epoch != epoch && before.epoch != before.active {
             if epoch == before.active {
@@ -320,15 +341,19 @@ pub fn sync_authenticated_buffered<S: Read + Write>(
             retire(&db, before.epoch)?;
         }
         let mut added = page.messages.len();
-        let q=db.prepare(c"INSERT INTO imap_messages(epoch,uid,flags,subject,raw,complete,text_start,decoded,html,sender) VALUES(?,?,?,?,?,?,?,?,?,?)")?;
+        let q=db.prepare(c"INSERT INTO imap_messages(epoch,uid,flags,subject,raw,complete,text_start,decoded,html,sender,has_attachments) VALUES(?,?,?,?,?,?,?,?,?,?,?)")?;
         for msg in page.messages {
-            let body = message::parse(&msg.body);
+            let body = if msg.body_complete { message::parse_complete(&msg.body) } else { message::parse(&msg.body) };
             q.bind_int(1, epoch.into())?;
             q.bind_int(2, msg.uid.into())?;
             q.bind_int(3, msg.flags.into())?;
             q.bind_text(4, &body.subject)?;
             q.bind_blob(5, &msg.body)?;
             q.bind_int(6, msg.body_complete.into())?;
+            match body.attachment_presence {
+                Some(present) => q.bind_int(11, i64::from(present))?,
+                None => q.bind_null(11)?,
+            }
             // Large messages store headers only. For complete messages store
             // the original octets once if the displayed text is their suffix.
             q.bind_int(9, i64::from(body.html.is_some()))?;

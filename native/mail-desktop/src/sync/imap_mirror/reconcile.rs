@@ -37,6 +37,18 @@ pub(super) fn v2_catalog() -> (&'static std::ffi::CStr, &'static std::ffi::CStr)
 }
 
 pub(super) fn upgrade_v2(db: &Db) -> Result<(), String> {
+    // initialize_view replaces the old messages view. Verify the original
+    // projections while they still exist, before issuing even the v2 DDL.
+    const FOREIGN: &str = "Unrecognized v1 IMAP mirror layout.";
+    if !owned(db)? || scalar(db, c"PRAGMA user_version")? != 1 { return Err(FOREIGN.into()); }
+    for (name, prefix) in [
+        ("remote", b"CREATE TABLE remote(".as_slice()), ("imap_messages", b"CREATE TABLE imap_messages("),
+        ("imap_epoch_list", b"CREATE INDEX imap_epoch_list "), ("folders", b"CREATE VIEW folders AS "),
+        ("messages", b"CREATE VIEW messages AS "), ("message_parts", b"CREATE VIEW message_parts AS "),
+    ] {
+        if !super::repair::canonical(db, super::SCHEMA, name, prefix)? { return Err(FOREIGN.into()); }
+    }
+    read(db)?;
     db.exec(V2)?;
     feed::initialize_view(db)
 }
@@ -45,7 +57,7 @@ pub(super) fn upgrade(db: &Db) -> Result<(), String> {
     match scalar(db, c"PRAGMA user_version")? {
         1 => upgrade_v3(db)?,
         2 | 3 => (),
-        4 => return Ok(()),
+        4 | 5 => return Ok(()),
         _ => return Err("Unsupported desktop IMAP mirror version.".into()),
     }
     super::repair::initialize(db)

@@ -28,6 +28,10 @@ impl Profile {
 
     fn page(&self, epoch: u32, next: u32, uid: u32, from: &str) -> Result<PageReport, String> {
         let message = format!("From: {from}\r\nSubject: Synthetic {uid}\r\nContent-Type: text/plain\r\n\r\nBody.");
+        self.page_raw(epoch, next, uid, &message)
+    }
+
+    fn page_raw(&self, epoch: u32, next: u32, uid: u32, message: &str) -> Result<PageReport, String> {
         let data = format!(
             "* OK [UIDVALIDITY {epoch}] epoch\r\n* OK [UIDNEXT {next}] next\r\nM1 OK selected\r\n* 1 FETCH (UID {uid} FLAGS () BODY[]<0> {{{}}}\r\n{message})\r\nM2 OK fetched\r\n",
             message.len()
@@ -52,6 +56,57 @@ impl Profile {
         }
         rows
     }
+}
+
+#[test]
+fn complete_attachment_marker_follows_local_id_through_v4_upgrade_epoch_switch_and_rollback() {
+    use crate::store::{PageRequest, Store};
+    use smallthingz_native_ui::mail::inbox_row::ATTACHMENT;
+    let f = Profile::new();
+    let raw = "Subject: Fixture\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nBody\r\n--b\r\nContent-Type: application/pdf\r\n\r\n%PDF\r\n--b--\r\n";
+    f.page_raw(7, 2, 1, raw).unwrap();
+    let store = Store::open(&f.file).unwrap();
+    let flags = || store.message_page(1, PageRequest::Newest).unwrap().rows.into_iter().map(|row| {
+        assert_eq!(row.inbox_presentation("No subject", "To", false).plan & ATTACHMENT != 0, row.2.has_attachments);
+        (row.0, row.2.has_attachments)
+    }).collect::<Vec<_>>();
+    let db = Db::open(&f.file).unwrap();
+    let old = flags()[0].0;
+    assert_eq!(flags(), [(old,true)]);
+    db.exec(c"BEGIN IMMEDIATE; ALTER TABLE imap_messages DROP COLUMN has_attachments; PRAGMA user_version=4; COMMIT").unwrap();
+    let before = fs::read(&f.file).unwrap();
+    assert_eq!(flags(), [(old,false)]); // Old complete raw is not re-parsed on list open.
+    assert_eq!(fs::read(&f.file).unwrap(), before);
+    assert!(!f.page_raw(8, 34, 1, raw).unwrap().caught_up);
+    let staged = super::scalar(&db, c"SELECT id FROM imap_messages WHERE epoch=8 AND uid=1 AND has_attachments=1").unwrap();
+    assert_ne!(staged, old);
+    assert_eq!(flags(), [(old,false)]);
+    // Header-only probe, even when the literal prefix looks like an attachment.
+    let header = "Subject: Partial\r\nContent-Type: application/pdf\r\n\r\n";
+    let partial = format!("{header}{}", "a".repeat((1 << 20) + 1 - header.len()));
+    db.exec(c"CREATE TRIGGER reject_switch BEFORE UPDATE OF active ON remote
+        WHEN NEW.active=8 BEGIN SELECT RAISE(ABORT,'synthetic rollback'); END").unwrap();
+    assert!(f.page_raw(8, 34, 33, &partial).is_err());
+    assert_eq!(flags(), [(old,false)]);
+    assert_eq!(super::scalar(&db, c"SELECT count(*) FROM imap_messages WHERE uid=33").unwrap(), 0);
+    db.exec(c"DROP TRIGGER reject_switch").unwrap();
+    assert!(f.page_raw(8, 34, 33, &partial).unwrap().caught_up);
+    let incomplete = super::scalar(&db, c"SELECT id FROM imap_messages WHERE uid=33 AND complete=0 AND has_attachments IS NULL").unwrap();
+    assert_eq!(flags(), [(incomplete,false),(staged,true)]);
+    assert_eq!(super::scalar(&db, c"SELECT count(*) FROM imap_messages WHERE epoch=7").unwrap(), 0);
+    db.exec(c"UPDATE imap_messages SET has_attachments=CASE uid WHEN 33 THEN 1 ELSE x'31' END").unwrap();
+    assert_eq!(flags(), [(incomplete,false),(staged,false)]);
+}
+
+#[test]
+fn v4_with_noncanonical_physical_payload_is_not_adopted_for_attachment_ingest() {
+    let f = Profile::new();
+    let db = Db::open(&f.file).unwrap();
+    db.exec(c"BEGIN IMMEDIATE; ALTER TABLE imap_messages DROP COLUMN has_attachments;
+        ALTER TABLE imap_messages ADD COLUMN foreign_metadata INTEGER; PRAGMA user_version=4; COMMIT").unwrap();
+    let before = fs::read(&f.file).unwrap();
+    assert!(f.page(1, 2, 1, "Someone <sender@example.invalid>").is_err());
+    assert_eq!(fs::read(&f.file).unwrap(), before);
 }
 
 impl Drop for Profile {

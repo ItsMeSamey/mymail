@@ -48,22 +48,22 @@ pub(super) fn canonical(db:&Db,batch:&CStr,name:&str,prefix:&[u8])->Result<bool,
 pub(super) fn preview_layout(db: &Db) -> Result<Option<bool>, String> {
     Ok(match scalar(db, c"PRAGMA user_version")? {
         3 if canonical(db, SCHEMA, "message_parts", b"CREATE VIEW message_parts AS ")? => Some(false),
-        4 if matches(db, "message_parts", VIEW.to_bytes())?
+        4 | 5 if matches(db, "message_parts", VIEW.to_bytes())?
             && matches(db, "imap_repaired_bodies", OVERLAY.to_bytes())?
             && matches(db, "imap_retire_repaired_body", CLEANUP.to_bytes())? => Some(true),
         _ => None,
     })
 }
 
-fn verify(db:&Db,version:i64)->Result<(),String>{
-    if !(2..=4).contains(&version) || !owned(db)? || scalar(db,c"PRAGMA user_version")?!=version {
+pub(super) fn verify(db:&Db,version:i64)->Result<(),String>{
+    if !(2..=5).contains(&version) || !owned(db)? || scalar(db,c"PRAGMA user_version")?!=version
+        || !super::payload_matches(db, version)? {
         return Err(UNOWNED.into());
     }
     read(db)?;
     let (v2,feed)=super::reconcile::v2_catalog();
     for (batch,name,start) in [
         (SCHEMA,"remote",b"CREATE TABLE remote(".as_slice()),
-        (SCHEMA,"imap_messages",b"CREATE TABLE imap_messages(".as_slice()),
         (SCHEMA,"imap_epoch_list",b"CREATE INDEX imap_epoch_list ".as_slice()),
         (v2,"imap_sweep",b"CREATE TABLE imap_sweep(".as_slice()),
         (v2,"imap_flag_overrides",b"CREATE TABLE imap_flag_overrides(".as_slice()),
@@ -93,7 +93,7 @@ fn verify(db:&Db,version:i64)->Result<(),String>{
 /// The caller has already acquired its transaction. No body bytes are read.
 pub(super) fn initialize(db:&Db)->Result<(),String>{
     let version=scalar(db,c"PRAGMA user_version")?;
-    if version==4 { return Ok(()); }
+    if matches!(version, 4 | 5) { return Ok(()); }
     verify(db,version)?;
     if version==2 {super::reconcile::upgrade_v3(db)?;}
     for ddl in [OVERLAY,WINDOW,CLEANUP,c"DROP VIEW message_parts",VIEW] {db.exec(ddl)?;}
@@ -132,7 +132,7 @@ fn project(db:&Db,r:Range,version:i64)->Result<Slice,String>{
         AND typeof(raw)='blob' THEN length(raw) ELSE 0 END FROM imap_messages
         WHERE id>? AND id<=? ORDER BY id LIMIT ?")?;
     q.bind_int(1,r.after)?; q.bind_int(2,r.ceiling)?; q.bind_int(3,(BATCH+1) as i64)?;
-    let prior=if version==4{Some(db.prepare(c"SELECT 1 FROM imap_repaired_bodies WHERE id=?")?)}else{None};
+    let prior=if version>=4{Some(db.prepare(c"SELECT 1 FROM imap_repaired_bodies WHERE id=?")?)}else{None};
     while q.row()? {
         if slice.seen==BATCH {slice.more=true;break;}
         slice.seen+=1;

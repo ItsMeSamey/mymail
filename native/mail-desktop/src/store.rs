@@ -482,7 +482,7 @@ impl Store {
         let mirror = author_pin.as_ref().map(|(_, kind)| *kind);
         let maildir = matches!(mirror, Some(crate::sync::AuthorMirror::Maildir { .. }));
         let maildir_attachments = matches!(mirror, Some(crate::sync::AuthorMirror::Maildir { attachments: true }));
-        let (projection, imap_flags) = mirror.map(|kind| store_preview::Projection::from_pin(self, kind)).unwrap_or_default();
+        let (projection, imap_flags, imap_attachments) = mirror.map(|kind| store_preview::Projection::from_pin(self, kind)).unwrap_or_default();
         // A retained account table can carry the Android row state. A same-named view
         // (including one substituted after open) is not its producer. Keep the
         // schema read at ROW until the page SELECT finishes on that same snapshot.
@@ -525,10 +525,14 @@ impl Store {
             sql.push_str(store_authors::FIELDS);
             if let Some(source) = projection { source.fields(&mut sql); }
             if maildir_attachments { sql.push_str(",typeof(s.has_attachments)='integer' AND s.has_attachments=1"); }
+            if imap_attachments {
+                sql.push_str(",typeof(i.has_attachments)='integer' AND i.has_attachments=1 AND typeof(i.complete)='integer'
+                    AND i.complete=1 AND typeof(i.raw)='blob' AND length(i.raw) BETWEEN 1 AND 1048576");
+            }
             sql.push_str(if maildir { ",s.flags" } else if imap_flags { ",coalesce(o.flags,i.flags)" } else { ",NULL" });
             sql.push_str(" FROM messages m LEFT JOIN main.mail_authors a ON a.message_id=m.id AND a.position=0");
             if let Some(source) = projection { source.join(&mut sql); }
-            else if imap_flags { sql.push_str(store_preview::IMAP_JOIN); }
+            else if imap_flags || imap_attachments { sql.push_str(store_preview::IMAP_JOIN); }
             if maildir { sql.push_str(" LEFT JOIN main.maildir_messages s ON s.id=m.id"); }
             if imap_flags { sql.push_str(" LEFT JOIN main.imap_flag_overrides o ON o.id=i.id"); }
         } else {
@@ -560,7 +564,7 @@ impl Store {
             let mut stmt = self.prepare(query, &bindings[..parameters])?;
             // Status follows all legacy fields, including optional repaired-body columns.
             let status_col = unsafe { sqlite3_column_count(stmt.raw) } - 1;
-            let attachment_col = if maildir_attachments { Some(status_col - 1) } else { attachment_column.then_some(8) };
+            let attachment_col = if maildir_attachments || imap_attachments { Some(status_col - 1) } else { attachment_column.then_some(8) };
             while stmt.next()? {
                 // Capture the revision while this SELECT holds its snapshot.
                 if rows.is_empty() { page_version = self.data_version()?; }

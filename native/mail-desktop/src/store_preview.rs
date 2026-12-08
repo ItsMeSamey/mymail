@@ -39,13 +39,13 @@ const REPAIRED_FIELDS: &str = ",CASE WHEN length(r.body)<=8192 THEN r.html WHEN 
 pub(super) enum Projection { Maildir, Imap, RepairedImap }
 
 impl Projection {
-    pub(super) fn from_pin(store: &Store, mirror: crate::sync::AuthorMirror) -> (Option<Self>, bool) {
+    pub(super) fn from_pin(store: &Store, mirror: crate::sync::AuthorMirror) -> (Option<Self>, bool, bool) {
         match mirror {
-            crate::sync::AuthorMirror::Maildir { .. } => (Some(Self::Maildir), false),
+            crate::sync::AuthorMirror::Maildir { .. } => (Some(Self::Maildir), false, false),
             crate::sync::AuthorMirror::Imap => {
                 // The author pin alone does not verify the physical payload or flag overlay.
-                let (preview, flags) = unsafe { crate::sync::imap_page_layout(store.0) }.unwrap_or_default();
-                (preview.map(|r| if r { Self::RepairedImap } else { Self::Imap }), flags)
+                let (preview, flags, attachments) = unsafe { crate::sync::imap_page_layout(store.0) }.unwrap_or_default();
+                (preview.map(|r| if r { Self::RepairedImap } else { Self::Imap }), flags, attachments)
             }
         }
     }

@@ -147,6 +147,44 @@ fn foreign_v1_is_not_contacted_or_migrated() {
 }
 
 #[test]
+fn original_ingest_refuses_customized_v1_views_before_touching_the_legacy_store() {
+    let tmp = Fixture::new();
+    for (name, ddl) in [
+        ("messages", c"DROP VIEW messages; CREATE VIEW messages AS SELECT id+40 AS id,subject FROM imap_messages"),
+        ("folders", c"DROP VIEW folders; CREATE VIEW folders AS SELECT id+40 AS id,mailbox AS name FROM remote"),
+    ] {
+        let profile = tmp.0.join(name);
+        seed_v1(&profile);
+        let db = Db::open(&profile).unwrap();
+        db.exec(ddl).unwrap();
+        let before = std::fs::read(&profile).unwrap();
+        db.exec(c"BEGIN IMMEDIATE").unwrap();
+        assert!(super::super::prepare_ingest(&db).is_err());
+        // Inspect the transaction itself: no v2 schema can replace a foreign
+        // view and then masquerade as the canonical input to a later verifier.
+        assert_eq!(scalar(&db, c"PRAGMA user_version").unwrap(), 1);
+        assert_eq!(scalar(&db, c"SELECT count(*) FROM main.sqlite_master WHERE name='imap_sweep'").unwrap(), 0);
+        db.exec(c"ROLLBACK").unwrap();
+        assert_eq!(std::fs::read(&profile).unwrap(), before);
+    }
+}
+
+#[test]
+fn canonical_v1_enters_the_current_publisher_without_rewriting_historical_mail() {
+    let tmp = Fixture::new();
+    let profile = tmp.0.join("genuine-v1");
+    seed_v1(&profile);
+    let db = Db::open(&profile).unwrap();
+    db.exec(c"BEGIN IMMEDIATE").unwrap();
+    super::super::prepare_ingest(&db).unwrap();
+    db.exec(c"COMMIT").unwrap();
+    assert_eq!(scalar(&db, c"PRAGMA user_version").unwrap(), 5);
+    assert_eq!(scalar(&db, c"SELECT count(*) FROM imap_messages WHERE id=41 AND uid=9
+        AND epoch=7 AND has_attachments IS NULL").unwrap(), 1);
+    verify_reader(&profile);
+}
+
+#[test]
 fn incompatible_overlay_rolls_back_the_entire_v1_upgrade() {
     let tmp = Fixture::new();
     let profile = tmp.0.join("incompatible.sqlite");
