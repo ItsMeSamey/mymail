@@ -1,8 +1,10 @@
 # ItemTouchHelper
 
-This is a copy of the `ItemTouchHelper` class and its helpers from [AndroidX RecyclerView](https://developer.android.com/jetpack/androidx/releases/recyclerview) 1.2.1.
+The swipe engine is derived from the `ItemTouchHelper` class in [AndroidX RecyclerView](https://developer.android.com/jetpack/androidx/releases/recyclerview) 1.2.1.
 
 It was modified to support swipe actions that don't remove the item from the list, i.e. our swipe actions "toggle selection", "mark as read/unread", "add/remove star". For those actions the view is animated back into its original position instead of off the screen.
+
+The callback inherits movement flags, thresholds, row elevation, translation, cleanup and animation defaults from the app’s AndroidX RecyclerView dependency. Mail owns the action dispatch and return animation.
 
 Changes to this class should be limited to the functional changes we need. The aim is to make it easier to rebase on AndroidX's version of `ItemTouchHelper`.
 This means…

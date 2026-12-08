@@ -30,7 +30,6 @@ import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewParent;
-import android.view.animation.Interpolator;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -221,7 +220,7 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
     private int mActionState = ACTION_STATE_IDLE;
 
     /**
-     * The direction flags obtained from unmasking {@link Callback#getAbsoluteMovementFlags(RecyclerView, ViewHolder)}
+     * The direction flags obtained from unmasking {@link Callback#absoluteMovementFlags(RecyclerView, ViewHolder)}
      * for the current action state.
      */
     @SuppressWarnings("WeakerAccess") /* synthetic access */
@@ -531,7 +530,7 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
             dx = mTmpPosition[0];
             dy = mTmpPosition[1];
         }
-        mCallback.onDrawOver(c, parent, mSelected,
+        mCallback.drawRecoveriesOver(c, parent, mSelected,
             mRecoverAnimations, mActionState, dx, dy);
     }
 
@@ -558,7 +557,7 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
             }
         }
 
-        mCallback.onDraw(c, parent, mSelected,
+        mCallback.drawRecoveries(c, parent, mSelected,
             mRecoverAnimations, mActionState, dx, dy);
     }
 
@@ -688,7 +687,7 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
         }
         if (selected != null) {
             mSelectedFlags =
-                (mCallback.getAbsoluteMovementFlags(mRecyclerView, selected) & actionStateMask)
+                (mCallback.absoluteMovementFlags(mRecyclerView, selected) & actionStateMask)
                     >> (mActionState * DIRECTION_FLAG_COUNT);
             mSelectedStartX = selected.itemView.getLeft();
             mSelectedStartY = selected.itemView.getTop();
@@ -705,7 +704,7 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
         if (!preventLayout && mRecyclerView.getLayoutManager() != null) {
             mRecyclerView.getLayoutManager().requestSimpleAnimationsInNextLayout();
         }
-        mCallback.onSelectedChanged(mSelected);
+        mCallback.onSelectedChanged(mSelected, mActionState);
         mRecyclerView.invalidate();
     }
 
@@ -814,11 +813,11 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
         }
         if (scrollX != 0) {
             scrollX = mCallback.interpolateOutOfBoundsScroll(mRecyclerView,
-                mSelected.itemView.getWidth(), scrollX, scrollDuration);
+                mSelected.itemView.getWidth(), scrollX, mRecyclerView.getWidth(), scrollDuration);
         }
         if (scrollY != 0) {
             scrollY = mCallback.interpolateOutOfBoundsScroll(mRecyclerView,
-                mSelected.itemView.getHeight(), scrollY, scrollDuration);
+                mSelected.itemView.getHeight(), scrollY, mRecyclerView.getHeight(), scrollDuration);
         }
         if (scrollX != 0 || scrollY != 0) {
             if (mDragScrollStartTimeInMs == Long.MIN_VALUE) {
@@ -864,7 +863,7 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
                 continue;
             }
             final ViewHolder otherVh = mRecyclerView.getChildViewHolder(other);
-            if (mCallback.canDropOver()) {
+            if (mCallback.canDropOver(mRecyclerView, viewHolder, otherVh)) {
                 // find the index to add
                 final int dx = Math.abs(centerX - (other.getLeft() + other.getRight()) / 2);
                 final int dy = Math.abs(centerY - (other.getTop() + other.getBottom()) / 2);
@@ -898,7 +897,7 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
             return;
         }
 
-        final float threshold = mCallback.getMoveThreshold();
+        final float threshold = mCallback.getMoveThreshold(viewHolder);
         final int x = (int) (mSelectedStartX + mDx);
         final int y = (int) (mSelectedStartY + mDy);
         if (Math.abs(y - viewHolder.itemView.getTop()) < viewHolder.itemView.getHeight() * threshold
@@ -1040,7 +1039,7 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
         if (vh == null) {
             return;
         }
-        final int movementFlags = mCallback.getAbsoluteMovementFlags(mRecyclerView, vh);
+        final int movementFlags = mCallback.absoluteMovementFlags(mRecyclerView, vh);
 
         final int swipeFlags = (movementFlags & ACTION_MODE_SWIPE_MASK)
             >> (DIRECTION_FLAG_COUNT * ACTION_STATE_SWIPE);
@@ -1284,445 +1283,17 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
         void prepareForDrop(@NonNull View view, @NonNull View target, int x, int y);
     }
 
-    /**
-     * This class is the contract between ItemTouchHelper and your application. It lets you control which touch
-     * behaviors are enabled per each ViewHolder and also receive callbacks when user performs these actions.
-     * <p>
-     * To control which actions user can take on each view, you should override
-     * {@link #getMovementFlags(RecyclerView, ViewHolder)} and return appropriate set of direction flags.
-     * ({@link #LEFT}, {@link #RIGHT}, {@link #START}, {@link #END}, {@link #UP}, {@link #DOWN}). You can use
-     * {@link #makeMovementFlags(int, int)} to easily construct it. Alternatively, you can use {@link SimpleCallback}.
-     * <p>
-     * If user drags an item, ItemTouchHelper will call
-     * {@link Callback#onMove(RecyclerView, ViewHolder, ViewHolder) onMove(recyclerView, dragged, target)}. Upon
-     * receiving this callback, you should move the item from the old position ({@code dragged.getAdapterPosition()}) to
-     * new position ({@code target.getAdapterPosition()}) in your adapter and also call
-     * {@link RecyclerView.Adapter#notifyItemMoved(int, int)}. When a dragging View overlaps multiple other views,
-     * Callback chooses the closest View with which dragged View might have changed positions. Although this approach
-     * works for many use cases, if you have a custom LayoutManager, you can override
-     * {@link #chooseDropTarget(ViewHolder, java.util.List, int, int)} to select a custom drop target.
-     * <p>
-     * When a View is swiped, ItemTouchHelper animates it until it goes out of bounds, then calls
-     * {@link #onSwiped(ViewHolder, int)}. At this point, you should update your adapter (e.g. remove the item) and call
-     * related Adapter#notify event.
-     */
-    @SuppressWarnings("UnusedParameters")
-    public abstract static class Callback {
-
-        @SuppressWarnings("WeakerAccess")
-        public static final int DEFAULT_DRAG_ANIMATION_DURATION = 200;
-
-        @SuppressWarnings("WeakerAccess")
-        public static final int DEFAULT_SWIPE_ANIMATION_DURATION = 250;
-
-        static final int RELATIVE_DIR_FLAGS = START | END
-            | ((START | END) << DIRECTION_FLAG_COUNT)
-            | ((START | END) << (2 * DIRECTION_FLAG_COUNT));
-
-        private static final int ABS_HORIZONTAL_DIR_FLAGS = LEFT | RIGHT
-            | ((LEFT | RIGHT) << DIRECTION_FLAG_COUNT)
-            | ((LEFT | RIGHT) << (2 * DIRECTION_FLAG_COUNT));
-
-        private static final Interpolator sDragScrollInterpolator = t -> t * t * t * t * t;
-
-        private static final Interpolator sDragViewScrollCapInterpolator = t -> {
-            t -= 1.0f;
-            return t * t * t * t * t + 1.0f;
-        };
-
-        /**
-         * Drag scroll speed keeps accelerating until this many milliseconds before being capped.
-         */
-        private static final long DRAG_SCROLL_ACCELERATION_LIMIT_TIME_MS = 2000;
-
-        private int mCachedMaxScrollSpeed = -1;
-
-        /**
-         * Replaces a movement direction with its relative version by taking layout direction into account.
-         *
-         * @param flags           The flag value that include any number of movement flags.
-         * @param layoutDirection The layout direction of the View.
-         * @return Updated flags which uses relative flags ({@link #START}, {@link #END}) instead of {@link #LEFT},
-         * {@link #RIGHT}.
-         * @see #convertToAbsoluteDirection(int, int)
-         */
-        @SuppressWarnings("WeakerAccess")
-        public static int convertToRelativeDirection(int flags, int layoutDirection) {
-            int masked = flags & ABS_HORIZONTAL_DIR_FLAGS;
-            if (masked == 0) {
-                return flags; // does not have any abs flags, good.
-            }
-            flags &= ~masked; //remove left / right.
-            if (layoutDirection == View.LAYOUT_DIRECTION_LTR) {
-                // no change. just OR with 2 bits shifted mask and return
-                flags |= masked << 2; // START is 2 bits after LEFT, END is 2 bits after RIGHT.
-                return flags;
-            } else {
-                // add RIGHT flag as START
-                flags |= ((masked << 1) & ~ABS_HORIZONTAL_DIR_FLAGS);
-                // first clean RIGHT bit then add LEFT flag as END
-                flags |= ((masked << 1) & ABS_HORIZONTAL_DIR_FLAGS) << 2;
-            }
-            return flags;
-        }
-
-        /**
-         * Convenience method to create movement flags.
-         * <p>
-         * For instance, if you want to let your items be drag & dropped vertically and swiped left to be dismissed, you
-         * can call this method with:
-         * <code>makeMovementFlags(UP | DOWN, LEFT);</code>
-         *
-         * @param dragFlags  The directions in which the item can be dragged.
-         * @param swipeFlags The directions in which the item can be swiped.
-         * @return Returns an integer composed of the given drag and swipe flags.
-         */
-        public static int makeMovementFlags(int dragFlags, int swipeFlags) {
-            return makeFlag(ACTION_STATE_IDLE, swipeFlags | dragFlags)
-                | makeFlag(ACTION_STATE_SWIPE, swipeFlags)
-                | makeFlag(ACTION_STATE_DRAG, dragFlags);
-        }
-
-        /**
-         * Shifts the given direction flags to the offset of the given action state.
-         *
-         * @param actionState The action state you want to get flags in. Should be one of {@link #ACTION_STATE_IDLE},
-         *                    {@link #ACTION_STATE_SWIPE} or {@link #ACTION_STATE_DRAG}.
-         * @param directions  The direction flags. Can be composed from {@link #UP}, {@link #DOWN}, {@link #RIGHT},
-         *                    {@link #LEFT} {@link #START} and {@link #END}.
-         * @return And integer that represents the given directions in the provided actionState.
-         */
-        @SuppressWarnings("WeakerAccess")
-        public static int makeFlag(int actionState, int directions) {
-            return directions << (actionState * DIRECTION_FLAG_COUNT);
-        }
-
-        /**
-         * Should return a composite flag which defines the enabled move directions in each state (idle, swiping,
-         * dragging).
-         * <p>
-         * Instead of composing this flag manually, you can use {@link #makeMovementFlags(int, int)} or
-         * {@link #makeFlag(int, int)}.
-         * <p>
-         * This flag is composed of 3 sets of 8 bits, where first 8 bits are for IDLE state, next 8 bits are for SWIPE
-         * state and third 8 bits are for DRAG state. Each 8 bit sections can be constructed by simply OR'ing direction
-         * flags defined in {@link ItemTouchHelper}.
-         * <p>
-         * For example, if you want it to allow swiping LEFT and RIGHT but only allow starting to swipe by swiping
-         * RIGHT, you can return:
-         * <pre>
-         *      makeFlag(ACTION_STATE_IDLE, RIGHT) | makeFlag(ACTION_STATE_SWIPE, LEFT | RIGHT);
-         * </pre>
-         * This means, allow right movement while IDLE and allow right and left movement while swiping.
-         *
-         * @param recyclerView The RecyclerView to which ItemTouchHelper is attached.
-         * @param viewHolder   The ViewHolder for which the movement information is necessary.
-         * @return flags specifying which movements are allowed on this ViewHolder.
-         * @see #makeMovementFlags(int, int)
-         * @see #makeFlag(int, int)
-         */
-        public abstract int getMovementFlags(@NonNull RecyclerView recyclerView,
-            @NonNull ViewHolder viewHolder);
-
-        /**
-         * Converts a given set of flags to absolution direction which means {@link #START} and {@link #END} are
-         * replaced with {@link #LEFT} and {@link #RIGHT} depending on the layout direction.
-         *
-         * @param flags           The flag value that include any number of movement flags.
-         * @param layoutDirection The layout direction of the RecyclerView.
-         * @return Updated flags which includes only absolute direction values.
-         */
-        @SuppressWarnings("WeakerAccess")
-        public int convertToAbsoluteDirection(int flags, int layoutDirection) {
-            int masked = flags & RELATIVE_DIR_FLAGS;
-            if (masked == 0) {
-                return flags; // does not have any relative flags, good.
-            }
-            flags &= ~masked; //remove start / end
-            if (layoutDirection == View.LAYOUT_DIRECTION_LTR) {
-                // no change. just OR with 2 bits shifted mask and return
-                flags |= masked >> 2; // START is 2 bits after LEFT, END is 2 bits after RIGHT.
-                return flags;
-            } else {
-                // add START flag as RIGHT
-                flags |= ((masked >> 1) & ~RELATIVE_DIR_FLAGS);
-                // first clean start bit then add END flag as LEFT
-                flags |= ((masked >> 1) & RELATIVE_DIR_FLAGS) >> 2;
-            }
-            return flags;
-        }
-
-        final int getAbsoluteMovementFlags(RecyclerView recyclerView,
+    /** RecyclerView supplies the default movement policy and row presentation. */
+    public abstract static class Callback extends androidx.recyclerview.widget.ItemTouchHelper.Callback {
+        final int absoluteMovementFlags(RecyclerView recyclerView,
             ViewHolder viewHolder) {
             final int flags = getMovementFlags(recyclerView, viewHolder);
             return convertToAbsoluteDirection(flags, recyclerView.getLayoutDirection());
         }
 
-        boolean hasDragFlag(RecyclerView recyclerView, ViewHolder viewHolder) {
-            final int flags = getAbsoluteMovementFlags(recyclerView, viewHolder);
+        boolean allowsDrag(RecyclerView recyclerView, ViewHolder viewHolder) {
+            final int flags = absoluteMovementFlags(recyclerView, viewHolder);
             return (flags & ACTION_MODE_DRAG_MASK) != 0;
-        }
-
-        /**
-         * Return true if the current ViewHolder can be dropped over the the target ViewHolder.
-         * <p>
-         * This method is used when selecting drop target for the dragged View. After Views are eliminated either via
-         * bounds check or via this method, resulting set of views will be passed to
-         * {@link #chooseDropTarget(ViewHolder, java.util.List, int, int)}.
-         * <p>
-         * Default implementation returns true.
-         *
-         * @return True if the dragged ViewHolder can be replaced with the target ViewHolder, false otherwise.
-         */
-        @SuppressWarnings("WeakerAccess")
-        public boolean canDropOver() {
-            return true;
-        }
-
-        /**
-         * Called when ItemTouchHelper wants to move the dragged item from its old position to the new position.
-         * <p>
-         * If this method returns true, ItemTouchHelper assumes {@code viewHolder} has been moved to the adapter
-         * position of {@code target} ViewHolder
-         * ({@link ViewHolder#getAbsoluteAdapterPosition() ViewHolder#getAdapterPositionInRecyclerView()}).
-         * <p>
-         * If you don't support drag & drop, this method will never be called.
-         *
-         * @param recyclerView The RecyclerView to which ItemTouchHelper is attached to.
-         * @param viewHolder   The ViewHolder which is being dragged by the user.
-         * @param target       The ViewHolder over which the currently active item is being dragged.
-         * @return True if the {@code viewHolder} has been moved to the adapter position of {@code target}.
-         * @see #onMoved(RecyclerView, ViewHolder, ViewHolder, int, int, int)
-         */
-        public abstract boolean onMove(@NonNull RecyclerView recyclerView,
-            @NonNull ViewHolder viewHolder, @NonNull ViewHolder target);
-
-        /**
-         * Returns whether ItemTouchHelper should start a drag and drop operation if an item is long pressed.
-         * <p>
-         * Default value returns true
-         *
-         * @return True if ItemTouchHelper should start dragging an item when it is long pressed, false otherwise.
-         * Default value is <code>true</code>.
-         */
-        public boolean isLongPressDragEnabled() {
-            return true;
-        }
-
-        /**
-         * Returns whether ItemTouchHelper should start a swipe operation if a pointer is swiped over the View.
-         * <p>
-         * Default value returns true
-         *
-         * @return True if ItemTouchHelper should start swiping an item when user swipes a pointer over the View, false
-         * otherwise. Default value is <code>true</code>.
-         */
-        public boolean isItemViewSwipeEnabled() {
-            return true;
-        }
-
-        /**
-         * When finding views under a dragged view, by default, ItemTouchHelper searches for views that overlap with the
-         * dragged View. By overriding this method, you can extend or shrink the search box.
-         *
-         * @return The extra margin to be added to the hit box of the dragged View.
-         */
-        @SuppressWarnings("WeakerAccess")
-        public int getBoundingBoxMargin() {
-            return 0;
-        }
-
-        /**
-         * Returns the fraction that the user should move the View to be considered as swiped. The fraction is
-         * calculated with respect to RecyclerView's bounds.
-         * <p>
-         * Default value is .5f, which means, to swipe a View, user must move the View at least half of RecyclerView's
-         * width or height, depending on the swipe direction.
-         *
-         * @param viewHolder The ViewHolder that is being dragged.
-         * @return A float value that denotes the fraction of the View size. Default value is .5f .
-         */
-        @SuppressWarnings("WeakerAccess")
-        public float getSwipeThreshold(@NonNull ViewHolder viewHolder) {
-            return .5f;
-        }
-
-        /**
-         * Returns the fraction that the user should move the View to be considered as it is dragged. After a view is
-         * moved this amount, ItemTouchHelper starts checking for Views below it for a possible drop.
-         *
-         * @return A float value that denotes the fraction of the View size. Default value is .5f .
-         */
-        @SuppressWarnings("WeakerAccess")
-        public float getMoveThreshold() {
-            return .5f;
-        }
-
-        /**
-         * Defines the minimum velocity which will be considered as a swipe action by the user.
-         * <p>
-         * You can increase this value to make it harder to swipe or decrease it to make it easier. Keep in mind that
-         * ItemTouchHelper also checks the perpendicular velocity and makes sure current direction velocity is larger
-         * then the perpendicular one. Otherwise, user's movement is ambiguous. You can change the threshold by
-         * overriding {@link #getSwipeVelocityThreshold(float)}.
-         * <p>
-         * The velocity is calculated in pixels per second.
-         * <p>
-         * The default framework value is passed as a parameter so that you can modify it with a multiplier.
-         *
-         * @param defaultValue The default value (in pixels per second) used by the ItemTouchHelper.
-         * @return The minimum swipe velocity. The default implementation returns the
-         * <code>defaultValue</code> parameter.
-         * @see #getSwipeVelocityThreshold(float)
-         * @see #getSwipeThreshold(ViewHolder)
-         */
-        @SuppressWarnings("WeakerAccess")
-        public float getSwipeEscapeVelocity(float defaultValue) {
-            return defaultValue;
-        }
-
-        /**
-         * Defines the maximum velocity ItemTouchHelper will ever calculate for pointer movements.
-         * <p>
-         * To consider a movement as swipe, ItemTouchHelper requires it to be larger than the perpendicular movement. If
-         * both directions reach to the max threshold, none of them will be considered as a swipe because it is usually
-         * an indication that user rather tried to scroll then swipe.
-         * <p>
-         * The velocity is calculated in pixels per second.
-         * <p>
-         * You can customize this behavior by changing this method. If you increase the value, it will be easier for the
-         * user to swipe diagonally and if you decrease the value, user will need to make a rather straight finger
-         * movement to trigger a swipe.
-         *
-         * @param defaultValue The default value(in pixels per second) used by the ItemTouchHelper.
-         * @return The velocity cap for pointer movements. The default implementation returns the
-         * <code>defaultValue</code> parameter.
-         * @see #getSwipeEscapeVelocity(float)
-         */
-        @SuppressWarnings("WeakerAccess")
-        public float getSwipeVelocityThreshold(float defaultValue) {
-            return defaultValue;
-        }
-
-        /**
-         * Called by ItemTouchHelper to select a drop target from the list of ViewHolders that are under the dragged
-         * View.
-         * <p>
-         * Default implementation filters the View with which dragged item have changed position in the drag direction.
-         * For instance, if the view is dragged UP, it compares the
-         * <code>view.getTop()</code> of the two views before and after drag started. If that value
-         * is different, the target view passes the filter.
-         * <p>
-         * Among these Views which pass the test, the one closest to the dragged view is chosen.
-         * <p>
-         * This method is called on the main thread every time user moves the View. If you want to override it, make
-         * sure it does not do any expensive operations.
-         *
-         * @param selected    The ViewHolder being dragged by the user.
-         * @param dropTargets The list of ViewHolder that are under the dragged View and candidate as a drop.
-         * @param curX        The updated left value of the dragged View after drag translations are applied. This value
-         *                    does not include margins added by {@link RecyclerView.ItemDecoration}s.
-         * @param curY        The updated top value of the dragged View after drag translations are applied. This value
-         *                    does not include margins added by {@link RecyclerView.ItemDecoration}s.
-         * @return A ViewHolder to whose position the dragged ViewHolder should be moved to.
-         */
-        @SuppressWarnings("WeakerAccess")
-        public ViewHolder chooseDropTarget(@NonNull ViewHolder selected,
-            @NonNull List<ViewHolder> dropTargets, int curX, int curY) {
-            int right = curX + selected.itemView.getWidth();
-            int bottom = curY + selected.itemView.getHeight();
-            ViewHolder winner = null;
-            int winnerScore = -1;
-            final int dx = curX - selected.itemView.getLeft();
-            final int dy = curY - selected.itemView.getTop();
-            for (final ViewHolder target : dropTargets) {
-                if (dx > 0) {
-                    int diff = target.itemView.getRight() - right;
-                    if (diff < 0 && target.itemView.getRight() > selected.itemView.getRight()) {
-                        final int score = Math.abs(diff);
-                        if (score > winnerScore) {
-                            winnerScore = score;
-                            winner = target;
-                        }
-                    }
-                }
-                if (dx < 0) {
-                    int diff = target.itemView.getLeft() - curX;
-                    if (diff > 0 && target.itemView.getLeft() < selected.itemView.getLeft()) {
-                        final int score = Math.abs(diff);
-                        if (score > winnerScore) {
-                            winnerScore = score;
-                            winner = target;
-                        }
-                    }
-                }
-                if (dy < 0) {
-                    int diff = target.itemView.getTop() - curY;
-                    if (diff > 0 && target.itemView.getTop() < selected.itemView.getTop()) {
-                        final int score = Math.abs(diff);
-                        if (score > winnerScore) {
-                            winnerScore = score;
-                            winner = target;
-                        }
-                    }
-                }
-
-                if (dy > 0) {
-                    int diff = target.itemView.getBottom() - bottom;
-                    if (diff < 0 && target.itemView.getBottom() > selected.itemView.getBottom()) {
-                        final int score = Math.abs(diff);
-                        if (score > winnerScore) {
-                            winnerScore = score;
-                            winner = target;
-                        }
-                    }
-                }
-            }
-            return winner;
-        }
-
-        /**
-         * Called when a ViewHolder is swiped by the user.
-         * <p>
-         * If you are returning relative directions ({@link #START} , {@link #END}) from the
-         * {@link #getMovementFlags(RecyclerView, ViewHolder)} method, this method will also use relative directions.
-         * Otherwise, it will use absolute directions.
-         * <p>
-         * If you don't support swiping, this method will never be called.
-         * <p>
-         * ItemTouchHelper will keep a reference to the View until it is detached from RecyclerView. As soon as it is
-         * detached, ItemTouchHelper will call {@link #clearView(RecyclerView, ViewHolder)}.
-         *
-         * @param viewHolder The ViewHolder which has been swiped by the user.
-         * @param direction  The direction to which the ViewHolder is swiped. It is one of {@link #UP}, {@link #DOWN},
-         *                   {@link #LEFT} or {@link #RIGHT}. If your
-         *                   {@link #getMovementFlags(RecyclerView, ViewHolder)} method returned relative flags instead
-         *                   of {@link #LEFT} / {@link #RIGHT}; `direction` will be relative as well. ({@link #START} or
-         *                   {@link #END}).
-         */
-        public abstract void onSwiped(@NonNull ViewHolder viewHolder, int direction);
-
-        /**
-         * Called when the ViewHolder swiped or dragged by the ItemTouchHelper is changed.
-         * <p/>
-         * If you override this method, you should call super.
-         *
-         * @param viewHolder  The new ViewHolder that is being swiped or dragged. Might be null if it is cleared.
-         * @see #clearView(RecyclerView, RecyclerView.ViewHolder)
-         */
-        public void onSelectedChanged(@Nullable ViewHolder viewHolder) {
-            if (viewHolder != null) {
-                ItemTouchUIUtilImpl.INSTANCE.onSelected(viewHolder.itemView);
-            }
-        }
-
-        @SuppressWarnings("PrivateResource")
-        private int getMaxDragScroll(RecyclerView recyclerView) {
-            if (mCachedMaxScrollSpeed == -1) {
-                mCachedMaxScrollSpeed = recyclerView.getResources().getDimensionPixelSize(
-                    R.dimen.item_touch_helper_max_drag_scroll_per_frame);
-            }
-            return mCachedMaxScrollSpeed;
         }
 
         /**
@@ -1788,7 +1359,7 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
             }
         }
 
-        void onDraw(Canvas c, RecyclerView parent, ViewHolder selected,
+        void drawRecoveries(Canvas c, RecyclerView parent, ViewHolder selected,
             List<ItemTouchHelper.RecoverAnimation> recoverAnimationList,
             int actionState, float dX, float dY) {
             for (final RecoverAnimation anim : recoverAnimationList) {
@@ -1807,7 +1378,7 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
             }
         }
 
-        void onDrawOver(Canvas c, RecyclerView parent, ViewHolder selected,
+        void drawRecoveriesOver(Canvas c, RecyclerView parent, ViewHolder selected,
             List<ItemTouchHelper.RecoverAnimation> recoverAnimationList,
             int actionState, float dX, float dY) {
             final int recoverAnimSize = recoverAnimationList.size();
@@ -1836,163 +1407,10 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
             }
         }
 
-        /**
-         * Called by the ItemTouchHelper when the user interaction with an element is over and it also completed its
-         * animation.
-         * <p>
-         * This is a good place to clear all changes on the View that was done in
-         * {@link #onSelectedChanged(RecyclerView.ViewHolder)},
-         * {@link #onChildDraw(Canvas, RecyclerView, ViewHolder, float, float, int, boolean, boolean)} or
-         * {@link #onChildDrawOver(Canvas, RecyclerView, ViewHolder, float, float, int, boolean)}.
-         *
-         * @param recyclerView The RecyclerView which is controlled by the ItemTouchHelper.
-         * @param viewHolder   The View that was interacted by the user.
-         */
-        public void clearView(@NonNull RecyclerView recyclerView, @NonNull ViewHolder viewHolder) {
-            ItemTouchUIUtilImpl.INSTANCE.clearView(viewHolder.itemView);
-        }
-
-        /**
-         * Called by ItemTouchHelper on RecyclerView's onDraw callback.
-         * <p>
-         * If you would like to customize how your View's respond to user interactions, this is a good place to
-         * override.
-         * <p>
-         * Default implementation translates the child by the given <code>dX</code>,
-         * <code>dY</code>.
-         * ItemTouchHelper also takes care of drawing the child after other children if it is being dragged. This is
-         * done using child re-ordering mechanism. On platforms prior to L, this is achieved via
-         * {@link android.view.ViewGroup#getChildDrawingOrder(int)} and on L and after, it changes View's elevation
-         * value to be greater than all other children.)
-         *
-         * @param c                 The canvas which RecyclerView is drawing its children
-         * @param recyclerView      The RecyclerView to which ItemTouchHelper is attached to
-         * @param viewHolder        The ViewHolder which is being interacted by the User or it was interacted and simply
-         *                          animating to its original position
-         * @param dX                The amount of horizontal displacement caused by user's action
-         * @param dY                The amount of vertical displacement caused by user's action
-         * @param actionState       The type of interaction on the View. Is either {@link #ACTION_STATE_DRAG} or
-         *                          {@link #ACTION_STATE_SWIPE}.
-         * @param isCurrentlyActive True if this view is currently being controlled by the user or false if it is simply
-         *                          animating back to its original state.
-         * @param success           True if the swipe threshold was reached and the user isn't controlling the view
-         *                          anymore, i.e. the swipe action was triggered. False if the user is controlling the
-         *                          view or the view is animating back to its original state because the swipe threshold
-         *                          wasn't reached.
-         * @see #onChildDrawOver(Canvas, RecyclerView, ViewHolder, float, float, int, boolean)
-         */
         public void onChildDraw(@NonNull Canvas c, @NonNull RecyclerView recyclerView,
-            @NonNull ViewHolder viewHolder,
-            float dX, float dY, int actionState, boolean isCurrentlyActive, boolean success) {
-            ItemTouchUIUtilImpl.INSTANCE.onDraw(c, recyclerView, viewHolder.itemView, dX, dY,
-                actionState, isCurrentlyActive);
-        }
-
-        /**
-         * Called by ItemTouchHelper on RecyclerView's onDraw callback.
-         * <p>
-         * If you would like to customize how your View's respond to user interactions, this is a good place to
-         * override.
-         * <p>
-         * Default implementation translates the child by the given <code>dX</code>,
-         * <code>dY</code>.
-         * ItemTouchHelper also takes care of drawing the child after other children if it is being dragged. This is
-         * done using child re-ordering mechanism. On platforms prior to L, this is achieved via
-         * {@link android.view.ViewGroup#getChildDrawingOrder(int)} and on L and after, it changes View's elevation
-         * value to be greater than all other children.)
-         *
-         * @param c                 The canvas which RecyclerView is drawing its children
-         * @param recyclerView      The RecyclerView to which ItemTouchHelper is attached to
-         * @param viewHolder        The ViewHolder which is being interacted by the User or it was interacted and simply
-         *                          animating to its original position
-         * @param dX                The amount of horizontal displacement caused by user's action
-         * @param dY                The amount of vertical displacement caused by user's action
-         * @param actionState       The type of interaction on the View. Is either {@link #ACTION_STATE_DRAG} or
-         *                          {@link #ACTION_STATE_SWIPE}.
-         * @param isCurrentlyActive True if this view is currently being controlled by the user or false it is simply
-         *                          animating back to its original state.
-         * @see #onChildDrawOver(Canvas, RecyclerView, ViewHolder, float, float, int, boolean)
-         */
-        public void onChildDrawOver(@NonNull Canvas c, @NonNull RecyclerView recyclerView,
-            ViewHolder viewHolder,
-            float dX, float dY, int actionState, boolean isCurrentlyActive) {
-            ItemTouchUIUtilImpl.INSTANCE.onDrawOver(c, recyclerView, viewHolder.itemView, dX, dY,
-                actionState, isCurrentlyActive);
-        }
-
-        /**
-         * Called by the ItemTouchHelper when user action finished on a ViewHolder and now the View will be animated to
-         * its final position.
-         * <p>
-         * Default implementation uses ItemAnimator's duration values. If
-         * <code>animationType</code> is {@link #ANIMATION_TYPE_DRAG}, it returns
-         * {@link RecyclerView.ItemAnimator#getMoveDuration()}, otherwise, it returns
-         * {@link RecyclerView.ItemAnimator#getRemoveDuration()}. If RecyclerView does not have any
-         * {@link RecyclerView.ItemAnimator} attached, this method returns {@code DEFAULT_DRAG_ANIMATION_DURATION} or
-         * {@code DEFAULT_SWIPE_ANIMATION_DURATION} depending on the animation type.
-         *
-         * @param recyclerView  The RecyclerView to which the ItemTouchHelper is attached to.
-         * @param animationType The type of animation. Is one of {@link #ANIMATION_TYPE_DRAG},
-         *                      {@link #ANIMATION_TYPE_SWIPE_CANCEL} or {@link #ANIMATION_TYPE_SWIPE_SUCCESS}.
-         * @param animateDx     The horizontal distance that the animation will offset
-         * @param animateDy     The vertical distance that the animation will offset
-         * @return The duration for the animation
-         */
-        @SuppressWarnings("WeakerAccess")
-        public long getAnimationDuration(@NonNull RecyclerView recyclerView, int animationType,
-            float animateDx, float animateDy) {
-            final RecyclerView.ItemAnimator itemAnimator = recyclerView.getItemAnimator();
-            if (itemAnimator == null) {
-                return animationType == ANIMATION_TYPE_DRAG ? DEFAULT_DRAG_ANIMATION_DURATION
-                    : DEFAULT_SWIPE_ANIMATION_DURATION;
-            } else {
-                return animationType == ANIMATION_TYPE_DRAG ? itemAnimator.getMoveDuration()
-                    : itemAnimator.getRemoveDuration();
-            }
-        }
-
-        /**
-         * Called by the ItemTouchHelper when user is dragging a view out of bounds.
-         * <p>
-         * You can override this method to decide how much RecyclerView should scroll in response to this action.
-         * Default implementation calculates a value based on the amount of View out of bounds and the time it spent
-         * there. The longer user keeps the View out of bounds, the faster the list will scroll. Similarly, the larger
-         * portion of the View is out of bounds, the faster the RecyclerView will scroll.
-         *
-         * @param recyclerView        The RecyclerView instance to which ItemTouchHelper is attached to.
-         * @param viewSize            The total size of the View in scroll direction, excluding item decorations.
-         * @param viewSizeOutOfBounds The total size of the View that is out of bounds. This value is negative if the
-         *                            View is dragged towards left or top edge.
-         * @param msSinceStartScroll  The time passed since View is kept out of bounds.
-         * @return The amount that RecyclerView should scroll. Keep in mind that this value will be passed to
-         * {@link RecyclerView#scrollBy(int, int)} method.
-         */
-        @SuppressWarnings("WeakerAccess")
-        public int interpolateOutOfBoundsScroll(
-            @NonNull RecyclerView recyclerView,
-            int viewSize,
-            int viewSizeOutOfBounds,
-            long msSinceStartScroll
-        ) {
-            final int maxScroll = getMaxDragScroll(recyclerView);
-            final int absOutOfBounds = Math.abs(viewSizeOutOfBounds);
-            final int direction = (int) Math.signum(viewSizeOutOfBounds);
-            // might be negative if other direction
-            float outOfBoundsRatio = Math.min(1f, 1f * absOutOfBounds / viewSize);
-            final int cappedScroll = (int) (direction * maxScroll
-                * sDragViewScrollCapInterpolator.getInterpolation(outOfBoundsRatio));
-            final float timeRatio;
-            if (msSinceStartScroll > DRAG_SCROLL_ACCELERATION_LIMIT_TIME_MS) {
-                timeRatio = 1f;
-            } else {
-                timeRatio = (float) msSinceStartScroll / DRAG_SCROLL_ACCELERATION_LIMIT_TIME_MS;
-            }
-            final int value = (int) (cappedScroll * sDragScrollInterpolator
-                .getInterpolation(timeRatio));
-            if (value == 0) {
-                return viewSizeOutOfBounds > 0 ? 1 : -1;
-            }
-            return value;
+            @NonNull ViewHolder viewHolder, float dX, float dY, int actionState,
+            boolean isCurrentlyActive, boolean success) {
+            super.onChildDraw(c, recyclerView, viewHolder, dX, dY, actionState, isCurrentlyActive);
         }
 
         /**
@@ -2031,106 +1449,6 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
             return true;
         }
 
-    }
-
-    /**
-     * A simple wrapper to the default Callback which you can construct with drag and swipe directions and this class
-     * will handle the flag callbacks. You should still override onMove or onSwiped depending on your use case.
-     *
-     * <pre>
-     * ItemTouchHelper mIth = new ItemTouchHelper(
-     *     new ItemTouchHelper.SimpleCallback(ItemTouchHelper.UP | ItemTouchHelper.DOWN,
-     *         ItemTouchHelper.LEFT) {
-     *         public boolean onMove(RecyclerView recyclerView,
-     *             ViewHolder viewHolder, ViewHolder target) {
-     *             final int fromPos = viewHolder.getAdapterPosition();
-     *             final int toPos = target.getAdapterPosition();
-     *             // move item in `fromPos` to `toPos` in adapter.
-     *             return true;// true if moved, false otherwise
-     *         }
-     *         public void onSwiped(ViewHolder viewHolder, int direction) {
-     *             // remove from adapter
-     *         }
-     * });
-     * </pre>
-     */
-    public abstract static class SimpleCallback extends Callback {
-
-        private int mDefaultSwipeDirs;
-
-        private int mDefaultDragDirs;
-
-        /**
-         * Creates a Callback for the given drag and swipe allowance. These values serve as defaults and if you want to
-         * customize behavior per ViewHolder, you can override {@link #getSwipeDirs(RecyclerView, ViewHolder)} and / or
-         * {@link #getDragDirs(RecyclerView, ViewHolder)}.
-         *
-         * @param dragDirs  Binary OR of direction flags in which the Views can be dragged. Must be composed of
-         *                  {@link #LEFT}, {@link #RIGHT}, {@link #START}, {@link #END}, {@link #UP} and {@link #DOWN}.
-         * @param swipeDirs Binary OR of direction flags in which the Views can be swiped. Must be composed of
-         *                  {@link #LEFT}, {@link #RIGHT}, {@link #START}, {@link #END}, {@link #UP} and {@link #DOWN}.
-         */
-        public SimpleCallback(int dragDirs, int swipeDirs) {
-            mDefaultSwipeDirs = swipeDirs;
-            mDefaultDragDirs = dragDirs;
-        }
-
-        /**
-         * Updates the default swipe directions. For example, you can use this method to toggle certain directions
-         * depending on your use case.
-         *
-         * @param defaultSwipeDirs Binary OR of directions in which the ViewHolders can be swiped.
-         */
-        @SuppressWarnings({ "WeakerAccess", "unused" })
-        public void setDefaultSwipeDirs(@SuppressWarnings("unused") int defaultSwipeDirs) {
-            mDefaultSwipeDirs = defaultSwipeDirs;
-        }
-
-        /**
-         * Updates the default drag directions. For example, you can use this method to toggle certain directions
-         * depending on your use case.
-         *
-         * @param defaultDragDirs Binary OR of directions in which the ViewHolders can be dragged.
-         */
-        @SuppressWarnings({ "WeakerAccess", "unused" })
-        public void setDefaultDragDirs(@SuppressWarnings("unused") int defaultDragDirs) {
-            mDefaultDragDirs = defaultDragDirs;
-        }
-
-        /**
-         * Returns the swipe directions for the provided ViewHolder. Default implementation returns the swipe directions
-         * that was set via constructor or {@link #setDefaultSwipeDirs(int)}.
-         *
-         * @param recyclerView The RecyclerView to which the ItemTouchHelper is attached to.
-         * @param viewHolder   The ViewHolder for which the swipe direction is queried.
-         * @return A binary OR of direction flags.
-         */
-        @SuppressWarnings("WeakerAccess")
-        public int getSwipeDirs(@SuppressWarnings("unused") @NonNull RecyclerView recyclerView,
-            @NonNull @SuppressWarnings("unused") ViewHolder viewHolder) {
-            return mDefaultSwipeDirs;
-        }
-
-        /**
-         * Returns the drag directions for the provided ViewHolder. Default implementation returns the drag directions
-         * that was set via constructor or {@link #setDefaultDragDirs(int)}.
-         *
-         * @param recyclerView The RecyclerView to which the ItemTouchHelper is attached to.
-         * @param viewHolder   The ViewHolder for which the swipe direction is queried.
-         * @return A binary OR of direction flags.
-         */
-        @SuppressWarnings("WeakerAccess")
-        public int getDragDirs(@SuppressWarnings("unused") @NonNull RecyclerView recyclerView,
-            @SuppressWarnings("unused") @NonNull ViewHolder viewHolder) {
-            return mDefaultDragDirs;
-        }
-
-        @Override
-        public int getMovementFlags(@NonNull RecyclerView recyclerView,
-            @NonNull ViewHolder viewHolder) {
-            return makeMovementFlags(getDragDirs(recyclerView, viewHolder),
-                getSwipeDirs(recyclerView, viewHolder));
-        }
     }
 
     private class ItemTouchHelperGestureListener extends GestureDetector.SimpleOnGestureListener {
@@ -2174,7 +1492,7 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
             if (child != null) {
                 ViewHolder vh = mRecyclerView.getChildViewHolder(child);
                 if (vh != null) {
-                    if (!mCallback.hasDragFlag(mRecyclerView, vh)) {
+                    if (!mCallback.allowsDrag(mRecyclerView, vh)) {
                         return;
                     }
                     int pointerId = e.getPointerId(0);
