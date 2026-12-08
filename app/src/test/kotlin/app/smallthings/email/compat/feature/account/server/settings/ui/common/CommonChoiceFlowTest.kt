@@ -7,11 +7,17 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.core.view.descendants
 import androidx.fragment.app.FragmentActivity
-import app.smallthings.email.compat.feature.account.setup.ui.NativeSetupChoiceField
+import app.smallthings.email.compat.feature.account.common.domain.entity.SpecialFolderOption
+import app.smallthings.email.compat.feature.account.setup.ui.specialfolders.SpecialFoldersContract
+import app.smallthings.email.compat.feature.account.setup.ui.specialfolders.SpecialFoldersScreen
+import app.smallthings.email.core.common.provider.BrandNameProvider
 import app.smallthings.email.core.ui.theme.api.ReverbChoiceContent
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import java.time.Duration
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -26,6 +32,42 @@ import org.smallthingz.ui.NativeChoiceField
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class, qualifiers = "ar-rEG-w320dp-h640dp")
 class CommonChoiceFlowTest {
+    @Test
+    fun specialFolderChoicesStayHiddenDuringStatusAndConfigurationRebinds() {
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+        val activity = controller.get()
+        val options = listOf(SpecialFolderOption.None(true), SpecialFolderOption.None())
+        val form = SpecialFoldersContract.FormState(options, options, options, options, options)
+        val ready = SpecialFoldersContract.State(formState = form, isManualSetup = true, isLoading = false)
+        val model = object : SpecialFoldersContract.ViewModel {
+            override val state = MutableStateFlow(ready)
+            override val effect = MutableSharedFlow<SpecialFoldersContract.Effect>()
+            override fun event(event: SpecialFoldersContract.Event) = Unit
+        }
+        val brand = object : BrandNameProvider { override val brandName = "Email" }
+        try {
+            val screen = SpecialFoldersScreen(activity, activity, {}, {}, model, brand) as ViewGroup
+            activity.setContentView(screen)
+            fun checkChoices(state: SpecialFoldersContract.State, visible: Boolean) {
+                model.state.value = state
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(350))
+                val fields = screen.descendants.filterIsInstance<NativeServerChoiceField<*>>().toList()
+                assertEquals(5, fields.size)
+                val visibility = if (visible) View.VISIBLE else View.GONE
+                assertTrue(fields.all { it.visibility == visibility })
+                screen.dispatchConfigurationChanged(Configuration(activity.resources.configuration))
+                assertTrue(fields.all { it.visibility == visibility })
+            }
+            checkChoices(ready, true)
+            checkChoices(ready.copy(isLoading = true), false)
+            checkChoices(ready.copy(error = SpecialFoldersContract.Failure.LoadFoldersFailed(null)), false)
+            checkChoices(ready.copy(isSuccess = true), false)
+            checkChoices(ready, true)
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
     @Test
     fun compactFieldsKeepContainerInsetsAndReturnFocusToTheOpeningControl() {
         val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
@@ -86,8 +128,8 @@ class CommonChoiceFlowTest {
         var options = listOf(11, 22, 33)
         var selected = 11
         val changes = mutableListOf<Int>()
-        lateinit var field: NativeSetupChoiceField<Int>
-        field = NativeSetupChoiceField(context, owner, "المصادقة", { options }, { selected }, { "خيار" }) {
+        lateinit var field: NativeServerChoiceField<Int>
+        field = NativeServerChoiceField(context, owner, activity, "المصادقة", { options }, { selected }, { "خيار" }) {
             selected = it
             changes += it
             field.bind()

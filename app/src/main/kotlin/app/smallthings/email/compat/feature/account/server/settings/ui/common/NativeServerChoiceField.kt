@@ -5,9 +5,11 @@ import android.content.res.Configuration
 import android.widget.FrameLayout
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
+import app.smallthings.email.backend.MailNativeLibrary
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.core.ui.theme.api.ReverbChoiceContent
 import org.smallthingz.ui.MailServerFormPresentation
+import org.smallthingz.ui.MailServerFormPresentation.Choice
 import org.smallthingz.ui.SettingsActionRow
 import androidx.appcompat.R as AppCompatR
 
@@ -22,13 +24,14 @@ internal class NativeServerChoiceField<T>(
     private val onChanged: (T) -> Unit,
 ) : FrameLayout(context), AutoCloseable {
     private var closed = false
+    private var choiceBindingAvailable = true
     private var groupFirst = true
     private var groupLast = true
     private var requestedEnabled = true
     private var requestedVisible = true
     private val readOnly = SettingsActionRow(context, AppCompatR.attr.isLightTheme)
     private val dropdown = dropdowns.field(context, ReverbChoiceContent(label, selected(), emptyList(), display), { rootView }) { value ->
-        if (!closed && requestedEnabled && requestedVisible && isAttachedToWindow && isShown && hasWindowFocus() &&
+        if (!closed && requestedEnabled && isEnabled && requestedVisible && isAttachedToWindow && isShown && hasWindowFocus() &&
             lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && value in options() && value != selected()
         ) onChanged(value)
     }
@@ -45,16 +48,16 @@ internal class NativeServerChoiceField<T>(
         requestedVisible = visible
         val choices = options().distinct()
         val value = selected()
-        val mode = MailServerFormPresentation.choice(visible, enabled, choices.size, choices.singleOrNull() == value)
-        val editable = mode == MailServerFormPresentation.Choice.Editable
+        val mode = choiceMode(visible, enabled, choices.size, choices.singleOrNull() == value)
+        val editable = mode == Choice.Editable
         isEnabled = enabled
-        visibility = if (mode == MailServerFormPresentation.Choice.Hidden) GONE else VISIBLE
+        visibility = if (mode == Choice.Hidden) GONE else VISIBLE
         dropdown.bind(ReverbChoiceContent(label, value, if (editable) choices else emptyList(), display))
         dropdown.view.visibility = if (editable) VISIBLE else GONE
         readOnly.visibility = if (editable) GONE else VISIBLE
         readOnly.refreshMaterial()
         readOnly.isEnabled = enabled
-        if (!editable) readOnly.bind(label, display(value), null)
+        if (!editable) readOnly.bind(label, if (choices.isEmpty()) null else display(value), null)
     }
 
     fun setGroupEdges(first: Boolean, last: Boolean) {
@@ -86,5 +89,22 @@ internal class NativeServerChoiceField<T>(
         if (closed) return
         closed = true
         dropdown.close()
+    }
+
+    private fun choiceMode(visible: Boolean, enabled: Boolean, count: Int, currentIsSole: Boolean): Choice {
+        if (choiceBindingAvailable) {
+            try {
+                MailNativeLibrary.load()
+                return MailServerFormPresentation.choice(visible, enabled, count, currentIsSole)
+            } catch (_: UnsatisfiedLinkError) {
+                choiceBindingAvailable = false
+            }
+        }
+        // Older UI aggregates include settings rows and dropdowns without the server-form binding.
+        return when {
+            !visible || count == 0 -> Choice.Hidden
+            !enabled || (count == 1 && currentIsSole) -> Choice.ReadOnly
+            else -> Choice.Editable
+        }
     }
 }

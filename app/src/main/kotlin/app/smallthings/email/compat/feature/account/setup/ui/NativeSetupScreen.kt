@@ -1,5 +1,6 @@
 package app.smallthings.email.compat.feature.account.setup.ui
 
+import app.smallthings.email.compat.feature.account.server.settings.ui.common.NativeServerChoiceField
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryContract
 import app.smallthings.email.compat.feature.account.setup.ui.createaccount.CreateAccountContract
 import app.smallthings.email.compat.feature.account.setup.ui.specialfolders.SpecialFoldersContract
@@ -211,9 +212,9 @@ internal class NativeSetupScreen(
         multiline: Boolean = false, changed: (String) -> Unit): SetupInput =
         SetupInput(this, label, inputType, multiline, changed).also { add(it.view) }
 
-    fun <T> choice(label: String, selected: T, options: List<T>, optionLabel: (T) -> String,
+    fun <T> choice(owner: LifecycleOwner, label: String, selected: T, options: List<T>, optionLabel: (T) -> String,
         changed: (T) -> Unit): SetupChoice<T> =
-        SetupChoice(this, label, selected, options, optionLabel, changed).also { add(it.view) }
+        SetupChoice(this, owner, label, selected, options, optionLabel, changed).also { add(it.view) }
 
     fun status(): SetupStatus {
         if (stateContent == null) {
@@ -303,7 +304,8 @@ internal class SetupInput(
 }
 
 internal class SetupChoice<T>(
-    private val screen: NativeSetupScreen,
+    screen: NativeSetupScreen,
+    owner: LifecycleOwner,
     label: String,
     selected: T,
     options: List<T>,
@@ -312,13 +314,12 @@ internal class SetupChoice<T>(
 ) {
     private var selected = selected
     private var options = options
-    val view = NativeSetupChoiceField(screen.context, screen.dropdowns, label,
+    val view = NativeServerChoiceField(screen.context, screen.dropdowns, owner, label,
         options = { this.options }, selected = { this.selected }, display = optionLabel, onChanged = changed)
-    init { screen.onEnvironmentChanged { view.bind() } }
-    fun bind(selected: T, options: List<T> = this.options) {
+    fun bind(selected: T, options: List<T> = this.options, visible: Boolean = true) {
         this.selected = selected
         this.options = options
-        view.bind()
+        view.bind(visible = visible)
     }
 }
 

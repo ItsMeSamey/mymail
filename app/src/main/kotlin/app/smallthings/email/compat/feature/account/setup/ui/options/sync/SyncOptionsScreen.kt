@@ -29,7 +29,7 @@ internal fun SyncOptionsScreen(
         onNext = { viewModel.event(Event.OnNextClicked) }, scrollHeader = true)
     screen.section(context.getString(R.string.account_setup_options_section_sync_options))
     val initial = viewModel.state.value
-    val frequency = screen.choice(context.getString(R.string.account_setup_options_account_check_frequency_label),
+    val frequency = screen.choice(lifecycleOwner, context.getString(R.string.account_setup_options_account_check_frequency_label),
         initial.checkFrequency, EmailCheckFrequency.all(), { it.toResourceString(context.resources) }) {
         viewModel.event(Event.OnCheckFrequencyChanged(it))
     }

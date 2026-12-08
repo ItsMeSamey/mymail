@@ -32,24 +32,23 @@ fun SpecialFoldersScreen(
     val description = screen.label(context.getString(R.string.account_setup_special_folders_form_description))
         .also { screen.add(it) }
     val initial = viewModel.state.value.formState
-    val archive = screen.choice(context.getString(R.string.account_setup_special_folders_archive_folder_label),
+    val archive = screen.choice(lifecycleOwner, context.getString(R.string.account_setup_special_folders_archive_folder_label),
         initial.selectedArchiveSpecialFolderOption, initial.archiveSpecialFolderOptions,
         { it.toResourceString(context.resources) }) { viewModel.event(FormEvent.ArchiveFolderChanged(it)) }
-    val drafts = screen.choice(context.getString(R.string.account_setup_special_folders_drafts_folder_label),
+    val drafts = screen.choice(lifecycleOwner, context.getString(R.string.account_setup_special_folders_drafts_folder_label),
         initial.selectedDraftsSpecialFolderOption, initial.draftsSpecialFolderOptions,
         { it.toResourceString(context.resources) }) { viewModel.event(FormEvent.DraftsFolderChanged(it)) }
-    val sent = screen.choice(context.getString(R.string.account_setup_special_folders_sent_folder_label),
+    val sent = screen.choice(lifecycleOwner, context.getString(R.string.account_setup_special_folders_sent_folder_label),
         initial.selectedSentSpecialFolderOption, initial.sentSpecialFolderOptions,
         { it.toResourceString(context.resources) }) { viewModel.event(FormEvent.SentFolderChanged(it)) }
-    val spam = screen.choice(context.getString(R.string.account_setup_special_folders_spam_folder_label),
+    val spam = screen.choice(lifecycleOwner, context.getString(R.string.account_setup_special_folders_spam_folder_label),
         initial.selectedSpamSpecialFolderOption, initial.spamSpecialFolderOptions,
         { it.toResourceString(context.resources) }) { viewModel.event(FormEvent.SpamFolderChanged(it)) }
-    val trash = screen.choice(context.getString(R.string.account_setup_special_folders_trash_folder_label),
+    val trash = screen.choice(lifecycleOwner, context.getString(R.string.account_setup_special_folders_trash_folder_label),
         initial.selectedTrashSpecialFolderOption, initial.trashSpecialFolderOptions,
         { it.toResourceString(context.resources) }) { viewModel.event(FormEvent.TrashFolderChanged(it)) }
     val note = screen.label(context.getString(R.string.account_setup_special_folders_form_description_automatic), 12f)
         .also { screen.add(it) }
-    val form = listOf(description, archive.view, drafts.view, sent.view, spam.view, trash.view, note)
     screen.setupBack(lifecycleOwner) { viewModel.event(Event.OnBackClicked) }
     screen.retireWith(lifecycleOwner)
     screen.observeSetup(lifecycleOwner, viewModel, effect = {
@@ -73,14 +72,15 @@ fun SpecialFoldersScreen(
         status.bind(state.isLoading, message, error != null)
         retry.visibility = if (error != null) View.VISIBLE else View.GONE
         val showForm = !state.isLoading && error == null && !state.isSuccess
-        form.forEach { it.visibility = if (showForm) View.VISIBLE else View.GONE }
+        description.visibility = if (showForm) View.VISIBLE else View.GONE
+        note.visibility = description.visibility
         screen.nextButton.visibility = if (state.isManualSetup && !state.isLoading) View.VISIBLE else View.GONE
         val values = state.formState
-        archive.bind(values.selectedArchiveSpecialFolderOption, values.archiveSpecialFolderOptions)
-        drafts.bind(values.selectedDraftsSpecialFolderOption, values.draftsSpecialFolderOptions)
-        sent.bind(values.selectedSentSpecialFolderOption, values.sentSpecialFolderOptions)
-        spam.bind(values.selectedSpamSpecialFolderOption, values.spamSpecialFolderOptions)
-        trash.bind(values.selectedTrashSpecialFolderOption, values.trashSpecialFolderOptions)
+        archive.bind(values.selectedArchiveSpecialFolderOption, values.archiveSpecialFolderOptions, visible = showForm)
+        drafts.bind(values.selectedDraftsSpecialFolderOption, values.draftsSpecialFolderOptions, visible = showForm)
+        sent.bind(values.selectedSentSpecialFolderOption, values.sentSpecialFolderOptions, visible = showForm)
+        spam.bind(values.selectedSpamSpecialFolderOption, values.spamSpecialFolderOptions, visible = showForm)
+        trash.bind(values.selectedTrashSpecialFolderOption, values.trashSpecialFolderOptions, visible = showForm)
     }, initialize = { viewModel.event(Event.LoadSpecialFolderOptions) })
     return screen
 }
