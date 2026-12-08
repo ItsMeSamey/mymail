@@ -7,6 +7,12 @@ cargo build --locked --release
 cargo test --locked
 ```
 
+On Linux, run the opt-in GTK tests with their local fixtures on a private Xvfb display.
+
+```sh
+GDK_BACKEND=x11 xvfb-run -a cargo test --locked -- --ignored --test-threads=1 --skip simultaneous_locales_tailor_folder_order_independently
+```
+
 Launch `email` to open the default local Mail profile. To select an existing per-account Mail database, pass its file path.
 
 ```sh

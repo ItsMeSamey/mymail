@@ -1,0 +1,97 @@
+use super::*;
+use crate::{sync, tests::Fixture};
+use std::{env, fs, process::Command, time::{Duration, Instant}};
+
+unsafe extern "C" {
+    fn gtk_window_resize(window: Widget, width: i32, height: i32);
+    fn g_main_context_iteration(context: Widget, may_block: i32) -> i32;
+}
+
+unsafe fn resize(root: Widget, window: &Window, width: i32) {
+    gtk_window_resize(root, width, 580);
+    let end = Instant::now() + Duration::from_secs(3);
+    while window.viewport.get().is_none_or(|v| v.width != width) || window.pending_layout.get() != 0 {
+        assert!(Instant::now() < end, "GTK did not allocate the requested width {width}");
+        if g_main_context_iteration(ptr::null_mut(), 0) == 0 {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a private GTK display"]
+fn first_launch_restores_panes_for_an_empty_local_account() {
+    let fixture = Fixture::new();
+    let profile = fixture.path();
+    const CHILD: &str = "MAIL_GTK_FIRST_LAUNCH_TEST_CHILD";
+    if env::var_os(CHILD).is_none() {
+        let module = module_path!().split_once("::").unwrap().1;
+        let test = format!("{module}::first_launch_restores_panes_for_an_empty_local_account");
+        assert!(Command::new(env::current_exe().unwrap()).args(["--ignored", "--exact", &test])
+            .env(CHILD, "1").env("XDG_CONFIG_HOME", profile.with_file_name("config"))
+            .env("XDG_DATA_HOME", profile.with_file_name("data"))
+            .env("XDG_CACHE_HOME", profile.with_file_name("cache"))
+            .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/dev/null")
+            .env("GSETTINGS_BACKEND", "memory").env("NO_AT_BRIDGE", "1").status().unwrap().success());
+        return;
+    }
+    unsafe {
+        assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+        let root = gtk_window_new(0);
+        gtk_window_set_default_size(root, 320, 580);
+        let mut window = Box::new(Window::new(App::open(&profile), root, async_reader::AsyncReader::new(&profile).unwrap()));
+        let data = ptr::from_mut(&mut *window).cast();
+        connect(window.column, c"size-allocate", allocated as *const (), data);
+        window.panes.borrow_mut().restore_widths(91., 299.);
+        window.present(root);
+        let mapped = |w| gtk_widget_get_mapped(w) != 0;
+        let setup = || {
+            for w in [window.shell.root(), window.shell.inner(), window.rail_scroll, window.pager.root(),
+                window.reader_scroll, window.back, window.folders.chooser(), window.folder_title] {
+                assert!(!mapped(w));
+            }
+            assert!(mapped(window.account.choose) && mapped(window.status));
+            for hidden in [window.reader, window.back, window.folders.chooser()] {
+                gtk_widget_grab_focus(hidden);
+                assert_eq!(gtk_window_get_focus(root), window.account.choose);
+            }
+            assert_eq!(CStr::from_ptr(gtk_label_get_text(window.status)).to_bytes(), window.app.borrow().status.as_bytes());
+            assert!(!profile.exists());
+        };
+        setup();
+        resize(root, &window, 1100);
+        setup();
+        let maildir = profile.with_file_name("maildir");
+        for part in ["cur", "new", "tmp"] { fs::create_dir_all(maildir.join(part)).unwrap(); }
+        sync::configure_maildir(&profile, &maildir).unwrap();
+        sync::run_pending(&profile).unwrap();
+        window.refresh_loaded();
+        for w in [window.shell.root(), window.shell.inner(), window.rail_scroll, window.pager.root(),
+            window.reader_scroll, window.folder_title] { assert!(mapped(w)); }
+        assert_eq!(CStr::from_ptr(gtk_label_get_text(window.status)), c"This folder is empty.");
+        assert_eq!(window.panes.borrow().remembered_widths(), (91., 299.));
+        assert_eq!((gtk_paned_get_position(window.shell.root()), gtk_paned_get_position(window.shell.inner())), (91, 299));
+        assert_eq!(gtk_window_get_focus(root), window.account.choose);
+        gtk_widget_grab_focus(window.reader);
+        assert_eq!(gtk_window_get_focus(root), window.reader);
+        gtk_widget_grab_focus(window.account.choose);
+        resize(root, &window, 320);
+        assert!(mapped(window.folders.chooser()) && mapped(window.pager.root()));
+        assert!(!mapped(window.reader_scroll) && !mapped(window.rail_scroll) && !mapped(window.folder_title));
+        assert_eq!(gtk_window_get_focus(root), window.account.choose);
+        gtk_widget_grab_focus(window.folders.chooser());
+        assert!(gtk_window_get_focus(root) == window.folders.chooser()
+            || gtk_widget_is_ancestor(gtk_window_get_focus(root), window.folders.chooser()) != 0);
+
+        fs::rename(&profile, profile.with_extension("saved")).unwrap();
+        fs::write(&profile, b"invalid test database").unwrap();
+        window.refresh_loaded();
+        assert!(!window.app.borrow().profile_missing);
+        assert!(mapped(window.shell.root()) && mapped(window.status));
+        assert!(!window.app.borrow().status.is_empty());
+        assert_eq!(CStr::from_ptr(gtk_label_get_text(window.status)).to_bytes(), window.app.borrow().status.as_bytes());
+        let pending = window.pending_layout.replace(0);
+        if pending != 0 { g_source_remove(pending); }
+        gtk_widget_destroy(root);
+    }
+}

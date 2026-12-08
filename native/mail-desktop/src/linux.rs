@@ -4,6 +4,8 @@ use smallthingz_native_ui::mail::gtk_appearance as appearance;
 mod async_reader;
 mod captions;
 mod drafts;
+#[cfg(test)]
+mod first_launch_tests;
 mod gtk;
 mod inbox_row;
 mod inline_cids;
@@ -52,6 +54,7 @@ struct Window {
     arranging: Cell<bool>,
     pending_layout: Cell<u32>,
     pending_focus: refresh_focus::PendingRow,
+    column: Widget,
     bar: Widget,
     compact_spacing: Cell<bool>,
     folder_title: Widget,
@@ -155,7 +158,9 @@ impl Window {
             gtk_label_set_line_wrap(status, 1);
             gtk_label_set_xalign(status, 0.0);
             margins(status, 12, 8);
-            gtk_box_pack_end(column, status, 0, 1, 0);
+            // The expanding mail panes push normal notices to the bottom. During
+            // setup, keep the guidance directly below the toolbar that contains Choose.
+            gtk_box_pack_start(column, status, 0, 1, 0);
             let mut panes = PaneState::default();
             let prefs = pane_prefs::PanePrefs::prime(&mut panes);
             Self {
@@ -175,6 +180,7 @@ impl Window {
                 arranging: Cell::new(false),
                 pending_layout: Cell::new(0),
                 pending_focus: Default::default(),
+                column,
                 bar,
                 compact_spacing: Cell::new(true),
                 folder_title,
@@ -401,16 +407,33 @@ impl Window {
             }
         }
     }
+    unsafe fn present(&self, root: Widget) {
+        // Resolve the account's visibility before GTK maps or focuses any child.
+        gtk_widget_show_all(self.column);
+        self.publish();
+        if self.app.borrow().profile_missing {
+            gtk_widget_grab_focus(self.account.choose);
+        }
+        gtk_widget_set_visible(root, 1);
+        self.layout();
+    }
     unsafe fn layout(&self) {
         unsafe {
-            let Some(v) = self.viewport.get() else { return };
+            let missing = self.app.borrow().profile_missing;
+            let viewport = self.viewport.get();
+            if viewport.is_none() && !missing { return; }
             if self.arranging.replace(true) {
                 return;
             }
             let pane = self.single.get();
-            let geo = self.panes.borrow().layout(v, pane);
+            let geo = viewport.filter(|_| !missing).map(|v| self.panes.borrow().layout(v, pane));
+            let split = geo.as_ref().is_some_and(|g| g.split);
+            // AT can request focus directly on a child of an unmapped container.
+            for w in [self.shell.root(), self.back, self.folders.chooser()] {
+                gtk_widget_set_sensitive(w, i32::from(!missing));
+            }
             // Reduce only exterior chrome, never icon targets or text size.
-            let tight = !geo.split && v.width as f32 <= 360.0 * v.font_scale.max(1.0);
+            let tight = viewport.is_none_or(|v| !split && v.width as f32 <= 360.0 * v.font_scale.max(1.0));
             if self.compact_spacing.replace(tight) != tight {
                 gtk_box_set_spacing(self.bar, if tight { 2 } else { 6 });
                 let gutter = if tight { 2 } else { 8 };
@@ -418,19 +441,21 @@ impl Window {
                 gtk_widget_set_margin_end(self.bar, gutter);
             }
             for (w, visible) in [
-                (self.rail_scroll, geo.split),
-                (self.pager.root(), geo.split || pane == SinglePane::Feed),
-                (self.reader_scroll, geo.split || pane == SinglePane::Reader),
-                (self.back, !geo.split && pane == SinglePane::Reader),
+                (self.rail_scroll, split),
+                (self.pager.root(), !missing && (split || pane == SinglePane::Feed)),
+                (self.reader_scroll, !missing && (split || pane == SinglePane::Reader)),
+                (self.back, !missing && !split && pane == SinglePane::Reader),
                 (
                     self.folders.chooser(),
-                    !geo.split && !self.app.borrow().folders.is_empty(),
+                    !missing && !split && !self.app.borrow().folders.is_empty(),
                 ),
-                (self.folder_title, geo.split),
+                (self.folder_title, split),
+                (self.shell.inner(), !missing),
+                (self.shell.root(), !missing),
             ] {
                 gtk_widget_set_visible(w, i32::from(visible));
             }
-            if geo.split {
+            if let Some(geo) = geo.filter(|g| g.split) {
                 for (p, w) in [
                     (self.shell.root(), geo.folders.width),
                     (self.shell.inner(), geo.feed.width),
@@ -548,7 +573,7 @@ unsafe extern "C" fn back_clicked(_: Widget, data: *mut c_void) {
 unsafe extern "C" fn position_changed(pane: Widget, _: Widget, data: *mut c_void) {
     unsafe {
         let s = &*data.cast::<Window>();
-        if s.arranging.get() {
+        if s.arranging.get() || s.app.borrow().profile_missing {
             return;
         }
         let Some(v) = s.viewport.get() else { return };
@@ -632,7 +657,8 @@ pub(super) fn run(app: App) -> Result<(), String> {
         connect(newer, c"clicked", turn_page::<false> as *const (), data);
         connect(older, c"clicked", turn_page::<true> as *const (), data);
         connect(root, c"configure-event", reader_transition::configured as *const (), data);
-        connect(state.shell.root(), c"size-allocate", allocated as *const (), data);
+        // The content column keeps tracking resizes while setup hides the split panes.
+        connect(state.column, c"size-allocate", allocated as *const (), data);
         for pane in state.shell.dividers() {
             connect(pane, c"notify::position", position_changed as *const (), data);
         }
@@ -651,12 +677,7 @@ pub(super) fn run(app: App) -> Result<(), String> {
         );
         reader_back::connect(root, data);
         connect(state.back, c"clicked", back_clicked as *const (), data);
-        state.publish();
-        gtk_widget_show_all(root);
-        state.publish_body();
-        if state.app.borrow().profile_missing {
-            gtk_widget_grab_focus(state.account.choose);
-        }
+        state.present(root);
         gtk_main();
         service_ui::finish_changes();
         Ok(())
