@@ -24,7 +24,6 @@ import app.smallthings.email.legacy.preferences.Settings.WebFontSizeSetting;
 import app.smallthings.email.legacy.preferences.upgrader.GeneralSettingsUpgraderTo24;
 import app.smallthings.email.legacy.preferences.upgrader.GeneralSettingsUpgraderTo31;
 import app.smallthings.email.legacy.preferences.upgrader.GeneralSettingsUpgraderTo58;
-import app.smallthings.email.legacy.preferences.upgrader.GeneralSettingsUpgraderTo69;
 import app.smallthings.email.legacy.preferences.upgrader.GeneralSettingsUpgraderTo79;
 import app.smallthings.email.legacy.preferences.upgrader.GeneralSettingsUpgraderTo89;
 import app.smallthings.email.legacy.preferences.upgrader.GeneralSettingsUpgraderTo111;
@@ -386,7 +385,6 @@ class GeneralSettingsDescriptions {
         u.put(24, new GeneralSettingsUpgraderTo24());
         u.put(31, new GeneralSettingsUpgraderTo31());
         u.put(58, new GeneralSettingsUpgraderTo58());
-        u.put(69, new GeneralSettingsUpgraderTo69());
         u.put(79, new GeneralSettingsUpgraderTo79());
         u.put(89, new GeneralSettingsUpgraderTo89());
         u.put(111, new GeneralSettingsUpgraderTo111());

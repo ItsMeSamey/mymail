@@ -26,6 +26,17 @@ class PendingPreferenceImportTest : LegacyMailRobolectricTest() {
         fixture.storage.createStorageEditor().putBoolean("showUnifiedInbox", false).commit()
         assertTrue(fixture.importer().write(mapOf("showUnifiedInbox" to false)))
         assertEquals("true", fixture.storage.values["showUnifiedInbox"])
+
+        for (hide in listOf("true", "false", null)) {
+            val backup = hide?.let { mapOf("hideSpecialAccounts" to it) }.orEmpty()
+            val validated = GeneralSettingsValidator().validate(68, backup)
+            val upgraded = GeneralSettingsUpgrader().upgrade(68, validated)
+            assertFalse("hideSpecialAccounts" in upgraded)
+            assertEquals(true, upgraded["showUnifiedInbox"])
+            assertTrue(fixture.importer().write(upgraded))
+            assertFalse("hideSpecialAccounts" in fixture.storage.values)
+            assertEquals("true", fixture.storage.values["showUnifiedInbox"])
+        }
     }
 
     @Test
