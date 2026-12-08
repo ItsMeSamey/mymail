@@ -45,7 +45,7 @@ class AccountAutoDiscoveryStateMapperKtTest {
     fun `should map to default IncomingConfigState when empty`() {
         val incomingConfigState = EMPTY_STATE.toAccountState().toIncomingServerSettingsState()
 
-        assertThat(incomingConfigState).isEqualTo(IncomingServerSettingsContract.State(server = StringInputField(value = ".")))
+        assertThat(incomingConfigState).isEqualTo(IncomingServerSettingsContract.State())
     }
 
     @Test
@@ -98,7 +98,7 @@ class AccountAutoDiscoveryStateMapperKtTest {
     fun `should map to OutgoingConfigState when empty`() {
         val outgoingConfigState = EMPTY_STATE.toAccountState().toOutgoingServerSettingsState()
 
-        assertThat(outgoingConfigState).isEqualTo(OutgoingServerSettingsContract.State(server = StringInputField(value = ".")))
+        assertThat(outgoingConfigState).isEqualTo(OutgoingServerSettingsContract.State())
     }
 
     @Test
@@ -161,6 +161,19 @@ class AccountAutoDiscoveryStateMapperKtTest {
                 accountName = StringInputField(value = EMAIL_ADDRESS),
             ),
         )
+    }
+
+    @Test
+    fun `manual server screens use only the domain of a complete mailbox`() {
+        val cases = listOf(
+            "partial" to "", "local@" to "", "@example.org" to "", "local@two@example.org" to "",
+            "alice+tag@Mail.Example" to ".Mail.Example", "\"team@office\"@example.org" to ".example.org",
+        )
+        for ((address, suffix) in cases) {
+            val account = EMAIL_PASSWORD_STATE.copy(emailAddress = StringInputField(value = address)).toAccountState()
+            assertThat(account.toIncomingServerSettingsState().server.value).isEqualTo(suffix)
+            assertThat(account.toOutgoingServerSettingsState().server.value).isEqualTo(suffix)
+        }
     }
 
     private companion object {
