@@ -69,6 +69,7 @@ struct Window {
     title: Widget,
     shell: SplitPanes,
     status: Widget,
+    reader_described_by_status: Cell<bool>,
 }
 
 unsafe fn margins(w: Widget, h: i32, v: i32) {
@@ -195,6 +196,7 @@ impl Window {
                 title,
                 shell,
                 status,
+                reader_described_by_status: Cell::new(false),
             }
         }
     }
@@ -238,7 +240,7 @@ impl Window {
         let was_missing = self.app.borrow().profile_missing;
         let same_rows = self.app.borrow_mut().reload_comparing_rows(true);
         let missing = self.app.borrow().profile_missing;
-        if missing != was_missing { self.describe_setup(missing); }
+        if missing != was_missing { self.describe_with_status(self.account.choose, missing); }
         let still_selected = self.app.borrow().message_id;
         if let Some(id) = still_selected {
             self.request_reader(id);
@@ -383,8 +385,7 @@ impl Window {
                     self.inline_cids.retire();
                     reader_text::set(self.reader, &a.reader.text, &a.reader.spans);
                 }
-                gtk_label_set_text(self.status, cstring(&a.status).as_ptr());
-                gtk_widget_set_visible(self.status, i32::from(!a.status.is_empty()));
+                self.publish_status(&a);
             }
             self.layout();
         }
@@ -405,8 +406,7 @@ impl Window {
                 let loaded = self.app.borrow_mut().select_folder(id);
                 if !loaded && !changed {
                     let a = self.app.borrow();
-                    gtk_label_set_text(self.status, cstring(&a.status).as_ptr());
-                    gtk_widget_set_visible(self.status, i32::from(!a.status.is_empty()));
+                    self.publish_status(&a);
                     return;
                 }
                 self.inline_cids.retire();
@@ -419,14 +419,26 @@ impl Window {
             }
         }
     }
-    unsafe fn describe_setup(&self, missing: bool) {
-        let choose = gtk_widget_get_accessible(self.account.choose);
+    unsafe fn publish_status(&self, app: &App) {
+        let error = app.message_id.is_some() && app.reader_owns_status;
+        let was_error = self.reader_described_by_status.replace(error);
+        if was_error && !error { self.describe_with_status(self.reader, false); }
+        gtk_label_set_text(self.status, cstring(&app.status).as_ptr());
+        gtk_widget_set_visible(self.status, i32::from(!app.status.is_empty()));
+        if error && !was_error { self.describe_with_status(self.reader, true); }
+    }
+    unsafe fn set_notice(&self, message: &str) {
+        self.app.borrow_mut().set_notice(message.to_owned());
+        self.publish_status(&self.app.borrow());
+    }
+    unsafe fn describe_with_status(&self, widget: Widget, enabled: bool) {
+        let owner = gtk_widget_get_accessible(widget);
         let status = gtk_widget_get_accessible(self.status);
         let relation = atk_relation_type_for_name(c"described-by".as_ptr());
-        if missing {
-            atk_object_add_relationship(choose, relation, status);
+        if enabled {
+            atk_object_add_relationship(owner, relation, status);
         } else {
-            atk_object_remove_relationship(choose, relation, status);
+            atk_object_remove_relationship(owner, relation, status);
         }
     }
     unsafe fn present(&self, root: Widget) {
@@ -434,7 +446,7 @@ impl Window {
         gtk_widget_show_all(self.column);
         self.publish();
         if self.app.borrow().profile_missing {
-            self.describe_setup(true);
+            self.describe_with_status(self.account.choose, true);
             gtk_widget_grab_focus(self.account.choose);
         }
         gtk_widget_set_visible(root, 1);

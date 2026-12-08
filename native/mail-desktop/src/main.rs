@@ -282,10 +282,17 @@ impl App {
         self.reply = result.reply;
         #[cfg(target_os = "linux")]
         { self.inline_body_applied = result.scene.as_ref().is_ok_and(|body| !body.inline_cids.is_empty()); }
-        self.reader_owns_status = result.scene.is_err();
         match result.scene {
-            Ok(body) => { self.reader = body; self.status.clear(); }
-            Err(error) => { self.reader = ReaderDocument::default(); self.status = error; }
+            Ok(body) => {
+                self.reader = body;
+                // A foreground operation may have posted a notice after admission.
+                if std::mem::take(&mut self.reader_owns_status) { self.status.clear(); }
+            }
+            Err(error) => {
+                self.reader = ReaderDocument::default();
+                self.status = error;
+                self.reader_owns_status = true;
+            }
         }
         true
     }

@@ -35,6 +35,16 @@ impl Fixture {
 
     pub(crate) fn path(&self) -> PathBuf { self.0.join("mail.db") }
 
+    pub(crate) fn selected_body_states(&self) -> App {
+        self.populate();
+        self.exec(c"INSERT INTO message_parts VALUES(21,21,-1,'text/plain',NULL,'8bit','utf-8',1,X'',0,
+            CAST('From: Tender <tender@example.invalid>' || char(13,10) AS BLOB),NULL),
+            (22,22,-1,'text/html',NULL,'8bit','utf-8',1,CAST('<html><body></body></html>' AS BLOB),0,NULL,NULL);
+            INSERT INTO messages VALUES(12,1,'Empty plain',0,0,1699999999,21,NULL),
+                (13,1,'Unreadable HTML',0,0,1699999998,22,NULL);");
+        App::open(&self.path())
+    }
+
     pub(crate) fn older_inbox(&self) -> App {
         self.populate();
         self.exec(c"INSERT INTO messages VALUES(12,1,'Other older row',0,0,1000,NULL,NULL);

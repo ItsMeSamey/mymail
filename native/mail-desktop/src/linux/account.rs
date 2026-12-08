@@ -184,7 +184,7 @@ unsafe extern "C" fn response(d: Widget, id: i32, data: *mut c_void) {
     if let Some(path) = path {
         start(s, Some(path));
     } else if id == -3 {
-        status(s, "Choose a folder on the local filesystem.");
+        s.set_notice("Choose a folder on the local filesystem.");
     }
 }
 
@@ -199,12 +199,6 @@ fn run(db: PathBuf, source: Option<PathBuf>) -> Result<sync::Outcome, sync::Refr
             None => sync::run_pending(&db),
         }
     })
-}
-
-unsafe fn status(s: &Window, message: &str) {
-    s.app.borrow_mut().set_notice(message.to_owned());
-    gtk_label_set_text(s.status, cstring(message).as_ptr());
-    gtk_widget_set_visible(s.status, 1);
 }
 
 // Only the main loop dereferences the Window, after checking that its original
@@ -228,7 +222,7 @@ unsafe extern "C" fn complete(data: *mut c_void) -> i32 {
                 if matches!(outcome, sync::Outcome::NotConfigured) {
                     if !s.account.retry_first_scan.get() { s.account.label_refresh(PaneLabel::SyncNow); }
                     s.refresh_dates();
-                    status(s, "Choose a local Maildir folder before refreshing.");
+                    s.set_notice("Choose a local Maildir folder before refreshing.");
                 } else {
                     s.account.retry_first_scan.set(false);
                     s.account.label_refresh(if more { PaneLabel::ContinueSync } else { PaneLabel::SyncNow });
@@ -237,7 +231,7 @@ unsafe extern "C" fn complete(data: *mut c_void) -> i32 {
                         focus.restore(s, s.account.refresh);
                     }
                     if more {
-                        status(s, PaneLabel::MoreAvailable.label(catalogs()));
+                        s.set_notice(PaneLabel::MoreAvailable.label(catalogs()));
                     }
                 }
             }
@@ -254,7 +248,7 @@ unsafe extern "C" fn complete(data: *mut c_void) -> i32 {
                 } else {
                     s.refresh_dates();
                 }
-                status(s, &failure.message);
+                s.set_notice(&failure.message);
             }
         }
     }
@@ -272,7 +266,7 @@ pub(super) unsafe fn start(s: &Window, source: Option<PathBuf>) {
     let alive = s.account.alive.clone();
     let window = s as *const Window as usize;
     s.account.begin(source.is_none());
-    status(s, "Refreshing mail…");
+    s.set_notice("Refreshing mail…");
     if let Err(e) = std::thread::Builder::new()
         .name("mail-refresh".into())
         .spawn(move || {
@@ -286,6 +280,6 @@ pub(super) unsafe fn start(s: &Window, source: Option<PathBuf>) {
         })
     {
         s.account.finish();
-        status(s, &format!("Could not start mail refresh: {e}"));
+        s.set_notice(&format!("Could not start mail refresh: {e}"));
     }
 }

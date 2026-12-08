@@ -482,9 +482,6 @@ impl View {
                 .set_placeholder(&self.app.status, &self.theme, dpi);
         } else if self.loading && self.app.reader.text.is_empty() {
             self.reader.set_placeholder("", &self.theme, dpi);
-        } else if self.app.reader.text.is_empty() {
-            self.reader
-                .set_placeholder("No message body", &self.theme, dpi);
         } else {
             self.reader.set_document(&self.app.reader, &self.theme, dpi);
         }
@@ -507,7 +504,7 @@ impl View {
         SetWindowTextW(self.open_mailbox, wide(label).as_ptr());
     }
     unsafe fn publish_status(&self) {
-        let mut text = self.app.status.as_str();
+        let mut text = if self.app.reader_owns_status { "" } else { self.app.status.as_str() };
         if self.app.profile_missing || self.retry_first_scan {
             let busy = self.actions.busy();
             if busy {

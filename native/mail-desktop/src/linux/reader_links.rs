@@ -253,8 +253,7 @@ unsafe fn launch(w: &Window, url: &CStr) {
     let parent = gtk_widget_get_toplevel(w.reader_links.button);
     let mut error = ptr::null_mut();
     if gtk_show_uri_on_window(parent, url.as_ptr(), gtk_get_current_event_time(), &mut error) == 0 {
-        gtk_label_set_text(w.status, c"Unable to open this link in a browser.".as_ptr());
-        gtk_widget_set_visible(w.status, 1);
+        w.set_notice("Unable to open this link in a browser.");
     }
     if !error.is_null() { g_error_free(error); }
 }

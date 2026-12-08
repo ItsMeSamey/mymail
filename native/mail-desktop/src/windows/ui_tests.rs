@@ -255,19 +255,23 @@ impl Window {
     // Production bodies can finish before or after this method is called. Dispatch
     // only this window's worker posts; wait on the OS queue rather than sleeping.
     unsafe fn await_body(&self, text: &str) {
+        self.await_reader(|| self.text(READER).contains(text));
+    }
+
+    unsafe fn await_reader(&self, ready: impl Fn() -> bool) {
         let deadline = Instant::now() + Duration::from_secs(8);
         loop {
             let mut msg = Msg::default();
             while PeekMessageW(&mut msg, self.hwnd, body::READY, body::READY, 1) != 0 {
                 DispatchMessageW(&msg);
             }
-            if self.text(READER).contains(text) {
+            if ready() {
                 return;
             }
             let remaining = deadline.saturating_duration_since(Instant::now());
             assert!(
                 !remaining.is_zero(),
-                "Windows reader never painted the expected synthetic body"
+                "Windows reader never published the expected selection"
             );
             let wait = MsgWaitForMultipleObjects(
                 0,
@@ -298,6 +302,37 @@ impl Window {
             0,
             "one interaction requested multiple opens"
         );
+    }
+}
+
+#[test]
+fn selected_empty_body_is_a_success_and_load_failures_stay_in_the_reader() {
+    let fixture = Fixture::new();
+    unsafe {
+        let window = Window::new(fixture.selected_body_states());
+        let width = (1400 * GetDpiForWindow(window.hwnd).max(96) / 96) as i32;
+        assert_ne!(SetWindowPos(window.hwnd, 0, 0, 0, width, 640, SWP_NOZORDER | SWP_NOACTIVATE), 0);
+        let feed = window.item(FEED);
+        let reply = super::view::REPLY.into();
+        let open = |index| {
+            SendMessageW(feed, LB_SETCURSEL, index, 0);
+            SendMessageW(feed, WM_KEYDOWN, 13, 1);
+            window.consume_open();
+        };
+        open(0);
+        window.await_body("Fixture body.");
+        open(1);
+        assert!(window.text(READER).is_empty() && !window.visible(reply));
+        // Reply becomes available only after the successful zero-byte read is dispatched.
+        window.await_reader(|| window.visible(reply));
+        assert!(window.text(READER).is_empty() && window.text(STATUS).is_empty());
+        open(2);
+        assert!(window.text(READER).is_empty() && !window.visible(reply));
+        let failure = "No readable message body";
+        window.await_body(failure);
+        assert_eq!(window.text(READER), failure);
+        assert!(window.text(STATUS).is_empty() && window.text(NOTICE).is_empty());
+        assert!(!window.visible(reply));
     }
 }
 

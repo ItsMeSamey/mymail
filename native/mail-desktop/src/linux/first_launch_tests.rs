@@ -27,8 +27,8 @@ unsafe fn assert_reader_text(window: &Window, expected: &str) {
     }
 }
 
-unsafe fn choose_described_by_status(window: &Window) -> bool {
-    let set = atk_object_ref_relation_set(gtk_widget_get_accessible(window.account.choose));
+unsafe fn described_by_status(window: &Window, widget: Widget) -> bool {
+    let set = atk_object_ref_relation_set(gtk_widget_get_accessible(widget));
     let relation = atk_relation_type_for_name(c"described-by".as_ptr());
     let present = atk_relation_set_contains_target(set, relation, gtk_widget_get_accessible(window.status));
     g_object_unref(set);
@@ -46,15 +46,12 @@ unsafe fn resize(root: Widget, window: &Window, width: i32) {
     }
 }
 
-#[test]
-#[ignore = "requires a private GTK display"]
-fn first_launch_restores_panes_for_an_empty_local_account() {
-    let fixture = Fixture::new();
+fn private_display_test(name: &str, fixture: &Fixture) -> bool {
     let profile = fixture.path();
     const CHILD: &str = "MAIL_GTK_FIRST_LAUNCH_TEST_CHILD";
     if env::var_os(CHILD).is_none() {
         let module = module_path!().split_once("::").unwrap().1;
-        let test = format!("{module}::first_launch_restores_panes_for_an_empty_local_account");
+        let test = format!("{module}::{name}");
         assert!(Command::new(env::current_exe().unwrap()).args(["--ignored", "--exact", &test])
             .env(CHILD, "1").env("XDG_CONFIG_HOME", profile.with_file_name("config"))
             .env("XDG_DATA_HOME", profile.with_file_name("data"))
@@ -62,8 +59,81 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
             .env_remove("XDG_RUNTIME_DIR")
             .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/dev/null")
             .env("GSETTINGS_BACKEND", "memory").env("NO_AT_BRIDGE", "1").status().unwrap().success());
-        return;
+        return false;
     }
+    true
+}
+
+#[test]
+#[ignore = "requires a private GTK display"]
+fn selected_reader_is_described_only_by_its_current_load_error() {
+    let fixture = Fixture::new();
+    if !private_display_test("selected_reader_is_described_only_by_its_current_load_error", &fixture) { return; }
+    unsafe {
+        assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+        let root = gtk_window_new(0);
+        gtk_window_set_default_size(root, 1100, 580);
+        let mut window = Box::new(Window::new(fixture.selected_body_states(), root,
+            async_reader::AsyncReader::new(&fixture.path()).unwrap()));
+        let data = ptr::from_mut(&mut *window).cast();
+        connect(window.column, c"size-allocate", allocated as *const (), data);
+        window.async_reader.connect(data).unwrap();
+        window.present(root);
+        let finish = |ready: &dyn Fn() -> bool| {
+            let end = Instant::now() + Duration::from_secs(8);
+            while !ready() {
+                assert!(Instant::now() < end, "reader never published the selected message");
+                if g_main_context_iteration(ptr::null_mut(), 0) == 0 {
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+            }
+        };
+        let described = || described_by_status(&window, window.reader);
+        assert!(window.open_row(0));
+        finish(&|| !window.app.borrow().body_text().is_empty());
+        assert_reader_text(&window, "Fixture body.");
+        gtk_widget_grab_focus(window.reader);
+        assert!(window.open_row(1));
+        assert_reader_text(&window, "");
+        assert!(window.app.borrow().drawn_reply().is_none() && !described());
+        finish(&|| window.app.borrow().drawn_reply().is_some());
+        assert_reader_text(&window, "");
+        assert!(!described() && gtk_widget_get_mapped(window.status) == 0);
+        let failed = || window.app.borrow().reader_owns_status;
+        for replace_with_notice in [true, false] {
+            assert!(window.open_row(2));
+            assert!(!described());
+            finish(&failed);
+            assert_reader_text(&window, "");
+            assert_eq!(CStr::from_ptr(gtk_label_get_text(window.status)), c"No readable message body");
+            assert!(gtk_widget_get_mapped(window.status) != 0 && described());
+            assert_eq!(gtk_window_get_focus(root), window.reader);
+            if replace_with_notice {
+                window.set_notice("Refreshing mail…");
+                assert!(!described());
+            }
+        }
+        assert!(window.open_row(0));
+        assert!(!described());
+        window.set_notice("Refreshing mail…");
+        finish(&|| !window.app.borrow().body_text().is_empty());
+        assert_reader_text(&window, "Fixture body.");
+        assert!(!described());
+        assert_eq!(CStr::from_ptr(gtk_label_get_text(window.status)), c"Refreshing mail…");
+        assert_eq!(gtk_window_get_focus(root), window.reader);
+        let pending = window.pending_layout.replace(0);
+        if pending != 0 { g_source_remove(pending); }
+        window.async_reader.close();
+        gtk_widget_destroy(root);
+    }
+}
+
+#[test]
+#[ignore = "requires a private GTK display"]
+fn first_launch_restores_panes_for_an_empty_local_account() {
+    let fixture = Fixture::new();
+    if !private_display_test("first_launch_restores_panes_for_an_empty_local_account", &fixture) { return; }
+    let profile = fixture.path();
     unsafe {
         assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
         let root = gtk_window_new(0);
@@ -82,7 +152,7 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
                 assert!(!mapped(w));
             }
             assert!(mapped(window.account.choose) && mapped(window.status));
-            assert!(choose_described_by_status(&window));
+            assert!(described_by_status(&window, window.account.choose));
             for hidden in [window.reader, window.back, window.folders.chooser()] {
                 gtk_widget_grab_focus(hidden);
                 assert_eq!(gtk_window_get_focus(root), window.account.choose);
@@ -135,7 +205,7 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
         for w in [window.shell.root(), window.shell.inner(), window.rail_scroll, window.pager.root(),
             window.reader_scroll, window.folder_title] { assert!(mapped(w)); }
         assert_eq!(CStr::from_ptr(gtk_label_get_text(window.status)), c"This folder is empty.");
-        assert!(!choose_described_by_status(&window));
+        assert!(!described_by_status(&window, window.account.choose));
         assert_eq!(window.panes.borrow().remembered_widths(), (91., 299.));
         assert_eq!((gtk_paned_get_position(window.shell.root()), gtk_paned_get_position(window.shell.inner())), (91, 299));
         assert_eq!(gtk_window_get_focus(root), window.account.refresh);
@@ -182,13 +252,13 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
         fs::write(&profile, b"invalid test database").unwrap();
         window.refresh_loaded();
         assert!(!window.app.borrow().profile_missing);
-        assert!(!choose_described_by_status(&window));
+        assert!(!described_by_status(&window, window.account.choose));
         assert!(mapped(window.shell.root()) && mapped(window.status));
         assert!(!window.app.borrow().status.is_empty());
         assert_eq!(CStr::from_ptr(gtk_label_get_text(window.status)).to_bytes(), window.app.borrow().status.as_bytes());
         fs::remove_file(&profile).unwrap();
         window.refresh_loaded();
-        assert!(choose_described_by_status(&window));
+        assert!(described_by_status(&window, window.account.choose));
         let pending = window.pending_layout.replace(0);
         if pending != 0 { g_source_remove(pending); }
         window.async_reader.close();
