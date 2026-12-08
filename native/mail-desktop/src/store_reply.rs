@@ -29,7 +29,10 @@ impl Store {
             Some(kind)
         } else { None };
         let sql = match source_kind {
-            Some(MirrorReply::IngestedMaildir) => c"SELECT address FROM main.maildir_reply
+            Some(MirrorReply::IngestedMaildir { threads:true }) => c"SELECT address,thread FROM main.maildir_reply
+                WHERE id=?1 AND typeof(address)='text' AND length(CAST(address AS BLOB)) BETWEEN 1 AND 8192
+                AND (thread IS NULL OR (typeof(thread)='text' AND length(CAST(thread AS BLOB)) BETWEEN 1 AND 65536))",
+            Some(MirrorReply::IngestedMaildir { threads:false }) => c"SELECT address FROM main.maildir_reply
                 WHERE id=?1 AND typeof(address)='text' AND length(CAST(address AS BLOB)) BETWEEN 1 AND 8192",
             Some(MirrorReply::OriginalImap) => c"SELECT substr(i.raw,1,65536) FROM main.imap_messages i
                 JOIN main.remote r ON r.active=i.epoch WHERE r.id=1 AND i.id=?1 AND i.complete=1 AND typeof(i.raw)='blob'",
@@ -41,9 +44,18 @@ impl Store {
         if !source.next()? { return Ok(None); }
         let bytes = source.bytes(0)?;
         let target = match source_kind {
-            // This mirror stores a validated address, not the original headers. Never
-            // fabricate a parent from the sender or reopen a source file on Reply.
-            Some(MirrorReply::IngestedMaildir) => crate::sync::cached_reply(bytes).map(|to| (to, None)),
+            Some(MirrorReply::IngestedMaildir { threads }) => {
+                let Some(to) = crate::sync::cached_reply(bytes) else { return Ok(None); };
+                // An unchanged older publication has an address only. Do not consult a later file.
+                let saved = if threads { source.bytes(1)? } else { &[] };
+                let parent = if !saved.is_empty() {
+                    let Ok(chain) = std::str::from_utf8(saved) else { return Ok(None); };
+                    let Some(target) = mail_backend::draft::ReplyTarget::from_ingested_chain(chain)
+                        else { return Ok(None); };
+                    Some(target)
+                } else { None };
+                Some((to, parent))
+            }
             Some(MirrorReply::OriginalImap) => crate::sync::draft_reply(bytes, true),
             None => crate::sync::draft_reply(bytes, false),
         };

@@ -72,6 +72,17 @@ impl ReplyTarget {
              else { Cow::Owned(alloc::format!("{prior} {}", self.message_id())) })
     }
 
+    /// Maildir stores the canonical chain from ingestion, not an inferred thread.
+    /// An oversized parent may stand alone as In-Reply-To without References.
+    pub fn from_ingested_chain(chain: &str) -> Option<Self> {
+        let (prior, parent) = match chain.rsplit_once(' ') {
+            Some(("", _)) => return None,
+            Some((prior,parent)) => (Some(String::from(prior)),parent),
+            None => ((chain.len() <= REFERENCES_LIMIT).then(String::new),chain),
+        };
+        Self::from_stored(parent.into(),prior)
+    }
+
     pub fn from_stored(parent: String, ancestors: Option<String>) -> Option<Self> {
         let parent = ReplyId::from_stored(parent)?;
         if let Some(prior) = ancestors.as_deref() {
@@ -230,6 +241,12 @@ mod tests {
         let target = ReplyTarget::direct(ReplyId::from_message_id(&large).unwrap(), "<x@y>");
         assert_eq!(target.message_id(),large);
         assert!(target.references().is_none());
+        assert!(ReplyTarget::from_ingested_chain(target.message_id()).as_ref() == Some(&target));
+        for invalid in [" <p@id>", "<r@id>  <p@id>", "<r@id> ", "<a@b><p@id>"] {
+            assert!(ReplyTarget::from_ingested_chain(invalid).is_none());
+        }
+        let valid = "<r@[a<b>c]> <p@id>";
+        assert_eq!(ReplyTarget::from_ingested_chain(valid).unwrap().references().as_deref(), Some(valid));
     }
 
     #[test]

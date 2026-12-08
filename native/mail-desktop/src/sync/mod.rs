@@ -10,7 +10,7 @@ mod imap_mirror;
 pub(crate) use imap_mirror::{folder_view_ddl as imap_folder_view_ddl, imap_preview_layout, owns_imap_header_source, APPLICATION_ID as IMAP_APPLICATION_ID};
 mod maildir;
 mod message;
-pub(crate) use message::{cached_reply, direct_reply, draft_reply, selected_imap_excerpt, disclose_envelope, HeaderBlock};
+pub(crate) use message::{cached_reply, draft_reply, selected_imap_excerpt, disclose_envelope, HeaderBlock};
 mod message_date;
 pub(crate) use message_date::header_value as date_header_millis;
 #[cfg(test)]
@@ -365,13 +365,13 @@ pub(crate) unsafe fn recognizes_maildir_cids(handle: *mut std::ffi::c_void) -> R
     unsafe { sqlite::Db::with_borrowed(handle, store::owns_cid_schema) }
 }
 
-pub(crate) enum MirrorReply { OriginalImap, IngestedMaildir }
+pub(crate) enum MirrorReply { OriginalImap, IngestedMaildir { threads: bool } }
 
 // The caller owns this live connection, pinned on the selected visible row.
 // No new connection, source-file lookup, or migration is allowed on disclosure.
 pub(crate) unsafe fn mirror_reply(handle: *mut std::ffi::c_void) -> Result<Option<MirrorReply>, String> {
     unsafe { sqlite::Db::with_borrowed(handle, |db| {
-        if store::owns_reply_schema(db)? { Ok(Some(MirrorReply::IngestedMaildir)) }
+        if let Some(kind) = store::reply_schema(db)? { Ok(Some(kind)) }
         else if imap_mirror::owns_reply_schema(db)? { Ok(Some(MirrorReply::OriginalImap)) }
         else { Ok(None) }
     }) }

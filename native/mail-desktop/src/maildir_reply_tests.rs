@@ -190,6 +190,82 @@ fn maildir_reply_revalidates_after_same_key_replacement_and_removal() {
 }
 
 #[test]
+fn maildir_reply_uses_only_the_thread_published_with_the_displayed_message() {
+    let fixture = Fixture::new();
+    let profile = fixture.path();
+    let path = register(&profile).join("same-file");
+    let before = message("A", "From: reply@example.invalid\r\nMessage-ID: <first@id>\r\nReferences: <root@id>\r\n", "One");
+    let after = message("A", "From: reply@example.invalid\r\nMessage-ID: <second@id>\r\nReferences: <new@id>\r\n", "Replacement");
+    fs::write(&path,&before).unwrap();
+    refresh(&profile,1,0,0);
+    let mut app = App::open(&profile);
+    let id = select(&mut app,"A");
+    let original = app.reply_offer(app.reader_header_key().unwrap()).unwrap();
+    fs::write(&path,&after).unwrap(); // Changed source, but not yet published.
+    let draft = app.reply_draft(&original).unwrap();
+    assert_eq!(draft.fields().in_reply_to.as_ref().unwrap().references().as_deref(),Some("<root@id> <first@id>"));
+    refresh(&profile,0,1,0);
+    assert!(app.reply_draft(&original).is_none());
+    app.reload();
+    assert_eq!(select(&mut app,"A"),id);
+    let updated = app.reply_draft(app.drawn_reply().unwrap()).unwrap();
+    assert_eq!(updated.fields().in_reply_to.as_ref().unwrap().references().as_deref(),Some("<new@id> <second@id>"));
+    fs::write(&path,message("A","From: reply@example.invalid\r\n","No original id.")).unwrap();
+    refresh(&profile,0,1,0);
+    app.reload(); assert_eq!(select(&mut app,"A"),id);
+    assert!(app.reply_draft(app.drawn_reply().unwrap()).unwrap().fields().in_reply_to.is_none());
+}
+
+#[test]
+fn v7_unchanged_reply_does_not_gain_thread_authority_by_upgrading() {
+    let fixture = Fixture::new();
+    let profile = fixture.path();
+    let dir = register(&profile);
+    let wire = message("Old","From: old@example.invalid\r\nMessage-ID: <present@file>\r\n","Historical");
+    fs::write(dir.join("old"),&wire).unwrap();
+    refresh(&profile,1,0,0);
+    // Reproduce an actual old row: the original header was not saved with it.
+    fixture.exec(c"BEGIN; ALTER TABLE maildir_reply DROP COLUMN thread; PRAGMA user_version=7; COMMIT");
+    sync::run_automatic(&profile).unwrap();
+    {
+        let old = crate::sync::sqlite::Db::open_readonly(&profile).unwrap();
+        assert!(old.prepare(c"SELECT thread FROM maildir_reply").is_err());
+    }
+    let mut app = App::open(&profile); let id = select(&mut app,"Old");
+    assert!(app.reply_draft(app.drawn_reply().unwrap()).unwrap().fields().in_reply_to.is_none());
+    let new = message("New","From: new@example.invalid\r\nMessage-ID: <published@id>\r\n","Brand new");
+    fs::write(dir.join("newer"),&new).unwrap();
+    refresh(&profile,1,0,0);
+    app.reload();
+    assert_eq!(select(&mut app,"Old"),id);
+    assert!(app.reply_draft(app.drawn_reply().unwrap()).unwrap().fields().in_reply_to.is_none());
+    select(&mut app,"New");
+    assert_eq!(app.reply_draft(app.drawn_reply().unwrap()).unwrap().fields().in_reply_to.as_ref().unwrap().references().as_deref(),Some("<published@id>"));
+    assert_eq!(fs::read(dir.join("old")).unwrap(),wire.as_bytes());
+}
+
+#[test]
+fn incompatible_v7_mirror_is_not_adopted_based_only_on_its_version() {
+    let fixture = Fixture::new();
+    let profile = fixture.path();
+    let dir = register(&profile);
+    let raw = message("Original","From: original@example.invalid\r\n","Unchanged");
+    fs::write(dir.join("mail"),&raw).unwrap();
+    refresh(&profile,1,0,0);
+    // A retained private desktop build used the same version number, but
+    // owned a CID quota and a different repair table. Never drop those settings.
+    fixture.exec(c"BEGIN; ALTER TABLE maildir_reply DROP COLUMN thread; DROP TABLE maildir_repair;
+        CREATE TABLE maildir_repair(slot INTEGER PRIMARY KEY CHECK(slot IN (1,2)),cursor INTEGER NOT NULL CHECK(cursor>=0),ceiling INTEGER NOT NULL CHECK(ceiling>=cursor));
+        CREATE TABLE maildir_cid_settings(slot INTEGER PRIMARY KEY CHECK(slot=1),limit_bytes INTEGER NOT NULL CHECK(limit_bytes IN (0,1048576,4194304,16777216,33554432)),revision INTEGER NOT NULL CHECK(revision>=0));
+        INSERT INTO maildir_cid_settings VALUES(1,1048576,3); PRAGMA user_version=7; COMMIT");
+    let previous = fs::read(&profile).unwrap();
+    assert!(sync::run_pending(&profile).is_err());
+    assert!(sync::run_automatic(&profile).is_err());
+    assert_eq!(fs::read(&profile).unwrap(),previous);
+    assert_eq!(fs::read(dir.join("mail")).unwrap(),raw.as_bytes());
+}
+
+#[test]
 fn unrelated_route_table_on_a_mirror_is_not_reply_authority() {
     let f = Fixture::new();
     let profile = f.path();

@@ -105,8 +105,10 @@ fn read(entry: &Entry) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
+pub(super) type ReplyRoute = (String, Option<mail_backend::draft::ReplyTarget>);
+
 pub(super) fn parsed_with_reply(entry: &Entry)
-    -> Result<(message::Parsed, Option<String>, Vec<message::InlineCidPart>), String>
+    -> Result<(message::Parsed, Option<ReplyRoute>, Vec<message::InlineCidPart>), String>
 {
     let bytes = read(entry)?;
     let (result, parts) = if entry.bytes <= WHOLE_MESSAGE {
@@ -119,7 +121,7 @@ pub(super) fn parsed_with_reply(entry: &Entry)
         parsed.html = None;
         (parsed, Vec::new())
     };
-    Ok((result, crate::sync::direct_reply(&bytes, true), parts))
+    Ok((result, crate::sync::draft_reply(&bytes, true), parts))
 }
 
 pub(super) enum Historical {
