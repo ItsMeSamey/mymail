@@ -354,22 +354,21 @@ class StorageCategoryFragment : PreferenceFragmentCompat() {
             itemRows.keys.filterNot { it in keep }.forEach { id ->
                 items.removePreference(requireNotNull(itemRows.remove(id)))
             }
+            lastItems = state.items
+        }
+        if (changedItems || lastSelecting != state.selecting || lastRemoving != state.removing) {
             state.items.forEachIndexed { index, item ->
                 val row = itemRows.getOrPut(item.id) {
-                    StorageItemPreference(context) { if (isResumed) activate(it.id) }.also {
+                    StorageItemPreference(context) { id, offered -> if (isResumed) activate(id, offered) }.also {
                         it.key = "item:" + item.id
                         items.addPreference(it)
                     }
                 }
-                row.bindItem(item, index)
-            }
-            lastItems = state.items
-        }
-        if (changedItems || lastSelecting != state.selecting || lastRemoving != state.removing) {
-            itemRows.forEach { (id, row) ->
-                row.selectionMode = rows.cancelSelection
+                // Keep the selected mark visible during removal, but disable input. Activation
+                // below checks the live removing state rather than admitting the displayed mode.
+                row.bindItem(item, index, itemAction(item, state.selecting, removing = false))
                 row.isEnabled = rows.itemsEnabled
-                row.isChecked = id in state.selected
+                row.isChecked = item.id in state.selected
             }
         } else if (lastSelection != state.selected) {
             (lastSelection - state.selected).forEach { itemRows[it]?.isChecked = false }
@@ -401,10 +400,14 @@ class StorageCategoryFragment : PreferenceFragmentCompat() {
         }
     }
 
-    private fun activate(id: String) {
+    private fun itemAction(item: StorageItem, selecting: Boolean, removing: Boolean) =
+        NativeStorageCategory.item(groupId != null, selecting, removing, item.removable, item.browsable)
+
+    private fun activate(id: String, offered: NativeStorageCategory.Item) {
         val state = model.state.value
         val item = state.items.firstOrNull { it.id == id } ?: return
-        when (NativeStorageCategory.item(groupId != null, state.selecting, state.removing, item.removable, item.browsable)) {
+        if (itemAction(item, state.selecting, state.removing) != offered) return
+        when (offered) {
             NativeStorageCategory.Item.Disabled -> Unit
             NativeStorageCategory.Item.Inspect -> inspect(item)
             NativeStorageCategory.Item.Browse -> (activity as? GeneralSettingsActivity)?.openStorageCategory(category, item)
@@ -477,35 +480,32 @@ class StorageCategoryFragment : PreferenceFragmentCompat() {
 }
 
 /** The RecyclerView creates only the visible native action/checkbox controls. */
-private class StorageItemPreference(context: Context, val activated: (StorageItem) -> Unit) : CheckBoxPreference(context) {
+private class StorageItemPreference(context: Context, val activated: (String, NativeStorageCategory.Item) -> Unit) :
+    CheckBoxPreference(context) {
     private var item: StorageItem? = null
-    var selectionMode = false
-        set(value) {
-            if (field == value) return
-            field = value
-            notifyChanged()
-        }
+    private var action = NativeStorageCategory.Item.Disabled
     init {
         layoutResource = R.layout.preference_reverb
         isPersistent = false
     }
-    fun bindItem(value: StorageItem, position: Int) {
+    fun bindItem(value: StorageItem, position: Int, mode: NativeStorageCategory.Item) {
         order = position
-        if (item == value) return
+        if (item == value && action == mode) return
+        action = mode
         item = value
         title = value.label
         summary = listOfNotNull(context.storageSize(value.bytes), value.detail,
             context.getString(when {
-                value.browsable && value.id == ProtectedStorageFiles.CACHE -> R.string.storage_cache_group_browse
-                value.browsable -> R.string.storage_group_browse
+                mode == NativeStorageCategory.Item.Browse && (value.removable || value.id == ProtectedStorageFiles.CACHE) -> R.string.storage_cache_group_browse
+                mode == NativeStorageCategory.Item.Browse -> R.string.storage_group_browse
                 value.removable -> R.string.storage_item_removable
                 else -> R.string.storage_item_protected
             })).joinToString(" · ")
         notifyChanged()
     }
-    override fun onClick() { item?.let(activated) }
+    override fun onClick() { item?.let { activated(it.id, action) } }
     override fun onBindViewHolder(holder: PreferenceViewHolder) {
         super.onBindViewHolder(holder)
-        bindNative(holder, this, forceAction = !selectionMode || item?.removable != true)
+        bindNative(holder, this, forceAction = action != NativeStorageCategory.Item.Select)
     }
 }

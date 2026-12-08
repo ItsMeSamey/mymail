@@ -61,6 +61,7 @@ import android.app.Dialog
 import org.smallthingz.ui.NativeChoiceField
 import android.widget.Button
 import org.smallthingz.ui.SettingsActionRow
+import org.smallthingz.ui.SettingsToggleRow
 import org.smallthingz.ui.ToolbarIconAction
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.resume
@@ -388,8 +389,23 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
         await { group.findPreference<Preference>("item:opaque") != null }
         activity.onBackPressedDispatcher.onBackPressed()
         val reopened = activity.screen()
+        val key = "item:rendered-layouts"
+        val browse = activity.getString(R.string.storage_cache_group_browse)
+        val removable = activity.getString(R.string.storage_item_removable)
+        assertThat(reopened.showRow(key).detailView.text.toString().endsWith(browse)).isTrue()
         reopened.clickRow("storage_detail_select")
-        reopened.pref("item:rendered-layouts").performClick()
+        val toggle = reopened.findRow<SettingsToggleRow>(key) { true }
+        val info = toggle.createAccessibilityNodeInfo()
+        assertThat(info.isCheckable).isTrue()
+        assertThat(info.isChecked).isFalse()
+        assertThat(info.text.toString().contains(removable)).isTrue()
+        assertThat(info.text.toString().contains(browse)).isFalse()
+        activity.onBackPressedDispatcher.onBackPressed()
+        assertThat(activity.screen()).isSameInstanceAs(reopened)
+        assertThat(reopened.showRow(key).detailView.text.toString().endsWith(browse)).isTrue()
+        assertThat(owner.renderedMiB).isEqualTo(4)
+        reopened.clickRow("storage_detail_select")
+        assertThat(reopened.findRow<SettingsToggleRow>(key) { true }.performClick()).isTrue()
         await { reopened.pref("storage_detail_remove").isVisible }
         reopened.clickRow("storage_detail_remove")
         focusedSheet().choose(activity.getString(R.string.storage_remove))
