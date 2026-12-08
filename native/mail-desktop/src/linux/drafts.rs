@@ -1428,11 +1428,33 @@ fn mailto_launch_binds_one_unsent_editor_with_visible_copy_recipients() {
 }
 
 #[cfg(test)]
+pub(super) unsafe fn mounted_sender_fixture(fixture: &crate::tests::Fixture) -> (Widget, Box<super::Window>) {
+    use super::{async_reader::AsyncReader, Window};
+    use crate::App;
+    fixture.populate();
+    fixture.exec(c"ALTER TABLE messages ADD COLUMN sender_list TEXT;
+        UPDATE messages SET sender_list='first@example.invalid;'||char(1)||'First' WHERE id=10;
+        UPDATE message_parts SET header=CAST('From: First <first@example.invalid>'||char(13,10)||
+            'Reply-To: other@example.invalid'||char(13,10)||'Message-ID: <thread@example.invalid>'||char(13,10) AS BLOB);
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date,sender_list) VALUES(12,1,'Next',0,0,1000,'next@example.invalid')");
+    assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+    let profile = fixture.path();
+    let root = gtk_window_new(0);
+    gtk_window_set_default_size(root, 1200, 640);
+    let mut window = Box::new(Window::new(App::open(&profile), root, AsyncReader::new(&profile).unwrap()));
+    let data = ptr::from_mut(&mut *window).cast();
+    window.details.connect(data);
+    window.present(root);
+    assert!(window.open_row(0));
+    (root, window)
+}
+
+#[cfg(test)]
 #[test]
 #[ignore = "requires a private GTK display"]
 fn sender_context_menu_opens_a_new_draft_to_from_and_retires_stale_items() {
-    use super::{async_reader::AsyncReader, reader_back, Window};
-    use crate::{draft::DraftFields, tests::Fixture, App};
+    use super::reader_back;
+    use crate::{draft::DraftFields, tests::Fixture};
     unsafe extern "C" {
         fn gtk_menu_button_get_popup(button: Widget) -> Widget;
         fn gtk_menu_shell_select_first(menu: Widget, sensitive: i32);
@@ -1446,22 +1468,8 @@ fn sender_context_menu_opens_a_new_draft_to_from_and_retires_stale_items() {
     }
     let fixture = Fixture::new();
     if !reader_back::private_child(concat!(module_path!(), "::sender_context_menu_opens_a_new_draft_to_from_and_retires_stale_items"), &fixture) { return; }
-    fixture.populate();
-    fixture.exec(c"ALTER TABLE messages ADD COLUMN sender_list TEXT;
-        UPDATE messages SET sender_list='first@example.invalid;'||char(1)||'First' WHERE id=10;
-        UPDATE message_parts SET header=CAST('From: First <first@example.invalid>'||char(13,10)||
-            'Reply-To: other@example.invalid'||char(13,10)||'Message-ID: <thread@example.invalid>'||char(13,10) AS BLOB);
-        INSERT INTO messages(id,folder_id,subject,deleted,empty,date,sender_list) VALUES(12,1,'Next',0,0,1000,'next@example.invalid')");
     unsafe {
-        assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
-        let profile = fixture.path();
-        let root = gtk_window_new(0);
-        gtk_window_set_default_size(root, 1200, 640);
-        let mut window = Box::new(Window::new(App::open(&profile), root, AsyncReader::new(&profile).unwrap()));
-        let data = ptr::from_mut(&mut *window).cast();
-        window.details.connect(data);
-        window.present(root);
-        assert!(window.open_row(0));
+        let (root, window) = mounted_sender_fixture(&fixture);
         let button = window.details.sender_button();
         gtk_widget_grab_focus(button);
         assert_eq!(gtk_window_get_focus(root), button);
@@ -1506,6 +1514,102 @@ fn sender_context_menu_opens_a_new_draft_to_from_and_retires_stale_items() {
         let stale = open(true);
         fixture.exec(c"UPDATE messages SET subject='Changed' WHERE id=10");
         gtk_menu_shell_activate_item(menu, stale, 1);
+        assert!(window.drafts.editor.borrow().is_none());
+        window.async_reader.close();
+        let pending = window.pending_layout.replace(0);
+        if pending != 0 { super::g_source_remove(pending); }
+        gtk_widget_destroy(root);
+    }
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires private Xvfb: GDK_BACKEND=x11 and MAIL_GTK_CLIPBOARD_TEST_DISPLAY=$DISPLAY"]
+fn selected_sender_copy_writes_only_the_private_clipboard_and_never_opens_an_editor() {
+    use super::reader_back;
+    use crate::{catalog::sender_copy_label, reader_envelope::SenderCopy, tests::Fixture};
+    unsafe extern "C" {
+        fn gtk_menu_button_get_popup(button: Widget) -> Widget;
+        fn gtk_menu_shell_cancel(menu: Widget);
+        fn gtk_menu_shell_activate_item(menu: Widget, item: Widget, hide: i32);
+        fn gtk_menu_item_activate(item: Widget);
+        fn gtk_widget_get_display(widget: Widget) -> Widget;
+        fn gdk_display_get_name(display: Widget) -> *const c_char;
+        fn gtk_widget_get_clipboard(widget: Widget, selection: Widget) -> Widget;
+        fn gdk_atom_intern_static_string(name: *const c_char) -> Widget;
+        fn gtk_clipboard_set_text(clipboard: Widget, text: *const c_char, len: i32);
+        fn gtk_clipboard_wait_for_text(clipboard: Widget) -> *mut c_char;
+        fn atk_object_get_name(object: Widget) -> *const c_char;
+        fn g_object_ref(object: Widget) -> Widget;
+    }
+    unsafe extern "C" fn collect(item: Widget, data: Widget) {
+        (*data.cast::<Vec<Widget>>()).push(item);
+    }
+    unsafe fn check(clipboard: Widget, expected: &CStr) {
+        let value = gtk_clipboard_wait_for_text(clipboard);
+        assert!(!value.is_null());
+        let matches = CStr::from_ptr(value) == expected;
+        g_free(value.cast());
+        assert!(matches, "unexpected fixture clipboard text");
+    }
+
+    let fixture = Fixture::new();
+    let display = std::env::var_os("DISPLAY").expect("requires a private Xvfb display");
+    assert_eq!(std::env::var("GDK_BACKEND").as_deref(), Ok("x11"));
+    assert_eq!(std::env::var_os("MAIL_GTK_CLIPBOARD_TEST_DISPLAY").as_ref(), Some(&display));
+    if !reader_back::private_child(concat!(module_path!(), "::selected_sender_copy_writes_only_the_private_clipboard_and_never_opens_an_editor"), &fixture) { return; }
+    unsafe {
+        let (root, window) = mounted_sender_fixture(&fixture);
+        let key = window.app.borrow().reader_header_key();
+        let button = window.details.sender_button();
+        let menu = gtk_menu_button_get_popup(button);
+        let chosen_display = CStr::from_ptr(gdk_display_get_name(gtk_widget_get_display(button)));
+        assert_eq!(chosen_display.to_bytes(), display.as_encoded_bytes());
+        let clipboard = gtk_widget_get_clipboard(button, gdk_atom_intern_static_string(c"CLIPBOARD".as_ptr()));
+        let primary = gtk_widget_get_clipboard(button, gdk_atom_intern_static_string(c"PRIMARY".as_ptr()));
+        gtk_clipboard_set_text(clipboard, c"fixture sentinel".as_ptr(), -1);
+        gtk_clipboard_set_text(primary, c"private primary".as_ptr(), -1);
+        let open = || {
+            gtk_button_clicked(button);
+            assert_ne!(gtk_widget_get_mapped(menu), 0);
+            let mut items: Vec<Widget> = Vec::new();
+            gtk_container_foreach(menu, collect, ptr::from_mut(&mut items).cast());
+            items
+        };
+        let cancelled = g_object_ref(open()[1]);
+        gtk_menu_shell_cancel(menu);
+        assert_eq!(gtk_widget_get_mapped(menu), 0);
+        gtk_menu_item_activate(cancelled);
+        check(clipboard, c"fixture sentinel");
+        for (index, action, text) in [
+            (1, SenderCopy::Address, c"first@example.invalid"),
+            (2, SenderCopy::NameAndAddress, c"First <first@example.invalid>"),
+        ] {
+            let items = open();
+            assert_eq!(items.len(), 3);
+            if index == 1 {
+                gtk_menu_item_activate(cancelled); // Even after reopening on the same row.
+                check(clipboard, c"fixture sentinel");
+            }
+            let name = CStr::from_ptr(atk_object_get_name(gtk_widget_get_accessible(items[index])));
+            assert_eq!(name.to_bytes(), sender_copy_label(action, catalogs()).as_bytes());
+            gtk_menu_shell_activate_item(menu, items[index], 1);
+            check(clipboard, text);
+            check(primary, c"private primary");
+            assert_eq!(window.app.borrow().reader_header_key(), key);
+            assert!(window.drafts.editor.borrow().is_none());
+        }
+        g_object_unref(cancelled);
+        let retired = g_object_ref(open()[2]);
+        assert!(window.open_row(1));
+        gtk_menu_item_activate(retired);
+        g_object_unref(retired);
+        check(clipboard, c"First <first@example.invalid>");
+        let bare = open();
+        assert_eq!(bare.len(), 2); // A localized From heading isn't a personal name.
+        fixture.exec(c"UPDATE messages SET subject='Newer publication' WHERE id=12");
+        gtk_menu_shell_activate_item(menu, bare[1], 1);
+        check(clipboard, c"First <first@example.invalid>");
         assert!(window.drafts.editor.borrow().is_none());
         window.async_reader.close();
         let pending = window.pending_layout.replace(0);

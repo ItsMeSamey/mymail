@@ -17,6 +17,7 @@ pub(super) struct Catalogs {
     pane: [&'static str; PaneLabel::ALL.len()],
     storage: &'static str,
     pub(super) compose: &'static str,
+    pub(super) sender_copy: [&'static str; 2],
     drafts: &'static str,
     pub(super) no_subject: &'static str,
     pub(super) reply: &'static str,
@@ -100,6 +101,8 @@ impl Catalogs {
             pane: PaneLabel::ALL.map(|label| label.label(ids)),
             storage: StorageLabel::Title.label(ids),
             compose: DraftLabel::Compose.label(ids),
+            sender_copy: [crate::reader_envelope::SenderCopy::Address, crate::reader_envelope::SenderCopy::NameAndAddress]
+                .map(|action| crate::catalog::sender_copy_label(action, ids)),
             drafts: DraftLabel::LocalDrafts.label(ids),
             no_subject: DraftLabel::NoSubject.label(ids),
             reply: smallthingz_native_ui::reader_actions::direct_reply::label(ids),

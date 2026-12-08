@@ -94,7 +94,7 @@ impl Controls {
         self.dismiss();
         let row = key.and_then(|k| app.messages.iter().find(|r| r.0 == k.id));
         let (name, mailbox) = row.map(|r| r.2.reader_sender(label_text(PaneLabel::DetailsFrom))).unwrap_or_default();
-        let offered = key.and_then(|k| app.sender_address(k).map(|address| (k, address)));
+        let offered = key.and_then(|k| app.sender_offer(k).map(|participant| (k, participant)));
         for (widget, text) in [(self.sender, name.as_ref()), (self.address, mailbox.as_ref())] {
             let caption = cstring(text);
             gtk_label_set_text(widget, caption.as_ptr());

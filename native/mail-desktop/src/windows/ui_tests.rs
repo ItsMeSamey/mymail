@@ -23,6 +23,7 @@ extern "system" {
         wake: u32,
     ) -> u32;
     fn GetWindowRect(window: Hwnd, bounds: *mut Rect) -> i32;
+    fn GetMenuItemCount(menu: isize) -> i32;
     fn GetMenuStringW(menu: isize, item: u32, text: *mut u16, size: i32, flags: u32) -> i32;
     fn PeekMessageW(message: *mut Msg, window: Hwnd, first: u32, last: u32, remove: u32) -> i32;
     fn PostMessageW(window: Hwnd, msg: u32, wp: usize, lp: isize) -> i32;
@@ -57,8 +58,8 @@ thread_local! {
     static OBSERVE_DETAILS: Cell<Hwnd> = const { Cell::new(0) };
     static DETAILS_KEY: Cell<DetailsKey> = const { Cell::new(DetailsKey::Off) };
     static OBSERVE_REPLY: Cell<Hwnd> = const { Cell::new(0) };
-    static OBSERVE_SENDER_MENU: Cell<Hwnd> = const { Cell::new(0) };
-    static SENDER_ITEM: RefCell<Option<String>> = const { RefCell::new(None) };
+    static OBSERVE_SENDER_MENU: Cell<Option<(Hwnd, Option<usize>)>> = const { Cell::new(None) };
+    static SENDER_ITEMS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     static REPLY_FIELDS: RefCell<Option<[Option<String>; 5]>> = const { RefCell::new(None) };
     static OBSERVED: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
 }
@@ -82,13 +83,20 @@ unsafe fn control_text(child: Hwnd) -> Option<String> {
 // Production handles every control message. Only remove normal desktop monitor
 // tracking bounds, so the same offscreen window can cover wide mode on small hosts.
 unsafe extern "system" fn fixture_proc(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
-    if m == 0x117 && OBSERVE_SENDER_MENU.get() == h { // WM_INITMENUPOPUP on our window only
-        OBSERVE_SENDER_MENU.set(0);
-        let mut caption = [0u16; 256];
-        let n = GetMenuStringW(w as isize, 0, caption.as_mut_ptr(), caption.len() as i32, 0x400); // MF_BYPOSITION
-        SENDER_ITEM.replace(Some(String::from_utf16_lossy(&caption[..n.max(0) as usize])));
-        PostMessageW(h, WM_KEYDOWN, 0x28, 1); // Choose its first item, then activate.
-        PostMessageW(h, WM_KEYDOWN, 0x0d, 1);
+    if m == 0x117 { // WM_INITMENUPOPUP on our window only
+        if let Some((_, selection)) = OBSERVE_SENDER_MENU.get().filter(|(owner, _)| *owner == h) {
+            OBSERVE_SENDER_MENU.set(None);
+            SENDER_ITEMS.replace((0..GetMenuItemCount(w as isize).clamp(0, 8)).map(|index| {
+                let mut text = [0u16; 256];
+                let n = GetMenuStringW(w as isize, index as u32, text.as_mut_ptr(), text.len() as i32, 0x400);
+                String::from_utf16_lossy(&text[..n.max(0) as usize])
+            }).collect());
+            if let Some(index) = selection {
+                PostMessageW(h, WM_KEYDOWN, 0x24, 1); // Home: first item independent of pointer position
+                for _ in 0..index { PostMessageW(h, WM_KEYDOWN, 0x28, 1); }
+                PostMessageW(h, WM_KEYDOWN, 0x0d, 1);
+            } else { PostMessageW(h, WM_KEYDOWN, 0x1b, 1); }
+        }
     }
     if m == 0x0121 && w == 0 && l != 0 && OBSERVE_REPLY.get() == h && GetDlgItem(l, 204) != 0 {
         OBSERVE_REPLY.set(0);
@@ -1087,13 +1095,13 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
     let fixture = Fixture::new();
     fixture.populate();
     fixture.exec(
-        c"UPDATE message_parts SET header=CAST('From: sender@example.invalid'||char(13,10)||
+        c"UPDATE message_parts SET header=CAST('From: Harbor Desk <sender@example.invalid>'||char(13,10)||
         'Reply-To: reply@example.invalid'||char(13,10)||'Bcc: blind@example.invalid'||char(13,10)||
         'References: <root@thread>'||char(13,10)||'Message-ID: <original@windows>'||char(13,10) AS BLOB);
         ALTER TABLE messages ADD COLUMN sender_list TEXT;
         ALTER TABLE messages ADD COLUMN to_list TEXT;
         ALTER TABLE messages ADD COLUMN cc_list TEXT;
-        UPDATE messages SET sender_list='sender@example.invalid', to_list='to@example.invalid',
+        UPDATE messages SET sender_list='sender@example.invalid;'||char(1)||'Harbor Desk', to_list='to@example.invalid',
         cc_list='copy@example.invalid' WHERE id=10;
         INSERT INTO messages(id,folder_id,subject,deleted,empty,date)
             VALUES(12,1,'Browsed only',0,0,1000);",
@@ -1157,11 +1165,13 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
         // WM_CONTEXTMENU with (-1,-1) is the native Apps-key/Shift+F10 route.
         let sender = window.item(SENDER);
         SetFocus(sender);
-        OBSERVE_SENDER_MENU.set(window.hwnd);
+        OBSERVE_SENDER_MENU.set(Some((window.hwnd, Some(0))));
         OBSERVE_REPLY.set(window.hwnd);
         SendMessageW(sender, 0x007b, sender as usize, -1);
         let labels = super::locale::Catalogs::current();
-        assert_eq!(SENDER_ITEM.take().unwrap(), super::locale::menu_caption(labels.compose, 'c'));
+        let captions = [super::locale::menu_caption(labels.compose, 'c'), super::locale::mnemonic(labels.sender_copy[0], 'e'),
+            super::locale::mnemonic(labels.sender_copy[1], 'n')];
+        assert_eq!(SENDER_ITEMS.take().as_slice(), captions.as_slice());
         assert_eq!(REPLY_FIELDS.take().unwrap().map(|s| s.unwrap()),
             ["sender@example.invalid","","","",""]);
         assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 1);
@@ -1179,6 +1189,29 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
             let Some(super::Modal::SenderMenu(menu)) = view.take_modal() else { panic!("no sender menu"); };
             menu
         };
+        // Exercise return-only native copy choices and their final validation
+        // without reading or replacing the clipboard of a Windows test host.
+        use crate::reader_envelope::{SenderCopy, SenderOffer};
+        use super::participants::{SenderAction, SenderMenu};
+        for (index, expected, value) in [(1, SenderCopy::Address, "sender@example.invalid"),
+            (2, SenderCopy::NameAndAddress, "Harbor Desk <sender@example.invalid>")] {
+            OBSERVE_SENDER_MENU.set(Some((window.hwnd, Some(index))));
+            let Some(SenderAction::Copy(copy)) = old_menu.chosen(window.hwnd) else { panic!("wrong native action"); };
+            assert_eq!(copy, expected);
+            let view = window.slot.view.borrow();
+            assert_eq!(view.as_ref().unwrap().sender_copy(&old_menu, copy).as_deref(), Some(value));
+        }
+        let bare = SenderMenu::new(old_menu.key, SenderOffer { address: "sender@example.invalid", name: None },
+            [labels.compose, labels.sender_copy[0], labels.sender_copy[1]], sender, -1, false).unwrap();
+        OBSERVE_SENDER_MENU.set(Some((window.hwnd, None)));
+        assert!(bare.chosen(window.hwnd).is_none());
+        assert_eq!(SENDER_ITEMS.take().as_slice(), &captions[..2]);
+        assert_eq!(GetFocus(), sender);
+        assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 1);
+        EnableWindow(sender, 0);
+        assert!(window.slot.view.borrow().as_ref().unwrap().sender_copy(&old_menu, SenderCopy::Address).is_none());
+        EnableWindow(sender, 1);
+        SetFocus(sender);
         DETAILS_KEY.set(DetailsKey::Tab);
         OBSERVE_DETAILS.set(window.hwnd);
         SendMessageW(window.item(SENDER), 0x00f5, 0, 0);
@@ -1200,7 +1233,7 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
         let labels = super::locale::Catalogs::current();
         assert_eq!(title, labels.pane(PaneLabel::DetailsTitle));
         for (key, address) in [
-            (PaneLabel::DetailsFrom, "sender@example.invalid"),
+            (PaneLabel::DetailsFrom, "Harbor Desk <sender@example.invalid>"),
             (PaneLabel::DetailsTo, "to@example.invalid"),
             (PaneLabel::DetailsCc, "copy@example.invalid"),
         ] {
@@ -1222,7 +1255,10 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
         );
         assert!(window.visible(STATUS) && !window.visible(SENDER));
         assert_eq!(window.text(STATUS), "This folder is empty.");
-        assert!(window.slot.view.borrow().as_ref().unwrap().sender_compose(&old_menu).is_none());
+        let borrowed = window.slot.view.borrow();
+        let view = borrowed.as_ref().unwrap();
+        assert!(view.sender_compose(&old_menu).is_none());
+        assert!(view.sender_copy(&old_menu, SenderCopy::Address).is_none());
     }
     println!("{PROOF}");
 }

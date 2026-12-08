@@ -3,10 +3,12 @@ use std::path::PathBuf;
 use std::process::Command;
 
 mod row_status_icons;
+mod sender_copy_labels;
 
 fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo output directory"));
     row_status_icons::generate(&out);
+    sender_copy_labels::generate(&out);
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }

@@ -321,13 +321,22 @@ unsafe extern "system" fn window_proc(w: Hwnd, m: u32, wp: usize, lp: isize) -> 
                 }
                 Some(Modal::Participants(_)) => None,
                 Some(Modal::SenderMenu(menu)) => {
-                    if !menu.chosen(w) || GetWindowLongPtrW(w, GWLP_USERDATA) != slot as *const Slot as isize {
+                    let Some(action) = menu.chosen(w) else { return 0 };
+                    if GetWindowLongPtrW(w, GWLP_USERDATA) != slot as *const Slot as isize {
                         return 0;
                     }
-                    // The popup ran a nested loop. Recheck the exact offered mailbox
-                    // and visit, then drop the view borrow before opening the editor.
-                    let draft = slot.view.try_borrow().ok().and_then(|v| v.as_ref()?.sender_compose(&menu));
-                    draft.and_then(|(profile, seed)| drafts::compose(w, &profile, Some(seed)).err())
+                    // Recheck the offer after the menu loop and release the borrow
+                    // before entering the clipboard or opening the editor.
+                    match action {
+                        participants::SenderAction::Compose => {
+                            let draft = slot.view.try_borrow().ok().and_then(|v| v.as_ref()?.sender_compose(&menu));
+                            draft.and_then(|(profile, seed)| drafts::compose(w, &profile, Some(seed)).err())
+                        }
+                        participants::SenderAction::Copy(copy) => {
+                            let text = slot.view.try_borrow().ok().and_then(|v| v.as_ref()?.sender_copy(&menu, copy));
+                            text.and_then(|s| participants::clipboard::publish(w, &s).err()).map(|e| e.to_string())
+                        }
+                    }
                 }
                 Some(Modal::Compose(profile, seed)) => drafts::compose(w, &profile, seed).err(),
                 Some(Modal::Drafts(profile)) => drafts::drafts(w, &profile).err(),

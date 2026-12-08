@@ -83,6 +83,8 @@ fn address_like_display_text_is_not_a_compose_offer() {
     let key = app.reader_header_key().unwrap();
     assert_eq!(app.messages[0].2.sender, "passive@example.invalid");
     assert!(app.sender_address(key).is_none() && app.sender_draft(key, "passive@example.invalid").is_none());
+    let fake = SenderOffer { address: "passive@example.invalid", name: None };
+    assert!(app.sender_copy(key, fake, SenderCopy::Address).is_none());
 }
 
 #[cfg(unix)] // Replace a live database with another one at the same path.
@@ -96,11 +98,69 @@ fn replacement_with_identical_ids_and_author_invalidates_the_selected_sender() {
     app.select_message(10);
     let key = app.reader_header_key().unwrap();
     assert!(app.sender_draft(key, FROM).is_some());
+    let offered = SenderOffer { address: FROM, name: Some("Sender") };
+    assert_eq!(app.sender_copy(key, offered, SenderCopy::Address).as_deref(), Some(FROM));
     std::fs::rename(replacement.path(), f.path()).unwrap();
     assert_eq!(app.sender_address(key), Some(FROM));
     assert!(app.sender_draft(key, FROM).is_none());
+    assert!(app.sender_copy(key, offered, SenderCopy::Address).is_none());
     app.reload();
     app.select_message(10);
     assert!(app.sender_draft(app.reader_header_key().unwrap(), FROM).is_some());
     assert!(app.sender_draft(key, FROM).is_none());
+}
+
+#[test]
+fn copy_uses_the_first_typed_from_and_never_another_participant_with_the_same_mailbox() {
+    let f = Fixture::new();
+    populate(&f);
+    f.exec(c"UPDATE messages SET sender_list='\"West,  desk\"@example.invalid;'||char(1)||'Téa, North,'||char(1)||
+            '\"West,  desk\"@example.invalid;'||char(1)||'Other';
+        UPDATE message_parts SET header=CAST('From: =?utf-8?Q?T=C3=A9a=2C_North?= <\"West,  desk\"@example.invalid>, Other <\"West,  desk\"@example.invalid>'||char(13,10) AS BLOB)");
+    let mut app = App::open(&f.path());
+    app.select_message(10);
+    let key = app.reader_header_key().unwrap();
+    let offered = SenderOffer { address: FROM, name: Some("Téa, North") };
+    assert_eq!(app.sender_offer(key), Some(offered));
+    assert_eq!(app.sender_copy(key, offered, SenderCopy::Address).as_deref(), Some(FROM));
+    assert_eq!(app.sender_copy(key, offered, SenderCopy::NameAndAddress).as_deref(),
+        Some(r#""Téa, North" <"West,  desk"@example.invalid>"#));
+    let other = SenderOffer { name: Some("Other"), ..offered };
+    assert!(app.sender_copy(key, other, SenderCopy::NameAndAddress).is_none());
+    let again = app.begin_reader(10).unwrap();
+    assert_ne!(key, again);
+    assert!(app.sender_copy(key, offered, SenderCopy::Address).is_none());
+    f.exec(c"UPDATE messages SET deleted=1 WHERE id=10");
+    assert!(app.sender_copy(again, offered, SenderCopy::NameAndAddress).is_none());
+}
+
+#[test]
+fn compact_address_fallback_is_not_a_personal_name() {
+    let f = Fixture::new();
+    populate(&f);
+    f.exec(c"UPDATE messages SET sender_list='owner@example.invalid';
+        UPDATE message_parts SET header=CAST('From: owner@example.invalid'||char(13,10) AS BLOB)");
+    let mut app = App::open(&f.path());
+    app.select_message(10);
+    let key = app.reader_header_key().unwrap();
+    let offer = app.sender_offer(key).unwrap();
+    assert_eq!(offer.name, None);
+    assert_eq!(app.sender_copy(key, offer, SenderCopy::Address).as_deref(), Some(offer.address));
+    assert!(app.sender_copy(key, offer, SenderCopy::NameAndAddress).is_none());
+    assert!(app.sender_copy(key, SenderOffer { name: Some("From"), ..offer }, SenderCopy::NameAndAddress).is_none());
+}
+
+#[test]
+fn name_copy_follows_address_to_string_not_mime_header_encoding() {
+    for (name, text) in [
+        ("Desk Agents! #1", "Desk Agents! #1 <a@b>"),
+        ("Team.Name", r#""Team.Name" <a@b>"#),
+        ("隊 列", r#""隊 列" <a@b>"#),
+        (r#""already quoted""#, r#""already quoted" <a@b>"#),
+        (r#"A "B", C\D"#, r#""A "B", C\D" <a@b>"#),
+        ("\"", "\"\"\" <a@b>"),
+        ("  ", "a@b"),
+    ] {
+        assert_eq!(name_and_address(name, "a@b".into()), text);
+    }
 }

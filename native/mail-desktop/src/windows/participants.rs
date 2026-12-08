@@ -1,5 +1,6 @@
 //! Reads the offline envelope only after disclosure of the current selection.
 pub(super) mod activation;
+pub(super) mod clipboard;
 pub(super) mod date;
 mod dialog;
 use super::{
@@ -7,7 +8,7 @@ use super::{
     locale::{self, Catalogs},
     surface::Surfaces,
 };
-use crate::{reader_load::ReadRequest, App};
+use crate::{reader_envelope::{SenderCopy, SenderOffer}, reader_load::ReadRequest, App};
 use smallthingz_native_ui::{common_action::CommonAction, mail::{desktop_details::{details_text, Disclosure}, pane_labels::PaneLabel}};
 use std::cell::RefCell;
 
@@ -19,13 +20,16 @@ unsafe extern "system" {
 pub(super) struct SenderMenu {
     pub(super) key: ReadRequest,
     pub(super) offered: String,
+    name: Option<String>,
     point: Point,
-    caption: &'static str,
+    captions: [&'static str; 3],
     rtl: bool,
 }
 
+pub(super) enum SenderAction { Compose, Copy(SenderCopy) }
+
 impl SenderMenu {
-    pub(super) unsafe fn new(key: ReadRequest, offered: &str, caption: &'static str,
+    pub(super) unsafe fn new(key: ReadRequest, offered: SenderOffer<'_>, captions: [&'static str; 3],
         button: Hwnd, coords: isize, rtl: bool) -> Option<Self> {
         // WM_CONTEXTMENU unifies secondary click, Shift+F10 and the Apps key.
         let point = if coords as u32 == u32::MAX {
@@ -35,21 +39,34 @@ impl SenderMenu {
         } else {
             Point { x: i32::from(coords as i16), y: i32::from((coords >> 16) as i16) }
         };
-        Some(Self { key, offered: offered.to_owned(), point, caption, rtl })
+        Some(Self { key, offered: offered.address.to_owned(), name: offered.name.map(str::to_owned), point, captions, rtl })
     }
 
-    pub(super) unsafe fn chosen(&self, owner: Hwnd) -> bool {
-        // This ID belongs only to the popup's return value, never to the
-        // window's WM_COMMAND dispatcher. Keep native menu initialization notices.
-        const COMPOSE_TO_FROM: u16 = 0x7313;
+    pub(super) fn offer(&self) -> SenderOffer<'_> {
+        SenderOffer { address: &self.offered, name: self.name.as_deref() }
+    }
+
+    pub(super) unsafe fn chosen(&self, owner: Hwnd) -> Option<SenderAction> {
+        // Return-only IDs, never WM_COMMAND handlers.
+        const COMPOSE: i32 = 0x7313;
+        const ADDRESS: i32 = 0x7314;
+        const NAME_ADDRESS: i32 = 0x7315;
         let menu = CreatePopupMenu();
-        if menu == 0 { return false; }
-        let label = locale::menu_caption(self.caption, 'c');
+        if menu == 0 { return None; }
+        let [compose, address, name] = self.captions;
+        let append = |id, text: String| AppendMenuW(menu, 0, id as usize, wide(&text).as_ptr()) != 0;
+        let ready = append(COMPOSE, locale::menu_caption(compose, 'c'))
+            && append(ADDRESS, locale::mnemonic(address, 'e'))
+            && (self.name.is_none() || append(NAME_ADDRESS, locale::mnemonic(name, 'n')));
         let flags = 0x100 | 0x02 | if self.rtl { 0x8000 | 0x08 } else { 0 }; // RETURNCMD | RIGHTBUTTON
-        let selected = AppendMenuW(menu, 0, usize::from(COMPOSE_TO_FROM), wide(&label).as_ptr()) != 0
-            && TrackPopupMenuEx(menu, flags, self.point.x, self.point.y, owner, std::ptr::null()) == i32::from(COMPOSE_TO_FROM);
+        let selected = if ready { TrackPopupMenuEx(menu, flags, self.point.x, self.point.y, owner, std::ptr::null()) } else { 0 };
         DestroyMenu(menu);
-        selected
+        match selected {
+            COMPOSE => Some(SenderAction::Compose),
+            ADDRESS => Some(SenderAction::Copy(SenderCopy::Address)),
+            NAME_ADDRESS if self.name.is_some() => Some(SenderAction::Copy(SenderCopy::NameAndAddress)),
+            _ => None,
+        }
     }
 }
 

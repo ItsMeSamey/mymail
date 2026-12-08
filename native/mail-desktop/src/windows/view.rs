@@ -181,6 +181,7 @@ const _: () = assert!(
 unsafe extern "system" {
     fn GetMenu(window: Hwnd) -> isize;
     fn EnableWindow(window: Hwnd, enabled: i32) -> i32;
+    fn GetActiveWindow() -> Hwnd;
     fn SetMenuItemInfoW(menu: isize, item: u32, by_position: i32, info: *const MenuItem) -> i32;
     fn DrawMenuBar(window: Hwnd) -> i32;
 }
@@ -916,6 +917,11 @@ impl View {
         if self.sender_card_key()? != menu.key { return None; }
         Some((self.app.profile.clone(), self.app.sender_draft(menu.key, &menu.offered)?))
     }
+    pub(super) unsafe fn sender_copy(&self, menu: &participants::SenderMenu, copy: crate::reader_envelope::SenderCopy)
+        -> Option<String> {
+        if GetActiveWindow() != self.root || self.sender_card_key()? != menu.key { return None; }
+        self.app.sender_copy(menu.key, menu.offer(), copy)
+    }
     pub(super) fn take_modal(&mut self) -> Option<Modal> {
         self.modal.take()
     }
@@ -1071,8 +1077,9 @@ impl View {
         match m {
             0x007b if w as Hwnd == self.sender || (w as Hwnd == self.sender_address && self.show_address) => {
                 let key = self.sender_card_key()?;
-                self.modal = participants::SenderMenu::new(key, self.app.sender_address(key)?,
-                    self.labels.compose, self.sender, l, self.rtl).map(Modal::SenderMenu);
+                let [address, name] = self.labels.sender_copy;
+                self.modal = participants::SenderMenu::new(key, self.app.sender_offer(key)?,
+                    [self.labels.compose, address, name], self.sender, l, self.rtl).map(Modal::SenderMenu);
             }
             REPLY_PRESS if l == self.reply => self.reply_press = self.header_key(),
             WM_SIZE => self.layout(),

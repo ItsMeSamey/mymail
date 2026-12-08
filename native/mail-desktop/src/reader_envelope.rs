@@ -9,6 +9,32 @@ pub(crate) struct Participant {
     pub address: String,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct SenderOffer<'a> {
+    pub address: &'a str,
+    pub name: Option<&'a str>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum SenderCopy { Address, NameAndAddress }
+
+impl<'a> SenderOffer<'a> {
+    fn new(address: &'a str, name: &'a str) -> Option<Self> {
+        // The compact row uses the address itself when it has no personal.
+        (!address.is_empty()).then_some(Self { address, name: (!name.is_empty() && name != address).then_some(name) })
+    }
+}
+
+/// Address.toString() is a human-readable clipboard value, not a MIME header.
+/// Match Android's quoteAtoms/quoteString; it doesn't escape interior quotes.
+fn name_and_address(name: &str, address: String) -> String {
+    if name.trim().is_empty() { return address; }
+    let atom = name.chars().all(|c| c.is_ascii_alphanumeric() || c.is_whitespace()
+        || "!#$%&'*+-/=?^_`{|}~".contains(c));
+    let quoted = name.len() >= 2 && name.starts_with('"') && name.ends_with('"');
+    if atom || quoted { format!("{name} <{address}>") } else { format!("\"{name}\" <{address}>") }
+}
+
 impl crate::store::RowMeta {
     /// The page already carries the first From tuple. A legacy display-only
     /// author has no separate mailbox, even if its text resembles an address.
@@ -55,26 +81,45 @@ impl Envelope {
 
 impl App {
     /// Frame-time hint from the drawn row only. A display label isn't a mailbox.
-    pub(crate) fn sender_address(&self, key: ReadRequest) -> Option<&str> {
+    pub(crate) fn sender_offer(&self, key: ReadRequest) -> Option<SenderOffer<'_>> {
         if self.reader_header_key() != Some(key) { return None; }
-        let address = self.messages.iter().find(|row| row.0 == key.id)?.2.address.as_str();
-        (!address.is_empty()).then_some(address)
+        let row = &self.messages.iter().find(|row| row.0 == key.id)?.2;
+        SenderOffer::new(&row.address, &row.sender)
     }
 
-    /// Compose to From, not Reply-To. Details may disclose the original From
-    /// even when the compact row lacks it. Never route a label or a later From.
-    pub(crate) fn sender_draft(&self, key: ReadRequest, offered: &str) -> Option<DraftSession> {
+    pub(crate) fn sender_address(&self, key: ReadRequest) -> Option<&str> {
+        Some(self.sender_offer(key)?.address)
+    }
+
+    /// Details may disclose the original From even when the compact row lacks
+    /// it. Never route a label, Reply-To, or a later From.
+    fn verified_sender(&self, key: ReadRequest, offered: &str) -> Option<Participant> {
         if offered.is_empty() { return None; }
-        let envelope = self.reader_details(key).ok()?;
-        let address = &envelope.groups[0].first()?.address;
-        if address != offered { return None; }
-        let to = crate::sync::cached_reply(address.as_bytes())?;
+        let [from, ..] = self.reader_details(key).ok()?.groups;
+        let first = from.into_iter().next()?;
+        if first.address != offered { return None; }
+        crate::sync::cached_reply(first.address.as_bytes())?;
         if !self.reader_page_current() { return None; }
         // Windows read-only navigation can fall back to the final path if a
-        // volume lacks file IDs. Like Reply, don't seed a draft on a name alone.
+        // volume lacks file IDs. Don't activate a sender action on a path alone.
         #[cfg(windows)]
         if !crate::draft::still_at(self.source_file.as_ref()?, &self.profile).ok()? { return None; }
+        Some(first)
+    }
+
+    pub(crate) fn sender_draft(&self, key: ReadRequest, offered: &str) -> Option<DraftSession> {
+        let to = self.verified_sender(key, offered)?.address;
         Some(DraftSession::unsaved(DraftFields { to, ..DraftFields::default() }))
+    }
+
+    /// Payload only: platform ownership and delivery stay with the selected menu.
+    pub(crate) fn sender_copy(&self, key: ReadRequest, offered: SenderOffer<'_>, action: SenderCopy) -> Option<String> {
+        let first = self.verified_sender(key, offered.address)?;
+        if SenderOffer::new(&first.address, &first.name)? != offered { return None; }
+        match action {
+            SenderCopy::Address => Some(first.address),
+            SenderCopy::NameAndAddress => Some(name_and_address(offered.name?, first.address)),
+        }
     }
 }
 
