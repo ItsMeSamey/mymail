@@ -187,6 +187,17 @@
     "crates": ["smallthingz-native-ui"],
     "features": {"smallthingz-native-ui": ["mail-reader-header"]}
   },
+  "reader-actions": {
+    "bit": 32,
+    "sources": [["ui", "app/mail/android/reader_actions.cpp"]],
+    "exports": [
+      "Java_org_smallthingz_ui_NativeReaderActions_bindNative",
+      "Java_org_smallthingz_ui_NativeReaderActions_commandsNative",
+      "Java_org_smallthingz_ui_NativeReaderActions_arrangeNative"
+    ],
+    "crates": ["smallthingz-native-ui"],
+    "features": {"smallthingz-native-ui": ["mail-reader-actions"]}
+  },
   "composer": {
     "bit": 8,
     "sources": [
