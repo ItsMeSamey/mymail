@@ -62,6 +62,7 @@ import app.smallthings.email.legacy.activity.compose.AttachmentPresenter
 import app.smallthings.email.legacy.activity.compose.RecipientMvpView
 import app.smallthings.email.legacy.activity.compose.RecipientMvpView.CryptoStatusDisplayType
 import app.smallthings.email.legacy.activity.compose.RecipientPresenter
+import app.smallthings.email.legacy.view.RecipientSelectView
 import app.smallthings.email.legacy.activity.misc.Attachment as ComposerAttachment
 import app.smallthings.email.legacy.mailstore.AttachmentViewInfo
 import app.smallthings.email.legacy.mailstore.CryptoResultAnnotation
@@ -872,8 +873,15 @@ class MessageComposeIncompleteDraftTest : LegacyUiRobolectricTest() {
 
     @Test
     fun reopenedDraftHighlightsTheSavedAliasAndRetainsTheEditedSubject() {
-        val alias = identity.copy(description = "Project mailbox", name = "Project author")
-        val owner = account.copy(identities = listOf(identity, alias))
+        val sharedReplyTo = "shared@example.invalid"
+        val draftReplyTo = listOf("project@example.invalid", sharedReplyTo)
+        val defaultIdentity = identity.copy(replyTo = sharedReplyTo)
+        val alias = identity.copy(
+            description = "Project mailbox",
+            name = "Project author",
+            replyTo = draftReplyTo.joinToString(", "),
+        )
+        val owner = account.copy(identities = listOf(defaultIdentity, alias))
         whenever(accounts.findById(accountId)).thenReturn(owner)
         whenever(accounts.findAll()).thenReturn(listOf(owner))
 
@@ -897,6 +905,7 @@ class MessageComposeIncompleteDraftTest : LegacyUiRobolectricTest() {
             first.pause().stop().destroy()
         }
         assertEquals(alias.name, draft.from.single().personal)
+        assertEquals(draftReplyTo, draft.replyTo.map { it.address })
         val reopened = start()
         try {
             sessions.last().local(complete())
@@ -904,6 +913,9 @@ class MessageComposeIncompleteDraftTest : LegacyUiRobolectricTest() {
                 emptyList(), null, null, null, emptyList(), null))
             val activity = reopened.get()
             assertEquals("Project notes", activity.findViewById<EditText>(R.id.subject).text.toString())
+            val replyTo = activity.findViewById<RecipientSelectView>(R.id.reply_to)
+            assertTrue(replyTo.isShown)
+            assertEquals(draftReplyTo, replyTo.addresses.map { it.address })
             val from = activity.findViewById<ViewGroup>(R.id.identity_dropdown)
             val field = from.descendants.filterIsInstance<NativeChoiceField>().single()
             val selectedIndex = ReflectionHelpers.getField<Int>(field, "selected")
@@ -915,8 +927,11 @@ class MessageComposeIncompleteDraftTest : LegacyUiRobolectricTest() {
 
     @Test
     fun ambiguousDraftIdentitySurvivesRecreationUntilAConfiguredSenderIsChosen() {
+        val sharedReplyTo = "shared@example.invalid"
+        val draftReplyTo = listOf("project@example.invalid", sharedReplyTo)
+        val defaultIdentity = identity.copy(replyTo = sharedReplyTo)
         val alternate = identity.copy(replyTo = "alternate@example.invalid")
-        val owner = account.copy(identities = listOf(identity, alternate))
+        val owner = account.copy(identities = listOf(defaultIdentity, alternate))
         whenever(accounts.findById(accountId)).thenReturn(owner)
         whenever(accounts.findAll()).thenReturn(listOf(owner))
 
@@ -932,7 +947,9 @@ class MessageComposeIncompleteDraftTest : LegacyUiRobolectricTest() {
         val state = Bundle()
         try {
             sessions.single().local(complete())
-            sessions.single().decoded(viewInfo("Draft body"))
+            val draft = viewInfo("Draft body")
+            draft.message.setHeader("Reply-To", draftReplyTo.joinToString(", "))
+            sessions.single().decoded(draft)
             assertEquals(-1, selectedIndex(first.get()))
         } finally {
             first.pause().saveInstanceState(state).stop().destroy()
@@ -943,12 +960,15 @@ class MessageComposeIncompleteDraftTest : LegacyUiRobolectricTest() {
         try {
             val activity = restored.get()
             assertEquals(-1, selectedIndex(activity))
+            val replyTo = activity.findViewById<RecipientSelectView>(R.id.reply_to)
+            assertEquals(draftReplyTo, replyTo.addresses.map { it.address })
             ReflectionHelpers.callInstanceMethod<Unit>(
                 activity, "onAccountChosen",
                 ReflectionHelpers.ClassParameter.from(app.smallthings.email.core.android.account.LegacyAccount::class.java, owner),
                 ReflectionHelpers.ClassParameter.from(Identity::class.java, alternate),
             )
             assertEquals(1, selectedIndex(activity))
+            assertEquals(draftReplyTo + "alternate@example.invalid", replyTo.addresses.map { it.address })
         } finally {
             restored.pause().stop().destroy()
         }

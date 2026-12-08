@@ -50,6 +50,24 @@ class ReplyToPresenterTest : RobolectricTest() {
     }
 
     @Test
+    fun committedReplyToCountsAsDraftContentOnlyWhenItDiffersFromIdentity() {
+        val seed = "$REPLY_TO_ADDRESS, $REPLY_TO_ADDRESS, $REPLY_TO_ADDRESS_2"
+        replyToPresenter.setIdentity(Identity(replyTo = seed))
+
+        fun committed(value: String) = stubbing(view) {
+            on { getAddresses() } doReturn Address.parse(value)
+        }
+        committed("")
+        assertThat(replyToPresenter.hasNonDefaultAddresses()).isFalse()
+        committed("$REPLY_TO_ADDRESS, $REPLY_TO_ADDRESS_2")
+        assertThat(replyToPresenter.hasNonDefaultAddresses()).isFalse()
+        committed(REPLY_TO_ADDRESS_2)
+        assertThat(replyToPresenter.hasNonDefaultAddresses()).isTrue()
+        committed(REPLY_TO_ADDRESS_3)
+        assertThat(replyToPresenter.hasNonDefaultAddresses()).isTrue()
+    }
+
+    @Test
     fun testHasUncompletedRecipients_onlyCompleteAddresses_expectTrue() {
         stubbing(view) {
             on { hasUncompletedText() } doReturn false

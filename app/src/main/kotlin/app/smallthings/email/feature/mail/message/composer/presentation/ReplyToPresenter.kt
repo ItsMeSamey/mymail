@@ -22,6 +22,11 @@ class ReplyToPresenter(private val view: ReplyToView) {
         return view.getAddresses()
     }
 
+    fun hasNonDefaultAddresses(): Boolean {
+        val addresses = getAddresses()
+        return addresses.isNotEmpty() && addresses.asList() != identityReplyTo?.distinct()
+    }
+
     fun isNotReadyForSending(): Boolean {
         return if (view.hasUncompletedText()) {
             if (!view.isVisible) view.isVisible = true

@@ -638,7 +638,9 @@ public class MessageCompose extends BaseActivity implements
         requestReadReceipt = account.isMessageReadReceipt();
 
         updateFrom();
-        replyToPresenter.setIdentity(identity);
+        if (action != Mode.EDIT_DRAFT || savedInstanceState == null) {
+            replyToPresenter.setIdentity(identity);
+        }
 
         if (isDraftInitializationPending()) {
             composeContent.setVisibility(View.INVISIBLE);
@@ -1058,6 +1060,14 @@ public class MessageCompose extends BaseActivity implements
 
     @Override
     protected void onRestoreInstanceState(@NonNull Bundle savedInstanceState) {
+        Identity restoredIdentity = BundleCompat.getParcelable(savedInstanceState, STATE_IDENTITY, Identity.class);
+        if (restoredIdentity == null) {
+            restoredIdentity = identity;
+        }
+        if (action == Mode.EDIT_DRAFT) {
+            // Bind the saved identity before the view hierarchy restores the edited recipient tokens.
+            replyToPresenter.setIdentity(restoredIdentity);
+        }
         super.onRestoreInstanceState(savedInstanceState);
 
         attachmentsView.removeAllViews();
@@ -1074,7 +1084,7 @@ public class MessageCompose extends BaseActivity implements
         } else {
             draftMessageId = null;
         }
-        identity = BundleCompat.getParcelable(savedInstanceState, STATE_IDENTITY, Identity.class);
+        identity = restoredIdentity;
         draftIdentitySnapshot = savedInstanceState.getBoolean(STATE_DRAFT_IDENTITY_SNAPSHOT, action == Mode.EDIT_DRAFT);
         identityChanged = savedInstanceState.getBoolean(STATE_IDENTITY_CHANGED);
         repliedToMessageId = savedInstanceState.getString(STATE_IN_REPLY_TO);
@@ -1743,7 +1753,8 @@ public class MessageCompose extends BaseActivity implements
         return subjectView.getText().length() != 0 ||
                 !recipientPresenter.getToAddresses().isEmpty() ||
                 !recipientPresenter.getCcAddresses().isEmpty() ||
-                !recipientPresenter.getBccAddresses().isEmpty();
+                !recipientPresenter.getBccAddresses().isEmpty() ||
+                replyToPresenter.hasNonDefaultAddresses();
     }
 
     @Override
@@ -1950,7 +1961,6 @@ public class MessageCompose extends BaseActivity implements
         checkPreviousSend();
         subjectView.setText(messageViewInfo.subject);
 
-        replyToPresenter.initFromDraftMessage(message);
         recipientPresenter.initFromDraftMessage(message);
 
         // Read In-Reply-To header from draft
@@ -2041,6 +2051,7 @@ public class MessageCompose extends BaseActivity implements
         updateSignature();
         updateFrom();
         replyToPresenter.setIdentity(identity);
+        replyToPresenter.initFromDraftMessage(message);
 
         quotedMessagePresenter.processDraftMessage(messageViewInfo, k9identity);
         if (message instanceof LocalMessage && !messageViewInfo.isMessageIncomplete && messageViewInfo.attachments != null) {
