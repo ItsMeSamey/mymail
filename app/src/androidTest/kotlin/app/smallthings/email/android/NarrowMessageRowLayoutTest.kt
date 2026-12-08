@@ -45,7 +45,6 @@ class NarrowMessageRowLayoutTest {
                 val preferences = MessageListPreferences(
                     density = UiDensity.Compact,
                     groupConversations = true,
-                    showCorrespondentNames = true,
                     showMessageAvatar = true,
                     showFavouriteButton = true,
                     senderAboveSubject = false,

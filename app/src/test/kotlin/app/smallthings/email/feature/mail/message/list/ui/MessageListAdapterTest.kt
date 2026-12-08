@@ -1616,7 +1616,7 @@ class MessageListAdapterTest : RobolectricTest() {
         // In-memory models exercise real Glide ownership without contacts, a URI or network.
         val firstBitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
         val nextBitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
-        val prefs = MessageListPreferences(UiDensity.Compact, true, false, true, true, false, 1, DATE_TIME_FORMAT)
+        val prefs = MessageListPreferences(UiDensity.Compact, true, true, true, false, 1, DATE_TIME_FORMAT)
         val first = MessageItemUi(
             state = MessageItemUi.State.Unread,
             senders = ComposedAddressUi("Synthetic", avatar = Avatar.ImageRequest(firstBitmap)),

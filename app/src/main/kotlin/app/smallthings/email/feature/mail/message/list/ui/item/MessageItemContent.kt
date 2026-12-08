@@ -127,9 +127,9 @@ internal fun MessageListAppearance.rowPreferences(previous: MessageListPreferenc
         previous.senderAboveSubject == senderAboveSubject && previous.excerptLines == previewLines &&
         previous.dateTimeFormat == dateTimeFormat && previous.typography.senderSizeSp == sender &&
         previous.typography.subjectSizeSp == subject && previous.typography.previewSizeSp == preview &&
-        previous.typography.dateSizeSp == date && !previous.showCorrespondentNames) return previous
+        previous.typography.dateSizeSp == date) return previous
     return MessageListPreferences(
-        density = density, groupConversations = showingThreadedList, showCorrespondentNames = false,
+        density = density, groupConversations = showingThreadedList,
         showMessageAvatar = showContactPicture, showFavouriteButton = stars, senderAboveSubject = senderAboveSubject,
         excerptLines = previewLines, dateTimeFormat = dateTimeFormat,
         typography = MessageListTypography(senderSizeSp = sender, subjectSizeSp = subject,
