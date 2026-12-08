@@ -5,6 +5,7 @@ import app.smallthings.email.core.preference.display.coreSettings.DISPLAY_SETTIN
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettings
 import app.smallthings.email.core.preference.display.inboxSettings.DisplayInboxSettings
 import app.smallthings.email.core.preference.display.visualSettings.DisplayVisualSettings
+import app.smallthings.email.core.preference.display.visualSettings.message.list.DisplayMessageListSettingKey
 import app.smallthings.email.core.preference.display.visualSettings.message.list.DisplayMessageListSettings
 import app.smallthings.email.core.preference.display.visualSettings.message.list.UiDensity
 import app.smallthings.email.core.preference.interaction.InteractionSettings
@@ -76,6 +77,7 @@ object FixedSettingsPolicy {
         put("animations", AnimationPreference.FOLLOW_SYSTEM.name)
         put("messageListDensity", UiDensity.Compact.name)
         put("showUnifiedInbox", "true")
+        put(DisplayMessageListSettingKey.UseBackgroundAsUnreadIndicator.value, "true")
         put("showComposeButtonOnMessageList", "true")
         put("showStarredCount", "true")
         put("messageListStars", "true")

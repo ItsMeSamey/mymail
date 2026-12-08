@@ -32,5 +32,4 @@ private val OPTIONAL_SETTINGS = setOf(
     "readerReplyForwardMode",
     "splitViewMode",
     "threadedView",
-    "useBackgroundAsUnreadIndicator",
 )

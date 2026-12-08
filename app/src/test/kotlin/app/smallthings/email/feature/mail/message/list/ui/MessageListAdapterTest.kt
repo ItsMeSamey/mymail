@@ -1714,7 +1714,7 @@ class MessageListAdapterTest : RobolectricTest() {
         assertFalse(rowContext.nativeThemeIsDark())
         val colors = rowContext.nativeSemanticPalette()
         val unread = createMessageListItem(uniqueId = 8, messageUid = "unread", isRead = false)
-        val adapter = createAdapter(backGroundAsReadIndicator = true, showContactPicture = false)
+        val adapter = createAdapter(showContactPicture = false)
         adapter.replaceRows(MessageListViewItem.Message(unread))
         val holder = adapter.onCreateViewHolder(LinearLayout(rowContext), 0)
         adapter.onBindViewHolder(holder, 0)
@@ -1758,7 +1758,7 @@ class MessageListAdapterTest : RobolectricTest() {
         val read = unread.copy(uniqueId = 8, messageUid = "read", isRead = true)
         for ((theme, dark) in listOf(ThemeR.style.Theme2_Main_Light to false, ThemeR.style.Theme2_Main_Dark to true)) {
             val rowContext = ContextThemeWrapper(activity, theme)
-            val adapter = createAdapter(backGroundAsReadIndicator = dark, showContactPicture = false)
+            val adapter = createAdapter(showContactPicture = false)
             adapter.replaceRows(MessageListViewItem.Message(unread), MessageListViewItem.Message(read))
             val holder = adapter.onCreateViewHolder(LinearLayout(rowContext), 0)
             adapter.onBindViewHolder(holder, 0)
@@ -2084,7 +2084,6 @@ class MessageListAdapterTest : RobolectricTest() {
         senderAboveSubject: Boolean = false,
         showContactPicture: Boolean = true,
         showingThreadedList: Boolean = true,
-        backGroundAsReadIndicator: Boolean = false,
         showAccountIndicator: Boolean = false,
         density: UiDensity = UiDensity.Default,
         dateTimeFormat: MessageListDateTimeFormat = DATE_TIME_FORMAT,
@@ -2096,7 +2095,6 @@ class MessageListAdapterTest : RobolectricTest() {
             senderAboveSubject,
             showContactPicture,
             showingThreadedList,
-            backGroundAsReadIndicator,
             showAccountIndicator,
             density,
             dateTimeFormat = dateTimeFormat,

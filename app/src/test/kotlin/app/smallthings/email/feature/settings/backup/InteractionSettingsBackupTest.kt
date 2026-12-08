@@ -4,7 +4,6 @@ import app.smallthings.email.compat.legacy.di.DI.get
 import app.smallthings.email.core.preference.PreferenceChangePublisher
 import app.smallthings.email.core.preference.PreferenceScope
 import app.smallthings.email.core.preference.display.inboxSettings.DisplayInboxSettingsPreferenceManager
-import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListPreferencesManager
 import app.smallthings.email.core.preference.interaction.InteractionSettingsPreferenceManager
 import app.smallthings.email.core.preference.interaction.PostMarkAsUnreadNavigation
 import app.smallthings.email.core.preference.interaction.ReaderReplyForwardMode
@@ -46,6 +45,7 @@ class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
                     "messageViewPostMarkAsUnreadAction" to PostMarkAsUnreadNavigation.ReturnToMessageList.name,
                     "threadedView" to "true",
                     "useBackgroundAsUnreadIndicator" to "false",
+                    "isUseBackgroundAsUnreadIndicator" to "false",
                     "unlisted.synthetic.secret" to "not-exportable",
                 ),
                 mock(),
@@ -79,6 +79,7 @@ class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
             assertThat(exported[aliasedKeys[key] ?: key]).isEqualTo(value)
         }
         aliasedKeys.keys.forEach { assertThat(exported[it]).isNull() }
+        assertThat(exported["useBackgroundAsUnreadIndicator"]).isEqualTo("true")
         assertThat(exported["unlisted.synthetic.secret"]).isNull()
 
         // The source is a separate snapshot; erase only this isolated Robolectric destination.
@@ -99,8 +100,8 @@ class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
         seedNondefaults()
         val interaction = get<InteractionSettingsPreferenceManager>()
         val inbox = get<DisplayInboxSettingsPreferenceManager>()
-        val messageList = get<MessageListPreferencesManager>()
-        assertThat(messageList.getConfig().isUseBackgroundAsUnreadIndicator).isTrue()
+        val provider = get<StorageProvider>()
+        assertThat(provider.createStorageEditor().putBoolean("isUseBackgroundAsUnreadIndicator", false).commit()).isTrue()
         assertThat(inbox.getConfig().isThreadedViewEnabled).isFalse()
         assertThat(interaction.getConfig().messageViewPostMarkAsUnreadNavigation)
             .isEqualTo(PostMarkAsUnreadNavigation.StayOnCurrentMessage)
@@ -124,9 +125,8 @@ class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
         assertThat(stored.getString("readerReplyForwardMode")).isEqualTo(ReaderReplyForwardMode.Menu.name)
         assertThat(stored.getBoolean("isThreadedViewEnabled", false)).isTrue()
         assertThat(stored.getStringOrNull("threadedView")).isNull()
-        assertThat(stored.getString("isUseBackgroundAsUnreadIndicator")).isEqualTo("false")
+        assertThat(stored.getString("isUseBackgroundAsUnreadIndicator")).isEqualTo("true")
         assertThat(stored.getStringOrNull("useBackgroundAsUnreadIndicator")).isNull()
-        assertThat(messageList.getConfig().isUseBackgroundAsUnreadIndicator).isFalse()
         assertThat(inbox.getConfig().isThreadedViewEnabled).isTrue()
         assertThat(interaction.getConfig().messageViewPostMarkAsUnreadNavigation)
             .isEqualTo(PostMarkAsUnreadNavigation.ReturnToMessageList)
@@ -270,8 +270,6 @@ class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
     private fun assertNondefaults() {
         val stored = get<StorageProvider>().storage.getAll()
         nondefaults.forEach { (key, value) -> assertThat(stored[key]).isEqualTo(value) }
-        val messageList = get<MessageListPreferencesManager>().getConfig()
-        assertThat(messageList.isUseBackgroundAsUnreadIndicator).isTrue()
         val inbox = get<DisplayInboxSettingsPreferenceManager>().getConfig()
         assertThat(inbox.isThreadedViewEnabled).isFalse()
         val interaction = get<InteractionSettingsPreferenceManager>().getConfig()
@@ -327,6 +325,5 @@ class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
         "messageViewPostMarkAsReadAction" to PostMarkAsUnreadNavigation.StayOnCurrentMessage.name,
         "readerReplyForwardMode" to ReaderReplyForwardMode.TapPrimaryHoldAlternate.name,
         "isThreadedViewEnabled" to "false",
-        "isUseBackgroundAsUnreadIndicator" to "true",
     )
 }

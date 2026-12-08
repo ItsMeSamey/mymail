@@ -62,10 +62,7 @@ class DefaultMessageListPreferencesManager(
             DisplayMessageListSettingKey.ShowContactPicture.value,
             config.isShowContactPicture,
         )
-        storageEditor.putBoolean(
-            DisplayMessageListSettingKey.UseBackgroundAsUnreadIndicator.value,
-            config.isUseBackgroundAsUnreadIndicator,
-        )
+        storageEditor.putBoolean(DisplayMessageListSettingKey.UseBackgroundAsUnreadIndicator.value, true)
         storageEditor.putBoolean(DisplayMessageListSettingKey.ShowContactName.value, config.isShowContactName)
         storageEditor.putBoolean(
             DisplayMessageListSettingKey.ShowCorrespondentNames.value,
@@ -81,10 +78,6 @@ class DefaultMessageListPreferencesManager(
         isChangeContactNameColor = storage.getBoolean(
             DisplayMessageListSettingKey.ChangeRegisteredNameColor.value,
             MESSAGE_LIST_SETTINGS_DEFAULT_IS_CHANGE_CONTACT_NAME_COLOR,
-        ),
-        isUseBackgroundAsUnreadIndicator = storage.getBoolean(
-            DisplayMessageListSettingKey.UseBackgroundAsUnreadIndicator.value,
-            MESSAGE_LIST_SETTINGS_DEFAULT_IS_USE_BACKGROUND_AS_INDICATOR,
         ),
         isShowCorrespondentNames = storage.getBoolean(
             DisplayMessageListSettingKey.ShowCorrespondentNames.value,

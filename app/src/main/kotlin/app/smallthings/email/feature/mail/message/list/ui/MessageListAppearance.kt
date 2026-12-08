@@ -17,7 +17,6 @@ data class MessageListAppearance(
     val senderAboveSubject: Boolean,
     val showContactPicture: Boolean,
     val showingThreadedList: Boolean,
-    val backGroundAsReadIndicator: Boolean,
     /**
      * Whether to show an account color indicator on the left side of the message item.
      */
@@ -45,7 +44,6 @@ internal class MessageListRowSettings(private val fonts: FontSizes, private val 
             senderAboveSubject = display.inboxSettings.isMessageListSenderAboveSubject,
             showContactPicture = settings.isShowContactPicture,
             showingThreadedList = false,
-            backGroundAsReadIndicator = settings.isUseBackgroundAsUnreadIndicator,
             showAccountIndicator = showAccountIndicator,
             density = settings.uiDensity,
             dateTimeFormat = settings.dateTimeFormat,

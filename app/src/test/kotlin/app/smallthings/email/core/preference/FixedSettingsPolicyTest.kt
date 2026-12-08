@@ -115,6 +115,25 @@ class FixedSettingsPolicyTest {
     }
 
     @Test
+    fun `old unread background choice cannot change the message list appearance`() = runTest {
+        val key = "isUseBackgroundAsUnreadIndicator"
+        val provider = TestStorageProvider(mapOf(key to "false"))
+        val manager = DefaultMessageListPreferencesManager(
+            TestLogger(), provider, DefaultPreferenceChangeBroker(), StandardTestDispatcher(testScheduler), this,
+        )
+        val initial = manager.getConfig()
+        for (value in listOf("true", "false")) {
+            provider.values[key] = value
+            manager.receive(PreferenceScope.DISPLAY_VISUAL_MESSAGE_LIST)
+            assertEquals(initial, manager.getConfig())
+        }
+        manager.save(initial.copy(previewLines = 4))
+        testScheduler.runCurrent()
+        assertEquals("true", provider.values[key])
+        assertEquals("4", provider.values["messageListPreviewLines"])
+    }
+
+    @Test
     fun `old monochrome choice is repaired without turning contact photos back on`() = runTest {
         val provider = TestStorageProvider(mapOf("colorizeMissingContactPictures" to "false", "showContactPicture" to "false"))
         val manager = DefaultMessageListPreferencesManager(
