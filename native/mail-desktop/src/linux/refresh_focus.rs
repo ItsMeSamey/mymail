@@ -84,6 +84,9 @@ impl RowFocus {
         let (list, index) = {
             let app = window.app.borrow();
             match &self.0 {
+                // Its live focus never left: don't reselect by index or steal
+                // focus back if a signal handler moved it during publication.
+                Origin::Rail(_) if change.keeps_folder_rows() => return,
                 Origin::Rail(_) if change == crate::FeedChange::OtherMailbox =>
                     (window.folders.rail(), app.folders.iter().position(|r| Some(r.id) == app.folder_id)),
                 Origin::Rail(c) => (window.folders.rail(), c.index_in(app.folders.iter().map(|r| r.id))),

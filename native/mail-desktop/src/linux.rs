@@ -284,6 +284,10 @@ impl Window {
                 self.refresh_dates();
                 // Keep the native keyboard selection and ATK relation on the live row.
                 self.publish_feed_state();
+            } else if change.keeps_folder_rows() {
+                // Message arrivals do not withdraw a live folder chooser or
+                // replace a focused rail row on the same folder publication.
+                self.publish_messages(highlighted);
             } else {
                 self.publish(highlighted.filter(|_| change.keeps_folder()));
             }

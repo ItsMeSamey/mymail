@@ -550,3 +550,102 @@ fn folder_and_message_empty_states_keep_literal_notices_and_the_same_accessible_
         gtk_widget_destroy(root);
     }
 }
+
+#[test]
+#[ignore = "requires a private GTK display"]
+fn message_only_publication_preserves_the_open_folder_chooser_and_focused_rail() {
+    let f = Fixture::new();
+    if !reader_back::private_child(concat!(module_path!(), "::message_only_publication_preserves_the_open_folder_chooser_and_focused_rail"), &f) { return; }
+    f.populate();
+    unsafe extern "C" {
+        fn g_object_ref(object: Widget) -> Widget;
+        fn gtk_combo_box_get_model(combo: Widget) -> Widget;
+        fn atk_action_do_action(action: Widget, index: i32) -> i32;
+        fn gtk_tree_row_reference_new(model: Widget, path: Widget) -> Widget;
+        fn gtk_tree_row_reference_valid(reference: Widget) -> i32;
+        fn gtk_tree_row_reference_free(reference: Widget);
+        fn gtk_tree_path_new_from_indices(first: i32, ...) -> Widget;
+        fn gtk_tree_path_free(path: Widget);
+    }
+    unsafe {
+        assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+        let profile = f.path();
+        let root = gtk_window_new(0);
+        let mut w = Box::new(Window::new(App::open(&profile), root, async_reader::AsyncReader::new(&profile).unwrap()));
+        let data = ptr::from_mut(&mut *w).cast();
+        connect(w.column, c"size-allocate", allocated as *const (), data);
+        connect(w.folders.chooser(), c"changed", combo_changed as *const (), data);
+        w.account.connect(data);
+        w.present(root);
+        let rail = w.folders.rail();
+        let combo = w.folders.chooser();
+        let shown = || {
+            let mut flag = 0i32;
+            g_object_get(combo, c"popup-shown".as_ptr(), ptr::from_mut(&mut flag), ptr::null::<std::ffi::c_char>());
+            flag != 0
+        };
+        let show = || {
+            gtk_widget_grab_focus(combo);
+            assert_ne!(atk_action_do_action(gtk_widget_get_accessible(combo), 0), 0);
+            let end = Instant::now() + Duration::from_secs(3);
+            while !shown() {
+                assert!(Instant::now() < end, "the GtkComboBox popup didn't map");
+                g_main_context_iteration(ptr::null_mut(), 0);
+            }
+        };
+        let reference = || {
+            let path = gtk_tree_path_new_from_indices(0, -1i32);
+            let row = gtk_tree_row_reference_new(gtk_combo_box_get_model(combo), path);
+            gtk_tree_path_free(path);
+            assert!(!row.is_null() && gtk_tree_row_reference_valid(row) != 0);
+            row
+        };
+        resize(root, &w, 320);
+        let first = g_object_ref(gtk_list_box_get_row_at_index(rail, 0));
+        let first_combo = reference();
+        show();
+        f.exec(c"INSERT INTO messages(id,folder_id,subject,deleted,empty,date) VALUES(12,1,'New arrival',0,0,2000000000)");
+        gtk_button_clicked(w.account.refresh); // real local read-only refresh, no service
+        assert_eq!(w.app.borrow().messages[0].0, 12);
+        assert!(shown() && gtk_tree_row_reference_valid(first_combo) != 0);
+        assert_eq!(gtk_list_box_get_row_at_index(rail, 0), first);
+        assert_eq!(w.app.borrow().folder_id, Some(1));
+        gtk_combo_box_popdown(combo);
+
+        resize(root, &w, 1100);
+        let alternate = gtk_list_box_get_row_at_index(rail, 1);
+        gtk_widget_grab_focus(alternate);
+        let selection = gtk_list_box_get_selected_row(rail);
+        assert_eq!(gtk_window_get_focus(root), alternate);
+        f.exec(c"UPDATE messages SET subject='Revised arrival' WHERE id=12");
+        gtk_button_clicked(w.account.refresh);
+        assert_eq!(w.app.borrow().messages[0].1, "Revised arrival");
+        assert_eq!(gtk_window_get_focus(root), alternate);
+        assert_eq!(gtk_list_box_get_row_at_index(rail, 1), alternate);
+        assert_eq!(gtk_list_box_get_selected_row(rail), selection);
+
+        resize(root, &w, 320);
+        show();
+        f.exec(c"UPDATE folders SET name='Renamed Inbox' WHERE id=1");
+        gtk_button_clicked(w.account.refresh);
+        assert!(!shown() && gtk_tree_row_reference_valid(first_combo) == 0);
+        assert_ne!(gtk_list_box_get_row_at_index(rail, 0), first);
+        gtk_tree_row_reference_free(first_combo);
+        g_object_unref(first);
+        let after_rename = reference();
+        show();
+        let next = Fixture::new();
+        next.populate();
+        next.exec(c"UPDATE folders SET name='Renamed Inbox' WHERE id=1");
+        fs::rename(next.path(), &profile).unwrap();
+        assert_eq!(w.refresh_loaded(), crate::FeedChange::OtherMailbox);
+        assert!(!shown() && gtk_tree_row_reference_valid(after_rename) == 0);
+        gtk_tree_row_reference_free(after_rename);
+        assert_eq!(w.app.borrow().folder_id, Some(1));
+        let source = w.pending_layout.replace(0);
+        if source != 0 { g_source_remove(source); }
+        w.account.close();
+        w.async_reader.close();
+        gtk_widget_destroy(root);
+    }
+}

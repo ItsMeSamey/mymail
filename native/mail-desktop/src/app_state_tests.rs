@@ -122,10 +122,51 @@ fn refresh_compares_visible_rows_while_reloading_reader_and_pager() {
     assert_eq!(app.body_text(), "Refreshed body");
 
     f.exec(c"UPDATE messages SET flagged=1 WHERE id=100;");
-    assert_eq!(app.reload_comparing_rows(true), FeedChange::SameFolder);
+    let change = app.reload_comparing_rows(true);
+    assert_eq!(change, FeedChange::SameFolder);
+    assert!(change.keeps_folder_rows());
     f.exec(c"UPDATE folders SET name='Filed' WHERE id=2;");
-    assert_eq!(app.reload_comparing_rows(true), FeedChange::SameFolder);
+    let change = app.reload_comparing_rows(true);
+    assert_eq!(change, FeedChange::SameFolderNewChoices);
+    assert!(change.keeps_folder() && !change.keeps_folder_rows());
     assert_eq!(app.reload_comparing_rows(true), FeedChange::Unchanged);
+}
+
+#[test]
+fn an_empty_feed_keeps_its_folder_rows_until_order_role_or_full_id_changes() {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"DELETE FROM messages; ALTER TABLE folders ADD COLUMN top_group;
+        INSERT INTO folders VALUES(4294967298,'Archive','Filed',1,'regular',0)");
+    let mut app = App::open(&f.path());
+    assert!(app.reload_comparing_rows(true).keeps_folder_rows());
+    let ids = |app: &App| app.folders.iter().map(|r| r.id).collect::<Vec<_>>();
+    assert_eq!(ids(&app), [1, 2, 4294967298]);
+    f.exec(c"UPDATE folders SET top_group=1 WHERE id=4294967298");
+    assert!(!app.reload_comparing_rows(true).keeps_folder_rows());
+    assert_eq!(ids(&app), [1, 4294967298, 2]);
+    f.exec(c"UPDATE folders SET type='sent' WHERE id=4294967298");
+    assert!(!app.reload_comparing_rows(true).keeps_folder_rows());
+    assert_eq!(ids(&app), [1, 4294967298, 2]);
+    f.exec(c"UPDATE folders SET id=8589934594 WHERE id=4294967298");
+    assert!(!app.reload_comparing_rows(true).keeps_folder_rows());
+    assert_eq!(ids(&app), [1, 8589934594, 2]);
+    assert_eq!(app.folder_id, Some(1));
+}
+
+#[test]
+fn reclassified_mailbox_in_the_original_file_cannot_keep_its_chooser_or_open_message() {
+    let f = Fixture::new();
+    f.populate();
+    let mut app = App::open(&f.path());
+    app.select_message(10);
+    assert_eq!(app.refresh_source, Some(crate::sync::RefreshSource::LocalAccount));
+    f.exec(c"PRAGMA application_id=419");
+    let change = app.reload_comparing_rows(true);
+    assert_eq!(change, FeedChange::OtherMailbox);
+    assert!(!change.keeps_folder_rows() && app.message_id.is_none());
+    assert_eq!(app.folders[0].id, 1);
+    assert_eq!(app.messages[0].0, 10);
 }
 
 #[cfg(unix)]
@@ -140,6 +181,7 @@ fn identical_unopened_rows_belong_to_their_original_profile() {
     std::fs::rename(replacement.path(), original.path()).unwrap();
     let change = app.reload_comparing_rows(true);
     assert_eq!(change, FeedChange::OtherMailbox);
+    assert!(!change.keeps_folder_rows());
     assert_eq!(app.messages[0].0, 10);
     assert_eq!(change.position(&app.messages, Some(10)), None);
 }
@@ -163,6 +205,7 @@ fn cursor_recovery_uses_the_full_id_only_within_the_same_folder() {
         UPDATE folders SET visible=0 WHERE id=1;");
     let change = app.reload_comparing_rows(true);
     assert_eq!(change, FeedChange::OtherFolder);
+    assert!(!change.keeps_folder_rows());
     assert!(app.messages.iter().any(|m| Some(m.0) == cursor));
     assert_eq!(change.position(&app.messages, cursor), None);
 }

@@ -59,6 +59,9 @@ pub(super) enum Modal {
     Compose(std::path::PathBuf, Option<crate::draft::DraftSession>),
     Drafts(std::path::PathBuf),
 }
+const CB_GETCOUNT: u32 = 0x146;
+const CB_SHOWDROPDOWN: u32 = 0x14f;
+const CB_GETDROPPEDSTATE: u32 = 0x157;
 const CB_GETCURSEL: u32 = 0x147;
 const CB_SETCURSEL: u32 = 0x14e;
 const CB_GETTOPINDEX: u32 = 0x15b;
@@ -75,6 +78,7 @@ pub(super) struct View {
     bodies: body::Bodies,
     loading: bool,
     folders: rail::FolderNavigation,
+    chooser_area: Option<Area>,
     feed: Hwnd,
     compose: Hwnd,
     reader: ReaderControl,
@@ -388,6 +392,7 @@ impl View {
             loading: false,
             app,
             folders,
+            chooser_area: None,
             feed,
             compose,
             reader,
@@ -555,6 +560,11 @@ impl View {
     }
     unsafe fn refresh_folders(&mut self) -> Result<(), String> {
         feed_input::unbind(self.folders.rail());
+        // Retire a browsed choice before replacing both native index maps.
+        let chooser = self.folders.chooser();
+        if SendMessageW(chooser, CB_GETDROPPEDSTATE, 0, 0) != 0 {
+            SendMessageW(chooser, CB_SHOWDROPDOWN, 0, 0);
+        }
         self.folders.set_rows(self.app.folders.iter().map(|row| row.item(self.app.folder_id, &self.labels.folder_names)))?;
         feed_input::bind(self.folders.rail())
     }
@@ -796,7 +806,12 @@ impl View {
         if (GetWindowLongPtrW(hwnd, -16) as u32 & WS_DISABLED == 0) != actionable {
             EnableWindow(hwnd, i32::from(actionable));
         }
-        place(hwnd, chooser, true);
+        // A dropdown's HWND is shorter than its requested expanded bounds.
+        // Don't resize an already-open popup just because the feed repainted.
+        if self.chooser_area != Some(chooser) || SendMessageW(hwnd, CB_GETDROPPEDSTATE, 0, 0) == 0 {
+            place(hwnd, chooser, true);
+            self.chooser_area = Some(chooser);
+        }
         place(self.open_mailbox, if self.app.profile_missing { Area { height: primary, ..top } } else { retry_row }, false);
         place(self.open_account, if offers_account { Area { y: primary, height: secondary, ..top } } else { zero }, false);
         place(
@@ -914,7 +929,7 @@ impl View {
     pub(super) unsafe fn back(&mut self) -> bool {
         if self.split
             || self.single != SinglePane::Reader
-            || SendMessageW(self.folders.chooser(), 0x157, 0, 0) != 0
+            || SendMessageW(self.folders.chooser(), CB_GETDROPPEDSTATE, 0, 0) != 0
         {
             return false;
         }
@@ -1253,15 +1268,21 @@ impl View {
         if self.app.message_id.is_none() {
             self.single = SinglePane::Feed;
         }
-        let refresh = if change == crate::FeedChange::Unchanged && SendMessageW(self.feed, 0x018b, 0, 0) == self.app.messages.len() as isize {
+        let rail = self.folders.rail();
+        let count = self.app.folders.len() as isize;
+        let folders = if change.keeps_folder_rows() && GetWindowLongPtrW(rail, GWLP_USERDATA) != 0
+            && SendMessageW(rail, LB_GETCOUNT, 0, 0) == count
+            && SendMessageW(self.folders.chooser(), CB_GETCOUNT, 0, 0) == count {
+            Ok(()) // Both native index maps are current; keep the in-progress choice.
+        } else { self.refresh_folders() };
+        // Rebind the feed independently even if folder controls failed.
+        let refresh = if change == crate::FeedChange::Unchanged && SendMessageW(self.feed, LB_GETCOUNT, 0, 0) == self.app.messages.len() as isize {
             // Existing native selection can differ from the open message. Keep it,
             // the top row, and the list's activation binding on an unchanged page.
             if self.app.message_id.is_none() { self.refresh_reader(); }
             self.refresh_dates()
         } else {
-            // Rebind the feed even if folder controls failed.
             let highlight = change.position(&self.app.messages, highlighted).map(|i| self.app.messages[i].0);
-            let folders = self.refresh_folders();
             let feed = self.refresh_feed(highlight);
             if feed.is_ok() && change.keeps_folder() {
                 if top == 0 {
@@ -1270,9 +1291,9 @@ impl View {
                     SendMessageW(self.feed, LB_SETTOPINDEX, i, 0);
                 }
             }
-            folders.and(feed)
+            feed
         };
-        if let Err(e) = refresh {
+        if let Err(e) = folders.and(refresh) {
             self.error.get_or_insert(e);
         }
         self.mail_status();
@@ -1408,7 +1429,7 @@ impl View {
                                 .map(Modal::Participants);
                     }
                 }
-                (RAIL, LBN_SELCHANGE, h) if h == self.folders.rail() => {
+                (RAIL, LBN_SELCHANGE, h) if h == self.folders.rail() && GetWindowLongPtrW(h, GWLP_USERDATA) != 0 => {
                     if let Some(idx) = self.folders.selected().filter(|&i|
                         self.app.folders.get(i).is_some_and(|row| Some(row.id) != self.app.folder_id)) {
                         self.select_folder(idx);
@@ -1418,6 +1439,7 @@ impl View {
                     let style = GetWindowLongPtrW(h, -16) as u32;
                     if style & (WS_VISIBLE | WS_DISABLED) == WS_VISIBLE
                         && self.app.folder_choice_state() == FolderChoiceState::Alternatives
+                        && GetWindowLongPtrW(self.folders.rail(), GWLP_USERDATA) != 0
                     {
                         self.select_folder(SendMessageW(h, CB_GETCURSEL, 0, 0) as usize);
                     } else {

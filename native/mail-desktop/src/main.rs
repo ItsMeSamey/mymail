@@ -93,10 +93,13 @@ pub struct App {
 
 /// Native row IDs belong to one mailbox and folder. A replacement file can reuse all of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum FeedChange { Unchanged, SameFolder, OtherFolder, OtherMailbox }
+enum FeedChange { Unchanged, SameFolder, SameFolderNewChoices, OtherFolder, OtherMailbox }
 
 impl FeedChange {
-    fn keeps_folder(self) -> bool { matches!(self, Self::Unchanged | Self::SameFolder) }
+    fn keeps_folder(self) -> bool { matches!(self, Self::Unchanged | Self::SameFolder | Self::SameFolderNewChoices) }
+
+    // Valid for an already mounted chooser during a data reload, never for initial mount or relabeling.
+    fn keeps_folder_rows(self) -> bool { matches!(self, Self::Unchanged | Self::SameFolder) }
 
     #[cfg(any(windows, test))]
     fn position(self, rows: &[store::MessageRow], id: Option<i64>) -> Option<usize> {
@@ -146,8 +149,9 @@ impl App {
             FeedChange::OtherMailbox
         } else if self.folder_id.is_none() || self.folder_id != updated.folder_id {
             FeedChange::OtherFolder
-        } else if compare_rows && self.message_id == updated.message_id && !updated.messages.is_empty()
-            && self.folders == updated.folders && self.messages == updated.messages {
+        } else if !compare_rows || self.folders != updated.folders {
+            FeedChange::SameFolderNewChoices
+        } else if self.message_id == updated.message_id && !updated.messages.is_empty() && self.messages == updated.messages {
             FeedChange::Unchanged
         } else {
             FeedChange::SameFolder
@@ -199,29 +203,30 @@ impl App {
         let held = std::sync::Arc::new(source_file);
         let previous = previous.filter(|old| old.source_file.as_deref()
             .is_some_and(|f| draft::same_open_file(f, held.as_ref()).unwrap_or(false)));
-        let result = open_store(path).and_then(|store| app.read_mailbox(store, previous, &held, false));
-        if let Err(error) = result {
+        let same_source = match open_store(path).and_then(|store| app.read_mailbox(store, previous, &held, false)) {
+            Ok(same_source) => same_source,
             // The store and folders may already be staged while reading the first page.
-            return (Self { status: AppStatus::Notice(error), ..Self::empty(path) }, false);
-        }
+            Err(error) => return (Self { status: AppStatus::Notice(error), ..Self::empty(path) }, false),
+        };
         if let Some(store) = &app.store {
             if let Err(error) = store.check_source(&held, path) {
                 return (Self { status: AppStatus::Notice(error), ..Self::empty(path) }, false);
             }
             app.source_file = Some(held);
         }
-        let same_source = app.store.is_some() && previous.is_some();
         (app, same_source)
     }
 
     /// Stage the folder list, feed and source admission on one read snapshot.
     fn read_mailbox(&mut self, store: store::Store, previous: Option<&Self>,
-        held: &std::fs::File, local_only: bool) -> Result<(), String> {
+        held: &std::fs::File, local_only: bool) -> Result<bool, String> {
         if !local_only { store.begin_feed_snapshot()?; }
         let origin = if local_only { store.foreground_source(true)? } else { store.foreground_source(false).ok().flatten() };
         if local_only && origin != Some(sync::RefreshSource::LocalAccount) {
             return Err(if previous.is_some() { store::SOURCE_CHANGED } else { store::NOT_LOCAL_ACCOUNT }.into());
         }
+        // A registered mirror can change its mailbox in place, retaining identical folder IDs.
+        let previous = previous.filter(|old| old.refresh_source == origin);
         let version = store.data_version()?;
         let (folders, limited) = store.folder_list()?;
         self.folder_limit = limited;
@@ -236,7 +241,7 @@ impl App {
             store.check_foreground_file(held, &self.profile)?;
         }
         self.refresh_source = origin;
-        Ok(())
+        Ok(previous.is_some())
     }
 
     fn read_selected_page(&mut self, previous: Option<&Self>) -> Result<(), String> {

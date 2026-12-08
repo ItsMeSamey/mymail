@@ -521,6 +521,53 @@ fn foreground_refresh_rereads_the_presented_offline_account_without_a_source_job
         assert_eq!(w.text(SUBJECT), "Fixture subject");
         assert_eq!(GetFocus(), feed);
 
+        // Browse Archive without committing it. An independent feed update
+        // must not reset the popup to Inbox, dismiss it, or consume its focus.
+        let chooser = w.item(FOLDERS);
+        let rail = w.item(RAIL);
+        let generation = || GetWindowLongPtrW(rail, GWLP_USERDATA);
+        let dropped = || SendMessageW(chooser, 0x157, 0, 0) != 0;
+        let browsed = || SendMessageW(chooser, 0x147, 0, 0);
+        let start = generation();
+        assert_ne!(start, 0);
+        SetFocus(chooser);
+        SendMessageW(chooser, WM_KEYDOWN, 0x73, 1); // F4, then End
+        SendMessageW(chooser, WM_KEYDOWN, 0x23, 1);
+        assert!(dropped());
+        assert_eq!(browsed(), 1);
+        let dropdown_focus = GetFocus();
+        assert_ne!(dropdown_focus, 0);
+        f.exec(c"UPDATE messages SET subject='Revised arrival' WHERE id=5000");
+        SendMessageW(w.hwnd, WM_COMMAND, REFRESH, 0);
+        assert!(dropped());
+        assert_eq!(GetFocus(), dropdown_focus);
+        assert_eq!((generation(), browsed()), (start, 1));
+        assert_eq!(SendMessageW(rail, LB_GETCURSEL, 0, 0), 0);
+        assert_eq!(reader_key().folder, 1);
+        assert_eq!(String::from_utf16(w.slot.rows.borrow().paint_row(0).headline).unwrap(), "Revised arrival");
+
+        // Same folder IDs but a different displayed option: dismiss and rebind.
+        f.exec(c"UPDATE folders SET name='New archive name' WHERE id=2");
+        SendMessageW(w.hwnd, WM_COMMAND, REFRESH, 0);
+        assert!(!dropped());
+        assert_ne!(generation(), start);
+        assert_eq!((browsed(), SendMessageW(rail, LB_GETCURSEL, 0, 0)), (0, 0));
+        assert_eq!(reader_key().folder, 1);
+
+        // Do not retain half-mounted options, or accept a delayed notification
+        // after the original folder input binding was retired.
+        feed::unbind(rail);
+        SendMessageW(chooser, 0x14e, 1, 0); // CB_SETCURSEL
+        SendMessageW(w.hwnd, WM_COMMAND, FOLDERS as usize | 9 << 16, chooser);
+        assert_eq!(reader_key().folder, 1);
+        assert_eq!(browsed(), 0);
+        SendMessageW(chooser, 0x14b, 0, 0); // CB_RESETCONTENT
+        assert_eq!(SendMessageW(chooser, 0x146, 0, 0), 0);
+        SendMessageW(w.hwnd, WM_COMMAND, REFRESH, 0);
+        assert_eq!((SendMessageW(chooser, 0x146, 0, 0), browsed()), (2, 0));
+        assert_ne!(generation(), 0);
+        SetFocus(feed);
+
         // Withdraw the registration identity without renaming a SQLite file
         // that the Windows VFS may deny sharing for deletion. The same rows
         // now belong to a foreign application, not the presented account.
