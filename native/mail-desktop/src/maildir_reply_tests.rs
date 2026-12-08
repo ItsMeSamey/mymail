@@ -76,7 +76,17 @@ fn maildir_reply_uses_one_verified_recipient_and_only_the_published_text() {
         ),
         (
             "List",
-            format!("{FROM}List-Post: <mailto:list@example.invalid>\r\n"),
+            format!("{FROM}List-Post: <mailto:list%2Bteam%40example.invalid?subject=Unrelated&bcc=hidden%40example.invalid&body=Other&in-reply-to=%3Cspoof%40uri%3E>\r\nMessage-ID: <original@list>\r\n"),
+            Some("list+team@example.invalid"),
+        ),
+        (
+            "List with direct reply",
+            format!("{FROM}List-Post: <mailto:list@example.invalid>\r\nReply-To: direct@example.invalid\r\n"),
+            Some("direct@example.invalid"),
+        ),
+        (
+            "Ambiguous list",
+            format!("{FROM}List-Post: <mailto:a@example.invalid>\r\nList-Post: <mailto:b@example.invalid>\r\n"),
             None,
         ),
         (
@@ -117,6 +127,9 @@ fn maildir_reply_uses_one_verified_recipient_and_only_the_published_text() {
                 }
             );
             assert_eq!(draft.fields().body, "\n\n> Only visible text.");
+            if subject == "List" {
+                assert_eq!(draft.fields().in_reply_to.as_ref().unwrap().message_id(), "<original@list>");
+            }
         }
     }
     for (path, eml) in originals {

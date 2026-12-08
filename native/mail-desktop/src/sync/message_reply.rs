@@ -59,6 +59,21 @@ fn posting_disabled(value: &[u8]) -> bool {
     depth == 0
 }
 
+/// Extract a single posting mailbox, not a compose command. In particular the
+/// URI's subject, body, Cc/Bcc and thread fields never belong to the reply.
+fn list_recipient(field: &[u8]) -> Option<String> {
+    let field = field.trim_ascii();
+    if field.len() > MAX_FROM { return None; }
+    let uri = field.strip_prefix(b"<")?.strip_suffix(b">")?;
+    // Additional URL alternatives, malformed brackets and folded URI data
+    // must not be consumed as a single route.
+    if !uri.starts_with(b"mailto:") || uri.iter().any(|b| b.is_ascii_whitespace() || matches!(*b, b'<' | b'>')) {
+        return None;
+    }
+    let fields = mail_backend::draft::mailto::parse(std::str::from_utf8(uri).ok()?).ok()?;
+    cached_reply(fields.to.as_bytes())
+}
+
 pub(crate) fn direct_reply(header: &[u8], whole_message: bool) -> Option<String> {
     select_reply(header, whole_message, Purpose::Address).map(|(address, _)| address)
 }
@@ -131,11 +146,17 @@ fn select_reply(header: &[u8], whole_message: bool, purpose: Purpose) -> Option<
         let mut people = authors(raw)?;
         (people.len() == 1).then(|| people.pop().unwrap().address)?
     } else {
-        if (purpose == Purpose::Announcement && list_post.bytes.is_none()) || list_post.repeated
-            || list_post.bytes.is_some_and(|range| !posting_disabled(&header[range])) {
-            return None;
+        if list_post.repeated { return None; }
+        match list_post.bytes.map(|span| &header[span]) {
+            // The old address-only Maildir repair must not invent a new stored
+            // destination based on a later file. Fresh intake uses Draft.
+            Some(field) if !posting_disabled(field) => {
+                if purpose != Purpose::Draft { return None; }
+                list_recipient(field)?
+            }
+            None if purpose == Purpose::Announcement => return None,
+            _ => (from.len() == 1).then(|| from.pop().unwrap().address)?,
         }
-        (from.len() == 1).then(|| from.pop().unwrap().address)?
     };
     let target = message_id.message_id(header).map(|id| ReplyTarget::direct(id,
         std::str::from_utf8(&references).unwrap_or("")));
@@ -214,6 +235,33 @@ mod tests {
         for bad in [b"<valid@id> broken".as_slice(),b"<first@ok>\xff"] {
             let fields = [b"From: a@b.invalid\nMessage-ID: <p@id>\nReferences: ".as_slice(),bad,b"\n\n"].concat();
             assert_eq!(draft_reply(&fields,true).unwrap().1.unwrap().references().as_deref(),Some("<p@id>"));
+        }
+    }
+
+    #[test]
+    fn a_single_list_route_supplies_only_the_recipient_of_a_new_reply() {
+        for (field, want) in [
+            ("<mailto:group@example.invalid>", Some("group@example.invalid")),
+            ("\r\n\t<mailto:group%2Bdev%40example.invalid>", Some("group+dev@example.invalid")),
+            ("<mailto:group@example.invalid?subject=Other&bcc=secret%40example.invalid&body=New&in-reply-to=%3Cwrong%40id%3E>", Some("group@example.invalid")),
+            ("<mailto:?to=group%40example.invalid>", Some("group@example.invalid")),
+            ("NO", Some("writer@example.invalid")),
+            ("<https://example.invalid/>", None),
+            ("<mailto:a@example.invalid>, <mailto:b@example.invalid>", None),
+            ("<mailto:a@example.invalid?to=b%40example.invalid>", None),
+            ("<mailto:a%0Ab@example.invalid>", None),
+            ("<mailto:opaque%zz@example.invalid>", None),
+            ("NO\r\nList-Post: <mailto:b@example.invalid>", None),
+        ] {
+            let headers = format!("From: writer@example.invalid\r\nList-Post: {field}\r\nMessage-ID: <true@original>\r\n");
+            let wire = format!("{headers}\r\nList-Post: <mailto:fake@body.invalid>\r\n");
+            for (source, whole) in [(headers.as_bytes(), false), (wire.as_bytes(), true)] {
+                let draft = draft_reply(source, whole);
+                assert_eq!(draft.as_ref().map(|(to, _)| to.as_str()), want, "{field}");
+                if let Some((_, target)) = draft {
+                    assert_eq!(target.unwrap().message_id(), "<true@original>");
+                }
+            }
         }
     }
 
