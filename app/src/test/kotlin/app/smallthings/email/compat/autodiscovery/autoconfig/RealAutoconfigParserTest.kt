@@ -503,15 +503,19 @@ class RealAutoconfigParserTest {
     }
 
     @Test
-    fun `incomingServer with out of range port number should throw`() {
-        val inputStream = minimalConfig.withModifications {
-            element("incomingServer > port").text("100000")
+    fun `out of range server ports return a parser error`() {
+        for (server in listOf("incomingServer", "outgoingServer")) {
+            for (port in listOf("-1", "0", "65536", "100000")) {
+                val inputStream = minimalConfig.withModifications {
+                    element("$server > port").text(port)
+                }
+
+                val result = parser.parseSettings(inputStream, irrelevantEmailAddress)
+
+                assertThat(result).isInstanceOf<ParserError>()
+                    .prop(ParserError::error).hasMessage("Invalid 'port' value: '$port'")
+            }
         }
-
-        val result = parser.parseSettings(inputStream, irrelevantEmailAddress)
-
-        assertThat(result).isInstanceOf<ParserError>()
-            .prop(ParserError::error).hasMessage("Invalid 'port' value: '100000'")
     }
 
     @Test

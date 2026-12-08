@@ -172,7 +172,7 @@ private class ClientConfigParser(
         }
 
         var hostname: Hostname? = null
-        var port: Int? = null
+        var port: Port? = null
         var userName: String? = null
         val authenticationTypes = mutableListOf<AuthenticationType>()
         var connectionSecurity: ConnectionSecurity? = null
@@ -201,7 +201,7 @@ private class ClientConfigParser(
 
         return createServerSettings(
             finalHostname,
-            finalPort.toPort(),
+            finalPort,
             finalConnectionSecurity,
             finalAuthenticationTypes,
             finalUserName,
@@ -218,10 +218,13 @@ private class ClientConfigParser(
         }
     }
 
-    private fun readPort(): Int {
+    private fun readPort(): Port {
         val portText = readText()
-        return portText.toIntOrNull()?.takeIf { it.isValidPort() }
-            ?: parserError("Invalid 'port' value: '$portText'")
+        return try {
+            portText.toInt().toPort()
+        } catch (_: IllegalArgumentException) {
+            parserError("Invalid 'port' value: '$portText'")
+        }
     }
 
     private fun readUsername(): String = readText().replaceVariables()
@@ -308,9 +311,6 @@ private class ClientConfigParser(
         val cleanUpHostName = HostNameUtils.cleanUpHostName(this)
         return HostNameUtils.isValidHostNameOrIP(cleanUpHostName)
     }
-
-    @Suppress("MagicNumber")
-    private fun Int.isValidPort() = this in 0..65535
 
     private fun String.replaceVariables(): String {
         return replace("%EMAILDOMAIN%", domain)
