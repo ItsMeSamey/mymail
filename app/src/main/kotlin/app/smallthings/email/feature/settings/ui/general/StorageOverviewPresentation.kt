@@ -78,24 +78,11 @@ internal class StorageOverviewPresentation : AutoCloseable {
             lastGrain == grainAlpha && density == scale) return true
         val count = scene.bind(1, amounts, flags, limits, knownLimits, left, top, width, height, scale,
             ColorUtils.calculateLuminance(palette.background) > 0.5, palette.outline, grainAlpha, 16f, 8f)
-        if (count < 0) {
+        if (count !in 0..scene.words.size / StorageChartView.Frame.WORDS_PER_COMMAND) {
             close()
             return false
         }
-        val strokes = ArrayList<StorageChartView.Stroke>(count)
-        var grain = 0
-        for (index in 0 until count) {
-            val offset = 5 * index
-            val ink = scene.words[offset + 2]
-            when (scene.words[offset]) {
-                NativeStorageOverview.OVAL -> strokes += StorageChartView.Stroke(ink, null, null)
-                NativeStorageOverview.ARC -> strokes += StorageChartView.Stroke(ink,
-                    Float.fromBits(scene.words[offset + 3]), Float.fromBits(scene.words[offset + 4]))
-                NativeStorageOverview.GRAIN -> grain = ink
-            }
-        }
-        val ring = scene.annulus
-        frame = StorageChartView.Frame(ring[0], ring[1], ring[2], ring[3], strokes, grain)
+        frame = StorageChartView.Frame(scene, count)
         dirty = false
         density = scale
         lastBackground = palette.background

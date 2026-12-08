@@ -7,21 +7,31 @@ import android.graphics.RectF
 import android.view.View
 import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import org.smallthingz.ui.NativeSemanticPalette
+import org.smallthingz.ui.NativeStorageOverview
 import org.smallthingz.ui.NativeSurfaceMaterial
 import kotlin.math.roundToInt
 
 /** Paints the commands and hit geometry projected by the storage overview. */
 internal class StorageChartView(context: Context) : View(context) {
-    data class Stroke(val color: Int, val start: Float?, val sweep: Float?)
-    data class Frame(val cx: Float, val cy: Float, val outer: Float, val inner: Float,
-        val strokes: List<Stroke>, val grainAlpha: Int)
+    /** The scene reuses its output arrays while this view may still be displaying a previous bind. */
+    class Frame(scene: NativeStorageOverview, count: Int) {
+        val cx = scene.annulus[0]
+        val cy = scene.annulus[1]
+        val outer = scene.annulus[2]
+        val inner = scene.annulus[3]
+        val commands = scene.words.copyOf(count * WORDS_PER_COMMAND)
+
+        companion object {
+            const val WORDS_PER_COMMAND = 5
+        }
+    }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val grain = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val bounds = RectF()
     private val preferredDiameter get() = (128 * resources.displayMetrics.density).roundToInt()
     private var frame: Frame? = null
-    private var fallback: List<Stroke> = emptyList()
+    private var fallback = IntArray(0)
 
     fun bindFrame(value: Frame) {
         frame = value
@@ -34,13 +44,24 @@ internal class StorageChartView(context: Context) : View(context) {
         val total = bytes.sumOf { it.toDouble() }
         var cumulative = 0.0
         var start = 0f
-        fallback = if (total <= 0.0) listOf(Stroke(palette.outline, null, null)) else
-            bytes.mapIndexedNotNull { i, amount ->
-                if (amount <= 0) return@mapIndexedNotNull null
+        fallback = if (total <= 0.0) {
+            intArrayOf(NativeStorageOverview.OVAL, 0, palette.outline, 0, 0)
+        } else {
+            val words = IntArray(bytes.count { it > 0 } * Frame.WORDS_PER_COMMAND)
+            var offset = 0
+            bytes.forEachIndexed { i, amount ->
+                if (amount <= 0) return@forEachIndexed
                 cumulative += amount
                 val end = (360.0 * cumulative / total).toFloat()
-                Stroke(inks[i], start - 90f, end - start).also { start = end }
+                words[offset] = NativeStorageOverview.ARC
+                words[offset + 2] = inks[i]
+                words[offset + 3] = (start - 90f).toBits()
+                words[offset + 4] = (end - start).toBits()
+                offset += Frame.WORDS_PER_COMMAND
+                start = end
             }
+            words
+        }
         invalidate()
     }
 
@@ -61,17 +82,32 @@ internal class StorageChartView(context: Context) : View(context) {
         val radius = (outer + inner) / 2f
         bounds.set(x - radius, y - radius, x + radius, y + radius)
         paint.strokeWidth = outer - inner
-        for (stroke in current?.strokes ?: fallback) {
-            paint.color = stroke.color
-            if (stroke.start == null || stroke.sweep == null) canvas.drawOval(bounds, paint)
-            else canvas.drawArc(bounds, stroke.start, stroke.sweep, false, paint)
-        }
-        val alpha = current?.grainAlpha ?: NativeSurfaceMaterial.foregroundGrainAlpha(context.nativeThemeIsDark())
+        val frameGrain = drawCommands(canvas, current?.commands ?: fallback)
+        val alpha = if (current == null) NativeSurfaceMaterial.foregroundGrainAlpha(context.nativeThemeIsDark()) else frameGrain
         if (alpha > 0) {
             grain.shader = NativeSurfaceMaterial.grainShader()
             grain.strokeWidth = paint.strokeWidth
             grain.alpha = alpha
             canvas.drawOval(bounds, grain)
         }
+    }
+
+    private fun drawCommands(canvas: Canvas, words: IntArray): Int {
+        var grainAlpha = 0
+        for (offset in words.indices step Frame.WORDS_PER_COMMAND) {
+            val ink = words[offset + 2]
+            when (words[offset]) {
+                NativeStorageOverview.OVAL -> {
+                    paint.color = ink
+                    canvas.drawOval(bounds, paint)
+                }
+                NativeStorageOverview.ARC -> {
+                    paint.color = ink
+                    canvas.drawArc(bounds, Float.fromBits(words[offset + 3]), Float.fromBits(words[offset + 4]), false, paint)
+                }
+                NativeStorageOverview.GRAIN -> grainAlpha = ink
+            }
+        }
+        return grainAlpha
     }
 }
