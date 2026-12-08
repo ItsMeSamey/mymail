@@ -42,21 +42,28 @@ fn invalid_display_char(c: char) -> bool {
     (c.is_control() && c != '\t') || matches!(c, '\u{2028}' | '\u{2029}')
 }
 
-// Ambiguous or unrepresentable sender metadata must not discard the body.
+// RFC unfolding removes the newline, not the whitespace following it. Interior
+// spaces can belong to a quoted local-part and affect mailbox identity.
+fn address_chunk(line: &[u8], previous_len: usize) -> Option<&str> {
+    let text = std::str::from_utf8(line).ok()?;
+    let text = if previous_len == 0 { text.trim_start_matches([' ', '\t']) } else { text };
+    (previous_len + text.len() <= MAX_FROM && !text.chars().any(invalid_display_char)).then_some(text)
+}
+
 fn append_from(field: &mut Option<String>, line: &[u8]) {
-    let Some(value) = field else { return };
-    let Ok(part) = std::str::from_utf8(line) else {
-        *field = None;
-        return;
-    };
-    // RFC unfolding removes the newline, not the whitespace following it.
-    // Interior spaces can belong to a quoted local-part and affect identity.
-    let part = if value.is_empty() { part.trim_start_matches([' ', '\t']) } else { part };
-    if value.len() + part.len() > MAX_FROM || part.chars().any(invalid_display_char) {
-        *field = None;
-        return;
+    if let Some(value) = field {
+        if let Some(part) = address_chunk(line, value.len()) { value.push_str(part); }
+        else { *field = None; }
     }
-    value.push_str(part);
+}
+
+fn header_line<'a>(rest: &mut &'a [u8], budget: &mut usize) -> Option<&'a [u8]> {
+    let end = rest.iter().take(*budget).position(|&b| b == b'\n')?;
+    let (physical, tail) = rest.split_at(end + 1);
+    *rest = tail;
+    *budget -= physical.len();
+    let line = &physical[..end];
+    Some(line.strip_suffix(b"\r").unwrap_or(line))
 }
 
 fn headers(raw: &[u8]) -> Option<(Fields, &[u8])> {
@@ -74,11 +81,9 @@ fn read_headers(raw: &[u8], envelope: bool, need_id: bool) -> Option<(Fields, &[
     let mut value: Option<&mut String> = None;
     let (mut seen_from, mut continuing_from) = (false, false);
     let mut rest = raw;
+    let mut budget = MAX_HEADERS;
     loop {
-        let budget = MAX_HEADERS.checked_sub(raw.len() - rest.len())?;
-        let end = rest.iter().take(budget).position(|&b| b == b'\n')?;
-        let line = rest[..end].strip_suffix(b"\r").unwrap_or(&rest[..end]);
-        rest = &rest[end + 1..];
+        let line = header_line(&mut rest, &mut budget)?;
         if line.is_empty() {
             return Some((f, rest));
         }
@@ -142,7 +147,7 @@ fn charset(data: &[u8], label: &str, field: CharsetField) -> Option<String> {
         "windows-1252" | "cp1252" => encoding_rs::WINDOWS_1252
             .decode_without_bom_handling_and_without_replacement(data)?
             .into_owned(),
-        label if matches!(field, CharsetField::Body | CharsetField::Word(WordField::Subject)) => {
+        label if matches!(field, CharsetField::Body | CharsetField::Word(WordField::Display)) => {
             let (enc, bytes) = match label {
                 "utf-16" | "utf-16le" | "utf-16be" => {
                     let default = if label == "utf-16le" { encoding_rs::UTF_16LE } else { encoding_rs::UTF_16BE };
@@ -175,14 +180,14 @@ fn charset(data: &[u8], label: &str, field: CharsetField) -> Option<String> {
 }
 
 #[derive(Clone, Copy)]
-enum WordField { Subject, Author }
+enum WordField { Display, Author }
 
 fn encoded_word(token: &str, field: WordField) -> Option<String> {
     let mut fields = token.strip_prefix("=?")?.strip_suffix("?=")?.splitn(3, '?');
     let (label, encoding, raw) = (fields.next()?, fields.next()?, fields.next()?.as_bytes());
-    // In a subject these are malformed literals. Author decoding also governs
+    // Display-only fields retain malformed words literally. Author decoding also governs
     // reply eligibility; retain its existing charset and empty-word handling.
-    if matches!(field, WordField::Subject) && (label.is_empty() || raw.is_empty()) {
+    if matches!(field, WordField::Display) && (label.is_empty() || raw.is_empty()) {
         return None;
     }
     let bytes = if encoding.eq_ignore_ascii_case("b") {
@@ -225,12 +230,15 @@ fn subject(raw: String) -> String {
     if raw.len() <= MAX_CHARS && !raw.contains("=?") && !raw.chars().any(char::is_control) {
         return raw;
     }
-    decode_words(&raw, WordField::Subject).chars().filter(|c| !c.is_control()).take(MAX_CHARS).collect()
+    decode_words(&raw, WordField::Display).chars().filter(|c| !c.is_control()).take(MAX_CHARS).collect()
 }
 
 #[path = "message_sender.rs"]
 mod message_sender;
 pub(super) use message_sender::Author;
+#[path = "message_envelope.rs"]
+mod message_envelope;
+pub(crate) use message_envelope::disclose_recipients;
 #[path = "message_reply.rs"]
 mod message_reply;
 pub(crate) use message_reply::{cached_reply, direct_reply};

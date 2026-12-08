@@ -112,7 +112,7 @@ fn valid_mailbox(email: &[u8]) -> bool {
     parse(units, Config::RELAXED, |_, _, _| ()).is_ok()
 }
 
-fn show_name(name: &str, address: &str) -> bool {
+pub(crate) fn show_name(name: &str, address: &str) -> bool {
     !name.eq_ignore_ascii_case(address) && !name.as_bytes().windows(2).any(|w| w[1] == b'@' && w[0] != b'(')
 }
 

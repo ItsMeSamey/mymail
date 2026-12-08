@@ -344,3 +344,116 @@ fn invalid_declared_text_keeps_the_other_mime_alternative_available() {
     large.resize(large.len() + super::MAX_TEXT / 2 + 1, 0xcf);
     assert!(parse(&large).text.is_none());
 }
+
+#[test]
+fn disclosure_reads_only_the_ordered_root_roles_before_decoding_their_names() {
+    use crate::reader_envelope::Envelope;
+    let raw = b"From: ignored@example.invalid\r\nSender: =?Shift_JIS?Q?=95=F1=8D=90?= <sender@example.invalid>\r\n\
+        Reply-To: =?UTF-8?Q?R=C3=A9ponse=2C_fake=40elsewhere?= <reply@example.invalid>\r\n\
+        tO: \"Last, First\" <one@example.invalid>,\r\n\t\"a\r\n  b\"@example.invalid\r\n\
+        Cc: =?UTF-8?Q?Ops=2C_EU?= <cc@example.invalid>\r\nBcc: \"HIDDEN@example.invalid\" <hidden@example.invalid>\r\n\r\nBcc: body@example.invalid\r\n";
+    let mut out = Envelope::default();
+    super::disclose_recipients(raw, 0xff, 6, &mut out);
+    assert!(!out.incomplete);
+    assert!(out.groups[0].is_empty());
+    let people: Vec<_> = out.groups.iter().flatten().map(|p| (p.name.as_str(), p.address.as_str())).collect();
+    assert_eq!(people, [
+        ("報告", "sender@example.invalid"), ("", "reply@example.invalid"),
+        ("Last, First", "one@example.invalid"), ("", "\"a  b\"@example.invalid"),
+        ("Ops, EU", "cc@example.invalid"), ("", "hidden@example.invalid"),
+    ]);
+}
+
+#[test]
+fn disclosure_omits_a_whole_invalid_or_duplicate_role_and_respects_remaining_budget() {
+    use crate::reader_envelope::Envelope;
+    for invalid in [
+        "To: one@example.invalid,\r\n",
+        "To: one@example.invalid\r\ntO: two@example.invalid\r\n",
+        "To: =?utf-8?Q?fake=40example.invalid?=\r\n",
+        "To: Friends: one@example.invalid\r\n",
+        "To: \"unfinished\r\n",
+        "To: one@example.invalid, two@example.invalid\r\n",
+    ] {
+        let raw = format!("Sender: a@example.invalid, b@example.invalid\r\n{invalid}Cc: cc@example.invalid\r\nBcc: \t\r\n\r\n");
+        let mut out = Envelope::default();
+        super::disclose_recipients(raw.as_bytes(), 0x3e, 1, &mut out);
+        assert!(out.incomplete);
+        assert!(out.groups[1].is_empty() && out.groups[3].is_empty() && out.groups[5].is_empty());
+        assert_eq!(out.groups[4][0].address, "cc@example.invalid");
+    }
+}
+
+#[test]
+fn disclosure_needs_a_complete_bounded_header_even_when_to_was_already_seen() {
+    use crate::reader_envelope::{Envelope, Participant};
+    let start = "To: one@example.invalid\r\nX-Pad: ";
+    let complete = format!("{start}{}\r\n\r\n", "x".repeat(super::MAX_HEADERS - start.len() - 4));
+    let mut out = Envelope::default();
+    super::disclose_recipients(complete.as_bytes(), 1 << 3, 1, &mut out);
+    assert_eq!(out.groups[3][0].address, "one@example.invalid");
+    assert!(!out.incomplete);
+    for wire in [complete.replace("X-Pad: ", "X-Pad: x"), start.to_owned(),
+        "To: one@example.invalid\r\ninvalid header\r\n\r\n".to_owned()] {
+        let mut out = Envelope::default();
+        out.groups[0].push(Participant { name: "Original".into(), address: "from@example.invalid".into() });
+        super::disclose_recipients(wire.as_bytes(), 1 << 3, 1, &mut out);
+        assert!(out.incomplete && out.groups[3].is_empty());
+        assert_eq!(out.groups[0][0].name, "Original");
+    }
+}
+
+#[test]
+fn disclosure_preserves_authoritative_fields_and_bounds_each_missing_group() {
+    use crate::reader_envelope::{Envelope, Participant};
+    let mut out = Envelope::default();
+    out.groups[3].push(Participant { name: "Saved".into(), address: "saved@example.invalid".into() });
+    let raw = b"To: broken extra data\r\nReply-To: ignored@example.invalid\r\nBcc: \t\r\n\r\n";
+    super::disclose_recipients(raw, (1 << 3) | (1 << 5), 0, &mut out);
+    assert!(!out.incomplete && out.groups[2].is_empty() && out.groups[5].is_empty());
+    assert_eq!(out.groups[3][0].address, "saved@example.invalid");
+
+    let addresses = (0..33).map(|n| format!("p{n}@example.invalid")).collect::<Vec<_>>().join(",");
+    let oversize = format!("{} <x@example.invalid>", "a".repeat(super::MAX_FROM));
+    for unpublishable in [addresses, oversize] {
+        let raw = format!("Cc: {unpublishable}\r\nBcc: next@example.invalid\r\n\r\n");
+        let mut out = Envelope::default();
+        super::disclose_recipients(raw.as_bytes(), (1 << 4) | (1 << 5), 128, &mut out);
+        assert!(out.incomplete && out.groups[4].is_empty());
+        assert_eq!(out.groups[5][0].address, "next@example.invalid");
+    }
+}
+
+#[test]
+fn disclosure_flattens_named_groups_in_wire_order_without_inventing_a_mailbox_for_the_group() {
+    use crate::reader_envelope::Envelope;
+    let wire = b"From: Group: author@fixture.invalid;\r\nSender: sender@fixture.invalid\r\n\
+        Reply-To: Replies: reply@fixture.invalid;\r\nTo: first@fixture.invalid, \"Team: A,B\":\r\n\
+        \t\"Name; One\" <one@fixture.invalid>, one@fixture.invalid;, empty:;, last@fixture.invalid\r\n\
+        Cc: Group: c1@fixture.invalid, c2@fixture.invalid;\r\nBcc: undisclosed-recipients:;\r\n\r\nBody";
+    let mut out = Envelope::default();
+    super::disclose_recipients(wire, 0x3e, 8, &mut out);
+    assert!(!out.incomplete);
+    assert_eq!(out.groups[1][0].address, "sender@fixture.invalid");
+    assert_eq!(out.groups[2][0].address, "reply@fixture.invalid");
+    let to: Vec<_> = out.groups[3].iter().map(|p| (p.name.as_str(), p.address.as_str())).collect();
+    assert_eq!(to, [("", "first@fixture.invalid"), ("Name; One", "one@fixture.invalid"),
+                    ("", "one@fixture.invalid"), ("", "last@fixture.invalid")]);
+    let cc: Vec<_> = out.groups[4].iter().map(|p| p.address.as_str()).collect();
+    assert_eq!(cc, ["c1@fixture.invalid", "c2@fixture.invalid"]);
+    assert!(out.groups[5].is_empty());
+    assert!(parse(wire).authors.is_empty());
+    assert!(super::direct_reply(wire, true).is_none());
+}
+
+#[test]
+fn malformed_or_nested_groups_do_not_publish_earlier_members_or_widen_sender_syntax() {
+    use crate::reader_envelope::Envelope;
+    for malformed in ["Group: sub: a@b;;", "Group: a@b,;", "Group: a@b", "Group:;,",
+                      "Group:; a@b", ": a@b;", "Group: ,a@b;", "Group: a@b;;"] {
+        let wire = format!("Cc: before@fixture.invalid, {malformed}\r\nSender: Group: single@fixture.invalid;\r\n\r\n");
+        let mut out = Envelope::default();
+        super::disclose_recipients(wire.as_bytes(), 0x3e, 128, &mut out);
+        assert!(out.incomplete && out.groups[1].is_empty() && out.groups[4].is_empty(), "{malformed}");
+    }
+}

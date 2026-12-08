@@ -1,11 +1,11 @@
 //! Decode stored envelope fields for reader details and outgoing-list correspondents.
-use super::{list_title, row_meta::{inbox_name, packed_participant}, Result, Store};
+use super::{list_title, row_meta::{inbox_name, packed_participant}, Result, Statement, Store};
 use crate::reader_envelope::{Envelope, Participant};
 use std::ffi::CString;
 
 pub(super) const MAX_FIELD: usize = 16 * 1024;
 const MAX_PEOPLE: usize = 128;
-// Android and both mirrors call the From list "sender_list". None stores a separate RFC Sender.
+// The projected list columns call From "sender_list" and have no separate RFC Sender.
 const COLUMNS: [&str; 6] = ["sender_list", "", "reply_to_list", "to_list", "cc_list", "bcc_list"];
 
 impl Store {
@@ -48,7 +48,27 @@ impl Store {
             let data = q.bytes(i as i32)?;
             if !data.is_empty() { out.incomplete |= !read_group(data, self.is_mirror(), group, &mut remaining); }
         }
+        if self.is_mirror() {
+            q.disclose_imap_recipients(folder, id, !available & 0b11_1110, remaining, &mut out)?;
+        }
         Ok(out)
+    }
+}
+
+impl Statement<'_> {
+    fn disclose_imap_recipients(&self, folder: i64, id: i64, missing: u8, remaining: usize,
+        out: &mut Envelope) -> Result<()> {
+        // The selected visible row remains at SQLITE_ROW, pinning its revision, active epoch,
+        // registration and physical payload table during this read-only disclosure.
+        if missing == 0 || !unsafe { crate::sync::owns_imap_header_source(self._store.0)? } { return Ok(()); }
+        let mut wire = self._store.prepare(c"SELECT substr(i.raw,1,65536) FROM main.imap_messages i
+            JOIN main.remote r ON r.active=i.epoch
+            WHERE r.id=?1 AND r.active>0 AND i.id=?2 AND i.complete=1
+                AND typeof(i.raw)='blob' AND length(i.raw)<=1048576", &[folder,id])?;
+        if wire.next()? {
+            crate::sync::disclose_recipients(wire.bytes(0)?, missing, remaining, out);
+        }
+        Ok(())
     }
 }
 
@@ -179,6 +199,83 @@ mod tests {
         let envelope = store.reader_envelope(1, 10).unwrap();
         assert!(envelope.incomplete);
         assert!(envelope.groups.iter().all(Vec::is_empty));
+    }
+
+    #[test]
+    fn discloses_only_the_published_complete_imap_rows_original_recipients() {
+        let f = Fixture::new();
+        crate::sync::configure_imap(&f.path(), "fixture.invalid", 993, "reader", "INBOX").unwrap();
+        f.exec(c"UPDATE remote SET active=7,epoch=7,through_uid=8;
+            INSERT INTO imap_messages(id,epoch,uid,flags,subject,sender,raw,complete,html)
+            VALUES(10,7,1,0,'Selected','Source authors:;',CAST('From: Source authors:;
+Sender: Agent <agent@example.invalid>
+Reply-To: Replies <reply@example.invalid>
+To: One <one@example.invalid>, Two <two@example.invalid>
+Cc: copy@example.invalid
+Bcc: blind@example.invalid
+
+To: body-only@example.invalid' AS BLOB),1,0);
+            INSERT INTO imap_messages(id,epoch,uid,flags,subject,sender,raw,complete,html)
+            SELECT 11,7,2,0,'Typed','Typed From <from@example.invalid>',
+                CAST(replace(CAST(raw AS TEXT),'Source authors:;','Typed From <from@example.invalid>') AS BLOB),1,0
+                FROM imap_messages WHERE id=10;
+            INSERT INTO mail_authors VALUES(11,0,'from@example.invalid','Typed From');
+            INSERT INTO imap_messages(id,epoch,uid,flags,subject,raw,complete,html)
+            SELECT 12,7,3,0,'Header only',raw,0,0 FROM imap_messages WHERE id=10 UNION ALL
+            SELECT 13,7,4,0,'Wrong storage type',CAST(raw AS TEXT),1,0 FROM imap_messages WHERE id=10 UNION ALL
+            SELECT 14,6,1,0,'Retired epoch',raw,1,0 FROM imap_messages WHERE id=10 UNION ALL
+            SELECT 15,7,5,8,'Deleted',raw,1,0 FROM imap_messages WHERE id=10 UNION ALL
+            SELECT 16,7,6,0,'Oversized header',CAST('To: forged@example.invalid'||char(10)||
+                'X-Pad: '||printf('%065536d',0)||char(10,10) AS BLOB),1,0 UNION ALL
+            SELECT 17,7,7,0,'Beyond complete-message limit',CAST('To: forged@example.invalid'||char(10,10)||
+                zeroblob(1048576) AS BLOB),1,0;
+            WITH RECURSIVE n(x) AS (VALUES(0) UNION ALL SELECT x+1 FROM n WHERE x<31),
+                lists(authors,full_group,last_group) AS (SELECT group_concat('author'||x||'@example.invalid'),
+                    group_concat(x||'@example.invalid'),group_concat(CASE WHEN x<31 THEN x||'@example.invalid' END) FROM n)
+            INSERT INTO imap_messages(id,epoch,uid,flags,subject,raw,complete,html)
+                SELECT 18,7,8,0,'Large envelope',CAST('From: '||authors||char(10)||'Sender: agent@example.invalid'||char(10)||
+                    'Reply-To: '||full_group||char(10)||'To: '||full_group||char(10)||
+                    'Cc: '||full_group||char(10)||'Bcc: '||last_group||char(10,10) AS BLOB),1,0 FROM lists;
+            WITH RECURSIVE n(x) AS (VALUES(0) UNION ALL SELECT x+1 FROM n WHERE x<31)
+                INSERT INTO mail_authors SELECT 18,x,'author'||x||'@example.invalid',NULL FROM n;
+            INSERT INTO imap_dates SELECT id,NULL FROM imap_messages;");
+        let store = Store::open(&f.path()).unwrap();
+        store.message_page(1, crate::store::PageRequest::Newest).unwrap();
+        let envelope = store.reader_envelope(1, 10).unwrap();
+        assert!(envelope.incomplete);
+        assert_eq!(envelope.groups[0][0].name, "Source authors:;");
+        assert!(envelope.groups[0][0].address.is_empty());
+        let typed = store.reader_envelope(1, 11).unwrap();
+        assert!(!typed.incomplete);
+        assert_eq!(typed.groups[0][0].address, "from@example.invalid");
+        assert_eq!(typed.groups[1..], envelope.groups[1..]);
+        let addresses = |i: usize| typed.groups[i].iter().map(|p| p.address.as_str()).collect::<Vec<_>>();
+        assert_eq!(addresses(1), ["agent@example.invalid"]);
+        assert_eq!(addresses(2), ["reply@example.invalid"]);
+        assert_eq!(addresses(3), ["one@example.invalid","two@example.invalid"]);
+        assert_eq!(addresses(4), ["copy@example.invalid"]);
+        assert_eq!(addresses(5), ["blind@example.invalid"]);
+        for id in [12,13,16,17] {
+            let e = store.reader_envelope(1, id).unwrap();
+            assert!(e.groups.iter().all(Vec::is_empty));
+            assert_eq!(e.incomplete, id == 16);
+        }
+        let limited = store.reader_envelope(1, 18).unwrap();
+        assert!(limited.incomplete);
+        assert_eq!(limited.groups.each_ref().map(Vec::len), [32,1,32,32,0,31]);
+        assert!(store.reader_envelope(1, 14).is_err());
+        assert!(store.reader_envelope(1, 15).is_err());
+        assert!(store.reader_envelope(2, 10).is_err());
+        f.exec(c"UPDATE imap_messages SET raw=CAST('To: changed@example.invalid'||char(10,10) AS BLOB) WHERE id=11");
+        assert!(store.reader_envelope(1, 11).is_err());
+        // Keep the same active folder, IDs, projected views and payload, but replace the registration.
+        f.exec(c"PRAGMA legacy_alter_table=ON; ALTER TABLE remote RENAME TO saved_registration;
+            CREATE VIEW remote AS SELECT * FROM saved_registration");
+        let next = Store::open(&f.path()).unwrap();
+        next.message_page(1, crate::store::PageRequest::Newest).unwrap();
+        let unverified = next.reader_envelope(1, 11).unwrap();
+        assert_eq!(unverified.groups[0][0].address, "from@example.invalid");
+        assert!(unverified.groups[1..].iter().all(Vec::is_empty));
     }
 
     #[test]

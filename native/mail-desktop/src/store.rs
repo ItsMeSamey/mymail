@@ -30,7 +30,7 @@ mod page_tests;
 mod store_reply;
 #[path = "row_meta.rs"]
 mod row_meta;
-pub(crate) use row_meta::InboxPresentation;
+pub(crate) use row_meta::{show_name, InboxPresentation};
 pub use row_meta::RowMeta;
 
 type Handle = *mut c_void;

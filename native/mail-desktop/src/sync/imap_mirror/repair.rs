@@ -35,7 +35,7 @@ fn matches(db:&Db,name:&str,sql:&[u8])->Result<bool,String>{
 
 // Extract a canonical statement from the static SQL already used to create
 // that store. The only multi-statement trigger in these inputs ends at END;.
-fn canonical(db:&Db,batch:&CStr,name:&str,prefix:&[u8])->Result<bool,String>{
+pub(super) fn canonical(db:&Db,batch:&CStr,name:&str,prefix:&[u8])->Result<bool,String>{
     let source=batch.to_bytes();
     let start=source.windows(prefix.len()).position(|p| p==prefix).ok_or(UNOWNED)?;
     let sql=&source[start..];

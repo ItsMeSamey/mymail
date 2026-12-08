@@ -179,6 +179,15 @@ pub(super) fn owns_reply_schema(db: &Db) -> Result<bool, String> {
     Ok(q.row()? && q.key_order(0, expected)?.is_eq())
 }
 
+/// The reader holds the selected visible row at SQLITE_ROW throughout disclosure.
+/// Verify the physical mailbox registration before using its active epoch to read original headers.
+pub(crate) unsafe fn owns_imap_header_source(handle: *mut std::ffi::c_void) -> Result<bool, String> {
+    unsafe { Db::with_borrowed(handle, |db| {
+        if !repair::canonical(db, SCHEMA, "remote", b"CREATE TABLE remote(")? { return Ok(false); }
+        owns_reply_schema(db)
+    }) }
+}
+
 fn open_registered(profile: &Path) -> Result<Option<Db>, String> {
     match fs::symlink_metadata(profile) {
         Ok(info) if info.is_file() => (),
