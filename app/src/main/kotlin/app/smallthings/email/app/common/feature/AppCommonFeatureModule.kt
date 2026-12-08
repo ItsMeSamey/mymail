@@ -6,7 +6,6 @@ import app.smallthings.email.app.common.feature.account.appCommonFeatureAccountM
 import app.smallthings.email.app.common.feature.mail.appCommonFeatureMailModule
 import app.smallthings.email.feature.account.avatar.di.featureAccountAvatarModule
 import app.smallthings.email.feature.mail.message.composer.internal.featureMessageComposerModule
-import app.smallthings.email.feature.navigation.drawer.api.NavigationDrawerExternalContract
 import org.koin.android.ext.koin.androidContext
 import org.koin.dsl.module
 
@@ -21,13 +20,5 @@ internal val appCommonFeatureModule = module {
         MessageListLauncher(
             context = androidContext(),
         )
-    }
-
-    single<NavigationDrawerExternalContract.DrawerConfigLoader> {
-        NavigationDrawerConfigLoader(get())
-    }
-
-    single<NavigationDrawerExternalContract.DrawerConfigWriter> {
-        NavigationDrawerConfigWriter(get())
     }
 }

@@ -6,8 +6,6 @@ import app.smallthings.email.feature.navigation.drawer.dropdown.domain.DomainCon
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.usecase.GetDisplayAccounts
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.usecase.GetDisplayFoldersForAccount
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.usecase.GetDisplayTreeFolder
-import app.smallthings.email.feature.navigation.drawer.dropdown.domain.usecase.GetDrawerConfig
-import app.smallthings.email.feature.navigation.drawer.dropdown.domain.usecase.SaveDrawerConfig
 import app.smallthings.email.feature.navigation.drawer.dropdown.ui.DrawerViewModel
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.viewModel
@@ -18,17 +16,6 @@ val navigationDropDownDrawerModule: Module = module {
     single<DomainContract.UnifiedFolderRepository> {
         UnifiedFolderRepository(
             messageCountsProvider = get(),
-        )
-    }
-
-    single<UseCase.GetDrawerConfig> {
-        GetDrawerConfig(
-            configLoader = get(),
-        )
-    }
-    single<UseCase.SaveDrawerConfig> {
-        SaveDrawerConfig(
-            drawerConfigWriter = get(),
         )
     }
 
@@ -58,7 +45,6 @@ val navigationDropDownDrawerModule: Module = module {
 
     viewModel {
         DrawerViewModel(
-            getDrawerConfig = get(),
             getDisplayAccounts = get(),
             getDisplayFoldersForAccount = get(),
             getDisplayTreeFolder = get(),

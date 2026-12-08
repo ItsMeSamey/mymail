@@ -29,7 +29,6 @@ import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.mail.folder.FolderRole
 import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.feature.mail.folder.api.Folder
-import app.smallthings.email.feature.navigation.drawer.api.NavigationDrawerExternalContract.DrawerConfig
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayAccount
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.UnifiedDisplayAccount
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayFolder
@@ -56,27 +55,6 @@ internal class DrawerViewModelTest {
     @AfterTest
     fun tearDown() {
         mainDispatcher.tearDown()
-    }
-
-    @Test
-    fun `should collect drawer config`() = runTest {
-        val drawerConfig = createDrawerConfig()
-        val getDrawerConfigFlow = MutableStateFlow(drawerConfig)
-        val testSubject = createTestSubject(
-            drawerConfigFlow = getDrawerConfigFlow,
-        )
-
-        advanceUntilIdle()
-
-        assertThat(testSubject.state.value.config).isEqualTo(drawerConfig)
-
-        val newDrawerConfig = createDrawerConfig(expandAllFolder = true)
-
-        getDrawerConfigFlow.emit(newDrawerConfig)
-
-        advanceUntilIdle()
-
-        assertThat(testSubject.state.value.config).isEqualTo(newDrawerConfig)
     }
 
     @Test
@@ -438,7 +416,6 @@ internal class DrawerViewModelTest {
     private fun createTestSubject(
         initialState: State = State(),
         folderTreeDispatcher: CoroutineDispatcher = mainDispatcher.testDispatcher,
-        drawerConfigFlow: Flow<DrawerConfig> = flowOf(initialState.config),
         displayAccountsFlow: Flow<List<DisplayAccount>> = flow { emit(emptyList()) },
         displayFoldersFlow: Flow<Map<AccountId, List<DisplayFolder>>> = flow { emit(emptyMap()) },
         displayTreeFolder: DisplayTreeFolder = DisplayTreeFolder(
@@ -452,7 +429,6 @@ internal class DrawerViewModelTest {
         return DrawerViewModel(
             initialState = initialState,
             folderTreeDispatcher = folderTreeDispatcher,
-            getDrawerConfig = { drawerConfigFlow },
             getDisplayAccounts = { displayAccountsFlow },
             getDisplayFoldersForAccount = { accountId ->
                 displayFoldersFlow.map { it[accountId] ?: emptyList() }
@@ -460,16 +436,6 @@ internal class DrawerViewModelTest {
             getDisplayTreeFolder = { folders, maxDepth ->
                 displayTreeFolder
             },
-        )
-    }
-
-    private fun createDrawerConfig(
-        showStarredCount: Boolean = false,
-        expandAllFolder: Boolean = false,
-    ): DrawerConfig {
-        return DrawerConfig(
-            showStarredCount = showStarredCount,
-            expandAllFolder = expandAllFolder,
         )
     }
 

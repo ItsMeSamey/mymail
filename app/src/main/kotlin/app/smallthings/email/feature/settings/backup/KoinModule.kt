@@ -168,12 +168,6 @@ val preferencesModule = module {
             pendingWrites = get(),
         )
     } bind GeneralSettingsManager::class
-    single {
-        DefaultDrawerConfigManager(
-            displayInboxSettingsPreferenceManager = get(),
-            displayVisualSettingsPreferenceManager = get(),
-        )
-    } bind DrawerConfigManager::class
 
     factory { SettingsFileParser() }
 

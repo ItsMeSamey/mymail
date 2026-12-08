@@ -5,7 +5,6 @@ import kotlinx.collections.immutable.persistentListOf
 import app.smallthings.email.core.ui.contract.mvi.UnidirectionalViewModel
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.mail.folder.FolderRole
-import app.smallthings.email.feature.navigation.drawer.api.NavigationDrawerExternalContract.DrawerConfig
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayAccount
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayFolder
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayTreeFolder
@@ -15,10 +14,6 @@ internal interface DrawerContract {
     interface ViewModel : UnidirectionalViewModel<State, Event, Effect>
 
     data class State(
-        val config: DrawerConfig = DrawerConfig(
-            showStarredCount = true,
-            expandAllFolder = false,
-        ),
         val accounts: ImmutableList<DisplayAccount> = persistentListOf(),
         val selectedAccountId: AccountId? = null,
         val rootFolder: DisplayTreeFolder = EMPTY_FOLDER_TREE,

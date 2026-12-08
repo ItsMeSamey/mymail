@@ -3,7 +3,6 @@ package app.smallthings.email.feature.navigation.drawer.dropdown.ui
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import kotlinx.collections.immutable.persistentListOf
-import app.smallthings.email.feature.navigation.drawer.api.NavigationDrawerExternalContract.DrawerConfig
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayTreeFolder
 import app.smallthings.email.feature.navigation.drawer.dropdown.ui.DrawerContract.State
 import org.junit.Test
@@ -16,10 +15,6 @@ internal class DrawerStateTest {
 
         assertThat(state).isEqualTo(
             State(
-                config = DrawerConfig(
-                    showStarredCount = true,
-                    expandAllFolder = false,
-                ),
                 accounts = persistentListOf(),
                 selectedAccountId = null,
                 rootFolder = DisplayTreeFolder(

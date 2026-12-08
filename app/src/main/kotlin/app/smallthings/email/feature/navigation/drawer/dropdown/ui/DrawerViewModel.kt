@@ -26,7 +26,6 @@ import app.smallthings.email.feature.navigation.drawer.dropdown.ui.DrawerContrac
 
 @Suppress("MagicNumber", "TooManyFunctions")
 internal class DrawerViewModel(
-    private val getDrawerConfig: UseCase.GetDrawerConfig,
     private val getDisplayAccounts: UseCase.GetDisplayAccounts,
     private val getDisplayFoldersForAccount: UseCase.GetDisplayFoldersForAccount,
     private val getDisplayTreeFolder: UseCase.GetDisplayTreeFolder,
@@ -39,14 +38,6 @@ internal class DrawerViewModel(
     ViewModel {
 
     init {
-        viewModelScope.launch {
-            getDrawerConfig().collectLatest { config ->
-                updateState {
-                    it.copy(config = config)
-                }
-            }
-        }
-
         viewModelScope.launch {
             loadAccounts()
         }
