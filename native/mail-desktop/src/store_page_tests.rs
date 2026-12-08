@@ -2,6 +2,71 @@ use super::{MessageCursor, PageRequest, Store};
 use crate::tests::Fixture;
 
 #[test]
+fn inbox_attachment_plan_uses_only_visible_stored_android_counts() {
+    use smallthingz_native_ui::mail::inbox_row::{ATTACHMENT, SELECT};
+    for packed in [false, true] {
+        let f = Fixture::new();
+        f.populate();
+        if packed { f.exec(c"ALTER TABLE messages ADD COLUMN to_list TEXT"); }
+        // No affinity: exercise actual SQLite storage classes, not values
+        // that INTEGER affinity has already converted into genuine integers.
+        f.exec(c"ALTER TABLE messages ADD COLUMN attachment_count;
+            INSERT INTO folders VALUES(3,'Sent','S',1,'sent'),(4,'Hidden','H',0,'regular');
+            INSERT INTO messages(id,folder_id,subject,empty,deleted,attachment_count) VALUES
+            (20,3,'One',0,0,1),(21,3,'Max',0,0,2147483647),(22,3,'Zero',0,0,0),
+            (23,3,'Negative',0,0,-1),(24,3,'Missing',0,0,NULL),(25,3,'Large',0,0,2147483648),
+            (26,3,'Real',0,0,1.5),(27,3,'Text',0,0,'3'),(28,3,'Blob',0,0,x'31'),
+            (29,3,'Deleted',0,1,2),(30,3,'Empty',1,0,2),(31,4,'Hidden',0,0,2)");
+        if packed { f.exec(c"UPDATE messages SET to_list='to@example.org' WHERE folder_id=3"); }
+        let store = Store::open(&f.path()).unwrap();
+        assert!(store.message_page(4, PageRequest::Newest).unwrap().rows.is_empty());
+        let page = store.message_page(3, PageRequest::Newest).unwrap();
+        assert_eq!(page.rows.iter().map(|r| r.0).collect::<Vec<_>>(), (20..=28).rev().collect::<Vec<_>>());
+        for row in &page.rows {
+            let attached = row.0 <= 21;
+            assert_eq!(row.2.has_attachments, attached);
+            for selected in [false, true] {
+                let view = row.inbox_presentation("No subject", "To", selected);
+                assert_eq!(view.plan & ATTACHMENT != 0, attached);
+                assert_eq!(view.plan & SELECT != 0, selected);
+                assert_eq!(view.sender.as_ref(), if packed { "To to@example.org" } else { "" });
+            }
+        }
+        f.exec(c"UPDATE messages SET attachment_count=0 WHERE id=20");
+        assert!(store.check_page_version().is_err());
+        assert!(store.page_at_message(3, 20).is_err());
+        // An already-published row is immutable; only a refreshed page reports the new count.
+        assert!(page.rows.last().unwrap().2.has_attachments);
+        let refreshed = store.message_page(3, PageRequest::Newest).unwrap();
+        assert!(!refreshed.rows.last().unwrap().2.has_attachments);
+        assert!(store.page_at_message(3, 29).unwrap().is_none());
+    }
+}
+
+#[test]
+fn attachment_availability_tracks_the_current_table_not_an_open_time_view_or_body() {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"UPDATE message_parts SET mime_type='application/octet-stream',display_name='fixture.bin' WHERE id=20");
+    let store = Store::open(&f.path()).unwrap();
+    let check = |s: &Store, attached| {
+        let page = s.message_page(1, PageRequest::Newest).unwrap();
+        assert_eq!(page.rows.len(), 1);
+        assert_eq!((page.rows[0].0, page.rows[0].2.has_attachments), (10, attached));
+    };
+    check(&store, false);
+    f.exec(c"ALTER TABLE messages ADD COLUMN attachment_count INTEGER; UPDATE messages SET attachment_count=2");
+    check(&store, true);
+    f.exec(c"ALTER TABLE messages RENAME TO originals;
+        CREATE VIEW messages AS SELECT id,folder_id,subject,deleted,empty,date,3 AS attachment_count FROM originals");
+    check(&store, false);
+    check(&Store::open(&f.path()).unwrap(), false);
+    f.exec(c"DROP VIEW messages;
+        CREATE TABLE messages AS SELECT id,folder_id,subject,deleted,empty,date FROM originals");
+    check(&store, false);
+}
+
+#[test]
 fn outgoing_rows_use_complete_packed_to_without_changing_from_or_message_identity() {
     let f = Fixture::new();
     f.populate();
@@ -117,6 +182,7 @@ fn maildir_pages_keep_order_authors_and_null_dates_in_both_directions() {
             let author = &page.rows.iter().find(|r| r.0 == author_id).unwrap().2;
             assert_eq!(author.address, "author@example.invalid");
             assert_eq!(author.starred, Some(true));
+            assert!(!author.has_attachments);
             assert!(page.older.is_some() && page.newer.is_some());
         }
     }

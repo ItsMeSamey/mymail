@@ -278,11 +278,15 @@ pub(super) unsafe fn clear(container: Widget) {
     unsafe { gtk_container_foreach(container, remove, std::ptr::null_mut()) };
 }
 
-pub(super) unsafe fn heading(widget: Widget) {
+pub(super) unsafe fn accessible_role(widget: Widget, name: &CStr) {
     unsafe {
         let object = gtk_widget_get_accessible(widget);
         if !object.is_null() {
-            atk_object_set_role(object, atk_role_for_name(c"heading".as_ptr()));
+            atk_object_set_role(object, atk_role_for_name(name.as_ptr()));
         }
     }
+}
+
+pub(super) unsafe fn heading(widget: Widget) {
+    unsafe { accessible_role(widget, c"heading") };
 }

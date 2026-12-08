@@ -78,6 +78,13 @@ fn mounted_inbox_summary_preserves_text_and_limits_unread_weight_to_sender() {
     use std::ptr;
     unsafe extern "C" {
         fn gtk_bin_get_child(bin: Widget) -> Widget;
+        fn gtk_widget_set_direction(widget: Widget, direction: i32);
+        fn gtk_widget_get_allocation(widget: Widget, allocation: *mut Allocation);
+        fn gtk_widget_get_can_focus(widget: Widget) -> i32;
+        fn gtk_icon_theme_get_default() -> Widget;
+        fn gtk_icon_theme_has_icon(theme: Widget, name: *const c_char) -> i32;
+        fn atk_object_get_role(object: Widget) -> i32;
+        fn atk_role_get_name(role: i32) -> *const c_char;
         fn gtk_label_get_lines(label: Widget) -> i32;
         fn atk_object_get_description(object: Widget) -> *const c_char;
         fn pango_attr_list_get_iterator(list: *mut PangoAttrList) -> Widget;
@@ -102,9 +109,12 @@ fn mounted_inbox_summary_preserves_text_and_limits_unread_weight_to_sender() {
         for (i, read) in [Some(false), Some(true), None].into_iter().enumerate() {
             let row = MessageRow(i as i64, "Plans".into(), RowMeta {
                 sender: sender.into(), preview: excerpt.into(), read, timestamp_ms: Some(0),
-                starred: Some(i == 0), ..Default::default()
+                starred: Some(i == 0), has_attachments: i != 1, ..Default::default()
             });
-            gtk_list_box_insert(list, super::new(&row, false, &dates), -1);
+            let item = super::new(&row, false, &dates);
+            let headline = children(gtk_bin_get_child(item))[0];
+            gtk_widget_set_direction(headline, if i == 2 { 2 } else { 1 }); // RTL / LTR
+            gtk_list_box_insert(list, item, -1);
         }
         let star_only = MessageRow(3, "Saved".into(), RowMeta { starred: Some(true), ..Default::default() });
         gtk_list_box_insert(list, super::new(&star_only, false, &dates), -1);
@@ -115,6 +125,39 @@ fn mounted_inbox_summary_preserves_text_and_limits_unread_weight_to_sender() {
             let row = gtk_list_box_get_row_at_index(list, i);
             let bands = children(gtk_bin_get_child(row));
             assert_eq!(bands.len(), 2);
+            let headline = children(bands[0]);
+            let attached = i == 0 || i == 2;
+            assert_eq!(headline.len(), 1 + usize::from(i < 3) + usize::from(attached));
+            if attached {
+                let clip = headline[1];
+                let mut icon = ptr::null();
+                let mut size = 0;
+                gtk_image_get_icon_name(clip, &mut icon, &mut size);
+                assert!(!icon.is_null());
+                assert_eq!(CStr::from_ptr(icon), c"mail-attachment-symbolic");
+                assert_eq!(size, 3); // GTK_ICON_SIZE_LARGE_TOOLBAR
+                assert_ne!(gtk_icon_theme_has_icon(gtk_icon_theme_get_default(), icon), 0);
+                assert_ne!(gtk_widget_get_mapped(clip), 0);
+                assert_eq!(gtk_widget_get_can_focus(clip), 0);
+                let role = atk_role_get_name(atk_object_get_role(gtk_widget_get_accessible(clip)));
+                assert!(!role.is_null());
+                assert_eq!(CStr::from_ptr(role), c"redundant object");
+                assert_eq!(headline[2], g_object_get_data(row, super::DATE_LABEL.as_ptr()));
+                let bounds = |child| {
+                    let mut a = std::mem::MaybeUninit::uninit();
+                    gtk_widget_get_allocation(child, a.as_mut_ptr());
+                    let a = a.assume_init();
+                    assert!(a.width > 0);
+                    (a.x, a.x + a.width)
+                };
+                let (title, icon, date) = (bounds(headline[0]), bounds(clip), bounds(headline[2]));
+                if i == 2 { assert!(date.1 <= icon.0 && icon.1 <= title.0); }
+                else { assert!(title.1 <= icon.0 && icon.1 <= date.0); }
+                gtk_list_box_select_row(list, row);
+                gtk_widget_grab_focus(row);
+                assert_eq!(gtk_window_get_focus(root), row);
+                assert_eq!(gtk_list_box_get_selected_row(list), row);
+            }
             let items = children(bands[1]);
             if i == 0 || i == 3 {
                 assert_eq!(items.len(), if i == 0 { 2 } else { 1 });

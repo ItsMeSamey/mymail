@@ -12,6 +12,7 @@ pub struct RowMeta {
     pub timestamp_ms: Option<i64>,
     pub read: Option<bool>,
     pub starred: Option<bool>,
+    pub has_attachments: bool,
     pub preview: String,
 }
 
@@ -76,6 +77,7 @@ impl MessageRow {
         if meta.read != Some(false) { flags |= sdk::READ; }
         if selected { flags |= sdk::SELECTED; }
         if meta.starred == Some(true) { flags |= sdk::STARRED; }
+        if meta.has_attachments { flags |= sdk::ATTACHMENTS; }
         if !self.1.is_empty() { flags |= sdk::HAS_SUBJECT; }
         if !excerpt.is_empty() { flags |= sdk::HAS_PREVIEW; }
         // Desktop uses the subject-first layout and Mail's default two preview lines.
@@ -161,7 +163,7 @@ impl RowMeta {
         };
         if sender.is_empty() { sender.clone_from(&address); }
         let preview = list_title(preview);
-        Self { sender, address, recipients: None, timestamp_ms, read, starred, preview }
+        Self { sender, address, recipients: None, timestamp_ms, read, starred, has_attachments: false, preview }
     }
 }
 

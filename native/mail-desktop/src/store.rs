@@ -203,7 +203,8 @@ impl Statement<'_> {
             }
         }
     }
-    fn message_row(&self, mirror: Option<crate::sync::AuthorMirror>, projection: Option<store_preview::Projection>) -> Result<(MessageCursor, MessageRow)> {
+    fn message_row(&self, mirror: Option<crate::sync::AuthorMirror>, projection: Option<store_preview::Projection>,
+        attachment_column: bool) -> Result<(MessageCursor, MessageRow)> {
         let key = self.message_cursor(2);
         let MessageCursor { id, date } = key;
         let subject = source_subject(self.bytes(1)?);
@@ -220,6 +221,7 @@ impl Statement<'_> {
         if self._store.2 & PACKED_TO != 0 {
             meta.recipients = store_headers::inbox_recipients(self.bytes(7)?);
         }
+        if attachment_column { meta.has_attachments = flag(8) == Some(true); }
         Ok((key, MessageRow(id, subject, meta)))
     }
     fn string(&self, col: c_int) -> Result<String> {
@@ -471,6 +473,15 @@ impl Store {
         let mirror = author_pin.as_ref().map(|(_, kind)| *kind);
         let maildir = mirror == Some(crate::sync::AuthorMirror::Maildir);
         let projection = mirror.and_then(|kind| store_preview::Projection::from_pin(self, kind));
+        // A retained account table can carry the Android count. A same-named view
+        // (including one substituted after open) is not its producer. Keep the
+        // schema read at ROW until the page SELECT finishes on that same snapshot.
+        let mut shape = if !self.is_mirror() {
+            Some(self.prepare(c"SELECT 1 WHERE
+                (SELECT count(*) FROM main.sqlite_master WHERE type='table' AND name COLLATE NOCASE IN ('messages','folders'))=2
+                AND EXISTS(SELECT 1 FROM pragma_table_info('messages','main') WHERE name='attachment_count' COLLATE NOCASE)", &[])?)
+        } else { None };
+        let attachment_column = match &mut shape { Some(s) => s.next()?, None => false };
         let ranges = page.ranges(maildir);
         let bindings = page.bindings(folder);
         let mut sql = String::with_capacity(if author_pin.is_some() { 900 } else { 512 });
@@ -502,6 +513,11 @@ impl Store {
             sql.push_str(" FROM messages m LEFT JOIN main.mail_authors a ON a.message_id=m.id AND a.position=0");
             if let Some(source) = projection { source.join(&mut sql); }
         } else {
+            if attachment_column {
+                // Slot 7 belongs to packed To; mirror author/preview slots are unchanged.
+                if self.2 & PACKED_TO == 0 { sql.push_str(",NULL"); }
+                sql.push_str(",typeof(m.attachment_count)='integer' AND m.attachment_count BETWEEN 1 AND 2147483647");
+            }
             sql.push_str(" FROM messages m");
         }
         sql.push_str(VISIBLE_FOLDER_MESSAGES);
@@ -521,7 +537,7 @@ impl Store {
                 // Capture the revision while this SELECT holds its snapshot.
                 if rows.is_empty() { page_version = self.data_version()?; }
                 if rows.len() == 500 { more = true; break 'ranges; }
-                let (cursor, row) = stmt.message_row(mirror, projection)?;
+                let (cursor, row) = stmt.message_row(mirror, projection, attachment_column)?;
                 first.get_or_insert(cursor);
                 last = Some(cursor);
                 rows.push(row);

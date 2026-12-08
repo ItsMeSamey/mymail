@@ -5,7 +5,7 @@ use super::super::{
     surface::{Role, Surfaces},
     theme::Theme,
 };
-use smallthingz_native_ui::mail::inbox_row::{BOLD, FILLED_STAR};
+use smallthingz_native_ui::mail::inbox_row::{ATTACHMENT, BOLD, FILLED_STAR};
 
 #[repr(C)]
 #[derive(Default)]
@@ -28,6 +28,11 @@ unsafe extern "system" {
     fn SelectObject(dc: isize, object: isize) -> isize;
     fn SetDCBrushColor(dc: isize, color: u32) -> u32;
     fn Polygon(dc: isize, points: *const Point, count: i32) -> i32;
+    fn BeginPath(dc: isize) -> i32;
+    fn EndPath(dc: isize) -> i32;
+    fn FillPath(dc: isize) -> i32;
+    fn AbortPath(dc: isize) -> i32;
+    fn PolyDraw(dc: isize, points: *const Point, types: *const u8, count: i32) -> i32;
     fn GetTextExtentPoint32W(dc: isize, text: *const u16, len: i32, size: *mut Size) -> i32;
 }
 #[derive(Default)]
@@ -149,9 +154,16 @@ impl Painter {
             rtl,
             if row.summary.is_empty() { 0 } else { row.lines },
             extent.cx,
-            row.plan & FILLED_STAR != 0,
+            row.plan,
         );
         unsafe {
+            if layout.star.is_some() || layout.attachment.is_some() {
+                SetDCBrushColor(dc, fg);
+                SelectObject(dc, GetStockObject(18)); // DC_BRUSH
+            }
+            if let Some(r) = layout.attachment {
+                paperclip(dc, r);
+            }
             if let Some(r) = layout.star {
                 let size = r.right - r.left;
                 let points = [
@@ -170,9 +182,7 @@ impl Painter {
                     x: r.left + (i * size + 12) / 24,
                     y: r.top + (j * size + 12) / 24,
                 });
-                SetDCBrushColor(dc, fg);
-                SelectObject(dc, GetStockObject(18)); // stock brush & NULL_PEN
-                SelectObject(dc, GetStockObject(8));
+                SelectObject(dc, GetStockObject(8)); // NULL_PEN
                 Polygon(dc, points.as_ptr(), points.len() as i32);
             }
             if let Some(r) = layout.date {
@@ -211,6 +221,50 @@ impl Drop for Painter {
     }
 }
 
+// Same non-directional filled 24×24 contour as Android's message_list_attachment.xml.
+// Source: Google's Material Design Icons, file/attachment/materialiconsoutlined/24px.svg.
+// Coordinates are hundredths of a viewport unit to retain the original cubic tangents.
+fn paperclip(dc: isize, r: Rect) {
+    const M: u8 = 6; // PT_MOVETO
+    const L: u8 = 2; // PT_LINETO
+    const C: u8 = 4; // PT_BEZIERTO (control, control, endpoint)
+    const PATH: &[(u8, i32, i32)] = &[
+        (M, 1850, 1600), (L, 700, 1600),
+        (C, 479, 1600), (C, 300, 1421), (C, 300, 1200),
+        (C, 300, 979), (C, 479, 800), (C, 700, 800), (L, 1950, 800),
+        (C, 2088, 800), (C, 2200, 912), (C, 2200, 1050),
+        (C, 2200, 1188), (C, 2088, 1300), (C, 1950, 1300), (L, 900, 1300),
+        (C, 845, 1300), (C, 800, 1255), (C, 800, 1200),
+        (C, 800, 1145), (C, 845, 1100), (C, 900, 1100),
+        (L, 1850, 1100), (L, 1850, 950), (L, 900, 950),
+        (C, 762, 950), (C, 650, 1062), (C, 650, 1200),
+        (C, 650, 1338), (C, 762, 1450), (C, 900, 1450), (L, 1950, 1450),
+        (C, 2171, 1450), (C, 2350, 1271), (C, 2350, 1050),
+        (C, 2350, 829), (C, 2171, 650), (C, 1950, 650), (L, 700, 650),
+        (C, 396, 650), (C, 150, 896), (C, 150, 1200),
+        (C, 150, 1504), (C, 396, 1750), (C, 700, 1750), (L, 1850, 1750),
+        (L | 1, 1850, 1600), // PT_CLOSEFIGURE
+    ];
+    const TYPES: [u8; PATH.len()] = {
+        let mut types = [0; PATH.len()];
+        let mut i = 0;
+        while i < PATH.len() { types[i] = PATH[i].0; i += 1; }
+        types
+    };
+    let size = r.right - r.left;
+    let scale = |v: i32| (v * size + 1200) / 2400;
+    let points: [Point; PATH.len()] = std::array::from_fn(|i| {
+        let (_, x, y) = PATH[i];
+        Point { x: r.left + scale(x), y: r.top + scale(y) }
+    });
+    unsafe {
+        if BeginPath(dc) != 0 && (PolyDraw(dc, points.as_ptr(), TYPES.as_ptr(), points.len() as i32) == 0
+            || EndPath(dc) == 0 || FillPath(dc) == 0) {
+            AbortPath(dc);
+        }
+    }
+}
+
 unsafe fn text(dc: isize, value: &[u16], mut r: Rect, rtl: bool, trailing: bool) {
     if value.is_empty() || r.right <= r.left || r.bottom <= r.top {
         return;
@@ -237,9 +291,10 @@ struct Boxes {
     summary: Option<Rect>,
     date: Option<Rect>,
     star: Option<Rect>,
+    attachment: Option<Rect>,
 }
 
-fn boxes(row: Rect, dpi: u32, line: i32, rtl: bool, summary_lines: i32, date: i32, star: bool) -> Boxes {
+fn boxes(row: Rect, dpi: u32, line: i32, rtl: bool, summary_lines: i32, date: i32, plan: u32) -> Boxes {
     let w = (row.right - row.left).max(0);
     let h = (row.bottom - row.top).max(0);
     let pad = px(10, dpi).min(w / 8);
@@ -262,8 +317,11 @@ fn boxes(row: Rect, dpi: u32, line: i32, rtl: bool, summary_lines: i32, date: i3
     };
     let time = date.max(0);
     let show_date = time > 0 && content - time - gap >= line * 3;
+    let header_end = if show_date { trailing - time - gap } else { trailing };
+    let clip = px(24, dpi).min(line).min(h);
+    let show_clip = plan & ATTACHMENT != 0 && clip >= 12 && header_end - pad - clip - gap >= line * 2;
     let icon = px(14, dpi).min(line);
-    let show_star = star && icon > 0 && h >= 2 * line && content >= icon + gap + line * 2;
+    let show_star = plan & FILLED_STAR != 0 && icon > 0 && h >= 2 * line && content >= icon + gap + line * 2;
     let lines = summary_lines.max(i32::from(show_star)).min((h / line - 1).max(0));
     let vgap = if lines > 0 {
         px(2, dpi).min(h - (1 + lines) * line)
@@ -276,11 +334,7 @@ fn boxes(row: Rect, dpi: u32, line: i32, rtl: bool, summary_lines: i32, date: i3
     Boxes {
         subject: place(
             pad,
-            if show_date {
-                trailing - time - gap
-            } else {
-                trailing
-            },
+            if show_clip { header_end - clip - gap } else { header_end },
             title_y,
             title_y + title_h,
         ),
@@ -295,6 +349,10 @@ fn boxes(row: Rect, dpi: u32, line: i32, rtl: bool, summary_lines: i32, date: i3
                 meta,
                 meta + lines * line,
             )
+        }),
+        attachment: show_clip.then(|| {
+            let top = title_y + (title_h - clip) / 2;
+            place(header_end - clip, header_end, top, top + clip)
         }),
         date: show_date.then(|| place(trailing - time, trailing, title_y, title_y + title_h)),
         star: show_star.then(|| {
@@ -316,18 +374,79 @@ mod tests {
     }
     #[test]
     fn compact_width_prioritizes_subject_and_sender_over_date() {
-        let a = boxes(row(100), 96, 20, false, 2, 55, true);
+        let a = boxes(row(100), 96, 20, false, 2, 55, FILLED_STAR);
         assert!(a.summary.is_some() && a.date.is_none());
-        let b = boxes(row(12), 96, 20, false, 0, 160, true);
-        assert!(b.star.is_none() && b.date.is_none() && b.subject.right > b.subject.left);
+        let b = boxes(row(12), 96, 20, false, 0, 160, FILLED_STAR | ATTACHMENT);
+        assert!(b.star.is_none() && b.attachment.is_none() && b.date.is_none() && b.subject.right > b.subject.left);
         assert_eq!(b.subject.top + b.subject.bottom, 80);
+    }
+
+    #[test]
+    fn paperclip_uses_header_space_without_displacing_date_star_or_summary() {
+        for (width, expected_clip) in [(240, true), (141, false)] {
+            let normal = boxes(row(width), 96, 20, false, 1, 55, FILLED_STAR);
+            let attached = boxes(row(width), 96, 20, false, 1, 55, FILLED_STAR | ATTACHMENT);
+            assert!(normal.attachment.is_none());
+            assert_eq!(attached.attachment.is_some(), expected_clip);
+            assert_eq!(normal.date.unwrap().left, attached.date.unwrap().left);
+            assert_eq!(normal.star.unwrap().left, attached.star.unwrap().left);
+            assert_eq!(normal.summary.unwrap().right, attached.summary.unwrap().right);
+            assert_eq!(normal.subject.right > attached.subject.right, expected_clip);
+        }
+        // With no date or summary the icon is still meaningful. Input flags and
+        // unrelated output flags must not accidentally paint a paperclip.
+        for (plan, visible) in [(ATTACHMENT, true), (super::super::sdk::ATTACHMENTS, false), (BOLD, false)] {
+            let b = boxes(row(240), 96, 20, false, 0, 0, plan);
+            assert_eq!(b.attachment.is_some(), visible);
+            assert!(b.summary.is_none() && b.date.is_none() && b.star.is_none());
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn owner_draw_paints_four_paperclip_bands_and_clears_them_on_reuse() {
+        #[link(name = "gdi32")]
+        unsafe extern "system" {
+            fn CreateCompatibleDC(reference: isize) -> isize;
+            fn CreateBitmap(w: i32, h: i32, planes: u32, bits: u32, data: *const u8) -> isize;
+            fn DeleteDC(dc: isize) -> i32;
+            fn GetPixel(dc: isize, x: i32, y: i32) -> u32;
+        }
+        let theme = Theme { dark: false, high_contrast: true, background: 0xffffff,
+            text: 0x090909, accent: 0x804000, accent_text: 0xfeffff };
+        let surfaces = Surfaces::new(&theme);
+        let painter = Painter { dpi: 192, line: 48, ..Painter::default() };
+        let area = Rect { left: 0, top: 0, right: 260, bottom: 64 };
+        let dc = unsafe { CreateCompatibleDC(0) };
+        assert_ne!(dc, 0);
+        let bmp = unsafe { CreateBitmap(260, 64, 1, 32, std::ptr::null()) };
+        assert_ne!(bmp, 0);
+        let old = unsafe { SelectObject(dc, bmp) };
+        assert_ne!(old, 0);
+        let mut captures = Vec::new();
+        for rtl in [false, true] {
+            let clip = boxes(area, 192, 48, rtl, 0, 0, ATTACHMENT).attachment.unwrap();
+            for (state, plan) in [(0, ATTACHMENT), (1, ATTACHMENT), (1, 0)] {
+                painter.paint(dc, area, state, rtl, &theme, super::super::PaintRow {
+                    plan, ..Default::default()
+                }, &surfaces);
+                let pixels = [14, 18, 20, 24, 27, 30, 33].map(|y|
+                    unsafe { GetPixel(dc, clip.left + 24, clip.top + y) });
+                captures.push((state, plan, pixels));
+            }
+        }
+        unsafe { SelectObject(dc, old); DeleteObject(bmp); DeleteDC(dc); }
+        for (state, plan, pixels) in captures {
+            let (ink, bg) = if state == 1 { (theme.accent_text, theme.accent) } else { (theme.text, theme.background) };
+            assert_eq!(pixels, if plan == 0 { [bg; 7] } else { [ink, bg, ink, bg, ink, bg, ink] });
+        }
     }
 
     #[test]
     fn native_height_limit_at_large_text_sizes_only_draws_complete_summary_lines() {
         let area = Rect { left: 0, top: 0, right: 600, bottom: 255 };
         for (font_height, lines) in [(84, 2), (100, 1), (160, 0)] {
-            let b = boxes(area, 192, font_height, false, 2, 0, true);
+            let b = boxes(area, 192, font_height, false, 2, 0, FILLED_STAR | ATTACHMENT);
             assert_eq!(b.subject.bottom - b.subject.top, font_height);
             assert_eq!(b.summary.map_or(0, |r| r.bottom - r.top), lines * font_height);
         }
@@ -337,13 +456,14 @@ mod tests {
         for w in (0..700).step_by(7) {
             for dpi in [96, 144, 288] {
                 let r = row(w);
-                let a = boxes(r, dpi, 18, false, 2, 67, true);
-                let b = boxes(r, dpi, 18, true, 2, 67, true);
+                let a = boxes(r, dpi, 18, false, 2, 67, FILLED_STAR | ATTACHMENT);
+                let b = boxes(r, dpi, 18, true, 2, 67, FILLED_STAR | ATTACHMENT);
                 for (t, u) in [
                     (Some(a.subject), Some(b.subject)),
                     (a.summary, b.summary),
                     (a.date, b.date),
                     (a.star, b.star),
+                    (a.attachment, b.attachment),
                 ] {
                     assert_eq!(t.is_some(), u.is_some());
                     if let (Some(t), Some(u)) = (t, u) {
@@ -356,6 +476,11 @@ mod tests {
                         );
                         assert_eq!(t.left + u.right, r.left + r.right);
                     }
+                }
+                if let Some(clip) = a.attachment {
+                    assert!(a.subject.right < clip.left);
+                    assert!(a.subject.top <= clip.top && clip.bottom <= a.subject.bottom);
+                    if let Some(d) = a.date { assert!(clip.right < d.left); }
                 }
                 if let Some(d) = a.date {
                     assert!(a.subject.right <= d.left);
