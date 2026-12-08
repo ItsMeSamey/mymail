@@ -5,6 +5,7 @@ use smallthingz_native_ui::mail::inbox_row as sdk;
 use smallthingz_native_ui::mail::pane_labels::PaneLabel;
 use std::ffi::{c_char, CStr, CString};
 use std::sync::OnceLock;
+mod summary;
 
 #[link(name = "libglib-2.0.so.0", kind = "dylib", modifiers = "+verbatim")]
 unsafe extern "C" {
@@ -59,9 +60,19 @@ unsafe fn with_local_date<T>(millis: i64, read: impl FnOnce(&CStr) -> T) -> Opti
 pub(super) unsafe fn local_date(millis: i64) -> Option<CString> {
     unsafe { with_local_date(millis, CStr::to_owned) }
 }
-unsafe fn pack_date(item: Widget, line: Widget, millis: i64) {
+unsafe fn bold_prefix(widget: Widget, end: u32) {
+    let attrs = pango_attr_list_new();
+    let bold = pango_attr_weight_new(700);
+    (*bold).end_index = end;
+    pango_attr_list_insert(attrs, bold);
+    gtk_label_set_attributes(widget, attrs);
+    pango_attr_list_unref(attrs);
+}
+
+unsafe fn pack_date(item: Widget, line: Widget, millis: i64, unread: bool) {
     unsafe {
         if let Some(date) = with_local_date(millis, |text| label(text, true)) {
+            if unread { bold_prefix(date, u32::MAX); }
             gtk_box_pack_end(line, date, 0, 0, 0);
             // This child lives with its row and is only read while the row is mounted.
             g_object_set_data(item, DATE_LABEL.as_ptr(), date);
@@ -102,24 +113,8 @@ fn status_description(read: Option<bool>, starred: bool) -> Option<&'static CStr
 
 pub(super) unsafe fn new(row: &MessageRow, selected: bool) -> Widget {
     let meta = &row.2;
-    let sender = if meta.sender.is_empty() {
-        &meta.address
-    } else {
-        &meta.sender
-    };
-    let title = row.1.trim();
-    let sender = sender.trim();
-    let preview = meta.preview.trim();
-    let flag = |yes, value| if yes { value } else { 0 };
-    let flags = flag(meta.read != Some(false), sdk::READ)
-        | flag(selected, sdk::SELECTED)
-        | flag(meta.starred == Some(true), sdk::STARRED)
-        | flag(!title.is_empty(), sdk::HAS_SUBJECT)
-        | flag(
-            !preview.is_empty() && preview != sender,
-            sdk::HAS_PREVIEW,
-        );
-    let plan = sdk::stui_mail_inbox_row_v1_project(flags, 1, 1) as u32;
+    let presented = row.inbox_presentation(super::captions::no_subject(), selected);
+    let unread = presented.plan & sdk::BOLD != 0;
     unsafe {
         let item = gtk_list_box_row_new(); // GTK supplies the native ATK list-item role and selection.
         let style = gtk_widget_get_style_context(item);
@@ -132,39 +127,30 @@ pub(super) unsafe fn new(row: &MessageRow, selected: bool) -> Widget {
         gtk_container_add(item, content);
         let headline = gtk_box_new(0, 6);
         gtk_box_pack_start(content, headline, 0, 0, 0);
-        let subject = if plan & sdk::NO_SUBJECT != 0 {
-            super::captions::no_subject()
-        } else {
-            title
-        };
-        let subject_text = cstring(subject);
+        let subject_text = cstring(presented.subject);
         let title_widget = label(&subject_text, false);
         gtk_box_pack_start(headline, title_widget, 1, 1, 0);
-        if plan & sdk::BOLD != 0 {
+        if unread {
             gtk_style_context_add_class(style, c"mail-unread".as_ptr());
-            let attrs = pango_attr_list_new();
-            pango_attr_list_insert(attrs, pango_attr_weight_new(700));
-            gtk_label_set_attributes(title_widget, attrs);
-            pango_attr_list_unref(attrs);
+            bold_prefix(title_widget, u32::MAX);
         }
         if let Some(ms) = meta.timestamp_ms {
-            pack_date(item, headline, ms);
+            pack_date(item, headline, ms, unread);
         }
-        if plan & sdk::FILLED_STAR != 0 {
-            let star = gtk_image_new_from_icon_name(c"starred-symbolic".as_ptr(), 1);
-            // The row owns the spoken status; this image is decorative.
-            accessible_name(star, c"");
-            gtk_box_pack_end(headline, star, 0, 0, 0);
-        }
-        if !sender.is_empty() && sender != subject {
-            gtk_box_pack_start(content, label(&cstring(sender), false), 0, 0, 0);
-        }
-        if plan & sdk::APPEND_EXCERPT != 0 && preview != subject {
-            gtk_box_pack_start(content, label(&cstring(preview), true), 0, 0, 0);
-        }
+        summary::pack(content, title_widget, &presented);
         accessible_name(item, &subject_text);
-        if let Some(description) = status_description(meta.read, plan & sdk::FILLED_STAR != 0) {
-            accessible_description(item, description);
+        let state = status_description(meta.read, presented.plan & sdk::FILLED_STAR != 0)
+            .and_then(|s| s.to_str().ok()).unwrap_or("");
+        let (sender, excerpt) = presented.spoken_summary();
+        let date = g_object_get_data(item, DATE_LABEL.as_ptr());
+        let date = if date.is_null() { "" } else { CStr::from_ptr(gtk_label_get_text(date)).to_str().unwrap_or("") };
+        let mut description = String::new();
+        for field in [state, sender, excerpt, date].into_iter().filter(|s| !s.is_empty()) {
+            if !description.is_empty() { description.push_str(", "); }
+            description.push_str(field);
+        }
+        if !description.is_empty() {
+            accessible_description(item, &cstring(&description));
         }
         item
     }

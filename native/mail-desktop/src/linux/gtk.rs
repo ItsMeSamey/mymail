@@ -113,7 +113,7 @@ pub(super) struct PangoAttrList {
 pub(super) struct PangoAttribute {
     class: *const c_void,
     start_index: c_uint,
-    end_index: c_uint,
+    pub(super) end_index: c_uint,
 }
 
 #[link(name = "libglib-2.0.so.0", kind = "dylib", modifiers = "+verbatim")]

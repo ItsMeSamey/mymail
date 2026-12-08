@@ -1,0 +1,144 @@
+use super::{bold_prefix, g_object_get_data, g_object_set_data, gtk_label_set_single_line_mode, label};
+use crate::linux::gtk::*;
+use crate::store::InboxPresentation;
+use smallthingz_native_ui::mail::inbox_row as sdk;
+use std::ffi::{c_char, c_ulong, CStr};
+
+unsafe extern "C" {
+    fn gtk_label_set_lines(label: Widget, lines: i32);
+    fn gtk_label_get_attributes(label: Widget) -> *mut PangoAttrList;
+    fn gtk_style_context_get_color(context: Widget, state: u32, color: *mut [f64; 4]);
+    fn gtk_widget_get_state_flags(widget: Widget) -> u32;
+    fn gtk_widget_set_valign(widget: Widget, align: i32);
+    fn pango_attr_foreground_new(red: u16, green: u16, blue: u16) -> *mut PangoAttribute;
+    fn pango_attr_foreground_alpha_new(alpha: u16) -> *mut PangoAttribute;
+    fn pango_attr_list_copy(list: *mut PangoAttrList) -> *mut PangoAttrList;
+    fn pango_attr_list_change(list: *mut PangoAttrList, attr: *mut PangoAttribute);
+    fn g_signal_connect_object(object: Widget, signal: *const c_char,
+        callback: unsafe extern "C" fn(Widget, Widget), target: Widget, flags: u32) -> c_ulong;
+}
+
+const SENDER_END: &CStr = c"mail-summary-sender-end";
+
+// The label inherits secondary ink from the Mail theme. Give the sender the
+// primary label's live ink, including selection, hover and high contrast.
+unsafe extern "C" fn primary_ink(title: Widget, summary: Widget) {
+    let mut color = [0.0; 4];
+    gtk_style_context_get_color(gtk_widget_get_style_context(title), gtk_widget_get_state_flags(title), &mut color);
+    let channel = |v: f64| (v * f64::from(u16::MAX)).round() as u16;
+    let ink = pango_attr_foreground_new(channel(color[0]), channel(color[1]), channel(color[2]));
+    let alpha = pango_attr_foreground_alpha_new(channel(color[3]));
+    let existing = gtk_label_get_attributes(summary);
+    let attrs = if existing.is_null() { pango_attr_list_new() } else { pango_attr_list_copy(existing) };
+    let end = g_object_get_data(summary, SENDER_END.as_ptr()) as usize as u32;
+    for attr in [ink, alpha] {
+        (*attr).end_index = end;
+        pango_attr_list_change(attrs, attr);
+    }
+    gtk_label_set_attributes(summary, attrs);
+    pango_attr_list_unref(attrs);
+}
+
+pub(super) unsafe fn pack(content: Widget, title: Widget, row: &InboxPresentation<'_>) {
+    let (sender, excerpt) = (row.sender, row.excerpt);
+    let starred = row.plan & sdk::FILLED_STAR != 0;
+    let has_text = !sender.is_empty() || !excerpt.is_empty();
+    if !starred && !has_text { return; }
+    let band = gtk_box_new(0, 8);
+    gtk_box_pack_start(content, band, 0, 0, 0);
+    if has_text {
+        let text = cstring(&[sender, row.separator, excerpt].concat());
+        let summary = label(&text, !excerpt.is_empty());
+        gtk_label_set_single_line_mode(summary, 0);
+        gtk_label_set_line_wrap_mode(summary, 2); // PANGO_WRAP_WORD_CHAR
+        gtk_label_set_line_wrap(summary, 1);
+        gtk_label_set_lines(summary, row.lines);
+        gtk_box_pack_start(band, summary, 1, 1, 0);
+        // Pango's indices count UTF-8 bytes from the start of the complete text.
+        if !sender.is_empty() && row.plan & sdk::BOLD != 0 { bold_prefix(summary, sender.len() as u32); }
+        if !sender.is_empty() && !excerpt.is_empty() {
+            g_object_set_data(summary, SENDER_END.as_ptr(), sender.len() as Widget);
+            primary_ink(title, summary);
+            g_signal_connect_object(title, c"style-updated".as_ptr(), primary_ink, summary, 0);
+        }
+    }
+    if starred {
+        let star = gtk_image_new_from_icon_name(c"starred-symbolic".as_ptr(), 1);
+        accessible_name(star, c""); // The list row announces the status.
+        gtk_widget_set_valign(star, 1); // GTK_ALIGN_START
+        gtk_box_pack_end(band, star, 0, 0, 0);
+    }
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a private GTK display"]
+fn mounted_inbox_summary_preserves_text_and_limits_unread_weight_to_sender() {
+    use crate::store::{MessageRow, RowMeta};
+    use std::ptr;
+    unsafe extern "C" {
+        fn gtk_bin_get_child(bin: Widget) -> Widget;
+        fn gtk_label_get_lines(label: Widget) -> i32;
+        fn atk_object_get_description(object: Widget) -> *const c_char;
+        fn pango_attr_list_get_iterator(list: *mut PangoAttrList) -> Widget;
+        fn pango_attr_iterator_get(iterator: Widget, kind: i32) -> *mut PangoAttribute;
+        fn pango_attr_iterator_destroy(iterator: Widget);
+        fn gtk_image_get_icon_name(image: Widget, name: *mut *const c_char, size: *mut i32);
+    }
+    unsafe fn children(widget: Widget) -> Vec<Widget> {
+        unsafe extern "C" fn push(child: Widget, out: Widget) { (*out.cast::<Vec<Widget>>()).push(child); }
+        let mut result = Vec::new();
+        gtk_container_foreach(widget, push, ptr::from_mut(&mut result).cast());
+        result
+    }
+    let sender = "Zoë 文";
+    let excerpt = "<5 & ready";
+    unsafe {
+        assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+        let root = gtk_window_new(0);
+        let list = gtk_list_box_new();
+        gtk_container_add(root, list);
+        for (i, read) in [Some(false), Some(true), None].into_iter().enumerate() {
+            let row = MessageRow(i as i64, "Plans".into(), RowMeta {
+                sender: sender.into(), preview: excerpt.into(), read, timestamp_ms: Some(0),
+                starred: Some(i == 0), ..Default::default()
+            });
+            gtk_list_box_insert(list, super::new(&row, false), -1);
+        }
+        let star_only = MessageRow(3, "Saved".into(), RowMeta { starred: Some(true), ..Default::default() });
+        gtk_list_box_insert(list, super::new(&star_only, false), -1);
+        gtk_widget_show_all(root);
+        for i in 0..4 {
+            let row = gtk_list_box_get_row_at_index(list, i);
+            let bands = children(gtk_bin_get_child(row));
+            assert_eq!(bands.len(), 2);
+            let items = children(bands[1]);
+            if i == 0 || i == 3 {
+                assert_eq!(items.len(), if i == 0 { 2 } else { 1 });
+                let mut name = ptr::null();
+                gtk_image_get_icon_name(*items.last().unwrap(), &mut name, ptr::null_mut());
+                assert!(!name.is_null());
+                assert_eq!(CStr::from_ptr(name), c"starred-symbolic");
+            } else { assert_eq!(items.len(), 1); }
+            if i == 3 { continue; }
+            let summary = items[0];
+            assert!(!summary.is_null() && gtk_widget_get_mapped(summary) != 0);
+            assert_eq!(CStr::from_ptr(gtk_label_get_text(summary)), c"Zoë 文 – <5 & ready");
+            assert_eq!(gtk_label_get_lines(summary), 2);
+            let attrs = gtk_label_get_attributes(summary);
+            assert!(!attrs.is_null());
+            let iter = pango_attr_list_get_iterator(attrs);
+            let weight = pango_attr_iterator_get(iter, 4); // PANGO_ATTR_WEIGHT
+            assert_eq!(!weight.is_null(), i == 0);
+            if !weight.is_null() { assert_eq!((*weight).end_index as usize, sender.len()); }
+            pango_attr_iterator_destroy(iter);
+            let date = g_object_get_data(row, super::DATE_LABEL.as_ptr());
+            assert!(!date.is_null());
+            let date = CStr::from_ptr(gtk_label_get_text(date)).to_str().unwrap();
+            let description = atk_object_get_description(gtk_widget_get_accessible(row));
+            assert!(!description.is_null());
+            assert!(CStr::from_ptr(description).to_str().unwrap().ends_with(&format!("{sender}, {excerpt}, {date}")));
+        }
+        gtk_widget_destroy(root);
+    }
+}

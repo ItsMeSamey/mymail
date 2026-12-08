@@ -38,6 +38,7 @@ pub(super) struct Rows {
     rows: Vec<Row>,
     painter: draw::Painter,
     labels: StateLabels,
+    no_subject_label: &'static str,
     no_subject: Vec<u16>,
 }
 struct StateLabels([&'static str; 3]);
@@ -50,8 +51,19 @@ impl Default for StateLabels {
 struct Row {
     subject_end: u32,
     sender_end: u32,
+    summary_end: u32,
     date_end: u32,
-    flags: u32,
+    plan: u32,
+    lines: i32,
+}
+#[derive(Default)]
+pub(super) struct PaintRow<'a> {
+    pub(super) subject: &'a [u16],
+    pub(super) summary: &'a [u16],
+    pub(super) sender_units: usize,
+    pub(super) date: &'a [u16],
+    pub(super) plan: u32,
+    pub(super) lines: i32,
 }
 fn append_inline(out: &mut Vec<u16>, s: &str) {
     let start = out.len();
@@ -71,17 +83,6 @@ fn append_inline(out: &mut Vec<u16>, s: &str) {
 fn mark(text: &[u16]) -> Result<u32, String> {
     u32::try_from(text.len()).map_err(|_| "Too much text in this page of mail.".into())
 }
-fn flags(title: &[u16], read: Option<bool>, star: Option<bool>) -> u32 {
-    // Unknown has neutral visual weight, never a narrated assertion.
-    let mut bits = if read == Some(false) { 0 } else { sdk::READ };
-    if !title.is_empty() {
-        bits |= sdk::HAS_SUBJECT;
-    }
-    if star == Some(true) {
-        bits |= sdk::STARRED;
-    }
-    bits
-}
 fn join(out: &mut Vec<u16>, field: &[u16]) {
     if !field.is_empty() {
         if !out.is_empty() {
@@ -92,17 +93,13 @@ fn join(out: &mut Vec<u16>, field: &[u16]) {
 }
 fn accessible(
     out: &mut Vec<u16>,
-    title: &[u16],
-    sender: &[u16],
-    date: &[u16],
+    fields: [&[u16]; 4],
     read: Option<bool>,
     star: Option<bool>,
     labels: &StateLabels,
 ) {
     out.clear();
-    join(out, title);
-    join(out, sender);
-    join(out, date);
+    for field in fields { join(out, field); }
     for state in [
         read.map(|v| if v { labels.0[0] } else { labels.0[1] }),
         star.filter(|v| *v).map(|_| labels.0[2]),
@@ -132,6 +129,7 @@ impl Rows {
     pub(super) fn set_labels(&mut self, labels: &Catalogs) {
         use smallthingz_native_ui::mail::pane_labels::PaneLabel::{Read, Unread, Starred};
         self.labels = StateLabels([labels.pane(Read), labels.pane(Unread), labels.pane(Starred)]);
+        self.no_subject_label = labels.no_subject;
         self.no_subject.clear();
         self.no_subject.extend(labels.no_subject.encode_utf16());
     }
@@ -166,25 +164,25 @@ impl Rows {
                 SendMessageW(list, 0x1a8, messages.len(), 0);
             }
         } // LB_INITSTORAGE
+        let mut max_lines = 1;
         let result = (|| {
             let mut name = Vec::new();
             for (i, m) in messages.iter().enumerate() {
                 let meta = &m.2;
+                let presentation = m.inbox_presentation(self.no_subject_label, false);
+                let (spoken_sender, spoken_excerpt) = presentation.spoken_summary();
                 let start = self.text.len();
-                append_inline(&mut self.text, &m.1);
-                let subject_end = mark(&self.text)?;
-                append_inline(
-                    &mut self.text,
-                    if meta.sender.trim().is_empty() {
-                        &meta.address
-                    } else {
-                        &meta.sender
-                    },
-                );
-                if self.display_subject(&self.text[start..subject_end as usize]) == &self.text[subject_end as usize..] {
-                    self.text.truncate(subject_end as usize);
+                if presentation.plan & sdk::NO_SUBJECT == 0 {
+                    append_inline(&mut self.text, presentation.subject);
                 }
+                let subject_end = mark(&self.text)?;
+                append_inline(&mut self.text, presentation.sender);
                 let sender_end = mark(&self.text)?;
+                self.text.extend(presentation.separator.encode_utf16());
+                let excerpt_start = self.text.len();
+                append_inline(&mut self.text, presentation.excerpt);
+                let summary_end = mark(&self.text)?;
+                if summary_end > subject_end { max_lines = max_lines.max(presentation.lines); }
                 if let Some(ms) = meta.timestamp_ms {
                     self.text.extend(date::local(ms));
                 }
@@ -192,14 +190,14 @@ impl Rows {
                 let title = &self.text[start..subject_end as usize];
                 accessible(
                     &mut name,
-                    self.display_subject(title),
-                    &self.text[subject_end as usize..sender_end as usize],
-                    &self.text[sender_end as usize..],
+                    [self.display_subject(title),
+                     if spoken_sender.is_empty() { &[] } else { &self.text[subject_end as usize..sender_end as usize] },
+                     if spoken_excerpt.is_empty() { &[] } else { &self.text[excerpt_start..summary_end as usize] },
+                     &self.text[summary_end as usize..]],
                     meta.read,
                     meta.starred,
                     &self.labels,
                 );
-                let flags = flags(title, meta.read, meta.starred);
                 if unsafe { SendMessageW(list, LB_ADDSTRING, 0, name.as_ptr() as isize) }
                     != i as isize
                 {
@@ -208,8 +206,10 @@ impl Rows {
                 self.rows.push(Row {
                     subject_end,
                     sender_end,
+                    summary_end,
                     date_end,
-                    flags,
+                    plan: presentation.plan,
+                    lines: presentation.lines,
                 });
                 if selected == Some(m.0) {
                     unsafe {
@@ -221,12 +221,14 @@ impl Rows {
             Ok(())
         })();
         if result.is_err() {
+            max_lines = 1;
             self.text.clear();
             self.rows.clear();
             unsafe {
                 SendMessageW(list, LB_RESETCONTENT, 0, 0);
             }
         }
+        self.painter.set_summary_lines(list, max_lines);
         if visible {
             unsafe {
                 SendMessageW(list, WM_SETREDRAW, 1, 0);
@@ -238,7 +240,20 @@ impl Rows {
         result
     }
     pub(super) fn date_text(&self, index: usize) -> &[u16] {
-        self.rows.get(index).map_or(&[], |r| &self.text[r.sender_end as usize..r.date_end as usize])
+        self.rows.get(index).map_or(&[], |r| &self.text[r.summary_end as usize..r.date_end as usize])
+    }
+
+    pub(super) fn paint_row(&self, index: usize) -> PaintRow<'_> {
+        let Some(row) = self.rows.get(index) else { return PaintRow::default() };
+        let start = index.checked_sub(1).map_or(0, |prev| self.rows[prev].date_end as usize);
+        PaintRow {
+            subject: self.display_subject(&self.text[start..row.subject_end as usize]),
+            summary: &self.text[row.subject_end as usize..row.summary_end as usize],
+            sender_units: (row.sender_end - row.subject_end) as usize,
+            date: self.date_text(index),
+            plan: row.plan,
+            lines: row.lines,
+        }
     }
 
     pub(super) unsafe fn draw_item(
@@ -255,27 +270,8 @@ impl Rows {
         if item.kind != 2 || item.control != u32::from(id) {
             return false;
         }
-        let index = item.index as usize;
-        let (title, sender, date, mut bits) = match self.rows.get(index) {
-            Some(r) => {
-                let start = index
-                    .checked_sub(1)
-                    .map_or(0, |prev| self.rows[prev].date_end as usize);
-                (
-                    self.display_subject(&self.text[start..r.subject_end as usize]),
-                    &self.text[r.subject_end as usize..r.sender_end as usize],
-                    &self.text[r.sender_end as usize..r.date_end as usize],
-                    r.flags,
-                )
-            }
-            None => (&[][..], &[][..], &[][..], sdk::READ),
-        };
-        if item.state & 1 != 0 {
-            bits |= sdk::SELECTED;
-        }
-        let plan = sdk::stui_mail_inbox_row_v1_project(bits, 1, 0) as u32;
         self.painter.paint(
-            item.dc, item.rect, item.state, plan, rtl, theme, title, sender, date, surfaces,
+            item.dc, item.rect, item.state, rtl, theme, self.paint_row(item.index as usize), surfaces,
         );
         true
     }
@@ -291,9 +287,7 @@ mod tests {
         let mut out = Vec::new();
         accessible(
             &mut out,
-            &text("Launch"),
-            &[],
-            &[],
+            [&text("Launch"), &[], &[], &[]],
             None,
             None,
             &StateLabels::default(),
@@ -301,19 +295,15 @@ mod tests {
         assert_eq!(out, text("Launch\0"));
         accessible(
             &mut out,
-            &text("Launch"),
-            &text("Renée"),
-            &text("4/2/2026"),
+            [&text("Launch"), &text("Renée"), &text("Ready"), &text("4/2/2026")],
             Some(false),
             Some(true),
             &StateLabels::default(),
         );
-        assert_eq!(out, text("Launch, Renée, 4/2/2026, Unread, Starred\0"));
+        assert_eq!(out, text("Launch, Renée, Ready, 4/2/2026, Unread, Starred\0"));
         accessible(
             &mut out,
-            &[],
-            &text("team@example.test"),
-            &[],
+            [&[], &text("team@example.test"), &[], &[]],
             Some(true),
             Some(false),
             &StateLabels::default(),
@@ -322,9 +312,7 @@ mod tests {
         let labels = StateLabels(["Lu", "Non lu", "Suivi"]);
         accessible(
             &mut out,
-            &text("Rapport"),
-            &[],
-            &[],
+            [&text("Rapport"), &[], &[], &[]],
             Some(false),
             Some(true),
             &labels,
@@ -343,14 +331,18 @@ mod tests {
             (literal.as_slice(), literal.as_slice(), false),
         ] {
             assert_eq!(rows.display_subject(raw), painted);
-            let plan = sdk::stui_mail_inbox_row_v1_project(flags(raw, None, None), 1, 0) as u32;
+            let row = MessageRow(1, String::from_utf16(raw).unwrap(), Default::default());
+            let plan = row.inbox_presentation(labels.no_subject, false).plan;
             assert_eq!(plan & sdk::NO_SUBJECT != 0, missing);
             assert_eq!(plan & (sdk::BOLD | sdk::FILLED_STAR), 0);
         }
     }
     #[test]
     fn unknown_read_is_neutral_and_only_real_star_is_filled() {
-        let plan = |r, s| sdk::stui_mail_inbox_row_v1_project(flags(&[65], r, s), 1, 0) as u32;
+        let plan = |read, starred| {
+            let row = MessageRow(1, "A".into(), crate::store::RowMeta { read, starred, ..Default::default() });
+            row.inbox_presentation("", false).plan
+        };
         assert_eq!(plan(None, None) & (sdk::BOLD | sdk::FILLED_STAR), 0);
         assert_eq!(
             plan(Some(false), Some(true)) & (sdk::BOLD | sdk::FILLED_STAR),

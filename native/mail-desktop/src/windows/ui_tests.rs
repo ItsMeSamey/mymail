@@ -456,6 +456,84 @@ fn missing_subject_is_localized_in_the_list_and_open_reader() {
 }
 
 #[test]
+fn inbox_summary_feeds_the_native_painter_name_and_row_hit_target() {
+    use smallthingz_native_ui::mail::inbox_row::{BOLD, FILLED_STAR};
+    let fixture = Fixture::new();
+    fixture.populate();
+    fixture.exec(c"ALTER TABLE messages ADD COLUMN sender_list;
+        ALTER TABLE messages ADD COLUMN preview;
+        ALTER TABLE messages ADD COLUMN preview_type;
+        ALTER TABLE messages ADD COLUMN read;
+        ALTER TABLE messages ADD COLUMN flagged;
+        UPDATE messages SET sender_list='team@example.invalid;' || char(1) || 'R&D 📨',
+            preview='موعد الاجتماع at 10 & bring the quarterly report for review', preview_type='text',
+            read=0, flagged=1 WHERE id=10;
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,preview,preview_type)
+            VALUES(9,1,'Report',0,0,'Report','text'),(8,1,'Private',0,0,'Stale excerpt','encrypted');");
+    unsafe {
+        let window = Window::new(App::open(&fixture.path()));
+        window.slot.view.borrow_mut().as_mut().unwrap().refresh_labels(super::locale::Catalogs::resolve(&["en"]));
+        let list = window.item(FEED);
+        let name = |index| {
+            let len = SendMessageW(list, 0x18a, index, 0); // LB_GETTEXTLEN
+            assert!((1..512).contains(&len));
+            let mut text = vec![0; len as usize + 1];
+            assert_eq!(SendMessageW(list, 0x189, index, text.as_mut_ptr() as isize), len);
+            String::from_utf16(&text[..len as usize]).unwrap()
+        };
+        {
+            let cache = window.slot.rows.borrow();
+            let first = cache.paint_row(0);
+            let excerpt = "موعد الاجتماع at 10 & bring the quarterly report for review";
+            assert_eq!(String::from_utf16(first.summary).unwrap(), format!("R&D 📨 – {excerpt}"));
+            assert_eq!(String::from_utf16(&first.summary[..first.sender_units]).unwrap(), "R&D 📨");
+            assert_eq!(first.plan & (BOLD | FILLED_STAR), BOLD | FILLED_STAR);
+            assert_eq!(first.lines, 2);
+            let date = String::from_utf16(first.date).unwrap();
+            assert!(!date.is_empty());
+            assert_eq!(name(0), format!("Fixture subject, R&D 📨, {excerpt}, {date}, Unread, Starred"));
+            let second = cache.paint_row(1);
+            assert_eq!(String::from_utf16(second.subject).unwrap(), "Report");
+            assert_eq!(String::from_utf16(second.summary).unwrap(), " – Report");
+            assert_eq!(name(1), "Report");
+            assert!(cache.paint_row(2).summary.is_empty());
+            assert_eq!(name(2), "Private");
+        }
+        let mut first = Rect::default();
+        let mut second = Rect::default();
+        assert_ne!(SendMessageW(list, 0x0198, 0, (&mut first as *mut Rect) as isize), -1); // LB_GETITEMRECT
+        assert_ne!(SendMessageW(list, 0x0198, 1, (&mut second as *mut Rect) as isize), -1);
+        assert_eq!(first.bottom, second.top);
+        let height = SendMessageW(list, 0x01a1, 0, 0); // LB_GETITEMHEIGHT
+        assert_eq!(height, (first.bottom - first.top) as isize);
+        // Compare native item geometry with the control's *actual* rendered line
+        // height. The subject and both summary lines must fit at this font/DPI.
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn GetDC(window: Hwnd) -> isize;
+            fn ReleaseDC(window: Hwnd, dc: isize) -> i32;
+            fn DrawTextW(dc: isize, text: *const u16, len: i32, rect: *mut Rect, flags: u32) -> i32;
+        }
+        #[link(name = "gdi32")]
+        unsafe extern "system" { fn SelectObject(dc: isize, object: isize) -> isize; }
+        let dc = GetDC(list);
+        assert_ne!(dc, 0);
+        let font = SendMessageW(list, 0x31, 0, 0);
+        let prior = SelectObject(dc, if font != 0 { font } else { GetStockObject(DEFAULT_GUI_FONT) });
+        let mut metric = Rect::default();
+        let line = DrawTextW(dc, [0x4d].as_ptr(), 1, &mut metric, 0x420); // CALCRECT | SINGLELINE
+        SelectObject(dc, prior);
+        ReleaseDC(list, dc);
+        assert!(line > 0 && height >= (3 * line).min(255) as isize);
+        let xy = ((first.bottom - 1) as isize) << 16 | ((first.left + 4) as isize & 0xffff);
+        SendMessageW(list, 0x0201, 1, xy);
+        SendMessageW(list, 0x0202, 0, xy);
+        window.consume_open();
+        assert_eq!(window.slot.view.borrow().as_ref().unwrap().header_key().unwrap().id, 10);
+    }
+}
+
+#[test]
 fn compact_list_activation_and_reopening_the_same_message() {
     let fixture = Fixture::new();
     fixture.populate();

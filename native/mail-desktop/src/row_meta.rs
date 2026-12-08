@@ -1,6 +1,7 @@
 //! Presentation fields from the account database. Dates stay in epoch
 //! milliseconds; each host formats them in its own locale and time zone.
-use super::list_title;
+use super::{list_title, MessageRow};
+use smallthingz_native_ui::mail::inbox_row as sdk;
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct RowMeta {
@@ -10,6 +11,52 @@ pub struct RowMeta {
     pub read: Option<bool>,
     pub starred: Option<bool>,
     pub preview: String,
+}
+
+pub(crate) struct InboxPresentation<'a> {
+    pub(crate) subject: &'a str,
+    pub(crate) sender: &'a str,
+    pub(crate) separator: &'static str,
+    pub(crate) excerpt: &'a str,
+    pub(crate) plan: u32,
+    pub(crate) lines: i32,
+}
+
+impl<'a> InboxPresentation<'a> {
+    /// A single accessible item name need only announce each complete field once.
+    pub(crate) fn spoken_summary(&self) -> (&'a str, &'a str) {
+        let sender = if self.sender == self.subject { "" } else { self.sender };
+        let excerpt = if self.excerpt == self.subject || self.excerpt == self.sender { "" } else { self.excerpt };
+        (sender, excerpt)
+    }
+}
+
+impl MessageRow {
+    pub(crate) fn inbox_presentation<'a>(&'a self, no_subject: &'a str, selected: bool) -> InboxPresentation<'a> {
+        let meta = &self.2;
+        let subject = self.1.trim();
+        let sender = meta.sender.trim();
+        let sender = if sender.is_empty() { meta.address.trim() } else { sender };
+        let excerpt = meta.preview.trim();
+        let mut flags = 0;
+        if meta.read != Some(false) { flags |= sdk::READ; }
+        if selected { flags |= sdk::SELECTED; }
+        if meta.starred == Some(true) { flags |= sdk::STARRED; }
+        if !subject.is_empty() { flags |= sdk::HAS_SUBJECT; }
+        if !excerpt.is_empty() { flags |= sdk::HAS_PREVIEW; }
+        // Desktop uses the subject-first layout and Mail's default two preview lines.
+        let projection = sdk::stui_mail_inbox_row_v1_project(flags, 1, 2);
+        let plan = projection as u32;
+        let append = plan & sdk::APPEND_EXCERPT != 0;
+        InboxPresentation {
+            subject: if plan & sdk::NO_SUBJECT != 0 { no_subject } else { subject },
+            sender,
+            separator: if append { " – " } else { "" },
+            excerpt: if append { excerpt } else { "" },
+            plan,
+            lines: (projection >> 32) as i32,
+        }
+    }
 }
 
 // Validate the original tuple, not a truncated or normalized display string.
@@ -88,6 +135,45 @@ impl RowMeta {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inbox_summary_preserves_literal_spans_and_only_deduplicates_whole_spoken_fields() {
+        for (sender, excerpt, spoken) in [
+            ("<A & B> – 📬", "📬 – <A & B>", ("<A & B> – 📬", "📬 – <A & B>")),
+            ("Topic", "Topic", ("", "")),
+            ("Topic", "Topic again", ("", "Topic again")),
+            ("Name", "Name", ("Name", "")),
+            ("Name", "Topic", ("Name", "")),
+        ] {
+            let row = MessageRow(1, "Topic".into(), RowMeta {
+                sender: sender.into(), preview: excerpt.into(), read: Some(false), starred: Some(true),
+                ..RowMeta::default()
+            });
+            let view = row.inbox_presentation("No subject", true);
+            assert_eq!((view.sender, view.separator, view.excerpt), (sender, " – ", excerpt));
+            assert_eq!(view.spoken_summary(), spoken);
+            let expected = sdk::BOLD | sdk::SELECT | sdk::FILLED_STAR | sdk::APPEND_EXCERPT;
+            assert_eq!(view.plan & expected, expected);
+            assert_eq!(view.lines, 2);
+        }
+    }
+
+    #[test]
+    fn inbox_summary_handles_missing_and_whitespace_only_fields() {
+        for (address, preview, expected) in [
+            (" a@example.org ", "   ", ("a@example.org", "", "")),
+            ("", " excerpt ", ("", " – ", "excerpt")),
+            ("", "", ("", "", "")),
+        ] {
+            let row = MessageRow(1, " ".into(), RowMeta {
+                sender: " ".into(), address: address.into(), preview: preview.into(), ..RowMeta::default()
+            });
+            let view = row.inbox_presentation("Aucun objet", false);
+            assert_eq!(view.subject, "Aucun objet");
+            assert_eq!((view.sender, view.separator, view.excerpt), expected);
+            assert_eq!(view.plan & (sdk::BOLD | sdk::SELECT | sdk::FILLED_STAR), 0);
+        }
+    }
 
     #[test]
     fn packed_first_sender_and_text_preview() {
