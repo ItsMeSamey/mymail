@@ -86,6 +86,32 @@ public class AttachmentInfoExtractorTest extends RobolectricTest {
     }
 
     @Test
+    public void unknownSizeAndUnnamedBinaryAttachmentKeepReaderFallbacks() throws Exception {
+        MimeBodyPart part = new MimeBodyPart();
+        part.setHeader(MimeHeader.HEADER_CONTENT_TYPE, "application/octet-stream");
+        part.setHeader(MimeHeader.HEADER_CONTENT_DISPOSITION, "attachment; size=2147483648");
+
+        AttachmentViewInfo info = attachmentInfoExtractor.extractAttachmentInfoForDatabase(part);
+
+        assertEquals("noname.", info.displayName);
+        assertEquals(AttachmentViewInfo.UNKNOWN_SIZE, info.size);
+    }
+
+    @Test
+    public void emptyDispositionFilenameTakesPrecedenceOverContentTypeName() throws Exception {
+        MimeBodyPart part = new MimeBodyPart();
+        part.setHeader(MimeHeader.HEADER_CONTENT_TYPE, "image/png; name=fallback.png");
+        part.setHeader(MimeHeader.HEADER_CONTENT_DISPOSITION, "inline; filename=\"\"; size=2147483647");
+        part.setHeader(MimeHeader.HEADER_CONTENT_ID, "<image>");
+
+        AttachmentViewInfo info = attachmentInfoExtractor.extractAttachmentInfoForDatabase(part);
+
+        assertEquals("", info.displayName);
+        assertEquals(2147483647L, info.size);
+        assertTrue(info.inlineAttachment);
+    }
+
+    @Test
     public void extractInfoForDb__withTextMimeType__shouldReturnTxtExtension() throws Exception {
         MimeBodyPart part = new MimeBodyPart();
         part.setHeader(MimeHeader.HEADER_CONTENT_TYPE, "text/plain");

@@ -433,19 +433,15 @@ public class MessageExtractor {
         return parts;
     }
 
-    private static Boolean isPartTextualBody(Part part) throws MessagingException {
+    private static boolean isPartTextualBody(Part part) throws MessagingException {
         String disposition = part.getDisposition();
-        String dispositionType = null;
-        String dispositionFilename = null;
         if (disposition != null) {
-            dispositionType = MimeUtility.getHeaderParameter(disposition, null);
-            dispositionFilename = MimeUtility.getHeaderParameter(disposition, "filename");
+            MimeValue parsed = MimeParameterDecoder.decode(disposition);
+            if ("attachment".equalsIgnoreCase(parsed.getValue()) || parsed.getParameters().containsKey("filename")) {
+                return false;
+            }
         }
-
-        boolean isAttachmentDisposition = "attachment".equalsIgnoreCase(dispositionType) || dispositionFilename != null;
-        return !isAttachmentDisposition &&
-                (part.isMimeType("text/html") || part.isMimeType("text/plain") || part.isMimeType("application/pgp"));
-
+        return part.isMimeType("text/html") || part.isMimeType("text/plain") || part.isMimeType("application/pgp");
     }
 
     private static String getContentDisposition(Part part) {

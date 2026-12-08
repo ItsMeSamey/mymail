@@ -21,7 +21,9 @@ import app.smallthings.email.legacy.mail.Body;
 import app.smallthings.email.core.common.exception.MessagingException;
 import app.smallthings.email.legacy.mail.Part;
 import app.smallthings.email.legacy.mail.internet.MimeHeader;
+import app.smallthings.email.legacy.mail.internet.MimeParameterDecoder;
 import app.smallthings.email.legacy.mail.internet.MimeUtility;
+import app.smallthings.email.legacy.mail.internet.MimeValue;
 import app.smallthings.email.legacy.mailstore.AttachmentViewInfo;
 import app.smallthings.email.legacy.mailstore.DeferredFileBody;
 import app.smallthings.email.legacy.mailstore.LocalMessage;
@@ -125,7 +127,8 @@ public class AttachmentInfoExtractor {
         String contentTypeHeader = part.getContentType();
         String contentDisposition = part.getDisposition();
 
-        String name = MimeUtility.getHeaderParameter(contentDisposition, "filename");
+        MimeValue disposition = contentDisposition == null ? null : MimeParameterDecoder.decode(contentDisposition);
+        String name = disposition == null ? null : disposition.getParameters().get("filename");
         if (name == null) {
             name = MimeUtility.getHeaderParameter(contentTypeHeader, "name");
         }
@@ -139,27 +142,27 @@ public class AttachmentInfoExtractor {
         }
 
         // Render unavailable inline images as attachment rows so the reader can show their status.
-        if (!isUnavailable && contentDisposition != null &&
-                MimeUtility.getHeaderParameter(contentDisposition, null).matches("^(?i:inline)") &&
+        if (!isUnavailable && disposition != null &&
+                disposition.getValue().matches("^(?i:inline)") &&
                 part.getHeader(MimeHeader.HEADER_CONTENT_ID).length > 0 &&
                 mimeType != null && mimeType.toLowerCase(Locale.ROOT).startsWith("image/")) {
             inlineAttachment = true;
         }
 
-        long attachmentSize = extractAttachmentSize(contentDisposition, size);
+        long attachmentSize = extractAttachmentSize(disposition, size);
 
         return new AttachmentViewInfo(mimeType, name, attachmentSize, uri, inlineAttachment, part, isContentAvailable,
                 isUnavailable);
     }
 
     @WorkerThread
-    private long extractAttachmentSize(String contentDisposition, long size) {
-        if (size != AttachmentViewInfo.UNKNOWN_SIZE) {
+    private long extractAttachmentSize(@Nullable MimeValue disposition, long size) {
+        if (size != AttachmentViewInfo.UNKNOWN_SIZE || disposition == null) {
             return size;
         }
 
         long result = AttachmentViewInfo.UNKNOWN_SIZE;
-        String sizeParam = MimeUtility.getHeaderParameter(contentDisposition, "size");
+        String sizeParam = disposition.getParameters().get("size");
         if (sizeParam != null) {
             try {
                 result = Integer.parseInt(sizeParam);
