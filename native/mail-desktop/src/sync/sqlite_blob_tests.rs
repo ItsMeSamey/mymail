@@ -51,7 +51,7 @@ fn inspecting_an_owned_schema_does_not_take_the_readers_handle_or_end_its_snapsh
     let db = Db::open_readonly(&profile).unwrap();
     db.exec(c"BEGIN").unwrap();
     // SAFETY: db remains the sole owner; the inspection is synchronous.
-    assert_eq!(unsafe { crate::sync::typed_author_mirror(db.0) }.unwrap(), Some(crate::sync::AuthorMirror::Maildir));
+    assert_eq!(unsafe { crate::sync::typed_author_mirror(db.0) }.unwrap(), Some(crate::sync::AuthorMirror::Maildir { attachments: true }));
     let saved = db.prepare(c"SELECT count(*) FROM mail_authors").unwrap();
     assert!(saved.row().unwrap());
     assert_eq!(saved.integer(0), 0);

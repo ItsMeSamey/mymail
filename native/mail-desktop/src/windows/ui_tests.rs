@@ -443,25 +443,37 @@ fn missing_profile_offers_the_maildir_picker_in_both_layouts() {
         assert!(window.visible(SUBJECT) && window.visible(SENDER));
         assert_eq!(window.text(SUBJECT), "Tide table for Thursday");
         let reader_id = window.slot.view.borrow().as_ref().unwrap().header_key().unwrap().id;
-        let add = |name: &str, date: &str| {
-            let wire = format!("From: Desk <desk@fixture.invalid>\r\nSubject: {name}\r\nDate: {date}\r\nMessage-ID: <{name}@fixture.invalid>\r\n\r\nA separate message.\r\n");
-            std::fs::write(source.join("new").join(name), wire).unwrap();
+        let add = |name: &str, date: &str, file: &str, mime: &str| {
+            let wire = format!("From: Desk <desk@fixture.invalid>\r\nSubject: {name}\r\nDate: {date}\r\nMessage-ID: <{name}@fixture.invalid>\r\n{mime}");
+            std::fs::write(source.join(file), wire).unwrap();
             SendMessageW(window.hwnd, WM_COMMAND, REFRESH, 0);
             assert!(finish().is_none());
         };
         let index_of = |subject: &str| {
             App::open(&fixture.path()).messages.iter().position(|m| m.1 == subject).unwrap()
         };
-        add("cursor", "Wed, 9 Dec 2026 07:00:00 +0000");
+        let painted = |index| window.slot.rows.borrow().paint_row(index).plan;
+        use smallthingz_native_ui::mail::inbox_row::ATTACHMENT;
+        use crate::store::RowStatus;
+        add("cursor", "Wed, 9 Dec 2026 07:00:00 +0000", "cur/cursor!2,PR", concat!(
+            "MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nA separate message.\r\n",
+            "--b\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment; filename=note.pdf\r\n\r\n%PDF-test\r\n--b--\r\n"
+        ));
         let before = index_of("cursor");
+        assert_ne!(painted(before) & ATTACHMENT, 0);
+        assert_eq!(RowStatus::from_plan(painted(before)), RowStatus::Both);
         SendMessageW(feed, LB_SETCURSEL, before, 0);
-        add("arrival", "Thu, 10 Dec 2026 07:00:00 +0000");
+        add("arrival", "Thu, 10 Dec 2026 07:00:00 +0000", "new/arrival", "\r\nA separate message.\r\n");
         let after = index_of("cursor");
+        assert_eq!(painted(before) & ATTACHMENT, 0);
+        assert_eq!(RowStatus::from_plan(painted(before)), RowStatus::None);
+        assert_ne!(painted(after) & ATTACHMENT, 0);
+        assert_eq!(RowStatus::from_plan(painted(after)), RowStatus::Both);
         assert_ne!(before, after);
         assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), after as isize);
         assert_eq!(window.slot.view.borrow().as_ref().unwrap().header_key().unwrap().id, reader_id);
         window.await_body("Verify the blue marker. Tide schedule.");
-        std::fs::remove_file(source.join("new/cursor")).unwrap();
+        std::fs::remove_file(source.join("cur/cursor!2,PR")).unwrap();
         std::fs::remove_file(source.join("new/arrival")).unwrap();
         std::fs::remove_file(source.join("new/duplicate")).unwrap();
         SendMessageW(window.hwnd, WM_COMMAND, REFRESH, 0);

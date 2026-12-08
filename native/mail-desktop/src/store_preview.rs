@@ -41,7 +41,7 @@ pub(super) enum Projection { Maildir, Imap, RepairedImap }
 impl Projection {
     pub(super) fn from_pin(store: &Store, mirror: crate::sync::AuthorMirror) -> (Option<Self>, bool) {
         match mirror {
-            crate::sync::AuthorMirror::Maildir => (Some(Self::Maildir), false),
+            crate::sync::AuthorMirror::Maildir { .. } => (Some(Self::Maildir), false),
             crate::sync::AuthorMirror::Imap => {
                 // The author pin alone does not verify the physical payload or flag overlay.
                 let (preview, flags) = unsafe { crate::sync::imap_page_layout(store.0) }.unwrap_or_default();

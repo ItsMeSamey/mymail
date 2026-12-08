@@ -19,7 +19,7 @@ fn multipart(f: &Fixture, subpath: &str) {
 // Removing a projection models the old parser declining a MIME body.
 fn v3(f: &Fixture, missing: &std::ffi::CStr) {
     let db = Db::open(&f.profile).unwrap();
-    db.exec(c"BEGIN IMMEDIATE; DROP TABLE maildir_cids; DROP TABLE maildir_cid_usage; DROP TABLE maildir_reply; DROP TABLE maildir_repair; PRAGMA user_version=3").unwrap();
+    db.exec(c"BEGIN IMMEDIATE; ALTER TABLE maildir_messages DROP COLUMN has_attachments; DROP TABLE maildir_cids; DROP TABLE maildir_cid_usage; DROP TABLE maildir_reply; DROP TABLE maildir_repair; PRAGMA user_version=3").unwrap();
     db.exec(missing).unwrap();
     db.exec(c"COMMIT").unwrap();
 }
@@ -61,12 +61,12 @@ fn unchanged_v3_multipart_repairs_four_per_pass_without_rewriting_mail() {
     }
     assert_eq!(f.sync(), (6, 0, 0));
     let db = Db::open(&f.profile).unwrap();
-    db.exec(c"CREATE TEMP TABLE old_metadata AS SELECT * FROM maildir_messages;
-        CREATE TEMP TABLE old_authors AS SELECT * FROM mail_authors").unwrap();
     let (reader, folder) = inbox(&f.profile);
     let rows = reader.messages(folder).unwrap();
     assert_eq!(rows.len(), 6);
     v3(&f, c"DELETE FROM maildir_bodies");
+    db.exec(c"CREATE TEMP TABLE old_metadata AS SELECT *,NULL AS has_attachments FROM maildir_messages;
+        CREATE TEMP TABLE old_authors AS SELECT * FROM mail_authors").unwrap();
     let image = fs::read(&f.profile).unwrap();
     db.exec(c"BEGIN IMMEDIATE").unwrap();
     crate::sync::prepare_profile(&f.profile).unwrap(); // Actual UI startup entry point.

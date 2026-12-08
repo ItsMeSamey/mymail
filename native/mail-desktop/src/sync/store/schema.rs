@@ -28,6 +28,15 @@ const MAILDIR_MESSAGES_V2: &CStr = c"CREATE TABLE maildir_messages(
     flags INTEGER NOT NULL, modified INTEGER NOT NULL, nanos INTEGER NOT NULL,
     bytes INTEGER NOT NULL, subject TEXT NOT NULL
 , sender TEXT)";
+// SQLite's stored SQL after adding a nullable column to the published v2 table.
+// No DEFAULT or CHECK: legacy rows remain unknown without a table scan or rewrite.
+const ADD_ATTACHMENTS: &CStr = c"ALTER TABLE maildir_messages ADD COLUMN has_attachments INTEGER";
+const MAILDIR_MESSAGES_V9: &CStr = c"CREATE TABLE maildir_messages(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_key BLOB NOT NULL UNIQUE,
+    flags INTEGER NOT NULL, modified INTEGER NOT NULL, nanos INTEGER NOT NULL,
+    bytes INTEGER NOT NULL, subject TEXT NOT NULL
+, sender TEXT, has_attachments INTEGER)";
 const MESSAGES_V2: &CStr = c"CREATE VIEW messages AS SELECT id,1 folder_id,subject,(modified*1000+nanos/1000000) date,(flags & 8)!=0 deleted,
     0 empty,id message_part_id,NULL encryption_type,(flags & 4)!=0 read,(flags & 32)!=0 flagged,sender AS sender_list
     FROM maildir_messages";
@@ -49,6 +58,7 @@ const REPLY: &CStr = c"CREATE TABLE maildir_reply(id INTEGER PRIMARY KEY,address
 const ADD_THREAD: &CStr = c"ALTER TABLE maildir_reply ADD COLUMN thread TEXT";
 const REPLY_V8: &CStr = c"CREATE TABLE maildir_reply(id INTEGER PRIMARY KEY,address TEXT, thread TEXT)";
 const VERSION_8: &CStr = c"PRAGMA user_version=8";
+const VERSION_9: &CStr = c"PRAGMA user_version=9";
 const CIDS: &CStr = c"CREATE TABLE maildir_cids(message_id INTEGER NOT NULL,cid TEXT NOT NULL,encoding TEXT NOT NULL,wire BLOB NOT NULL,PRIMARY KEY(message_id,cid)) WITHOUT ROWID";
 const CID_USAGE: &CStr = c"CREATE TABLE maildir_cid_usage(slot INTEGER PRIMARY KEY CHECK(slot=1),wire_bytes INTEGER NOT NULL CHECK(wire_bytes BETWEEN 0 AND 33554432),records INTEGER NOT NULL CHECK(records BETWEEN 0 AND 2048))";
 // Names in binary collation order; selection must exhaust every application object.
@@ -59,6 +69,7 @@ const V5: [&CStr; 9] = [FOLDERS, BODIES_V2, MAILDIR_MESSAGES_V2, MAILDIR_MESSAGE
 const V6: [&CStr; 11] = [FOLDERS, BODIES_V2, CID_USAGE, CIDS, MAILDIR_MESSAGES_V2, MAILDIR_MESSAGES_DATE, REPAIR_V5, REPLY, PARTS_V2, MESSAGES_V2, MIRROR];
 const V7: [&CStr; 11] = [FOLDERS, BODIES_V2, CID_USAGE, CIDS, MAILDIR_MESSAGES_V2, MAILDIR_MESSAGES_DATE, REPAIR_V7, REPLY, PARTS_V2, MESSAGES_V2, MIRROR];
 const V8: [&CStr; 11] = [FOLDERS, BODIES_V2, CID_USAGE, CIDS, MAILDIR_MESSAGES_V2, MAILDIR_MESSAGES_DATE, REPAIR_V7, REPLY_V8, PARTS_V2, MESSAGES_V2, MIRROR];
+const V9: [&CStr; 11] = [FOLDERS, BODIES_V2, CID_USAGE, CIDS, MAILDIR_MESSAGES_V9, MAILDIR_MESSAGES_DATE, REPAIR_V7, REPLY_V8, PARTS_V2, MESSAGES_V2, MIRROR];
 
 fn matches_base(db: &Db, expected: &[&CStr], shared_authors: bool) -> Result<bool, String> {
     let schema = db.prepare(c"SELECT sql FROM main.sqlite_master
@@ -83,6 +94,7 @@ pub(super) fn owns_current_schema(db: &Db, version: i64) -> Result<bool, String>
         6 => matches_base(db, &V6, true),
         7 => matches_base(db, &V7, true),
         8 => matches_base(db, &V8, true),
+        9 => matches_base(db, &V9, true),
         _ => Ok(false),
     }
 }
@@ -92,7 +104,7 @@ pub(super) fn initialize(db: &Db) -> Result<(), String> {
     for sql in [
         c"PRAGMA application_id=0x534d444d",
         MIRROR,
-        MAILDIR_MESSAGES_V2,
+        MAILDIR_MESSAGES_V9,
         BODIES_V2,
         MAILDIR_MESSAGES_DATE,
         FOLDERS,
@@ -105,7 +117,7 @@ pub(super) fn initialize(db: &Db) -> Result<(), String> {
     }
     crate::sync::author_store::initialize(db)?;
     add_cids(db)?;
-    db.exec(VERSION_8)
+    db.exec(VERSION_9)
 }
 
 /// The caller has checked the registration, application ID and version under
@@ -200,4 +212,14 @@ pub(super) fn upgrade_v7(db: &Db) -> Result<(), String> {
     }
     db.exec(ADD_THREAD)?;
     db.exec(VERSION_8)
+}
+
+/// Historical bodies are a selected display projection, not original MIME.
+/// Only subsequently admitted complete source establishes attachment presence.
+pub(super) fn upgrade_v8(db: &Db) -> Result<(), String> {
+    if !owns_current_schema(db, 8)? || !crate::sync::author_store::matches_table(db)? {
+        return Err("Unrecognized v8 Maildir schema; the profile was not upgraded.".into());
+    }
+    db.exec(ADD_ATTACHMENTS)?;
+    db.exec(VERSION_9)
 }

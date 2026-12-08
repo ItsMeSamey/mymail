@@ -8,6 +8,8 @@ const MAX_TEXT: usize = 1024 * 1024;
 const MAX_FROM: usize = 4096;
 pub(super) struct Parsed {
     pub subject: String,
+    /// Complete Maildir MIME structure only. Unknown for header-only/partial sources.
+    pub attachment_presence: Option<bool>,
     /// Bounded, unfolded From source. Never interpret this fallback as a delivery address.
     pub sender: Option<String>,
     pub authors: Vec<Author>,
@@ -285,6 +287,8 @@ pub(super) use message_reply::announcement_reply;
 mod framing;
 #[path = "message_select.rs"]
 mod selection;
+#[path = "message_attachments.rs"]
+mod attachments;
 
 fn leaf_body(fields: &Fields, data: &[u8], media: &framing::ContentType<'_>) -> Option<Body> {
     if data.len() > MAX_TEXT * 2 {
@@ -338,7 +342,7 @@ pub(super) fn project(raw: &[u8]) -> Option<(bool, String)> {
 }
 
 pub(super) fn parse(raw: &[u8]) -> Parsed {
-    parse_with(raw, selection::select)
+    parse_with(raw, false, selection::select)
 }
 
 /// Recheck an IMAP suffix against the same inline selection that wrote it.
@@ -372,13 +376,14 @@ pub(crate) fn selected_imap_excerpt(raw: &[u8], offset: usize, body_limit: usize
 
 pub(super) fn parse_maildir(raw: &[u8]) -> (Parsed, Vec<InlineCidPart>) {
     let mut images = Vec::new();
-    let parsed = parse_with(raw, |fields, bytes| selection::select_maildir(fields, bytes, &mut images));
+    let parsed = parse_with(raw, true, |fields, bytes| selection::select_maildir(fields, bytes, &mut images));
     (parsed, images)
 }
 
-fn parse_with(raw: &[u8], select: impl FnOnce(&Fields, &[u8]) -> Option<Body>) -> Parsed {
+fn parse_with(raw: &[u8], complete_maildir: bool, select: impl FnOnce(&Fields, &[u8]) -> Option<Body>) -> Parsed {
     let mut parsed = Parsed {
         subject: String::new(),
+        attachment_presence: None,
         sender: None,
         authors: Vec::new(),
         text: None,
@@ -392,6 +397,9 @@ fn parse_with(raw: &[u8], select: impl FnOnce(&Fields, &[u8]) -> Option<Body>) -
         });
         if let Some(raw) = &parsed.sender {
             parsed.authors = message_sender::authors(raw).unwrap_or_default();
+        }
+        if complete_maildir && raw.len() <= MAX_TEXT {
+            parsed.attachment_presence = attachments::presence(&fields, data);
         }
         match select(&fields, data) {
             Some(Body::Plain(s)) => parsed.text = Some(s),

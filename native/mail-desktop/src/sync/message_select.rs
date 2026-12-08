@@ -4,8 +4,8 @@ use mail_reader_document::ReaderDocument;
 #[path = "message_inline.rs"]
 mod inline;
 
-const MAX_PARTS: usize = 128;
-const MAX_DEPTH: usize = 8;
+pub(super) const MAX_PARTS: usize = 128;
+pub(super) const MAX_DEPTH: usize = 8;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Multipart { Alternative, Mixed, Related, Signed }

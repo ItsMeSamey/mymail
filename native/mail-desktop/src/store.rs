@@ -208,7 +208,7 @@ impl Statement<'_> {
         }
     }
     fn message_row(&self, mirror: Option<crate::sync::AuthorMirror>, projection: Option<store_preview::Projection>,
-        attachment_column: bool, status_col: c_int) -> Result<(MessageCursor, MessageRow)> {
+        attachment_col: Option<c_int>, status_col: c_int) -> Result<(MessageCursor, MessageRow)> {
         let key = self.message_cursor(2);
         let MessageCursor { id, date } = key;
         let subject = source_subject(self.bytes(1)?);
@@ -225,7 +225,7 @@ impl Statement<'_> {
         if self._store.2 & PACKED_TO != 0 {
             meta.recipients = store_headers::inbox_recipients(self.bytes(7)?);
         }
-        if attachment_column { meta.has_attachments = flag(8) == Some(true); }
+        if let Some(col) = attachment_col { meta.has_attachments = flag(col) == Some(true); }
         if unsafe { sqlite3_column_type(self.raw, status_col) } == 1 {
             if let Ok(bits) = u8::try_from(unsafe { sqlite3_column_int64(self.raw, status_col) }) {
                 if bits & !crate::sync::MESSAGE_FLAG_MASK == 0 { meta.status = RowStatus::from_source(bits); }
@@ -455,7 +455,7 @@ impl Store {
         let newer = PageRequest::Newer(selected.message_cursor(1));
         let bindings = newer.bindings(folder);
         let pin = self.author_page_pin(folder)?;
-        let maildir = matches!(pin, Some((_, crate::sync::AuthorMirror::Maildir)));
+        let maildir = matches!(pin, Some((_, crate::sync::AuthorMirror::Maildir { .. })));
         let mut request = PageRequest::Newest;
         // A real preceding row gives Older its exclusive cursor, including for
         // tied dates, NULL dates and the extreme signed SQLite IDs.
@@ -480,7 +480,8 @@ impl Store {
         -> Result<(MessagePage, i64)>
     {
         let mirror = author_pin.as_ref().map(|(_, kind)| *kind);
-        let maildir = mirror == Some(crate::sync::AuthorMirror::Maildir);
+        let maildir = matches!(mirror, Some(crate::sync::AuthorMirror::Maildir { .. }));
+        let maildir_attachments = matches!(mirror, Some(crate::sync::AuthorMirror::Maildir { attachments: true }));
         let (projection, imap_flags) = mirror.map(|kind| store_preview::Projection::from_pin(self, kind)).unwrap_or_default();
         // A retained account table can carry the Android row state. A same-named view
         // (including one substituted after open) is not its producer. Keep the
@@ -523,6 +524,7 @@ impl Store {
             sql.push(',');
             sql.push_str(store_authors::FIELDS);
             if let Some(source) = projection { source.fields(&mut sql); }
+            if maildir_attachments { sql.push_str(",typeof(s.has_attachments)='integer' AND s.has_attachments=1"); }
             sql.push_str(if maildir { ",s.flags" } else if imap_flags { ",coalesce(o.flags,i.flags)" } else { ",NULL" });
             sql.push_str(" FROM messages m LEFT JOIN main.mail_authors a ON a.message_id=m.id AND a.position=0");
             if let Some(source) = projection { source.join(&mut sql); }
@@ -558,11 +560,12 @@ impl Store {
             let mut stmt = self.prepare(query, &bindings[..parameters])?;
             // Status follows all legacy fields, including optional repaired-body columns.
             let status_col = unsafe { sqlite3_column_count(stmt.raw) } - 1;
+            let attachment_col = if maildir_attachments { Some(status_col - 1) } else { attachment_column.then_some(8) };
             while stmt.next()? {
                 // Capture the revision while this SELECT holds its snapshot.
                 if rows.is_empty() { page_version = self.data_version()?; }
                 if rows.len() == 500 { more = true; break 'ranges; }
-                let (cursor, row) = stmt.message_row(mirror, projection, attachment_column, status_col)?;
+                let (cursor, row) = stmt.message_row(mirror, projection, attachment_col, status_col)?;
                 first.get_or_insert(cursor);
                 last = Some(cursor);
                 rows.push(row);

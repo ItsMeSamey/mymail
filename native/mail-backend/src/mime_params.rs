@@ -198,12 +198,7 @@ fn reconstruct(fields: &[Field], wire: &mut Wire, supported: &mut impl FnMut(&[u
     }
     let mut published: BTreeSet<&str> = BTreeSet::new();
     for (name, mut parts) in groups {
-        parts.sort_by_key(|p| p.index);
-        let extended = matches!(parts[0].part, Part::Initial(..));
-        let valid = if parts.len() == 1 { parts[0].index.unwrap_or(0) == 0 }
-            else { parts.iter().enumerate().all(|(i, p)| p.index == Some(i as i32) &&
-                (extended || !matches!(p.part, Part::Bytes(_)))) };
-        if !valid {
+        if !valid_group(&mut parts) {
             for p in parts {
                 published.insert(&p.field.name);
                 wire.named(Record::Plain, &p.field.name, &p.field.text);
@@ -241,27 +236,75 @@ fn reconstruct(fields: &[Field], wire: &mut Wire, supported: &mut impl FnMut(&[u
     Ok(())
 }
 
-fn parse(input: &[u16], mode: i32, mut supported: impl FnMut(&[u16]) -> bool) -> Result<Text, Error> {
-    let mut cursor = Cursor::new(input);
-    let value = cursor.header()?;
-    if mode == VALUE_ONLY { return Ok(value); }
-    let mut wire = Wire(Vec::new());
-    wire.text(&value);
+fn valid_group(parts: &mut [Section<'_>]) -> bool {
+    parts.sort_by_key(|p| p.index);
+    if parts.len() == 1 { return parts[0].index.unwrap_or(0) == 0; }
+    let extended = matches!(parts[0].part, Part::Initial(..));
+    parts.iter().enumerate().all(|(i, p)| p.index == Some(i as i32) &&
+        (extended || !matches!(p.part, Part::Bytes(_))))
+}
+
+fn fields(cursor: &mut Cursor<'_>, mut ignored: impl FnMut(&Field)) -> (Vec<Field>, Option<usize>) {
     let mut positions: BTreeMap<String, usize> = BTreeMap::new();
     let mut fields: Vec<Option<Field>> = Vec::new();
     let mut error_at = None;
     while cursor.peek().is_some() {
         let field = match cursor.parameter() { Ok(f) => f, Err(e) => { error_at = Some(e.at); break; } };
         if let Some(pos) = positions.get(&field.name) {
-            if let Some(prior) = fields[*pos].take() { wire.named(Record::Ignored, &prior.name, &prior.text); }
-            wire.named(Record::Ignored, &field.name, &field.text);
+            if let Some(prior) = fields[*pos].take() { ignored(&prior); }
+            ignored(&field);
         } else {
             positions.insert(field.name.clone(), fields.len());
             fields.push(Some(field));
         }
         if let Err(e) = cursor.skip_cfws() { error_at = Some(e.at); break; }
     }
-    let fields: Vec<_> = fields.into_iter().flatten().collect();
+    (fields.into_iter().flatten().collect(), error_at)
+}
+
+/// Whether the disposition is "attachment" and whether Android's parameter map
+/// contains "filename". No filename text, encoded word or attachment body is decoded.
+#[cfg(any(feature = "inbox-preview", test))]
+pub fn attachment_disposition(raw: &str) -> Option<(bool, bool)> {
+    if !raw.is_empty() && raw.bytes().all(|b| token(b.into())) {
+        return Some((raw.eq_ignore_ascii_case("attachment"), false));
+    }
+    let units: Text = raw.encode_utf16().collect();
+    let mut cursor = Cursor::new(&units);
+    let kind = cursor.header().ok()?;
+    if kind.is_empty() || !kind.iter().copied().all(token) { return None; }
+    let attached = kind.len() == b"attachment".len() && kind.iter().zip(b"attachment")
+        .all(|(&c, a)| ascii(c).is_some_and(|v| v.eq_ignore_ascii_case(a)));
+    if cursor.peek().is_none() { return Some((attached, false)); }
+    let (fields, error) = fields(&mut cursor, |_| ());
+    if error.is_some() { return None; }
+    if fields.iter().any(|f| f.name == "filename") { return Some((attached, true)); }
+    let published = |assume_supported: bool| -> Option<(bool, bool)> {
+        let mut uncertain_charset = false;
+        let mut sections = Vec::new();
+        for field in fields.iter().filter(|f| f.name.starts_with("filename*")) {
+            if let Some((_, part)) = section(field, &mut |cs| {
+                // The selected Android Java charsets are required. For optional providers
+                // do not claim a key when its existence depends on charset support.
+                let name = String::from_utf16_lossy(cs);
+                if ["utf-8", "us-ascii", "iso-8859-1", "utf-16", "utf-16be", "utf-16le"].iter()
+                    .any(|s| name.eq_ignore_ascii_case(s)) { true }
+                else { uncertain_charset = true; assume_supported }
+            }).ok()? { sections.push(part); }
+        }
+        Some((!sections.is_empty() && valid_group(&mut sections), uncertain_charset))
+    };
+    let (with, uncertain) = published(true)?;
+    (!uncertain || with == published(false)?.0).then_some((attached, with))
+}
+
+fn parse(input: &[u16], mode: i32, mut supported: impl FnMut(&[u16]) -> bool) -> Result<Text, Error> {
+    let mut cursor = Cursor::new(input);
+    let value = cursor.header()?;
+    if mode == VALUE_ONLY { return Ok(value); }
+    let mut wire = Wire(Vec::new());
+    wire.text(&value);
+    let (fields, error_at) = fields(&mut cursor, |f| wire.named(Record::Ignored, &f.name, &f.text));
     if mode == DECODE { reconstruct(&fields, &mut wire, &mut supported)?; }
     else { for field in fields { wire.named(Record::Plain, &field.name, &field.text); } }
     if let Some(at) = error_at { wire.0.push(Record::ParseError as u16); wire.length(at); }

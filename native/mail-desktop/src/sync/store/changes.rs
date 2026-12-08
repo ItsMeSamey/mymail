@@ -57,7 +57,7 @@ fn finish(stmt: &Stmt<'_>) -> Result<(), String> {
     stmt.reset()
 }
 
-fn metadata(stmt: &Stmt<'_>, entry: &Entry) -> Result<(Parsed, Option<super::read::ReplyRoute>, Vec<InlineCidPart>), String> {
+fn metadata(stmt: &Stmt<'_>, entry: &Entry, attachments: bool) -> Result<(Parsed, Option<super::read::ReplyRoute>, Vec<InlineCidPart>), String> {
     let size = i64::try_from(entry.bytes).map_err(|_| "Maildir message is too large.")?;
     let (message, reply, cids) = super::read::parsed_with_reply(entry)?;
     stmt.bind_int(1, i64::from(entry.flags))?;
@@ -68,6 +68,12 @@ fn metadata(stmt: &Stmt<'_>, entry: &Entry) -> Result<(Parsed, Option<super::rea
     match message.sender.as_deref() {
         Some(sender) => stmt.bind_text(6, sender)?,
         None => stmt.bind_null(6)?,
+    }
+    if attachments {
+        match message.attachment_presence {
+            Some(present) => stmt.bind_int(8, i64::from(present))?,
+            None => stmt.bind_null(8)?,
+        }
     }
     Ok((message, reply, cids))
 }
@@ -103,23 +109,29 @@ pub(super) fn synchronize(db: &Db, entries: &[Entry]) -> Result<Outcome, String>
                 super::cids::remove(db, *id)?;
             }
         }
-        let insert = db.prepare(
-            c"INSERT INTO maildir_messages
-            (flags,modified,nanos,bytes,subject,sender,source_key) VALUES(?,?,?,?,?,?,?)",
-        )?;
-        let replace = db.prepare(
-            c"UPDATE maildir_messages SET flags=?,modified=?,nanos=?,
-            bytes=?,subject=?,sender=? WHERE id=?",
-        )?;
+        // An automatic sync does not upgrade an older registered mirror.
+        let version = db.prepare(c"PRAGMA user_version")?;
+        if !version.row()? { return Err("Missing Maildir schema version.".into()); }
+        let threads = version.integer(0) >= 8;
+        let attachments = version.integer(0) == 9;
+        drop(version);
+        let insert = db.prepare(if attachments {
+            c"INSERT INTO maildir_messages(flags,modified,nanos,bytes,subject,sender,source_key,has_attachments)
+                VALUES(?,?,?,?,?,?,?,?)"
+        } else {
+            c"INSERT INTO maildir_messages(flags,modified,nanos,bytes,subject,sender,source_key) VALUES(?,?,?,?,?,?,?)"
+        })?;
+        let replace = db.prepare(if attachments {
+            c"UPDATE maildir_messages SET flags=?1,modified=?2,nanos=?3,bytes=?4,subject=?5,sender=?6,
+                has_attachments=?8 WHERE id=?7"
+        } else {
+            c"UPDATE maildir_messages SET flags=?,modified=?,nanos=?,bytes=?,subject=?,sender=? WHERE id=?"
+        })?;
         let flags = db.prepare(c"UPDATE maildir_messages SET flags=? WHERE id=?")?;
         let delete = db.prepare(c"DELETE FROM maildir_messages WHERE id=?")?;
         let put_body =
             db.prepare(c"INSERT OR REPLACE INTO maildir_bodies(id,body,html) VALUES(?,?,?)")?;
         let drop_body = db.prepare(c"DELETE FROM maildir_bodies WHERE id=?")?;
-        // An automatic sync does not upgrade an older registered mirror.
-        let version = db.prepare(c"PRAGMA user_version")?;
-        let threads = version.row()? && version.integer(0) == 8;
-        drop(version);
         let route = db.prepare(if threads {
             c"INSERT INTO maildir_reply(id,address,thread) VALUES(?,?,?)
                 ON CONFLICT(id) DO UPDATE SET address=excluded.address,thread=excluded.thread"
@@ -129,7 +141,7 @@ pub(super) fn synchronize(db: &Db, entries: &[Entry]) -> Result<Outcome, String>
         for change in changes {
             match change {
                 Change::Add(entry) => {
-                    let (message, reply, cids) = metadata(&insert, entry)?;
+                    let (message, reply, cids) = metadata(&insert, entry, attachments)?;
                     insert.bind_blob(7, entry.key())?;
                     finish(&insert)?;
                     let id = author_store::last_inserted_id(db)?;
@@ -145,7 +157,7 @@ pub(super) fn synchronize(db: &Db, entries: &[Entry]) -> Result<Outcome, String>
                     added += 1;
                 }
                 Change::Replace(id, entry) => {
-                    let (message, reply, cids) = metadata(&replace, entry)?;
+                    let (message, reply, cids) = metadata(&replace, entry, attachments)?;
                     replace.bind_int(7, id)?;
                     finish(&replace)?;
                     put_reply(&route, id, reply.as_ref(), threads)?;

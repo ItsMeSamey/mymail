@@ -70,7 +70,7 @@ fn value(s: &str) -> Option<(Cow<'_, str>, &str)> {
     None
 }
 
-fn parse(raw: &str, media: bool) -> Option<ContentType<'_>> {
+fn parse<const STRUCTURE_ONLY: bool>(raw: &str, media: bool) -> Option<ContentType<'_>> {
     if raw.len() > super::MAX_HEADERS {
         return None;
     }
@@ -98,6 +98,10 @@ fn parse(raw: &str, media: bool) -> Option<ContentType<'_>> {
         // Do not fall back to the default related root or charset for an
         // extended structural parameter we do not interpret.
         let (base, extended) = attr.split_once('*').map_or((attr, false), |(s, _)| (s, true));
+        // The attachment counter needs only a valid media type and multipart
+        // boundary. Names (including continuation pairs), charset and start
+        // don't affect its tree; display selection retains its stricter checks.
+        if STRUCTURE_ONLY && !base.eq_ignore_ascii_case("boundary") { continue; }
         if base.eq_ignore_ascii_case("name") || base.eq_ignore_ascii_case("filename") {
             if result.named {
                 return None;
@@ -125,11 +129,15 @@ fn parse(raw: &str, media: bool) -> Option<ContentType<'_>> {
 }
 
 pub(super) fn content_type(raw: &str) -> Option<ContentType<'_>> {
-    parse(raw, true)
+    parse::<false>(raw, true)
+}
+
+pub(super) fn structural_type(raw: &str) -> Option<ContentType<'_>> {
+    parse::<true>(raw, true)
 }
 
 pub(super) fn disposition(raw: &str) -> Option<Disposition<'_>> {
-    let m = parse(raw, false)?;
+    let m = parse::<false>(raw, false)?;
     Some(Disposition { kind: m.kind, named: m.named })
 }
 

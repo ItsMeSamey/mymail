@@ -42,7 +42,7 @@ pub(super) fn insert(db: &Db, id: i64, authors: &[Author]) -> Result<(), String>
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum AuthorMirror { Maildir, Imap }
+pub(crate) enum AuthorMirror { Maildir { attachments: bool }, Imap }
 
 /// `handle` is the reader's own connection inside its folder-scoped read
 /// transaction. This only inspects the main database; it cannot migrate, open
@@ -56,8 +56,8 @@ pub(crate) unsafe fn typed_author_mirror(handle: *mut c_void) -> Result<Option<A
 }
 
 fn recognizes(db: &Db) -> Result<Option<AuthorMirror>, String> {
-    let mirror = if store::owns_author_schema(db)? {
-        AuthorMirror::Maildir
+    let mirror = if let Some(version) = store::verified_author_version(db)? {
+        AuthorMirror::Maildir { attachments: version == 9 }
     } else if imap_mirror::owns_author_schema(db)? {
         AuthorMirror::Imap
     } else {
@@ -95,7 +95,7 @@ mod tests {
         for leaf in ["new", "cur", "tmp"] { std::fs::create_dir_all(src.join(leaf)).unwrap(); }
         crate::sync::configure_maildir(&path, &src).unwrap();
         let db = Db::open(&path).unwrap();
-        assert_eq!(recognizes(&db).unwrap(), Some(AuthorMirror::Maildir));
+        assert_eq!(recognizes(&db).unwrap(), Some(AuthorMirror::Maildir { attachments: true }));
         db.exec(c"DROP TABLE mail_authors").unwrap();
         assert_eq!(recognizes(&db).unwrap(), None);
         db.exec(c"CREATE TABLE mail_authors(address TEXT)").unwrap();
