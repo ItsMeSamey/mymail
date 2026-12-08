@@ -20,6 +20,7 @@ import com.bumptech.glide.Glide
 import com.bumptech.glide.request.target.DrawableImageViewTarget
 import java.time.Duration
 import java.util.concurrent.TimeUnit
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -150,6 +151,55 @@ class MessageListAdapterTest : RobolectricTest() {
         on { contactImageModel(any()) } doReturn contactImage
     }
     val listItemListener: MessageListItemActionListener = mock()
+
+    @Test
+    fun savedScrollSurvivesFooterOnlyLayoutWhileMailboxDataIsPending() {
+        fun list(adapter: MessageListAdapter) = RecyclerView(context).apply {
+            id = R.id.message_list
+            layoutManager = MessageListLayoutManager()
+            itemAnimator = null
+            this.adapter = adapter
+        }
+        fun RecyclerView.layoutViewport() {
+            val exact = View.MeasureSpec.EXACTLY
+            measure(View.MeasureSpec.makeMeasureSpec(320, exact), View.MeasureSpec.makeMeasureSpec(280, exact))
+            layout(0, 0, 320, 280)
+        }
+        val account = createLegacyAccount()
+        val rows = (1L..35L).map { id ->
+            MessageListViewItem.Message(createMessageListItem(account = account, uniqueId = id, messageUid = id.toString()))
+        }
+        val original = createAdapter(showContactPicture = false)
+        runBlocking { original.submitMessages(rows, Dispatchers.Unconfined) }
+        val first = list(original)
+        first.layoutViewport()
+        (first.layoutManager as MessageListLayoutManager).scrollToPositionWithOffset(17, -6)
+        first.layoutViewport()
+        val saved = android.util.SparseArray<android.os.Parcelable>()
+        first.saveHierarchyState(saved)
+
+        val restored = createAdapter(showContactPicture = false)
+        val second = list(restored)
+        second.restoreHierarchyState(saved)
+        restored.updateFooter("Loading")
+        runBlocking { restored.submitMessages(emptyList(), Dispatchers.Unconfined, hasUnsyncedFolders = true) }
+        second.layoutViewport()
+        runBlocking { restored.submitMessages(rows, Dispatchers.Unconfined) }
+        second.layoutViewport()
+        val layout = second.layoutManager as MessageListLayoutManager
+        assertEquals(17, layout.findFirstVisibleItemPosition())
+        assertEquals(-6, layout.getDecoratedTop(checkNotNull(layout.findViewByPosition(17))))
+    }
+
+    @Test
+    fun firstCompletedEmptyMailboxReleasesTheAnchorEvenWithOnlyABanner() = runBlocking {
+        val adapter = createAdapter()
+        val banner = listOf(MessageListViewItem.InAppNotificationBannerList)
+        adapter.submitMessages(banner, Dispatchers.Unconfined, hasUnsyncedFolders = true)
+        assertEquals(RecyclerView.Adapter.StateRestorationPolicy.PREVENT, adapter.stateRestorationPolicy)
+        adapter.submitMessages(banner, Dispatchers.Unconfined)
+        assertEquals(RecyclerView.Adapter.StateRestorationPolicy.ALLOW, adapter.stateRestorationPolicy)
+    }
 
     @Test
     fun withShowAccountIndicator_shouldShowAccountIndicator() {

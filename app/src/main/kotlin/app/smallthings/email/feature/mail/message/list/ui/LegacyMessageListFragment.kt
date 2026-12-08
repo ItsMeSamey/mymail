@@ -2197,7 +2197,12 @@ open class LegacyMessageListFragment :
 
         val rows = messageListItems.toViewItems(featureFlagProvider)
         listUpdate = viewLifecycleOwner.lifecycleScope.launch {
-            if (adapter.submitMessages(rows, threaded = messageListInfo.showingThreadedList)) {
+            val committed = adapter.submitMessages(
+                rows,
+                threaded = messageListInfo.showingThreadedList,
+                hasUnsyncedFolders = messageListInfo.hasUnsyncedFolders,
+            )
+            if (committed) {
                 displayCommittedList(messageListInfo)
             }
         }

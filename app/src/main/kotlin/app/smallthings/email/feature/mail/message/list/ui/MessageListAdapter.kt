@@ -90,6 +90,7 @@ class MessageListAdapter internal constructor(
         next: List<MessageListViewItem>,
         dispatcher: CoroutineDispatcher = mailboxDiffDispatcher,
         threaded: Boolean = appearance().showingThreadedList,
+        hasUnsyncedFolders: Boolean = false,
     ): Boolean {
         val ticket = ++submission
         val change = plan(next)
@@ -101,6 +102,11 @@ class MessageListAdapter internal constructor(
         val previousGrouping = committedThreading ?: threaded
         committedThreading = threaded
         applyRows(next, change, diff, previousGrouping)
+        if (stateRestorationPolicy == StateRestorationPolicy.PREVENT &&
+            (messagePositions.size > 0 || !hasUnsyncedFolders)
+        ) {
+            stateRestorationPolicy = StateRestorationPolicy.ALLOW
+        }
         if (groupingChanged) notifyItemRangeChanged(0, next.size)
         return true
     }
@@ -227,6 +233,8 @@ class MessageListAdapter internal constructor(
 
     init {
         setHasStableIds(true)
+        // A banner or footer may arrive before the first mailbox query completes.
+        stateRestorationPolicy = StateRestorationPolicy.PREVENT
     }
 
     override fun getItemCount(): Int = rows.size + if (footer == null) 0 else 1
