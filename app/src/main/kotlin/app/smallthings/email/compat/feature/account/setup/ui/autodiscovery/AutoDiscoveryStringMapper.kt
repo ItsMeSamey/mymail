@@ -3,19 +3,19 @@ package app.smallthings.email.compat.feature.account.setup.ui.autodiscovery
 import android.content.res.Resources
 import app.smallthings.email.compat.feature.account.server.settings.domain.ValidatePasswordError
 import app.smallthings.email.android.R
-import app.smallthings.email.compat.feature.account.setup.domain.entity.AutoDiscoveryConnectionSecurity
+import app.smallthings.email.compat.autodiscovery.api.ConnectionSecurity
 import app.smallthings.email.compat.feature.account.setup.domain.usecase.ValidateConfigurationApproval
 import app.smallthings.email.core.common.mail.AccountMailboxError
 import app.smallthings.email.core.validation.ValidationError
 import app.smallthings.email.android.R as ServerSettingsR
 
-internal fun AutoDiscoveryConnectionSecurity.toAutoDiscoveryConnectionSecurityString(resources: Resources): String {
+internal fun ConnectionSecurity.toAutoDiscoveryConnectionSecurityString(resources: Resources): String {
     return when (this) {
-        AutoDiscoveryConnectionSecurity.StartTLS -> resources.getString(
+        ConnectionSecurity.StartTLS -> resources.getString(
             R.string.account_setup_auto_discovery_connection_security_start_tls,
         )
 
-        AutoDiscoveryConnectionSecurity.TLS -> resources.getString(
+        ConnectionSecurity.TLS -> resources.getString(
             R.string.account_setup_auto_discovery_connection_security_ssl,
         )
     }

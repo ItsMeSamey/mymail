@@ -10,9 +10,9 @@ import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.toIncomingServerSettingsState
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.toOutgoingServerSettingsState
-import app.smallthings.email.compat.feature.account.setup.domain.entity.AutoDiscoveryAuthenticationType
-import app.smallthings.email.compat.feature.account.setup.domain.entity.AutoDiscoveryConnectionSecurity
-import app.smallthings.email.compat.feature.account.setup.domain.entity.toConnectionSecurity
+import app.smallthings.email.compat.autodiscovery.api.AuthenticationType as AutoDiscoveryAuthenticationType
+import app.smallthings.email.compat.autodiscovery.api.ConnectionSecurity as AutoDiscoveryConnectionSecurity
+import app.smallthings.email.legacy.mail.ConnectionSecurity
 import app.smallthings.email.compat.feature.account.setup.ui.options.display.DisplayOptionsContract
 import app.smallthings.email.compat.feature.account.setup.ui.options.display.toDisplayOptionsState
 import assertk.assertThat
@@ -68,7 +68,7 @@ class AccountAutoDiscoveryStateMapperKtTest {
             IncomingServerSettingsContract.State(
                 protocolType = IncomingProtocolType.IMAP,
                 server = StringInputField(value = AUTO_DISCOVERY_HOSTNAME.value),
-                security = AUTO_DISCOVERY_SECURITY.toConnectionSecurity(),
+                security = ConnectionSecurity.STARTTLS_REQUIRED,
                 port = NumberInputField(value = AUTO_DISCOVERY_PORT_IMAP.value.toLong()),
                 authenticationType = AuthenticationType.PasswordEncrypted,
                 username = StringInputField(value = AUTO_DISCOVERY_USERNAME),
@@ -85,7 +85,7 @@ class AccountAutoDiscoveryStateMapperKtTest {
             IncomingServerSettingsContract.State(
                 protocolType = IncomingProtocolType.IMAP,
                 server = StringInputField(value = AUTO_DISCOVERY_HOSTNAME.value),
-                security = AUTO_DISCOVERY_SECURITY.toConnectionSecurity(),
+                security = ConnectionSecurity.STARTTLS_REQUIRED,
                 port = NumberInputField(value = AUTO_DISCOVERY_PORT_IMAP.value.toLong()),
                 authenticationType = AuthenticationType.PasswordEncrypted,
                 username = StringInputField(value = ""),
@@ -120,7 +120,7 @@ class AccountAutoDiscoveryStateMapperKtTest {
         assertThat(outgoingConfigState).isEqualTo(
             OutgoingServerSettingsContract.State(
                 server = StringInputField(value = AUTO_DISCOVERY_HOSTNAME.value),
-                security = AUTO_DISCOVERY_SECURITY.toConnectionSecurity(),
+                security = ConnectionSecurity.STARTTLS_REQUIRED,
                 port = NumberInputField(value = AUTO_DISCOVERY_PORT_SMTP.value.toLong()),
                 authenticationType = AuthenticationType.PasswordEncrypted,
                 username = StringInputField(value = AUTO_DISCOVERY_USERNAME),
@@ -136,7 +136,7 @@ class AccountAutoDiscoveryStateMapperKtTest {
         assertThat(outgoingConfigState).isEqualTo(
             OutgoingServerSettingsContract.State(
                 server = StringInputField(value = AUTO_DISCOVERY_HOSTNAME.value),
-                security = AUTO_DISCOVERY_SECURITY.toConnectionSecurity(),
+                security = ConnectionSecurity.STARTTLS_REQUIRED,
                 port = NumberInputField(value = AUTO_DISCOVERY_PORT_SMTP.value.toLong()),
                 authenticationType = AuthenticationType.PasswordEncrypted,
                 username = StringInputField(value = ""),

@@ -21,6 +21,34 @@ import org.junit.Test
 class AutoDiscoveryMapperKtTest {
 
     @Test
+    fun `both protocols retain the first admitted method and the advertised transport`() {
+        val host = Hostname("mail.example.invalid")
+        for (security in DiscoverySecurity.entries) {
+            val transport = when (security) {
+                DiscoverySecurity.StartTLS -> ConnectionSecurity.STARTTLS_REQUIRED
+                DiscoverySecurity.TLS -> ConnectionSecurity.SSL_TLS_REQUIRED
+            }
+            for (first in AuthenticationType.entries) {
+                val methods = listOf(first) + AuthenticationType.entries.filterNot { it == first }
+                val expected = when (first) {
+                    AuthenticationType.PasswordCleartext -> AuthType.PLAIN
+                    AuthenticationType.PasswordEncrypted -> AuthType.CRAM_MD5
+                    AuthenticationType.OAuth2 -> AuthType.XOAUTH2
+                }
+                val incoming = ImapServerSettings(host, Port(1993), security, methods, "person")
+                val outgoing = SmtpServerSettings(host, Port(1587), security, methods, "person")
+                for ((candidate, port) in listOf(incoming.toServerSettings(null) to 1993, outgoing.toServerSettings(null) to 1587)) {
+                    assertThat(candidate.authenticationType).isEqualTo(expected)
+                    assertThat(candidate.connectionSecurity).isEqualTo(transport)
+                    assertThat(candidate.port).isEqualTo(port)
+                    assertThat(candidate.username).isEqualTo("person")
+                    assertThat(candidate.password).isEqualTo(null)
+                }
+            }
+        }
+    }
+
+    @Test
     fun `should map IncomingServerSettings to ServerSettings`() {
         val incomingServerSettings = ImapServerSettings(
             hostname = Hostname("imap.example.org"),

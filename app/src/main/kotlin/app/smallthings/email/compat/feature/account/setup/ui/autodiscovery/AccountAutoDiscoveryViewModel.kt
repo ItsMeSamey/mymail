@@ -10,7 +10,7 @@ import app.smallthings.email.compat.feature.account.common.domain.entity.Incomin
 import app.smallthings.email.compat.feature.account.oauth.domain.entity.OAuthResult
 import app.smallthings.email.compat.feature.account.oauth.ui.AccountOAuthContract
 import app.smallthings.email.compat.feature.account.setup.domain.DomainContract.UseCase
-import app.smallthings.email.compat.feature.account.setup.domain.entity.AutoDiscoveryAuthenticationType
+import app.smallthings.email.compat.autodiscovery.api.AuthenticationType
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryContract.AutoDiscoveryUiResult
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryContract.ConfigStep
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryContract.Effect
@@ -218,7 +218,7 @@ internal class AccountAutoDiscoveryViewModel(
         }
 
         val imapServerSettings = settings.incomingServerSettings as ImapServerSettings
-        val isOAuth = imapServerSettings.authenticationTypes.first() == AutoDiscoveryAuthenticationType.OAuth2
+        val isOAuth = imapServerSettings.authenticationTypes.first() == AuthenticationType.OAuth2
 
         if (isOAuth) {
             oAuthViewModel.initState(
