@@ -9,6 +9,16 @@ use std::{
 
 pub(crate) struct Fixture(PathBuf);
 
+pub(crate) const LINKED_MAILDIR_MESSAGE: &[u8] = concat!(
+    "From: Buoy Tender <buoy@fixture.invalid>\r\n",
+    "To: Desk <desk@fixture.invalid>\r\n",
+    "Date: Tue, 8 Dec 2026 07:00:00 +0000\r\n",
+    "Message-ID: <buoy-survey@fixture.invalid>\r\n",
+    "Subject: Tide table for Thursday\r\n",
+    "MIME-Version: 1.0\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "<p>Verify the blue marker. <a href=\"https://buoy.fixture.invalid/survey\">Tide schedule</a>.</p>\r\n",
+).as_bytes();
+
 impl Fixture {
     pub(crate) fn new() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);

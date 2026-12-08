@@ -37,6 +37,7 @@ const SENDER: i32 = 107;
 const SENDER_ADDRESS: i32 = 0x7312;
 const NOTICE: i32 = 108;
 const CHOOSE: i32 = 114;
+const REFRESH: usize = 115;
 const FOLDER_DIVIDER: i32 = 0x7300;
 const FEED_DIVIDER: i32 = 0x7301;
 
@@ -358,7 +359,7 @@ fn missing_profile_offers_the_maildir_picker_in_both_layouts() {
 
         for dir in ["new", "cur", "tmp"] { std::fs::create_dir(source.join(dir)).unwrap(); }
         for entry in ["new/duplicate", "cur/duplicate!2,S"] {
-            std::fs::write(source.join(entry), b"Subject: Synthetic\r\n\r\n").unwrap();
+            std::fs::write(source.join(entry), crate::tests::LINKED_MAILDIR_MESSAGE).unwrap();
         }
         pick(source.clone());
         assert_eq!(window.text(STATUS), "Refreshing mail…");
@@ -368,6 +369,7 @@ fn missing_profile_offers_the_maildir_picker_in_both_layouts() {
         let retry = super::locale::Catalogs::current().pane(smallthingz_native_ui::mail::pane_labels::PaneLabel::Retry);
         assert!(window.visible(CHOOSE) && window.visible(RAIL) && window.visible(STATUS) && !window.visible(FEED));
         assert_eq!(window.text(STATUS), failed_scan);
+        assert!(window.text(READER).is_empty());
         assert_eq!(window.text(CHOOSE), retry);
         assert_eq!(GetFocus(), open);
         // The Mail menu still offers a separate picker. Cancellation preserves Retry.
@@ -395,6 +397,25 @@ fn missing_profile_offers_the_maildir_picker_in_both_layouts() {
         assert!(!window.visible(CHOOSE));
         assert_eq!(GetFocus(), window.item(FEED));
         assert_eq!(SendMessageW(window.item(FEED), 0x018b, 0, 0), 1);
+        let prompt = super::locale::Catalogs::current().pane(smallthingz_native_ui::mail::pane_labels::PaneLabel::SelectMessage);
+        assert_eq!(window.text(READER), prompt);
+        let feed = window.item(FEED);
+        SendMessageW(feed, LB_SETCURSEL, 0, 0);
+        SendMessageW(feed, WM_KEYDOWN, 13, 1);
+        window.consume_open();
+        window.await_body("Verify the blue marker. Tide schedule.");
+        assert!(window.visible(SUBJECT) && window.visible(SENDER));
+        assert_eq!(window.text(SUBJECT), "Tide table for Thursday");
+        std::fs::remove_file(source.join("new/duplicate")).unwrap();
+        SendMessageW(window.hwnd, WM_COMMAND, REFRESH, 0);
+        assert!(finish().is_none());
+        assert_eq!(window.text(STATUS), "This folder is empty.");
+        assert!(window.visible(STATUS) && !window.visible(FEED));
+        assert!(window.text(READER).is_empty());
+        for id in [SUBJECT, SENDER, SENDER_ADDRESS] {
+            assert!(!window.visible(id) && window.text(id).is_empty());
+        }
+        assert!(!window.visible(super::view::REPLY.into()));
     }
 }
 

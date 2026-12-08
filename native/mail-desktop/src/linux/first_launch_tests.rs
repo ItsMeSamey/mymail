@@ -6,10 +6,25 @@ unsafe extern "C" {
     fn gtk_window_resize(window: Widget, width: i32, height: i32);
     fn gtk_button_clicked(button: Widget);
     fn atk_object_get_name(object: Widget) -> *const std::ffi::c_char;
+    fn atk_text_get_character_count(text: Widget) -> i32;
+    fn atk_text_get_text(text: Widget, start: i32, end: i32) -> *mut std::ffi::c_char;
+    fn g_free(memory: Widget);
     fn g_main_context_iteration(context: Widget, may_block: i32) -> i32;
     fn atk_object_ref_relation_set(object: Widget) -> Widget;
     fn atk_relation_set_contains_target(set: Widget, relation: i32, target: Widget) -> i32;
     fn g_object_unref(object: Widget);
+}
+
+unsafe fn assert_reader_text(window: &Window, expected: &str) {
+    let text = gtk_widget_get_accessible(window.reader);
+    assert_eq!(atk_text_get_character_count(text), expected.chars().count() as i32);
+    if !expected.is_empty() {
+        let value = atk_text_get_text(text, 0, -1);
+        assert!(!value.is_null());
+        let matches = CStr::from_ptr(value).to_bytes() == expected.as_bytes();
+        g_free(value.cast());
+        assert!(matches, "unexpected accessible reader text");
+    }
 }
 
 unsafe fn choose_described_by_status(window: &Window) -> bool {
@@ -57,6 +72,7 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
         let data = ptr::from_mut(&mut *window).cast();
         connect(window.column, c"size-allocate", allocated as *const (), data);
         window.account.connect(data);
+        window.async_reader.connect(data).unwrap();
         window.panes.borrow_mut().restore_widths(91., 299.);
         window.present(root);
         let mapped = |w| gtk_widget_get_mapped(w) != 0;
@@ -123,6 +139,34 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
         assert_eq!(window.panes.borrow().remembered_widths(), (91., 299.));
         assert_eq!((gtk_paned_get_position(window.shell.root()), gtk_paned_get_position(window.shell.inner())), (91, 299));
         assert_eq!(gtk_window_get_focus(root), window.account.refresh);
+        assert_reader_text(&window, "");
+        let wire = maildir.join("new/tide");
+        fs::write(&wire, crate::tests::LINKED_MAILDIR_MESSAGE).unwrap();
+        gtk_button_clicked(window.account.refresh);
+        finish();
+        assert_eq!(window.app.borrow().messages.len(), 1);
+        assert!(window.app.borrow().message_id.is_none());
+        assert_reader_text(&window, caption(PaneLabel::SelectMessage).to_str().unwrap());
+        assert!(!mapped(window.reader_links.button) && !mapped(window.title));
+        assert!(window.open_row(0));
+        let end = Instant::now() + Duration::from_secs(8);
+        while !mapped(window.reader_links.button) {
+            assert!(Instant::now() < end, "reader never published the message link");
+            if g_main_context_iteration(ptr::null_mut(), 0) == 0 {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
+        assert_reader_text(&window, "Verify the blue marker. Tide schedule.");
+        assert_eq!(CStr::from_ptr(gtk_label_get_text(window.title)), c"Tide table for Thursday");
+        fs::remove_file(wire).unwrap();
+        gtk_button_clicked(window.account.refresh);
+        finish();
+        assert_reader_text(&window, "");
+        assert_eq!(CStr::from_ptr(gtk_label_get_text(window.status)), c"This folder is empty.");
+        assert!(window.app.borrow().messages.is_empty());
+        assert!(!mapped(window.reader_links.button) && !mapped(window.title));
+        assert_eq!(CStr::from_ptr(gtk_label_get_text(window.title)), c"");
+        assert_eq!(gtk_window_get_focus(root), window.account.refresh);
         gtk_widget_grab_focus(window.reader);
         assert_eq!(gtk_window_get_focus(root), window.reader);
         gtk_widget_grab_focus(window.account.choose);
@@ -147,6 +191,7 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
         assert!(choose_described_by_status(&window));
         let pending = window.pending_layout.replace(0);
         if pending != 0 { g_source_remove(pending); }
+        window.async_reader.close();
         gtk_widget_destroy(root);
     }
 }
