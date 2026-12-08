@@ -232,7 +232,6 @@
     <ID>TooManyFunctions:SingleMessageNotificationCreator.kt:SingleMessageNotificationCreator</ID>
     <ID>TooManyFunctions:SummaryNotificationCreator.kt:SummaryNotificationCreator</ID>
     <ID>TooManyFunctions:UpdateFolderOperations.kt:UpdateFolderOperations</ID>
-    <ID>TooManyFunctions:VibrationDialogFragment.kt:VibrationDialogFragment$VibrationPatternAdapter : BaseAdapter</ID>
     <ID>UnusedParameter:Contacts.kt:Contacts$addresses: Array&lt;Address?&gt;?</ID>
     <ID>UnusedParameter:MessageViewFragment.kt:MessageViewFragment$requestKey: String</ID>
     <ID>ViewModelForwarding:AccountAutoDiscoveryContent.kt:AccountOAuthView( onOAuthResult = { result -&gt; onEvent(Event.OnOAuthResult(result)) }, viewModel = oAuthViewModel, isEnabled = isAutoDiscoverySettingsTrusted || isConfigurationApproved, )</ID>

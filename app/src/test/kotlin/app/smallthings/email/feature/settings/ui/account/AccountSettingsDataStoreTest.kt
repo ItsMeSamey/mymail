@@ -354,6 +354,21 @@ class AccountSettingsDataStoreTest {
     }
 
     @Test
+    fun `combined vibration keeps the legacy value without its old preference dialog`() {
+        val key = "account_combined_vibration"
+        val initial = testSubject.getString(key, null)
+        for (bad in listOf("true", "true|unknown|3", "true|Pattern4|not-a-number")) {
+            assertThat(runCatching { testSubject.putString(key, bad) }.isFailure).isTrue()
+            assertThat(testSubject.getString(key, null)).isEqualTo(initial)
+        }
+        verifyNoInteractions(notificationChannels)
+        testSubject.putString(key, "TRUE|Pattern4|3")
+        assertThat(testSubject.getString(key, null)).isEqualTo("true|Pattern4|3")
+        assertThat(accountManager.findById(account.id)?.notificationSettings?.vibration)
+            .isEqualTo(NotificationVibration(true, VibratePattern.Pattern4, 3))
+    }
+
+    @Test
     fun `recorded channel projection cannot overwrite a later channel generation`() {
         val observed = account.notificationSettings.copy(isRingEnabled = true, ringtone = SYSTEM_SOUND)
         testSubject.bindNotificationChannel(account, observed)

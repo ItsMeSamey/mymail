@@ -29,6 +29,7 @@ import app.smallthings.email.legacy.mailstore.withSpecialFolderAssignment
 import app.smallthings.email.feature.notification.NotificationLight
 import app.smallthings.email.feature.notification.NotificationSettings
 import app.smallthings.email.feature.notification.NotificationVibration
+import app.smallthings.email.feature.notification.VibratePattern
 import org.koin.core.error.InstanceCreationException
 
 private const val TAG = "AccountSettingsDataStore"
@@ -212,7 +213,7 @@ class AccountSettingsDataStore(
             "sent_folder" -> loadSpecialFolder(FolderType.SENT)
             "spam_folder" -> loadSpecialFolder(FolderType.SPAM)
             "trash_folder" -> loadSpecialFolder(FolderType.TRASH)
-            "account_combined_vibration" -> getCombinedVibrationValue()
+            "account_combined_vibration" -> account.notificationSettings.vibration.preferenceValue()
             "account_remote_search_num_results" -> account.remoteSearchNumResults.toString()
             "account_ringtone" -> account.notificationSettings.ringtone.takeIf { account.notificationSettings.isRingEnabled }
             "notification_light" -> account.notificationSettings.light.name
@@ -261,7 +262,10 @@ class AccountSettingsDataStore(
             "sent_folder" -> saveSpecialFolderSelection(FolderType.SENT, value)
             "spam_folder" -> saveSpecialFolderSelection(FolderType.SPAM, value)
             "trash_folder" -> saveSpecialFolderSelection(FolderType.TRASH, value)
-            "account_combined_vibration" -> setCombinedVibrationValue(value)
+            "account_combined_vibration" -> {
+                val vibration = value.toNotificationVibration()
+                updateNotificationValue { it.copy(vibration = vibration) }
+            }
             "account_remote_search_num_results" -> updateValue { it.copy(remoteSearchNumResults = value.toInt()) }
             "account_ringtone" -> setNotificationSound(value)
             "notification_light" -> setNotificationLight(value)
@@ -472,29 +476,20 @@ class AccountSettingsDataStore(
         return prefix + (specialFolderId?.toString() ?: FolderListPreference.NO_FOLDER_VALUE)
     }
 
-    private fun getCombinedVibrationValue(): String {
-        return with(account.notificationSettings.vibration) {
-            VibrationPreference.encode(
-                isVibrationEnabled = isEnabled,
-                vibratePattern = pattern,
-                vibrationTimes = repeatCount,
-            )
-        }
-    }
-
-    private fun setCombinedVibrationValue(value: String) {
-        val (isVibrationEnabled, vibrationPattern, vibrationTimes) = VibrationPreference.decode(value)
-        updateNotificationValue {
-            it.copy(vibration = NotificationVibration(isVibrationEnabled, vibrationPattern, vibrationTimes))
-        }
-    }
-
     private fun updateSubscribedFoldersOnly(value: Boolean) {
         if (account.isSubscribedFoldersOnly != value) {
             updateValue { it.copy(isSubscribedFoldersOnly = value) }
             requestFollowUpAction(FollowUpAction.REFRESH_FOLDER_LIST)
         }
     }
+}
+
+// The legacy preference value is independent of the Android notification channel's waveform.
+private fun NotificationVibration.preferenceValue() = "$isEnabled|${pattern.name}|$repeatCount"
+
+private fun String.toNotificationVibration(): NotificationVibration {
+    val parts = split('|')
+    return NotificationVibration(parts[0].toBoolean(), VibratePattern.valueOf(parts[1]), parts[2].toInt())
 }
 
 internal enum class OverviewChoiceSaveResult {
