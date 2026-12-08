@@ -790,6 +790,91 @@ fn missing_screen_rejects_delivered_refresh_even_when_a_new_maildir_profile_appe
 }
 
 #[test]
+fn welcome_actions_wrap_at_large_text_and_recover_on_widening() {
+    #[link(name="gdi32")]
+    unsafe extern "system" {
+        fn CreateFontW(height:i32, width:i32, angle:i32, orient:i32, weight:i32, italic:u32,
+            underline:u32, strike:u32, charset:u32, precision:u32, clip:u32, quality:u32,
+            pitch:u32, face:*const u16) -> isize;
+    }
+    #[link(name="user32")]
+    unsafe extern "system" { fn GetSystemMetricsForDpi(index:i32, dpi:u32) -> i32; }
+    let f = Fixture::new();
+    unsafe {
+        let w = Window::new(App::open(&f.path()));
+        w.show_offscreen();
+        let dpi = GetDpiForWindow(w.hwnd).max(96) as i32;
+        let px = |dip: i32| (dip * dpi + 48) / 96;
+        let buttons = [w.item(CHOOSE), w.item(OPEN_ACCOUNT)];
+        let prior = buttons.map(|h| SendMessageW(h, 0x31, 0, 0)); // WM_GETFONT
+        let with_font = |points: i32| {
+            let font = CreateFontW(-(points * dpi + 36)/72, 0,0,0,400,0,0,0,1,0,0,0,0,wide("Segoe UI").as_ptr());
+            assert_ne!(font, 0);
+            for h in buttons { SendMessageW(h, WM_SETFONT, font as usize, 1); }
+            font
+        };
+        let rect = |h| {
+            let mut r = Rect::default();
+            assert_ne!(GetWindowRect(h, &mut r), 0);
+            r
+        };
+        let mut client = Rect::default();
+        assert_ne!(GetClientRect(w.hwnd, &mut client), 0);
+        let bounds = rect(w.hwnd);
+        let frame = bounds.right - bounds.left - client.right;
+        SetFocus(buttons[1]);
+        let measure = |width: i32| {
+            assert_ne!(SetWindowPos(w.hwnd, 0, -30_000, -30_000, width + frame, px(640),
+                SWP_NOZORDER | SWP_NOACTIVATE), 0);
+            let [a,b] = buttons.map(rect);
+            assert_eq!(a.right - a.left, width);
+            assert_eq!((b.left,b.right), (a.left,a.right));
+            assert!(a.bottom <= b.top && b.bottom <= rect(w.item(STATUS)).top);
+            assert_eq!(GetFocus(), buttons[1]);
+            let heights = [a.bottom - a.top, b.bottom - b.top];
+            let wrapped = buttons.map(|h| {
+                assert_ne!(GetWindowLongPtrW(h,-16) as u32 & 0x2000, 0); // BS_MULTILINE
+                // Full width without padding is a lower bound independent of
+                // the native button's margin/theme-specific ideal height.
+                super::fonts::wrapped_label_height(h, width, true)
+            });
+            for ((actual, needed), h) in heights.into_iter().zip(wrapped).zip(buttons) {
+                let [_, ideal] = super::fonts::button_ideal_size(h, width);
+                assert!(needed > 0 && actual >= needed && actual >= ideal && actual >= px(32));
+            }
+            (heights,wrapped)
+        };
+        let large = with_font(22);
+        let (narrow, at300) = measure(px(300));
+        let (smaller, at190) = measure(px(190));
+        let (wide, line) = measure(px(880));
+        assert!(at300[1] > line[1] && at190[0] > line[0]); // both captions genuinely wrap
+        assert!(wide[1] <= narrow[1] && wide[0] <= smaller[0]);
+        let normal = with_font(9);
+        // The main HWND uses the system's minimum *outer* tracking width.
+        let min_client = (GetSystemMetricsForDpi(34, dpi as u32) - frame).max(1); // SM_CXMINTRACK
+        measure(min_client);
+        let (_, normal300) = measure(px(300));
+        assert!(normal300[1] < at300[1]);
+        // Collapse only the client height (the window frame/menu remain real).
+        let bounds = rect(w.hwnd);
+        assert_ne!(GetClientRect(w.hwnd, &mut client), 0);
+        let chrome = bounds.bottom - bounds.top - client.bottom;
+        assert_ne!(SetWindowPos(w.hwnd, 0, -30_000, -30_000, px(300) + frame, chrome + 12,
+            SWP_NOZORDER | SWP_NOACTIVATE), 0);
+        assert_ne!(GetClientRect(w.hwnd, &mut client), 0);
+        let [a,b,status] = [buttons[0],buttons[1],w.item(STATUS)].map(rect);
+        assert!(a.bottom <= b.top && b.bottom <= status.top);
+        assert!(status.bottom - a.top <= client.bottom);
+        assert_eq!(GetFocus(), buttons[1]);
+        for (h, old) in buttons.into_iter().zip(prior) { SendMessageW(h, WM_SETFONT, old as usize, 1); }
+        DeleteObject(large);
+        DeleteObject(normal);
+        assert!(!f.path().exists());
+    }
+}
+
+#[test]
 fn missing_profile_offers_the_maildir_picker_in_both_layouts() {
     let fixture = Fixture::new();
     let app = App::open(&fixture.path());

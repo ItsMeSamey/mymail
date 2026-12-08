@@ -28,6 +28,7 @@ const RETRY: u16 = 112;
 const RECHECK: u16 = 113;
 const CHOOSE: u16 = 114;
 pub(super) const OPEN_ACCOUNT: u16 = 120;
+const BS_MULTILINE: u32 = 0x2000;
 const OPEN_MAILBOX: &str = "&Open mailbox folder…";
 const REFRESH: u16 = 115;
 const OLDER: u16 = 116;
@@ -302,9 +303,9 @@ impl View {
             WS_TABSTOP,
         )?;
         let status = control(root, "STATIC", "", STATUS, 0x80)?;
-        let open_mailbox = control(root, "BUTTON", OPEN_MAILBOX, CHOOSE, WS_TABSTOP)?;
+        let open_mailbox = control(root, "BUTTON", OPEN_MAILBOX, CHOOSE, WS_TABSTOP | BS_MULTILINE)?;
         let open_account = control(root, "BUTTON", &super::locale::mnemonic(crate::catalog::OPEN_ACCOUNT_FILE, 'e'),
-            OPEN_ACCOUNT, WS_TABSTOP)?;
+            OPEN_ACCOUNT, WS_TABSTOP | BS_MULTILINE)?;
         let subject = control(root, "STATIC", "", SUBJECT, 0x80 | 0x4000 | 0x200)?;
         let sender = participants::activation::create(root, SENDER)?;
         // SS_NOTIFY makes this read-only line hit-testable for the sender's
@@ -634,10 +635,29 @@ impl View {
         let choice = self.app.folder_choice_state();
         // Missing-account setup and compact Reader/Back have their own top
         // control; an opened profile with zero visible folders does not.
-        let setup_bar = bar.min(viewport.height / 3);
         let offers_account = self.offers_account();
-        let top_height = if offers_account { 2 * setup_bar }
-            else if self.app.profile_missing { bar }
+        let (primary, secondary) = if self.app.profile_missing {
+            let height = |button| {
+                let [_, ideal] = super::fonts::button_ideal_size(button, viewport.width);
+                let measured = if ideal > 0 { ideal } else {
+                    // Classic button without BCM_GETIDEALSIZE: measure its current
+                    // font and mnemonic, allowing for the frame and focus rectangle.
+                    let pad = (8. * viewport.scale).ceil() as i32;
+                    super::fonts::wrapped_label_height(button, viewport.width - 2 * pad, true).saturating_add(pad)
+                };
+                measured.max(bar_height)
+            };
+            let a = height(self.open_mailbox);
+            let b = if offers_account { height(self.open_account) } else { 0 };
+            // Keep some status space in a very short window. Shorter captions
+            // return any unused space to the other action rather than forcing equal rows.
+            let status = super::fonts::wrapped_label_height(self.status, viewport.width, false);
+            let reserve = if status > 0 { status } else { bar };
+            let room = viewport.height - reserve.min(viewport.height / if offers_account { 3 } else { 2 });
+            let first = a.min((room - room / 2).max(room - b));
+            (first, b.min(room - first))
+        } else { (0, 0) };
+        let top_height = if self.app.profile_missing { primary + secondary }
             else if in_feed && choice == FolderChoiceState::Hidden { 0 } else { bar };
         let page = Area { x: 0, y: top_height, width: viewport.width, height: viewport.height - top_height };
         self.folders.place_rail(if split { folders } else { zero });
@@ -662,9 +682,8 @@ impl View {
             EnableWindow(hwnd, i32::from(actionable));
         }
         place(hwnd, chooser, true);
-        place(self.open_mailbox, if offers_account { Area { height: setup_bar, ..top } }
-            else if self.app.profile_missing { top } else { retry_row }, false);
-        place(self.open_account, if offers_account { Area { y: setup_bar, height: setup_bar, ..top } } else { zero }, false);
+        place(self.open_mailbox, if self.app.profile_missing { Area { height: primary, ..top } } else { retry_row }, false);
+        place(self.open_account, if offers_account { Area { y: primary, height: secondary, ..top } } else { zero }, false);
         place(
             self.back_btn,
             if !split && !in_feed { top } else { zero },

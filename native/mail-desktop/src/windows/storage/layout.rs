@@ -71,9 +71,7 @@ mod native {
         GetClientRect, GetDpiForWindow, GetWindowLongPtrW, Hwnd, Point, Rect, SendMessageW,
         SetWindowPos,
     };
-    #[repr(C)]
-    #[derive(Default)]
-    struct Size { cx:i32, cy:i32 }
+    use super::super::super::fonts::{button_ideal_size, wrapped_label_height};
     #[repr(C)]
     struct MonitorInfo { cb: u32, monitor: Rect, work: Rect, flags: u32 }
     #[repr(C)]
@@ -83,35 +81,11 @@ mod native {
         fn GetDlgItem(root:Hwnd, id:i32) -> Hwnd;
         fn MapDialogRect(root:Hwnd,r:*mut Rect) -> i32;
         fn GetWindowRect(root:Hwnd,r:*mut Rect) -> i32;
-        fn GetDC(window:Hwnd)->isize;
-        fn ReleaseDC(window:Hwnd,dc:isize)->i32;
-        fn GetWindowTextW(window:Hwnd, text:*mut u16,n:i32)->i32;
-        fn DrawTextW(dc:isize, text:*const u16,n:i32,r:*mut Rect,flags:u32)->i32;
         fn MonitorFromWindow(window:Hwnd,flags:u32)->isize;
         fn GetMonitorInfoW(monitor:isize,info:*mut MonitorInfo)->i32;
     }
-    #[link(name="gdi32")]
-    unsafe extern "system" {
-        fn SelectObject(dc:isize,obj:isize) -> isize;
-    }
-
-    fn block(root:Hwnd,id:i32,width:i32)->i32 {
-        let mut text=[0u16;512];
-        unsafe {
-            let ctl=GetDlgItem(root,id);
-            if ctl == 0 {return 0}
-            let n=GetWindowTextW(ctl,text.as_mut_ptr(),text.len() as i32);
-            if n<=0{return 0}
-            let dc=GetDC(ctl);
-            if dc==0{return 0}
-            let font=SendMessageW(ctl,0x31,0,0); // WM_GETFONT
-            let old=if font!=0{SelectObject(dc,font)}else{0};
-            let mut r=Rect{right:width.max(1),..Default::default()};
-            // DT_CALCRECT | DT_NOPREFIX | DT_WORDBREAK: native style/source text.
-            let height=DrawTextW(dc,text.as_ptr(),n,&mut r,0x400 | 0x800 | 0x10);
-            if old!=0 && old!=-1{SelectObject(dc,old);}
-            ReleaseDC(ctl,dc);height.max(0)
-        }
+    fn block(root: Hwnd, id: i32, width: i32) -> i32 {
+        wrapped_label_height(unsafe { GetDlgItem(root, id) }, width, false)
     }
     fn metrics(root:Hwnd)->Metrics{
         unsafe {
@@ -124,11 +98,9 @@ mod native {
             let mut height=(line + 2*gap).max(1);
             let mut widths=[0;2];
             for (out,id) in widths.iter_mut().zip([REFRESH,CLOSE]){
-                let mut size=Size::default();
-                let button=GetDlgItem(root,id);
-                if button!=0{ SendMessageW(button,0x1601,0,(&mut size as *mut Size) as isize); } // BCM_GETIDEALSIZE
-                *out=size.cx.clamp(0,16384).max(52*units.right.max(1)/4);
-                height=height.max(size.cy.clamp(0,8192));
+                let [w,h] = button_ideal_size(GetDlgItem(root,id), 0);
+                *out=w.clamp(0,16384).max(52*units.right.max(1)/4);
+                height=height.max(h.clamp(0,8192));
             }
             let list=GetDlgItem(root,FILES);
             let row=if list!=0{SendMessageW(list,0x1a1,0,0)}else{0}; // LB_GETITEMHEIGHT

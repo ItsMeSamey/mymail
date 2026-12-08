@@ -1,5 +1,5 @@
 //! A single system message font per window, borrowed by all of its text controls.
-use super::api::{DeleteObject, Hwnd, SendMessageW, WM_SETFONT};
+use super::api::{DeleteObject, Hwnd, Rect, SendMessageW, WM_SETFONT};
 use std::mem::{offset_of, size_of};
 
 #[repr(C)]
@@ -49,6 +49,45 @@ unsafe extern "system" {
 unsafe extern "system" {
     fn CreateFontIndirectW(font: *const LogFont) -> isize;
     fn GetObjectW(object: isize, bytes: i32, out: *mut std::ffi::c_void) -> i32;
+}
+
+/// BCM_GETIDEALSIZE includes the native push button's current theme, font and margins.
+/// A positive width requests the height at that width; zero requests natural size.
+pub(super) fn button_ideal_size(button: Hwnd, width: i32) -> [i32; 2] {
+    let mut size = [width, 0]; // Win32 SIZE: two consecutive LONGs
+    if button != 0 && unsafe { SendMessageW(button, 0x1601, 0, size.as_mut_ptr() as isize) } != 0 {
+        size
+    } else {
+        [0; 2]
+    }
+}
+
+pub(super) fn wrapped_label_height(ctl: Hwnd, width: i32, mnemonic: bool) -> i32 {
+    #[cfg_attr(windows, link(name="user32"))]
+    unsafe extern "system" {
+        fn GetDC(hwnd: Hwnd) -> isize;
+        fn ReleaseDC(hwnd: Hwnd, dc: isize) -> i32;
+        fn GetWindowTextW(hwnd: Hwnd, text: *mut u16, n: i32) -> i32;
+        fn DrawTextW(dc: isize, text: *const u16, n: i32, r: *mut Rect, flags: u32) -> i32;
+    }
+    #[cfg_attr(windows, link(name="gdi32"))]
+    unsafe extern "system" { fn SelectObject(dc: isize, object: isize) -> isize; }
+    let mut text = [0u16; 512];
+    unsafe {
+        if ctl == 0 { return 0; }
+        let n = GetWindowTextW(ctl, text.as_mut_ptr(), text.len() as i32);
+        if n <= 0 { return 0; }
+        let dc = GetDC(ctl);
+        if dc == 0 { return 0; }
+        let font = SendMessageW(ctl, 0x31, 0, 0); // WM_GETFONT
+        let old = if font != 0 { SelectObject(dc, font) } else { 0 };
+        let mut r = Rect { right: width.max(1), ..Default::default() };
+        let flags = 0x400 | 0x10 | if mnemonic { 0 } else { 0x800 }; // CALCRECT | WORDBREAK [| NOPREFIX]
+        let h = DrawTextW(dc, text.as_ptr(), n, &mut r, flags);
+        if old != 0 && old != -1 { SelectObject(dc, old); }
+        ReleaseDC(ctl, dc);
+        h.max(0)
+    }
 }
 
 /// Derive once per base font change. The caller owns the returned GDI font.
