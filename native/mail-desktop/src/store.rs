@@ -69,6 +69,9 @@ unsafe extern "C" {
     fn sqlite3_column_bytes(stmt: Handle, col: c_int) -> c_int;
 }
 
+// Ordinary Android folder/message tables can carry the original packed recipient list.
+const PACKED_TO: u8 = 64;
+
 pub struct Store(Handle, PathBuf, u8, Cell<i64>, std::rc::Rc<()>);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -209,6 +212,9 @@ impl Statement<'_> {
         let fallback = if author.is_some() { &[][..] } else { self.bytes(3)? };
         let mut meta = RowMeta::from_source(self._store.is_mirror(), fallback, self.bytes(4)?, self.bytes(5)?, date, flag(6), flag(7));
         if let Some(person) = author { meta.sender = person.name; meta.address = person.address; }
+        if self._store.2 & PACKED_TO != 0 {
+            meta.recipients = store_headers::inbox_recipients(self.bytes(8)?);
+        }
         Ok((key, MessageRow(id, subject, meta)))
     }
     fn string(&self, col: c_int) -> Result<String> {
@@ -291,12 +297,17 @@ impl Store {
         store.2 = {
             let mut fields = 0;
             let mut q = store.prepare(c"SELECT name,(SELECT type='view' FROM sqlite_master
-                WHERE name='messages' COLLATE NOCASE) FROM pragma_table_info('messages')", &[])?;
+                WHERE name='messages' COLLATE NOCASE),
+                EXISTS(SELECT 1 FROM main.sqlite_master WHERE type='table' AND name='folders' COLLATE NOCASE)
+                AND (SELECT count(*) FROM pragma_table_info('folders') WHERE name COLLATE NOCASE IN ('type','server_id'))=2
+                FROM pragma_table_info('messages')", &[])?;
             while q.next()? {
                 if unsafe { sqlite3_column_int64(q.raw, 1) } != 0 { fields |= 32; }
                 fields |= match q.bytes(0)? {
                     b"sender_list" => 1, b"preview" => 2, b"preview_type" => 4,
-                    b"read" => 8, b"flagged" => 16, _ => 0,
+                    b"read" => 8, b"flagged" => 16,
+                    b"to_list" if unsafe { sqlite3_column_int64(q.raw, 1) == 0 && sqlite3_column_int64(q.raw, 2) != 0 } => PACKED_TO,
+                    _ => 0,
                 };
             }
             fields
@@ -461,6 +472,16 @@ impl Store {
             (4,",substr(m.preview_type,1,32)"), (8,",m.read"), (16,",m.flagged"),
         ] {
             sql.push_str(if self.2 & bit != 0 { expression } else { ",NULL" });
+        }
+        if self.2 & PACKED_TO != 0 {
+            // The uncorrelated folder lookup is constant for the selected page. Folder names and
+            // remote mirror display strings are not evidence that these are outgoing messages.
+            use std::fmt::Write;
+            write!(sql, ",CASE WHEN EXISTS(SELECT 1 FROM folders f WHERE f.id=?1 AND f.visible=1
+                AND (SELECT count(*) FROM main.sqlite_master WHERE type='table' AND name COLLATE NOCASE IN ('messages','folders'))=2
+                AND upper(f.server_id) IS NOT 'INBOX' AND typeof(f.type)='text' AND length(CAST(f.type AS BLOB))<=12
+                AND lower(f.type) IN ('sent','drafts','outbox')) AND typeof(m.to_list)='text'
+                AND length(CAST(m.to_list AS BLOB))<={} THEN m.to_list END", store_headers::MAX_FIELD).unwrap();
         }
         if author_pin.is_some() {
             sql.push(',');

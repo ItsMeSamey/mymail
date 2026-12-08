@@ -69,7 +69,9 @@ pub(super) unsafe fn refresh_dates(feed: Widget, messages: &[MessageRow], dates:
             if CStr::from_ptr(gtk_label_get_text(label)) != text {
                 gtk_label_set_text(label, text.as_ptr());
                 gtk_widget_set_visible(label, i32::from(!text.to_bytes().is_empty()));
-                let presentation = message.inbox_presentation(super::captions::no_subject(), false);
+                let presentation = message.inbox_presentation(
+                    super::captions::no_subject(), PaneLabel::DetailsTo.label(super::captions::catalogs()), false,
+                );
                 describe(row, message, &presentation);
             }
         };
@@ -113,7 +115,9 @@ unsafe fn describe(item: Widget, row: &MessageRow, presented: &InboxPresentation
 
 pub(super) unsafe fn new(row: &MessageRow, selected: bool, dates: &Dates) -> Widget {
     let meta = &row.2;
-    let presented = row.inbox_presentation(super::captions::no_subject(), selected);
+    let presented = row.inbox_presentation(
+        super::captions::no_subject(), PaneLabel::DetailsTo.label(super::captions::catalogs()), selected,
+    );
     let unread = presented.plan & sdk::BOLD != 0;
     unsafe {
         let item = gtk_list_box_row_new(); // GTK supplies the native ATK list-item role and selection.

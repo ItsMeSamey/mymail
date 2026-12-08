@@ -6,7 +6,7 @@ mod draw;
 
 use super::{api::*, locale::Catalogs, surface::Surfaces, theme::Theme};
 use crate::store::{InboxPresentation, MessageRow};
-use smallthingz_native_ui::mail::inbox_row as sdk;
+use smallthingz_native_ui::mail::{inbox_row as sdk, pane_labels::PaneLabel};
 use std::ptr;
 
 pub(super) const STYLE: u32 = 0x10 | 0x40; // LBS_OWNERDRAWFIXED | LBS_HASSTRINGS
@@ -41,6 +41,7 @@ pub(super) struct Rows {
     painter: draw::Painter,
     labels: StateLabels,
     no_subject_label: &'static str,
+    to_label: &'static str,
     no_subject: Vec<u16>,
 }
 struct StateLabels([&'static str; 3]);
@@ -132,6 +133,7 @@ impl Rows {
         use smallthingz_native_ui::mail::pane_labels::PaneLabel::{Read, Unread, Starred};
         self.labels = StateLabels([labels.pane(Read), labels.pane(Unread), labels.pane(Starred)]);
         self.no_subject_label = labels.no_subject;
+        self.to_label = labels.pane(PaneLabel::DetailsTo);
         self.no_subject.clear();
         self.no_subject.extend(labels.no_subject.encode_utf16());
     }
@@ -173,7 +175,7 @@ impl Rows {
             let mut name = Vec::new();
             for (i, m) in messages.iter().enumerate() {
                 let meta = &m.2;
-                let presentation = m.inbox_presentation(self.no_subject_label, false);
+                let presentation = m.inbox_presentation(self.no_subject_label, self.to_label, false);
                 if presentation.plan & sdk::NO_SUBJECT == 0 {
                     self.text.extend(presentation.subject.encode_utf16());
                 }
@@ -270,7 +272,7 @@ impl Rows {
         let mut updated = 0;
         for (index, date) in &replacements {
             let msg = &messages[*index];
-            self.name(&mut name, *index, msg, &msg.inbox_presentation(self.no_subject_label, false), date);
+            self.name(&mut name, *index, msg, &msg.inbox_presentation(self.no_subject_label, self.to_label, false), date);
             // LISTBOX has no replace-string operation. Insert first so an allocation
             // failure leaves the original accessible text and painting intact.
             let inserted = SendMessageW(list, 0x0181, *index, name.as_ptr() as isize); // LB_INSERTSTRING
@@ -393,7 +395,7 @@ mod tests {
         ] {
             assert_eq!(rows.display_subject(raw), painted);
             let row = MessageRow(1, String::from_utf16(raw).unwrap(), Default::default());
-            let plan = row.inbox_presentation(labels.no_subject, false).plan;
+            let plan = row.inbox_presentation(labels.no_subject, labels.pane(PaneLabel::DetailsTo), false).plan;
             assert_eq!(plan & sdk::NO_SUBJECT != 0, missing);
             assert_eq!(plan & (sdk::BOLD | sdk::FILLED_STAR), 0);
         }
@@ -402,7 +404,7 @@ mod tests {
     fn unknown_read_is_neutral_and_only_real_star_is_filled() {
         let plan = |read, starred| {
             let row = MessageRow(1, "A".into(), crate::store::RowMeta { read, starred, ..Default::default() });
-            row.inbox_presentation("", false).plan
+            row.inbox_presentation("", "To", false).plan
         };
         assert_eq!(plan(None, None) & (sdk::BOLD | sdk::FILLED_STAR), 0);
         assert_eq!(

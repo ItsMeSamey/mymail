@@ -1,9 +1,9 @@
-//! Load a selected message's stored envelope on explicit disclosure, independently of its body.
-use super::{list_title, row_meta::packed_participant, Result, Store};
+//! Decode stored envelope fields for reader details and outgoing-list correspondents.
+use super::{list_title, row_meta::{inbox_name, packed_participant}, Result, Store};
 use crate::reader_envelope::{Envelope, Participant};
 use std::ffi::CString;
 
-const MAX_FIELD: usize = 16 * 1024;
+pub(super) const MAX_FIELD: usize = 16 * 1024;
 const MAX_PEOPLE: usize = 128;
 // Android and both mirrors call the From list "sender_list". None stores a separate RFC Sender.
 const COLUMNS: [&str; 6] = ["sender_list", "", "reply_to_list", "to_list", "cc_list", "bcc_list"];
@@ -50,6 +50,20 @@ impl Store {
         }
         Ok(out)
     }
+}
+
+/// Only a complete packed To group may replace From in an outgoing folder's row.
+pub(super) fn inbox_recipients(data: &[u8]) -> Option<Box<str>> {
+    if data.is_empty() { return None; }
+    let mut people = Vec::new();
+    let mut remaining = MAX_PEOPLE;
+    if !read_group(data, false, &mut people, &mut remaining) || people.is_empty() { return None; }
+    let mut text = String::new();
+    for person in people {
+        if !text.is_empty() { text.push(','); }
+        text.push_str(&inbox_name(&person.name, &person.address));
+    }
+    Some(text.into_boxed_str())
 }
 
 fn read_group(data: &[u8], mirror: bool, group: &mut Vec<Participant>, remaining: &mut usize) -> bool {

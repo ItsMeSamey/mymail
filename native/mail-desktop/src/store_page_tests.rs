@@ -2,6 +2,51 @@ use super::{MessageCursor, PageRequest, Store};
 use crate::tests::Fixture;
 
 #[test]
+fn outgoing_rows_use_complete_packed_to_without_changing_from_or_message_identity() {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD COLUMN sender_list TEXT;
+        ALTER TABLE messages ADD COLUMN to_list TEXT;
+        ALTER TABLE messages ADD COLUMN preview_type TEXT;
+        ALTER TABLE messages ADD COLUMN preview TEXT;
+        INSERT INTO folders(id,name,server_id,visible,type) VALUES
+            (3,'Enviados','S',1,'sent'),(4,'Borradores','D',1,'Drafts'),(5,'Queue',NULL,1,'outbox'),
+            (6,'Sent','Local',1,'regular'),(7,'Collision','INBOX',1,'sent'),(8,'Hidden','H',0,'sent');
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,sender_list,to_list,preview_type,preview)
+            SELECT 100+id,id,'Topic',0,0,'sender@example.org;'||char(1)||'Author',
+                'ada@example.org;'||char(1)||'Ada,'||char(1)||'two@example.org,'||char(1)||
+                'ada@example.org;'||char(1)||'Ada','text','Excerpt' FROM folders");
+    let store = Store::open(&f.path()).unwrap();
+    for (folder, outgoing) in [(1, false), (2, false), (3, true), (4, true), (5, true), (6, false), (7, false)] {
+        let rows = store.message_page(folder, PageRequest::Newest).unwrap().rows;
+        let row = rows.iter().find(|row| row.0 == 100 + folder).unwrap();
+        let expected = if outgoing { "À Ada,two@example.org,Ada" } else { "Author" };
+        let display = row.inbox_presentation("Aucun objet", "À", false);
+        assert_eq!((display.subject.as_ref(), display.sender.as_ref(), display.separator, display.excerpt),
+            ("Topic", expected, " – ", "Excerpt"));
+        assert_eq!(display.spoken_summary(), (expected, "Excerpt"));
+        let (from, address) = row.2.reader_sender("De");
+        assert_eq!((from.as_ref(), address.as_ref()), ("Author", "sender@example.org"));
+        assert_eq!(store.reader_envelope(folder, row.0).unwrap().groups[0][0].address, "sender@example.org");
+    }
+    assert!(store.message_page(8, PageRequest::Newest).unwrap().rows.is_empty());
+    f.exec(c"UPDATE messages SET to_list=CASE folder_id WHEN 3 THEN 'good@example.org,'||char(1)||'broken'
+        WHEN 4 THEN NULL WHEN 5 THEN printf('%17000s','huge') END");
+    for folder in [3, 4, 5] {
+        let rows = store.message_page(folder, PageRequest::Newest).unwrap().rows;
+        assert_eq!(rows[0].inbox_presentation("No subject", "To", false).sender, "Author");
+    }
+    f.exec(c"ALTER TABLE messages RENAME TO stored_rows;
+        CREATE VIEW messages AS SELECT id,folder_id,subject,deleted,empty,date,preview,preview_type,'Mirror author' AS sender_list,
+            'visible@example.org' AS to_list FROM stored_rows");
+    let updated = store.message_page(3, PageRequest::Newest).unwrap().rows;
+    assert_eq!(updated[0].inbox_presentation("No subject", "To", false).sender, "Mirror author");
+    let mirror = Store::open(&f.path()).unwrap();
+    let rows = mirror.message_page(3, PageRequest::Newest).unwrap().rows;
+    assert_eq!(rows[0].inbox_presentation("No subject", "To", false).sender, "Mirror author");
+}
+
+#[test]
 fn bounded_subject_preserves_presence_and_source_in_each_database_encoding() {
     use smallthingz_native_ui::mail::inbox_row::NO_SUBJECT;
     for init in [
@@ -30,7 +75,7 @@ fn bounded_subject_preserves_presence_and_source_in_each_database_encoding() {
         ] {
             let row = rows.iter().find(|r| r.0 == id).unwrap();
             assert_eq!(row.1, raw);
-            let title = row.inbox_presentation("Aucun objet", false);
+            let title = row.inbox_presentation("Aucun objet", "To", false);
             assert_eq!(title.subject, shown);
             assert_eq!(title.plan & NO_SUBJECT != 0, raw.is_empty());
         }
