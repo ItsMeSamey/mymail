@@ -5,7 +5,7 @@ pub(super) use date::{detail as detail_date, local as full_date, Dates};
 mod draw;
 pub(super) use draw::paint_icon_path;
 
-use super::{api::*, locale::Catalogs, surface::Surfaces, theme::Theme};
+use super::{api::*, locale::Catalogs, surface::Surfaces};
 use crate::store::{InboxAppearance, InboxPresentation, MessageRow};
 use smallthingz_native_ui::mail::inbox_row as sdk;
 use std::ptr;
@@ -330,7 +330,6 @@ impl Rows {
         &self,
         lp: isize,
         id: u16,
-        theme: &Theme,
         rtl: bool,
         surfaces: &Surfaces,
     ) -> bool {
@@ -341,7 +340,7 @@ impl Rows {
             return false;
         }
         self.painter.paint(
-            item.dc, item.rect, item.state, rtl, theme, self.paint_row(item.index as usize), surfaces,
+            item.dc, item.rect, item.state, rtl, self.paint_row(item.index as usize), surfaces,
         );
         true
     }

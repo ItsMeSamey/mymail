@@ -296,14 +296,18 @@ unsafe extern "system" fn window_proc(w: Hwnd, m: u32, wp: usize, lp: isize) -> 
                         |active, width| surfaces.folder_stroke(active, width,
                             if active { theme.accent_text } else { theme.text })) => return 1,
                     0x2b if slot.rows.try_borrow().is_ok_and(|rows|
-                        rows.draw_item(lp, view::FEED, &theme, slot.rtl.get(), &surfaces)) => return 1,
+                        rows.draw_item(lp, view::FEED, slot.rtl.get(), &surfaces)) => return 1,
                     WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX | WM_CTLCOLORSTATIC => {
                         let dc = wp as isize;
-                        SetTextColor(dc, theme.text);
-                        SetBkColor(dc, theme.background);
-                        if m != WM_CTLCOLOREDIT && view::grain_chrome(GetDlgCtrlID(lp)) {
+                        let id = GetDlgCtrlID(lp);
+                        let role = if m == WM_CTLCOLORLISTBOX && id == i32::from(view::FEED) {
+                            surface::Role::FeedPage
+                        } else { surface::Role::Base };
+                        SetTextColor(dc, surfaces.ink(role));
+                        SetBkColor(dc, surfaces.color(role));
+                        if m != WM_CTLCOLOREDIT && view::grain_chrome(id) {
                             SetBkMode(dc, 1); // TRANSPARENT glyph backgrounds
-                            return surfaces.brush(dc, surface::Role::Base);
+                            return surfaces.brush(dc, role);
                         }
                         SetDCBrushColor(dc, theme.background);
                         return GetStockObject(18);

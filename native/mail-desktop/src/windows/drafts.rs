@@ -529,13 +529,13 @@ unsafe extern "system" fn edit_proc(w: Hwnd, msg: u32, wp: usize, lp: isize) -> 
 }
 
 #[cfg(test)]
-pub(super) use tests::button_pixels;
+pub(super) use tests::control_pixels;
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    pub(in crate::windows) unsafe fn button_pixels(button: Hwnd) -> Vec<u32> {
+    pub(in crate::windows) unsafe fn control_pixels(control: Hwnd, columns: i32) -> Vec<u32> {
         #[link(name = "user32")]
         unsafe extern "system" {
             fn GetDC(window: Hwnd) -> isize;
@@ -550,21 +550,21 @@ mod tests {
             fn DeleteDC(dc: isize) -> i32;
         }
         let mut area = Rect::default();
-        assert_ne!(GetClientRect(button, &mut area), 0);
-        let screen = GetDC(button);
+        assert_ne!(GetClientRect(control, &mut area), 0);
+        let screen = GetDC(control);
         let dc = CreateCompatibleDC(screen);
         let bitmap = CreateCompatibleBitmap(screen, area.right, area.bottom);
         assert!(screen != 0 && dc != 0 && bitmap != 0);
         let old = SelectObject(dc, bitmap);
-        SendMessageW(button, 0x318, dc as usize, 4); // WM_PRINTCLIENT, PRF_CLIENT
+        SendMessageW(control, 0x318, dc as usize, 4 | 8); // WM_PRINTCLIENT, PRF_CLIENT | PRF_ERASEBKGND
         let mut pixels = Vec::new();
         for y in 0..area.bottom {
-            for x in 0..area.right { pixels.push(GetPixel(dc, x, y)); }
+            for x in 0..columns.min(area.right) { pixels.push(GetPixel(dc, x, y)); }
         }
         SelectObject(dc, old);
         DeleteObject(bitmap);
         DeleteDC(dc);
-        ReleaseDC(button, screen);
+        ReleaseDC(control, screen);
         pixels
     }
 
@@ -631,12 +631,12 @@ mod tests {
             assert_eq!(GetFocus(), input);
             assert!(caption(w, 201, "pending@"));
             let more = item(MORE as i32);
-            let pixels = button_pixels(more);
+            let pixels = control_pixels(more, i32::MAX);
             assert!(pixels.windows(2).any(|pair| pair[0] != pair[1]));
             let name = read_text(w, MORE as i32).unwrap();
             assert_eq!(name, mnemonic(labels.get(L::ToggleCcBcc), 'o'));
             assert!(caption(w, MORE as i32, "WWWW"));
-            assert_eq!(button_pixels(more), pixels, "accessible caption leaked into the glyph");
+            assert_eq!(control_pixels(more, i32::MAX), pixels, "accessible caption leaked into the glyph");
             assert!(caption(w, MORE as i32, &name));
             SetFocus(item(TO));
             let mut alt_o = Msg { hwnd: GetFocus(), message: 0x106, w_param: b'o' as usize,

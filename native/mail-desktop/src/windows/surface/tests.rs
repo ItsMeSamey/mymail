@@ -34,6 +34,22 @@ fn palette() -> Theme {
     Theme { dark: false, high_contrast: false, background: 0xffffff, text: 0, accent: 0xffffff, accent_text: 0 }
 }
 
+#[test]
+fn feed_material_uses_native_ink_when_legible_and_preserves_high_contrast_verbatim() {
+    let mut t = Theme { text: 0x050315, ..palette() }; // non-neutral COLORREF, not ARGB
+    let mut surfaces = Surfaces::new(&t);
+    for role in [Role::FeedPage, Role::Unread] { assert_eq!(surfaces.ink(role), t.text); }
+    assert_eq!((surfaces.color(Role::FeedPage), surfaces.color(Role::Unread)), (0xf6f6f6, 0xfcfcfc));
+    t.text = 0xeeeeee; // Too light against the normal light material.
+    surfaces.retheme(&t);
+    for role in [Role::FeedPage, Role::Unread] { assert_eq!(surfaces.ink(role), 0); }
+    t.high_contrast = true;
+    surfaces.retheme(&t);
+    for role in [Role::FeedPage, Role::Unread] {
+        assert_eq!((surfaces.color(role), surfaces.ink(role)), (t.background, t.text));
+    }
+}
+
 // The host fixture supplies Rust implementations of only the GDI calls used
 // by this module. Do not substitute them in the Windows test executable.
 #[cfg(not(windows))]
@@ -73,23 +89,23 @@ mod gdi_contract {
         GDI.with_borrow_mut(|g| *g = Calls::default());
         let mut t = palette();
         let mut surfaces = Surfaces::new(&t);
-        for role in [Role::Base, Role::Selected, Role::Unread] {
+        for (role, brush) in [(Role::Base,51), (Role::Selected,51), (Role::FeedPage,52), (Role::Unread,53)] {
             surfaces.fill(1, &Rect::default(), role);
-            assert_eq!(surfaces.brush(1, role), 51);
+            assert_eq!(surfaces.brush(1, role), brush);
         }
         surfaces.retheme(&t);
         t.high_contrast = true;
         t.accent = 0x004466;
         surfaces.retheme(&t);
         GDI.with_borrow(|g| {
-            assert_eq!(g.patterns, 1);
-            assert_eq!(g.fills, [51; 3]);
+            assert_eq!(g.patterns, 3);
+            assert_eq!(g.fills, [51, 51, 52, 53]);
             assert_eq!(g.solids, [t.background, t.accent]);
-            assert_eq!(g.deleted, [51]);
+            assert_eq!(g.deleted, [51, 52, 53]);
         });
         assert_eq!(surfaces.brush(1, Role::Unread), surfaces.brush(1, Role::Base));
         drop(surfaces);
-        GDI.with_borrow(|g| assert_eq!(g.deleted, [51, 101, 102]));
+        GDI.with_borrow(|g| assert_eq!(g.deleted, [51, 52, 53, 101, 102]));
     }
 
     #[test]

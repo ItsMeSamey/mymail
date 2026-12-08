@@ -4,9 +4,10 @@ use super::super::{
     api::*,
     fonts::bold_variant,
     surface::{Role, Surfaces},
-    theme::Theme,
 };
-use smallthingz_native_ui::mail::inbox_row::{ATTACHMENT, BOLD, FILLED_STAR};
+#[cfg(all(test, windows))]
+use super::super::theme::Theme;
+use smallthingz_native_ui::mail::inbox_row::{Surface, ATTACHMENT, BOLD, FILLED_STAR};
 
 #[repr(C)]
 #[derive(Default)]
@@ -112,7 +113,6 @@ impl Painter {
         rect: Rect,
         state: u32,
         rtl: bool,
-        theme: &Theme,
         row: super::PaintRow<'_>,
         surfaces: &Surfaces,
     ) {
@@ -121,13 +121,12 @@ impl Painter {
             return;
         }
         let unread = row.plan & BOLD != 0;
-        let (role, fg) = if state & 1 != 0 {
-            (Role::Selected, theme.accent_text)
-        } else if unread {
-            (Role::Unread, theme.text)
-        } else {
-            (Role::Base, theme.text)
-        };
+        // The native LISTBOX owns the current highlight. Below it the SDK's
+        // surface field, not text weight, chooses raised unread vs page.
+        let role = if state & 1 != 0 { Role::Selected }
+            else if row.plan & 7 == Surface::Unread as u32 { Role::Unread }
+            else { Role::FeedPage };
+        let fg = surfaces.ink(role);
         surfaces.fill(dc, &rect, role);
         unsafe {
             SetBkMode(dc, 1); // TRANSPARENT
@@ -498,7 +497,7 @@ mod tests {
         for rtl in [false, true] {
             let clip = boxes(area, 192, 48, rtl, 0, 0, ATTACHMENT).attachment.unwrap();
             for (state, plan) in [(0, ATTACHMENT), (1, ATTACHMENT), (1, 0)] {
-                painter.paint(dc, area, state, rtl, &theme, super::super::PaintRow {
+                painter.paint(dc, area, state, rtl, super::super::PaintRow {
                     plan, ..Default::default()
                 }, &surfaces);
                 let pixels = [14, 18, 20, 24, 27, 30, 33].map(|y|
@@ -509,7 +508,7 @@ mod tests {
             // arrow respectively. RTL mirrors the drawable itself as well as its slot.
             let (_, slot) = boxes(area, 192, 48, rtl, 0, 0, 1 << 3).status.unwrap();
             for (state, code) in [(0, 1), (0, 2), (1, 3), (1, 0)] {
-                painter.paint(dc, area, state, rtl, &theme, super::super::PaintRow {
+                painter.paint(dc, area, state, rtl, super::super::PaintRow {
                     plan: code << 3, ..Default::default()
                 }, &surfaces);
                 let pixels = [(30,25), (4,25), (8,22)].map(|(x,y)| unsafe {

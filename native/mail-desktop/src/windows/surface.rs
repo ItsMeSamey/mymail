@@ -1,12 +1,15 @@
 //! Static GDI materials for Mail chrome, never a document overlay.
 use super::{api::Rect, theme::{fill_material_dib, Theme}};
-use smallthingz_native_ui::desktop_appearance::TILE_SIDE as SIDE;
+use smallthingz_native_ui::{
+    desktop_appearance::{PAINT_ALPHA, TILE_SIDE as SIDE},
+    surface::{stui_v1_inspection_color, stui_v1_reader_page_ink},
+};
 use std::cell::Cell;
 
 const DC_BRUSH: i32 = 18;
 
 #[derive(Clone, Copy)]
-pub(super) enum Role { Base, Selected, Unread }
+pub(super) enum Role { Base, Selected, FeedPage, Unread }
 #[repr(C)]
 struct Header {
     size: u32, width: i32, height: i32, planes: u16, depth: u16, compression: u32,
@@ -51,18 +54,30 @@ struct Stroke {
 
 pub(super) struct Surfaces {
     theme: Theme,
-    colors: [u32; 3],
-    alias: [u8; 3],
-    handles: [isize; 3],
+    colors: [u32; 4],
+    inks: [u32; 4],
+    alias: [u8; 4],
+    handles: [isize; 4],
     strokes: [Cell<Stroke>; 2],
 }
 impl Surfaces {
     pub(super) fn new(t: &Theme) -> Self {
-        let colors = [t.background, t.accent, t.subtle_accent_surface()];
-        let inks = [t.text, t.accent_text, t.text];
-        let mut handles = [0; 3];
-        let mut alias = [0; 3];
-        for i in 0..3 {
+        // Existing shared material roles 6 (page) and 0 (surfaceContainerHigh)
+        // are the light/dark stock Mail pair. Only the feed uses them.
+        let feed_pair = |role| {
+            if t.high_contrast { return (t.background, t.text); }
+            let argb = stui_v1_inspection_color(u32::from(t.dark), role);
+            let preferred = 0xff00_0000 | (t.text.swap_bytes() >> 8);
+            let ink = stui_v1_reader_page_ink(argb, PAINT_ALPHA, preferred) as u32;
+            (argb.swap_bytes() >> 8, ink.swap_bytes() >> 8) // ARGB to native COLORREF
+        };
+        let (page, page_ink) = feed_pair(6);
+        let (raised, raised_ink) = feed_pair(0);
+        let colors = [t.background, t.accent, page, raised];
+        let inks = [t.text, t.accent_text, page_ink, raised_ink];
+        let mut handles = [0; 4];
+        let mut alias = [0; 4];
+        for i in 0..colors.len() {
             if let Some(j) = (0..i).find(|&j| colors[i] == colors[j] && (t.high_contrast || inks[i] == inks[j])) {
                 alias[i] = alias[j];
                 continue;
@@ -75,8 +90,10 @@ impl Surfaces {
             }
             if handles[i] == 0 { handles[i] = unsafe { CreateSolidBrush(colors[i]) }; }
         }
-        Self { theme:*t, colors, alias, handles, strokes: Default::default() }
+        Self { theme:*t, colors, inks, alias, handles, strokes: Default::default() }
     }
+    pub(super) fn color(&self, role: Role) -> u32 { self.colors[role as usize] }
+    pub(super) fn ink(&self, role: Role) -> u32 { self.inks[role as usize] }
     pub(super) fn retheme(&mut self, t: &Theme) {
         if self.theme != *t { *self = Self::new(t); }
     }

@@ -1733,6 +1733,66 @@ fn missing_subject_is_localized_in_the_list_and_open_reader() {
 }
 
 #[test]
+fn native_feed_uses_stock_raised_unread_page_for_read_and_the_system_selection() {
+    use super::theme::Theme;
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD COLUMN read INTEGER;
+        UPDATE messages SET read=0 WHERE id=10;
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date,read) VALUES
+            (12,1,'Read',0,0,1200,1),(13,1,'Unknown',0,0,1100,NULL),(14,1,'Selected unread',0,0,1000,0);");
+    unsafe {
+        let w = Window::new(App::open(&f.path()));
+        w.show_offscreen();
+        let feed = w.item(FEED);
+        let mut r = Rect::default();
+        GetClientRect(feed, &mut r);
+        let mut outer = Rect::default();
+        GetWindowRect(w.hwnd, &mut outer);
+        let row_height = SendMessageW(feed, 0x01a1, 0, 0) as i32;
+        assert!(row_height > 0);
+        // Show all four rows plus a swatch of the native LISTBOX background.
+        assert_ne!(SetWindowPos(w.hwnd, 0, -30_000, -30_000, outer.right - outer.left,
+            outer.bottom - outer.top - r.bottom + 5*row_height, SWP_NOACTIVATE | SWP_NOZORDER), 0);
+        SendMessageW(feed, LB_SETCURSEL, 3, 0);
+        let edges = [0,1,2,3].map(|i| {
+            let mut r = Rect::default();
+            assert_ne!(SendMessageW(feed, 0x0198, i, (&mut r as *mut Rect) as isize), -1);
+            r
+        });
+        let light = Theme { dark: false, high_contrast: false, background: 0xffffff, text: 0,
+            accent: 0xa04018, accent_text: 0xffffff };
+        let dark = Theme { dark: true, background: 0x202020, text: 0xffffff, ..light };
+        let hc = Theme { high_contrast: true, background: 0x160d26, text: 0xe4ffe4, ..dark };
+        for (theme, page, raised) in [(light, 0xf6f6f6, 0xfcfcfc), (dark, 0, 0x0e0e0e),
+            (hc, hc.background, hc.background)] {
+            // Supply a palette snapshot to the existing window, never change OS settings.
+            w.slot.palette.set(theme);
+            w.slot.surfaces.borrow_mut().retheme(&theme);
+            let columns = 7;
+            let pixels = super::drafts::control_pixels(feed, columns);
+            let check = |top: i32, color: u32| {
+                for y in top + 2..top + 12 {
+                    for x in 2..columns { // inside the native item, outside text and focus rect
+                        let native = pixels[(y*columns+x) as usize];
+                        assert_ne!(native, u32::MAX);
+                        for shift in [0,8,16] {
+                            let diff = ((native >> shift) & 255).abs_diff((color >> shift) & 255);
+                            assert!(diff <= if theme.high_contrast { 0 } else { 4 },
+                                "wrong native surface at {x},{y}: {native:06x} vs {color:06x}");
+                        }
+                    }
+                }
+            };
+            for (r, expected) in edges.iter().zip([raised, page, page, theme.accent]) { check(r.top, expected); }
+            check(edges[3].bottom, page); // same page as read/unknown, not the surrounding chrome
+            assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 3);
+            assert!(w.slot.view.borrow().as_ref().unwrap().header_key().is_none());
+        }
+    }
+}
+
+#[test]
 fn inbox_summary_feeds_the_native_painter_name_and_row_hit_target() {
     use smallthingz_native_ui::mail::inbox_row::{BOLD, FILLED_STAR};
     let fixture = Fixture::new();
@@ -2241,7 +2301,7 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
         let side = ((24 * dpi + 48) / 96).min(bounds.right).min(bounds.bottom);
         let pixel = |x, y| (((bounds.bottom - side)/2 + y*side/24)*bounds.right
             + (bounds.right - side)/2 + x*side/24) as usize;
-        let painted = super::drafts::button_pixels(compose);
+        let painted = super::drafts::control_pixels(compose, i32::MAX);
         let ink = window.slot.palette.get().text;
         assert_eq!(painted[pixel(4,19)], ink); // original pencil's bottom-left tip
         assert_ne!(painted[pixel(19,19)], ink);
@@ -2249,7 +2309,7 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
         let rtl = window.slot.rtl.get();
         window.slot.rtl.set(!rtl);
         SetWindowTextW(compose, wide("long fixture caption, not a painted glyph").as_ptr());
-        assert_eq!(super::drafts::button_pixels(compose), painted); // ic_edit never mirrors
+        assert_eq!(super::drafts::control_pixels(compose, i32::MAX), painted); // ic_edit never mirrors
         SetWindowTextW(compose, wide(&original_label).as_ptr());
         window.slot.rtl.set(rtl);
         let active = window.slot.view.borrow().as_ref().unwrap().header_key();
