@@ -14,11 +14,9 @@ import java.util.concurrent.RejectedExecutionException
 import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.core.android.account.AccountOverviewChoice
 import app.smallthings.email.core.android.account.AccountOverviewChoiceField
-import app.smallthings.email.core.android.account.DeletePolicy
 import app.smallthings.email.core.android.account.Expunge
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
-import app.smallthings.email.core.android.account.MessageFormat
 import app.smallthings.email.core.android.account.QuoteStyle
 import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.feature.mail.folder.FolderType
@@ -85,24 +83,14 @@ class AccountSettingsDataStore(
 
     override fun getBoolean(key: String, defValue: Boolean): Boolean {
         return when (key) {
-            "mark_message_as_read_on_view" -> true
-            "mark_message_as_read_on_delete" -> account.isMarkMessageAsReadOnDelete
             "account_sync_remote_deletetions" -> account.isSyncRemoteDeletions
-            "always_show_cc_bcc" -> account.isAlwaysShowCcBcc
-            "message_read_receipt" -> account.isMessageReadReceipt
-            "default_quoted_text_shown" -> account.isDefaultQuotedTextShown
-            "reply_after_quote" -> false
-            "strip_signature" -> account.isStripSignature
             "account_notify" -> account.isNotifyNewMail
             "account_notify_self" -> account.isNotifySelfNewMail
-            "account_notify_contacts_mail_only" -> account.isNotifyContactsMailOnly
-            "account_notify_sync" -> account.isNotifySync
             "openpgp_hide_sign_only" -> account.isOpenPgpHideSignOnly
             "openpgp_encrypt_subject" -> account.isOpenPgpEncryptSubject
             "openpgp_encrypt_all_drafts" -> account.isOpenPgpEncryptAllDrafts
             "autocrypt_prefer_encrypt" -> account.autocryptPreferEncryptMutual
             "upload_sent_messages" -> account.isUploadSentMessages
-            "ignore_chat_messages" -> account.isIgnoreChatMessages
             "subscribed_folders_only" -> account.isSubscribedFoldersOnly
             "send_client_info" -> account.isSendClientInfoEnabled
             "account_hide_mail_client" -> account.isHideUserAgent
@@ -113,22 +101,12 @@ class AccountSettingsDataStore(
 
     override fun putBoolean(key: String, value: Boolean) {
         when (key) {
-            "mark_message_as_read_on_delete" -> updateValue { it.copy(isMarkMessageAsReadOnDelete = value) }
-            "account_sync_remote_deletetions" -> updateValue { it.copy(isSyncRemoteDeletions = value) }
-            "always_show_cc_bcc" -> updateValue { it.copy(isAlwaysShowCcBcc = value) }
-            "message_read_receipt" -> updateValue { it.copy(isMessageReadReceipt = value) }
-            "default_quoted_text_shown" -> updateValue { it.copy(isDefaultQuotedTextShown = value) }
-            "strip_signature" -> updateValue { it.copy(isStripSignature = value) }
             "account_notify" -> updateValue { it.copy(isNotifyNewMail = value) }
             "account_notify_self" -> updateValue { it.copy(isNotifySelfNewMail = value) }
-            "account_notify_contacts_mail_only" -> updateValue { it.copy(isNotifyContactsMailOnly = value) }
-            "account_notify_sync" -> updateValue { it.copy(isNotifySync = value) }
             "openpgp_hide_sign_only" -> updateValue { it.copy(isOpenPgpHideSignOnly = value) }
             "openpgp_encrypt_subject" -> updateValue { it.copy(isOpenPgpEncryptSubject = value) }
             "openpgp_encrypt_all_drafts" -> updateValue { it.copy(isOpenPgpEncryptAllDrafts = value) }
             "autocrypt_prefer_encrypt" -> updateValue { it.copy(autocryptPreferEncryptMutual = value) }
-            "upload_sent_messages" -> updateValue { it.copy(isUploadSentMessages = value) }
-            "ignore_chat_messages" -> updateValue { it.copy(isIgnoreChatMessages = value) }
             "subscribed_folders_only" -> updateSubscribedFoldersOnly(value)
             "send_client_info" -> updateValue { current ->
                 val incoming = current.incomingServerSettings
@@ -192,17 +170,10 @@ class AccountSettingsDataStore(
         return when (key) {
             "account_description" -> account.profile.name
             "show_pictures_enum" -> account.showPictures.name
-            "account_display_count" -> account.displayCount.toString()
-            "account_message_age" -> account.maximumPolledMessageAge.toString()
-            "account_autodownload_size" -> account.maximumAutoDownloadMessageSize.toString()
             "account_check_frequency" -> account.automaticCheckIntervalMinutes.toString()
-            "delete_policy" -> account.deletePolicy.name
             "expunge_policy" -> account.expungePolicy.name
             "max_push_folders" -> account.maxPushFolders.toString()
-            "idle_refresh_period" -> account.idleRefreshMinutes.toString()
-            "message_format" -> account.messageFormat.name
             "quote_style" -> account.quoteStyle.name
-            "account_quote_prefix" -> account.quotePrefix.orEmpty()
             "auto_select_folder" -> {
                 if (account.importedAutoExpandFolder != null) FolderListPreference.PENDING_IMPORTED_FOLDER_VALUE
                 else loadSpecialFolder(account.autoExpandFolderId, SpecialFolderSelection.MANUAL)
@@ -235,9 +206,6 @@ class AccountSettingsDataStore(
         when (key) {
             "account_description" -> updateValue { it.copy(name = value, profile = it.profile.copy(name = value)) }
             "show_pictures_enum" -> updateValue { it.copy(showPictures = ShowPictures.valueOf(value)) }
-            "account_display_count" -> updateValue { it.copy(displayCount = value.toInt()) }
-            "account_message_age" -> updateValue { it.copy(maximumPolledMessageAge = value.toInt()) }
-            "account_autodownload_size" -> updateValue { it.copy(maximumAutoDownloadMessageSize = value.toInt()) }
             "account_check_frequency" -> {
                 val newInterval = value.toInt()
                 if (account.automaticCheckIntervalMinutes != newInterval) {
@@ -246,13 +214,8 @@ class AccountSettingsDataStore(
                 }
             }
 
-            "delete_policy" -> updateValue { it.copy(deletePolicy = DeletePolicy.valueOf(value)) }
             "expunge_policy" -> updateValue { it.copy(expungePolicy = Expunge.valueOf(value)) }
-            "max_push_folders" -> updateValue { it.copy(maxPushFolders = value.toInt()) }
-            "idle_refresh_period" -> updateValue { it.copy(idleRefreshMinutes = value.toInt()) }
-            "message_format" -> updateValue { it.copy(messageFormat = MessageFormat.valueOf(value)) }
             "quote_style" -> updateValue { it.copy(quoteStyle = QuoteStyle.valueOf(value)) }
-            "account_quote_prefix" -> updateValue { it.copy(quotePrefix = value) }
             "auto_select_folder" -> {
                 if (value == FolderListPreference.PENDING_IMPORTED_FOLDER_VALUE) return
                 saveAutoSelectFolder(value)

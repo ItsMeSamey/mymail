@@ -82,13 +82,13 @@ class AccountSettingsDataStoreNotificationChannelTest : LegacyUiRobolectricTest(
         testSubject.putString("account_ringtone", NEW_RINGTONE)
 
         // Act
-        testSubject.putBoolean("always_show_cc_bcc", true)
+        testSubject.putBoolean("account_notify", true)
 
         // Assert
         val storedAccount = accountManager.findById(account.id)
         assertThat(storedAccount).isNotNull().all {
             prop(LegacyAccount::messagesNotificationChannelVersion).isEqualTo(1)
-            prop(LegacyAccount::isAlwaysShowCcBcc).isTrue()
+            prop(LegacyAccount::isNotifyNewMail).isTrue()
         }
     }
 

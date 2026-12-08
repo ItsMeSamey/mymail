@@ -70,12 +70,43 @@ class AccountSettingsDataStoreTest {
     )
 
     @Test
-    fun `legacy mark read on view preference cannot disable marking as read`() {
+    fun `retired settings do not stage account changes`() {
+        accountManager.failingSaveCount = 1
+        val retiredChoices = mapOf(
+            "account_display_count" to "100",
+            "account_message_age" to "7",
+            "account_autodownload_size" to "32768",
+            "delete_policy" to "NEVER",
+            "idle_refresh_period" to "6",
+            "message_format" to "TEXT",
+            "account_quote_prefix" to "|",
+        )
+        for ((key, value) in retiredChoices) {
+            assertThat(testSubject.getString(key, null)).isNull()
+            testSubject.putString(key, value)
+        }
         testSubject.putBoolean("mark_message_as_read_on_view", false)
 
-        assertThat(testSubject.getBoolean("mark_message_as_read_on_view", false)).isTrue()
-        assertThat(accountManager.findById(account.id)).isNotNull()
-            .prop(LegacyAccount::isMarkMessageAsReadOnView).isTrue()
+        assertThat(accountManager.failingSaveCount).isEqualTo(1)
+        assertThat(testSubject.bindOverview(account)).isEqualTo(account)
+        assertThat(accountManager.findById(account.id)).isEqualTo(account)
+    }
+
+    @Test
+    fun `read-only settings expose legacy values without staging writes`() {
+        val legacy = account.copy(isSyncRemoteDeletions = false, isUploadSentMessages = false, maxPushFolders = 50)
+        testSubject.bindOverview(legacy)
+        accountManager.failingSaveCount = 1
+
+        testSubject.putBoolean("account_sync_remote_deletetions", true)
+        testSubject.putBoolean("upload_sent_messages", true)
+        testSubject.putString("max_push_folders", "1000")
+
+        assertThat(accountManager.failingSaveCount).isEqualTo(1)
+        assertThat(testSubject.getBoolean("account_sync_remote_deletetions", true)).isFalse()
+        assertThat(testSubject.getBoolean("upload_sent_messages", true)).isFalse()
+        assertThat(testSubject.getString("max_push_folders", null)).isEqualTo("50")
+        assertThat(testSubject.bindOverview(legacy)).isEqualTo(legacy)
     }
 
     @Test
@@ -169,11 +200,11 @@ class AccountSettingsDataStoreTest {
         }
 
         // Act
-        testSubject.putBoolean("always_show_cc_bcc", true)
+        testSubject.putBoolean("account_notify", true)
 
         // Assert
         assertThat(accountManager.findById(account.id)).isNotNull().all {
-            prop(LegacyAccount::isAlwaysShowCcBcc).isTrue()
+            prop(LegacyAccount::isNotifyNewMail).isTrue()
             prop(LegacyAccount::oAuthState).isEqualTo("refreshed-oauth-state")
             prop(LegacyAccount::openPgpProvider).isEqualTo("org.sufficientlysecure.keychain")
             prop(LegacyAccount::inboxFolderId).isEqualTo(INBOX_FOLDER_ID)
@@ -185,14 +216,14 @@ class AccountSettingsDataStoreTest {
     fun `saving several settings should keep all of them`() {
         // Act
         testSubject.putString("show_pictures_enum", ShowPictures.ALWAYS.name)
-        testSubject.putString("account_display_count", "100")
-        testSubject.putBoolean("strip_signature", true)
+        testSubject.putString("account_remote_search_num_results", "100")
+        testSubject.putBoolean("account_notify", true)
 
         // Assert
         assertThat(accountManager.findById(account.id)).isNotNull().all {
             prop(LegacyAccount::showPictures).isEqualTo(ShowPictures.ALWAYS)
-            prop(LegacyAccount::displayCount).isEqualTo(100)
-            prop(LegacyAccount::isStripSignature).isTrue()
+            prop(LegacyAccount::remoteSearchNumResults).isEqualTo(100)
+            prop(LegacyAccount::isNotifyNewMail).isTrue()
         }
     }
 
@@ -269,7 +300,7 @@ class AccountSettingsDataStoreTest {
 
             // A later save must retry scheduling using the current account, without replaying earlier edits.
             accountManager.updateSync(account.id) { it.copy(automaticCheckIntervalMinutes = 45) }
-            dataStore.putBoolean("always_show_cc_bcc", true)
+            dataStore.putBoolean("account_notify", true)
 
             assertThat(schedulerResolutions).isEqualTo(2)
             val savedAccount = requireNotNull(accountManager.findById(account.id))
@@ -292,12 +323,12 @@ class AccountSettingsDataStoreTest {
         assertThat(storedSubscribedFoldersOnlyOnRefresh).isNull()
 
         // Act
-        testSubject.putBoolean("always_show_cc_bcc", true)
+        testSubject.putBoolean("account_notify", true)
 
         // Assert
         assertThat(accountManager.findById(account.id)).isNotNull().all {
             prop(LegacyAccount::isSubscribedFoldersOnly).isTrue()
-            prop(LegacyAccount::isAlwaysShowCcBcc).isTrue()
+            prop(LegacyAccount::isNotifyNewMail).isTrue()
         }
         assertThat(storedSubscribedFoldersOnlyOnRefresh).isNotNull().isTrue()
     }
@@ -395,7 +426,7 @@ class AccountSettingsDataStoreTest {
         assertThat(testSubject.bindNotificationChannel(account, observed).ringtone).isEqualTo(NEWER_SOUND)
         verifyNoInteractions(notificationChannels)
 
-        testSubject.putBoolean("always_show_cc_bcc", true)
+        testSubject.putBoolean("account_notify", true)
 
         val current = requireNotNull(accountManager.findById(account.id))
         assertThat(current.notificationSettings.ringtone).isEqualTo(NEWER_SOUND)

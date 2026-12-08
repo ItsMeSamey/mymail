@@ -77,12 +77,6 @@
         <item>1000</item>
     </string-array>
 
-    <string-array name="delete_policy_values" translatable="false">
-        <item>NEVER</item>
-        <item>ON_DELETE</item>
-        <item>MARK_AS_READ</item>
-    </string-array>
-
     <string-array name="expunge_policy_values" translatable="false">
         <item>EXPUNGE_IMMEDIATELY</item>
         <item>EXPUNGE_ON_POLL</item>
@@ -126,12 +120,6 @@
     <string-array name="quote_style_values" translatable="false">
         <item>PREFIX</item>
         <item>HEADER</item>
-    </string-array>
-
-    <string-array name="message_format_values" translatable="false">
-        <item>TEXT</item>
-        <item>HTML</item>
-        <item>AUTO</item>
     </string-array>
 
     <string-array name="remote_search_num_results_values" translatable="false">
