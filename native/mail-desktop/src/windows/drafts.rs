@@ -1,4 +1,5 @@
 //! Owned modal dialogs for local, unsent drafts. Call outside the main View borrow.
+mod disclosure;
 use super::{api::*, locale::{self, mnemonic}, theme::Theme};
 use crate::draft::{DraftSession, DraftSummary, Drafts, Field, SaveKind};
 use smallthingz_native_ui::{composer::RecipientEvent, mail::draft_labels::DraftLabel as L};
@@ -283,7 +284,7 @@ unsafe fn recipients(w: Hwnd, s: &DraftSession, labels: &Labels) {
     let all = rows.cc && rows.bcc;
     EnableWindow(GetDlgItem(w, MORE as i32), i32::from(!all));
     ShowWindow(GetDlgItem(w, MORE as i32), if all { SW_HIDE } else { SW_SHOW });
-    place(w, TO, input_x, 7, (if all { 273 } else { 211 }) - input_x, 14);
+    place(w, TO, input_x, 7, (if all { 273 } else { 251 }) - input_x, 14);
     place(w, 213, 7, y + 3, label_width, 11);
     place(w, 203, input_x, y, 273 - input_x, 14);
     place(w, 214, 7, y + 19, 266, 11);
@@ -326,6 +327,10 @@ unsafe extern "system" fn edit_proc(w: Hwnd, msg: u32, wp: usize, lp: isize) -> 
     let Some(e) = state::<Edit<'_>>(w, msg, lp) else { return 0 };
     if let Some(result) = paint(w, msg, wp, &e.colors) {
         return result;
+    }
+    if msg == 0x4e && wp == MORE && disclosure::draw(w, lp, e.colors.get().high_contrast) { // WM_NOTIFY
+        SetWindowLongPtrW(w, 0, 4); // DWLP_MSGRESULT = CDRF_SKIPDEFAULT
+        return 1;
     }
     let id = wp & 0xffff;
     let notification = wp >> 16;
@@ -467,6 +472,39 @@ unsafe extern "system" fn edit_proc(w: Hwnd, msg: u32, wp: usize, lp: isize) -> 
 mod tests {
     use super::*;
 
+    unsafe fn button_pixels(button: Hwnd) -> Vec<u32> {
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn GetDC(window: Hwnd) -> isize;
+            fn ReleaseDC(window: Hwnd, dc: isize) -> i32;
+        }
+        #[link(name = "gdi32")]
+        unsafe extern "system" {
+            fn CreateCompatibleDC(dc: isize) -> isize;
+            fn CreateCompatibleBitmap(dc: isize, width: i32, height: i32) -> isize;
+            fn SelectObject(dc: isize, object: isize) -> isize;
+            fn GetPixel(dc: isize, x: i32, y: i32) -> u32;
+            fn DeleteDC(dc: isize) -> i32;
+        }
+        let mut area = Rect::default();
+        assert_ne!(GetClientRect(button, &mut area), 0);
+        let screen = GetDC(button);
+        let dc = CreateCompatibleDC(screen);
+        let bitmap = CreateCompatibleBitmap(screen, area.right, area.bottom);
+        assert!(screen != 0 && dc != 0 && bitmap != 0);
+        let old = SelectObject(dc, bitmap);
+        SendMessageW(button, 0x318, dc as usize, 4); // WM_PRINTCLIENT, PRF_CLIENT
+        let mut pixels = Vec::new();
+        for y in 0..area.bottom {
+            for x in 0..area.right { pixels.push(GetPixel(dc, x, y)); }
+        }
+        SelectObject(dc, old);
+        DeleteObject(bitmap);
+        DeleteDC(dc);
+        ReleaseDC(button, screen);
+        pixels
+    }
+
     #[test]
     fn native_recipient_edits_retain_partial_text_when_leaving_and_reopening() {
         use crate::tests::Fixture;
@@ -503,7 +541,18 @@ mod tests {
             assert!(shown(201) && !shown(202) && shown(MORE as i32));
             assert!(!readonly(201) && readonly(202));
             assert_eq!(read_text(w, 201).unwrap(), "pending@");
-            SendMessageW(item(MORE as i32), 0xf5, 0, 0); // BM_CLICK
+            let more = item(MORE as i32);
+            let pixels = button_pixels(more);
+            assert!(pixels.windows(2).any(|pair| pair[0] != pair[1]));
+            let name = read_text(w, MORE as i32).unwrap();
+            assert_eq!(name, mnemonic(labels.get(L::ToggleCcBcc), 'o'));
+            assert!(caption(w, MORE as i32, "WWWW"));
+            assert_eq!(button_pixels(more), pixels, "accessible caption leaked into the glyph");
+            assert!(caption(w, MORE as i32, &name));
+            SetFocus(item(TO));
+            let mut alt_o = Msg { hwnd: GetFocus(), message: 0x106, w_param: b'o' as usize,
+                l_param: 1 << 29, ..Default::default() }; // WM_SYSCHAR, Alt held
+            assert_ne!(IsDialogMessageW(w, &mut alt_o), 0);
             assert_eq!(GetFocus(), item(202));
             assert!(shown(201) && shown(202) && !shown(MORE as i32));
             assert!(!readonly(201) && !readonly(202));

@@ -55,6 +55,14 @@ unsafe extern "C" {
     fn gtk_widget_set_can_focus(widget: Widget, can_focus: i32);
     fn gtk_button_set_label(button: Widget, label: *const c_char);
     fn gtk_button_new_with_mnemonic(text: *const c_char) -> Widget;
+    fn gtk_button_new() -> Widget;
+    fn gtk_button_set_image(button: Widget, image: Widget);
+    fn gtk_button_set_always_show_image(button: Widget, show: i32);
+    fn gtk_icon_theme_get_default() -> Widget;
+    fn gtk_icon_theme_has_icon(theme: Widget, name: *const c_char) -> i32;
+    fn gtk_arrow_new(direction: i32, shadow: i32) -> Widget;
+    fn gtk_window_add_mnemonic(window: Widget, keyval: u32, target: Widget);
+    fn gtk_window_remove_mnemonic(window: Widget, keyval: u32, target: Widget);
     fn g_free(p: *mut c_void);
     fn g_idle_add(callback: unsafe extern "C" fn(Widget) -> i32, data: Widget) -> u32;
 }
@@ -303,6 +311,22 @@ unsafe fn button(key: L, shortcut: char, more: bool) -> Widget {
     b
 }
 
+unsafe fn recipient_expander(window: Widget) -> Widget {
+    let button = gtk_button_new();
+    let name = c"pan-down-symbolic";
+    let image = if gtk_icon_theme_has_icon(gtk_icon_theme_get_default(), name.as_ptr()) != 0 {
+        gtk_image_new_from_icon_name(name.as_ptr(), 4) // GTK_ICON_SIZE_BUTTON
+    } else {
+        gtk_arrow_new(1, 0) // GTK_ARROW_DOWN, GTK_SHADOW_NONE
+    };
+    gtk_button_set_image(button, image);
+    gtk_button_set_always_show_image(button, 1);
+    accessible_name(button, label(L::ToggleCcBcc));
+    gtk_widget_set_tooltip_text(button, label(L::ToggleCcBcc).as_ptr());
+    gtk_window_add_mnemonic(window, u32::from(b'o'), button);
+    button
+}
+
 // Measure complete native buttons, then reflow their rows at the available
 // width. Do not shrink labels or infer capacity from a fixed pixel threshold.
 unsafe fn action_row(parent: Widget, buttons: &[Widget]) {
@@ -348,7 +372,7 @@ impl Editor {
             gtk_entry_new(),
             gtk_text_view_new(),
         ];
-        let more_recipients = button(L::ToggleCcBcc, 'o', false);
+        let more_recipients = recipient_expander(window);
         gtk_widget_show_all(more_recipients);
         gtk_widget_set_no_show_all(more_recipients, 1);
         for ((input, key), shortcut) in inputs
@@ -827,6 +851,7 @@ unsafe extern "C" fn editor_close(_: Widget, _: Widget, data: Widget) -> i32 {
 }
 unsafe extern "C" fn destroyed(_: Widget, data: Widget) {
     let e = &*data.cast::<Editor>();
+    gtk_window_remove_mnemonic(e.window, u32::from(b'o'), e.more_recipients);
     e.alive.store(false, Ordering::Release);
     e.cancel_idle();
     e.tx.borrow_mut().take();
@@ -965,6 +990,11 @@ fn cancelling_a_draft_confirmation_keeps_the_editor_and_its_origin() {
     use std::{cell::Ref, env, process::Command, time::{Duration, Instant}};
     unsafe extern "C" {
         fn gtk_button_clicked(button: Widget);
+        fn gtk_button_get_image(button: Widget) -> Widget;
+        fn gtk_button_get_label(button: Widget) -> *const c_char;
+        fn gtk_widget_get_tooltip_text(widget: Widget) -> *mut c_char;
+        fn atk_object_get_name(object: Widget) -> *const c_char;
+        fn gtk_window_mnemonic_activate(window: Widget, keyval: u32, modifiers: u32) -> i32;
         fn gtk_window_close(window: Widget);
         fn g_main_context_iteration(context: Widget, may_block: i32) -> i32;
         fn atk_component_grab_focus(component: Widget) -> i32;
@@ -1028,7 +1058,19 @@ fn cancelling_a_draft_confirmation_keeps_the_editor_and_its_origin() {
         let e = current(&host);
         let to = c"\"West, team\" <one@example.invalid>, two@example.invalid";
         assert_recipients(&e, false, false);
-        gtk_button_clicked(e.more_recipients);
+        let more = e.more_recipients;
+        assert!(!gtk_button_get_image(more).is_null());
+        let visible_label = gtk_button_get_label(more);
+        assert!(visible_label.is_null() || *visible_label == 0);
+        let accessible = atk_object_get_name(gtk_widget_get_accessible(more));
+        assert!(!accessible.is_null());
+        assert_eq!(CStr::from_ptr(accessible), label(L::ToggleCcBcc));
+        let tip = gtk_widget_get_tooltip_text(more);
+        assert!(!tip.is_null());
+        assert_eq!(CStr::from_ptr(tip), label(L::ToggleCcBcc));
+        g_free(tip.cast());
+        assert_ne!(gtk_window_mnemonic_activate(e.window, u32::from(b'o'), 8), 0); // GDK_MOD1_MASK
+        wait_for(|| gtk_window_get_focus(e.window) == e.inputs[1]);
         assert_recipients(&e, true, true);
         assert_eq!(gtk_window_get_focus(e.window), e.inputs[1]);
         gtk_entry_set_text(e.inputs[1], c"pending@".as_ptr());

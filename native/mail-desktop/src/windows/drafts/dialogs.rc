@@ -35,8 +35,8 @@ CAPTION "Local draft"
 FONT 9, "MS Shell Dlg 2"
 BEGIN
     LTEXT           "&To", 217, 7, 10, 36, 11
-    EDITTEXT        200, 46, 7, 165, 14, ES_AUTOHSCROLL
-    PUSHBUTTON      "&Cc / Bcc", 210, 215, 7, 58, 14
+    EDITTEXT        200, 46, 7, 205, 14, ES_AUTOHSCROLL
+    PUSHBUTTON      "&Cc / Bcc", 210, 255, 7, 18, 14
     LTEXT           "C&c", 211, 7, 28, 36, 11
     EDITTEXT        201, 46, 25, 227, 14, ES_AUTOHSCROLL
     LTEXT           "&Bcc", 212, 7, 46, 36, 11
