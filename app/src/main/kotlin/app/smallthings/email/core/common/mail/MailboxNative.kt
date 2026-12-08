@@ -1,10 +1,14 @@
 package app.smallthings.email.core.common.mail
 
 import app.smallthings.email.backend.MailNativeLibrary
+import app.smallthings.email.core.validation.ValidationError
+import app.smallthings.email.core.validation.ValidationOutcome
+import app.smallthings.email.core.validation.ValidationSuccess
+import net.thunderbird.components.core.outcome.Outcome
 
 internal class LocalEncoding(val text: String, val warnings: Set<EmailAddress.Warning>)
 
-internal enum class AccountMailboxResult { Valid, Blank, NotAllowed, InvalidOrUnsupported, Invalid }
+internal enum class AccountMailboxError : ValidationError { Blank, NotAllowed, InvalidOrUnsupported, Invalid }
 internal enum class RecipientMailboxResult { Accept, Skip, NonAscii }
 
 internal object MailboxNative {
@@ -51,12 +55,13 @@ internal object MailboxNative {
     @JvmStatic private external fun account(input: String): Int
     @JvmStatic private external fun recipient(input: String): Int
 
-    fun validateAccount(input: String): AccountMailboxResult = when (account(input)) {
-        0 -> AccountMailboxResult.Valid
-        1 -> AccountMailboxResult.Blank
-        2 -> AccountMailboxResult.NotAllowed
-        3 -> AccountMailboxResult.InvalidOrUnsupported
-        4 -> AccountMailboxResult.Invalid
+    // Setup accepts a narrower mailbox syntax than incoming message recipients.
+    fun validateAccount(input: String): ValidationOutcome = when (account(input)) {
+        0 -> ValidationSuccess
+        1 -> Outcome.Failure(AccountMailboxError.Blank)
+        2 -> Outcome.Failure(AccountMailboxError.NotAllowed)
+        3 -> Outcome.Failure(AccountMailboxError.InvalidOrUnsupported)
+        4 -> Outcome.Failure(AccountMailboxError.Invalid)
         else -> error("Unknown account mailbox result")
     }
 

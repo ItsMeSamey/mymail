@@ -5,7 +5,7 @@ import app.smallthings.email.compat.feature.account.server.settings.domain.Valid
 import app.smallthings.email.android.R
 import app.smallthings.email.compat.feature.account.setup.domain.entity.AutoDiscoveryConnectionSecurity
 import app.smallthings.email.compat.feature.account.setup.domain.usecase.ValidateConfigurationApproval
-import app.smallthings.email.compat.feature.account.setup.domain.usecase.ValidateEmailAddress
+import app.smallthings.email.core.common.mail.AccountMailboxError
 import app.smallthings.email.core.validation.ValidationError
 import app.smallthings.email.android.R as ServerSettingsR
 
@@ -30,7 +30,7 @@ internal fun AccountAutoDiscoveryContract.Error.toAutoDiscoveryErrorString(resou
 
 internal fun ValidationError.toAutoDiscoveryValidationErrorString(resources: Resources): String {
     return when (this) {
-        is ValidateEmailAddress.ValidateEmailAddressError -> toEmailAddressErrorString(resources)
+        is AccountMailboxError -> toEmailAddressErrorString(resources)
 
         is ValidatePasswordError -> toPasswordErrorString(resources)
 
@@ -42,25 +42,14 @@ internal fun ValidationError.toAutoDiscoveryValidationErrorString(resources: Res
     }
 }
 
-private fun ValidateEmailAddress.ValidateEmailAddressError.toEmailAddressErrorString(resources: Resources): String {
-    return when (this) {
-        ValidateEmailAddress.ValidateEmailAddressError.EmptyEmailAddress -> {
-            resources.getString(R.string.account_setup_auto_discovery_validation_error_email_address_required)
-        }
-
-        ValidateEmailAddress.ValidateEmailAddressError.NotAllowed -> {
-            resources.getString(R.string.account_setup_auto_discovery_validation_error_email_address_not_allowed)
-        }
-
-        ValidateEmailAddress.ValidateEmailAddressError.InvalidOrNotSupported -> {
-            resources.getString(R.string.account_setup_auto_discovery_validation_error_email_address_not_supported)
-        }
-
-        ValidateEmailAddress.ValidateEmailAddressError.InvalidEmailAddress -> {
-            resources.getString(R.string.account_setup_auto_discovery_validation_error_email_address_invalid)
-        }
-    }
-}
+private fun AccountMailboxError.toEmailAddressErrorString(resources: Resources): String = resources.getString(
+    when (this) {
+        AccountMailboxError.Blank -> R.string.account_setup_auto_discovery_validation_error_email_address_required
+        AccountMailboxError.NotAllowed -> R.string.account_setup_auto_discovery_validation_error_email_address_not_allowed
+        AccountMailboxError.InvalidOrUnsupported -> R.string.account_setup_auto_discovery_validation_error_email_address_not_supported
+        AccountMailboxError.Invalid -> R.string.account_setup_auto_discovery_validation_error_email_address_invalid
+    },
+)
 
 private fun ValidatePasswordError.toPasswordErrorString(resources: Resources): String {
     return when (this) {

@@ -19,10 +19,6 @@ interface DomainContract {
             suspend fun execute(accountState: AccountState): AccountCreatorResult
         }
 
-        fun interface ValidateEmailAddress {
-            fun execute(emailAddress: String): ValidationOutcome
-        }
-
         fun interface ValidateConfigurationApproval {
             fun execute(isApproved: Boolean?, isAutoDiscoveryTrusted: Boolean?): ValidationOutcome
         }
