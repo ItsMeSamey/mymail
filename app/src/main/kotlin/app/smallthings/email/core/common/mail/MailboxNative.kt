@@ -16,11 +16,8 @@ internal object MailboxNative {
     private const val NEEDS_QUOTES = 8
     private const val LAST_SYNTAX_ERROR = 17
 
-    fun parse(input: String, flags: Int): EmailAddress {
-        val quoted = input.startsWith('"')
-        if (quoted && '\\' in input) return parseEscaped(input, flags)
-        return parseUnescaped(input, flags, quoted) { code, position -> fail(input, code, position) }
-    }
+    // The existing JNI entry returns all decoded and canonical components for any mailbox.
+    fun parse(input: String, flags: Int): EmailAddress = parseEscaped(input, flags)
 
     @Suppress("SwallowedException")
     fun parseOrNull(input: String): EmailAddress? {
@@ -34,22 +31,13 @@ internal object MailboxNative {
                 null
             }
         }
-        return parseUnescaped(input, flags, quoted) { code, position ->
-            if (code in 1..LAST_SYNTAX_ERROR) return null
-            fail(input, code, position)
-        }
-    }
-
-    private inline fun parseUnescaped(
-        input: String,
-        flags: Int,
-        quoted: Boolean,
-        onError: (Int, Int) -> Unit,
-    ): EmailAddress {
         val result = scan(input, flags)
         val position = result.toInt()
         val code = (result ushr 32).toInt() and Int.MAX_VALUE
-        if (result < 0) onError(code, position)
+        if (result < 0) {
+            if (code in 1..LAST_SYNTAX_ERROR) return null
+            fail(input, code, position)
+        }
         val local = if (quoted) input.substring(1, position - 1) else input.substring(0, position)
         val encoded = if (code and NEEDS_QUOTES != 0) input.substring(0, position) else local
         return parsed(local, input.substring(position + 1), encoded, code)

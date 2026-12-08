@@ -11,6 +11,20 @@ import kotlin.test.assertTrue
 
 class MailboxCompatibilityTest {
     @Test
+    fun `account mailbox forwards exact components and rejects a quoted identity`() {
+        val input = "Sales+Ops@XN--BCHER-KVA.Example"
+        val parsed = input.toUserEmailAddress()
+        assertEquals("Sales+Ops", parsed.localPart)
+        assertEquals("Sales+Ops", parsed.encodedLocalPart)
+        assertEquals("XN--BCHER-KVA.Example", parsed.domain.value)
+        assertEquals(input, parsed.address)
+        assertTrue(parsed.warnings.isEmpty())
+        val error = assertFailsWith<EmailAddressParserException> { "\"Sales+Ops\"@example.invalid".toUserEmailAddress() }
+        assertEquals(EmailAddressParserError.QuotedStringInLocalPart, error.error)
+        assertEquals(0, error.position)
+    }
+
+    @Test
     fun `invalid escape advances exactly one UTF-16 unit`() {
         for (invalid in listOf("😀", "\uD800", "\uDC00")) {
             val input = "\"x\\$invalid\"@example.invalid"
